@@ -64,7 +64,7 @@ OpV0fF0: no overload of read_mem for [Struct("MemRef")]
 OpV0f380C: symbolic slice width
 OpV0f380D: symbolic slice width
 OpV0f382A: no overload of read_mem for [Struct("MemRef")]
-OpV0f388C: no IR form of Wide([D(Bits(64), "v223"), Bits(192, 0)])
+OpV0f388C: no IR form of Wide([D(Bits(64), "v217"), Bits(192, 0)])
 OpV0f3890: split on known bits
 OpV0f3891: split on known bits
 OpV0f3892: split on known bits

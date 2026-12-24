@@ -7388,459 +7388,67 @@ pub(super) fn PRFM_P_ldst_pos(word: u32, b: &mut Builder, st: &mut St) -> Result
 
 /// `PRFM_P_ldst_regoff`.
 ///
-/// Split on the word bits `0x0000b01f`.
+/// Split on the word bits `0x0000b018`.
 ///
 /// Cut: ENV, IsFeatureImplemented, SP_read, X_read.
 pub(super) fn PRFM_P_ldst_regoff(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::PRFM_P_ldst_regoff;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    match word & 0x0000b01f {
+    match word & 0x0000b018 {
         0x00000000 => Ok(()),
-        0x00000001 => Ok(()),
-        0x00000002 => Ok(()),
-        0x00000003 => Ok(()),
-        0x00000004 => Ok(()),
-        0x00000005 => Ok(()),
-        0x00000006 => Ok(()),
-        0x00000007 => Ok(()),
         0x00000008 => Ok(()),
-        0x00000009 => Ok(()),
-        0x0000000a => Ok(()),
-        0x0000000b => Ok(()),
-        0x0000000c => Ok(()),
-        0x0000000d => Ok(()),
-        0x0000000e => Ok(()),
-        0x0000000f => Ok(()),
         0x00000010 => Ok(()),
-        0x00000011 => Ok(()),
-        0x00000012 => Ok(()),
-        0x00000013 => Ok(()),
-        0x00000014 => Ok(()),
-        0x00000015 => Ok(()),
-        0x00000016 => Ok(()),
-        0x00000017 => Ok(()),
         0x00000018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00000019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000001f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00001000 => Ok(()),
-        0x00001001 => Ok(()),
-        0x00001002 => Ok(()),
-        0x00001003 => Ok(()),
-        0x00001004 => Ok(()),
-        0x00001005 => Ok(()),
-        0x00001006 => Ok(()),
-        0x00001007 => Ok(()),
         0x00001008 => Ok(()),
-        0x00001009 => Ok(()),
-        0x0000100a => Ok(()),
-        0x0000100b => Ok(()),
-        0x0000100c => Ok(()),
-        0x0000100d => Ok(()),
-        0x0000100e => Ok(()),
-        0x0000100f => Ok(()),
         0x00001010 => Ok(()),
-        0x00001011 => Ok(()),
-        0x00001012 => Ok(()),
-        0x00001013 => Ok(()),
-        0x00001014 => Ok(()),
-        0x00001015 => Ok(()),
-        0x00001016 => Ok(()),
-        0x00001017 => Ok(()),
         0x00001018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00001019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000101f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00002000 => Ok(()),
-        0x00002001 => Ok(()),
-        0x00002002 => Ok(()),
-        0x00002003 => Ok(()),
-        0x00002004 => Ok(()),
-        0x00002005 => Ok(()),
-        0x00002006 => Ok(()),
-        0x00002007 => Ok(()),
         0x00002008 => Ok(()),
-        0x00002009 => Ok(()),
-        0x0000200a => Ok(()),
-        0x0000200b => Ok(()),
-        0x0000200c => Ok(()),
-        0x0000200d => Ok(()),
-        0x0000200e => Ok(()),
-        0x0000200f => Ok(()),
         0x00002010 => Ok(()),
-        0x00002011 => Ok(()),
-        0x00002012 => Ok(()),
-        0x00002013 => Ok(()),
-        0x00002014 => Ok(()),
-        0x00002015 => Ok(()),
-        0x00002016 => Ok(()),
-        0x00002017 => Ok(()),
         0x00002018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00002019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000201f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00003000 => Ok(()),
-        0x00003001 => Ok(()),
-        0x00003002 => Ok(()),
-        0x00003003 => Ok(()),
-        0x00003004 => Ok(()),
-        0x00003005 => Ok(()),
-        0x00003006 => Ok(()),
-        0x00003007 => Ok(()),
         0x00003008 => Ok(()),
-        0x00003009 => Ok(()),
-        0x0000300a => Ok(()),
-        0x0000300b => Ok(()),
-        0x0000300c => Ok(()),
-        0x0000300d => Ok(()),
-        0x0000300e => Ok(()),
-        0x0000300f => Ok(()),
         0x00003010 => Ok(()),
-        0x00003011 => Ok(()),
-        0x00003012 => Ok(()),
-        0x00003013 => Ok(()),
-        0x00003014 => Ok(()),
-        0x00003015 => Ok(()),
-        0x00003016 => Ok(()),
-        0x00003017 => Ok(()),
         0x00003018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00003019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000301f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00008000 => Ok(()),
-        0x00008001 => Ok(()),
-        0x00008002 => Ok(()),
-        0x00008003 => Ok(()),
-        0x00008004 => Ok(()),
-        0x00008005 => Ok(()),
-        0x00008006 => Ok(()),
-        0x00008007 => Ok(()),
         0x00008008 => Ok(()),
-        0x00008009 => Ok(()),
-        0x0000800a => Ok(()),
-        0x0000800b => Ok(()),
-        0x0000800c => Ok(()),
-        0x0000800d => Ok(()),
-        0x0000800e => Ok(()),
-        0x0000800f => Ok(()),
         0x00008010 => Ok(()),
-        0x00008011 => Ok(()),
-        0x00008012 => Ok(()),
-        0x00008013 => Ok(()),
-        0x00008014 => Ok(()),
-        0x00008015 => Ok(()),
-        0x00008016 => Ok(()),
-        0x00008017 => Ok(()),
         0x00008018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00008019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000801f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00009000 => Ok(()),
-        0x00009001 => Ok(()),
-        0x00009002 => Ok(()),
-        0x00009003 => Ok(()),
-        0x00009004 => Ok(()),
-        0x00009005 => Ok(()),
-        0x00009006 => Ok(()),
-        0x00009007 => Ok(()),
         0x00009008 => Ok(()),
-        0x00009009 => Ok(()),
-        0x0000900a => Ok(()),
-        0x0000900b => Ok(()),
-        0x0000900c => Ok(()),
-        0x0000900d => Ok(()),
-        0x0000900e => Ok(()),
-        0x0000900f => Ok(()),
         0x00009010 => Ok(()),
-        0x00009011 => Ok(()),
-        0x00009012 => Ok(()),
-        0x00009013 => Ok(()),
-        0x00009014 => Ok(()),
-        0x00009015 => Ok(()),
-        0x00009016 => Ok(()),
-        0x00009017 => Ok(()),
         0x00009018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x00009019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000901f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x0000a000 => Ok(()),
-        0x0000a001 => Ok(()),
-        0x0000a002 => Ok(()),
-        0x0000a003 => Ok(()),
-        0x0000a004 => Ok(()),
-        0x0000a005 => Ok(()),
-        0x0000a006 => Ok(()),
-        0x0000a007 => Ok(()),
         0x0000a008 => Ok(()),
-        0x0000a009 => Ok(()),
-        0x0000a00a => Ok(()),
-        0x0000a00b => Ok(()),
-        0x0000a00c => Ok(()),
-        0x0000a00d => Ok(()),
-        0x0000a00e => Ok(()),
-        0x0000a00f => Ok(()),
         0x0000a010 => Ok(()),
-        0x0000a011 => Ok(()),
-        0x0000a012 => Ok(()),
-        0x0000a013 => Ok(()),
-        0x0000a014 => Ok(()),
-        0x0000a015 => Ok(()),
-        0x0000a016 => Ok(()),
-        0x0000a017 => Ok(()),
         0x0000a018 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
-        0x0000a019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000a01f => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x0000b000 => Ok(()),
-        0x0000b001 => Ok(()),
-        0x0000b002 => Ok(()),
-        0x0000b003 => Ok(()),
-        0x0000b004 => Ok(()),
-        0x0000b005 => Ok(()),
-        0x0000b006 => Ok(()),
-        0x0000b007 => Ok(()),
         0x0000b008 => Ok(()),
-        0x0000b009 => Ok(()),
-        0x0000b00a => Ok(()),
-        0x0000b00b => Ok(()),
-        0x0000b00c => Ok(()),
-        0x0000b00d => Ok(()),
-        0x0000b00e => Ok(()),
-        0x0000b00f => Ok(()),
         0x0000b010 => Ok(()),
-        0x0000b011 => Ok(()),
-        0x0000b012 => Ok(()),
-        0x0000b013 => Ok(()),
-        0x0000b014 => Ok(()),
-        0x0000b015 => Ok(()),
-        0x0000b016 => Ok(()),
-        0x0000b017 => Ok(()),
         0x0000b018 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b019 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01a => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01b => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01c => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01d => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01e => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x0000b01f => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }

@@ -25,6 +25,8 @@ cpus/mips/gen/regen.sh "$CI_WORK/sail-mips/lib" "$CI_WORK/sail-mips/model"
 cpus/rsp/gen/regen.sh "$CI_WORK/sail-mips/lib" "$CI_WORK/sail-mips/model"
 cpus/x86/gen/fetch-model.sh "$CI_WORK/sail-x86" >/dev/null
 cpus/x86/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-x86/model"
+[ -d "$CI_WORK/sail-m68k/model" ] || cpus/m68k/gen/fetch-sail.sh "$CI_WORK/sail-m68k" >/dev/null
+cpus/m68k/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-m68k/model"
 
 fail=0
 for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs \
@@ -36,7 +38,8 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/rsp/src/decode/generated.rs cpus/rsp/src/lift/generated \
   cpus/z80/src/lift/generated.rs cpus/tlcs900h/src/lift/generated.rs cpus/ppc/src/decode/generated.rs cpus/ppc/src/lift/generated.rs \
   cpus/x86/src/lift/generated cpus/x86/gen/missing.txt \
-  cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt; do
+  cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt \
+  cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated; do
   diff -r -u "$ROOT/$p" "$src/$p" || fail=1
 done
 exit "$fail"

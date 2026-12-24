@@ -35,7 +35,7 @@ pub(super) fn BC_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s5: bool = !s4;
     let s6: u128 = (s2 << 2) | 0x0u128;
     let s7: u128 = rt::sext(s6, 21, 64);
-    let s8: u128 = (s1 >> 1) & 0x7;
+    let s8: u128 = (w >> 1) & 0x7;
     let s9: bool = s8 == 0x0u128;
     v[11] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T0);
@@ -70,7 +70,7 @@ pub(super) fn BC_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[79] = if s23 { v[27] } else { v[77] };
     v[81] = if s16 { v[20] } else { v[79] };
     v[83] = if s9 { v[13] } else { v[81] };
-    let s85: u128 = (s1 >> 0) & 0x1;
+    let s85: u128 = (w >> 0) & 0x1;
     let s86: bool = s85 == 0x1u128;
     let s87: bool = s1 != 0xfu128;
     let s88: bool = s86 && s87;
@@ -1922,7 +1922,7 @@ pub(super) fn B_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s2: u128 = (w >> 5) & 0x7ffff;
     let s3: u128 = (s2 << 2) | 0x0u128;
     let s4: u128 = rt::sext(s3, 21, 64);
-    let s5: u128 = (s1 >> 1) & 0x7;
+    let s5: u128 = (w >> 1) & 0x7;
     let s6: bool = s5 == 0x0u128;
     v[7] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T55);
@@ -1957,7 +1957,7 @@ pub(super) fn B_only_condbranch(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[74] = if s18 { v[22] } else { v[72] };
     v[76] = if s11 { v[15] } else { v[74] };
     v[78] = if s6 { v[9] } else { v[76] };
-    let s80: u128 = (s1 >> 0) & 0x1;
+    let s80: u128 = (w >> 0) & 0x1;
     let s81: bool = s80 == 0x1u128;
     let s82: bool = s1 != 0xfu128;
     let s83: bool = s81 && s82;
@@ -2495,9 +2495,8 @@ pub(super) fn TBNZ_only_testbranch(
         0x80000000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x3fff;
-            let s3: u128 = (w >> 19) & 0x1f;
             let s4: i128 = s1 as i128;
-            let s5: u128 = (0x1u128 << 5) | s3;
+            let s5: u128 = (w >> 19) & 0x3f;
             let s6: i128 = s5 as i128;
             let s7: u128 = (s2 << 2) | 0x0u128;
             let s8: u128 = rt::sext(s7, 16, 64);
@@ -2530,9 +2529,8 @@ pub(super) fn TBZ_only_testbranch(
         0x00000000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x3fff;
-            let s3: u128 = (w >> 19) & 0x1f;
             let s4: i128 = s1 as i128;
-            let s5: u128 = (0x0u128 << 5) | s3;
+            let s5: u128 = (w >> 19) & 0x3f;
             let s6: i128 = s5 as i128;
             let s7: u128 = (s2 << 2) | 0x0u128;
             let s8: u128 = rt::sext(s7, 16, 64);

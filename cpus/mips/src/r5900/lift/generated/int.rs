@@ -489,8 +489,9 @@ pub(super) fn Dsll(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v4 = st.gpr(b, (s1) as u8);
     let s5: i128 = s3 as i128;
     let v6 = b.konst(Width::new(128), (s5) as u128);
-    let v7 = b.bin(BinOp::Shl, v4, v6);
-    st.set_gpr(b, (s2) as u8, v7, None);
+    let v7 = b.extract(v6, 0, Width::new(64));
+    let v8 = b.bin(BinOp::Shl, v4, v7);
+    st.set_gpr(b, (s2) as u8, v8, None);
     Ok(())
 }
 
@@ -508,8 +509,9 @@ pub(super) fn Dsll32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (0x1u128 << 5) | s3;
     let s6: i128 = s5 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::Shl, v4, v7);
-    st.set_gpr(b, (s2) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::Shl, v4, v8);
+    st.set_gpr(b, (s2) as u8, v9, None);
     Ok(())
 }
 
@@ -527,8 +529,9 @@ pub(super) fn Dsllv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(6));
     let v7 = b.zext(v6, Width::W128);
-    let v8 = b.bin(BinOp::Shl, v4, v7);
-    st.set_gpr(b, (s3) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::Shl, v4, v8);
+    st.set_gpr(b, (s3) as u8, v9, None);
     Ok(())
 }
 
@@ -545,8 +548,9 @@ pub(super) fn Dsra(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v4 = st.gpr(b, (s1) as u8);
     let s5: i128 = s3 as i128;
     let v6 = b.konst(Width::new(128), (s5) as u128);
-    let v7 = b.bin(BinOp::AShr, v4, v6);
-    st.set_gpr(b, (s2) as u8, v7, None);
+    let v7 = b.extract(v6, 0, Width::new(64));
+    let v8 = b.bin(BinOp::AShr, v4, v7);
+    st.set_gpr(b, (s2) as u8, v8, None);
     Ok(())
 }
 
@@ -564,8 +568,9 @@ pub(super) fn Dsra32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (0x1u128 << 5) | s3;
     let s6: i128 = s5 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::AShr, v4, v7);
-    st.set_gpr(b, (s2) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::AShr, v4, v8);
+    st.set_gpr(b, (s2) as u8, v9, None);
     Ok(())
 }
 
@@ -583,8 +588,9 @@ pub(super) fn Dsrav(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(6));
     let v7 = b.zext(v6, Width::W128);
-    let v8 = b.bin(BinOp::AShr, v4, v7);
-    st.set_gpr(b, (s3) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::AShr, v4, v8);
+    st.set_gpr(b, (s3) as u8, v9, None);
     Ok(())
 }
 
@@ -601,8 +607,9 @@ pub(super) fn Dsrl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v4 = st.gpr(b, (s1) as u8);
     let s5: i128 = s3 as i128;
     let v6 = b.konst(Width::new(128), (s5) as u128);
-    let v7 = b.bin(BinOp::LShr, v4, v6);
-    st.set_gpr(b, (s2) as u8, v7, None);
+    let v7 = b.extract(v6, 0, Width::new(64));
+    let v8 = b.bin(BinOp::LShr, v4, v7);
+    st.set_gpr(b, (s2) as u8, v8, None);
     Ok(())
 }
 
@@ -620,8 +627,9 @@ pub(super) fn Dsrl32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s5: u128 = (0x1u128 << 5) | s3;
     let s6: i128 = s5 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::LShr, v4, v7);
-    st.set_gpr(b, (s2) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::LShr, v4, v8);
+    st.set_gpr(b, (s2) as u8, v9, None);
     Ok(())
 }
 
@@ -639,8 +647,9 @@ pub(super) fn Dsrlv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v5 = st.gpr(b, (s1) as u8);
     let v6 = b.extract(v5, 0, Width::new(6));
     let v7 = b.zext(v6, Width::W128);
-    let v8 = b.bin(BinOp::LShr, v4, v7);
-    st.set_gpr(b, (s3) as u8, v8, None);
+    let v8 = b.extract(v7, 0, Width::new(64));
+    let v9 = b.bin(BinOp::LShr, v4, v8);
+    st.set_gpr(b, (s3) as u8, v9, None);
     Ok(())
 }
 
@@ -658,9 +667,10 @@ pub(super) fn Sll(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = b.extract(v4, 0, Width::new(32));
     let s6: i128 = s3 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::Shl, v5, v7);
-    let v9 = b.sext(v8, Width::new(64));
-    st.set_gpr(b, (s2) as u8, v9, None);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    let v9 = b.bin(BinOp::Shl, v5, v8);
+    let v10 = b.sext(v9, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v10, None);
     Ok(())
 }
 
@@ -679,9 +689,10 @@ pub(super) fn Sllv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v6 = st.gpr(b, (s2) as u8);
     let v7 = b.extract(v6, 0, Width::new(32));
     let v8 = b.zext(v5, Width::W128);
-    let v9 = b.bin(BinOp::Shl, v7, v8);
-    let v10 = b.sext(v9, Width::new(64));
-    st.set_gpr(b, (s3) as u8, v10, None);
+    let v9 = b.extract(v8, 0, Width::new(32));
+    let v10 = b.bin(BinOp::Shl, v7, v9);
+    let v11 = b.sext(v10, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v11, None);
     Ok(())
 }
 
@@ -699,9 +710,10 @@ pub(super) fn Sra(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = b.extract(v4, 0, Width::new(32));
     let s6: i128 = s3 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::AShr, v5, v7);
-    let v9 = b.sext(v8, Width::new(64));
-    st.set_gpr(b, (s2) as u8, v9, None);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    let v9 = b.bin(BinOp::AShr, v5, v8);
+    let v10 = b.sext(v9, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v10, None);
     Ok(())
 }
 
@@ -720,9 +732,10 @@ pub(super) fn Srav(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v6 = b.extract(v5, 0, Width::new(5));
     let v7 = b.extract(v4, 0, Width::new(32));
     let v8 = b.zext(v6, Width::W128);
-    let v9 = b.bin(BinOp::AShr, v7, v8);
-    let v10 = b.sext(v9, Width::new(64));
-    st.set_gpr(b, (s3) as u8, v10, None);
+    let v9 = b.extract(v8, 0, Width::new(32));
+    let v10 = b.bin(BinOp::AShr, v7, v9);
+    let v11 = b.sext(v10, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v11, None);
     Ok(())
 }
 
@@ -740,9 +753,10 @@ pub(super) fn Srl(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v5 = b.extract(v4, 0, Width::new(32));
     let s6: i128 = s3 as i128;
     let v7 = b.konst(Width::new(128), (s6) as u128);
-    let v8 = b.bin(BinOp::LShr, v5, v7);
-    let v9 = b.sext(v8, Width::new(64));
-    st.set_gpr(b, (s2) as u8, v9, None);
+    let v8 = b.extract(v7, 0, Width::new(32));
+    let v9 = b.bin(BinOp::LShr, v5, v8);
+    let v10 = b.sext(v9, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v10, None);
     Ok(())
 }
 
@@ -761,9 +775,10 @@ pub(super) fn Srlv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v6 = b.extract(v5, 0, Width::new(5));
     let v7 = b.extract(v4, 0, Width::new(32));
     let v8 = b.zext(v6, Width::W128);
-    let v9 = b.bin(BinOp::LShr, v7, v8);
-    let v10 = b.sext(v9, Width::new(64));
-    st.set_gpr(b, (s3) as u8, v10, None);
+    let v9 = b.extract(v8, 0, Width::new(32));
+    let v10 = b.bin(BinOp::LShr, v7, v9);
+    let v11 = b.sext(v10, Width::new(64));
+    st.set_gpr(b, (s3) as u8, v11, None);
     Ok(())
 }
 

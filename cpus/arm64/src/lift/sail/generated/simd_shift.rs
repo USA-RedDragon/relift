@@ -23,7 +23,7 @@ use crate::regs;
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 118];
+    let mut v = vec![relift_ir::Value(0); 134];
     const ENC: Encoding = Encoding::SHL_asimdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -35,147 +35,140 @@ pub(super) fn SHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(8));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T0);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T1);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T2);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T3);
-            v[37] = b.konst(Width::new(128), (s8) as u128);
+            v[41] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T4);
-            v[44] = b.konst(Width::new(128), (s8) as u128);
+            v[49] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T5);
-            v[51] = b.konst(Width::new(128), (s8) as u128);
+            v[57] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T6);
-            v[58] = b.konst(Width::new(128), (s8) as u128);
+            v[65] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T7);
-            st.v_set(b, s4 as u32, v[61], None);
+            st.v_set(b, s4 as u32, v[69], None);
             Ok(())
         }
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(16));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T8);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T9);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T10);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T11);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(16));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T8);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T9);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T10);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T11);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T12);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T13);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T12);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T13);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T12);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T13);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T12);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T13);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x00400000 => {
@@ -217,339 +210,324 @@ pub(super) fn SHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(8));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T14);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T15);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T16);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T17);
-            v[37] = b.konst(Width::new(128), (s8) as u128);
+            v[41] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T18);
-            v[44] = b.konst(Width::new(128), (s8) as u128);
+            v[49] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T19);
-            v[51] = b.konst(Width::new(128), (s8) as u128);
+            v[57] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T20);
-            v[58] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T21);
             v[65] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T21);
+            v[73] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T22);
-            v[72] = b.konst(Width::new(128), (s8) as u128);
+            v[81] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T23);
-            v[79] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T24);
-            v[86] = b.konst(Width::new(128), (s8) as u128);
+            v[97] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T25);
-            v[93] = b.konst(Width::new(128), (s8) as u128);
+            v[105] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T26);
-            v[100] = b.konst(Width::new(128), (s8) as u128);
+            v[113] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T27);
-            v[107] = b.konst(Width::new(128), (s8) as u128);
+            v[121] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T28);
-            v[114] = b.konst(Width::new(128), (s8) as u128);
+            v[129] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T29);
-            st.v_set(b, s4 as u32, v[117], None);
+            st.v_set(b, s4 as u32, v[133], None);
             Ok(())
         }
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(16));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T30);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T31);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T32);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T33);
-            v[37] = b.konst(Width::new(128), (s8) as u128);
+            v[41] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T34);
-            v[44] = b.konst(Width::new(128), (s8) as u128);
+            v[49] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T35);
-            v[51] = b.konst(Width::new(128), (s8) as u128);
+            v[57] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T36);
-            v[58] = b.konst(Width::new(128), (s8) as u128);
+            v[65] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T37);
-            st.v_set(b, s4 as u32, v[61], None);
+            st.v_set(b, s4 as u32, v[69], None);
             Ok(())
         }
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(16));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T30);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T31);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T32);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T33);
-            v[37] = b.konst(Width::new(128), (s8) as u128);
+            v[41] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T34);
-            v[44] = b.konst(Width::new(128), (s8) as u128);
+            v[49] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T35);
-            v[51] = b.konst(Width::new(128), (s8) as u128);
+            v[57] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T36);
-            v[58] = b.konst(Width::new(128), (s8) as u128);
+            v[65] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T37);
-            st.v_set(b, s4 as u32, v[61], None);
+            st.v_set(b, s4 as u32, v[69], None);
             Ok(())
         }
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T38);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T39);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T40);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T41);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T38);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T39);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T40);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T41);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T38);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T39);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T40);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T41);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(32));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T38);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T39);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[25] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T40);
-            v[30] = b.konst(Width::new(128), (s8) as u128);
+            v[33] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T41);
-            st.v_set(b, s4 as u32, v[33], None);
+            st.v_set(b, s4 as u32, v[37], None);
             Ok(())
         }
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
             v[10] = b.extract(v[9], 0, Width::new(64));
             v[11] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T42);
-            v[16] = b.konst(Width::new(128), (s8) as u128);
+            v[17] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T43);
-            st.v_set(b, s4 as u32, v[19], None);
+            st.v_set(b, s4 as u32, v[21], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -562,7 +540,7 @@ pub(super) fn SHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 200];
+    let mut v = vec![relift_ir::Value(0); 216];
     const ENC: Encoding = Encoding::SLI_asimdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -574,10 +552,9 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -586,54 +563,53 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(8));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T44);
-            let s16: u128 = !s11 & 0xff;
-            v[17] = b.konst(Width::new(8), s16);
+            let s17: u128 = !s11 & 0xff;
+            v[18] = b.konst(Width::new(8), s17);
             tab::run(b, &mut v, &T45);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: u128 = !s11 & 0xff;
-            v[27] = b.konst(Width::new(8), s26);
+            let s28: u128 = !s11 & 0xff;
+            v[29] = b.konst(Width::new(8), s28);
             tab::run(b, &mut v, &T47);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T48);
-            let s38: u128 = !s11 & 0xff;
-            v[39] = b.konst(Width::new(8), s38);
+            let s41: u128 = !s11 & 0xff;
+            v[42] = b.konst(Width::new(8), s41);
             tab::run(b, &mut v, &T49);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T50);
-            let s50: u128 = !s11 & 0xff;
-            v[51] = b.konst(Width::new(8), s50);
+            let s54: u128 = !s11 & 0xff;
+            v[55] = b.konst(Width::new(8), s54);
             tab::run(b, &mut v, &T51);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T52);
-            let s62: u128 = !s11 & 0xff;
-            v[63] = b.konst(Width::new(8), s62);
+            let s67: u128 = !s11 & 0xff;
+            v[68] = b.konst(Width::new(8), s67);
             tab::run(b, &mut v, &T53);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T54);
-            let s74: u128 = !s11 & 0xff;
-            v[75] = b.konst(Width::new(8), s74);
+            let s80: u128 = !s11 & 0xff;
+            v[81] = b.konst(Width::new(8), s80);
             tab::run(b, &mut v, &T55);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T56);
-            let s86: u128 = !s11 & 0xff;
-            v[87] = b.konst(Width::new(8), s86);
+            let s93: u128 = !s11 & 0xff;
+            v[94] = b.konst(Width::new(8), s93);
             tab::run(b, &mut v, &T57);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T58);
-            let s98: u128 = !s11 & 0xff;
-            v[99] = b.konst(Width::new(8), s98);
+            let s106: u128 = !s11 & 0xff;
+            v[107] = b.konst(Width::new(8), s106);
             tab::run(b, &mut v, &T59);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -642,34 +618,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T60);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T61);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T62);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T63);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T64);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T65);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T66);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T67);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -678,34 +653,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T60);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T61);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T62);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T63);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T64);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T65);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T66);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T67);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -714,24 +688,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -740,24 +713,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -766,24 +738,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -792,15 +763,15 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00400000 => {
@@ -842,10 +813,9 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -854,94 +824,93 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(8));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T44);
-            let s16: u128 = !s11 & 0xff;
-            v[17] = b.konst(Width::new(8), s16);
+            let s17: u128 = !s11 & 0xff;
+            v[18] = b.konst(Width::new(8), s17);
             tab::run(b, &mut v, &T72);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T46);
-            let s26: u128 = !s11 & 0xff;
-            v[27] = b.konst(Width::new(8), s26);
+            let s28: u128 = !s11 & 0xff;
+            v[29] = b.konst(Width::new(8), s28);
             tab::run(b, &mut v, &T73);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T48);
-            let s38: u128 = !s11 & 0xff;
-            v[39] = b.konst(Width::new(8), s38);
+            let s41: u128 = !s11 & 0xff;
+            v[42] = b.konst(Width::new(8), s41);
             tab::run(b, &mut v, &T74);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T50);
-            let s50: u128 = !s11 & 0xff;
-            v[51] = b.konst(Width::new(8), s50);
+            let s54: u128 = !s11 & 0xff;
+            v[55] = b.konst(Width::new(8), s54);
             tab::run(b, &mut v, &T75);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T52);
-            let s62: u128 = !s11 & 0xff;
-            v[63] = b.konst(Width::new(8), s62);
+            let s67: u128 = !s11 & 0xff;
+            v[68] = b.konst(Width::new(8), s67);
             tab::run(b, &mut v, &T76);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T54);
-            let s74: u128 = !s11 & 0xff;
-            v[75] = b.konst(Width::new(8), s74);
+            let s80: u128 = !s11 & 0xff;
+            v[81] = b.konst(Width::new(8), s80);
             tab::run(b, &mut v, &T77);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T56);
-            let s86: u128 = !s11 & 0xff;
-            v[87] = b.konst(Width::new(8), s86);
+            let s93: u128 = !s11 & 0xff;
+            v[94] = b.konst(Width::new(8), s93);
             tab::run(b, &mut v, &T78);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T58);
-            let s98: u128 = !s11 & 0xff;
-            v[99] = b.konst(Width::new(8), s98);
+            let s106: u128 = !s11 & 0xff;
+            v[107] = b.konst(Width::new(8), s106);
             tab::run(b, &mut v, &T79);
-            v[107] = b.konst(Width::new(128), (s8) as u128);
+            v[115] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T80);
-            let s110: u128 = !s11 & 0xff;
-            v[111] = b.konst(Width::new(8), s110);
+            let s119: u128 = !s11 & 0xff;
+            v[120] = b.konst(Width::new(8), s119);
             tab::run(b, &mut v, &T81);
-            v[119] = b.konst(Width::new(128), (s8) as u128);
+            v[128] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T82);
-            let s122: u128 = !s11 & 0xff;
-            v[123] = b.konst(Width::new(8), s122);
+            let s132: u128 = !s11 & 0xff;
+            v[133] = b.konst(Width::new(8), s132);
             tab::run(b, &mut v, &T83);
-            v[131] = b.konst(Width::new(128), (s8) as u128);
+            v[141] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T84);
-            let s134: u128 = !s11 & 0xff;
-            v[135] = b.konst(Width::new(8), s134);
+            let s145: u128 = !s11 & 0xff;
+            v[146] = b.konst(Width::new(8), s145);
             tab::run(b, &mut v, &T85);
-            v[143] = b.konst(Width::new(128), (s8) as u128);
+            v[154] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T86);
-            let s146: u128 = !s11 & 0xff;
-            v[147] = b.konst(Width::new(8), s146);
-            tab::run(b, &mut v, &T87);
-            v[155] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T88);
             let s158: u128 = !s11 & 0xff;
             v[159] = b.konst(Width::new(8), s158);
-            tab::run(b, &mut v, &T89);
+            tab::run(b, &mut v, &T87);
             v[167] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T88);
+            let s171: u128 = !s11 & 0xff;
+            v[172] = b.konst(Width::new(8), s171);
+            tab::run(b, &mut v, &T89);
+            v[180] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T90);
-            let s170: u128 = !s11 & 0xff;
-            v[171] = b.konst(Width::new(8), s170);
+            let s184: u128 = !s11 & 0xff;
+            v[185] = b.konst(Width::new(8), s184);
             tab::run(b, &mut v, &T91);
-            v[179] = b.konst(Width::new(128), (s8) as u128);
+            v[193] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T92);
-            let s182: u128 = !s11 & 0xff;
-            v[183] = b.konst(Width::new(8), s182);
+            let s197: u128 = !s11 & 0xff;
+            v[198] = b.konst(Width::new(8), s197);
             tab::run(b, &mut v, &T93);
-            v[191] = b.konst(Width::new(128), (s8) as u128);
+            v[206] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T94);
-            let s194: u128 = !s11 & 0xff;
-            v[195] = b.konst(Width::new(8), s194);
+            let s210: u128 = !s11 & 0xff;
+            v[211] = b.konst(Width::new(8), s210);
             tab::run(b, &mut v, &T95);
-            st.v_set(b, s4 as u32, v[199], None);
+            st.v_set(b, s4 as u32, v[215], None);
             Ok(())
         }
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -950,54 +919,53 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T60);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T96);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T62);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T97);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T64);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T98);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T66);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T99);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T100);
-            let s62: u128 = !s11 & 0xffff;
-            v[63] = b.konst(Width::new(16), s62);
+            let s67: u128 = !s11 & 0xffff;
+            v[68] = b.konst(Width::new(16), s67);
             tab::run(b, &mut v, &T101);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T102);
-            let s74: u128 = !s11 & 0xffff;
-            v[75] = b.konst(Width::new(16), s74);
+            let s80: u128 = !s11 & 0xffff;
+            v[81] = b.konst(Width::new(16), s80);
             tab::run(b, &mut v, &T103);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T104);
-            let s86: u128 = !s11 & 0xffff;
-            v[87] = b.konst(Width::new(16), s86);
+            let s93: u128 = !s11 & 0xffff;
+            v[94] = b.konst(Width::new(16), s93);
             tab::run(b, &mut v, &T105);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T106);
-            let s98: u128 = !s11 & 0xffff;
-            v[99] = b.konst(Width::new(16), s98);
+            let s106: u128 = !s11 & 0xffff;
+            v[107] = b.konst(Width::new(16), s106);
             tab::run(b, &mut v, &T107);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1006,54 +974,53 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T60);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T96);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T62);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T97);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T64);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T98);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T66);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T99);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T100);
-            let s62: u128 = !s11 & 0xffff;
-            v[63] = b.konst(Width::new(16), s62);
+            let s67: u128 = !s11 & 0xffff;
+            v[68] = b.konst(Width::new(16), s67);
             tab::run(b, &mut v, &T101);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T102);
-            let s74: u128 = !s11 & 0xffff;
-            v[75] = b.konst(Width::new(16), s74);
+            let s80: u128 = !s11 & 0xffff;
+            v[81] = b.konst(Width::new(16), s80);
             tab::run(b, &mut v, &T103);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T104);
-            let s86: u128 = !s11 & 0xffff;
-            v[87] = b.konst(Width::new(16), s86);
+            let s93: u128 = !s11 & 0xffff;
+            v[94] = b.konst(Width::new(16), s93);
             tab::run(b, &mut v, &T105);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T106);
-            let s98: u128 = !s11 & 0xffff;
-            v[99] = b.konst(Width::new(16), s98);
+            let s106: u128 = !s11 & 0xffff;
+            v[107] = b.konst(Width::new(16), s106);
             tab::run(b, &mut v, &T107);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1062,34 +1029,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T110);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T112);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1098,34 +1064,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T110);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T112);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1134,34 +1099,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T110);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T112);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1170,34 +1134,33 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T68);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T70);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T110);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T112);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1206,24 +1169,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1232,24 +1194,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1258,24 +1219,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1284,24 +1244,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1310,24 +1269,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1336,24 +1294,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1362,24 +1319,23 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1388,15 +1344,15 @@ pub(super) fn SLI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T114);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T116);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -1421,10 +1377,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1474,10 +1429,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1507,10 +1461,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1540,10 +1493,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1563,10 +1515,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1586,10 +1537,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1609,10 +1559,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -1668,10 +1617,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1761,10 +1709,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1814,10 +1761,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1867,10 +1813,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1900,10 +1845,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1933,10 +1877,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1966,10 +1909,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -1999,10 +1941,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2022,10 +1963,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2045,10 +1985,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2068,10 +2007,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2091,10 +2029,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2114,10 +2051,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2137,10 +2073,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2160,10 +2095,9 @@ pub(super) fn SQSHLU_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2202,10 +2136,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2255,10 +2188,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2288,10 +2220,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2321,10 +2252,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2344,10 +2274,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2367,10 +2296,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2390,10 +2318,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2449,10 +2376,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2542,10 +2468,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2595,10 +2520,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2648,10 +2572,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2681,10 +2604,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2714,10 +2636,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2747,10 +2668,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2780,10 +2700,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2803,10 +2722,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2826,10 +2744,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2849,10 +2766,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2872,10 +2788,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2895,10 +2810,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2918,10 +2832,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2941,10 +2854,9 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -2971,7 +2883,7 @@ pub(super) fn SQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 200];
+    let mut v = vec![relift_ir::Value(0); 216];
     const ENC: Encoding = Encoding::SRI_asimdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -2983,10 +2895,9 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -2995,54 +2906,53 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(8));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T236);
-            let s16: u128 = !s11 & 0xff;
-            v[17] = b.konst(Width::new(8), s16);
+            let s17: u128 = !s11 & 0xff;
+            v[18] = b.konst(Width::new(8), s17);
             tab::run(b, &mut v, &T45);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T237);
-            let s26: u128 = !s11 & 0xff;
-            v[27] = b.konst(Width::new(8), s26);
+            let s28: u128 = !s11 & 0xff;
+            v[29] = b.konst(Width::new(8), s28);
             tab::run(b, &mut v, &T47);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T238);
-            let s38: u128 = !s11 & 0xff;
-            v[39] = b.konst(Width::new(8), s38);
+            let s41: u128 = !s11 & 0xff;
+            v[42] = b.konst(Width::new(8), s41);
             tab::run(b, &mut v, &T49);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T239);
-            let s50: u128 = !s11 & 0xff;
-            v[51] = b.konst(Width::new(8), s50);
+            let s54: u128 = !s11 & 0xff;
+            v[55] = b.konst(Width::new(8), s54);
             tab::run(b, &mut v, &T51);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T240);
-            let s62: u128 = !s11 & 0xff;
-            v[63] = b.konst(Width::new(8), s62);
+            let s67: u128 = !s11 & 0xff;
+            v[68] = b.konst(Width::new(8), s67);
             tab::run(b, &mut v, &T53);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T241);
-            let s74: u128 = !s11 & 0xff;
-            v[75] = b.konst(Width::new(8), s74);
+            let s80: u128 = !s11 & 0xff;
+            v[81] = b.konst(Width::new(8), s80);
             tab::run(b, &mut v, &T55);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T242);
-            let s86: u128 = !s11 & 0xff;
-            v[87] = b.konst(Width::new(8), s86);
+            let s93: u128 = !s11 & 0xff;
+            v[94] = b.konst(Width::new(8), s93);
             tab::run(b, &mut v, &T57);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T243);
-            let s98: u128 = !s11 & 0xff;
-            v[99] = b.konst(Width::new(8), s98);
+            let s106: u128 = !s11 & 0xff;
+            v[107] = b.konst(Width::new(8), s106);
             tab::run(b, &mut v, &T59);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3051,34 +2961,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T244);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T61);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T245);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T63);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T246);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T65);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T247);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T67);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3087,34 +2996,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T244);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T61);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T245);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T63);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T246);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T65);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T247);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T67);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3123,24 +3031,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3149,24 +3056,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3175,24 +3081,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3201,15 +3106,15 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T69);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T71);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x00400000 => {
@@ -3251,10 +3156,9 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3263,94 +3167,93 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(8));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T236);
-            let s16: u128 = !s11 & 0xff;
-            v[17] = b.konst(Width::new(8), s16);
+            let s17: u128 = !s11 & 0xff;
+            v[18] = b.konst(Width::new(8), s17);
             tab::run(b, &mut v, &T72);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T237);
-            let s26: u128 = !s11 & 0xff;
-            v[27] = b.konst(Width::new(8), s26);
+            let s28: u128 = !s11 & 0xff;
+            v[29] = b.konst(Width::new(8), s28);
             tab::run(b, &mut v, &T73);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T238);
-            let s38: u128 = !s11 & 0xff;
-            v[39] = b.konst(Width::new(8), s38);
+            let s41: u128 = !s11 & 0xff;
+            v[42] = b.konst(Width::new(8), s41);
             tab::run(b, &mut v, &T74);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T239);
-            let s50: u128 = !s11 & 0xff;
-            v[51] = b.konst(Width::new(8), s50);
+            let s54: u128 = !s11 & 0xff;
+            v[55] = b.konst(Width::new(8), s54);
             tab::run(b, &mut v, &T75);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T240);
-            let s62: u128 = !s11 & 0xff;
-            v[63] = b.konst(Width::new(8), s62);
+            let s67: u128 = !s11 & 0xff;
+            v[68] = b.konst(Width::new(8), s67);
             tab::run(b, &mut v, &T76);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T241);
-            let s74: u128 = !s11 & 0xff;
-            v[75] = b.konst(Width::new(8), s74);
+            let s80: u128 = !s11 & 0xff;
+            v[81] = b.konst(Width::new(8), s80);
             tab::run(b, &mut v, &T77);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T242);
-            let s86: u128 = !s11 & 0xff;
-            v[87] = b.konst(Width::new(8), s86);
+            let s93: u128 = !s11 & 0xff;
+            v[94] = b.konst(Width::new(8), s93);
             tab::run(b, &mut v, &T78);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T243);
-            let s98: u128 = !s11 & 0xff;
-            v[99] = b.konst(Width::new(8), s98);
+            let s106: u128 = !s11 & 0xff;
+            v[107] = b.konst(Width::new(8), s106);
             tab::run(b, &mut v, &T79);
-            v[107] = b.konst(Width::new(128), (s8) as u128);
+            v[115] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T250);
-            let s110: u128 = !s11 & 0xff;
-            v[111] = b.konst(Width::new(8), s110);
+            let s119: u128 = !s11 & 0xff;
+            v[120] = b.konst(Width::new(8), s119);
             tab::run(b, &mut v, &T81);
-            v[119] = b.konst(Width::new(128), (s8) as u128);
+            v[128] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T251);
-            let s122: u128 = !s11 & 0xff;
-            v[123] = b.konst(Width::new(8), s122);
+            let s132: u128 = !s11 & 0xff;
+            v[133] = b.konst(Width::new(8), s132);
             tab::run(b, &mut v, &T83);
-            v[131] = b.konst(Width::new(128), (s8) as u128);
+            v[141] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T252);
-            let s134: u128 = !s11 & 0xff;
-            v[135] = b.konst(Width::new(8), s134);
+            let s145: u128 = !s11 & 0xff;
+            v[146] = b.konst(Width::new(8), s145);
             tab::run(b, &mut v, &T85);
-            v[143] = b.konst(Width::new(128), (s8) as u128);
+            v[154] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T253);
-            let s146: u128 = !s11 & 0xff;
-            v[147] = b.konst(Width::new(8), s146);
-            tab::run(b, &mut v, &T87);
-            v[155] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T254);
             let s158: u128 = !s11 & 0xff;
             v[159] = b.konst(Width::new(8), s158);
-            tab::run(b, &mut v, &T89);
+            tab::run(b, &mut v, &T87);
             v[167] = b.konst(Width::new(128), (s8) as u128);
+            tab::run(b, &mut v, &T254);
+            let s171: u128 = !s11 & 0xff;
+            v[172] = b.konst(Width::new(8), s171);
+            tab::run(b, &mut v, &T89);
+            v[180] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T255);
-            let s170: u128 = !s11 & 0xff;
-            v[171] = b.konst(Width::new(8), s170);
+            let s184: u128 = !s11 & 0xff;
+            v[185] = b.konst(Width::new(8), s184);
             tab::run(b, &mut v, &T91);
-            v[179] = b.konst(Width::new(128), (s8) as u128);
+            v[193] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T256);
-            let s182: u128 = !s11 & 0xff;
-            v[183] = b.konst(Width::new(8), s182);
+            let s197: u128 = !s11 & 0xff;
+            v[198] = b.konst(Width::new(8), s197);
             tab::run(b, &mut v, &T93);
-            v[191] = b.konst(Width::new(128), (s8) as u128);
+            v[206] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T257);
-            let s194: u128 = !s11 & 0xff;
-            v[195] = b.konst(Width::new(8), s194);
+            let s210: u128 = !s11 & 0xff;
+            v[211] = b.konst(Width::new(8), s210);
             tab::run(b, &mut v, &T95);
-            st.v_set(b, s4 as u32, v[199], None);
+            st.v_set(b, s4 as u32, v[215], None);
             Ok(())
         }
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3359,54 +3262,53 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T244);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T96);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T245);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T97);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T246);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T98);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T247);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T99);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T258);
-            let s62: u128 = !s11 & 0xffff;
-            v[63] = b.konst(Width::new(16), s62);
+            let s67: u128 = !s11 & 0xffff;
+            v[68] = b.konst(Width::new(16), s67);
             tab::run(b, &mut v, &T101);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T259);
-            let s74: u128 = !s11 & 0xffff;
-            v[75] = b.konst(Width::new(16), s74);
+            let s80: u128 = !s11 & 0xffff;
+            v[81] = b.konst(Width::new(16), s80);
             tab::run(b, &mut v, &T103);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T260);
-            let s86: u128 = !s11 & 0xffff;
-            v[87] = b.konst(Width::new(16), s86);
+            let s93: u128 = !s11 & 0xffff;
+            v[94] = b.konst(Width::new(16), s93);
             tab::run(b, &mut v, &T105);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T261);
-            let s98: u128 = !s11 & 0xffff;
-            v[99] = b.konst(Width::new(16), s98);
+            let s106: u128 = !s11 & 0xffff;
+            v[107] = b.konst(Width::new(16), s106);
             tab::run(b, &mut v, &T107);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3415,54 +3317,53 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(16));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T244);
-            let s16: u128 = !s11 & 0xffff;
-            v[17] = b.konst(Width::new(16), s16);
+            let s17: u128 = !s11 & 0xffff;
+            v[18] = b.konst(Width::new(16), s17);
             tab::run(b, &mut v, &T96);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T245);
-            let s26: u128 = !s11 & 0xffff;
-            v[27] = b.konst(Width::new(16), s26);
+            let s28: u128 = !s11 & 0xffff;
+            v[29] = b.konst(Width::new(16), s28);
             tab::run(b, &mut v, &T97);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T246);
-            let s38: u128 = !s11 & 0xffff;
-            v[39] = b.konst(Width::new(16), s38);
+            let s41: u128 = !s11 & 0xffff;
+            v[42] = b.konst(Width::new(16), s41);
             tab::run(b, &mut v, &T98);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T247);
-            let s50: u128 = !s11 & 0xffff;
-            v[51] = b.konst(Width::new(16), s50);
+            let s54: u128 = !s11 & 0xffff;
+            v[55] = b.konst(Width::new(16), s54);
             tab::run(b, &mut v, &T99);
-            v[59] = b.konst(Width::new(128), (s8) as u128);
+            v[63] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T258);
-            let s62: u128 = !s11 & 0xffff;
-            v[63] = b.konst(Width::new(16), s62);
+            let s67: u128 = !s11 & 0xffff;
+            v[68] = b.konst(Width::new(16), s67);
             tab::run(b, &mut v, &T101);
-            v[71] = b.konst(Width::new(128), (s8) as u128);
+            v[76] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T259);
-            let s74: u128 = !s11 & 0xffff;
-            v[75] = b.konst(Width::new(16), s74);
+            let s80: u128 = !s11 & 0xffff;
+            v[81] = b.konst(Width::new(16), s80);
             tab::run(b, &mut v, &T103);
-            v[83] = b.konst(Width::new(128), (s8) as u128);
+            v[89] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T260);
-            let s86: u128 = !s11 & 0xffff;
-            v[87] = b.konst(Width::new(16), s86);
+            let s93: u128 = !s11 & 0xffff;
+            v[94] = b.konst(Width::new(16), s93);
             tab::run(b, &mut v, &T105);
-            v[95] = b.konst(Width::new(128), (s8) as u128);
+            v[102] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T261);
-            let s98: u128 = !s11 & 0xffff;
-            v[99] = b.konst(Width::new(16), s98);
+            let s106: u128 = !s11 & 0xffff;
+            v[107] = b.konst(Width::new(16), s106);
             tab::run(b, &mut v, &T107);
-            st.v_set(b, s4 as u32, v[103], None);
+            st.v_set(b, s4 as u32, v[111], None);
             Ok(())
         }
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3471,34 +3372,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T262);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T263);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3507,34 +3407,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T262);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T263);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3543,34 +3442,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T262);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T263);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3579,34 +3477,33 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(32));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T248);
-            let s16: u128 = !s11 & 0xffffffff;
-            v[17] = b.konst(Width::new(32), s16);
+            let s17: u128 = !s11 & 0xffffffff;
+            v[18] = b.konst(Width::new(32), s17);
             tab::run(b, &mut v, &T108);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T249);
-            let s26: u128 = !s11 & 0xffffffff;
-            v[27] = b.konst(Width::new(32), s26);
+            let s28: u128 = !s11 & 0xffffffff;
+            v[29] = b.konst(Width::new(32), s28);
             tab::run(b, &mut v, &T109);
-            v[35] = b.konst(Width::new(128), (s8) as u128);
+            v[37] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T262);
-            let s38: u128 = !s11 & 0xffffffff;
-            v[39] = b.konst(Width::new(32), s38);
+            let s41: u128 = !s11 & 0xffffffff;
+            v[42] = b.konst(Width::new(32), s41);
             tab::run(b, &mut v, &T111);
-            v[47] = b.konst(Width::new(128), (s8) as u128);
+            v[50] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T263);
-            let s50: u128 = !s11 & 0xffffffff;
-            v[51] = b.konst(Width::new(32), s50);
+            let s54: u128 = !s11 & 0xffffffff;
+            v[55] = b.konst(Width::new(32), s54);
             tab::run(b, &mut v, &T113);
-            st.v_set(b, s4 as u32, v[55], None);
+            st.v_set(b, s4 as u32, v[59], None);
             Ok(())
         }
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3615,24 +3512,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3641,24 +3537,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3667,24 +3562,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3693,24 +3587,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3719,24 +3612,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3745,24 +3637,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3771,24 +3662,23 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -3797,15 +3687,15 @@ pub(super) fn SRI_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
             v[12] = b.extract(v[9], 0, Width::new(64));
             v[13] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T264);
-            let s16: u128 = !s11 & 0xffffffffffffffff;
-            v[17] = b.konst(Width::new(64), s16);
+            let s17: u128 = !s11 & 0xffffffffffffffff;
+            v[18] = b.konst(Width::new(64), s17);
             tab::run(b, &mut v, &T115);
-            v[23] = b.konst(Width::new(128), (s8) as u128);
+            v[24] = b.konst(Width::new(128), (s8) as u128);
             tab::run(b, &mut v, &T265);
-            let s26: u128 = !s11 & 0xffffffffffffffff;
-            v[27] = b.konst(Width::new(64), s26);
+            let s28: u128 = !s11 & 0xffffffffffffffff;
+            v[29] = b.konst(Width::new(64), s28);
             tab::run(b, &mut v, &T117);
-            st.v_set(b, s4 as u32, v[31], None);
+            st.v_set(b, s4 as u32, v[33], None);
             Ok(())
         }
         _ => unreachable!(),
@@ -3830,10 +3720,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3892,10 +3781,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3930,10 +3818,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3968,10 +3855,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -3994,10 +3880,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4020,10 +3905,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4046,10 +3930,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4108,10 +3991,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4218,10 +4100,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4280,10 +4161,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4342,10 +4222,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4380,10 +4259,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4418,10 +4296,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4456,10 +4333,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4494,10 +4370,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4520,10 +4395,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4546,10 +4420,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4572,10 +4445,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4598,10 +4470,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4624,10 +4495,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4650,10 +4520,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4676,10 +4545,9 @@ pub(super) fn SRSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -4721,10 +4589,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4784,10 +4651,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4823,10 +4689,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4862,10 +4727,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4889,10 +4753,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4916,10 +4779,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4943,10 +4805,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5006,10 +4867,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5117,10 +4977,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5180,10 +5039,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5243,10 +5101,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5282,10 +5139,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5321,10 +5177,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5360,10 +5215,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5399,10 +5253,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5426,10 +5279,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5453,10 +5305,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5480,10 +5331,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5507,10 +5357,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5534,10 +5383,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5561,10 +5409,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5588,10 +5435,9 @@ pub(super) fn SRSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -5634,12 +5480,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x1u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((8i128));
             let s11: bool = s7 == (0i128);
@@ -5678,12 +5523,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x2u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((16i128));
             let s11: bool = s7 == (0i128);
@@ -5710,12 +5554,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x3u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((16i128));
             let s11: bool = s7 == (0i128);
@@ -5742,12 +5585,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x4u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -5768,12 +5610,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x5u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -5794,12 +5635,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x6u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -5820,12 +5660,11 @@ pub(super) fn SSHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x7u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -5897,10 +5736,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5927,10 +5765,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5949,10 +5786,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5971,10 +5807,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5989,10 +5824,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6007,10 +5841,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6025,10 +5858,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6079,10 +5911,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6125,10 +5956,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6155,10 +5985,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6185,10 +6014,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6207,10 +6035,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6229,10 +6056,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6251,10 +6077,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6273,10 +6098,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6291,10 +6115,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6309,10 +6132,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6327,10 +6149,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6345,10 +6166,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6363,10 +6183,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6381,10 +6200,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6399,10 +6217,9 @@ pub(super) fn SSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6436,10 +6253,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6467,10 +6283,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6490,10 +6305,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6513,10 +6327,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6532,10 +6345,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6551,10 +6363,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6570,10 +6381,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -6625,10 +6435,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6672,10 +6481,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6703,10 +6511,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6734,10 +6541,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6757,10 +6563,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6780,10 +6585,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6803,10 +6607,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6826,10 +6629,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6845,10 +6647,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6864,10 +6665,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6883,10 +6683,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6902,10 +6701,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6921,10 +6719,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6940,10 +6737,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6959,10 +6755,9 @@ pub(super) fn SSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -6997,10 +6792,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7050,10 +6844,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7083,10 +6876,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7116,10 +6908,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7139,10 +6930,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7162,10 +6952,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7185,10 +6974,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7244,10 +7032,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7337,10 +7124,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7390,10 +7176,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7443,10 +7228,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7476,10 +7260,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7509,10 +7292,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7542,10 +7324,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7575,10 +7356,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7598,10 +7378,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7621,10 +7400,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7644,10 +7422,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7667,10 +7444,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7690,10 +7466,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7713,10 +7488,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7736,10 +7510,9 @@ pub(super) fn UQSHL_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -7778,10 +7551,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7840,10 +7612,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7878,10 +7649,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7916,10 +7686,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7942,10 +7711,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7968,10 +7736,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7994,10 +7761,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8056,10 +7822,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8166,10 +7931,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8228,10 +7992,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8290,10 +8053,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8328,10 +8090,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8366,10 +8127,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8404,10 +8164,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8442,10 +8201,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8468,10 +8226,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8494,10 +8251,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8520,10 +8276,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8546,10 +8301,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8572,10 +8326,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8598,10 +8351,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8624,10 +8376,9 @@ pub(super) fn URSHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -8669,10 +8420,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8732,10 +8482,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8771,10 +8520,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8810,10 +8558,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8837,10 +8584,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8864,10 +8610,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8891,10 +8636,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8954,10 +8698,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9065,10 +8808,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9128,10 +8870,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9191,10 +8932,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9230,10 +8970,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9269,10 +9008,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9308,10 +9046,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9347,10 +9084,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9374,10 +9110,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9401,10 +9136,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9428,10 +9162,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9455,10 +9188,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9482,10 +9214,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9509,10 +9240,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9536,10 +9266,9 @@ pub(super) fn URSRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -9582,12 +9311,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x1u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((8i128));
             let s11: bool = s7 == (0i128);
@@ -9626,12 +9354,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x2u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((16i128));
             let s11: bool = s7 == (0i128);
@@ -9658,12 +9385,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x3u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((16i128));
             let s11: bool = s7 == (0i128);
@@ -9690,12 +9416,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x4u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -9716,12 +9441,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x5u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -9742,12 +9466,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x6u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -9768,12 +9491,11 @@ pub(super) fn USHLL_asimdshf_L(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
             let s7: i128 = s4 as i128;
-            let s8: u128 = (0x7u128 << 3) | s3;
+            let s8: u128 = (w >> 16) & 0x7f;
             let s9: i128 = s8 as i128;
             let s10: i128 = s9.wrapping_sub((32i128));
             let s11: bool = s7 == (0i128);
@@ -9845,10 +9567,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9875,10 +9596,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9897,10 +9617,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9919,10 +9638,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9937,10 +9655,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9955,10 +9672,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -9973,10 +9689,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10027,10 +9742,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10073,10 +9787,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10103,10 +9816,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10133,10 +9845,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10155,10 +9866,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10177,10 +9887,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10199,10 +9908,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10221,10 +9929,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10239,10 +9946,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10257,10 +9963,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10275,10 +9980,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10293,10 +9997,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10311,10 +10014,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10329,10 +10031,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10347,10 +10048,9 @@ pub(super) fn USHR_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10384,10 +10084,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10415,10 +10114,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10438,10 +10136,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10461,10 +10158,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10480,10 +10176,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10499,10 +10194,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10518,10 +10212,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -10573,10 +10266,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10620,10 +10312,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10651,10 +10342,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10682,10 +10372,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10705,10 +10394,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10728,10 +10416,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10751,10 +10438,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10774,10 +10460,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10793,10 +10478,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10812,10 +10496,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10831,10 +10514,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10850,10 +10532,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10869,10 +10550,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10888,10 +10568,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10907,10 +10586,9 @@ pub(super) fn USRA_asimdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
         0x40780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (128i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 128);
@@ -10967,1037 +10645,1111 @@ pub(crate) fn layout(enc: Encoding, word: u32, va: crate::cpu::Va) -> Option<Gen
 }
 
 /// Table 0.
-static T0: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(56), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 8, Width::new(8)),
+static T0: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(8)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(56), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 8, Width::new(8)),
 ];
 
 /// Table 1.
-static T1: [Op; 6] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 16, Width::new(48)),
-    Op::Concat(19, 18, 17),
-    Op::Extract(20, 14, 0, Width::new(8)),
-    Op::Concat(21, 19, 20),
-    Op::Extract(22, 9, 16, Width::new(8)),
+static T1: [Op; 7] = [
+    Op::Extract(18, 17, 0, Width::new(8)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 16, Width::new(48)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 15, 0, Width::new(8)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 9, 16, Width::new(8)),
 ];
 
 /// Table 2.
-static T2: [Op; 6] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 21, 24, Width::new(40)),
-    Op::Concat(26, 25, 24),
-    Op::Extract(27, 21, 0, Width::new(16)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 9, 24, Width::new(8)),
+static T2: [Op; 7] = [
+    Op::Extract(26, 25, 0, Width::new(8)),
+    Op::Bin(27, BinOp::Shl, 24, 26),
+    Op::Extract(28, 23, 24, Width::new(40)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 23, 0, Width::new(16)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 9, 24, Width::new(8)),
 ];
 
 /// Table 3.
-static T3: [Op; 6] = [
-    Op::Bin(31, BinOp::Shl, 29, 30),
-    Op::Extract(32, 28, 32, Width::new(32)),
-    Op::Concat(33, 32, 31),
-    Op::Extract(34, 28, 0, Width::new(24)),
-    Op::Concat(35, 33, 34),
-    Op::Extract(36, 9, 32, Width::new(8)),
+static T3: [Op; 7] = [
+    Op::Extract(34, 33, 0, Width::new(8)),
+    Op::Bin(35, BinOp::Shl, 32, 34),
+    Op::Extract(36, 31, 32, Width::new(32)),
+    Op::Concat(37, 36, 35),
+    Op::Extract(38, 31, 0, Width::new(24)),
+    Op::Concat(39, 37, 38),
+    Op::Extract(40, 9, 32, Width::new(8)),
 ];
 
 /// Table 4.
-static T4: [Op; 6] = [
-    Op::Bin(38, BinOp::Shl, 36, 37),
-    Op::Extract(39, 35, 40, Width::new(24)),
-    Op::Concat(40, 39, 38),
-    Op::Extract(41, 35, 0, Width::new(32)),
-    Op::Concat(42, 40, 41),
-    Op::Extract(43, 9, 40, Width::new(8)),
+static T4: [Op; 7] = [
+    Op::Extract(42, 41, 0, Width::new(8)),
+    Op::Bin(43, BinOp::Shl, 40, 42),
+    Op::Extract(44, 39, 40, Width::new(24)),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 39, 0, Width::new(32)),
+    Op::Concat(47, 45, 46),
+    Op::Extract(48, 9, 40, Width::new(8)),
 ];
 
 /// Table 5.
-static T5: [Op; 6] = [
-    Op::Bin(45, BinOp::Shl, 43, 44),
-    Op::Extract(46, 42, 48, Width::new(16)),
-    Op::Concat(47, 46, 45),
-    Op::Extract(48, 42, 0, Width::new(40)),
-    Op::Concat(49, 47, 48),
-    Op::Extract(50, 9, 48, Width::new(8)),
+static T5: [Op; 7] = [
+    Op::Extract(50, 49, 0, Width::new(8)),
+    Op::Bin(51, BinOp::Shl, 48, 50),
+    Op::Extract(52, 47, 48, Width::new(16)),
+    Op::Concat(53, 52, 51),
+    Op::Extract(54, 47, 0, Width::new(40)),
+    Op::Concat(55, 53, 54),
+    Op::Extract(56, 9, 48, Width::new(8)),
 ];
 
 /// Table 6.
-static T6: [Op; 6] = [
-    Op::Bin(52, BinOp::Shl, 50, 51),
-    Op::Extract(53, 49, 56, Width::new(8)),
-    Op::Concat(54, 53, 52),
-    Op::Extract(55, 49, 0, Width::new(48)),
-    Op::Concat(56, 54, 55),
-    Op::Extract(57, 9, 56, Width::new(8)),
+static T6: [Op; 7] = [
+    Op::Extract(58, 57, 0, Width::new(8)),
+    Op::Bin(59, BinOp::Shl, 56, 58),
+    Op::Extract(60, 55, 56, Width::new(8)),
+    Op::Concat(61, 60, 59),
+    Op::Extract(62, 55, 0, Width::new(48)),
+    Op::Concat(63, 61, 62),
+    Op::Extract(64, 9, 56, Width::new(8)),
 ];
 
 /// Table 7.
-static T7: [Op; 3] = [
-    Op::Bin(59, BinOp::Shl, 57, 58),
-    Op::Extract(60, 56, 0, Width::new(56)),
-    Op::Concat(61, 59, 60),
+static T7: [Op; 4] = [
+    Op::Extract(66, 65, 0, Width::new(8)),
+    Op::Bin(67, BinOp::Shl, 64, 66),
+    Op::Extract(68, 63, 0, Width::new(56)),
+    Op::Concat(69, 67, 68),
 ];
 
 /// Table 8.
-static T8: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(48), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 16, Width::new(16)),
+static T8: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(16)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(48), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 16, Width::new(16)),
 ];
 
 /// Table 9.
-static T9: [Op; 6] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 32, Width::new(32)),
-    Op::Concat(19, 18, 17),
-    Op::Extract(20, 14, 0, Width::new(16)),
-    Op::Concat(21, 19, 20),
-    Op::Extract(22, 9, 32, Width::new(16)),
+static T9: [Op; 7] = [
+    Op::Extract(18, 17, 0, Width::new(16)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 32, Width::new(32)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 15, 0, Width::new(16)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 9, 32, Width::new(16)),
 ];
 
 /// Table 10.
-static T10: [Op; 6] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 21, 48, Width::new(16)),
-    Op::Concat(26, 25, 24),
-    Op::Extract(27, 21, 0, Width::new(32)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 9, 48, Width::new(16)),
+static T10: [Op; 7] = [
+    Op::Extract(26, 25, 0, Width::new(16)),
+    Op::Bin(27, BinOp::Shl, 24, 26),
+    Op::Extract(28, 23, 48, Width::new(16)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 23, 0, Width::new(32)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 9, 48, Width::new(16)),
 ];
 
 /// Table 11.
-static T11: [Op; 3] = [
-    Op::Bin(31, BinOp::Shl, 29, 30),
-    Op::Extract(32, 28, 0, Width::new(48)),
-    Op::Concat(33, 31, 32),
+static T11: [Op; 4] = [
+    Op::Extract(34, 33, 0, Width::new(16)),
+    Op::Bin(35, BinOp::Shl, 32, 34),
+    Op::Extract(36, 31, 0, Width::new(48)),
+    Op::Concat(37, 35, 36),
 ];
 
 /// Table 12.
-static T12: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(32), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 32, Width::new(32)),
+static T12: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(32)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(32), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 32, Width::new(32)),
 ];
 
 /// Table 13.
-static T13: [Op; 3] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 0, Width::new(32)),
-    Op::Concat(19, 17, 18),
+static T13: [Op; 4] = [
+    Op::Extract(18, 17, 0, Width::new(32)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 0, Width::new(32)),
+    Op::Concat(21, 19, 20),
 ];
 
 /// Table 14.
-static T14: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(120), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 8, Width::new(8)),
+static T14: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(8)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(120), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 8, Width::new(8)),
 ];
 
 /// Table 15.
-static T15: [Op; 6] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 16, Width::new(112)),
-    Op::Concat(19, 18, 17),
-    Op::Extract(20, 14, 0, Width::new(8)),
-    Op::Concat(21, 19, 20),
-    Op::Extract(22, 9, 16, Width::new(8)),
+static T15: [Op; 7] = [
+    Op::Extract(18, 17, 0, Width::new(8)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 16, Width::new(112)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 15, 0, Width::new(8)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 9, 16, Width::new(8)),
 ];
 
 /// Table 16.
-static T16: [Op; 6] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 21, 24, Width::new(104)),
-    Op::Concat(26, 25, 24),
-    Op::Extract(27, 21, 0, Width::new(16)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 9, 24, Width::new(8)),
+static T16: [Op; 7] = [
+    Op::Extract(26, 25, 0, Width::new(8)),
+    Op::Bin(27, BinOp::Shl, 24, 26),
+    Op::Extract(28, 23, 24, Width::new(104)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 23, 0, Width::new(16)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 9, 24, Width::new(8)),
 ];
 
 /// Table 17.
-static T17: [Op; 6] = [
-    Op::Bin(31, BinOp::Shl, 29, 30),
-    Op::Extract(32, 28, 32, Width::new(96)),
-    Op::Concat(33, 32, 31),
-    Op::Extract(34, 28, 0, Width::new(24)),
-    Op::Concat(35, 33, 34),
-    Op::Extract(36, 9, 32, Width::new(8)),
+static T17: [Op; 7] = [
+    Op::Extract(34, 33, 0, Width::new(8)),
+    Op::Bin(35, BinOp::Shl, 32, 34),
+    Op::Extract(36, 31, 32, Width::new(96)),
+    Op::Concat(37, 36, 35),
+    Op::Extract(38, 31, 0, Width::new(24)),
+    Op::Concat(39, 37, 38),
+    Op::Extract(40, 9, 32, Width::new(8)),
 ];
 
 /// Table 18.
-static T18: [Op; 6] = [
-    Op::Bin(38, BinOp::Shl, 36, 37),
-    Op::Extract(39, 35, 40, Width::new(88)),
-    Op::Concat(40, 39, 38),
-    Op::Extract(41, 35, 0, Width::new(32)),
-    Op::Concat(42, 40, 41),
-    Op::Extract(43, 9, 40, Width::new(8)),
+static T18: [Op; 7] = [
+    Op::Extract(42, 41, 0, Width::new(8)),
+    Op::Bin(43, BinOp::Shl, 40, 42),
+    Op::Extract(44, 39, 40, Width::new(88)),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 39, 0, Width::new(32)),
+    Op::Concat(47, 45, 46),
+    Op::Extract(48, 9, 40, Width::new(8)),
 ];
 
 /// Table 19.
-static T19: [Op; 6] = [
-    Op::Bin(45, BinOp::Shl, 43, 44),
-    Op::Extract(46, 42, 48, Width::new(80)),
-    Op::Concat(47, 46, 45),
-    Op::Extract(48, 42, 0, Width::new(40)),
-    Op::Concat(49, 47, 48),
-    Op::Extract(50, 9, 48, Width::new(8)),
+static T19: [Op; 7] = [
+    Op::Extract(50, 49, 0, Width::new(8)),
+    Op::Bin(51, BinOp::Shl, 48, 50),
+    Op::Extract(52, 47, 48, Width::new(80)),
+    Op::Concat(53, 52, 51),
+    Op::Extract(54, 47, 0, Width::new(40)),
+    Op::Concat(55, 53, 54),
+    Op::Extract(56, 9, 48, Width::new(8)),
 ];
 
 /// Table 20.
-static T20: [Op; 6] = [
-    Op::Bin(52, BinOp::Shl, 50, 51),
-    Op::Extract(53, 49, 56, Width::new(72)),
-    Op::Concat(54, 53, 52),
-    Op::Extract(55, 49, 0, Width::new(48)),
-    Op::Concat(56, 54, 55),
-    Op::Extract(57, 9, 56, Width::new(8)),
+static T20: [Op; 7] = [
+    Op::Extract(58, 57, 0, Width::new(8)),
+    Op::Bin(59, BinOp::Shl, 56, 58),
+    Op::Extract(60, 55, 56, Width::new(72)),
+    Op::Concat(61, 60, 59),
+    Op::Extract(62, 55, 0, Width::new(48)),
+    Op::Concat(63, 61, 62),
+    Op::Extract(64, 9, 56, Width::new(8)),
 ];
 
 /// Table 21.
-static T21: [Op; 6] = [
-    Op::Bin(59, BinOp::Shl, 57, 58),
-    Op::Extract(60, 56, 64, Width::new(64)),
-    Op::Concat(61, 60, 59),
-    Op::Extract(62, 56, 0, Width::new(56)),
-    Op::Concat(63, 61, 62),
-    Op::Extract(64, 9, 64, Width::new(8)),
+static T21: [Op; 7] = [
+    Op::Extract(66, 65, 0, Width::new(8)),
+    Op::Bin(67, BinOp::Shl, 64, 66),
+    Op::Extract(68, 63, 64, Width::new(64)),
+    Op::Concat(69, 68, 67),
+    Op::Extract(70, 63, 0, Width::new(56)),
+    Op::Concat(71, 69, 70),
+    Op::Extract(72, 9, 64, Width::new(8)),
 ];
 
 /// Table 22.
-static T22: [Op; 6] = [
-    Op::Bin(66, BinOp::Shl, 64, 65),
-    Op::Extract(67, 63, 72, Width::new(56)),
-    Op::Concat(68, 67, 66),
-    Op::Extract(69, 63, 0, Width::new(64)),
-    Op::Concat(70, 68, 69),
-    Op::Extract(71, 9, 72, Width::new(8)),
+static T22: [Op; 7] = [
+    Op::Extract(74, 73, 0, Width::new(8)),
+    Op::Bin(75, BinOp::Shl, 72, 74),
+    Op::Extract(76, 71, 72, Width::new(56)),
+    Op::Concat(77, 76, 75),
+    Op::Extract(78, 71, 0, Width::new(64)),
+    Op::Concat(79, 77, 78),
+    Op::Extract(80, 9, 72, Width::new(8)),
 ];
 
 /// Table 23.
-static T23: [Op; 6] = [
-    Op::Bin(73, BinOp::Shl, 71, 72),
-    Op::Extract(74, 70, 80, Width::new(48)),
-    Op::Concat(75, 74, 73),
-    Op::Extract(76, 70, 0, Width::new(72)),
-    Op::Concat(77, 75, 76),
-    Op::Extract(78, 9, 80, Width::new(8)),
+static T23: [Op; 7] = [
+    Op::Extract(82, 81, 0, Width::new(8)),
+    Op::Bin(83, BinOp::Shl, 80, 82),
+    Op::Extract(84, 79, 80, Width::new(48)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 79, 0, Width::new(72)),
+    Op::Concat(87, 85, 86),
+    Op::Extract(88, 9, 80, Width::new(8)),
 ];
 
 /// Table 24.
-static T24: [Op; 6] = [
-    Op::Bin(80, BinOp::Shl, 78, 79),
-    Op::Extract(81, 77, 88, Width::new(40)),
-    Op::Concat(82, 81, 80),
-    Op::Extract(83, 77, 0, Width::new(80)),
-    Op::Concat(84, 82, 83),
-    Op::Extract(85, 9, 88, Width::new(8)),
+static T24: [Op; 7] = [
+    Op::Extract(90, 89, 0, Width::new(8)),
+    Op::Bin(91, BinOp::Shl, 88, 90),
+    Op::Extract(92, 87, 88, Width::new(40)),
+    Op::Concat(93, 92, 91),
+    Op::Extract(94, 87, 0, Width::new(80)),
+    Op::Concat(95, 93, 94),
+    Op::Extract(96, 9, 88, Width::new(8)),
 ];
 
 /// Table 25.
-static T25: [Op; 6] = [
-    Op::Bin(87, BinOp::Shl, 85, 86),
-    Op::Extract(88, 84, 96, Width::new(32)),
-    Op::Concat(89, 88, 87),
-    Op::Extract(90, 84, 0, Width::new(88)),
-    Op::Concat(91, 89, 90),
-    Op::Extract(92, 9, 96, Width::new(8)),
+static T25: [Op; 7] = [
+    Op::Extract(98, 97, 0, Width::new(8)),
+    Op::Bin(99, BinOp::Shl, 96, 98),
+    Op::Extract(100, 95, 96, Width::new(32)),
+    Op::Concat(101, 100, 99),
+    Op::Extract(102, 95, 0, Width::new(88)),
+    Op::Concat(103, 101, 102),
+    Op::Extract(104, 9, 96, Width::new(8)),
 ];
 
 /// Table 26.
-static T26: [Op; 6] = [
-    Op::Bin(94, BinOp::Shl, 92, 93),
-    Op::Extract(95, 91, 104, Width::new(24)),
-    Op::Concat(96, 95, 94),
-    Op::Extract(97, 91, 0, Width::new(96)),
-    Op::Concat(98, 96, 97),
-    Op::Extract(99, 9, 104, Width::new(8)),
+static T26: [Op; 7] = [
+    Op::Extract(106, 105, 0, Width::new(8)),
+    Op::Bin(107, BinOp::Shl, 104, 106),
+    Op::Extract(108, 103, 104, Width::new(24)),
+    Op::Concat(109, 108, 107),
+    Op::Extract(110, 103, 0, Width::new(96)),
+    Op::Concat(111, 109, 110),
+    Op::Extract(112, 9, 104, Width::new(8)),
 ];
 
 /// Table 27.
-static T27: [Op; 6] = [
-    Op::Bin(101, BinOp::Shl, 99, 100),
-    Op::Extract(102, 98, 112, Width::new(16)),
-    Op::Concat(103, 102, 101),
-    Op::Extract(104, 98, 0, Width::new(104)),
-    Op::Concat(105, 103, 104),
-    Op::Extract(106, 9, 112, Width::new(8)),
+static T27: [Op; 7] = [
+    Op::Extract(114, 113, 0, Width::new(8)),
+    Op::Bin(115, BinOp::Shl, 112, 114),
+    Op::Extract(116, 111, 112, Width::new(16)),
+    Op::Concat(117, 116, 115),
+    Op::Extract(118, 111, 0, Width::new(104)),
+    Op::Concat(119, 117, 118),
+    Op::Extract(120, 9, 112, Width::new(8)),
 ];
 
 /// Table 28.
-static T28: [Op; 6] = [
-    Op::Bin(108, BinOp::Shl, 106, 107),
-    Op::Extract(109, 105, 120, Width::new(8)),
-    Op::Concat(110, 109, 108),
-    Op::Extract(111, 105, 0, Width::new(112)),
-    Op::Concat(112, 110, 111),
-    Op::Extract(113, 9, 120, Width::new(8)),
+static T28: [Op; 7] = [
+    Op::Extract(122, 121, 0, Width::new(8)),
+    Op::Bin(123, BinOp::Shl, 120, 122),
+    Op::Extract(124, 119, 120, Width::new(8)),
+    Op::Concat(125, 124, 123),
+    Op::Extract(126, 119, 0, Width::new(112)),
+    Op::Concat(127, 125, 126),
+    Op::Extract(128, 9, 120, Width::new(8)),
 ];
 
 /// Table 29.
-static T29: [Op; 3] = [
-    Op::Bin(115, BinOp::Shl, 113, 114),
-    Op::Extract(116, 112, 0, Width::new(120)),
-    Op::Concat(117, 115, 116),
+static T29: [Op; 4] = [
+    Op::Extract(130, 129, 0, Width::new(8)),
+    Op::Bin(131, BinOp::Shl, 128, 130),
+    Op::Extract(132, 127, 0, Width::new(120)),
+    Op::Concat(133, 131, 132),
 ];
 
 /// Table 30.
-static T30: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(112), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 16, Width::new(16)),
+static T30: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(16)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(112), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 16, Width::new(16)),
 ];
 
 /// Table 31.
-static T31: [Op; 6] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 32, Width::new(96)),
-    Op::Concat(19, 18, 17),
-    Op::Extract(20, 14, 0, Width::new(16)),
-    Op::Concat(21, 19, 20),
-    Op::Extract(22, 9, 32, Width::new(16)),
+static T31: [Op; 7] = [
+    Op::Extract(18, 17, 0, Width::new(16)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 32, Width::new(96)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 15, 0, Width::new(16)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 9, 32, Width::new(16)),
 ];
 
 /// Table 32.
-static T32: [Op; 6] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 21, 48, Width::new(80)),
-    Op::Concat(26, 25, 24),
-    Op::Extract(27, 21, 0, Width::new(32)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 9, 48, Width::new(16)),
+static T32: [Op; 7] = [
+    Op::Extract(26, 25, 0, Width::new(16)),
+    Op::Bin(27, BinOp::Shl, 24, 26),
+    Op::Extract(28, 23, 48, Width::new(80)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 23, 0, Width::new(32)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 9, 48, Width::new(16)),
 ];
 
 /// Table 33.
-static T33: [Op; 6] = [
-    Op::Bin(31, BinOp::Shl, 29, 30),
-    Op::Extract(32, 28, 64, Width::new(64)),
-    Op::Concat(33, 32, 31),
-    Op::Extract(34, 28, 0, Width::new(48)),
-    Op::Concat(35, 33, 34),
-    Op::Extract(36, 9, 64, Width::new(16)),
+static T33: [Op; 7] = [
+    Op::Extract(34, 33, 0, Width::new(16)),
+    Op::Bin(35, BinOp::Shl, 32, 34),
+    Op::Extract(36, 31, 64, Width::new(64)),
+    Op::Concat(37, 36, 35),
+    Op::Extract(38, 31, 0, Width::new(48)),
+    Op::Concat(39, 37, 38),
+    Op::Extract(40, 9, 64, Width::new(16)),
 ];
 
 /// Table 34.
-static T34: [Op; 6] = [
-    Op::Bin(38, BinOp::Shl, 36, 37),
-    Op::Extract(39, 35, 80, Width::new(48)),
-    Op::Concat(40, 39, 38),
-    Op::Extract(41, 35, 0, Width::new(64)),
-    Op::Concat(42, 40, 41),
-    Op::Extract(43, 9, 80, Width::new(16)),
+static T34: [Op; 7] = [
+    Op::Extract(42, 41, 0, Width::new(16)),
+    Op::Bin(43, BinOp::Shl, 40, 42),
+    Op::Extract(44, 39, 80, Width::new(48)),
+    Op::Concat(45, 44, 43),
+    Op::Extract(46, 39, 0, Width::new(64)),
+    Op::Concat(47, 45, 46),
+    Op::Extract(48, 9, 80, Width::new(16)),
 ];
 
 /// Table 35.
-static T35: [Op; 6] = [
-    Op::Bin(45, BinOp::Shl, 43, 44),
-    Op::Extract(46, 42, 96, Width::new(32)),
-    Op::Concat(47, 46, 45),
-    Op::Extract(48, 42, 0, Width::new(80)),
-    Op::Concat(49, 47, 48),
-    Op::Extract(50, 9, 96, Width::new(16)),
+static T35: [Op; 7] = [
+    Op::Extract(50, 49, 0, Width::new(16)),
+    Op::Bin(51, BinOp::Shl, 48, 50),
+    Op::Extract(52, 47, 96, Width::new(32)),
+    Op::Concat(53, 52, 51),
+    Op::Extract(54, 47, 0, Width::new(80)),
+    Op::Concat(55, 53, 54),
+    Op::Extract(56, 9, 96, Width::new(16)),
 ];
 
 /// Table 36.
-static T36: [Op; 6] = [
-    Op::Bin(52, BinOp::Shl, 50, 51),
-    Op::Extract(53, 49, 112, Width::new(16)),
-    Op::Concat(54, 53, 52),
-    Op::Extract(55, 49, 0, Width::new(96)),
-    Op::Concat(56, 54, 55),
-    Op::Extract(57, 9, 112, Width::new(16)),
+static T36: [Op; 7] = [
+    Op::Extract(58, 57, 0, Width::new(16)),
+    Op::Bin(59, BinOp::Shl, 56, 58),
+    Op::Extract(60, 55, 112, Width::new(16)),
+    Op::Concat(61, 60, 59),
+    Op::Extract(62, 55, 0, Width::new(96)),
+    Op::Concat(63, 61, 62),
+    Op::Extract(64, 9, 112, Width::new(16)),
 ];
 
 /// Table 37.
-static T37: [Op; 3] = [
-    Op::Bin(59, BinOp::Shl, 57, 58),
-    Op::Extract(60, 56, 0, Width::new(112)),
-    Op::Concat(61, 59, 60),
+static T37: [Op; 4] = [
+    Op::Extract(66, 65, 0, Width::new(16)),
+    Op::Bin(67, BinOp::Shl, 64, 66),
+    Op::Extract(68, 63, 0, Width::new(112)),
+    Op::Concat(69, 67, 68),
 ];
 
 /// Table 38.
-static T38: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(96), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 32, Width::new(32)),
+static T38: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(32)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(96), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 32, Width::new(32)),
 ];
 
 /// Table 39.
-static T39: [Op; 6] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 64, Width::new(64)),
-    Op::Concat(19, 18, 17),
-    Op::Extract(20, 14, 0, Width::new(32)),
-    Op::Concat(21, 19, 20),
-    Op::Extract(22, 9, 64, Width::new(32)),
+static T39: [Op; 7] = [
+    Op::Extract(18, 17, 0, Width::new(32)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 64, Width::new(64)),
+    Op::Concat(21, 20, 19),
+    Op::Extract(22, 15, 0, Width::new(32)),
+    Op::Concat(23, 21, 22),
+    Op::Extract(24, 9, 64, Width::new(32)),
 ];
 
 /// Table 40.
-static T40: [Op; 6] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 21, 96, Width::new(32)),
-    Op::Concat(26, 25, 24),
-    Op::Extract(27, 21, 0, Width::new(64)),
-    Op::Concat(28, 26, 27),
-    Op::Extract(29, 9, 96, Width::new(32)),
+static T40: [Op; 7] = [
+    Op::Extract(26, 25, 0, Width::new(32)),
+    Op::Bin(27, BinOp::Shl, 24, 26),
+    Op::Extract(28, 23, 96, Width::new(32)),
+    Op::Concat(29, 28, 27),
+    Op::Extract(30, 23, 0, Width::new(64)),
+    Op::Concat(31, 29, 30),
+    Op::Extract(32, 9, 96, Width::new(32)),
 ];
 
 /// Table 41.
-static T41: [Op; 3] = [
-    Op::Bin(31, BinOp::Shl, 29, 30),
-    Op::Extract(32, 28, 0, Width::new(96)),
-    Op::Concat(33, 31, 32),
+static T41: [Op; 4] = [
+    Op::Extract(34, 33, 0, Width::new(32)),
+    Op::Bin(35, BinOp::Shl, 32, 34),
+    Op::Extract(36, 31, 0, Width::new(96)),
+    Op::Concat(37, 35, 36),
 ];
 
 /// Table 42.
-static T42: [Op; 4] = [
-    Op::Bin(12, BinOp::Shl, 10, 11),
-    Op::Konst(13, Width::new(64), 0x0u128),
-    Op::Concat(14, 13, 12),
-    Op::Extract(15, 9, 64, Width::new(64)),
+static T42: [Op; 5] = [
+    Op::Extract(12, 11, 0, Width::new(64)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
+    Op::Konst(14, Width::new(64), 0x0u128),
+    Op::Concat(15, 14, 13),
+    Op::Extract(16, 9, 64, Width::new(64)),
 ];
 
 /// Table 43.
-static T43: [Op; 3] = [
-    Op::Bin(17, BinOp::Shl, 15, 16),
-    Op::Extract(18, 14, 0, Width::new(64)),
-    Op::Concat(19, 17, 18),
+static T43: [Op; 4] = [
+    Op::Extract(18, 17, 0, Width::new(64)),
+    Op::Bin(19, BinOp::Shl, 16, 18),
+    Op::Extract(20, 15, 0, Width::new(64)),
+    Op::Concat(21, 19, 20),
 ];
 
 /// Table 44.
-static T44: [Op; 2] = [
-    Op::Bin(14, BinOp::Shl, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(8)),
+static T44: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(8)),
+    Op::Bin(15, BinOp::Shl, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(8)),
 ];
 
 /// Table 45.
 static T45: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(56), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 8, Width::new(8)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(56), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 8, Width::new(8)),
 ];
 
 /// Table 46.
-static T46: [Op; 2] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 10, 8, Width::new(8)),
+static T46: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(8)),
+    Op::Bin(26, BinOp::Shl, 23, 25),
+    Op::Extract(27, 10, 8, Width::new(8)),
 ];
 
 /// Table 47.
 static T47: [Op; 7] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 16, Width::new(48)),
-    Op::Concat(31, 30, 29),
-    Op::Extract(32, 21, 0, Width::new(8)),
-    Op::Concat(33, 31, 32),
-    Op::Extract(34, 9, 16, Width::new(8)),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 16, Width::new(48)),
+    Op::Concat(33, 32, 31),
+    Op::Extract(34, 22, 0, Width::new(8)),
+    Op::Concat(35, 33, 34),
+    Op::Extract(36, 9, 16, Width::new(8)),
 ];
 
 /// Table 48.
-static T48: [Op; 2] = [
-    Op::Bin(36, BinOp::Shl, 34, 35),
-    Op::Extract(37, 10, 16, Width::new(8)),
+static T48: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(8)),
+    Op::Bin(39, BinOp::Shl, 36, 38),
+    Op::Extract(40, 10, 16, Width::new(8)),
 ];
 
 /// Table 49.
 static T49: [Op; 7] = [
-    Op::Bin(40, BinOp::And, 37, 39),
-    Op::Bin(41, BinOp::Or, 40, 36),
-    Op::Extract(42, 33, 24, Width::new(40)),
-    Op::Concat(43, 42, 41),
-    Op::Extract(44, 33, 0, Width::new(16)),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 9, 24, Width::new(8)),
+    Op::Bin(43, BinOp::And, 40, 42),
+    Op::Bin(44, BinOp::Or, 43, 39),
+    Op::Extract(45, 35, 24, Width::new(40)),
+    Op::Concat(46, 45, 44),
+    Op::Extract(47, 35, 0, Width::new(16)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 9, 24, Width::new(8)),
 ];
 
 /// Table 50.
-static T50: [Op; 2] = [
-    Op::Bin(48, BinOp::Shl, 46, 47),
-    Op::Extract(49, 10, 24, Width::new(8)),
+static T50: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(8)),
+    Op::Bin(52, BinOp::Shl, 49, 51),
+    Op::Extract(53, 10, 24, Width::new(8)),
 ];
 
 /// Table 51.
 static T51: [Op; 7] = [
-    Op::Bin(52, BinOp::And, 49, 51),
-    Op::Bin(53, BinOp::Or, 52, 48),
-    Op::Extract(54, 45, 32, Width::new(32)),
-    Op::Concat(55, 54, 53),
-    Op::Extract(56, 45, 0, Width::new(24)),
-    Op::Concat(57, 55, 56),
-    Op::Extract(58, 9, 32, Width::new(8)),
+    Op::Bin(56, BinOp::And, 53, 55),
+    Op::Bin(57, BinOp::Or, 56, 52),
+    Op::Extract(58, 48, 32, Width::new(32)),
+    Op::Concat(59, 58, 57),
+    Op::Extract(60, 48, 0, Width::new(24)),
+    Op::Concat(61, 59, 60),
+    Op::Extract(62, 9, 32, Width::new(8)),
 ];
 
 /// Table 52.
-static T52: [Op; 2] = [
-    Op::Bin(60, BinOp::Shl, 58, 59),
-    Op::Extract(61, 10, 32, Width::new(8)),
+static T52: [Op; 3] = [
+    Op::Extract(64, 63, 0, Width::new(8)),
+    Op::Bin(65, BinOp::Shl, 62, 64),
+    Op::Extract(66, 10, 32, Width::new(8)),
 ];
 
 /// Table 53.
 static T53: [Op; 7] = [
-    Op::Bin(64, BinOp::And, 61, 63),
-    Op::Bin(65, BinOp::Or, 64, 60),
-    Op::Extract(66, 57, 40, Width::new(24)),
-    Op::Concat(67, 66, 65),
-    Op::Extract(68, 57, 0, Width::new(32)),
-    Op::Concat(69, 67, 68),
-    Op::Extract(70, 9, 40, Width::new(8)),
+    Op::Bin(69, BinOp::And, 66, 68),
+    Op::Bin(70, BinOp::Or, 69, 65),
+    Op::Extract(71, 61, 40, Width::new(24)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 61, 0, Width::new(32)),
+    Op::Concat(74, 72, 73),
+    Op::Extract(75, 9, 40, Width::new(8)),
 ];
 
 /// Table 54.
-static T54: [Op; 2] = [
-    Op::Bin(72, BinOp::Shl, 70, 71),
-    Op::Extract(73, 10, 40, Width::new(8)),
+static T54: [Op; 3] = [
+    Op::Extract(77, 76, 0, Width::new(8)),
+    Op::Bin(78, BinOp::Shl, 75, 77),
+    Op::Extract(79, 10, 40, Width::new(8)),
 ];
 
 /// Table 55.
 static T55: [Op; 7] = [
-    Op::Bin(76, BinOp::And, 73, 75),
-    Op::Bin(77, BinOp::Or, 76, 72),
-    Op::Extract(78, 69, 48, Width::new(16)),
-    Op::Concat(79, 78, 77),
-    Op::Extract(80, 69, 0, Width::new(40)),
-    Op::Concat(81, 79, 80),
-    Op::Extract(82, 9, 48, Width::new(8)),
+    Op::Bin(82, BinOp::And, 79, 81),
+    Op::Bin(83, BinOp::Or, 82, 78),
+    Op::Extract(84, 74, 48, Width::new(16)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 74, 0, Width::new(40)),
+    Op::Concat(87, 85, 86),
+    Op::Extract(88, 9, 48, Width::new(8)),
 ];
 
 /// Table 56.
-static T56: [Op; 2] = [
-    Op::Bin(84, BinOp::Shl, 82, 83),
-    Op::Extract(85, 10, 48, Width::new(8)),
+static T56: [Op; 3] = [
+    Op::Extract(90, 89, 0, Width::new(8)),
+    Op::Bin(91, BinOp::Shl, 88, 90),
+    Op::Extract(92, 10, 48, Width::new(8)),
 ];
 
 /// Table 57.
 static T57: [Op; 7] = [
-    Op::Bin(88, BinOp::And, 85, 87),
-    Op::Bin(89, BinOp::Or, 88, 84),
-    Op::Extract(90, 81, 56, Width::new(8)),
-    Op::Concat(91, 90, 89),
-    Op::Extract(92, 81, 0, Width::new(48)),
-    Op::Concat(93, 91, 92),
-    Op::Extract(94, 9, 56, Width::new(8)),
+    Op::Bin(95, BinOp::And, 92, 94),
+    Op::Bin(96, BinOp::Or, 95, 91),
+    Op::Extract(97, 87, 56, Width::new(8)),
+    Op::Concat(98, 97, 96),
+    Op::Extract(99, 87, 0, Width::new(48)),
+    Op::Concat(100, 98, 99),
+    Op::Extract(101, 9, 56, Width::new(8)),
 ];
 
 /// Table 58.
-static T58: [Op; 2] = [
-    Op::Bin(96, BinOp::Shl, 94, 95),
-    Op::Extract(97, 10, 56, Width::new(8)),
+static T58: [Op; 3] = [
+    Op::Extract(103, 102, 0, Width::new(8)),
+    Op::Bin(104, BinOp::Shl, 101, 103),
+    Op::Extract(105, 10, 56, Width::new(8)),
 ];
 
 /// Table 59.
 static T59: [Op; 4] = [
-    Op::Bin(100, BinOp::And, 97, 99),
-    Op::Bin(101, BinOp::Or, 100, 96),
-    Op::Extract(102, 93, 0, Width::new(56)),
-    Op::Concat(103, 101, 102),
+    Op::Bin(108, BinOp::And, 105, 107),
+    Op::Bin(109, BinOp::Or, 108, 104),
+    Op::Extract(110, 100, 0, Width::new(56)),
+    Op::Concat(111, 109, 110),
 ];
 
 /// Table 60.
-static T60: [Op; 2] = [
-    Op::Bin(14, BinOp::Shl, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(16)),
+static T60: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(16)),
+    Op::Bin(15, BinOp::Shl, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(16)),
 ];
 
 /// Table 61.
 static T61: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(48), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 16, Width::new(16)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(48), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 16, Width::new(16)),
 ];
 
 /// Table 62.
-static T62: [Op; 2] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 10, 16, Width::new(16)),
+static T62: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(16)),
+    Op::Bin(26, BinOp::Shl, 23, 25),
+    Op::Extract(27, 10, 16, Width::new(16)),
 ];
 
 /// Table 63.
 static T63: [Op; 7] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 32, Width::new(32)),
-    Op::Concat(31, 30, 29),
-    Op::Extract(32, 21, 0, Width::new(16)),
-    Op::Concat(33, 31, 32),
-    Op::Extract(34, 9, 32, Width::new(16)),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 32, Width::new(32)),
+    Op::Concat(33, 32, 31),
+    Op::Extract(34, 22, 0, Width::new(16)),
+    Op::Concat(35, 33, 34),
+    Op::Extract(36, 9, 32, Width::new(16)),
 ];
 
 /// Table 64.
-static T64: [Op; 2] = [
-    Op::Bin(36, BinOp::Shl, 34, 35),
-    Op::Extract(37, 10, 32, Width::new(16)),
+static T64: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(16)),
+    Op::Bin(39, BinOp::Shl, 36, 38),
+    Op::Extract(40, 10, 32, Width::new(16)),
 ];
 
 /// Table 65.
 static T65: [Op; 7] = [
-    Op::Bin(40, BinOp::And, 37, 39),
-    Op::Bin(41, BinOp::Or, 40, 36),
-    Op::Extract(42, 33, 48, Width::new(16)),
-    Op::Concat(43, 42, 41),
-    Op::Extract(44, 33, 0, Width::new(32)),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 9, 48, Width::new(16)),
+    Op::Bin(43, BinOp::And, 40, 42),
+    Op::Bin(44, BinOp::Or, 43, 39),
+    Op::Extract(45, 35, 48, Width::new(16)),
+    Op::Concat(46, 45, 44),
+    Op::Extract(47, 35, 0, Width::new(32)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 9, 48, Width::new(16)),
 ];
 
 /// Table 66.
-static T66: [Op; 2] = [
-    Op::Bin(48, BinOp::Shl, 46, 47),
-    Op::Extract(49, 10, 48, Width::new(16)),
+static T66: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(16)),
+    Op::Bin(52, BinOp::Shl, 49, 51),
+    Op::Extract(53, 10, 48, Width::new(16)),
 ];
 
 /// Table 67.
 static T67: [Op; 4] = [
-    Op::Bin(52, BinOp::And, 49, 51),
-    Op::Bin(53, BinOp::Or, 52, 48),
-    Op::Extract(54, 45, 0, Width::new(48)),
-    Op::Concat(55, 53, 54),
+    Op::Bin(56, BinOp::And, 53, 55),
+    Op::Bin(57, BinOp::Or, 56, 52),
+    Op::Extract(58, 48, 0, Width::new(48)),
+    Op::Concat(59, 57, 58),
 ];
 
 /// Table 68.
-static T68: [Op; 2] = [
-    Op::Bin(14, BinOp::Shl, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(32)),
+static T68: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(32)),
+    Op::Bin(15, BinOp::Shl, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(32)),
 ];
 
 /// Table 69.
 static T69: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(32), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 32, Width::new(32)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(32), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 32, Width::new(32)),
 ];
 
 /// Table 70.
-static T70: [Op; 2] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 10, 32, Width::new(32)),
+static T70: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(32)),
+    Op::Bin(26, BinOp::Shl, 23, 25),
+    Op::Extract(27, 10, 32, Width::new(32)),
 ];
 
 /// Table 71.
 static T71: [Op; 4] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 0, Width::new(32)),
-    Op::Concat(31, 29, 30),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 0, Width::new(32)),
+    Op::Concat(33, 31, 32),
 ];
 
 /// Table 72.
 static T72: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(120), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 8, Width::new(8)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(120), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 8, Width::new(8)),
 ];
 
 /// Table 73.
 static T73: [Op; 7] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 16, Width::new(112)),
-    Op::Concat(31, 30, 29),
-    Op::Extract(32, 21, 0, Width::new(8)),
-    Op::Concat(33, 31, 32),
-    Op::Extract(34, 9, 16, Width::new(8)),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 16, Width::new(112)),
+    Op::Concat(33, 32, 31),
+    Op::Extract(34, 22, 0, Width::new(8)),
+    Op::Concat(35, 33, 34),
+    Op::Extract(36, 9, 16, Width::new(8)),
 ];
 
 /// Table 74.
 static T74: [Op; 7] = [
-    Op::Bin(40, BinOp::And, 37, 39),
-    Op::Bin(41, BinOp::Or, 40, 36),
-    Op::Extract(42, 33, 24, Width::new(104)),
-    Op::Concat(43, 42, 41),
-    Op::Extract(44, 33, 0, Width::new(16)),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 9, 24, Width::new(8)),
+    Op::Bin(43, BinOp::And, 40, 42),
+    Op::Bin(44, BinOp::Or, 43, 39),
+    Op::Extract(45, 35, 24, Width::new(104)),
+    Op::Concat(46, 45, 44),
+    Op::Extract(47, 35, 0, Width::new(16)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 9, 24, Width::new(8)),
 ];
 
 /// Table 75.
 static T75: [Op; 7] = [
-    Op::Bin(52, BinOp::And, 49, 51),
-    Op::Bin(53, BinOp::Or, 52, 48),
-    Op::Extract(54, 45, 32, Width::new(96)),
-    Op::Concat(55, 54, 53),
-    Op::Extract(56, 45, 0, Width::new(24)),
-    Op::Concat(57, 55, 56),
-    Op::Extract(58, 9, 32, Width::new(8)),
+    Op::Bin(56, BinOp::And, 53, 55),
+    Op::Bin(57, BinOp::Or, 56, 52),
+    Op::Extract(58, 48, 32, Width::new(96)),
+    Op::Concat(59, 58, 57),
+    Op::Extract(60, 48, 0, Width::new(24)),
+    Op::Concat(61, 59, 60),
+    Op::Extract(62, 9, 32, Width::new(8)),
 ];
 
 /// Table 76.
 static T76: [Op; 7] = [
-    Op::Bin(64, BinOp::And, 61, 63),
-    Op::Bin(65, BinOp::Or, 64, 60),
-    Op::Extract(66, 57, 40, Width::new(88)),
-    Op::Concat(67, 66, 65),
-    Op::Extract(68, 57, 0, Width::new(32)),
-    Op::Concat(69, 67, 68),
-    Op::Extract(70, 9, 40, Width::new(8)),
+    Op::Bin(69, BinOp::And, 66, 68),
+    Op::Bin(70, BinOp::Or, 69, 65),
+    Op::Extract(71, 61, 40, Width::new(88)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 61, 0, Width::new(32)),
+    Op::Concat(74, 72, 73),
+    Op::Extract(75, 9, 40, Width::new(8)),
 ];
 
 /// Table 77.
 static T77: [Op; 7] = [
-    Op::Bin(76, BinOp::And, 73, 75),
-    Op::Bin(77, BinOp::Or, 76, 72),
-    Op::Extract(78, 69, 48, Width::new(80)),
-    Op::Concat(79, 78, 77),
-    Op::Extract(80, 69, 0, Width::new(40)),
-    Op::Concat(81, 79, 80),
-    Op::Extract(82, 9, 48, Width::new(8)),
+    Op::Bin(82, BinOp::And, 79, 81),
+    Op::Bin(83, BinOp::Or, 82, 78),
+    Op::Extract(84, 74, 48, Width::new(80)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 74, 0, Width::new(40)),
+    Op::Concat(87, 85, 86),
+    Op::Extract(88, 9, 48, Width::new(8)),
 ];
 
 /// Table 78.
 static T78: [Op; 7] = [
-    Op::Bin(88, BinOp::And, 85, 87),
-    Op::Bin(89, BinOp::Or, 88, 84),
-    Op::Extract(90, 81, 56, Width::new(72)),
-    Op::Concat(91, 90, 89),
-    Op::Extract(92, 81, 0, Width::new(48)),
-    Op::Concat(93, 91, 92),
-    Op::Extract(94, 9, 56, Width::new(8)),
+    Op::Bin(95, BinOp::And, 92, 94),
+    Op::Bin(96, BinOp::Or, 95, 91),
+    Op::Extract(97, 87, 56, Width::new(72)),
+    Op::Concat(98, 97, 96),
+    Op::Extract(99, 87, 0, Width::new(48)),
+    Op::Concat(100, 98, 99),
+    Op::Extract(101, 9, 56, Width::new(8)),
 ];
 
 /// Table 79.
 static T79: [Op; 7] = [
-    Op::Bin(100, BinOp::And, 97, 99),
-    Op::Bin(101, BinOp::Or, 100, 96),
-    Op::Extract(102, 93, 64, Width::new(64)),
-    Op::Concat(103, 102, 101),
-    Op::Extract(104, 93, 0, Width::new(56)),
-    Op::Concat(105, 103, 104),
-    Op::Extract(106, 9, 64, Width::new(8)),
+    Op::Bin(108, BinOp::And, 105, 107),
+    Op::Bin(109, BinOp::Or, 108, 104),
+    Op::Extract(110, 100, 64, Width::new(64)),
+    Op::Concat(111, 110, 109),
+    Op::Extract(112, 100, 0, Width::new(56)),
+    Op::Concat(113, 111, 112),
+    Op::Extract(114, 9, 64, Width::new(8)),
 ];
 
 /// Table 80.
-static T80: [Op; 2] = [
-    Op::Bin(108, BinOp::Shl, 106, 107),
-    Op::Extract(109, 10, 64, Width::new(8)),
+static T80: [Op; 3] = [
+    Op::Extract(116, 115, 0, Width::new(8)),
+    Op::Bin(117, BinOp::Shl, 114, 116),
+    Op::Extract(118, 10, 64, Width::new(8)),
 ];
 
 /// Table 81.
 static T81: [Op; 7] = [
-    Op::Bin(112, BinOp::And, 109, 111),
-    Op::Bin(113, BinOp::Or, 112, 108),
-    Op::Extract(114, 105, 72, Width::new(56)),
-    Op::Concat(115, 114, 113),
-    Op::Extract(116, 105, 0, Width::new(64)),
-    Op::Concat(117, 115, 116),
-    Op::Extract(118, 9, 72, Width::new(8)),
+    Op::Bin(121, BinOp::And, 118, 120),
+    Op::Bin(122, BinOp::Or, 121, 117),
+    Op::Extract(123, 113, 72, Width::new(56)),
+    Op::Concat(124, 123, 122),
+    Op::Extract(125, 113, 0, Width::new(64)),
+    Op::Concat(126, 124, 125),
+    Op::Extract(127, 9, 72, Width::new(8)),
 ];
 
 /// Table 82.
-static T82: [Op; 2] = [
-    Op::Bin(120, BinOp::Shl, 118, 119),
-    Op::Extract(121, 10, 72, Width::new(8)),
+static T82: [Op; 3] = [
+    Op::Extract(129, 128, 0, Width::new(8)),
+    Op::Bin(130, BinOp::Shl, 127, 129),
+    Op::Extract(131, 10, 72, Width::new(8)),
 ];
 
 /// Table 83.
 static T83: [Op; 7] = [
-    Op::Bin(124, BinOp::And, 121, 123),
-    Op::Bin(125, BinOp::Or, 124, 120),
-    Op::Extract(126, 117, 80, Width::new(48)),
-    Op::Concat(127, 126, 125),
-    Op::Extract(128, 117, 0, Width::new(72)),
-    Op::Concat(129, 127, 128),
-    Op::Extract(130, 9, 80, Width::new(8)),
+    Op::Bin(134, BinOp::And, 131, 133),
+    Op::Bin(135, BinOp::Or, 134, 130),
+    Op::Extract(136, 126, 80, Width::new(48)),
+    Op::Concat(137, 136, 135),
+    Op::Extract(138, 126, 0, Width::new(72)),
+    Op::Concat(139, 137, 138),
+    Op::Extract(140, 9, 80, Width::new(8)),
 ];
 
 /// Table 84.
-static T84: [Op; 2] = [
-    Op::Bin(132, BinOp::Shl, 130, 131),
-    Op::Extract(133, 10, 80, Width::new(8)),
+static T84: [Op; 3] = [
+    Op::Extract(142, 141, 0, Width::new(8)),
+    Op::Bin(143, BinOp::Shl, 140, 142),
+    Op::Extract(144, 10, 80, Width::new(8)),
 ];
 
 /// Table 85.
 static T85: [Op; 7] = [
-    Op::Bin(136, BinOp::And, 133, 135),
-    Op::Bin(137, BinOp::Or, 136, 132),
-    Op::Extract(138, 129, 88, Width::new(40)),
-    Op::Concat(139, 138, 137),
-    Op::Extract(140, 129, 0, Width::new(80)),
-    Op::Concat(141, 139, 140),
-    Op::Extract(142, 9, 88, Width::new(8)),
+    Op::Bin(147, BinOp::And, 144, 146),
+    Op::Bin(148, BinOp::Or, 147, 143),
+    Op::Extract(149, 139, 88, Width::new(40)),
+    Op::Concat(150, 149, 148),
+    Op::Extract(151, 139, 0, Width::new(80)),
+    Op::Concat(152, 150, 151),
+    Op::Extract(153, 9, 88, Width::new(8)),
 ];
 
 /// Table 86.
-static T86: [Op; 2] = [
-    Op::Bin(144, BinOp::Shl, 142, 143),
-    Op::Extract(145, 10, 88, Width::new(8)),
+static T86: [Op; 3] = [
+    Op::Extract(155, 154, 0, Width::new(8)),
+    Op::Bin(156, BinOp::Shl, 153, 155),
+    Op::Extract(157, 10, 88, Width::new(8)),
 ];
 
 /// Table 87.
 static T87: [Op; 7] = [
-    Op::Bin(148, BinOp::And, 145, 147),
-    Op::Bin(149, BinOp::Or, 148, 144),
-    Op::Extract(150, 141, 96, Width::new(32)),
-    Op::Concat(151, 150, 149),
-    Op::Extract(152, 141, 0, Width::new(88)),
-    Op::Concat(153, 151, 152),
-    Op::Extract(154, 9, 96, Width::new(8)),
+    Op::Bin(160, BinOp::And, 157, 159),
+    Op::Bin(161, BinOp::Or, 160, 156),
+    Op::Extract(162, 152, 96, Width::new(32)),
+    Op::Concat(163, 162, 161),
+    Op::Extract(164, 152, 0, Width::new(88)),
+    Op::Concat(165, 163, 164),
+    Op::Extract(166, 9, 96, Width::new(8)),
 ];
 
 /// Table 88.
-static T88: [Op; 2] = [
-    Op::Bin(156, BinOp::Shl, 154, 155),
-    Op::Extract(157, 10, 96, Width::new(8)),
+static T88: [Op; 3] = [
+    Op::Extract(168, 167, 0, Width::new(8)),
+    Op::Bin(169, BinOp::Shl, 166, 168),
+    Op::Extract(170, 10, 96, Width::new(8)),
 ];
 
 /// Table 89.
 static T89: [Op; 7] = [
-    Op::Bin(160, BinOp::And, 157, 159),
-    Op::Bin(161, BinOp::Or, 160, 156),
-    Op::Extract(162, 153, 104, Width::new(24)),
-    Op::Concat(163, 162, 161),
-    Op::Extract(164, 153, 0, Width::new(96)),
-    Op::Concat(165, 163, 164),
-    Op::Extract(166, 9, 104, Width::new(8)),
+    Op::Bin(173, BinOp::And, 170, 172),
+    Op::Bin(174, BinOp::Or, 173, 169),
+    Op::Extract(175, 165, 104, Width::new(24)),
+    Op::Concat(176, 175, 174),
+    Op::Extract(177, 165, 0, Width::new(96)),
+    Op::Concat(178, 176, 177),
+    Op::Extract(179, 9, 104, Width::new(8)),
 ];
 
 /// Table 90.
-static T90: [Op; 2] = [
-    Op::Bin(168, BinOp::Shl, 166, 167),
-    Op::Extract(169, 10, 104, Width::new(8)),
+static T90: [Op; 3] = [
+    Op::Extract(181, 180, 0, Width::new(8)),
+    Op::Bin(182, BinOp::Shl, 179, 181),
+    Op::Extract(183, 10, 104, Width::new(8)),
 ];
 
 /// Table 91.
 static T91: [Op; 7] = [
-    Op::Bin(172, BinOp::And, 169, 171),
-    Op::Bin(173, BinOp::Or, 172, 168),
-    Op::Extract(174, 165, 112, Width::new(16)),
-    Op::Concat(175, 174, 173),
-    Op::Extract(176, 165, 0, Width::new(104)),
-    Op::Concat(177, 175, 176),
-    Op::Extract(178, 9, 112, Width::new(8)),
+    Op::Bin(186, BinOp::And, 183, 185),
+    Op::Bin(187, BinOp::Or, 186, 182),
+    Op::Extract(188, 178, 112, Width::new(16)),
+    Op::Concat(189, 188, 187),
+    Op::Extract(190, 178, 0, Width::new(104)),
+    Op::Concat(191, 189, 190),
+    Op::Extract(192, 9, 112, Width::new(8)),
 ];
 
 /// Table 92.
-static T92: [Op; 2] = [
-    Op::Bin(180, BinOp::Shl, 178, 179),
-    Op::Extract(181, 10, 112, Width::new(8)),
+static T92: [Op; 3] = [
+    Op::Extract(194, 193, 0, Width::new(8)),
+    Op::Bin(195, BinOp::Shl, 192, 194),
+    Op::Extract(196, 10, 112, Width::new(8)),
 ];
 
 /// Table 93.
 static T93: [Op; 7] = [
-    Op::Bin(184, BinOp::And, 181, 183),
-    Op::Bin(185, BinOp::Or, 184, 180),
-    Op::Extract(186, 177, 120, Width::new(8)),
-    Op::Concat(187, 186, 185),
-    Op::Extract(188, 177, 0, Width::new(112)),
-    Op::Concat(189, 187, 188),
-    Op::Extract(190, 9, 120, Width::new(8)),
+    Op::Bin(199, BinOp::And, 196, 198),
+    Op::Bin(200, BinOp::Or, 199, 195),
+    Op::Extract(201, 191, 120, Width::new(8)),
+    Op::Concat(202, 201, 200),
+    Op::Extract(203, 191, 0, Width::new(112)),
+    Op::Concat(204, 202, 203),
+    Op::Extract(205, 9, 120, Width::new(8)),
 ];
 
 /// Table 94.
-static T94: [Op; 2] = [
-    Op::Bin(192, BinOp::Shl, 190, 191),
-    Op::Extract(193, 10, 120, Width::new(8)),
+static T94: [Op; 3] = [
+    Op::Extract(207, 206, 0, Width::new(8)),
+    Op::Bin(208, BinOp::Shl, 205, 207),
+    Op::Extract(209, 10, 120, Width::new(8)),
 ];
 
 /// Table 95.
 static T95: [Op; 4] = [
-    Op::Bin(196, BinOp::And, 193, 195),
-    Op::Bin(197, BinOp::Or, 196, 192),
-    Op::Extract(198, 189, 0, Width::new(120)),
-    Op::Concat(199, 197, 198),
+    Op::Bin(212, BinOp::And, 209, 211),
+    Op::Bin(213, BinOp::Or, 212, 208),
+    Op::Extract(214, 204, 0, Width::new(120)),
+    Op::Concat(215, 213, 214),
 ];
 
 /// Table 96.
 static T96: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(112), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 16, Width::new(16)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(112), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 16, Width::new(16)),
 ];
 
 /// Table 97.
 static T97: [Op; 7] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 32, Width::new(96)),
-    Op::Concat(31, 30, 29),
-    Op::Extract(32, 21, 0, Width::new(16)),
-    Op::Concat(33, 31, 32),
-    Op::Extract(34, 9, 32, Width::new(16)),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 32, Width::new(96)),
+    Op::Concat(33, 32, 31),
+    Op::Extract(34, 22, 0, Width::new(16)),
+    Op::Concat(35, 33, 34),
+    Op::Extract(36, 9, 32, Width::new(16)),
 ];
 
 /// Table 98.
 static T98: [Op; 7] = [
-    Op::Bin(40, BinOp::And, 37, 39),
-    Op::Bin(41, BinOp::Or, 40, 36),
-    Op::Extract(42, 33, 48, Width::new(80)),
-    Op::Concat(43, 42, 41),
-    Op::Extract(44, 33, 0, Width::new(32)),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 9, 48, Width::new(16)),
+    Op::Bin(43, BinOp::And, 40, 42),
+    Op::Bin(44, BinOp::Or, 43, 39),
+    Op::Extract(45, 35, 48, Width::new(80)),
+    Op::Concat(46, 45, 44),
+    Op::Extract(47, 35, 0, Width::new(32)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 9, 48, Width::new(16)),
 ];
 
 /// Table 99.
 static T99: [Op; 7] = [
-    Op::Bin(52, BinOp::And, 49, 51),
-    Op::Bin(53, BinOp::Or, 52, 48),
-    Op::Extract(54, 45, 64, Width::new(64)),
-    Op::Concat(55, 54, 53),
-    Op::Extract(56, 45, 0, Width::new(48)),
-    Op::Concat(57, 55, 56),
-    Op::Extract(58, 9, 64, Width::new(16)),
+    Op::Bin(56, BinOp::And, 53, 55),
+    Op::Bin(57, BinOp::Or, 56, 52),
+    Op::Extract(58, 48, 64, Width::new(64)),
+    Op::Concat(59, 58, 57),
+    Op::Extract(60, 48, 0, Width::new(48)),
+    Op::Concat(61, 59, 60),
+    Op::Extract(62, 9, 64, Width::new(16)),
 ];
 
 /// Table 100.
-static T100: [Op; 2] = [
-    Op::Bin(60, BinOp::Shl, 58, 59),
-    Op::Extract(61, 10, 64, Width::new(16)),
+static T100: [Op; 3] = [
+    Op::Extract(64, 63, 0, Width::new(16)),
+    Op::Bin(65, BinOp::Shl, 62, 64),
+    Op::Extract(66, 10, 64, Width::new(16)),
 ];
 
 /// Table 101.
 static T101: [Op; 7] = [
-    Op::Bin(64, BinOp::And, 61, 63),
-    Op::Bin(65, BinOp::Or, 64, 60),
-    Op::Extract(66, 57, 80, Width::new(48)),
-    Op::Concat(67, 66, 65),
-    Op::Extract(68, 57, 0, Width::new(64)),
-    Op::Concat(69, 67, 68),
-    Op::Extract(70, 9, 80, Width::new(16)),
+    Op::Bin(69, BinOp::And, 66, 68),
+    Op::Bin(70, BinOp::Or, 69, 65),
+    Op::Extract(71, 61, 80, Width::new(48)),
+    Op::Concat(72, 71, 70),
+    Op::Extract(73, 61, 0, Width::new(64)),
+    Op::Concat(74, 72, 73),
+    Op::Extract(75, 9, 80, Width::new(16)),
 ];
 
 /// Table 102.
-static T102: [Op; 2] = [
-    Op::Bin(72, BinOp::Shl, 70, 71),
-    Op::Extract(73, 10, 80, Width::new(16)),
+static T102: [Op; 3] = [
+    Op::Extract(77, 76, 0, Width::new(16)),
+    Op::Bin(78, BinOp::Shl, 75, 77),
+    Op::Extract(79, 10, 80, Width::new(16)),
 ];
 
 /// Table 103.
 static T103: [Op; 7] = [
-    Op::Bin(76, BinOp::And, 73, 75),
-    Op::Bin(77, BinOp::Or, 76, 72),
-    Op::Extract(78, 69, 96, Width::new(32)),
-    Op::Concat(79, 78, 77),
-    Op::Extract(80, 69, 0, Width::new(80)),
-    Op::Concat(81, 79, 80),
-    Op::Extract(82, 9, 96, Width::new(16)),
+    Op::Bin(82, BinOp::And, 79, 81),
+    Op::Bin(83, BinOp::Or, 82, 78),
+    Op::Extract(84, 74, 96, Width::new(32)),
+    Op::Concat(85, 84, 83),
+    Op::Extract(86, 74, 0, Width::new(80)),
+    Op::Concat(87, 85, 86),
+    Op::Extract(88, 9, 96, Width::new(16)),
 ];
 
 /// Table 104.
-static T104: [Op; 2] = [
-    Op::Bin(84, BinOp::Shl, 82, 83),
-    Op::Extract(85, 10, 96, Width::new(16)),
+static T104: [Op; 3] = [
+    Op::Extract(90, 89, 0, Width::new(16)),
+    Op::Bin(91, BinOp::Shl, 88, 90),
+    Op::Extract(92, 10, 96, Width::new(16)),
 ];
 
 /// Table 105.
 static T105: [Op; 7] = [
-    Op::Bin(88, BinOp::And, 85, 87),
-    Op::Bin(89, BinOp::Or, 88, 84),
-    Op::Extract(90, 81, 112, Width::new(16)),
-    Op::Concat(91, 90, 89),
-    Op::Extract(92, 81, 0, Width::new(96)),
-    Op::Concat(93, 91, 92),
-    Op::Extract(94, 9, 112, Width::new(16)),
+    Op::Bin(95, BinOp::And, 92, 94),
+    Op::Bin(96, BinOp::Or, 95, 91),
+    Op::Extract(97, 87, 112, Width::new(16)),
+    Op::Concat(98, 97, 96),
+    Op::Extract(99, 87, 0, Width::new(96)),
+    Op::Concat(100, 98, 99),
+    Op::Extract(101, 9, 112, Width::new(16)),
 ];
 
 /// Table 106.
-static T106: [Op; 2] = [
-    Op::Bin(96, BinOp::Shl, 94, 95),
-    Op::Extract(97, 10, 112, Width::new(16)),
+static T106: [Op; 3] = [
+    Op::Extract(103, 102, 0, Width::new(16)),
+    Op::Bin(104, BinOp::Shl, 101, 103),
+    Op::Extract(105, 10, 112, Width::new(16)),
 ];
 
 /// Table 107.
 static T107: [Op; 4] = [
-    Op::Bin(100, BinOp::And, 97, 99),
-    Op::Bin(101, BinOp::Or, 100, 96),
-    Op::Extract(102, 93, 0, Width::new(112)),
-    Op::Concat(103, 101, 102),
+    Op::Bin(108, BinOp::And, 105, 107),
+    Op::Bin(109, BinOp::Or, 108, 104),
+    Op::Extract(110, 100, 0, Width::new(112)),
+    Op::Concat(111, 109, 110),
 ];
 
 /// Table 108.
 static T108: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(96), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 32, Width::new(32)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(96), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 32, Width::new(32)),
 ];
 
 /// Table 109.
 static T109: [Op; 7] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 64, Width::new(64)),
-    Op::Concat(31, 30, 29),
-    Op::Extract(32, 21, 0, Width::new(32)),
-    Op::Concat(33, 31, 32),
-    Op::Extract(34, 9, 64, Width::new(32)),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 64, Width::new(64)),
+    Op::Concat(33, 32, 31),
+    Op::Extract(34, 22, 0, Width::new(32)),
+    Op::Concat(35, 33, 34),
+    Op::Extract(36, 9, 64, Width::new(32)),
 ];
 
 /// Table 110.
-static T110: [Op; 2] = [
-    Op::Bin(36, BinOp::Shl, 34, 35),
-    Op::Extract(37, 10, 64, Width::new(32)),
+static T110: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(32)),
+    Op::Bin(39, BinOp::Shl, 36, 38),
+    Op::Extract(40, 10, 64, Width::new(32)),
 ];
 
 /// Table 111.
 static T111: [Op; 7] = [
-    Op::Bin(40, BinOp::And, 37, 39),
-    Op::Bin(41, BinOp::Or, 40, 36),
-    Op::Extract(42, 33, 96, Width::new(32)),
-    Op::Concat(43, 42, 41),
-    Op::Extract(44, 33, 0, Width::new(64)),
-    Op::Concat(45, 43, 44),
-    Op::Extract(46, 9, 96, Width::new(32)),
+    Op::Bin(43, BinOp::And, 40, 42),
+    Op::Bin(44, BinOp::Or, 43, 39),
+    Op::Extract(45, 35, 96, Width::new(32)),
+    Op::Concat(46, 45, 44),
+    Op::Extract(47, 35, 0, Width::new(64)),
+    Op::Concat(48, 46, 47),
+    Op::Extract(49, 9, 96, Width::new(32)),
 ];
 
 /// Table 112.
-static T112: [Op; 2] = [
-    Op::Bin(48, BinOp::Shl, 46, 47),
-    Op::Extract(49, 10, 96, Width::new(32)),
+static T112: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(32)),
+    Op::Bin(52, BinOp::Shl, 49, 51),
+    Op::Extract(53, 10, 96, Width::new(32)),
 ];
 
 /// Table 113.
 static T113: [Op; 4] = [
-    Op::Bin(52, BinOp::And, 49, 51),
-    Op::Bin(53, BinOp::Or, 52, 48),
-    Op::Extract(54, 45, 0, Width::new(96)),
-    Op::Concat(55, 53, 54),
+    Op::Bin(56, BinOp::And, 53, 55),
+    Op::Bin(57, BinOp::Or, 56, 52),
+    Op::Extract(58, 48, 0, Width::new(96)),
+    Op::Concat(59, 57, 58),
 ];
 
 /// Table 114.
-static T114: [Op; 2] = [
-    Op::Bin(14, BinOp::Shl, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(64)),
+static T114: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(64)),
+    Op::Bin(15, BinOp::Shl, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(64)),
 ];
 
 /// Table 115.
 static T115: [Op; 5] = [
-    Op::Bin(18, BinOp::And, 15, 17),
-    Op::Bin(19, BinOp::Or, 18, 14),
-    Op::Konst(20, Width::new(64), 0x0u128),
-    Op::Concat(21, 20, 19),
-    Op::Extract(22, 9, 64, Width::new(64)),
+    Op::Bin(19, BinOp::And, 16, 18),
+    Op::Bin(20, BinOp::Or, 19, 15),
+    Op::Konst(21, Width::new(64), 0x0u128),
+    Op::Concat(22, 21, 20),
+    Op::Extract(23, 9, 64, Width::new(64)),
 ];
 
 /// Table 116.
-static T116: [Op; 2] = [
-    Op::Bin(24, BinOp::Shl, 22, 23),
-    Op::Extract(25, 10, 64, Width::new(64)),
+static T116: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(64)),
+    Op::Bin(26, BinOp::Shl, 23, 25),
+    Op::Extract(27, 10, 64, Width::new(64)),
 ];
 
 /// Table 117.
 static T117: [Op; 4] = [
-    Op::Bin(28, BinOp::And, 25, 27),
-    Op::Bin(29, BinOp::Or, 28, 24),
-    Op::Extract(30, 21, 0, Width::new(64)),
-    Op::Concat(31, 29, 30),
+    Op::Bin(30, BinOp::And, 27, 29),
+    Op::Bin(31, BinOp::Or, 30, 26),
+    Op::Extract(32, 22, 0, Width::new(64)),
+    Op::Concat(33, 31, 32),
 ];
 
 /// Table 118.
@@ -14413,183 +14165,213 @@ static T235: [Op; 16] = [
 ];
 
 /// Table 236.
-static T236: [Op; 2] = [
-    Op::Bin(14, BinOp::LShr, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(8)),
+static T236: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(8)),
+    Op::Bin(15, BinOp::LShr, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(8)),
 ];
 
 /// Table 237.
-static T237: [Op; 2] = [
-    Op::Bin(24, BinOp::LShr, 22, 23),
-    Op::Extract(25, 10, 8, Width::new(8)),
+static T237: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(8)),
+    Op::Bin(26, BinOp::LShr, 23, 25),
+    Op::Extract(27, 10, 8, Width::new(8)),
 ];
 
 /// Table 238.
-static T238: [Op; 2] = [
-    Op::Bin(36, BinOp::LShr, 34, 35),
-    Op::Extract(37, 10, 16, Width::new(8)),
+static T238: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(8)),
+    Op::Bin(39, BinOp::LShr, 36, 38),
+    Op::Extract(40, 10, 16, Width::new(8)),
 ];
 
 /// Table 239.
-static T239: [Op; 2] = [
-    Op::Bin(48, BinOp::LShr, 46, 47),
-    Op::Extract(49, 10, 24, Width::new(8)),
+static T239: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(8)),
+    Op::Bin(52, BinOp::LShr, 49, 51),
+    Op::Extract(53, 10, 24, Width::new(8)),
 ];
 
 /// Table 240.
-static T240: [Op; 2] = [
-    Op::Bin(60, BinOp::LShr, 58, 59),
-    Op::Extract(61, 10, 32, Width::new(8)),
+static T240: [Op; 3] = [
+    Op::Extract(64, 63, 0, Width::new(8)),
+    Op::Bin(65, BinOp::LShr, 62, 64),
+    Op::Extract(66, 10, 32, Width::new(8)),
 ];
 
 /// Table 241.
-static T241: [Op; 2] = [
-    Op::Bin(72, BinOp::LShr, 70, 71),
-    Op::Extract(73, 10, 40, Width::new(8)),
+static T241: [Op; 3] = [
+    Op::Extract(77, 76, 0, Width::new(8)),
+    Op::Bin(78, BinOp::LShr, 75, 77),
+    Op::Extract(79, 10, 40, Width::new(8)),
 ];
 
 /// Table 242.
-static T242: [Op; 2] = [
-    Op::Bin(84, BinOp::LShr, 82, 83),
-    Op::Extract(85, 10, 48, Width::new(8)),
+static T242: [Op; 3] = [
+    Op::Extract(90, 89, 0, Width::new(8)),
+    Op::Bin(91, BinOp::LShr, 88, 90),
+    Op::Extract(92, 10, 48, Width::new(8)),
 ];
 
 /// Table 243.
-static T243: [Op; 2] = [
-    Op::Bin(96, BinOp::LShr, 94, 95),
-    Op::Extract(97, 10, 56, Width::new(8)),
+static T243: [Op; 3] = [
+    Op::Extract(103, 102, 0, Width::new(8)),
+    Op::Bin(104, BinOp::LShr, 101, 103),
+    Op::Extract(105, 10, 56, Width::new(8)),
 ];
 
 /// Table 244.
-static T244: [Op; 2] = [
-    Op::Bin(14, BinOp::LShr, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(16)),
+static T244: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(16)),
+    Op::Bin(15, BinOp::LShr, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(16)),
 ];
 
 /// Table 245.
-static T245: [Op; 2] = [
-    Op::Bin(24, BinOp::LShr, 22, 23),
-    Op::Extract(25, 10, 16, Width::new(16)),
+static T245: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(16)),
+    Op::Bin(26, BinOp::LShr, 23, 25),
+    Op::Extract(27, 10, 16, Width::new(16)),
 ];
 
 /// Table 246.
-static T246: [Op; 2] = [
-    Op::Bin(36, BinOp::LShr, 34, 35),
-    Op::Extract(37, 10, 32, Width::new(16)),
+static T246: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(16)),
+    Op::Bin(39, BinOp::LShr, 36, 38),
+    Op::Extract(40, 10, 32, Width::new(16)),
 ];
 
 /// Table 247.
-static T247: [Op; 2] = [
-    Op::Bin(48, BinOp::LShr, 46, 47),
-    Op::Extract(49, 10, 48, Width::new(16)),
+static T247: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(16)),
+    Op::Bin(52, BinOp::LShr, 49, 51),
+    Op::Extract(53, 10, 48, Width::new(16)),
 ];
 
 /// Table 248.
-static T248: [Op; 2] = [
-    Op::Bin(14, BinOp::LShr, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(32)),
+static T248: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(32)),
+    Op::Bin(15, BinOp::LShr, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(32)),
 ];
 
 /// Table 249.
-static T249: [Op; 2] = [
-    Op::Bin(24, BinOp::LShr, 22, 23),
-    Op::Extract(25, 10, 32, Width::new(32)),
+static T249: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(32)),
+    Op::Bin(26, BinOp::LShr, 23, 25),
+    Op::Extract(27, 10, 32, Width::new(32)),
 ];
 
 /// Table 250.
-static T250: [Op; 2] = [
-    Op::Bin(108, BinOp::LShr, 106, 107),
-    Op::Extract(109, 10, 64, Width::new(8)),
+static T250: [Op; 3] = [
+    Op::Extract(116, 115, 0, Width::new(8)),
+    Op::Bin(117, BinOp::LShr, 114, 116),
+    Op::Extract(118, 10, 64, Width::new(8)),
 ];
 
 /// Table 251.
-static T251: [Op; 2] = [
-    Op::Bin(120, BinOp::LShr, 118, 119),
-    Op::Extract(121, 10, 72, Width::new(8)),
+static T251: [Op; 3] = [
+    Op::Extract(129, 128, 0, Width::new(8)),
+    Op::Bin(130, BinOp::LShr, 127, 129),
+    Op::Extract(131, 10, 72, Width::new(8)),
 ];
 
 /// Table 252.
-static T252: [Op; 2] = [
-    Op::Bin(132, BinOp::LShr, 130, 131),
-    Op::Extract(133, 10, 80, Width::new(8)),
+static T252: [Op; 3] = [
+    Op::Extract(142, 141, 0, Width::new(8)),
+    Op::Bin(143, BinOp::LShr, 140, 142),
+    Op::Extract(144, 10, 80, Width::new(8)),
 ];
 
 /// Table 253.
-static T253: [Op; 2] = [
-    Op::Bin(144, BinOp::LShr, 142, 143),
-    Op::Extract(145, 10, 88, Width::new(8)),
+static T253: [Op; 3] = [
+    Op::Extract(155, 154, 0, Width::new(8)),
+    Op::Bin(156, BinOp::LShr, 153, 155),
+    Op::Extract(157, 10, 88, Width::new(8)),
 ];
 
 /// Table 254.
-static T254: [Op; 2] = [
-    Op::Bin(156, BinOp::LShr, 154, 155),
-    Op::Extract(157, 10, 96, Width::new(8)),
+static T254: [Op; 3] = [
+    Op::Extract(168, 167, 0, Width::new(8)),
+    Op::Bin(169, BinOp::LShr, 166, 168),
+    Op::Extract(170, 10, 96, Width::new(8)),
 ];
 
 /// Table 255.
-static T255: [Op; 2] = [
-    Op::Bin(168, BinOp::LShr, 166, 167),
-    Op::Extract(169, 10, 104, Width::new(8)),
+static T255: [Op; 3] = [
+    Op::Extract(181, 180, 0, Width::new(8)),
+    Op::Bin(182, BinOp::LShr, 179, 181),
+    Op::Extract(183, 10, 104, Width::new(8)),
 ];
 
 /// Table 256.
-static T256: [Op; 2] = [
-    Op::Bin(180, BinOp::LShr, 178, 179),
-    Op::Extract(181, 10, 112, Width::new(8)),
+static T256: [Op; 3] = [
+    Op::Extract(194, 193, 0, Width::new(8)),
+    Op::Bin(195, BinOp::LShr, 192, 194),
+    Op::Extract(196, 10, 112, Width::new(8)),
 ];
 
 /// Table 257.
-static T257: [Op; 2] = [
-    Op::Bin(192, BinOp::LShr, 190, 191),
-    Op::Extract(193, 10, 120, Width::new(8)),
+static T257: [Op; 3] = [
+    Op::Extract(207, 206, 0, Width::new(8)),
+    Op::Bin(208, BinOp::LShr, 205, 207),
+    Op::Extract(209, 10, 120, Width::new(8)),
 ];
 
 /// Table 258.
-static T258: [Op; 2] = [
-    Op::Bin(60, BinOp::LShr, 58, 59),
-    Op::Extract(61, 10, 64, Width::new(16)),
+static T258: [Op; 3] = [
+    Op::Extract(64, 63, 0, Width::new(16)),
+    Op::Bin(65, BinOp::LShr, 62, 64),
+    Op::Extract(66, 10, 64, Width::new(16)),
 ];
 
 /// Table 259.
-static T259: [Op; 2] = [
-    Op::Bin(72, BinOp::LShr, 70, 71),
-    Op::Extract(73, 10, 80, Width::new(16)),
+static T259: [Op; 3] = [
+    Op::Extract(77, 76, 0, Width::new(16)),
+    Op::Bin(78, BinOp::LShr, 75, 77),
+    Op::Extract(79, 10, 80, Width::new(16)),
 ];
 
 /// Table 260.
-static T260: [Op; 2] = [
-    Op::Bin(84, BinOp::LShr, 82, 83),
-    Op::Extract(85, 10, 96, Width::new(16)),
+static T260: [Op; 3] = [
+    Op::Extract(90, 89, 0, Width::new(16)),
+    Op::Bin(91, BinOp::LShr, 88, 90),
+    Op::Extract(92, 10, 96, Width::new(16)),
 ];
 
 /// Table 261.
-static T261: [Op; 2] = [
-    Op::Bin(96, BinOp::LShr, 94, 95),
-    Op::Extract(97, 10, 112, Width::new(16)),
+static T261: [Op; 3] = [
+    Op::Extract(103, 102, 0, Width::new(16)),
+    Op::Bin(104, BinOp::LShr, 101, 103),
+    Op::Extract(105, 10, 112, Width::new(16)),
 ];
 
 /// Table 262.
-static T262: [Op; 2] = [
-    Op::Bin(36, BinOp::LShr, 34, 35),
-    Op::Extract(37, 10, 64, Width::new(32)),
+static T262: [Op; 3] = [
+    Op::Extract(38, 37, 0, Width::new(32)),
+    Op::Bin(39, BinOp::LShr, 36, 38),
+    Op::Extract(40, 10, 64, Width::new(32)),
 ];
 
 /// Table 263.
-static T263: [Op; 2] = [
-    Op::Bin(48, BinOp::LShr, 46, 47),
-    Op::Extract(49, 10, 96, Width::new(32)),
+static T263: [Op; 3] = [
+    Op::Extract(51, 50, 0, Width::new(32)),
+    Op::Bin(52, BinOp::LShr, 49, 51),
+    Op::Extract(53, 10, 96, Width::new(32)),
 ];
 
 /// Table 264.
-static T264: [Op; 2] = [
-    Op::Bin(14, BinOp::LShr, 12, 13),
-    Op::Extract(15, 10, 0, Width::new(64)),
+static T264: [Op; 3] = [
+    Op::Extract(14, 13, 0, Width::new(64)),
+    Op::Bin(15, BinOp::LShr, 12, 14),
+    Op::Extract(16, 10, 0, Width::new(64)),
 ];
 
 /// Table 265.
-static T265: [Op; 2] = [
-    Op::Bin(24, BinOp::LShr, 22, 23),
-    Op::Extract(25, 10, 64, Width::new(64)),
+static T265: [Op; 3] = [
+    Op::Extract(25, 24, 0, Width::new(64)),
+    Op::Bin(26, BinOp::LShr, 23, 25),
+    Op::Extract(27, 10, 64, Width::new(64)),
 ];
 
 /// Table 266.

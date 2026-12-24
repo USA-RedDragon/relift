@@ -327,14 +327,16 @@ pub(super) fn AddS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v270 = b.konst(Width::new(32), 0xfffe0fff);
     let v271 = b.bin(BinOp::And, v4, v270);
     let v272 = b.konst(Width::new(128), 12u128);
-    let v273 = b.bin(BinOp::Shl, v269, v272);
-    let v274 = b.konst(Width::new(128), 2u128);
-    let v275 = b.bin(BinOp::Shl, v269, v274);
-    let v276 = b.bin(BinOp::Or, v273, v275);
-    let v277 = b.bin(BinOp::Or, v271, v276);
-    st.set_reg(b, "FCR31", v277, None);
-    let v278 = b.zext(v263, Width::new(64));
-    st.set_fpr(b, (s3) as u8, v278, None);
+    let v273 = b.extract(v272, 0, Width::new(32));
+    let v274 = b.bin(BinOp::Shl, v269, v273);
+    let v275 = b.konst(Width::new(128), 2u128);
+    let v276 = b.extract(v275, 0, Width::new(32));
+    let v277 = b.bin(BinOp::Shl, v269, v276);
+    let v278 = b.bin(BinOp::Or, v274, v277);
+    let v279 = b.bin(BinOp::Or, v271, v278);
+    st.set_reg(b, "FCR31", v279, None);
+    let v280 = b.zext(v263, Width::new(64));
+    st.set_fpr(b, (s3) as u8, v280, None);
     Ok(())
 }
 
@@ -567,14 +569,16 @@ pub(super) fn SubS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v272 = b.konst(Width::new(32), 0xfffe0fff);
     let v273 = b.bin(BinOp::And, v4, v272);
     let v274 = b.konst(Width::new(128), 12u128);
-    let v275 = b.bin(BinOp::Shl, v271, v274);
-    let v276 = b.konst(Width::new(128), 2u128);
-    let v277 = b.bin(BinOp::Shl, v271, v276);
-    let v278 = b.bin(BinOp::Or, v275, v277);
-    let v279 = b.bin(BinOp::Or, v273, v278);
-    st.set_reg(b, "FCR31", v279, None);
-    let v280 = b.zext(v265, Width::new(64));
-    st.set_fpr(b, (s3) as u8, v280, None);
+    let v275 = b.extract(v274, 0, Width::new(32));
+    let v276 = b.bin(BinOp::Shl, v271, v275);
+    let v277 = b.konst(Width::new(128), 2u128);
+    let v278 = b.extract(v277, 0, Width::new(32));
+    let v279 = b.bin(BinOp::Shl, v271, v278);
+    let v280 = b.bin(BinOp::Or, v276, v279);
+    let v281 = b.bin(BinOp::Or, v273, v280);
+    st.set_reg(b, "FCR31", v281, None);
+    let v282 = b.zext(v265, Width::new(64));
+    st.set_fpr(b, (s3) as u8, v282, None);
     Ok(())
 }
 
@@ -781,14 +785,16 @@ pub(super) fn MulS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v252 = b.konst(Width::new(32), 0xfffe0fff);
     let v253 = b.bin(BinOp::And, v4, v252);
     let v254 = b.konst(Width::new(128), 12u128);
-    let v255 = b.bin(BinOp::Shl, v251, v254);
-    let v256 = b.konst(Width::new(128), 2u128);
-    let v257 = b.bin(BinOp::Shl, v251, v256);
-    let v258 = b.bin(BinOp::Or, v255, v257);
-    let v259 = b.bin(BinOp::Or, v253, v258);
-    st.set_reg(b, "FCR31", v259, None);
-    let v260 = b.zext(v245, Width::new(64));
-    st.set_fpr(b, (s3) as u8, v260, None);
+    let v255 = b.extract(v254, 0, Width::new(32));
+    let v256 = b.bin(BinOp::Shl, v251, v255);
+    let v257 = b.konst(Width::new(128), 2u128);
+    let v258 = b.extract(v257, 0, Width::new(32));
+    let v259 = b.bin(BinOp::Shl, v251, v258);
+    let v260 = b.bin(BinOp::Or, v256, v259);
+    let v261 = b.bin(BinOp::Or, v253, v260);
+    st.set_reg(b, "FCR31", v261, None);
+    let v262 = b.zext(v245, Width::new(64));
+    st.set_fpr(b, (s3) as u8, v262, None);
     Ok(())
 }
 
@@ -1008,14 +1014,16 @@ pub(super) fn DivS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v266 = b.konst(Width::new(32), 0xfffe0fff);
     let v267 = b.bin(BinOp::And, v4, v266);
     let v268 = b.konst(Width::new(128), 12u128);
-    let v269 = b.bin(BinOp::Shl, v265, v268);
-    let v270 = b.konst(Width::new(128), 2u128);
-    let v271 = b.bin(BinOp::Shl, v265, v270);
-    let v272 = b.bin(BinOp::Or, v269, v271);
-    let v273 = b.bin(BinOp::Or, v267, v272);
-    st.set_reg(b, "FCR31", v273, None);
-    let v274 = b.zext(v259, Width::new(64));
-    st.set_fpr(b, (s3) as u8, v274, None);
+    let v269 = b.extract(v268, 0, Width::new(32));
+    let v270 = b.bin(BinOp::Shl, v265, v269);
+    let v271 = b.konst(Width::new(128), 2u128);
+    let v272 = b.extract(v271, 0, Width::new(32));
+    let v273 = b.bin(BinOp::Shl, v265, v272);
+    let v274 = b.bin(BinOp::Or, v270, v273);
+    let v275 = b.bin(BinOp::Or, v267, v274);
+    st.set_reg(b, "FCR31", v275, None);
+    let v276 = b.zext(v259, Width::new(64));
+    st.set_fpr(b, (s3) as u8, v276, None);
     Ok(())
 }
 
@@ -1200,14 +1208,16 @@ pub(super) fn SqrtS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v232 = b.konst(Width::new(32), 0xfffe0fff);
     let v233 = b.bin(BinOp::And, v3, v232);
     let v234 = b.konst(Width::new(128), 12u128);
-    let v235 = b.bin(BinOp::Shl, v231, v234);
-    let v236 = b.konst(Width::new(128), 2u128);
-    let v237 = b.bin(BinOp::Shl, v231, v236);
-    let v238 = b.bin(BinOp::Or, v235, v237);
-    let v239 = b.bin(BinOp::Or, v233, v238);
-    st.set_reg(b, "FCR31", v239, None);
-    let v240 = b.zext(v225, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v240, None);
+    let v235 = b.extract(v234, 0, Width::new(32));
+    let v236 = b.bin(BinOp::Shl, v231, v235);
+    let v237 = b.konst(Width::new(128), 2u128);
+    let v238 = b.extract(v237, 0, Width::new(32));
+    let v239 = b.bin(BinOp::Shl, v231, v238);
+    let v240 = b.bin(BinOp::Or, v236, v239);
+    let v241 = b.bin(BinOp::Or, v233, v240);
+    st.set_reg(b, "FCR31", v241, None);
+    let v242 = b.zext(v225, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v242, None);
     Ok(())
 }
 
@@ -1245,14 +1255,16 @@ pub(super) fn AbsS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v25 = b.konst(Width::new(32), 0xfffe0fff);
     let v26 = b.bin(BinOp::And, v3, v25);
     let v27 = b.konst(Width::new(128), 12u128);
-    let v28 = b.bin(BinOp::Shl, v24, v27);
-    let v29 = b.konst(Width::new(128), 2u128);
-    let v30 = b.bin(BinOp::Shl, v24, v29);
-    let v31 = b.bin(BinOp::Or, v28, v30);
-    let v32 = b.bin(BinOp::Or, v26, v31);
-    st.set_reg(b, "FCR31", v32, None);
-    let v33 = b.zext(v18, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v33, None);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v29 = b.bin(BinOp::Shl, v24, v28);
+    let v30 = b.konst(Width::new(128), 2u128);
+    let v31 = b.extract(v30, 0, Width::new(32));
+    let v32 = b.bin(BinOp::Shl, v24, v31);
+    let v33 = b.bin(BinOp::Or, v29, v32);
+    let v34 = b.bin(BinOp::Or, v26, v33);
+    st.set_reg(b, "FCR31", v34, None);
+    let v35 = b.zext(v18, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v35, None);
     Ok(())
 }
 
@@ -1307,14 +1319,16 @@ pub(super) fn NegS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v25 = b.konst(Width::new(32), 0xfffe0fff);
     let v26 = b.bin(BinOp::And, v3, v25);
     let v27 = b.konst(Width::new(128), 12u128);
-    let v28 = b.bin(BinOp::Shl, v24, v27);
-    let v29 = b.konst(Width::new(128), 2u128);
-    let v30 = b.bin(BinOp::Shl, v24, v29);
-    let v31 = b.bin(BinOp::Or, v28, v30);
-    let v32 = b.bin(BinOp::Or, v26, v31);
-    st.set_reg(b, "FCR31", v32, None);
-    let v33 = b.zext(v18, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v33, None);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v29 = b.bin(BinOp::Shl, v24, v28);
+    let v30 = b.konst(Width::new(128), 2u128);
+    let v31 = b.extract(v30, 0, Width::new(32));
+    let v32 = b.bin(BinOp::Shl, v24, v31);
+    let v33 = b.bin(BinOp::Or, v29, v32);
+    let v34 = b.bin(BinOp::Or, v26, v33);
+    st.set_reg(b, "FCR31", v34, None);
+    let v35 = b.zext(v18, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v35, None);
     Ok(())
 }
 
@@ -1389,14 +1403,16 @@ pub(super) fn RoundWS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let v65 = b.konst(Width::new(32), 0xfffe0fff);
     let v66 = b.bin(BinOp::And, v3, v65);
     let v67 = b.konst(Width::new(128), 12u128);
-    let v68 = b.bin(BinOp::Shl, v64, v67);
-    let v69 = b.konst(Width::new(128), 2u128);
-    let v70 = b.bin(BinOp::Shl, v64, v69);
-    let v71 = b.bin(BinOp::Or, v68, v70);
-    let v72 = b.bin(BinOp::Or, v66, v71);
-    st.set_reg(b, "FCR31", v72, None);
-    let v73 = b.zext(v58, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v73, None);
+    let v68 = b.extract(v67, 0, Width::new(32));
+    let v69 = b.bin(BinOp::Shl, v64, v68);
+    let v70 = b.konst(Width::new(128), 2u128);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::Shl, v64, v71);
+    let v73 = b.bin(BinOp::Or, v69, v72);
+    let v74 = b.bin(BinOp::Or, v66, v73);
+    st.set_reg(b, "FCR31", v74, None);
+    let v75 = b.zext(v58, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v75, None);
     Ok(())
 }
 
@@ -1471,14 +1487,16 @@ pub(super) fn TruncWS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let v65 = b.konst(Width::new(32), 0xfffe0fff);
     let v66 = b.bin(BinOp::And, v3, v65);
     let v67 = b.konst(Width::new(128), 12u128);
-    let v68 = b.bin(BinOp::Shl, v64, v67);
-    let v69 = b.konst(Width::new(128), 2u128);
-    let v70 = b.bin(BinOp::Shl, v64, v69);
-    let v71 = b.bin(BinOp::Or, v68, v70);
-    let v72 = b.bin(BinOp::Or, v66, v71);
-    st.set_reg(b, "FCR31", v72, None);
-    let v73 = b.zext(v58, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v73, None);
+    let v68 = b.extract(v67, 0, Width::new(32));
+    let v69 = b.bin(BinOp::Shl, v64, v68);
+    let v70 = b.konst(Width::new(128), 2u128);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::Shl, v64, v71);
+    let v73 = b.bin(BinOp::Or, v69, v72);
+    let v74 = b.bin(BinOp::Or, v66, v73);
+    st.set_reg(b, "FCR31", v74, None);
+    let v75 = b.zext(v58, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v75, None);
     Ok(())
 }
 
@@ -1553,14 +1571,16 @@ pub(super) fn CeilWS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v65 = b.konst(Width::new(32), 0xfffe0fff);
     let v66 = b.bin(BinOp::And, v3, v65);
     let v67 = b.konst(Width::new(128), 12u128);
-    let v68 = b.bin(BinOp::Shl, v64, v67);
-    let v69 = b.konst(Width::new(128), 2u128);
-    let v70 = b.bin(BinOp::Shl, v64, v69);
-    let v71 = b.bin(BinOp::Or, v68, v70);
-    let v72 = b.bin(BinOp::Or, v66, v71);
-    st.set_reg(b, "FCR31", v72, None);
-    let v73 = b.zext(v58, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v73, None);
+    let v68 = b.extract(v67, 0, Width::new(32));
+    let v69 = b.bin(BinOp::Shl, v64, v68);
+    let v70 = b.konst(Width::new(128), 2u128);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::Shl, v64, v71);
+    let v73 = b.bin(BinOp::Or, v69, v72);
+    let v74 = b.bin(BinOp::Or, v66, v73);
+    st.set_reg(b, "FCR31", v74, None);
+    let v75 = b.zext(v58, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v75, None);
     Ok(())
 }
 
@@ -1635,14 +1655,16 @@ pub(super) fn FloorWS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let v65 = b.konst(Width::new(32), 0xfffe0fff);
     let v66 = b.bin(BinOp::And, v3, v65);
     let v67 = b.konst(Width::new(128), 12u128);
-    let v68 = b.bin(BinOp::Shl, v64, v67);
-    let v69 = b.konst(Width::new(128), 2u128);
-    let v70 = b.bin(BinOp::Shl, v64, v69);
-    let v71 = b.bin(BinOp::Or, v68, v70);
-    let v72 = b.bin(BinOp::Or, v66, v71);
-    st.set_reg(b, "FCR31", v72, None);
-    let v73 = b.zext(v58, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v73, None);
+    let v68 = b.extract(v67, 0, Width::new(32));
+    let v69 = b.bin(BinOp::Shl, v64, v68);
+    let v70 = b.konst(Width::new(128), 2u128);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::Shl, v64, v71);
+    let v73 = b.bin(BinOp::Or, v69, v72);
+    let v74 = b.bin(BinOp::Or, v66, v73);
+    st.set_reg(b, "FCR31", v74, None);
+    let v75 = b.zext(v58, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v75, None);
     Ok(())
 }
 
@@ -1746,14 +1768,16 @@ pub(super) fn CvtWS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v93 = b.konst(Width::new(32), 0xfffe0fff);
     let v94 = b.bin(BinOp::And, v3, v93);
     let v95 = b.konst(Width::new(128), 12u128);
-    let v96 = b.bin(BinOp::Shl, v92, v95);
-    let v97 = b.konst(Width::new(128), 2u128);
-    let v98 = b.bin(BinOp::Shl, v92, v97);
-    let v99 = b.bin(BinOp::Or, v96, v98);
-    let v100 = b.bin(BinOp::Or, v94, v99);
-    st.set_reg(b, "FCR31", v100, None);
-    let v101 = b.zext(v86, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v101, None);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::Shl, v92, v96);
+    let v98 = b.konst(Width::new(128), 2u128);
+    let v99 = b.extract(v98, 0, Width::new(32));
+    let v100 = b.bin(BinOp::Shl, v92, v99);
+    let v101 = b.bin(BinOp::Or, v97, v100);
+    let v102 = b.bin(BinOp::Or, v94, v101);
+    st.set_reg(b, "FCR31", v102, None);
+    let v103 = b.zext(v86, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v103, None);
     Ok(())
 }
 
@@ -1795,75 +1819,79 @@ pub(super) fn CvtSW(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v31 = b.zext(v19, Width::W128);
     let v32 = b.konst(Width::new(128), 150u128);
     let v33 = b.bin(BinOp::Sub, v31, v32);
-    let v34 = b.bin(BinOp::Shl, v23, v33);
-    let v37 = b.zext(v19, Width::W128);
-    let v38 = b.konst(Width::new(128), 150u128);
-    let v39 = b.bin(BinOp::Sub, v38, v37);
-    let v40 = b.bin(BinOp::LShr, v23, v39);
-    let v41 = b.select(v29, v34, v40);
-    let v42 = b.konst(Width::new(64), 0x0);
-    let v43 = b.select(v25, v42, v41);
-    let v44 = b.zext(v18, Width::W128);
-    let v45 = b.zext(v43, Width::W128);
-    let v46 = b.cmp(CmpOp::Slt, v44, v45);
-    let v48 = b.zext(v43, Width::W128);
-    let v49 = b.zext(v18, Width::W128);
-    let v50 = b.cmp(CmpOp::Slt, v48, v49);
-    let v51 = b.select(v13, v46, v50);
-    let v52 = b.zext(v43, Width::W128);
-    let v53 = b.zext(v18, Width::W128);
-    let v54 = b.cmp(CmpOp::Slt, v52, v53);
-    let v56 = b.zext(v18, Width::W128);
-    let v57 = b.zext(v43, Width::W128);
-    let v58 = b.cmp(CmpOp::Slt, v56, v57);
-    let v59 = b.select(v13, v54, v58);
-    let v60 = b.extract(v10, 31, Width::new(1));
-    let v61 = b.konst(Width::new(1), 0x1);
-    let v62 = b.cmp(CmpOp::Eq, v60, v61);
-    let v63 = b.konst(Width::new(32), 0x1);
-    let v64 = b.bin(BinOp::Add, v10, v63);
+    let v34 = b.extract(v33, 0, Width::new(64));
+    let v35 = b.bin(BinOp::Shl, v23, v34);
+    let v38 = b.zext(v19, Width::W128);
+    let v39 = b.konst(Width::new(128), 150u128);
+    let v40 = b.bin(BinOp::Sub, v39, v38);
+    let v41 = b.extract(v40, 0, Width::new(64));
+    let v42 = b.bin(BinOp::LShr, v23, v41);
+    let v43 = b.select(v29, v35, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.select(v25, v44, v43);
+    let v46 = b.zext(v18, Width::W128);
+    let v47 = b.zext(v45, Width::W128);
+    let v48 = b.cmp(CmpOp::Slt, v46, v47);
+    let v50 = b.zext(v45, Width::W128);
+    let v51 = b.zext(v18, Width::W128);
+    let v52 = b.cmp(CmpOp::Slt, v50, v51);
+    let v53 = b.select(v13, v48, v52);
+    let v54 = b.zext(v45, Width::W128);
+    let v55 = b.zext(v18, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v54, v55);
+    let v58 = b.zext(v18, Width::W128);
+    let v59 = b.zext(v45, Width::W128);
+    let v60 = b.cmp(CmpOp::Slt, v58, v59);
+    let v61 = b.select(v13, v56, v60);
+    let v62 = b.extract(v10, 31, Width::new(1));
+    let v63 = b.konst(Width::new(1), 0x1);
+    let v64 = b.cmp(CmpOp::Eq, v62, v63);
     let v65 = b.konst(Width::new(32), 0x1);
-    let v66 = b.bin(BinOp::Sub, v10, v65);
-    let v67 = b.konst(Width::new(2), 0x0);
-    let v68 = b.cmp(CmpOp::Eq, v6, v67);
-    let v70 = b.konst(Width::new(2), 0x1);
-    let v71 = b.cmp(CmpOp::Eq, v6, v70);
-    let v77 = b.select(v51, v66, v10);
-    let v83 = b.select(v59, v66, v10);
-    let v84 = b.select(v62, v77, v83);
-    let v87 = b.konst(Width::new(2), 0x2);
-    let v88 = b.cmp(CmpOp::Eq, v6, v87);
-    let v94 = b.select(v62, v66, v64);
-    let v97 = b.select(v51, v94, v10);
-    let v104 = b.select(v62, v64, v66);
-    let v107 = b.select(v59, v104, v10);
-    let v108 = b.select(v88, v97, v107);
-    let v109 = b.select(v71, v84, v108);
-    let v110 = b.select(v68, v10, v109);
-    let v111 = b.or(v51, v59);
-    let v113 = b.konst(Width::new(5), 0x1);
-    let v114 = b.konst(Width::new(5), 0x0);
-    let v115 = b.select(v111, v113, v114);
-    let v116 = b.concat(v115, v110);
-    let v117 = b.extract(v116, 32, Width::new(5));
-    let v118 = b.extract(v116, 0, Width::new(32));
-    let v119 = b.extract(v3, 7, Width::new(5));
-    let v120 = b.bin(BinOp::And, v117, v119);
-    let v121 = b.konst(Width::new(5), 0x0);
-    let v122 = b.cmp(CmpOp::Ne, v120, v121);
-    st.exception(b, Exc::FPE, None, Some(v122));
-    let v124 = b.zext(v117, Width::new(32));
-    let v125 = b.konst(Width::new(32), 0xfffe0fff);
-    let v126 = b.bin(BinOp::And, v3, v125);
-    let v127 = b.konst(Width::new(128), 12u128);
-    let v128 = b.bin(BinOp::Shl, v124, v127);
-    let v129 = b.konst(Width::new(128), 2u128);
-    let v130 = b.bin(BinOp::Shl, v124, v129);
-    let v131 = b.bin(BinOp::Or, v128, v130);
-    let v132 = b.bin(BinOp::Or, v126, v131);
-    st.set_reg(b, "FCR31", v132, None);
-    let v133 = b.zext(v118, Width::new(64));
-    st.set_fpr(b, (s2) as u8, v133, None);
+    let v66 = b.bin(BinOp::Add, v10, v65);
+    let v67 = b.konst(Width::new(32), 0x1);
+    let v68 = b.bin(BinOp::Sub, v10, v67);
+    let v69 = b.konst(Width::new(2), 0x0);
+    let v70 = b.cmp(CmpOp::Eq, v6, v69);
+    let v72 = b.konst(Width::new(2), 0x1);
+    let v73 = b.cmp(CmpOp::Eq, v6, v72);
+    let v79 = b.select(v53, v68, v10);
+    let v85 = b.select(v61, v68, v10);
+    let v86 = b.select(v64, v79, v85);
+    let v89 = b.konst(Width::new(2), 0x2);
+    let v90 = b.cmp(CmpOp::Eq, v6, v89);
+    let v96 = b.select(v64, v68, v66);
+    let v99 = b.select(v53, v96, v10);
+    let v106 = b.select(v64, v66, v68);
+    let v109 = b.select(v61, v106, v10);
+    let v110 = b.select(v90, v99, v109);
+    let v111 = b.select(v73, v86, v110);
+    let v112 = b.select(v70, v10, v111);
+    let v113 = b.or(v53, v61);
+    let v115 = b.konst(Width::new(5), 0x1);
+    let v116 = b.konst(Width::new(5), 0x0);
+    let v117 = b.select(v113, v115, v116);
+    let v118 = b.concat(v117, v112);
+    let v119 = b.extract(v118, 32, Width::new(5));
+    let v120 = b.extract(v118, 0, Width::new(32));
+    let v121 = b.extract(v3, 7, Width::new(5));
+    let v122 = b.bin(BinOp::And, v119, v121);
+    let v123 = b.konst(Width::new(5), 0x0);
+    let v124 = b.cmp(CmpOp::Ne, v122, v123);
+    st.exception(b, Exc::FPE, None, Some(v124));
+    let v126 = b.zext(v119, Width::new(32));
+    let v127 = b.konst(Width::new(32), 0xfffe0fff);
+    let v128 = b.bin(BinOp::And, v3, v127);
+    let v129 = b.konst(Width::new(128), 12u128);
+    let v130 = b.extract(v129, 0, Width::new(32));
+    let v131 = b.bin(BinOp::Shl, v126, v130);
+    let v132 = b.konst(Width::new(128), 2u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v126, v133);
+    let v135 = b.bin(BinOp::Or, v131, v134);
+    let v136 = b.bin(BinOp::Or, v128, v135);
+    st.set_reg(b, "FCR31", v136, None);
+    let v137 = b.zext(v120, Width::new(64));
+    st.set_fpr(b, (s2) as u8, v137, None);
     Ok(())
 }
 
@@ -1941,21 +1969,23 @@ pub(super) fn CFS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v89 = b.konst(Width::new(32), 0xfffe0fff);
     let v90 = b.bin(BinOp::And, v3, v89);
     let v91 = b.konst(Width::new(128), 12u128);
-    let v92 = b.bin(BinOp::Shl, v88, v91);
-    let v93 = b.konst(Width::new(128), 2u128);
-    let v94 = b.bin(BinOp::Shl, v88, v93);
-    let v95 = b.bin(BinOp::Or, v92, v94);
-    let v96 = b.bin(BinOp::Or, v90, v95);
-    let v97 = b.konst(Width::new(32), 0xff7fffff);
-    let v98 = b.bin(BinOp::And, v96, v97);
-    let v99 = b.extract(v75, 0, Width::new(1));
-    let v100 = b.konst(Width::new(1), 0x1);
-    let v101 = b.cmp(CmpOp::Eq, v99, v100);
-    let v103 = b.konst(Width::new(32), 0x800000);
-    let v104 = b.konst(Width::new(32), 0x0);
-    let v105 = b.select(v101, v103, v104);
-    let v106 = b.bin(BinOp::Or, v98, v105);
-    st.set_reg(b, "FCR31", v106, None);
+    let v92 = b.extract(v91, 0, Width::new(32));
+    let v93 = b.bin(BinOp::Shl, v88, v92);
+    let v94 = b.konst(Width::new(128), 2u128);
+    let v95 = b.extract(v94, 0, Width::new(32));
+    let v96 = b.bin(BinOp::Shl, v88, v95);
+    let v97 = b.bin(BinOp::Or, v93, v96);
+    let v98 = b.bin(BinOp::Or, v90, v97);
+    let v99 = b.konst(Width::new(32), 0xff7fffff);
+    let v100 = b.bin(BinOp::And, v98, v99);
+    let v101 = b.extract(v75, 0, Width::new(1));
+    let v102 = b.konst(Width::new(1), 0x1);
+    let v103 = b.cmp(CmpOp::Eq, v101, v102);
+    let v105 = b.konst(Width::new(32), 0x800000);
+    let v106 = b.konst(Width::new(32), 0x0);
+    let v107 = b.select(v103, v105, v106);
+    let v108 = b.bin(BinOp::Or, v100, v107);
+    st.set_reg(b, "FCR31", v108, None);
     Ok(())
 }
 
@@ -2038,21 +2068,23 @@ pub(super) fn CUnS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v95 = b.konst(Width::new(32), 0xfffe0fff);
     let v96 = b.bin(BinOp::And, v3, v95);
     let v97 = b.konst(Width::new(128), 12u128);
-    let v98 = b.bin(BinOp::Shl, v94, v97);
-    let v99 = b.konst(Width::new(128), 2u128);
-    let v100 = b.bin(BinOp::Shl, v94, v99);
-    let v101 = b.bin(BinOp::Or, v98, v100);
-    let v102 = b.bin(BinOp::Or, v96, v101);
-    let v103 = b.konst(Width::new(32), 0xff7fffff);
-    let v104 = b.bin(BinOp::And, v102, v103);
-    let v105 = b.extract(v81, 0, Width::new(1));
-    let v106 = b.konst(Width::new(1), 0x1);
-    let v107 = b.cmp(CmpOp::Eq, v105, v106);
-    let v109 = b.konst(Width::new(32), 0x800000);
-    let v110 = b.konst(Width::new(32), 0x0);
-    let v111 = b.select(v107, v109, v110);
-    let v112 = b.bin(BinOp::Or, v104, v111);
-    st.set_reg(b, "FCR31", v112, None);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::Shl, v94, v98);
+    let v100 = b.konst(Width::new(128), 2u128);
+    let v101 = b.extract(v100, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v94, v101);
+    let v103 = b.bin(BinOp::Or, v99, v102);
+    let v104 = b.bin(BinOp::Or, v96, v103);
+    let v105 = b.konst(Width::new(32), 0xff7fffff);
+    let v106 = b.bin(BinOp::And, v104, v105);
+    let v107 = b.extract(v81, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x1);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v111 = b.konst(Width::new(32), 0x800000);
+    let v112 = b.konst(Width::new(32), 0x0);
+    let v113 = b.select(v109, v111, v112);
+    let v114 = b.bin(BinOp::Or, v106, v113);
+    st.set_reg(b, "FCR31", v114, None);
     Ok(())
 }
 
@@ -2151,21 +2183,23 @@ pub(super) fn CEqS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v94 = b.konst(Width::new(32), 0xfffe0fff);
     let v95 = b.bin(BinOp::And, v3, v94);
     let v96 = b.konst(Width::new(128), 12u128);
-    let v97 = b.bin(BinOp::Shl, v93, v96);
-    let v98 = b.konst(Width::new(128), 2u128);
-    let v99 = b.bin(BinOp::Shl, v93, v98);
-    let v100 = b.bin(BinOp::Or, v97, v99);
-    let v101 = b.bin(BinOp::Or, v95, v100);
-    let v102 = b.konst(Width::new(32), 0xff7fffff);
-    let v103 = b.bin(BinOp::And, v101, v102);
-    let v104 = b.extract(v80, 0, Width::new(1));
-    let v105 = b.konst(Width::new(1), 0x1);
-    let v106 = b.cmp(CmpOp::Eq, v104, v105);
-    let v108 = b.konst(Width::new(32), 0x800000);
-    let v109 = b.konst(Width::new(32), 0x0);
-    let v110 = b.select(v106, v108, v109);
-    let v111 = b.bin(BinOp::Or, v103, v110);
-    st.set_reg(b, "FCR31", v111, None);
+    let v97 = b.extract(v96, 0, Width::new(32));
+    let v98 = b.bin(BinOp::Shl, v93, v97);
+    let v99 = b.konst(Width::new(128), 2u128);
+    let v100 = b.extract(v99, 0, Width::new(32));
+    let v101 = b.bin(BinOp::Shl, v93, v100);
+    let v102 = b.bin(BinOp::Or, v98, v101);
+    let v103 = b.bin(BinOp::Or, v95, v102);
+    let v104 = b.konst(Width::new(32), 0xff7fffff);
+    let v105 = b.bin(BinOp::And, v103, v104);
+    let v106 = b.extract(v80, 0, Width::new(1));
+    let v107 = b.konst(Width::new(1), 0x1);
+    let v108 = b.cmp(CmpOp::Eq, v106, v107);
+    let v110 = b.konst(Width::new(32), 0x800000);
+    let v111 = b.konst(Width::new(32), 0x0);
+    let v112 = b.select(v108, v110, v111);
+    let v113 = b.bin(BinOp::Or, v105, v112);
+    st.set_reg(b, "FCR31", v113, None);
     Ok(())
 }
 
@@ -2264,21 +2298,23 @@ pub(super) fn CUeqS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v94 = b.konst(Width::new(32), 0xfffe0fff);
     let v95 = b.bin(BinOp::And, v3, v94);
     let v96 = b.konst(Width::new(128), 12u128);
-    let v97 = b.bin(BinOp::Shl, v93, v96);
-    let v98 = b.konst(Width::new(128), 2u128);
-    let v99 = b.bin(BinOp::Shl, v93, v98);
-    let v100 = b.bin(BinOp::Or, v97, v99);
-    let v101 = b.bin(BinOp::Or, v95, v100);
-    let v102 = b.konst(Width::new(32), 0xff7fffff);
-    let v103 = b.bin(BinOp::And, v101, v102);
-    let v104 = b.extract(v80, 0, Width::new(1));
-    let v105 = b.konst(Width::new(1), 0x1);
-    let v106 = b.cmp(CmpOp::Eq, v104, v105);
-    let v108 = b.konst(Width::new(32), 0x800000);
-    let v109 = b.konst(Width::new(32), 0x0);
-    let v110 = b.select(v106, v108, v109);
-    let v111 = b.bin(BinOp::Or, v103, v110);
-    st.set_reg(b, "FCR31", v111, None);
+    let v97 = b.extract(v96, 0, Width::new(32));
+    let v98 = b.bin(BinOp::Shl, v93, v97);
+    let v99 = b.konst(Width::new(128), 2u128);
+    let v100 = b.extract(v99, 0, Width::new(32));
+    let v101 = b.bin(BinOp::Shl, v93, v100);
+    let v102 = b.bin(BinOp::Or, v98, v101);
+    let v103 = b.bin(BinOp::Or, v95, v102);
+    let v104 = b.konst(Width::new(32), 0xff7fffff);
+    let v105 = b.bin(BinOp::And, v103, v104);
+    let v106 = b.extract(v80, 0, Width::new(1));
+    let v107 = b.konst(Width::new(1), 0x1);
+    let v108 = b.cmp(CmpOp::Eq, v106, v107);
+    let v110 = b.konst(Width::new(32), 0x800000);
+    let v111 = b.konst(Width::new(32), 0x0);
+    let v112 = b.select(v108, v110, v111);
+    let v113 = b.bin(BinOp::Or, v105, v112);
+    st.set_reg(b, "FCR31", v113, None);
     Ok(())
 }
 
@@ -2379,21 +2415,23 @@ pub(super) fn COltS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v94 = b.konst(Width::new(32), 0xfffe0fff);
     let v95 = b.bin(BinOp::And, v3, v94);
     let v96 = b.konst(Width::new(128), 12u128);
-    let v97 = b.bin(BinOp::Shl, v93, v96);
-    let v98 = b.konst(Width::new(128), 2u128);
-    let v99 = b.bin(BinOp::Shl, v93, v98);
-    let v100 = b.bin(BinOp::Or, v97, v99);
-    let v101 = b.bin(BinOp::Or, v95, v100);
-    let v102 = b.konst(Width::new(32), 0xff7fffff);
-    let v103 = b.bin(BinOp::And, v101, v102);
-    let v104 = b.extract(v80, 0, Width::new(1));
-    let v105 = b.konst(Width::new(1), 0x1);
-    let v106 = b.cmp(CmpOp::Eq, v104, v105);
-    let v108 = b.konst(Width::new(32), 0x800000);
-    let v109 = b.konst(Width::new(32), 0x0);
-    let v110 = b.select(v106, v108, v109);
-    let v111 = b.bin(BinOp::Or, v103, v110);
-    st.set_reg(b, "FCR31", v111, None);
+    let v97 = b.extract(v96, 0, Width::new(32));
+    let v98 = b.bin(BinOp::Shl, v93, v97);
+    let v99 = b.konst(Width::new(128), 2u128);
+    let v100 = b.extract(v99, 0, Width::new(32));
+    let v101 = b.bin(BinOp::Shl, v93, v100);
+    let v102 = b.bin(BinOp::Or, v98, v101);
+    let v103 = b.bin(BinOp::Or, v95, v102);
+    let v104 = b.konst(Width::new(32), 0xff7fffff);
+    let v105 = b.bin(BinOp::And, v103, v104);
+    let v106 = b.extract(v80, 0, Width::new(1));
+    let v107 = b.konst(Width::new(1), 0x1);
+    let v108 = b.cmp(CmpOp::Eq, v106, v107);
+    let v110 = b.konst(Width::new(32), 0x800000);
+    let v111 = b.konst(Width::new(32), 0x0);
+    let v112 = b.select(v108, v110, v111);
+    let v113 = b.bin(BinOp::Or, v105, v112);
+    st.set_reg(b, "FCR31", v113, None);
     Ok(())
 }
 
@@ -2494,21 +2532,23 @@ pub(super) fn CUltS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v94 = b.konst(Width::new(32), 0xfffe0fff);
     let v95 = b.bin(BinOp::And, v3, v94);
     let v96 = b.konst(Width::new(128), 12u128);
-    let v97 = b.bin(BinOp::Shl, v93, v96);
-    let v98 = b.konst(Width::new(128), 2u128);
-    let v99 = b.bin(BinOp::Shl, v93, v98);
-    let v100 = b.bin(BinOp::Or, v97, v99);
-    let v101 = b.bin(BinOp::Or, v95, v100);
-    let v102 = b.konst(Width::new(32), 0xff7fffff);
-    let v103 = b.bin(BinOp::And, v101, v102);
-    let v104 = b.extract(v80, 0, Width::new(1));
-    let v105 = b.konst(Width::new(1), 0x1);
-    let v106 = b.cmp(CmpOp::Eq, v104, v105);
-    let v108 = b.konst(Width::new(32), 0x800000);
-    let v109 = b.konst(Width::new(32), 0x0);
-    let v110 = b.select(v106, v108, v109);
-    let v111 = b.bin(BinOp::Or, v103, v110);
-    st.set_reg(b, "FCR31", v111, None);
+    let v97 = b.extract(v96, 0, Width::new(32));
+    let v98 = b.bin(BinOp::Shl, v93, v97);
+    let v99 = b.konst(Width::new(128), 2u128);
+    let v100 = b.extract(v99, 0, Width::new(32));
+    let v101 = b.bin(BinOp::Shl, v93, v100);
+    let v102 = b.bin(BinOp::Or, v98, v101);
+    let v103 = b.bin(BinOp::Or, v95, v102);
+    let v104 = b.konst(Width::new(32), 0xff7fffff);
+    let v105 = b.bin(BinOp::And, v103, v104);
+    let v106 = b.extract(v80, 0, Width::new(1));
+    let v107 = b.konst(Width::new(1), 0x1);
+    let v108 = b.cmp(CmpOp::Eq, v106, v107);
+    let v110 = b.konst(Width::new(32), 0x800000);
+    let v111 = b.konst(Width::new(32), 0x0);
+    let v112 = b.select(v108, v110, v111);
+    let v113 = b.bin(BinOp::Or, v105, v112);
+    st.set_reg(b, "FCR31", v113, None);
     Ok(())
 }
 
@@ -2611,21 +2651,23 @@ pub(super) fn COleS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v95 = b.konst(Width::new(32), 0xfffe0fff);
     let v96 = b.bin(BinOp::And, v3, v95);
     let v97 = b.konst(Width::new(128), 12u128);
-    let v98 = b.bin(BinOp::Shl, v94, v97);
-    let v99 = b.konst(Width::new(128), 2u128);
-    let v100 = b.bin(BinOp::Shl, v94, v99);
-    let v101 = b.bin(BinOp::Or, v98, v100);
-    let v102 = b.bin(BinOp::Or, v96, v101);
-    let v103 = b.konst(Width::new(32), 0xff7fffff);
-    let v104 = b.bin(BinOp::And, v102, v103);
-    let v105 = b.extract(v81, 0, Width::new(1));
-    let v106 = b.konst(Width::new(1), 0x1);
-    let v107 = b.cmp(CmpOp::Eq, v105, v106);
-    let v109 = b.konst(Width::new(32), 0x800000);
-    let v110 = b.konst(Width::new(32), 0x0);
-    let v111 = b.select(v107, v109, v110);
-    let v112 = b.bin(BinOp::Or, v104, v111);
-    st.set_reg(b, "FCR31", v112, None);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::Shl, v94, v98);
+    let v100 = b.konst(Width::new(128), 2u128);
+    let v101 = b.extract(v100, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v94, v101);
+    let v103 = b.bin(BinOp::Or, v99, v102);
+    let v104 = b.bin(BinOp::Or, v96, v103);
+    let v105 = b.konst(Width::new(32), 0xff7fffff);
+    let v106 = b.bin(BinOp::And, v104, v105);
+    let v107 = b.extract(v81, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x1);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v111 = b.konst(Width::new(32), 0x800000);
+    let v112 = b.konst(Width::new(32), 0x0);
+    let v113 = b.select(v109, v111, v112);
+    let v114 = b.bin(BinOp::Or, v106, v113);
+    st.set_reg(b, "FCR31", v114, None);
     Ok(())
 }
 
@@ -2728,21 +2770,23 @@ pub(super) fn CUleS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v95 = b.konst(Width::new(32), 0xfffe0fff);
     let v96 = b.bin(BinOp::And, v3, v95);
     let v97 = b.konst(Width::new(128), 12u128);
-    let v98 = b.bin(BinOp::Shl, v94, v97);
-    let v99 = b.konst(Width::new(128), 2u128);
-    let v100 = b.bin(BinOp::Shl, v94, v99);
-    let v101 = b.bin(BinOp::Or, v98, v100);
-    let v102 = b.bin(BinOp::Or, v96, v101);
-    let v103 = b.konst(Width::new(32), 0xff7fffff);
-    let v104 = b.bin(BinOp::And, v102, v103);
-    let v105 = b.extract(v81, 0, Width::new(1));
-    let v106 = b.konst(Width::new(1), 0x1);
-    let v107 = b.cmp(CmpOp::Eq, v105, v106);
-    let v109 = b.konst(Width::new(32), 0x800000);
-    let v110 = b.konst(Width::new(32), 0x0);
-    let v111 = b.select(v107, v109, v110);
-    let v112 = b.bin(BinOp::Or, v104, v111);
-    st.set_reg(b, "FCR31", v112, None);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::Shl, v94, v98);
+    let v100 = b.konst(Width::new(128), 2u128);
+    let v101 = b.extract(v100, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v94, v101);
+    let v103 = b.bin(BinOp::Or, v99, v102);
+    let v104 = b.bin(BinOp::Or, v96, v103);
+    let v105 = b.konst(Width::new(32), 0xff7fffff);
+    let v106 = b.bin(BinOp::And, v104, v105);
+    let v107 = b.extract(v81, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x1);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v111 = b.konst(Width::new(32), 0x800000);
+    let v112 = b.konst(Width::new(32), 0x0);
+    let v113 = b.select(v109, v111, v112);
+    let v114 = b.bin(BinOp::Or, v106, v113);
+    st.set_reg(b, "FCR31", v114, None);
     Ok(())
 }
 
@@ -2796,21 +2840,23 @@ pub(super) fn CSfS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v65 = b.konst(Width::new(32), 0xfffe0fff);
     let v66 = b.bin(BinOp::And, v3, v65);
     let v67 = b.konst(Width::new(128), 12u128);
-    let v68 = b.bin(BinOp::Shl, v64, v67);
-    let v69 = b.konst(Width::new(128), 2u128);
-    let v70 = b.bin(BinOp::Shl, v64, v69);
-    let v71 = b.bin(BinOp::Or, v68, v70);
-    let v72 = b.bin(BinOp::Or, v66, v71);
-    let v73 = b.konst(Width::new(32), 0xff7fffff);
-    let v74 = b.bin(BinOp::And, v72, v73);
-    let v75 = b.extract(v51, 0, Width::new(1));
-    let v76 = b.konst(Width::new(1), 0x1);
-    let v77 = b.cmp(CmpOp::Eq, v75, v76);
-    let v79 = b.konst(Width::new(32), 0x800000);
-    let v80 = b.konst(Width::new(32), 0x0);
-    let v81 = b.select(v77, v79, v80);
-    let v82 = b.bin(BinOp::Or, v74, v81);
-    st.set_reg(b, "FCR31", v82, None);
+    let v68 = b.extract(v67, 0, Width::new(32));
+    let v69 = b.bin(BinOp::Shl, v64, v68);
+    let v70 = b.konst(Width::new(128), 2u128);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::Shl, v64, v71);
+    let v73 = b.bin(BinOp::Or, v69, v72);
+    let v74 = b.bin(BinOp::Or, v66, v73);
+    let v75 = b.konst(Width::new(32), 0xff7fffff);
+    let v76 = b.bin(BinOp::And, v74, v75);
+    let v77 = b.extract(v51, 0, Width::new(1));
+    let v78 = b.konst(Width::new(1), 0x1);
+    let v79 = b.cmp(CmpOp::Eq, v77, v78);
+    let v81 = b.konst(Width::new(32), 0x800000);
+    let v82 = b.konst(Width::new(32), 0x0);
+    let v83 = b.select(v79, v81, v82);
+    let v84 = b.bin(BinOp::Or, v76, v83);
+    st.set_reg(b, "FCR31", v84, None);
     Ok(())
 }
 
@@ -2869,21 +2915,23 @@ pub(super) fn CNgleS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v71 = b.konst(Width::new(32), 0xfffe0fff);
     let v72 = b.bin(BinOp::And, v3, v71);
     let v73 = b.konst(Width::new(128), 12u128);
-    let v74 = b.bin(BinOp::Shl, v70, v73);
-    let v75 = b.konst(Width::new(128), 2u128);
-    let v76 = b.bin(BinOp::Shl, v70, v75);
-    let v77 = b.bin(BinOp::Or, v74, v76);
-    let v78 = b.bin(BinOp::Or, v72, v77);
-    let v79 = b.konst(Width::new(32), 0xff7fffff);
-    let v80 = b.bin(BinOp::And, v78, v79);
-    let v81 = b.extract(v57, 0, Width::new(1));
-    let v82 = b.konst(Width::new(1), 0x1);
-    let v83 = b.cmp(CmpOp::Eq, v81, v82);
-    let v85 = b.konst(Width::new(32), 0x800000);
-    let v86 = b.konst(Width::new(32), 0x0);
-    let v87 = b.select(v83, v85, v86);
-    let v88 = b.bin(BinOp::Or, v80, v87);
-    st.set_reg(b, "FCR31", v88, None);
+    let v74 = b.extract(v73, 0, Width::new(32));
+    let v75 = b.bin(BinOp::Shl, v70, v74);
+    let v76 = b.konst(Width::new(128), 2u128);
+    let v77 = b.extract(v76, 0, Width::new(32));
+    let v78 = b.bin(BinOp::Shl, v70, v77);
+    let v79 = b.bin(BinOp::Or, v75, v78);
+    let v80 = b.bin(BinOp::Or, v72, v79);
+    let v81 = b.konst(Width::new(32), 0xff7fffff);
+    let v82 = b.bin(BinOp::And, v80, v81);
+    let v83 = b.extract(v57, 0, Width::new(1));
+    let v84 = b.konst(Width::new(1), 0x1);
+    let v85 = b.cmp(CmpOp::Eq, v83, v84);
+    let v87 = b.konst(Width::new(32), 0x800000);
+    let v88 = b.konst(Width::new(32), 0x0);
+    let v89 = b.select(v85, v87, v88);
+    let v90 = b.bin(BinOp::Or, v82, v89);
+    st.set_reg(b, "FCR31", v90, None);
     Ok(())
 }
 
@@ -2958,21 +3006,23 @@ pub(super) fn CSeqS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v70 = b.konst(Width::new(32), 0xfffe0fff);
     let v71 = b.bin(BinOp::And, v3, v70);
     let v72 = b.konst(Width::new(128), 12u128);
-    let v73 = b.bin(BinOp::Shl, v69, v72);
-    let v74 = b.konst(Width::new(128), 2u128);
-    let v75 = b.bin(BinOp::Shl, v69, v74);
-    let v76 = b.bin(BinOp::Or, v73, v75);
-    let v77 = b.bin(BinOp::Or, v71, v76);
-    let v78 = b.konst(Width::new(32), 0xff7fffff);
-    let v79 = b.bin(BinOp::And, v77, v78);
-    let v80 = b.extract(v56, 0, Width::new(1));
-    let v81 = b.konst(Width::new(1), 0x1);
-    let v82 = b.cmp(CmpOp::Eq, v80, v81);
-    let v84 = b.konst(Width::new(32), 0x800000);
-    let v85 = b.konst(Width::new(32), 0x0);
-    let v86 = b.select(v82, v84, v85);
-    let v87 = b.bin(BinOp::Or, v79, v86);
-    st.set_reg(b, "FCR31", v87, None);
+    let v73 = b.extract(v72, 0, Width::new(32));
+    let v74 = b.bin(BinOp::Shl, v69, v73);
+    let v75 = b.konst(Width::new(128), 2u128);
+    let v76 = b.extract(v75, 0, Width::new(32));
+    let v77 = b.bin(BinOp::Shl, v69, v76);
+    let v78 = b.bin(BinOp::Or, v74, v77);
+    let v79 = b.bin(BinOp::Or, v71, v78);
+    let v80 = b.konst(Width::new(32), 0xff7fffff);
+    let v81 = b.bin(BinOp::And, v79, v80);
+    let v82 = b.extract(v56, 0, Width::new(1));
+    let v83 = b.konst(Width::new(1), 0x1);
+    let v84 = b.cmp(CmpOp::Eq, v82, v83);
+    let v86 = b.konst(Width::new(32), 0x800000);
+    let v87 = b.konst(Width::new(32), 0x0);
+    let v88 = b.select(v84, v86, v87);
+    let v89 = b.bin(BinOp::Or, v81, v88);
+    st.set_reg(b, "FCR31", v89, None);
     Ok(())
 }
 
@@ -3047,21 +3097,23 @@ pub(super) fn CNglS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v70 = b.konst(Width::new(32), 0xfffe0fff);
     let v71 = b.bin(BinOp::And, v3, v70);
     let v72 = b.konst(Width::new(128), 12u128);
-    let v73 = b.bin(BinOp::Shl, v69, v72);
-    let v74 = b.konst(Width::new(128), 2u128);
-    let v75 = b.bin(BinOp::Shl, v69, v74);
-    let v76 = b.bin(BinOp::Or, v73, v75);
-    let v77 = b.bin(BinOp::Or, v71, v76);
-    let v78 = b.konst(Width::new(32), 0xff7fffff);
-    let v79 = b.bin(BinOp::And, v77, v78);
-    let v80 = b.extract(v56, 0, Width::new(1));
-    let v81 = b.konst(Width::new(1), 0x1);
-    let v82 = b.cmp(CmpOp::Eq, v80, v81);
-    let v84 = b.konst(Width::new(32), 0x800000);
-    let v85 = b.konst(Width::new(32), 0x0);
-    let v86 = b.select(v82, v84, v85);
-    let v87 = b.bin(BinOp::Or, v79, v86);
-    st.set_reg(b, "FCR31", v87, None);
+    let v73 = b.extract(v72, 0, Width::new(32));
+    let v74 = b.bin(BinOp::Shl, v69, v73);
+    let v75 = b.konst(Width::new(128), 2u128);
+    let v76 = b.extract(v75, 0, Width::new(32));
+    let v77 = b.bin(BinOp::Shl, v69, v76);
+    let v78 = b.bin(BinOp::Or, v74, v77);
+    let v79 = b.bin(BinOp::Or, v71, v78);
+    let v80 = b.konst(Width::new(32), 0xff7fffff);
+    let v81 = b.bin(BinOp::And, v79, v80);
+    let v82 = b.extract(v56, 0, Width::new(1));
+    let v83 = b.konst(Width::new(1), 0x1);
+    let v84 = b.cmp(CmpOp::Eq, v82, v83);
+    let v86 = b.konst(Width::new(32), 0x800000);
+    let v87 = b.konst(Width::new(32), 0x0);
+    let v88 = b.select(v84, v86, v87);
+    let v89 = b.bin(BinOp::Or, v81, v88);
+    st.set_reg(b, "FCR31", v89, None);
     Ok(())
 }
 
@@ -3138,21 +3190,23 @@ pub(super) fn CLtS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v70 = b.konst(Width::new(32), 0xfffe0fff);
     let v71 = b.bin(BinOp::And, v3, v70);
     let v72 = b.konst(Width::new(128), 12u128);
-    let v73 = b.bin(BinOp::Shl, v69, v72);
-    let v74 = b.konst(Width::new(128), 2u128);
-    let v75 = b.bin(BinOp::Shl, v69, v74);
-    let v76 = b.bin(BinOp::Or, v73, v75);
-    let v77 = b.bin(BinOp::Or, v71, v76);
-    let v78 = b.konst(Width::new(32), 0xff7fffff);
-    let v79 = b.bin(BinOp::And, v77, v78);
-    let v80 = b.extract(v56, 0, Width::new(1));
-    let v81 = b.konst(Width::new(1), 0x1);
-    let v82 = b.cmp(CmpOp::Eq, v80, v81);
-    let v84 = b.konst(Width::new(32), 0x800000);
-    let v85 = b.konst(Width::new(32), 0x0);
-    let v86 = b.select(v82, v84, v85);
-    let v87 = b.bin(BinOp::Or, v79, v86);
-    st.set_reg(b, "FCR31", v87, None);
+    let v73 = b.extract(v72, 0, Width::new(32));
+    let v74 = b.bin(BinOp::Shl, v69, v73);
+    let v75 = b.konst(Width::new(128), 2u128);
+    let v76 = b.extract(v75, 0, Width::new(32));
+    let v77 = b.bin(BinOp::Shl, v69, v76);
+    let v78 = b.bin(BinOp::Or, v74, v77);
+    let v79 = b.bin(BinOp::Or, v71, v78);
+    let v80 = b.konst(Width::new(32), 0xff7fffff);
+    let v81 = b.bin(BinOp::And, v79, v80);
+    let v82 = b.extract(v56, 0, Width::new(1));
+    let v83 = b.konst(Width::new(1), 0x1);
+    let v84 = b.cmp(CmpOp::Eq, v82, v83);
+    let v86 = b.konst(Width::new(32), 0x800000);
+    let v87 = b.konst(Width::new(32), 0x0);
+    let v88 = b.select(v84, v86, v87);
+    let v89 = b.bin(BinOp::Or, v81, v88);
+    st.set_reg(b, "FCR31", v89, None);
     Ok(())
 }
 
@@ -3229,21 +3283,23 @@ pub(super) fn CNgeS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v70 = b.konst(Width::new(32), 0xfffe0fff);
     let v71 = b.bin(BinOp::And, v3, v70);
     let v72 = b.konst(Width::new(128), 12u128);
-    let v73 = b.bin(BinOp::Shl, v69, v72);
-    let v74 = b.konst(Width::new(128), 2u128);
-    let v75 = b.bin(BinOp::Shl, v69, v74);
-    let v76 = b.bin(BinOp::Or, v73, v75);
-    let v77 = b.bin(BinOp::Or, v71, v76);
-    let v78 = b.konst(Width::new(32), 0xff7fffff);
-    let v79 = b.bin(BinOp::And, v77, v78);
-    let v80 = b.extract(v56, 0, Width::new(1));
-    let v81 = b.konst(Width::new(1), 0x1);
-    let v82 = b.cmp(CmpOp::Eq, v80, v81);
-    let v84 = b.konst(Width::new(32), 0x800000);
-    let v85 = b.konst(Width::new(32), 0x0);
-    let v86 = b.select(v82, v84, v85);
-    let v87 = b.bin(BinOp::Or, v79, v86);
-    st.set_reg(b, "FCR31", v87, None);
+    let v73 = b.extract(v72, 0, Width::new(32));
+    let v74 = b.bin(BinOp::Shl, v69, v73);
+    let v75 = b.konst(Width::new(128), 2u128);
+    let v76 = b.extract(v75, 0, Width::new(32));
+    let v77 = b.bin(BinOp::Shl, v69, v76);
+    let v78 = b.bin(BinOp::Or, v74, v77);
+    let v79 = b.bin(BinOp::Or, v71, v78);
+    let v80 = b.konst(Width::new(32), 0xff7fffff);
+    let v81 = b.bin(BinOp::And, v79, v80);
+    let v82 = b.extract(v56, 0, Width::new(1));
+    let v83 = b.konst(Width::new(1), 0x1);
+    let v84 = b.cmp(CmpOp::Eq, v82, v83);
+    let v86 = b.konst(Width::new(32), 0x800000);
+    let v87 = b.konst(Width::new(32), 0x0);
+    let v88 = b.select(v84, v86, v87);
+    let v89 = b.bin(BinOp::Or, v81, v88);
+    st.set_reg(b, "FCR31", v89, None);
     Ok(())
 }
 
@@ -3322,21 +3378,23 @@ pub(super) fn CLeS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v71 = b.konst(Width::new(32), 0xfffe0fff);
     let v72 = b.bin(BinOp::And, v3, v71);
     let v73 = b.konst(Width::new(128), 12u128);
-    let v74 = b.bin(BinOp::Shl, v70, v73);
-    let v75 = b.konst(Width::new(128), 2u128);
-    let v76 = b.bin(BinOp::Shl, v70, v75);
-    let v77 = b.bin(BinOp::Or, v74, v76);
-    let v78 = b.bin(BinOp::Or, v72, v77);
-    let v79 = b.konst(Width::new(32), 0xff7fffff);
-    let v80 = b.bin(BinOp::And, v78, v79);
-    let v81 = b.extract(v57, 0, Width::new(1));
-    let v82 = b.konst(Width::new(1), 0x1);
-    let v83 = b.cmp(CmpOp::Eq, v81, v82);
-    let v85 = b.konst(Width::new(32), 0x800000);
-    let v86 = b.konst(Width::new(32), 0x0);
-    let v87 = b.select(v83, v85, v86);
-    let v88 = b.bin(BinOp::Or, v80, v87);
-    st.set_reg(b, "FCR31", v88, None);
+    let v74 = b.extract(v73, 0, Width::new(32));
+    let v75 = b.bin(BinOp::Shl, v70, v74);
+    let v76 = b.konst(Width::new(128), 2u128);
+    let v77 = b.extract(v76, 0, Width::new(32));
+    let v78 = b.bin(BinOp::Shl, v70, v77);
+    let v79 = b.bin(BinOp::Or, v75, v78);
+    let v80 = b.bin(BinOp::Or, v72, v79);
+    let v81 = b.konst(Width::new(32), 0xff7fffff);
+    let v82 = b.bin(BinOp::And, v80, v81);
+    let v83 = b.extract(v57, 0, Width::new(1));
+    let v84 = b.konst(Width::new(1), 0x1);
+    let v85 = b.cmp(CmpOp::Eq, v83, v84);
+    let v87 = b.konst(Width::new(32), 0x800000);
+    let v88 = b.konst(Width::new(32), 0x0);
+    let v89 = b.select(v85, v87, v88);
+    let v90 = b.bin(BinOp::Or, v82, v89);
+    st.set_reg(b, "FCR31", v90, None);
     Ok(())
 }
 
@@ -3415,21 +3473,23 @@ pub(super) fn CNgtS(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
     let v71 = b.konst(Width::new(32), 0xfffe0fff);
     let v72 = b.bin(BinOp::And, v3, v71);
     let v73 = b.konst(Width::new(128), 12u128);
-    let v74 = b.bin(BinOp::Shl, v70, v73);
-    let v75 = b.konst(Width::new(128), 2u128);
-    let v76 = b.bin(BinOp::Shl, v70, v75);
-    let v77 = b.bin(BinOp::Or, v74, v76);
-    let v78 = b.bin(BinOp::Or, v72, v77);
-    let v79 = b.konst(Width::new(32), 0xff7fffff);
-    let v80 = b.bin(BinOp::And, v78, v79);
-    let v81 = b.extract(v57, 0, Width::new(1));
-    let v82 = b.konst(Width::new(1), 0x1);
-    let v83 = b.cmp(CmpOp::Eq, v81, v82);
-    let v85 = b.konst(Width::new(32), 0x800000);
-    let v86 = b.konst(Width::new(32), 0x0);
-    let v87 = b.select(v83, v85, v86);
-    let v88 = b.bin(BinOp::Or, v80, v87);
-    st.set_reg(b, "FCR31", v88, None);
+    let v74 = b.extract(v73, 0, Width::new(32));
+    let v75 = b.bin(BinOp::Shl, v70, v74);
+    let v76 = b.konst(Width::new(128), 2u128);
+    let v77 = b.extract(v76, 0, Width::new(32));
+    let v78 = b.bin(BinOp::Shl, v70, v77);
+    let v79 = b.bin(BinOp::Or, v75, v78);
+    let v80 = b.bin(BinOp::Or, v72, v79);
+    let v81 = b.konst(Width::new(32), 0xff7fffff);
+    let v82 = b.bin(BinOp::And, v80, v81);
+    let v83 = b.extract(v57, 0, Width::new(1));
+    let v84 = b.konst(Width::new(1), 0x1);
+    let v85 = b.cmp(CmpOp::Eq, v83, v84);
+    let v87 = b.konst(Width::new(32), 0x800000);
+    let v88 = b.konst(Width::new(32), 0x0);
+    let v89 = b.select(v85, v87, v88);
+    let v90 = b.bin(BinOp::Or, v82, v89);
+    st.set_reg(b, "FCR31", v90, None);
     Ok(())
 }
 

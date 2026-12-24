@@ -212,11 +212,12 @@ pub(super) fn Ll(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErro
     let v14 = b.konst(Width::new(1), 0x1);
     st.set_reg(b, "CP0LLBit", v14, Some(v12));
     let v15 = b.konst(Width::new(128), 4u128);
-    let v16 = b.bin(BinOp::LShr, v13, v15);
-    st.set_reg(b, "CP0LLAddr", v16, Some(v12));
-    let v17 = st.load(b, v13, 4, true, Some(v12));
-    let v18 = b.sext(v17, Width::new(64));
-    st.set_gpr(b, (s2) as u8, v18, Some(v12));
+    let v16 = b.extract(v15, 0, Width::new(64));
+    let v17 = b.bin(BinOp::LShr, v13, v16);
+    st.set_reg(b, "CP0LLAddr", v17, Some(v12));
+    let v18 = st.load(b, v13, 4, true, Some(v12));
+    let v19 = b.sext(v18, Width::new(64));
+    st.set_gpr(b, (s2) as u8, v19, Some(v12));
     Ok(())
 }
 
@@ -244,10 +245,11 @@ pub(super) fn Lld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftErr
     let v14 = b.konst(Width::new(1), 0x1);
     st.set_reg(b, "CP0LLBit", v14, Some(v12));
     let v15 = b.konst(Width::new(128), 4u128);
-    let v16 = b.bin(BinOp::LShr, v13, v15);
-    st.set_reg(b, "CP0LLAddr", v16, Some(v12));
-    let v17 = st.load(b, v13, 8, true, Some(v12));
-    st.set_gpr(b, (s2) as u8, v17, Some(v12));
+    let v16 = b.extract(v15, 0, Width::new(64));
+    let v17 = b.bin(BinOp::LShr, v13, v16);
+    st.set_reg(b, "CP0LLAddr", v17, Some(v12));
+    let v18 = st.load(b, v13, 8, true, Some(v12));
+    st.set_gpr(b, (s2) as u8, v18, Some(v12));
     Ok(())
 }
 

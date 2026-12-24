@@ -67,11 +67,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -95,11 +94,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -179,11 +177,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -207,11 +204,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -291,11 +287,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -315,11 +310,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -339,11 +333,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -363,11 +356,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -387,11 +379,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -411,11 +402,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -435,11 +425,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -459,11 +448,10 @@ pub(super) fn SQDMLAL_asimdelem_L(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -567,8 +555,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x1u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: u128 = (s6 << 1) | s4;
             let s8: i128 = s7 as i128;
             let s9: i128 = s1 as i128;
@@ -590,8 +577,7 @@ pub(super) fn SQDMLAL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x0u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
@@ -691,11 +677,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -719,11 +704,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -803,11 +787,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -831,11 +814,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -915,11 +897,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -939,11 +920,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -963,11 +943,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -987,11 +966,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -1011,11 +989,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -1035,11 +1012,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -1059,11 +1035,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -1083,11 +1058,10 @@ pub(super) fn SQDMLSL_asimdelem_L(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -1191,8 +1165,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x1u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: u128 = (s6 << 1) | s4;
             let s8: i128 = s7 as i128;
             let s9: i128 = s1 as i128;
@@ -1214,8 +1187,7 @@ pub(super) fn SQDMLSL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x0u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
@@ -1315,10 +1287,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1336,10 +1307,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1399,10 +1369,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1420,10 +1389,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1483,10 +1451,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1500,10 +1467,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1517,10 +1483,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1534,10 +1499,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1551,10 +1515,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1568,10 +1531,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1585,10 +1547,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1602,10 +1563,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1683,10 +1643,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1712,10 +1671,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1799,10 +1757,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1828,10 +1785,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1915,10 +1871,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1936,10 +1891,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1957,10 +1911,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -1978,10 +1931,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -1999,10 +1951,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -2020,10 +1971,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -2041,10 +1991,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -2062,10 +2011,9 @@ pub(super) fn SQDMULH_asimdelem_R(
         0x40b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -2166,8 +2114,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x1u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: u128 = (s6 << 1) | s4;
             let s8: i128 = s7 as i128;
             let s9: i128 = s1 as i128;
@@ -2188,8 +2135,7 @@ pub(super) fn SQDMULH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x0u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
@@ -2287,11 +2233,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2314,11 +2259,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2395,11 +2339,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2422,11 +2365,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2503,11 +2445,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2526,11 +2467,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2549,11 +2489,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2572,11 +2511,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2595,11 +2533,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2618,11 +2555,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x0u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2641,11 +2577,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2664,11 +2599,10 @@ pub(super) fn SQDMULL_asimdelem_L(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 30) & 0x1;
             let s5: i128 = s1 as i128;
             let s6: i128 = s2 as i128;
-            let s7: u128 = (0x1u128 << 4) | s3;
+            let s7: u128 = (w >> 16) & 0x1f;
             let s8: i128 = s7 as i128;
             let s9: i128 = s4 as i128;
             let s10: bool = s9 == (0i128);
@@ -2770,8 +2704,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x1u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: u128 = (s6 << 1) | s4;
             let s8: i128 = s7 as i128;
             let s9: i128 = s1 as i128;
@@ -2792,8 +2725,7 @@ pub(super) fn SQDMULL_asisdelem_L(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x0u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;
@@ -2955,7 +2887,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -2964,7 +2895,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3001,7 +2932,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3010,7 +2940,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3139,7 +3069,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3148,7 +3077,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3185,7 +3114,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3194,7 +3122,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3323,7 +3251,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3332,7 +3259,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3357,7 +3284,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3366,7 +3292,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3391,7 +3317,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3400,7 +3325,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3425,7 +3350,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3434,7 +3358,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3459,7 +3383,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3468,7 +3391,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3493,7 +3416,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3502,7 +3424,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3527,7 +3449,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3536,7 +3457,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3561,7 +3482,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3570,7 +3490,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -3787,7 +3707,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3796,7 +3715,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -3857,7 +3776,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -3866,7 +3784,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4067,7 +3985,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4076,7 +3993,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -4137,7 +4054,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4146,7 +4062,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4347,7 +4263,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4356,7 +4271,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -4393,7 +4308,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4402,7 +4316,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4439,7 +4353,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4448,7 +4361,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -4485,7 +4398,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4494,7 +4406,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4531,7 +4443,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4540,7 +4451,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -4577,7 +4488,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4586,7 +4496,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4623,7 +4533,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4632,7 +4541,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -4669,7 +4578,6 @@ pub(super) fn SQRDMLAH_asimdelem_R(
         0x40b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -4678,7 +4586,7 @@ pub(super) fn SQRDMLAH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -4891,14 +4799,13 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
             let s6: bool = st.has(Feature::RDM);
             let s7: bool = !s6;
             if s7 {
                 return Err(LiftError::Undefined(ENC));
             }
             let s8: bool = !s7;
-            let s9: u128 = (0x1u128 << 1) | s5;
+            let s9: u128 = (w >> 21) & 0x3;
             let s10: u128 = (s9 << 1) | s4;
             let s11: i128 = s10 as i128;
             let s12: i128 = s1 as i128;
@@ -4926,14 +4833,13 @@ pub(super) fn SQRDMLAH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
             let s6: bool = st.has(Feature::RDM);
             let s7: bool = !s6;
             if s7 {
                 return Err(LiftError::Undefined(ENC));
             }
             let s8: bool = !s7;
-            let s9: u128 = (0x0u128 << 1) | s5;
+            let s9: u128 = (w >> 21) & 0x3;
             let s10: i128 = s9 as i128;
             let s11: i128 = s1 as i128;
             let s12: i128 = s2 as i128;
@@ -5131,7 +5037,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5140,7 +5045,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5177,7 +5082,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5186,7 +5090,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5315,7 +5219,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5324,7 +5227,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5361,7 +5264,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5370,7 +5272,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5499,7 +5401,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5508,7 +5409,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5533,7 +5434,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5542,7 +5442,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5567,7 +5467,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5576,7 +5475,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5601,7 +5500,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5610,7 +5508,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5635,7 +5533,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5644,7 +5541,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5669,7 +5566,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5678,7 +5574,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5703,7 +5599,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5712,7 +5607,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -5737,7 +5632,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5746,7 +5640,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 64);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -5963,7 +5857,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -5972,7 +5865,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6033,7 +5926,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6042,7 +5934,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -6243,7 +6135,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6252,7 +6143,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6313,7 +6204,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6322,7 +6212,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -6523,7 +6413,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6532,7 +6421,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6569,7 +6458,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6578,7 +6466,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -6615,7 +6503,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6624,7 +6511,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6661,7 +6548,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6670,7 +6556,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -6707,7 +6593,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6716,7 +6601,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6753,7 +6638,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6762,7 +6646,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x0u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -6799,7 +6683,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6808,7 +6691,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 64);
@@ -6845,7 +6728,6 @@ pub(super) fn SQRDMLSH_asimdelem_R(
         0x40b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: bool = st.has(Feature::RDM);
             let s5: bool = !s4;
             if s5 {
@@ -6854,7 +6736,7 @@ pub(super) fn SQRDMLSH_asimdelem_R(
             let s6: bool = !s5;
             let s7: i128 = s1 as i128;
             let s8: i128 = s2 as i128;
-            let s9: u128 = (0x1u128 << 4) | s3;
+            let s9: u128 = (w >> 16) & 0x1f;
             let s10: i128 = s9 as i128;
             v[11] = st.v_read(b, s8 as u32, 128);
             v[12] = st.v_read(b, s10 as u32, 128);
@@ -7067,14 +6949,13 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
             let s6: bool = st.has(Feature::RDM);
             let s7: bool = !s6;
             if s7 {
                 return Err(LiftError::Undefined(ENC));
             }
             let s8: bool = !s7;
-            let s9: u128 = (0x1u128 << 1) | s5;
+            let s9: u128 = (w >> 21) & 0x3;
             let s10: u128 = (s9 << 1) | s4;
             let s11: i128 = s10 as i128;
             let s12: i128 = s1 as i128;
@@ -7102,14 +6983,13 @@ pub(super) fn SQRDMLSH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
             let s6: bool = st.has(Feature::RDM);
             let s7: bool = !s6;
             if s7 {
                 return Err(LiftError::Undefined(ENC));
             }
             let s8: bool = !s7;
-            let s9: u128 = (0x0u128 << 1) | s5;
+            let s9: u128 = (w >> 21) & 0x3;
             let s10: i128 = s9 as i128;
             let s11: i128 = s1 as i128;
             let s12: i128 = s2 as i128;
@@ -7243,10 +7123,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7264,10 +7143,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7327,10 +7205,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7348,10 +7225,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7411,10 +7287,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7428,10 +7303,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7445,10 +7319,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7462,10 +7335,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7479,10 +7351,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7496,10 +7367,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7513,10 +7383,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7530,10 +7399,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x00b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 64);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7611,10 +7479,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7640,10 +7507,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40400800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7727,10 +7593,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7756,10 +7621,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40600800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7843,10 +7707,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40800000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7864,10 +7727,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40800800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7885,10 +7747,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40900000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7906,10 +7767,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40900800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7927,10 +7787,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40a00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7948,10 +7807,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40a00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x0u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -7969,10 +7827,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40b00000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 64);
@@ -7990,10 +7847,9 @@ pub(super) fn SQRDMULH_asimdelem_R(
         0x40b00800 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0xf;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 4) | s3;
+            let s6: u128 = (w >> 16) & 0x1f;
             let s7: i128 = s6 as i128;
             v[8] = st.v_read(b, s5 as u32, 128);
             v[9] = st.v_read(b, s7 as u32, 128);
@@ -8094,8 +7950,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x1u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: u128 = (s6 << 1) | s4;
             let s8: i128 = s7 as i128;
             let s9: i128 = s1 as i128;
@@ -8116,8 +7971,7 @@ pub(super) fn SQRDMULH_asisdelem_R(
             let s2: u128 = (w >> 5) & 0x1f;
             let s3: u128 = (w >> 16) & 0xf;
             let s4: u128 = (w >> 20) & 0x1;
-            let s5: u128 = (w >> 21) & 0x1;
-            let s6: u128 = (0x0u128 << 1) | s5;
+            let s6: u128 = (w >> 21) & 0x3;
             let s7: i128 = s6 as i128;
             let s8: i128 = s1 as i128;
             let s9: i128 = s2 as i128;

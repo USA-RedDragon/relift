@@ -102,6 +102,12 @@ Open:
 - VFPU part B: VSIN, VCOS, VEXP2, VLOG2, VRCP, VRSQ, VSQRT, VASIN,
   VNRCP, VNSIN, VREXP2, VSBZ, VLGB, the conversions and packing, the
   matrix operations, VROT, VQMUL and VRND decode as reserved.
+- VCRSP writes every lane as if the D prefix had no write mask; the
+  hardware's masked write is not modeled.
+- Three `prefix_consume` lines still differ from the hardware: VDIV.Q
+  with a D prefix pending (lane 1 comes out negative instead of 0),
+  VCRSP.T with prefixes pending (lane z should be 0) and VFAD.Q under
+  that test's S prefix (the hardware gives 0).
 
 The VFPU's part A was checked against pspautotests' `cpu/vfpu` results
 the same way (lane-local, by recomputing the expected lines through the

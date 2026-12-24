@@ -171,7 +171,7 @@ pub(super) fn FCCMPE_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s4 as i128;
     v[7] = st.v_read(b, s5 as u32, 64);
     v[8] = st.v_read(b, s6 as u32, 64);
-    let s9: u128 = (s3 >> 1) & 0x7;
+    let s9: u128 = (w >> 13) & 0x7;
     let s10: bool = s9 == 0x0u128;
     v[11] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T6);
@@ -206,7 +206,7 @@ pub(super) fn FCCMPE_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[78] = if s22 { v[26] } else { v[76] };
     v[80] = if s15 { v[19] } else { v[78] };
     v[82] = if s10 { v[13] } else { v[80] };
-    let s84: u128 = (s3 >> 0) & 0x1;
+    let s84: u128 = (w >> 12) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
@@ -249,7 +249,7 @@ pub(super) fn FCCMPE_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     }
     v[9] = st.v_read(b, s5 as u32, 16);
     v[10] = st.v_read(b, s6 as u32, 16);
-    let s11: u128 = (s3 >> 1) & 0x7;
+    let s11: u128 = (w >> 13) & 0x7;
     let s12: bool = s11 == 0x0u128;
     v[14] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T14);
@@ -284,7 +284,7 @@ pub(super) fn FCCMPE_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[82] = if s26 { v[30] } else { v[80] };
     v[84] = if s19 { v[23] } else { v[82] };
     v[86] = if s12 { v[16] } else { v[84] };
-    let s88: u128 = (s3 >> 0) & 0x1;
+    let s88: u128 = (w >> 12) & 0x1;
     let s89: bool = s88 == 0x1u128;
     let s90: bool = s3 != 0xfu128;
     let s91: bool = s89 && s90;
@@ -330,7 +330,7 @@ pub(super) fn FCCMPE_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     let s6: i128 = s4 as i128;
     v[7] = st.v_read(b, s5 as u32, 32);
     v[8] = st.v_read(b, s6 as u32, 32);
-    let s9: u128 = (s3 >> 1) & 0x7;
+    let s9: u128 = (w >> 13) & 0x7;
     let s10: bool = s9 == 0x0u128;
     v[11] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T6);
@@ -365,7 +365,7 @@ pub(super) fn FCCMPE_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Res
     v[78] = if s22 { v[26] } else { v[76] };
     v[80] = if s15 { v[19] } else { v[78] };
     v[82] = if s10 { v[13] } else { v[80] };
-    let s84: u128 = (s3 >> 0) & 0x1;
+    let s84: u128 = (w >> 12) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
@@ -403,7 +403,7 @@ pub(super) fn FCCMP_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s4 as i128;
     v[7] = st.v_read(b, s5 as u32, 64);
     v[8] = st.v_read(b, s6 as u32, 64);
-    let s9: u128 = (s3 >> 1) & 0x7;
+    let s9: u128 = (w >> 13) & 0x7;
     let s10: bool = s9 == 0x0u128;
     v[11] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T6);
@@ -438,7 +438,7 @@ pub(super) fn FCCMP_D_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[78] = if s22 { v[26] } else { v[76] };
     v[80] = if s15 { v[19] } else { v[78] };
     v[82] = if s10 { v[13] } else { v[80] };
-    let s84: u128 = (s3 >> 0) & 0x1;
+    let s84: u128 = (w >> 12) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
@@ -481,7 +481,7 @@ pub(super) fn FCCMP_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     }
     v[9] = st.v_read(b, s5 as u32, 16);
     v[10] = st.v_read(b, s6 as u32, 16);
-    let s11: u128 = (s3 >> 1) & 0x7;
+    let s11: u128 = (w >> 13) & 0x7;
     let s12: bool = s11 == 0x0u128;
     v[14] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T14);
@@ -516,7 +516,7 @@ pub(super) fn FCCMP_H_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[82] = if s26 { v[30] } else { v[80] };
     v[84] = if s19 { v[23] } else { v[82] };
     v[86] = if s12 { v[16] } else { v[84] };
-    let s88: u128 = (s3 >> 0) & 0x1;
+    let s88: u128 = (w >> 12) & 0x1;
     let s89: bool = s88 == 0x1u128;
     let s90: bool = s3 != 0xfu128;
     let s91: bool = s89 && s90;
@@ -562,7 +562,7 @@ pub(super) fn FCCMP_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     let s6: i128 = s4 as i128;
     v[7] = st.v_read(b, s5 as u32, 32);
     v[8] = st.v_read(b, s6 as u32, 32);
-    let s9: u128 = (s3 >> 1) & 0x7;
+    let s9: u128 = (w >> 13) & 0x7;
     let s10: bool = s9 == 0x0u128;
     v[11] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T6);
@@ -597,7 +597,7 @@ pub(super) fn FCCMP_S_floatccmp(word: u32, b: &mut Builder, st: &mut St) -> Resu
     v[78] = if s22 { v[26] } else { v[76] };
     v[80] = if s15 { v[19] } else { v[78] };
     v[82] = if s10 { v[13] } else { v[80] };
-    let s84: u128 = (s3 >> 0) & 0x1;
+    let s84: u128 = (w >> 12) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s86: bool = s3 != 0xfu128;
     let s87: bool = s85 && s86;
@@ -998,7 +998,7 @@ pub(super) fn FCSEL_D_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
     let s7: i128 = s4 as i128;
-    let s8: u128 = (s3 >> 1) & 0x7;
+    let s8: u128 = (w >> 13) & 0x7;
     let s9: bool = s8 == 0x0u128;
     v[10] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T22);
@@ -1033,7 +1033,7 @@ pub(super) fn FCSEL_D_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[77] = if s21 { v[25] } else { v[75] };
     v[79] = if s14 { v[18] } else { v[77] };
     v[81] = if s9 { v[12] } else { v[79] };
-    let s83: u128 = (s3 >> 0) & 0x1;
+    let s83: u128 = (w >> 12) & 0x1;
     let s84: bool = s83 == 0x1u128;
     let s85: bool = s3 != 0xfu128;
     let s86: bool = s84 && s85;
@@ -1066,7 +1066,7 @@ pub(super) fn FCSEL_H_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     if s9 {
         return Err(LiftError::Undefined(ENC));
     }
-    let s10: u128 = (s3 >> 1) & 0x7;
+    let s10: u128 = (w >> 13) & 0x7;
     let s11: bool = s10 == 0x0u128;
     v[13] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T29);
@@ -1101,7 +1101,7 @@ pub(super) fn FCSEL_H_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[81] = if s25 { v[29] } else { v[79] };
     v[83] = if s18 { v[22] } else { v[81] };
     v[85] = if s11 { v[15] } else { v[83] };
-    let s87: u128 = (s3 >> 0) & 0x1;
+    let s87: u128 = (w >> 12) & 0x1;
     let s88: bool = s87 == 0x1u128;
     let s89: bool = s3 != 0xfu128;
     let s90: bool = s88 && s89;
@@ -1131,7 +1131,7 @@ pub(super) fn FCSEL_S_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
     let s7: i128 = s4 as i128;
-    let s8: u128 = (s3 >> 1) & 0x7;
+    let s8: u128 = (w >> 13) & 0x7;
     let s9: bool = s8 == 0x0u128;
     v[10] = st.get(b, regs::Z);
     tab::run(b, &mut v, &T22);
@@ -1166,7 +1166,7 @@ pub(super) fn FCSEL_S_floatsel(word: u32, b: &mut Builder, st: &mut St) -> Resul
     v[77] = if s21 { v[25] } else { v[75] };
     v[79] = if s14 { v[18] } else { v[77] };
     v[81] = if s9 { v[12] } else { v[79] };
-    let s83: u128 = (s3 >> 0) & 0x1;
+    let s83: u128 = (w >> 12) & 0x1;
     let s84: bool = s83 == 0x1u128;
     let s85: bool = s3 != 0xfu128;
     let s86: bool = s84 && s85;
@@ -12776,17 +12776,16 @@ pub(super) fn FMOV_D_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
-    let s2: u128 = (w >> 13) & 0xff;
     let s3: i128 = s1 as i128;
-    let s4: u128 = (s2 >> 7) & 0x1;
-    let s5: u128 = (s2 >> 6) & 0x1;
+    let s4: u128 = (w >> 20) & 0x1;
+    let s5: u128 = (w >> 19) & 0x1;
     let s6: u128 = !s5 & 0x1;
-    let s7: u128 = (s2 >> 6) & 0x1;
+    let s7: u128 = (w >> 19) & 0x1;
     let s8: u128 = rt::sext(s7, 1, 8);
     let s9: u128 = (s6 << 8) | s8;
-    let s10: u128 = (s2 >> 4) & 0x3;
+    let s10: u128 = (w >> 17) & 0x3;
     let s11: u128 = (s9 << 2) | s10;
-    let s12: u128 = (s2 >> 0) & 0xf;
+    let s12: u128 = (w >> 13) & 0xf;
     let s13: u128 = (s12 << 48) | 0x0u128;
     let s14: u128 = (s4 << 11) | s11;
     let s15: u128 = (s14 << 52) | s13;
@@ -12879,22 +12878,21 @@ pub(super) fn FMOV_H_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
-    let s2: u128 = (w >> 13) & 0xff;
     let s3: i128 = s1 as i128;
     let s4: bool = st.has(Feature::FP16);
     let s5: bool = !s4;
     if s5 {
         return Err(LiftError::Undefined(ENC));
     }
-    let s6: u128 = (s2 >> 7) & 0x1;
-    let s7: u128 = (s2 >> 6) & 0x1;
+    let s6: u128 = (w >> 20) & 0x1;
+    let s7: u128 = (w >> 19) & 0x1;
     let s8: u128 = !s7 & 0x1;
-    let s9: u128 = (s2 >> 6) & 0x1;
+    let s9: u128 = (w >> 19) & 0x1;
     let s10: u128 = rt::sext(s9, 1, 2);
     let s11: u128 = (s8 << 2) | s10;
-    let s12: u128 = (s2 >> 4) & 0x3;
+    let s12: u128 = (w >> 17) & 0x3;
     let s13: u128 = (s11 << 2) | s12;
-    let s14: u128 = (s2 >> 0) & 0xf;
+    let s14: u128 = (w >> 13) & 0xf;
     let s15: u128 = (s14 << 6) | 0x0u128;
     let s16: u128 = (s6 << 5) | s13;
     let s17: u128 = (s16 << 10) | s15;
@@ -12949,17 +12947,16 @@ pub(super) fn FMOV_S_floatimm(word: u32, b: &mut Builder, st: &mut St) -> Result
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
-    let s2: u128 = (w >> 13) & 0xff;
     let s3: i128 = s1 as i128;
-    let s4: u128 = (s2 >> 7) & 0x1;
-    let s5: u128 = (s2 >> 6) & 0x1;
+    let s4: u128 = (w >> 20) & 0x1;
+    let s5: u128 = (w >> 19) & 0x1;
     let s6: u128 = !s5 & 0x1;
-    let s7: u128 = (s2 >> 6) & 0x1;
+    let s7: u128 = (w >> 19) & 0x1;
     let s8: u128 = rt::sext(s7, 1, 5);
     let s9: u128 = (s6 << 5) | s8;
-    let s10: u128 = (s2 >> 4) & 0x3;
+    let s10: u128 = (w >> 17) & 0x3;
     let s11: u128 = (s9 << 2) | s10;
-    let s12: u128 = (s2 >> 0) & 0xf;
+    let s12: u128 = (w >> 13) & 0xf;
     let s13: u128 = (s12 << 19) | 0x0u128;
     let s14: u128 = (s4 << 8) | s11;
     let s15: u128 = (s14 << 23) | s13;

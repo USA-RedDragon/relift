@@ -117,14 +117,16 @@ pub(super) fn SWP_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v66 = b.cmp(CmpOp::Eq, v64, v65);
     let v69 = b.konst(Width::new(128), 31u128);
     let v70 = b.bin(BinOp::And, v64, v69);
-    let v71 = b.bin(BinOp::LShr, v40, v70);
-    let v72 = b.konst(Width::new(128), 32u128);
-    let v73 = b.bin(BinOp::Sub, v72, v70);
-    let v74 = b.bin(BinOp::Shl, v40, v73);
-    let v75 = b.bin(BinOp::Or, v71, v74);
-    let v76 = b.select(v66, v40, v75);
+    let v71 = b.extract(v70, 0, Width::new(32));
+    let v72 = b.bin(BinOp::LShr, v40, v71);
+    let v73 = b.konst(Width::new(128), 32u128);
+    let v74 = b.bin(BinOp::Sub, v73, v70);
+    let v75 = b.extract(v74, 0, Width::new(32));
+    let v76 = b.bin(BinOp::Shl, v40, v75);
+    let v77 = b.bin(BinOp::Or, v72, v76);
+    let v78 = b.select(v66, v40, v77);
     if s36 {
-        st.r_set(b, s6 as u32, v76, None);
+        st.r_set(b, s6 as u32, v78, None);
     }
     st.internal(1);
     Ok(())
@@ -140,13 +142,12 @@ pub(super) fn ADC_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -283,103 +284,109 @@ pub(super) fn ADC_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s62: bool = s51 == (0i128);
     let s64: bool = s52 == (0i128);
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v144 = if s122 { v130 } else { v139 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = st.get(b, regs::C);
-    let v166 = b.zext(v164, Width::W128);
-    let v167 = b.zext(v156, Width::W128);
-    let v168 = b.bin(BinOp::Add, v166, v167);
-    let v169 = b.zext(v165, Width::W128);
-    let v170 = b.bin(BinOp::Add, v168, v169);
-    let v171 = b.sext(v164, Width::W128);
-    let v172 = b.sext(v156, Width::W128);
-    let v173 = b.bin(BinOp::Add, v171, v172);
-    let v174 = b.zext(v165, Width::W128);
-    let v175 = b.bin(BinOp::Add, v173, v174);
-    let v176 = b.extract(v170, 0, Width::new(32));
-    let v177 = b.extract(v176, 31, Width::new(1));
-    let v178 = b.konst(Width::new(32), 0x0);
-    let v179 = b.cmp(CmpOp::Eq, v176, v178);
-    let v181 = b.konst(Width::new(1), 0x1);
-    let v182 = b.konst(Width::new(1), 0x0);
-    let v183 = b.select(v179, v181, v182);
-    let v184 = b.zext(v176, Width::W128);
-    let v185 = b.cmp(CmpOp::Eq, v184, v170);
-    let v187 = b.konst(Width::new(1), 0x0);
-    let v188 = b.konst(Width::new(1), 0x1);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v150 = if s125 { v135 } else { v145 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = st.get(b, regs::C);
+    let v172 = b.zext(v170, Width::W128);
+    let v173 = b.zext(v162, Width::W128);
+    let v174 = b.bin(BinOp::Add, v172, v173);
+    let v175 = b.zext(v171, Width::W128);
+    let v176 = b.bin(BinOp::Add, v174, v175);
+    let v177 = b.sext(v170, Width::W128);
+    let v178 = b.sext(v162, Width::W128);
+    let v179 = b.bin(BinOp::Add, v177, v178);
+    let v180 = b.zext(v171, Width::W128);
+    let v181 = b.bin(BinOp::Add, v179, v180);
+    let v182 = b.extract(v176, 0, Width::new(32));
+    let v183 = b.extract(v182, 31, Width::new(1));
+    let v184 = b.konst(Width::new(32), 0x0);
+    let v185 = b.cmp(CmpOp::Eq, v182, v184);
+    let v187 = b.konst(Width::new(1), 0x1);
+    let v188 = b.konst(Width::new(1), 0x0);
     let v189 = b.select(v185, v187, v188);
-    let v190 = b.sext(v176, Width::W128);
-    let v191 = b.cmp(CmpOp::Eq, v190, v175);
+    let v190 = b.zext(v182, Width::W128);
+    let v191 = b.cmp(CmpOp::Eq, v190, v176);
     let v193 = b.konst(Width::new(1), 0x0);
     let v194 = b.konst(Width::new(1), 0x1);
     let v195 = b.select(v191, v193, v194);
-    let v196 = b.concat(v177, v183);
-    let v197 = b.concat(v196, v189);
-    let v198 = b.concat(v197, v195);
-    let s199: bool = s7 == (15i128);
-    let s200: bool = s199 && s10;
-    if s200 {
+    let v196 = b.sext(v182, Width::W128);
+    let v197 = b.cmp(CmpOp::Eq, v196, v181);
+    let v199 = b.konst(Width::new(1), 0x0);
+    let v200 = b.konst(Width::new(1), 0x1);
+    let v201 = b.select(v197, v199, v200);
+    let v202 = b.concat(v183, v189);
+    let v203 = b.concat(v202, v195);
+    let v204 = b.concat(v203, v201);
+    let s205: bool = s7 == (15i128);
+    let s206: bool = s205 && s10;
+    if s206 {
         st.restore_cpsr(b, false, None);
     }
-    if s200 {
-        st.branch_aligned(b, v176, None);
-    }
-    let s201: bool = !s10;
-    let s202: bool = s199 && s201;
-    let v203 = b.extract(v176, 2, Width::new(30));
-    let v204 = b.konst(Width::new(2), 0x0);
-    let v205 = b.concat(v203, v204);
-    if s202 {
-        st.branch(b, Target::Dynamic(v205), Kind::Jump, None);
-    }
-    let s206: bool = !s199;
     if s206 {
-        st.r_set(b, s7 as u32, v176, None);
+        st.branch_aligned(b, v182, None);
     }
-    let s207: bool = s206 && s10;
-    let v208 = b.extract(v198, 3, Width::new(1));
-    if s207 {
-        st.set(b, regs::N, v208, None);
+    let s207: bool = !s10;
+    let s208: bool = s205 && s207;
+    let v209 = b.extract(v182, 2, Width::new(30));
+    let v210 = b.konst(Width::new(2), 0x0);
+    let v211 = b.concat(v209, v210);
+    if s208 {
+        st.branch(b, Target::Dynamic(v211), Kind::Jump, None);
     }
-    let v209 = b.extract(v198, 2, Width::new(1));
-    if s207 {
-        st.set(b, regs::Z, v209, None);
+    let s212: bool = !s205;
+    if s212 {
+        st.r_set(b, s7 as u32, v182, None);
     }
-    let v210 = b.extract(v198, 1, Width::new(1));
-    if s207 {
-        st.set(b, regs::C, v210, None);
+    let s213: bool = s212 && s10;
+    let v214 = b.extract(v204, 3, Width::new(1));
+    if s213 {
+        st.set(b, regs::N, v214, None);
     }
-    let v211 = b.extract(v198, 0, Width::new(1));
-    if s207 {
-        st.set(b, regs::V, v211, None);
+    let v215 = b.extract(v204, 2, Width::new(1));
+    if s213 {
+        st.set(b, regs::Z, v215, None);
+    }
+    let v216 = b.extract(v204, 1, Width::new(1));
+    if s213 {
+        st.set(b, regs::C, v216, None);
+    }
+    let v217 = b.extract(v204, 0, Width::new(1));
+    if s213 {
+        st.set(b, regs::V, v217, None);
     }
     Ok(())
 }
@@ -435,82 +442,88 @@ pub(super) fn ADC_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = st.get(b, regs::C);
-    let v174 = b.zext(v172, Width::W128);
-    let v175 = b.zext(v162, Width::W128);
-    let v176 = b.bin(BinOp::Add, v174, v175);
-    let v177 = b.zext(v173, Width::W128);
-    let v178 = b.bin(BinOp::Add, v176, v177);
-    let v179 = b.sext(v172, Width::W128);
-    let v180 = b.sext(v162, Width::W128);
-    let v181 = b.bin(BinOp::Add, v179, v180);
-    let v182 = b.zext(v173, Width::W128);
-    let v183 = b.bin(BinOp::Add, v181, v182);
-    let v184 = b.extract(v178, 0, Width::new(32));
-    let v185 = b.extract(v184, 31, Width::new(1));
-    let v186 = b.konst(Width::new(32), 0x0);
-    let v187 = b.cmp(CmpOp::Eq, v184, v186);
-    let v189 = b.konst(Width::new(1), 0x1);
-    let v190 = b.konst(Width::new(1), 0x0);
-    let v191 = b.select(v187, v189, v190);
-    let v192 = b.zext(v184, Width::W128);
-    let v193 = b.cmp(CmpOp::Eq, v192, v178);
-    let v195 = b.konst(Width::new(1), 0x0);
-    let v196 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = st.get(b, regs::C);
+    let v180 = b.zext(v178, Width::W128);
+    let v181 = b.zext(v168, Width::W128);
+    let v182 = b.bin(BinOp::Add, v180, v181);
+    let v183 = b.zext(v179, Width::W128);
+    let v184 = b.bin(BinOp::Add, v182, v183);
+    let v185 = b.sext(v178, Width::W128);
+    let v186 = b.sext(v168, Width::W128);
+    let v187 = b.bin(BinOp::Add, v185, v186);
+    let v188 = b.zext(v179, Width::W128);
+    let v189 = b.bin(BinOp::Add, v187, v188);
+    let v190 = b.extract(v184, 0, Width::new(32));
+    let v191 = b.extract(v190, 31, Width::new(1));
+    let v192 = b.konst(Width::new(32), 0x0);
+    let v193 = b.cmp(CmpOp::Eq, v190, v192);
+    let v195 = b.konst(Width::new(1), 0x1);
+    let v196 = b.konst(Width::new(1), 0x0);
     let v197 = b.select(v193, v195, v196);
-    let v198 = b.sext(v184, Width::W128);
-    let v199 = b.cmp(CmpOp::Eq, v198, v183);
+    let v198 = b.zext(v190, Width::W128);
+    let v199 = b.cmp(CmpOp::Eq, v198, v184);
     let v201 = b.konst(Width::new(1), 0x0);
     let v202 = b.konst(Width::new(1), 0x1);
     let v203 = b.select(v199, v201, v202);
-    let v204 = b.concat(v185, v191);
-    let v205 = b.concat(v204, v197);
-    let v206 = b.concat(v205, v203);
-    st.r_set(b, s7 as u32, v184, None);
-    let v207 = b.extract(v206, 3, Width::new(1));
+    let v204 = b.sext(v190, Width::W128);
+    let v205 = b.cmp(CmpOp::Eq, v204, v189);
+    let v207 = b.konst(Width::new(1), 0x0);
+    let v208 = b.konst(Width::new(1), 0x1);
+    let v209 = b.select(v205, v207, v208);
+    let v210 = b.concat(v191, v197);
+    let v211 = b.concat(v210, v203);
+    let v212 = b.concat(v211, v209);
+    st.r_set(b, s7 as u32, v190, None);
+    let v213 = b.extract(v212, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v207, None);
+        st.set(b, regs::N, v213, None);
     }
-    let v208 = b.extract(v206, 2, Width::new(1));
+    let v214 = b.extract(v212, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v208, None);
+        st.set(b, regs::Z, v214, None);
     }
-    let v209 = b.extract(v206, 1, Width::new(1));
+    let v215 = b.extract(v212, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v209, None);
+        st.set(b, regs::C, v215, None);
     }
-    let v210 = b.extract(v206, 0, Width::new(1));
+    let v216 = b.extract(v212, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v210, None);
+        st.set(b, regs::V, v216, None);
     }
     Ok(())
 }
@@ -527,11 +540,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     match word & 0x001f0000 {
         0x00000000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -564,11 +576,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00010000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -601,11 +612,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00020000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -638,11 +648,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00030000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -675,11 +684,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00040000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -712,11 +720,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00050000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -749,11 +756,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00060000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -786,11 +792,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00070000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -823,11 +828,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00080000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -860,11 +864,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00090000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -897,11 +900,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000a0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -934,11 +936,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000b0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -971,11 +972,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000c0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1008,11 +1008,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000d0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1045,11 +1044,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000e0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1082,11 +1080,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000f0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1118,11 +1115,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00100000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1196,11 +1192,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00110000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1274,11 +1269,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00120000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1352,11 +1346,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00130000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1430,11 +1423,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00140000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1508,11 +1500,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00150000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1586,11 +1577,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00160000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1664,11 +1654,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00170000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1742,11 +1731,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00180000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1820,11 +1808,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00190000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1898,11 +1885,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001a0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -1976,11 +1962,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001b0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -2054,11 +2039,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001c0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -2132,11 +2116,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001d0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -2210,11 +2193,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001e0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -2288,11 +2270,10 @@ pub(super) fn ADD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001f0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -2414,97 +2395,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 0);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 0);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -2548,97 +2535,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 1);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 1);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -2682,97 +2675,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 2);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 2);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -2816,97 +2815,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 3);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 3);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -2950,97 +2955,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 4);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 4);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3084,97 +3095,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 5);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 5);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3218,97 +3235,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 6);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 6);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3352,97 +3375,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 7);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 7);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3486,97 +3515,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 8);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 8);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3620,97 +3655,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 9);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 9);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3754,97 +3795,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 10);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 10);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -3888,97 +3935,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 11);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 11);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -4022,97 +4075,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 12);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 12);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -4156,97 +4215,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 13);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 13);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -4290,97 +4355,103 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 14);
-            let v157 = b.zext(v156, Width::W128);
-            let v158 = b.zext(v154, Width::W128);
-            let v159 = b.bin(BinOp::Add, v157, v158);
-            let v160 = b.konst(Width::new(128), 0u128);
-            let v161 = b.bin(BinOp::Add, v159, v160);
-            let v162 = b.sext(v156, Width::W128);
-            let v163 = b.sext(v154, Width::W128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let v165 = b.konst(Width::new(128), 0u128);
-            let v166 = b.bin(BinOp::Add, v164, v165);
-            let v167 = b.extract(v161, 0, Width::new(32));
-            let v168 = b.extract(v167, 31, Width::new(1));
-            let v169 = b.konst(Width::new(32), 0x0);
-            let v170 = b.cmp(CmpOp::Eq, v167, v169);
-            let v172 = b.konst(Width::new(1), 0x1);
-            let v173 = b.konst(Width::new(1), 0x0);
-            let v174 = b.select(v170, v172, v173);
-            let v175 = b.zext(v167, Width::W128);
-            let v176 = b.cmp(CmpOp::Eq, v175, v161);
-            let v178 = b.konst(Width::new(1), 0x0);
-            let v179 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 14);
+            let v163 = b.zext(v162, Width::W128);
+            let v164 = b.zext(v160, Width::W128);
+            let v165 = b.bin(BinOp::Add, v163, v164);
+            let v166 = b.konst(Width::new(128), 0u128);
+            let v167 = b.bin(BinOp::Add, v165, v166);
+            let v168 = b.sext(v162, Width::W128);
+            let v169 = b.sext(v160, Width::W128);
+            let v170 = b.bin(BinOp::Add, v168, v169);
+            let v171 = b.konst(Width::new(128), 0u128);
+            let v172 = b.bin(BinOp::Add, v170, v171);
+            let v173 = b.extract(v167, 0, Width::new(32));
+            let v174 = b.extract(v173, 31, Width::new(1));
+            let v175 = b.konst(Width::new(32), 0x0);
+            let v176 = b.cmp(CmpOp::Eq, v173, v175);
+            let v178 = b.konst(Width::new(1), 0x1);
+            let v179 = b.konst(Width::new(1), 0x0);
             let v180 = b.select(v176, v178, v179);
-            let v181 = b.sext(v167, Width::W128);
-            let v182 = b.cmp(CmpOp::Eq, v181, v166);
+            let v181 = b.zext(v173, Width::W128);
+            let v182 = b.cmp(CmpOp::Eq, v181, v167);
             let v184 = b.konst(Width::new(1), 0x0);
             let v185 = b.konst(Width::new(1), 0x1);
             let v186 = b.select(v182, v184, v185);
-            let v187 = b.concat(v168, v174);
-            let v188 = b.concat(v187, v180);
-            let v189 = b.concat(v188, v186);
-            let s190: bool = s6 == (15i128);
-            let s191: bool = s190 && s8;
-            if s191 {
+            let v187 = b.sext(v173, Width::W128);
+            let v188 = b.cmp(CmpOp::Eq, v187, v172);
+            let v190 = b.konst(Width::new(1), 0x0);
+            let v191 = b.konst(Width::new(1), 0x1);
+            let v192 = b.select(v188, v190, v191);
+            let v193 = b.concat(v174, v180);
+            let v194 = b.concat(v193, v186);
+            let v195 = b.concat(v194, v192);
+            let s196: bool = s6 == (15i128);
+            let s197: bool = s196 && s8;
+            if s197 {
                 st.restore_cpsr(b, false, None);
             }
-            if s191 {
-                st.branch_aligned(b, v167, None);
-            }
-            let s192: bool = !s8;
-            let s193: bool = s190 && s192;
-            let v194 = b.extract(v167, 2, Width::new(30));
-            let v195 = b.konst(Width::new(2), 0x0);
-            let v196 = b.concat(v194, v195);
-            if s193 {
-                st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-            }
-            let s197: bool = !s190;
             if s197 {
-                st.r_set(b, s6 as u32, v167, None);
+                st.branch_aligned(b, v173, None);
             }
-            let s198: bool = s197 && s8;
-            let v199 = b.extract(v189, 3, Width::new(1));
-            if s198 {
-                st.set(b, regs::N, v199, None);
+            let s198: bool = !s8;
+            let s199: bool = s196 && s198;
+            let v200 = b.extract(v173, 2, Width::new(30));
+            let v201 = b.konst(Width::new(2), 0x0);
+            let v202 = b.concat(v200, v201);
+            if s199 {
+                st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
             }
-            let v200 = b.extract(v189, 2, Width::new(1));
-            if s198 {
-                st.set(b, regs::Z, v200, None);
+            let s203: bool = !s196;
+            if s203 {
+                st.r_set(b, s6 as u32, v173, None);
             }
-            let v201 = b.extract(v189, 1, Width::new(1));
-            if s198 {
-                st.set(b, regs::C, v201, None);
+            let s204: bool = s203 && s8;
+            let v205 = b.extract(v195, 3, Width::new(1));
+            if s204 {
+                st.set(b, regs::N, v205, None);
             }
-            let v202 = b.extract(v189, 0, Width::new(1));
-            if s198 {
-                st.set(b, regs::V, v202, None);
+            let v206 = b.extract(v195, 2, Width::new(1));
+            if s204 {
+                st.set(b, regs::Z, v206, None);
+            }
+            let v207 = b.extract(v195, 1, Width::new(1));
+            if s204 {
+                st.set(b, regs::C, v207, None);
+            }
+            let v208 = b.extract(v195, 0, Width::new(1));
+            if s204 {
+                st.set(b, regs::V, v208, None);
             }
             Ok(())
         }
@@ -4424,100 +4495,106 @@ pub(super) fn ADD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let s156: u128 = (pc >> 0) & 0xffffffff;
-            let s157: u128 = s156.wrapping_add(0x8u128) & 0xffffffff;
-            let s158: i128 = s157 as i128;
-            let v159 = b.zext(v154, Width::W128);
-            let v160 = b.konst(Width::new(128), (s158) as u128);
-            let v161 = b.bin(BinOp::Add, v160, v159);
-            let v162 = b.konst(Width::new(128), 0u128);
-            let v163 = b.bin(BinOp::Add, v161, v162);
-            let s164: i128 = rt::sint(s157, 32);
-            let v165 = b.sext(v154, Width::W128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let s162: u128 = (pc >> 0) & 0xffffffff;
+            let s163: u128 = s162.wrapping_add(0x8u128) & 0xffffffff;
+            let s164: i128 = s163 as i128;
+            let v165 = b.zext(v160, Width::W128);
             let v166 = b.konst(Width::new(128), (s164) as u128);
             let v167 = b.bin(BinOp::Add, v166, v165);
             let v168 = b.konst(Width::new(128), 0u128);
             let v169 = b.bin(BinOp::Add, v167, v168);
-            let v170 = b.extract(v163, 0, Width::new(32));
-            let v171 = b.extract(v170, 31, Width::new(1));
-            let v172 = b.konst(Width::new(32), 0x0);
-            let v173 = b.cmp(CmpOp::Eq, v170, v172);
-            let v175 = b.konst(Width::new(1), 0x1);
-            let v176 = b.konst(Width::new(1), 0x0);
-            let v177 = b.select(v173, v175, v176);
-            let v178 = b.zext(v170, Width::W128);
-            let v179 = b.cmp(CmpOp::Eq, v178, v163);
-            let v181 = b.konst(Width::new(1), 0x0);
-            let v182 = b.konst(Width::new(1), 0x1);
+            let s170: i128 = rt::sint(s163, 32);
+            let v171 = b.sext(v160, Width::W128);
+            let v172 = b.konst(Width::new(128), (s170) as u128);
+            let v173 = b.bin(BinOp::Add, v172, v171);
+            let v174 = b.konst(Width::new(128), 0u128);
+            let v175 = b.bin(BinOp::Add, v173, v174);
+            let v176 = b.extract(v169, 0, Width::new(32));
+            let v177 = b.extract(v176, 31, Width::new(1));
+            let v178 = b.konst(Width::new(32), 0x0);
+            let v179 = b.cmp(CmpOp::Eq, v176, v178);
+            let v181 = b.konst(Width::new(1), 0x1);
+            let v182 = b.konst(Width::new(1), 0x0);
             let v183 = b.select(v179, v181, v182);
-            let v184 = b.sext(v170, Width::W128);
+            let v184 = b.zext(v176, Width::W128);
             let v185 = b.cmp(CmpOp::Eq, v184, v169);
             let v187 = b.konst(Width::new(1), 0x0);
             let v188 = b.konst(Width::new(1), 0x1);
             let v189 = b.select(v185, v187, v188);
-            let v190 = b.concat(v171, v177);
-            let v191 = b.concat(v190, v183);
-            let v192 = b.concat(v191, v189);
-            let s193: bool = s6 == (15i128);
-            let s194: bool = s193 && s8;
-            if s194 {
+            let v190 = b.sext(v176, Width::W128);
+            let v191 = b.cmp(CmpOp::Eq, v190, v175);
+            let v193 = b.konst(Width::new(1), 0x0);
+            let v194 = b.konst(Width::new(1), 0x1);
+            let v195 = b.select(v191, v193, v194);
+            let v196 = b.concat(v177, v183);
+            let v197 = b.concat(v196, v189);
+            let v198 = b.concat(v197, v195);
+            let s199: bool = s6 == (15i128);
+            let s200: bool = s199 && s8;
+            if s200 {
                 st.restore_cpsr(b, false, None);
             }
-            if s194 {
-                st.branch_aligned(b, v170, None);
-            }
-            let s195: bool = !s8;
-            let s196: bool = s193 && s195;
-            let v197 = b.extract(v170, 2, Width::new(30));
-            let v198 = b.konst(Width::new(2), 0x0);
-            let v199 = b.concat(v197, v198);
-            if s196 {
-                st.branch(b, Target::Dynamic(v199), Kind::Jump, None);
-            }
-            let s200: bool = !s193;
             if s200 {
-                st.r_set(b, s6 as u32, v170, None);
+                st.branch_aligned(b, v176, None);
             }
-            let s201: bool = s200 && s8;
-            let v202 = b.extract(v192, 3, Width::new(1));
-            if s201 {
-                st.set(b, regs::N, v202, None);
+            let s201: bool = !s8;
+            let s202: bool = s199 && s201;
+            let v203 = b.extract(v176, 2, Width::new(30));
+            let v204 = b.konst(Width::new(2), 0x0);
+            let v205 = b.concat(v203, v204);
+            if s202 {
+                st.branch(b, Target::Dynamic(v205), Kind::Jump, None);
             }
-            let v203 = b.extract(v192, 2, Width::new(1));
-            if s201 {
-                st.set(b, regs::Z, v203, None);
+            let s206: bool = !s199;
+            if s206 {
+                st.r_set(b, s6 as u32, v176, None);
             }
-            let v204 = b.extract(v192, 1, Width::new(1));
-            if s201 {
-                st.set(b, regs::C, v204, None);
+            let s207: bool = s206 && s8;
+            let v208 = b.extract(v198, 3, Width::new(1));
+            if s207 {
+                st.set(b, regs::N, v208, None);
             }
-            let v205 = b.extract(v192, 0, Width::new(1));
-            if s201 {
-                st.set(b, regs::V, v205, None);
+            let v209 = b.extract(v198, 2, Width::new(1));
+            if s207 {
+                st.set(b, regs::Z, v209, None);
+            }
+            let v210 = b.extract(v198, 1, Width::new(1));
+            if s207 {
+                st.set(b, regs::C, v210, None);
+            }
+            let v211 = b.extract(v198, 0, Width::new(1));
+            if s207 {
+                st.set(b, regs::V, v211, None);
             }
             Ok(())
         }
@@ -4576,81 +4653,87 @@ pub(super) fn ADD_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.zext(v172, Width::W128);
-    let v174 = b.zext(v162, Width::W128);
-    let v175 = b.bin(BinOp::Add, v173, v174);
-    let v176 = b.konst(Width::new(128), 0u128);
-    let v177 = b.bin(BinOp::Add, v175, v176);
-    let v178 = b.sext(v172, Width::W128);
-    let v179 = b.sext(v162, Width::W128);
-    let v180 = b.bin(BinOp::Add, v178, v179);
-    let v181 = b.konst(Width::new(128), 0u128);
-    let v182 = b.bin(BinOp::Add, v180, v181);
-    let v183 = b.extract(v177, 0, Width::new(32));
-    let v184 = b.extract(v183, 31, Width::new(1));
-    let v185 = b.konst(Width::new(32), 0x0);
-    let v186 = b.cmp(CmpOp::Eq, v183, v185);
-    let v188 = b.konst(Width::new(1), 0x1);
-    let v189 = b.konst(Width::new(1), 0x0);
-    let v190 = b.select(v186, v188, v189);
-    let v191 = b.zext(v183, Width::W128);
-    let v192 = b.cmp(CmpOp::Eq, v191, v177);
-    let v194 = b.konst(Width::new(1), 0x0);
-    let v195 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.zext(v178, Width::W128);
+    let v180 = b.zext(v168, Width::W128);
+    let v181 = b.bin(BinOp::Add, v179, v180);
+    let v182 = b.konst(Width::new(128), 0u128);
+    let v183 = b.bin(BinOp::Add, v181, v182);
+    let v184 = b.sext(v178, Width::W128);
+    let v185 = b.sext(v168, Width::W128);
+    let v186 = b.bin(BinOp::Add, v184, v185);
+    let v187 = b.konst(Width::new(128), 0u128);
+    let v188 = b.bin(BinOp::Add, v186, v187);
+    let v189 = b.extract(v183, 0, Width::new(32));
+    let v190 = b.extract(v189, 31, Width::new(1));
+    let v191 = b.konst(Width::new(32), 0x0);
+    let v192 = b.cmp(CmpOp::Eq, v189, v191);
+    let v194 = b.konst(Width::new(1), 0x1);
+    let v195 = b.konst(Width::new(1), 0x0);
     let v196 = b.select(v192, v194, v195);
-    let v197 = b.sext(v183, Width::W128);
-    let v198 = b.cmp(CmpOp::Eq, v197, v182);
+    let v197 = b.zext(v189, Width::W128);
+    let v198 = b.cmp(CmpOp::Eq, v197, v183);
     let v200 = b.konst(Width::new(1), 0x0);
     let v201 = b.konst(Width::new(1), 0x1);
     let v202 = b.select(v198, v200, v201);
-    let v203 = b.concat(v184, v190);
-    let v204 = b.concat(v203, v196);
-    let v205 = b.concat(v204, v202);
-    st.r_set(b, s7 as u32, v183, None);
-    let v206 = b.extract(v205, 3, Width::new(1));
+    let v203 = b.sext(v189, Width::W128);
+    let v204 = b.cmp(CmpOp::Eq, v203, v188);
+    let v206 = b.konst(Width::new(1), 0x0);
+    let v207 = b.konst(Width::new(1), 0x1);
+    let v208 = b.select(v204, v206, v207);
+    let v209 = b.concat(v190, v196);
+    let v210 = b.concat(v209, v202);
+    let v211 = b.concat(v210, v208);
+    st.r_set(b, s7 as u32, v189, None);
+    let v212 = b.extract(v211, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v206, None);
+        st.set(b, regs::N, v212, None);
     }
-    let v207 = b.extract(v205, 2, Width::new(1));
+    let v213 = b.extract(v211, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v207, None);
+        st.set(b, regs::Z, v213, None);
     }
-    let v208 = b.extract(v205, 1, Width::new(1));
+    let v214 = b.extract(v211, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v208, None);
+        st.set(b, regs::C, v214, None);
     }
-    let v209 = b.extract(v205, 0, Width::new(1));
+    let v215 = b.extract(v211, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v209, None);
+        st.set(b, regs::V, v215, None);
     }
     Ok(())
 }
@@ -4664,12 +4747,11 @@ pub(super) fn ADD_SP_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 12) & 0xf;
-    let s3: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
-    let s7: u128 = (s3 >> 0) & 0xff;
-    let s8: u128 = (s3 >> 8) & 0xf;
+    let s7: u128 = (w >> 0) & 0xff;
+    let s8: u128 = (w >> 8) & 0xf;
     let s9: i128 = s8 as i128;
     let s10: i128 = (2i128).wrapping_mul(s9);
     let s11: bool = s10 == (0i128);
@@ -4798,97 +4880,103 @@ pub(super) fn ADD_SP_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let s60: bool = s49 == (0i128);
     let s62: bool = s50 == (0i128);
     let v76 = b.konst(Width::new(128), (s49) as u128);
-    let v77 = b.bin(BinOp::Shl, v58, v76);
-    let s80: bool = s50 == (1i128);
-    let v94 = b.konst(Width::new(128), (s49) as u128);
-    let v95 = b.bin(BinOp::LShr, v58, v94);
-    let s98: bool = s50 == (2i128);
-    let v116 = b.konst(Width::new(128), (s49) as u128);
-    let v117 = b.bin(BinOp::AShr, v58, v116);
-    let s120: bool = s50 == (3i128);
-    let s122: i128 = rt::fmod(s49, (32i128));
-    let v123 = b.konst(Width::new(128), (s122) as u128);
-    let v124 = b.bin(BinOp::LShr, v58, v123);
-    let s125: i128 = (32i128).wrapping_sub(s122);
+    let v77 = b.extract(v76, 0, Width::new(32));
+    let v78 = b.bin(BinOp::Shl, v58, v77);
+    let s81: bool = s50 == (1i128);
+    let v95 = b.konst(Width::new(128), (s49) as u128);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::LShr, v58, v96);
+    let s100: bool = s50 == (2i128);
+    let v118 = b.konst(Width::new(128), (s49) as u128);
+    let v119 = b.extract(v118, 0, Width::new(32));
+    let v120 = b.bin(BinOp::AShr, v58, v119);
+    let s123: bool = s50 == (3i128);
+    let s125: i128 = rt::fmod(s49, (32i128));
     let v126 = b.konst(Width::new(128), (s125) as u128);
-    let v127 = b.bin(BinOp::Shl, v58, v126);
-    let v128 = b.bin(BinOp::Or, v124, v127);
-    let v134 = b.konst(Width::new(128), 1u128);
-    let v135 = b.bin(BinOp::LShr, v58, v134);
-    let v136 = b.extract(v135, 0, Width::new(31));
-    let v137 = b.concat(v59, v136);
-    let v142 = if s120 { v128 } else { v137 };
-    let v145 = if s98 { v117 } else { v142 };
-    let v148 = if s80 { v95 } else { v145 };
-    let v151 = if s62 { v77 } else { v148 };
-    let v154 = if s60 { v58 } else { v151 };
-    let v156 = st.r_read(b, 13);
-    let v157 = b.zext(v156, Width::W128);
-    let v158 = b.zext(v154, Width::W128);
-    let v159 = b.bin(BinOp::Add, v157, v158);
-    let v160 = b.konst(Width::new(128), 0u128);
-    let v161 = b.bin(BinOp::Add, v159, v160);
-    let v162 = b.sext(v156, Width::W128);
-    let v163 = b.sext(v154, Width::W128);
-    let v164 = b.bin(BinOp::Add, v162, v163);
-    let v165 = b.konst(Width::new(128), 0u128);
-    let v166 = b.bin(BinOp::Add, v164, v165);
-    let v167 = b.extract(v161, 0, Width::new(32));
-    let v168 = b.extract(v167, 31, Width::new(1));
-    let v169 = b.konst(Width::new(32), 0x0);
-    let v170 = b.cmp(CmpOp::Eq, v167, v169);
-    let v172 = b.konst(Width::new(1), 0x1);
-    let v173 = b.konst(Width::new(1), 0x0);
-    let v174 = b.select(v170, v172, v173);
-    let v175 = b.zext(v167, Width::W128);
-    let v176 = b.cmp(CmpOp::Eq, v175, v161);
-    let v178 = b.konst(Width::new(1), 0x0);
-    let v179 = b.konst(Width::new(1), 0x1);
+    let v127 = b.extract(v126, 0, Width::new(32));
+    let v128 = b.bin(BinOp::LShr, v58, v127);
+    let s129: i128 = (32i128).wrapping_sub(s125);
+    let v130 = b.konst(Width::new(128), (s129) as u128);
+    let v131 = b.extract(v130, 0, Width::new(32));
+    let v132 = b.bin(BinOp::Shl, v58, v131);
+    let v133 = b.bin(BinOp::Or, v128, v132);
+    let v139 = b.konst(Width::new(128), 1u128);
+    let v140 = b.extract(v139, 0, Width::new(32));
+    let v141 = b.bin(BinOp::LShr, v58, v140);
+    let v142 = b.extract(v141, 0, Width::new(31));
+    let v143 = b.concat(v59, v142);
+    let v148 = if s123 { v133 } else { v143 };
+    let v151 = if s100 { v120 } else { v148 };
+    let v154 = if s81 { v97 } else { v151 };
+    let v157 = if s62 { v78 } else { v154 };
+    let v160 = if s60 { v58 } else { v157 };
+    let v162 = st.r_read(b, 13);
+    let v163 = b.zext(v162, Width::W128);
+    let v164 = b.zext(v160, Width::W128);
+    let v165 = b.bin(BinOp::Add, v163, v164);
+    let v166 = b.konst(Width::new(128), 0u128);
+    let v167 = b.bin(BinOp::Add, v165, v166);
+    let v168 = b.sext(v162, Width::W128);
+    let v169 = b.sext(v160, Width::W128);
+    let v170 = b.bin(BinOp::Add, v168, v169);
+    let v171 = b.konst(Width::new(128), 0u128);
+    let v172 = b.bin(BinOp::Add, v170, v171);
+    let v173 = b.extract(v167, 0, Width::new(32));
+    let v174 = b.extract(v173, 31, Width::new(1));
+    let v175 = b.konst(Width::new(32), 0x0);
+    let v176 = b.cmp(CmpOp::Eq, v173, v175);
+    let v178 = b.konst(Width::new(1), 0x1);
+    let v179 = b.konst(Width::new(1), 0x0);
     let v180 = b.select(v176, v178, v179);
-    let v181 = b.sext(v167, Width::W128);
-    let v182 = b.cmp(CmpOp::Eq, v181, v166);
+    let v181 = b.zext(v173, Width::W128);
+    let v182 = b.cmp(CmpOp::Eq, v181, v167);
     let v184 = b.konst(Width::new(1), 0x0);
     let v185 = b.konst(Width::new(1), 0x1);
     let v186 = b.select(v182, v184, v185);
-    let v187 = b.concat(v168, v174);
-    let v188 = b.concat(v187, v180);
-    let v189 = b.concat(v188, v186);
-    let s190: bool = s6 == (15i128);
-    let s191: bool = s190 && s8;
-    if s191 {
+    let v187 = b.sext(v173, Width::W128);
+    let v188 = b.cmp(CmpOp::Eq, v187, v172);
+    let v190 = b.konst(Width::new(1), 0x0);
+    let v191 = b.konst(Width::new(1), 0x1);
+    let v192 = b.select(v188, v190, v191);
+    let v193 = b.concat(v174, v180);
+    let v194 = b.concat(v193, v186);
+    let v195 = b.concat(v194, v192);
+    let s196: bool = s6 == (15i128);
+    let s197: bool = s196 && s8;
+    if s197 {
         st.restore_cpsr(b, false, None);
     }
-    if s191 {
-        st.branch_aligned(b, v167, None);
-    }
-    let s192: bool = !s8;
-    let s193: bool = s190 && s192;
-    let v194 = b.extract(v167, 2, Width::new(30));
-    let v195 = b.konst(Width::new(2), 0x0);
-    let v196 = b.concat(v194, v195);
-    if s193 {
-        st.branch(b, Target::Dynamic(v196), Kind::Jump, None);
-    }
-    let s197: bool = !s190;
     if s197 {
-        st.r_set(b, s6 as u32, v167, None);
+        st.branch_aligned(b, v173, None);
     }
-    let s198: bool = s197 && s8;
-    let v199 = b.extract(v189, 3, Width::new(1));
-    if s198 {
-        st.set(b, regs::N, v199, None);
+    let s198: bool = !s8;
+    let s199: bool = s196 && s198;
+    let v200 = b.extract(v173, 2, Width::new(30));
+    let v201 = b.konst(Width::new(2), 0x0);
+    let v202 = b.concat(v200, v201);
+    if s199 {
+        st.branch(b, Target::Dynamic(v202), Kind::Jump, None);
     }
-    let v200 = b.extract(v189, 2, Width::new(1));
-    if s198 {
-        st.set(b, regs::Z, v200, None);
+    let s203: bool = !s196;
+    if s203 {
+        st.r_set(b, s6 as u32, v173, None);
     }
-    let v201 = b.extract(v189, 1, Width::new(1));
-    if s198 {
-        st.set(b, regs::C, v201, None);
+    let s204: bool = s203 && s8;
+    let v205 = b.extract(v195, 3, Width::new(1));
+    if s204 {
+        st.set(b, regs::N, v205, None);
     }
-    let v202 = b.extract(v189, 0, Width::new(1));
-    if s198 {
-        st.set(b, regs::V, v202, None);
+    let v206 = b.extract(v195, 2, Width::new(1));
+    if s204 {
+        st.set(b, regs::Z, v206, None);
+    }
+    let v207 = b.extract(v195, 1, Width::new(1));
+    if s204 {
+        st.set(b, regs::C, v207, None);
+    }
+    let v208 = b.extract(v195, 0, Width::new(1));
+    if s204 {
+        st.set(b, regs::V, v208, None);
     }
     Ok(())
 }
@@ -4901,11 +4989,10 @@ pub(super) fn ADR_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 12) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s3: i128 = s1 as i128;
-    let s5: u128 = (s2 >> 0) & 0xff;
-    let s6: u128 = (s2 >> 8) & 0xf;
+    let s5: u128 = (w >> 0) & 0xff;
+    let s6: u128 = (w >> 8) & 0xf;
     let s7: i128 = s6 as i128;
     let s8: i128 = (2i128).wrapping_mul(s7);
     let s9: bool = s8 == (0i128);
@@ -4944,11 +5031,10 @@ pub(super) fn ADR_A2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 12) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s3: i128 = s1 as i128;
-    let s5: u128 = (s2 >> 0) & 0xff;
-    let s6: u128 = (s2 >> 8) & 0xf;
+    let s5: u128 = (w >> 0) & 0xff;
+    let s6: u128 = (w >> 8) & 0xf;
     let s7: i128 = s6 as i128;
     let s8: i128 = (2i128).wrapping_mul(s7);
     let s9: bool = s8 == (0i128);
@@ -4989,14 +5075,13 @@ pub(super) fn AND_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
     let v8 = st.get(b, regs::C);
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -5113,98 +5198,104 @@ pub(super) fn AND_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v76 = b.konst(Width::new(1), 0x0);
     let v77 = if s68 { v73 } else { v76 };
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let s84: bool = s51 > (0i128);
-    let s85: bool = s51 <= (32i128);
-    let s86: bool = s84 && s85;
-    let s88: i128 = s51.wrapping_sub((1i128));
-    let v89 = b.konst(Width::new(128), (s88) as u128);
-    let v90 = b.bin(BinOp::LShr, v60, v89);
-    let v91 = b.extract(v90, 0, Width::new(1));
-    let v94 = b.konst(Width::new(1), 0x0);
-    let v95 = if s86 { v91 } else { v94 };
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let s102: bool = s51 == (0i128);
-    let s106: bool = s51 >= (32i128);
-    let v108 = b.extract(v60, 31, Width::new(1));
-    let s111: i128 = s51.wrapping_sub((1i128));
-    let v112 = b.konst(Width::new(128), (s111) as u128);
-    let v113 = b.bin(BinOp::LShr, v60, v112);
-    let v114 = b.extract(v113, 0, Width::new(1));
-    let v115 = if s106 { v108 } else { v114 };
-    let v116 = b.konst(Width::new(1), 0x0);
-    let v117 = if s102 { v116 } else { v115 };
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let s85: bool = s51 > (0i128);
+    let s86: bool = s51 <= (32i128);
+    let s87: bool = s85 && s86;
+    let s89: i128 = s51.wrapping_sub((1i128));
+    let v90 = b.konst(Width::new(128), (s89) as u128);
+    let v91 = b.bin(BinOp::LShr, v60, v90);
+    let v92 = b.extract(v91, 0, Width::new(1));
+    let v95 = b.konst(Width::new(1), 0x0);
+    let v96 = if s87 { v92 } else { v95 };
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let s104: bool = s51 == (0i128);
+    let s108: bool = s51 >= (32i128);
+    let v110 = b.extract(v60, 31, Width::new(1));
+    let s113: i128 = s51.wrapping_sub((1i128));
+    let v114 = b.konst(Width::new(128), (s113) as u128);
+    let v115 = b.bin(BinOp::LShr, v60, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v117 = if s108 { v110 } else { v116 };
+    let v118 = b.konst(Width::new(1), 0x0);
+    let v119 = if s104 { v118 } else { v117 };
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v131 = b.extract(v130, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v140 = b.extract(v60, 0, Width::new(1));
-    let v143 = if s122 { v131 } else { v140 };
-    let v144 = if s122 { v130 } else { v139 };
-    let v146 = if s100 { v117 } else { v143 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v149 = if s82 { v95 } else { v146 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v152 = if s64 { v77 } else { v149 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v155 = if s62 { v61 } else { v152 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.bin(BinOp::And, v164, v156);
-    let s166: bool = s7 == (15i128);
-    let s167: bool = s166 && s10;
-    if s167 {
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v136 = b.extract(v135, 31, Width::new(1));
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v146 = b.extract(v60, 0, Width::new(1));
+    let v149 = if s125 { v136 } else { v146 };
+    let v150 = if s125 { v135 } else { v145 };
+    let v152 = if s102 { v119 } else { v149 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v155 = if s83 { v96 } else { v152 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v158 = if s64 { v77 } else { v155 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v161 = if s62 { v61 } else { v158 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.bin(BinOp::And, v170, v162);
+    let s172: bool = s7 == (15i128);
+    let s173: bool = s172 && s10;
+    if s173 {
         st.restore_cpsr(b, false, None);
     }
-    if s167 {
-        st.branch_aligned(b, v165, None);
-    }
-    let s168: bool = !s10;
-    let s169: bool = s166 && s168;
-    let v170 = b.extract(v165, 2, Width::new(30));
-    let v171 = b.konst(Width::new(2), 0x0);
-    let v172 = b.concat(v170, v171);
-    if s169 {
-        st.branch(b, Target::Dynamic(v172), Kind::Jump, None);
-    }
-    let s173: bool = !s166;
     if s173 {
-        st.r_set(b, s7 as u32, v165, None);
+        st.branch_aligned(b, v171, None);
     }
-    let s174: bool = s173 && s10;
-    let v175 = b.extract(v165, 31, Width::new(1));
-    if s174 {
-        st.set(b, regs::N, v175, None);
+    let s174: bool = !s10;
+    let s175: bool = s172 && s174;
+    let v176 = b.extract(v171, 2, Width::new(30));
+    let v177 = b.konst(Width::new(2), 0x0);
+    let v178 = b.concat(v176, v177);
+    if s175 {
+        st.branch(b, Target::Dynamic(v178), Kind::Jump, None);
     }
-    let v176 = b.konst(Width::new(32), 0x0);
-    let v177 = b.cmp(CmpOp::Eq, v165, v176);
-    let v179 = b.konst(Width::new(1), 0x1);
-    let v180 = b.konst(Width::new(1), 0x0);
-    let v181 = b.select(v177, v179, v180);
-    if s174 {
-        st.set(b, regs::Z, v181, None);
+    let s179: bool = !s172;
+    if s179 {
+        st.r_set(b, s7 as u32, v171, None);
     }
-    if s174 {
-        st.set(b, regs::C, v155, None);
+    let s180: bool = s179 && s10;
+    let v181 = b.extract(v171, 31, Width::new(1));
+    if s180 {
+        st.set(b, regs::N, v181, None);
+    }
+    let v182 = b.konst(Width::new(32), 0x0);
+    let v183 = b.cmp(CmpOp::Eq, v171, v182);
+    let v185 = b.konst(Width::new(1), 0x1);
+    let v186 = b.konst(Width::new(1), 0x0);
+    let v187 = b.select(v183, v185, v186);
+    if s180 {
+        st.set(b, regs::Z, v187, None);
+    }
+    if s180 {
+        st.set(b, regs::C, v161, None);
     }
     Ok(())
 }
@@ -5271,81 +5362,87 @@ pub(super) fn AND_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v78 = b.extract(v77, 0, Width::new(1));
     let v81 = b.konst(Width::new(1), 0x0);
     let v82 = b.select(v73, v78, v81);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v87 = b.konst(Width::new(128), 0u128);
-    let v88 = b.cmp(CmpOp::Slt, v87, v56);
-    let v89 = b.konst(Width::new(128), 32u128);
-    let v90 = b.cmp(CmpOp::Sle, v56, v89);
-    let v91 = b.and(v88, v90);
-    let v93 = b.konst(Width::new(128), 1u128);
-    let v94 = b.bin(BinOp::Sub, v56, v93);
-    let v95 = b.bin(BinOp::LShr, v63, v94);
-    let v96 = b.extract(v95, 0, Width::new(1));
-    let v99 = b.konst(Width::new(1), 0x0);
-    let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Eq, v56, v106);
-    let v111 = b.konst(Width::new(128), 32u128);
-    let v112 = b.cmp(CmpOp::Sle, v111, v56);
-    let v114 = b.extract(v63, 31, Width::new(1));
-    let v117 = b.konst(Width::new(128), 1u128);
-    let v118 = b.bin(BinOp::Sub, v56, v117);
-    let v119 = b.bin(BinOp::LShr, v63, v118);
-    let v120 = b.extract(v119, 0, Width::new(1));
-    let v121 = b.select(v112, v114, v120);
-    let v122 = b.konst(Width::new(1), 0x0);
-    let v123 = b.select(v107, v122, v121);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v137 = b.extract(v136, 31, Width::new(1));
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v146 = b.extract(v63, 0, Width::new(1));
-    let v149 = if s127 { v137 } else { v146 };
-    let v150 = if s127 { v136 } else { v145 };
-    let v152 = if s104 { v123 } else { v149 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v155 = if s85 { v100 } else { v152 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v158 = if s68 { v82 } else { v155 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v161 = b.select(v66, v64, v158);
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.bin(BinOp::And, v172, v162);
-    st.r_set(b, s7 as u32, v173, None);
-    let v174 = b.extract(v173, 31, Width::new(1));
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v88 = b.konst(Width::new(128), 0u128);
+    let v89 = b.cmp(CmpOp::Slt, v88, v56);
+    let v90 = b.konst(Width::new(128), 32u128);
+    let v91 = b.cmp(CmpOp::Sle, v56, v90);
+    let v92 = b.and(v89, v91);
+    let v94 = b.konst(Width::new(128), 1u128);
+    let v95 = b.bin(BinOp::Sub, v56, v94);
+    let v96 = b.bin(BinOp::LShr, v63, v95);
+    let v97 = b.extract(v96, 0, Width::new(1));
+    let v100 = b.konst(Width::new(1), 0x0);
+    let v101 = b.select(v92, v97, v100);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v108 = b.konst(Width::new(128), 0u128);
+    let v109 = b.cmp(CmpOp::Eq, v56, v108);
+    let v113 = b.konst(Width::new(128), 32u128);
+    let v114 = b.cmp(CmpOp::Sle, v113, v56);
+    let v116 = b.extract(v63, 31, Width::new(1));
+    let v119 = b.konst(Width::new(128), 1u128);
+    let v120 = b.bin(BinOp::Sub, v56, v119);
+    let v121 = b.bin(BinOp::LShr, v63, v120);
+    let v122 = b.extract(v121, 0, Width::new(1));
+    let v123 = b.select(v114, v116, v122);
+    let v124 = b.konst(Width::new(1), 0x0);
+    let v125 = b.select(v109, v124, v123);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v142 = b.extract(v141, 31, Width::new(1));
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v152 = b.extract(v63, 0, Width::new(1));
+    let v155 = if s130 { v142 } else { v152 };
+    let v156 = if s130 { v141 } else { v151 };
+    let v158 = if s106 { v125 } else { v155 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v161 = if s86 { v101 } else { v158 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v164 = if s68 { v82 } else { v161 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v167 = b.select(v66, v64, v164);
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.bin(BinOp::And, v178, v168);
+    st.r_set(b, s7 as u32, v179, None);
+    let v180 = b.extract(v179, 31, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v174, None);
+        st.set(b, regs::N, v180, None);
     }
-    let v175 = b.konst(Width::new(32), 0x0);
-    let v176 = b.cmp(CmpOp::Eq, v173, v175);
-    let v178 = b.konst(Width::new(1), 0x1);
-    let v179 = b.konst(Width::new(1), 0x0);
-    let v180 = b.select(v176, v178, v179);
+    let v181 = b.konst(Width::new(32), 0x0);
+    let v182 = b.cmp(CmpOp::Eq, v179, v181);
+    let v184 = b.konst(Width::new(1), 0x1);
+    let v185 = b.konst(Width::new(1), 0x0);
+    let v186 = b.select(v182, v184, v185);
     if s11 {
-        st.set(b, regs::Z, v180, None);
+        st.set(b, regs::Z, v186, None);
     }
     if s11 {
-        st.set(b, regs::C, v161, None);
+        st.set(b, regs::C, v167, None);
     }
     Ok(())
 }
@@ -5360,14 +5457,13 @@ pub(super) fn BIC_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
     let v8 = st.get(b, regs::C);
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -5485,99 +5581,105 @@ pub(super) fn BIC_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v76 = b.konst(Width::new(1), 0x0);
     let v77 = if s68 { v73 } else { v76 };
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let s84: bool = s51 > (0i128);
-    let s85: bool = s51 <= (32i128);
-    let s86: bool = s84 && s85;
-    let s88: i128 = s51.wrapping_sub((1i128));
-    let v89 = b.konst(Width::new(128), (s88) as u128);
-    let v90 = b.bin(BinOp::LShr, v60, v89);
-    let v91 = b.extract(v90, 0, Width::new(1));
-    let v94 = b.konst(Width::new(1), 0x0);
-    let v95 = if s86 { v91 } else { v94 };
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let s102: bool = s51 == (0i128);
-    let s106: bool = s51 >= (32i128);
-    let v108 = b.extract(v60, 31, Width::new(1));
-    let s111: i128 = s51.wrapping_sub((1i128));
-    let v112 = b.konst(Width::new(128), (s111) as u128);
-    let v113 = b.bin(BinOp::LShr, v60, v112);
-    let v114 = b.extract(v113, 0, Width::new(1));
-    let v115 = if s106 { v108 } else { v114 };
-    let v116 = b.konst(Width::new(1), 0x0);
-    let v117 = if s102 { v116 } else { v115 };
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let s85: bool = s51 > (0i128);
+    let s86: bool = s51 <= (32i128);
+    let s87: bool = s85 && s86;
+    let s89: i128 = s51.wrapping_sub((1i128));
+    let v90 = b.konst(Width::new(128), (s89) as u128);
+    let v91 = b.bin(BinOp::LShr, v60, v90);
+    let v92 = b.extract(v91, 0, Width::new(1));
+    let v95 = b.konst(Width::new(1), 0x0);
+    let v96 = if s87 { v92 } else { v95 };
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let s104: bool = s51 == (0i128);
+    let s108: bool = s51 >= (32i128);
+    let v110 = b.extract(v60, 31, Width::new(1));
+    let s113: i128 = s51.wrapping_sub((1i128));
+    let v114 = b.konst(Width::new(128), (s113) as u128);
+    let v115 = b.bin(BinOp::LShr, v60, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v117 = if s108 { v110 } else { v116 };
+    let v118 = b.konst(Width::new(1), 0x0);
+    let v119 = if s104 { v118 } else { v117 };
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v131 = b.extract(v130, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v140 = b.extract(v60, 0, Width::new(1));
-    let v143 = if s122 { v131 } else { v140 };
-    let v144 = if s122 { v130 } else { v139 };
-    let v146 = if s100 { v117 } else { v143 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v149 = if s82 { v95 } else { v146 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v152 = if s64 { v77 } else { v149 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v155 = if s62 { v61 } else { v152 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.not(v156);
-    let v166 = b.bin(BinOp::And, v164, v165);
-    let s167: bool = s7 == (15i128);
-    let s168: bool = s167 && s10;
-    if s168 {
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v136 = b.extract(v135, 31, Width::new(1));
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v146 = b.extract(v60, 0, Width::new(1));
+    let v149 = if s125 { v136 } else { v146 };
+    let v150 = if s125 { v135 } else { v145 };
+    let v152 = if s102 { v119 } else { v149 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v155 = if s83 { v96 } else { v152 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v158 = if s64 { v77 } else { v155 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v161 = if s62 { v61 } else { v158 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.not(v162);
+    let v172 = b.bin(BinOp::And, v170, v171);
+    let s173: bool = s7 == (15i128);
+    let s174: bool = s173 && s10;
+    if s174 {
         st.restore_cpsr(b, false, None);
     }
-    if s168 {
-        st.branch_aligned(b, v166, None);
-    }
-    let s169: bool = !s10;
-    let s170: bool = s167 && s169;
-    let v171 = b.extract(v166, 2, Width::new(30));
-    let v172 = b.konst(Width::new(2), 0x0);
-    let v173 = b.concat(v171, v172);
-    if s170 {
-        st.branch(b, Target::Dynamic(v173), Kind::Jump, None);
-    }
-    let s174: bool = !s167;
     if s174 {
-        st.r_set(b, s7 as u32, v166, None);
+        st.branch_aligned(b, v172, None);
     }
-    let s175: bool = s174 && s10;
-    let v176 = b.extract(v166, 31, Width::new(1));
-    if s175 {
-        st.set(b, regs::N, v176, None);
+    let s175: bool = !s10;
+    let s176: bool = s173 && s175;
+    let v177 = b.extract(v172, 2, Width::new(30));
+    let v178 = b.konst(Width::new(2), 0x0);
+    let v179 = b.concat(v177, v178);
+    if s176 {
+        st.branch(b, Target::Dynamic(v179), Kind::Jump, None);
     }
-    let v177 = b.konst(Width::new(32), 0x0);
-    let v178 = b.cmp(CmpOp::Eq, v166, v177);
-    let v180 = b.konst(Width::new(1), 0x1);
-    let v181 = b.konst(Width::new(1), 0x0);
-    let v182 = b.select(v178, v180, v181);
-    if s175 {
-        st.set(b, regs::Z, v182, None);
+    let s180: bool = !s173;
+    if s180 {
+        st.r_set(b, s7 as u32, v172, None);
     }
-    if s175 {
-        st.set(b, regs::C, v155, None);
+    let s181: bool = s180 && s10;
+    let v182 = b.extract(v172, 31, Width::new(1));
+    if s181 {
+        st.set(b, regs::N, v182, None);
+    }
+    let v183 = b.konst(Width::new(32), 0x0);
+    let v184 = b.cmp(CmpOp::Eq, v172, v183);
+    let v186 = b.konst(Width::new(1), 0x1);
+    let v187 = b.konst(Width::new(1), 0x0);
+    let v188 = b.select(v184, v186, v187);
+    if s181 {
+        st.set(b, regs::Z, v188, None);
+    }
+    if s181 {
+        st.set(b, regs::C, v161, None);
     }
     Ok(())
 }
@@ -5644,82 +5746,88 @@ pub(super) fn BIC_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v78 = b.extract(v77, 0, Width::new(1));
     let v81 = b.konst(Width::new(1), 0x0);
     let v82 = b.select(v73, v78, v81);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v87 = b.konst(Width::new(128), 0u128);
-    let v88 = b.cmp(CmpOp::Slt, v87, v56);
-    let v89 = b.konst(Width::new(128), 32u128);
-    let v90 = b.cmp(CmpOp::Sle, v56, v89);
-    let v91 = b.and(v88, v90);
-    let v93 = b.konst(Width::new(128), 1u128);
-    let v94 = b.bin(BinOp::Sub, v56, v93);
-    let v95 = b.bin(BinOp::LShr, v63, v94);
-    let v96 = b.extract(v95, 0, Width::new(1));
-    let v99 = b.konst(Width::new(1), 0x0);
-    let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Eq, v56, v106);
-    let v111 = b.konst(Width::new(128), 32u128);
-    let v112 = b.cmp(CmpOp::Sle, v111, v56);
-    let v114 = b.extract(v63, 31, Width::new(1));
-    let v117 = b.konst(Width::new(128), 1u128);
-    let v118 = b.bin(BinOp::Sub, v56, v117);
-    let v119 = b.bin(BinOp::LShr, v63, v118);
-    let v120 = b.extract(v119, 0, Width::new(1));
-    let v121 = b.select(v112, v114, v120);
-    let v122 = b.konst(Width::new(1), 0x0);
-    let v123 = b.select(v107, v122, v121);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v137 = b.extract(v136, 31, Width::new(1));
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v146 = b.extract(v63, 0, Width::new(1));
-    let v149 = if s127 { v137 } else { v146 };
-    let v150 = if s127 { v136 } else { v145 };
-    let v152 = if s104 { v123 } else { v149 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v155 = if s85 { v100 } else { v152 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v158 = if s68 { v82 } else { v155 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v161 = b.select(v66, v64, v158);
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.not(v162);
-    let v174 = b.bin(BinOp::And, v172, v173);
-    st.r_set(b, s7 as u32, v174, None);
-    let v175 = b.extract(v174, 31, Width::new(1));
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v88 = b.konst(Width::new(128), 0u128);
+    let v89 = b.cmp(CmpOp::Slt, v88, v56);
+    let v90 = b.konst(Width::new(128), 32u128);
+    let v91 = b.cmp(CmpOp::Sle, v56, v90);
+    let v92 = b.and(v89, v91);
+    let v94 = b.konst(Width::new(128), 1u128);
+    let v95 = b.bin(BinOp::Sub, v56, v94);
+    let v96 = b.bin(BinOp::LShr, v63, v95);
+    let v97 = b.extract(v96, 0, Width::new(1));
+    let v100 = b.konst(Width::new(1), 0x0);
+    let v101 = b.select(v92, v97, v100);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v108 = b.konst(Width::new(128), 0u128);
+    let v109 = b.cmp(CmpOp::Eq, v56, v108);
+    let v113 = b.konst(Width::new(128), 32u128);
+    let v114 = b.cmp(CmpOp::Sle, v113, v56);
+    let v116 = b.extract(v63, 31, Width::new(1));
+    let v119 = b.konst(Width::new(128), 1u128);
+    let v120 = b.bin(BinOp::Sub, v56, v119);
+    let v121 = b.bin(BinOp::LShr, v63, v120);
+    let v122 = b.extract(v121, 0, Width::new(1));
+    let v123 = b.select(v114, v116, v122);
+    let v124 = b.konst(Width::new(1), 0x0);
+    let v125 = b.select(v109, v124, v123);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v142 = b.extract(v141, 31, Width::new(1));
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v152 = b.extract(v63, 0, Width::new(1));
+    let v155 = if s130 { v142 } else { v152 };
+    let v156 = if s130 { v141 } else { v151 };
+    let v158 = if s106 { v125 } else { v155 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v161 = if s86 { v101 } else { v158 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v164 = if s68 { v82 } else { v161 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v167 = b.select(v66, v64, v164);
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.not(v168);
+    let v180 = b.bin(BinOp::And, v178, v179);
+    st.r_set(b, s7 as u32, v180, None);
+    let v181 = b.extract(v180, 31, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v175, None);
+        st.set(b, regs::N, v181, None);
     }
-    let v176 = b.konst(Width::new(32), 0x0);
-    let v177 = b.cmp(CmpOp::Eq, v174, v176);
-    let v179 = b.konst(Width::new(1), 0x1);
-    let v180 = b.konst(Width::new(1), 0x0);
-    let v181 = b.select(v177, v179, v180);
+    let v182 = b.konst(Width::new(32), 0x0);
+    let v183 = b.cmp(CmpOp::Eq, v180, v182);
+    let v185 = b.konst(Width::new(1), 0x1);
+    let v186 = b.konst(Width::new(1), 0x0);
+    let v187 = b.select(v183, v185, v186);
     if s11 {
-        st.set(b, regs::Z, v181, None);
+        st.set(b, regs::Z, v187, None);
     }
     if s11 {
-        st.set(b, regs::C, v161, None);
+        st.set(b, regs::C, v167, None);
     }
     Ok(())
 }
@@ -6092,7 +6200,6 @@ pub(super) fn CMN_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 16) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     let s15: u128 = (w >> 12) & 0xf;
     let s16: bool = s15 == 0xfu128;
     if s16 {
@@ -6106,8 +6213,8 @@ pub(super) fn CMN_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         st.cond_guard(b, ((w >> 28) & 0xf));
     }
     let s18: i128 = s1 as i128;
-    let s20: u128 = (s2 >> 0) & 0xff;
-    let s21: u128 = (s2 >> 8) & 0xf;
+    let s20: u128 = (w >> 0) & 0xff;
+    let s21: u128 = (w >> 8) & 0xf;
     let s22: i128 = s21 as i128;
     let s23: i128 = (2i128).wrapping_mul(s22);
     let s24: bool = s23 == (0i128);
@@ -6231,82 +6338,88 @@ pub(super) fn CMN_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s77: bool = s64 == (0i128);
     let s81: bool = s65 == (0i128);
     let v95 = b.konst(Width::new(128), (s64) as u128);
-    let v96 = b.bin(BinOp::Shl, v75, v95);
-    let s99: bool = s65 == (1i128);
-    let v113 = b.konst(Width::new(128), (s64) as u128);
-    let v114 = b.bin(BinOp::LShr, v75, v113);
-    let s117: bool = s65 == (2i128);
-    let v135 = b.konst(Width::new(128), (s64) as u128);
-    let v136 = b.bin(BinOp::AShr, v75, v135);
-    let s139: bool = s65 == (3i128);
-    let s141: i128 = rt::fmod(s64, (32i128));
-    let v142 = b.konst(Width::new(128), (s141) as u128);
-    let v143 = b.bin(BinOp::LShr, v75, v142);
-    let s144: i128 = (32i128).wrapping_sub(s141);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::Shl, v75, v96);
+    let s100: bool = s65 == (1i128);
+    let v114 = b.konst(Width::new(128), (s64) as u128);
+    let v115 = b.extract(v114, 0, Width::new(32));
+    let v116 = b.bin(BinOp::LShr, v75, v115);
+    let s119: bool = s65 == (2i128);
+    let v137 = b.konst(Width::new(128), (s64) as u128);
+    let v138 = b.extract(v137, 0, Width::new(32));
+    let v139 = b.bin(BinOp::AShr, v75, v138);
+    let s142: bool = s65 == (3i128);
+    let s144: i128 = rt::fmod(s64, (32i128));
     let v145 = b.konst(Width::new(128), (s144) as u128);
-    let v146 = b.bin(BinOp::Shl, v75, v145);
-    let v147 = b.bin(BinOp::Or, v143, v146);
-    let v153 = b.konst(Width::new(128), 1u128);
-    let v154 = b.bin(BinOp::LShr, v75, v153);
-    let v155 = b.extract(v154, 0, Width::new(31));
-    let v156 = b.concat(v76, v155);
-    let v161 = if s139 { v147 } else { v156 };
-    let v164 = if s117 { v136 } else { v161 };
-    let v167 = if s99 { v114 } else { v164 };
-    let v170 = if s81 { v96 } else { v167 };
-    let v173 = if s77 { v75 } else { v170 };
-    let s175: bool = s20 == (15i128);
-    let s176: bool = s19 && s175;
-    let s177: u128 = (pc >> 0) & 0xffffffff;
-    let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-    let v181 = st.r_read(b, s20 as u32);
-    let v182 = b.konst(Width::new(32), s178);
-    let v183 = if s176 { v182 } else { v181 };
-    let v184 = b.zext(v183, Width::W128);
-    let v185 = b.zext(v173, Width::W128);
-    let v186 = b.bin(BinOp::Add, v184, v185);
-    let v187 = b.konst(Width::new(128), 0u128);
-    let v188 = b.bin(BinOp::Add, v186, v187);
-    let v189 = b.sext(v183, Width::W128);
-    let v190 = b.sext(v173, Width::W128);
-    let v191 = b.bin(BinOp::Add, v189, v190);
-    let v192 = b.konst(Width::new(128), 0u128);
-    let v193 = b.bin(BinOp::Add, v191, v192);
-    let v194 = b.extract(v188, 0, Width::new(32));
-    let v195 = b.extract(v194, 31, Width::new(1));
-    let v196 = b.konst(Width::new(32), 0x0);
-    let v197 = b.cmp(CmpOp::Eq, v194, v196);
-    let v199 = b.konst(Width::new(1), 0x1);
-    let v200 = b.konst(Width::new(1), 0x0);
-    let v201 = b.select(v197, v199, v200);
-    let v202 = b.zext(v194, Width::W128);
-    let v203 = b.cmp(CmpOp::Eq, v202, v188);
-    let v205 = b.konst(Width::new(1), 0x0);
-    let v206 = b.konst(Width::new(1), 0x1);
+    let v146 = b.extract(v145, 0, Width::new(32));
+    let v147 = b.bin(BinOp::LShr, v75, v146);
+    let s148: i128 = (32i128).wrapping_sub(s144);
+    let v149 = b.konst(Width::new(128), (s148) as u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::Shl, v75, v150);
+    let v152 = b.bin(BinOp::Or, v147, v151);
+    let v158 = b.konst(Width::new(128), 1u128);
+    let v159 = b.extract(v158, 0, Width::new(32));
+    let v160 = b.bin(BinOp::LShr, v75, v159);
+    let v161 = b.extract(v160, 0, Width::new(31));
+    let v162 = b.concat(v76, v161);
+    let v167 = if s142 { v152 } else { v162 };
+    let v170 = if s119 { v139 } else { v167 };
+    let v173 = if s100 { v116 } else { v170 };
+    let v176 = if s81 { v97 } else { v173 };
+    let v179 = if s77 { v75 } else { v176 };
+    let s181: bool = s20 == (15i128);
+    let s182: bool = s19 && s181;
+    let s183: u128 = (pc >> 0) & 0xffffffff;
+    let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+    let v187 = st.r_read(b, s20 as u32);
+    let v188 = b.konst(Width::new(32), s184);
+    let v189 = if s182 { v188 } else { v187 };
+    let v190 = b.zext(v189, Width::W128);
+    let v191 = b.zext(v179, Width::W128);
+    let v192 = b.bin(BinOp::Add, v190, v191);
+    let v193 = b.konst(Width::new(128), 0u128);
+    let v194 = b.bin(BinOp::Add, v192, v193);
+    let v195 = b.sext(v189, Width::W128);
+    let v196 = b.sext(v179, Width::W128);
+    let v197 = b.bin(BinOp::Add, v195, v196);
+    let v198 = b.konst(Width::new(128), 0u128);
+    let v199 = b.bin(BinOp::Add, v197, v198);
+    let v200 = b.extract(v194, 0, Width::new(32));
+    let v201 = b.extract(v200, 31, Width::new(1));
+    let v202 = b.konst(Width::new(32), 0x0);
+    let v203 = b.cmp(CmpOp::Eq, v200, v202);
+    let v205 = b.konst(Width::new(1), 0x1);
+    let v206 = b.konst(Width::new(1), 0x0);
     let v207 = b.select(v203, v205, v206);
-    let v208 = b.sext(v194, Width::W128);
-    let v209 = b.cmp(CmpOp::Eq, v208, v193);
+    let v208 = b.zext(v200, Width::W128);
+    let v209 = b.cmp(CmpOp::Eq, v208, v194);
     let v211 = b.konst(Width::new(1), 0x0);
     let v212 = b.konst(Width::new(1), 0x1);
     let v213 = b.select(v209, v211, v212);
-    let v214 = b.concat(v195, v201);
-    let v215 = b.concat(v214, v207);
-    let v216 = b.concat(v215, v213);
-    let v217 = b.extract(v216, 3, Width::new(1));
+    let v214 = b.sext(v200, Width::W128);
+    let v215 = b.cmp(CmpOp::Eq, v214, v199);
+    let v217 = b.konst(Width::new(1), 0x0);
+    let v218 = b.konst(Width::new(1), 0x1);
+    let v219 = b.select(v215, v217, v218);
+    let v220 = b.concat(v201, v207);
+    let v221 = b.concat(v220, v213);
+    let v222 = b.concat(v221, v219);
+    let v223 = b.extract(v222, 3, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v217, None);
+        st.set(b, regs::N, v223, None);
     }
-    let v218 = b.extract(v216, 2, Width::new(1));
+    let v224 = b.extract(v222, 2, Width::new(1));
     if s19 {
-        st.set(b, regs::Z, v218, None);
+        st.set(b, regs::Z, v224, None);
     }
-    let v219 = b.extract(v216, 1, Width::new(1));
+    let v225 = b.extract(v222, 1, Width::new(1));
     if s19 {
-        st.set(b, regs::C, v219, None);
+        st.set(b, regs::C, v225, None);
     }
-    let v220 = b.extract(v216, 0, Width::new(1));
+    let v226 = b.extract(v222, 0, Width::new(1));
     if s19 {
-        st.set(b, regs::V, v220, None);
+        st.set(b, regs::V, v226, None);
     }
     Ok(())
 }
@@ -6376,80 +6489,86 @@ pub(super) fn CMN_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v82 = b.konst(Width::new(128), 0u128);
     let v83 = b.cmp(CmpOp::Eq, v71, v82);
     let s85: bool = s43 == (0i128);
-    let v101 = b.bin(BinOp::Shl, v80, v71);
-    let s104: bool = s43 == (1i128);
-    let v120 = b.bin(BinOp::LShr, v80, v71);
-    let s123: bool = s43 == (2i128);
-    let v143 = b.bin(BinOp::AShr, v80, v71);
-    let s146: bool = s43 == (3i128);
-    let v149 = b.konst(Width::new(128), 31u128);
-    let v150 = b.bin(BinOp::And, v71, v149);
-    let v151 = b.bin(BinOp::LShr, v80, v150);
-    let v152 = b.konst(Width::new(128), 32u128);
-    let v153 = b.bin(BinOp::Sub, v152, v150);
-    let v154 = b.bin(BinOp::Shl, v80, v153);
-    let v155 = b.bin(BinOp::Or, v151, v154);
-    let v161 = b.konst(Width::new(128), 1u128);
-    let v162 = b.bin(BinOp::LShr, v80, v161);
-    let v163 = b.extract(v162, 0, Width::new(31));
-    let v164 = b.concat(v81, v163);
-    let v169 = if s146 { v155 } else { v164 };
-    let v172 = if s123 { v143 } else { v169 };
-    let v175 = if s104 { v120 } else { v172 };
-    let v178 = if s85 { v101 } else { v175 };
-    let v181 = b.select(v83, v80, v178);
-    let s185: bool = s20 == (15i128);
-    let s186: bool = s19 && s185;
-    let s187: u128 = (pc >> 0) & 0xffffffff;
-    let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-    let v191 = st.r_read(b, s20 as u32);
-    let v192 = b.konst(Width::new(32), s188);
-    let v193 = if s186 { v192 } else { v191 };
-    let v194 = b.zext(v193, Width::W128);
-    let v195 = b.zext(v181, Width::W128);
-    let v196 = b.bin(BinOp::Add, v194, v195);
-    let v197 = b.konst(Width::new(128), 0u128);
-    let v198 = b.bin(BinOp::Add, v196, v197);
-    let v199 = b.sext(v193, Width::W128);
-    let v200 = b.sext(v181, Width::W128);
-    let v201 = b.bin(BinOp::Add, v199, v200);
-    let v202 = b.konst(Width::new(128), 0u128);
-    let v203 = b.bin(BinOp::Add, v201, v202);
-    let v204 = b.extract(v198, 0, Width::new(32));
-    let v205 = b.extract(v204, 31, Width::new(1));
-    let v206 = b.konst(Width::new(32), 0x0);
-    let v207 = b.cmp(CmpOp::Eq, v204, v206);
-    let v209 = b.konst(Width::new(1), 0x1);
-    let v210 = b.konst(Width::new(1), 0x0);
-    let v211 = b.select(v207, v209, v210);
-    let v212 = b.zext(v204, Width::W128);
-    let v213 = b.cmp(CmpOp::Eq, v212, v198);
-    let v215 = b.konst(Width::new(1), 0x0);
-    let v216 = b.konst(Width::new(1), 0x1);
+    let v101 = b.extract(v71, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v80, v101);
+    let s105: bool = s43 == (1i128);
+    let v121 = b.extract(v71, 0, Width::new(32));
+    let v122 = b.bin(BinOp::LShr, v80, v121);
+    let s125: bool = s43 == (2i128);
+    let v145 = b.extract(v71, 0, Width::new(32));
+    let v146 = b.bin(BinOp::AShr, v80, v145);
+    let s149: bool = s43 == (3i128);
+    let v152 = b.konst(Width::new(128), 31u128);
+    let v153 = b.bin(BinOp::And, v71, v152);
+    let v154 = b.extract(v153, 0, Width::new(32));
+    let v155 = b.bin(BinOp::LShr, v80, v154);
+    let v156 = b.konst(Width::new(128), 32u128);
+    let v157 = b.bin(BinOp::Sub, v156, v153);
+    let v158 = b.extract(v157, 0, Width::new(32));
+    let v159 = b.bin(BinOp::Shl, v80, v158);
+    let v160 = b.bin(BinOp::Or, v155, v159);
+    let v166 = b.konst(Width::new(128), 1u128);
+    let v167 = b.extract(v166, 0, Width::new(32));
+    let v168 = b.bin(BinOp::LShr, v80, v167);
+    let v169 = b.extract(v168, 0, Width::new(31));
+    let v170 = b.concat(v81, v169);
+    let v175 = if s149 { v160 } else { v170 };
+    let v178 = if s125 { v146 } else { v175 };
+    let v181 = if s105 { v122 } else { v178 };
+    let v184 = if s85 { v102 } else { v181 };
+    let v187 = b.select(v83, v80, v184);
+    let s191: bool = s20 == (15i128);
+    let s192: bool = s19 && s191;
+    let s193: u128 = (pc >> 0) & 0xffffffff;
+    let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+    let v197 = st.r_read(b, s20 as u32);
+    let v198 = b.konst(Width::new(32), s194);
+    let v199 = if s192 { v198 } else { v197 };
+    let v200 = b.zext(v199, Width::W128);
+    let v201 = b.zext(v187, Width::W128);
+    let v202 = b.bin(BinOp::Add, v200, v201);
+    let v203 = b.konst(Width::new(128), 0u128);
+    let v204 = b.bin(BinOp::Add, v202, v203);
+    let v205 = b.sext(v199, Width::W128);
+    let v206 = b.sext(v187, Width::W128);
+    let v207 = b.bin(BinOp::Add, v205, v206);
+    let v208 = b.konst(Width::new(128), 0u128);
+    let v209 = b.bin(BinOp::Add, v207, v208);
+    let v210 = b.extract(v204, 0, Width::new(32));
+    let v211 = b.extract(v210, 31, Width::new(1));
+    let v212 = b.konst(Width::new(32), 0x0);
+    let v213 = b.cmp(CmpOp::Eq, v210, v212);
+    let v215 = b.konst(Width::new(1), 0x1);
+    let v216 = b.konst(Width::new(1), 0x0);
     let v217 = b.select(v213, v215, v216);
-    let v218 = b.sext(v204, Width::W128);
-    let v219 = b.cmp(CmpOp::Eq, v218, v203);
+    let v218 = b.zext(v210, Width::W128);
+    let v219 = b.cmp(CmpOp::Eq, v218, v204);
     let v221 = b.konst(Width::new(1), 0x0);
     let v222 = b.konst(Width::new(1), 0x1);
     let v223 = b.select(v219, v221, v222);
-    let v224 = b.concat(v205, v211);
-    let v225 = b.concat(v224, v217);
-    let v226 = b.concat(v225, v223);
-    let v227 = b.extract(v226, 3, Width::new(1));
+    let v224 = b.sext(v210, Width::W128);
+    let v225 = b.cmp(CmpOp::Eq, v224, v209);
+    let v227 = b.konst(Width::new(1), 0x0);
+    let v228 = b.konst(Width::new(1), 0x1);
+    let v229 = b.select(v225, v227, v228);
+    let v230 = b.concat(v211, v217);
+    let v231 = b.concat(v230, v223);
+    let v232 = b.concat(v231, v229);
+    let v233 = b.extract(v232, 3, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v227, None);
+        st.set(b, regs::N, v233, None);
     }
-    let v228 = b.extract(v226, 2, Width::new(1));
+    let v234 = b.extract(v232, 2, Width::new(1));
     if s19 {
-        st.set(b, regs::Z, v228, None);
+        st.set(b, regs::Z, v234, None);
     }
-    let v229 = b.extract(v226, 1, Width::new(1));
+    let v235 = b.extract(v232, 1, Width::new(1));
     if s19 {
-        st.set(b, regs::C, v229, None);
+        st.set(b, regs::C, v235, None);
     }
-    let v230 = b.extract(v226, 0, Width::new(1));
+    let v236 = b.extract(v232, 0, Width::new(1));
     if s19 {
-        st.set(b, regs::V, v230, None);
+        st.set(b, regs::V, v236, None);
     }
     Ok(())
 }
@@ -6462,7 +6581,6 @@ pub(super) fn CMP_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 16) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     let s15: u128 = (w >> 12) & 0xf;
     let s16: bool = s15 == 0xfu128;
     if s16 {
@@ -6476,8 +6594,8 @@ pub(super) fn CMP_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         st.cond_guard(b, ((w >> 28) & 0xf));
     }
     let s18: i128 = s1 as i128;
-    let s20: u128 = (s2 >> 0) & 0xff;
-    let s21: u128 = (s2 >> 8) & 0xf;
+    let s20: u128 = (w >> 0) & 0xff;
+    let s21: u128 = (w >> 8) & 0xf;
     let s22: i128 = s21 as i128;
     let s23: i128 = (2i128).wrapping_mul(s22);
     let s24: bool = s23 == (0i128);
@@ -6602,83 +6720,89 @@ pub(super) fn CMP_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s77: bool = s64 == (0i128);
     let s81: bool = s65 == (0i128);
     let v95 = b.konst(Width::new(128), (s64) as u128);
-    let v96 = b.bin(BinOp::Shl, v75, v95);
-    let s99: bool = s65 == (1i128);
-    let v113 = b.konst(Width::new(128), (s64) as u128);
-    let v114 = b.bin(BinOp::LShr, v75, v113);
-    let s117: bool = s65 == (2i128);
-    let v135 = b.konst(Width::new(128), (s64) as u128);
-    let v136 = b.bin(BinOp::AShr, v75, v135);
-    let s139: bool = s65 == (3i128);
-    let s141: i128 = rt::fmod(s64, (32i128));
-    let v142 = b.konst(Width::new(128), (s141) as u128);
-    let v143 = b.bin(BinOp::LShr, v75, v142);
-    let s144: i128 = (32i128).wrapping_sub(s141);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::Shl, v75, v96);
+    let s100: bool = s65 == (1i128);
+    let v114 = b.konst(Width::new(128), (s64) as u128);
+    let v115 = b.extract(v114, 0, Width::new(32));
+    let v116 = b.bin(BinOp::LShr, v75, v115);
+    let s119: bool = s65 == (2i128);
+    let v137 = b.konst(Width::new(128), (s64) as u128);
+    let v138 = b.extract(v137, 0, Width::new(32));
+    let v139 = b.bin(BinOp::AShr, v75, v138);
+    let s142: bool = s65 == (3i128);
+    let s144: i128 = rt::fmod(s64, (32i128));
     let v145 = b.konst(Width::new(128), (s144) as u128);
-    let v146 = b.bin(BinOp::Shl, v75, v145);
-    let v147 = b.bin(BinOp::Or, v143, v146);
-    let v153 = b.konst(Width::new(128), 1u128);
-    let v154 = b.bin(BinOp::LShr, v75, v153);
-    let v155 = b.extract(v154, 0, Width::new(31));
-    let v156 = b.concat(v76, v155);
-    let v161 = if s139 { v147 } else { v156 };
-    let v164 = if s117 { v136 } else { v161 };
-    let v167 = if s99 { v114 } else { v164 };
-    let v170 = if s81 { v96 } else { v167 };
-    let v173 = if s77 { v75 } else { v170 };
-    let s175: bool = s20 == (15i128);
-    let s176: bool = s19 && s175;
-    let s177: u128 = (pc >> 0) & 0xffffffff;
-    let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-    let v181 = st.r_read(b, s20 as u32);
-    let v182 = b.konst(Width::new(32), s178);
-    let v183 = if s176 { v182 } else { v181 };
-    let v184 = b.not(v173);
-    let v185 = b.zext(v183, Width::W128);
-    let v186 = b.zext(v184, Width::W128);
-    let v187 = b.bin(BinOp::Add, v185, v186);
-    let v188 = b.konst(Width::new(128), 1u128);
-    let v189 = b.bin(BinOp::Add, v187, v188);
-    let v190 = b.sext(v183, Width::W128);
-    let v191 = b.sext(v184, Width::W128);
-    let v192 = b.bin(BinOp::Add, v190, v191);
-    let v193 = b.konst(Width::new(128), 1u128);
-    let v194 = b.bin(BinOp::Add, v192, v193);
-    let v195 = b.extract(v189, 0, Width::new(32));
-    let v196 = b.extract(v195, 31, Width::new(1));
-    let v197 = b.konst(Width::new(32), 0x0);
-    let v198 = b.cmp(CmpOp::Eq, v195, v197);
-    let v200 = b.konst(Width::new(1), 0x1);
-    let v201 = b.konst(Width::new(1), 0x0);
-    let v202 = b.select(v198, v200, v201);
-    let v203 = b.zext(v195, Width::W128);
-    let v204 = b.cmp(CmpOp::Eq, v203, v189);
-    let v206 = b.konst(Width::new(1), 0x0);
-    let v207 = b.konst(Width::new(1), 0x1);
+    let v146 = b.extract(v145, 0, Width::new(32));
+    let v147 = b.bin(BinOp::LShr, v75, v146);
+    let s148: i128 = (32i128).wrapping_sub(s144);
+    let v149 = b.konst(Width::new(128), (s148) as u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::Shl, v75, v150);
+    let v152 = b.bin(BinOp::Or, v147, v151);
+    let v158 = b.konst(Width::new(128), 1u128);
+    let v159 = b.extract(v158, 0, Width::new(32));
+    let v160 = b.bin(BinOp::LShr, v75, v159);
+    let v161 = b.extract(v160, 0, Width::new(31));
+    let v162 = b.concat(v76, v161);
+    let v167 = if s142 { v152 } else { v162 };
+    let v170 = if s119 { v139 } else { v167 };
+    let v173 = if s100 { v116 } else { v170 };
+    let v176 = if s81 { v97 } else { v173 };
+    let v179 = if s77 { v75 } else { v176 };
+    let s181: bool = s20 == (15i128);
+    let s182: bool = s19 && s181;
+    let s183: u128 = (pc >> 0) & 0xffffffff;
+    let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+    let v187 = st.r_read(b, s20 as u32);
+    let v188 = b.konst(Width::new(32), s184);
+    let v189 = if s182 { v188 } else { v187 };
+    let v190 = b.not(v179);
+    let v191 = b.zext(v189, Width::W128);
+    let v192 = b.zext(v190, Width::W128);
+    let v193 = b.bin(BinOp::Add, v191, v192);
+    let v194 = b.konst(Width::new(128), 1u128);
+    let v195 = b.bin(BinOp::Add, v193, v194);
+    let v196 = b.sext(v189, Width::W128);
+    let v197 = b.sext(v190, Width::W128);
+    let v198 = b.bin(BinOp::Add, v196, v197);
+    let v199 = b.konst(Width::new(128), 1u128);
+    let v200 = b.bin(BinOp::Add, v198, v199);
+    let v201 = b.extract(v195, 0, Width::new(32));
+    let v202 = b.extract(v201, 31, Width::new(1));
+    let v203 = b.konst(Width::new(32), 0x0);
+    let v204 = b.cmp(CmpOp::Eq, v201, v203);
+    let v206 = b.konst(Width::new(1), 0x1);
+    let v207 = b.konst(Width::new(1), 0x0);
     let v208 = b.select(v204, v206, v207);
-    let v209 = b.sext(v195, Width::W128);
-    let v210 = b.cmp(CmpOp::Eq, v209, v194);
+    let v209 = b.zext(v201, Width::W128);
+    let v210 = b.cmp(CmpOp::Eq, v209, v195);
     let v212 = b.konst(Width::new(1), 0x0);
     let v213 = b.konst(Width::new(1), 0x1);
     let v214 = b.select(v210, v212, v213);
-    let v215 = b.concat(v196, v202);
-    let v216 = b.concat(v215, v208);
-    let v217 = b.concat(v216, v214);
-    let v218 = b.extract(v217, 3, Width::new(1));
+    let v215 = b.sext(v201, Width::W128);
+    let v216 = b.cmp(CmpOp::Eq, v215, v200);
+    let v218 = b.konst(Width::new(1), 0x0);
+    let v219 = b.konst(Width::new(1), 0x1);
+    let v220 = b.select(v216, v218, v219);
+    let v221 = b.concat(v202, v208);
+    let v222 = b.concat(v221, v214);
+    let v223 = b.concat(v222, v220);
+    let v224 = b.extract(v223, 3, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v218, None);
+        st.set(b, regs::N, v224, None);
     }
-    let v219 = b.extract(v217, 2, Width::new(1));
+    let v225 = b.extract(v223, 2, Width::new(1));
     if s19 {
-        st.set(b, regs::Z, v219, None);
+        st.set(b, regs::Z, v225, None);
     }
-    let v220 = b.extract(v217, 1, Width::new(1));
+    let v226 = b.extract(v223, 1, Width::new(1));
     if s19 {
-        st.set(b, regs::C, v220, None);
+        st.set(b, regs::C, v226, None);
     }
-    let v221 = b.extract(v217, 0, Width::new(1));
+    let v227 = b.extract(v223, 0, Width::new(1));
     if s19 {
-        st.set(b, regs::V, v221, None);
+        st.set(b, regs::V, v227, None);
     }
     Ok(())
 }
@@ -6748,81 +6872,87 @@ pub(super) fn CMP_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v82 = b.konst(Width::new(128), 0u128);
     let v83 = b.cmp(CmpOp::Eq, v71, v82);
     let s85: bool = s43 == (0i128);
-    let v101 = b.bin(BinOp::Shl, v80, v71);
-    let s104: bool = s43 == (1i128);
-    let v120 = b.bin(BinOp::LShr, v80, v71);
-    let s123: bool = s43 == (2i128);
-    let v143 = b.bin(BinOp::AShr, v80, v71);
-    let s146: bool = s43 == (3i128);
-    let v149 = b.konst(Width::new(128), 31u128);
-    let v150 = b.bin(BinOp::And, v71, v149);
-    let v151 = b.bin(BinOp::LShr, v80, v150);
-    let v152 = b.konst(Width::new(128), 32u128);
-    let v153 = b.bin(BinOp::Sub, v152, v150);
-    let v154 = b.bin(BinOp::Shl, v80, v153);
-    let v155 = b.bin(BinOp::Or, v151, v154);
-    let v161 = b.konst(Width::new(128), 1u128);
-    let v162 = b.bin(BinOp::LShr, v80, v161);
-    let v163 = b.extract(v162, 0, Width::new(31));
-    let v164 = b.concat(v81, v163);
-    let v169 = if s146 { v155 } else { v164 };
-    let v172 = if s123 { v143 } else { v169 };
-    let v175 = if s104 { v120 } else { v172 };
-    let v178 = if s85 { v101 } else { v175 };
-    let v181 = b.select(v83, v80, v178);
-    let s185: bool = s20 == (15i128);
-    let s186: bool = s19 && s185;
-    let s187: u128 = (pc >> 0) & 0xffffffff;
-    let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-    let v191 = st.r_read(b, s20 as u32);
-    let v192 = b.konst(Width::new(32), s188);
-    let v193 = if s186 { v192 } else { v191 };
-    let v194 = b.not(v181);
-    let v195 = b.zext(v193, Width::W128);
-    let v196 = b.zext(v194, Width::W128);
-    let v197 = b.bin(BinOp::Add, v195, v196);
-    let v198 = b.konst(Width::new(128), 1u128);
-    let v199 = b.bin(BinOp::Add, v197, v198);
-    let v200 = b.sext(v193, Width::W128);
-    let v201 = b.sext(v194, Width::W128);
-    let v202 = b.bin(BinOp::Add, v200, v201);
-    let v203 = b.konst(Width::new(128), 1u128);
-    let v204 = b.bin(BinOp::Add, v202, v203);
-    let v205 = b.extract(v199, 0, Width::new(32));
-    let v206 = b.extract(v205, 31, Width::new(1));
-    let v207 = b.konst(Width::new(32), 0x0);
-    let v208 = b.cmp(CmpOp::Eq, v205, v207);
-    let v210 = b.konst(Width::new(1), 0x1);
-    let v211 = b.konst(Width::new(1), 0x0);
-    let v212 = b.select(v208, v210, v211);
-    let v213 = b.zext(v205, Width::W128);
-    let v214 = b.cmp(CmpOp::Eq, v213, v199);
-    let v216 = b.konst(Width::new(1), 0x0);
-    let v217 = b.konst(Width::new(1), 0x1);
+    let v101 = b.extract(v71, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v80, v101);
+    let s105: bool = s43 == (1i128);
+    let v121 = b.extract(v71, 0, Width::new(32));
+    let v122 = b.bin(BinOp::LShr, v80, v121);
+    let s125: bool = s43 == (2i128);
+    let v145 = b.extract(v71, 0, Width::new(32));
+    let v146 = b.bin(BinOp::AShr, v80, v145);
+    let s149: bool = s43 == (3i128);
+    let v152 = b.konst(Width::new(128), 31u128);
+    let v153 = b.bin(BinOp::And, v71, v152);
+    let v154 = b.extract(v153, 0, Width::new(32));
+    let v155 = b.bin(BinOp::LShr, v80, v154);
+    let v156 = b.konst(Width::new(128), 32u128);
+    let v157 = b.bin(BinOp::Sub, v156, v153);
+    let v158 = b.extract(v157, 0, Width::new(32));
+    let v159 = b.bin(BinOp::Shl, v80, v158);
+    let v160 = b.bin(BinOp::Or, v155, v159);
+    let v166 = b.konst(Width::new(128), 1u128);
+    let v167 = b.extract(v166, 0, Width::new(32));
+    let v168 = b.bin(BinOp::LShr, v80, v167);
+    let v169 = b.extract(v168, 0, Width::new(31));
+    let v170 = b.concat(v81, v169);
+    let v175 = if s149 { v160 } else { v170 };
+    let v178 = if s125 { v146 } else { v175 };
+    let v181 = if s105 { v122 } else { v178 };
+    let v184 = if s85 { v102 } else { v181 };
+    let v187 = b.select(v83, v80, v184);
+    let s191: bool = s20 == (15i128);
+    let s192: bool = s19 && s191;
+    let s193: u128 = (pc >> 0) & 0xffffffff;
+    let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+    let v197 = st.r_read(b, s20 as u32);
+    let v198 = b.konst(Width::new(32), s194);
+    let v199 = if s192 { v198 } else { v197 };
+    let v200 = b.not(v187);
+    let v201 = b.zext(v199, Width::W128);
+    let v202 = b.zext(v200, Width::W128);
+    let v203 = b.bin(BinOp::Add, v201, v202);
+    let v204 = b.konst(Width::new(128), 1u128);
+    let v205 = b.bin(BinOp::Add, v203, v204);
+    let v206 = b.sext(v199, Width::W128);
+    let v207 = b.sext(v200, Width::W128);
+    let v208 = b.bin(BinOp::Add, v206, v207);
+    let v209 = b.konst(Width::new(128), 1u128);
+    let v210 = b.bin(BinOp::Add, v208, v209);
+    let v211 = b.extract(v205, 0, Width::new(32));
+    let v212 = b.extract(v211, 31, Width::new(1));
+    let v213 = b.konst(Width::new(32), 0x0);
+    let v214 = b.cmp(CmpOp::Eq, v211, v213);
+    let v216 = b.konst(Width::new(1), 0x1);
+    let v217 = b.konst(Width::new(1), 0x0);
     let v218 = b.select(v214, v216, v217);
-    let v219 = b.sext(v205, Width::W128);
-    let v220 = b.cmp(CmpOp::Eq, v219, v204);
+    let v219 = b.zext(v211, Width::W128);
+    let v220 = b.cmp(CmpOp::Eq, v219, v205);
     let v222 = b.konst(Width::new(1), 0x0);
     let v223 = b.konst(Width::new(1), 0x1);
     let v224 = b.select(v220, v222, v223);
-    let v225 = b.concat(v206, v212);
-    let v226 = b.concat(v225, v218);
-    let v227 = b.concat(v226, v224);
-    let v228 = b.extract(v227, 3, Width::new(1));
+    let v225 = b.sext(v211, Width::W128);
+    let v226 = b.cmp(CmpOp::Eq, v225, v210);
+    let v228 = b.konst(Width::new(1), 0x0);
+    let v229 = b.konst(Width::new(1), 0x1);
+    let v230 = b.select(v226, v228, v229);
+    let v231 = b.concat(v212, v218);
+    let v232 = b.concat(v231, v224);
+    let v233 = b.concat(v232, v230);
+    let v234 = b.extract(v233, 3, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v228, None);
+        st.set(b, regs::N, v234, None);
     }
-    let v229 = b.extract(v227, 2, Width::new(1));
+    let v235 = b.extract(v233, 2, Width::new(1));
     if s19 {
-        st.set(b, regs::Z, v229, None);
+        st.set(b, regs::Z, v235, None);
     }
-    let v230 = b.extract(v227, 1, Width::new(1));
+    let v236 = b.extract(v233, 1, Width::new(1));
     if s19 {
-        st.set(b, regs::C, v230, None);
+        st.set(b, regs::C, v236, None);
     }
-    let v231 = b.extract(v227, 0, Width::new(1));
+    let v237 = b.extract(v233, 0, Width::new(1));
     if s19 {
-        st.set(b, regs::V, v231, None);
+        st.set(b, regs::V, v237, None);
     }
     Ok(())
 }
@@ -6837,14 +6967,13 @@ pub(super) fn EOR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
     let v8 = st.get(b, regs::C);
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -6961,98 +7090,104 @@ pub(super) fn EOR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v76 = b.konst(Width::new(1), 0x0);
     let v77 = if s68 { v73 } else { v76 };
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let s84: bool = s51 > (0i128);
-    let s85: bool = s51 <= (32i128);
-    let s86: bool = s84 && s85;
-    let s88: i128 = s51.wrapping_sub((1i128));
-    let v89 = b.konst(Width::new(128), (s88) as u128);
-    let v90 = b.bin(BinOp::LShr, v60, v89);
-    let v91 = b.extract(v90, 0, Width::new(1));
-    let v94 = b.konst(Width::new(1), 0x0);
-    let v95 = if s86 { v91 } else { v94 };
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let s102: bool = s51 == (0i128);
-    let s106: bool = s51 >= (32i128);
-    let v108 = b.extract(v60, 31, Width::new(1));
-    let s111: i128 = s51.wrapping_sub((1i128));
-    let v112 = b.konst(Width::new(128), (s111) as u128);
-    let v113 = b.bin(BinOp::LShr, v60, v112);
-    let v114 = b.extract(v113, 0, Width::new(1));
-    let v115 = if s106 { v108 } else { v114 };
-    let v116 = b.konst(Width::new(1), 0x0);
-    let v117 = if s102 { v116 } else { v115 };
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let s85: bool = s51 > (0i128);
+    let s86: bool = s51 <= (32i128);
+    let s87: bool = s85 && s86;
+    let s89: i128 = s51.wrapping_sub((1i128));
+    let v90 = b.konst(Width::new(128), (s89) as u128);
+    let v91 = b.bin(BinOp::LShr, v60, v90);
+    let v92 = b.extract(v91, 0, Width::new(1));
+    let v95 = b.konst(Width::new(1), 0x0);
+    let v96 = if s87 { v92 } else { v95 };
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let s104: bool = s51 == (0i128);
+    let s108: bool = s51 >= (32i128);
+    let v110 = b.extract(v60, 31, Width::new(1));
+    let s113: i128 = s51.wrapping_sub((1i128));
+    let v114 = b.konst(Width::new(128), (s113) as u128);
+    let v115 = b.bin(BinOp::LShr, v60, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v117 = if s108 { v110 } else { v116 };
+    let v118 = b.konst(Width::new(1), 0x0);
+    let v119 = if s104 { v118 } else { v117 };
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v131 = b.extract(v130, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v140 = b.extract(v60, 0, Width::new(1));
-    let v143 = if s122 { v131 } else { v140 };
-    let v144 = if s122 { v130 } else { v139 };
-    let v146 = if s100 { v117 } else { v143 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v149 = if s82 { v95 } else { v146 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v152 = if s64 { v77 } else { v149 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v155 = if s62 { v61 } else { v152 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.bin(BinOp::Xor, v164, v156);
-    let s166: bool = s7 == (15i128);
-    let s167: bool = s166 && s10;
-    if s167 {
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v136 = b.extract(v135, 31, Width::new(1));
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v146 = b.extract(v60, 0, Width::new(1));
+    let v149 = if s125 { v136 } else { v146 };
+    let v150 = if s125 { v135 } else { v145 };
+    let v152 = if s102 { v119 } else { v149 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v155 = if s83 { v96 } else { v152 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v158 = if s64 { v77 } else { v155 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v161 = if s62 { v61 } else { v158 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.bin(BinOp::Xor, v170, v162);
+    let s172: bool = s7 == (15i128);
+    let s173: bool = s172 && s10;
+    if s173 {
         st.restore_cpsr(b, false, None);
     }
-    if s167 {
-        st.branch_aligned(b, v165, None);
-    }
-    let s168: bool = !s10;
-    let s169: bool = s166 && s168;
-    let v170 = b.extract(v165, 2, Width::new(30));
-    let v171 = b.konst(Width::new(2), 0x0);
-    let v172 = b.concat(v170, v171);
-    if s169 {
-        st.branch(b, Target::Dynamic(v172), Kind::Jump, None);
-    }
-    let s173: bool = !s166;
     if s173 {
-        st.r_set(b, s7 as u32, v165, None);
+        st.branch_aligned(b, v171, None);
     }
-    let s174: bool = s173 && s10;
-    let v175 = b.extract(v165, 31, Width::new(1));
-    if s174 {
-        st.set(b, regs::N, v175, None);
+    let s174: bool = !s10;
+    let s175: bool = s172 && s174;
+    let v176 = b.extract(v171, 2, Width::new(30));
+    let v177 = b.konst(Width::new(2), 0x0);
+    let v178 = b.concat(v176, v177);
+    if s175 {
+        st.branch(b, Target::Dynamic(v178), Kind::Jump, None);
     }
-    let v176 = b.konst(Width::new(32), 0x0);
-    let v177 = b.cmp(CmpOp::Eq, v165, v176);
-    let v179 = b.konst(Width::new(1), 0x1);
-    let v180 = b.konst(Width::new(1), 0x0);
-    let v181 = b.select(v177, v179, v180);
-    if s174 {
-        st.set(b, regs::Z, v181, None);
+    let s179: bool = !s172;
+    if s179 {
+        st.r_set(b, s7 as u32, v171, None);
     }
-    if s174 {
-        st.set(b, regs::C, v155, None);
+    let s180: bool = s179 && s10;
+    let v181 = b.extract(v171, 31, Width::new(1));
+    if s180 {
+        st.set(b, regs::N, v181, None);
+    }
+    let v182 = b.konst(Width::new(32), 0x0);
+    let v183 = b.cmp(CmpOp::Eq, v171, v182);
+    let v185 = b.konst(Width::new(1), 0x1);
+    let v186 = b.konst(Width::new(1), 0x0);
+    let v187 = b.select(v183, v185, v186);
+    if s180 {
+        st.set(b, regs::Z, v187, None);
+    }
+    if s180 {
+        st.set(b, regs::C, v161, None);
     }
     Ok(())
 }
@@ -7119,81 +7254,87 @@ pub(super) fn EOR_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v78 = b.extract(v77, 0, Width::new(1));
     let v81 = b.konst(Width::new(1), 0x0);
     let v82 = b.select(v73, v78, v81);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v87 = b.konst(Width::new(128), 0u128);
-    let v88 = b.cmp(CmpOp::Slt, v87, v56);
-    let v89 = b.konst(Width::new(128), 32u128);
-    let v90 = b.cmp(CmpOp::Sle, v56, v89);
-    let v91 = b.and(v88, v90);
-    let v93 = b.konst(Width::new(128), 1u128);
-    let v94 = b.bin(BinOp::Sub, v56, v93);
-    let v95 = b.bin(BinOp::LShr, v63, v94);
-    let v96 = b.extract(v95, 0, Width::new(1));
-    let v99 = b.konst(Width::new(1), 0x0);
-    let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Eq, v56, v106);
-    let v111 = b.konst(Width::new(128), 32u128);
-    let v112 = b.cmp(CmpOp::Sle, v111, v56);
-    let v114 = b.extract(v63, 31, Width::new(1));
-    let v117 = b.konst(Width::new(128), 1u128);
-    let v118 = b.bin(BinOp::Sub, v56, v117);
-    let v119 = b.bin(BinOp::LShr, v63, v118);
-    let v120 = b.extract(v119, 0, Width::new(1));
-    let v121 = b.select(v112, v114, v120);
-    let v122 = b.konst(Width::new(1), 0x0);
-    let v123 = b.select(v107, v122, v121);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v137 = b.extract(v136, 31, Width::new(1));
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v146 = b.extract(v63, 0, Width::new(1));
-    let v149 = if s127 { v137 } else { v146 };
-    let v150 = if s127 { v136 } else { v145 };
-    let v152 = if s104 { v123 } else { v149 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v155 = if s85 { v100 } else { v152 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v158 = if s68 { v82 } else { v155 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v161 = b.select(v66, v64, v158);
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.bin(BinOp::Xor, v172, v162);
-    st.r_set(b, s7 as u32, v173, None);
-    let v174 = b.extract(v173, 31, Width::new(1));
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v88 = b.konst(Width::new(128), 0u128);
+    let v89 = b.cmp(CmpOp::Slt, v88, v56);
+    let v90 = b.konst(Width::new(128), 32u128);
+    let v91 = b.cmp(CmpOp::Sle, v56, v90);
+    let v92 = b.and(v89, v91);
+    let v94 = b.konst(Width::new(128), 1u128);
+    let v95 = b.bin(BinOp::Sub, v56, v94);
+    let v96 = b.bin(BinOp::LShr, v63, v95);
+    let v97 = b.extract(v96, 0, Width::new(1));
+    let v100 = b.konst(Width::new(1), 0x0);
+    let v101 = b.select(v92, v97, v100);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v108 = b.konst(Width::new(128), 0u128);
+    let v109 = b.cmp(CmpOp::Eq, v56, v108);
+    let v113 = b.konst(Width::new(128), 32u128);
+    let v114 = b.cmp(CmpOp::Sle, v113, v56);
+    let v116 = b.extract(v63, 31, Width::new(1));
+    let v119 = b.konst(Width::new(128), 1u128);
+    let v120 = b.bin(BinOp::Sub, v56, v119);
+    let v121 = b.bin(BinOp::LShr, v63, v120);
+    let v122 = b.extract(v121, 0, Width::new(1));
+    let v123 = b.select(v114, v116, v122);
+    let v124 = b.konst(Width::new(1), 0x0);
+    let v125 = b.select(v109, v124, v123);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v142 = b.extract(v141, 31, Width::new(1));
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v152 = b.extract(v63, 0, Width::new(1));
+    let v155 = if s130 { v142 } else { v152 };
+    let v156 = if s130 { v141 } else { v151 };
+    let v158 = if s106 { v125 } else { v155 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v161 = if s86 { v101 } else { v158 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v164 = if s68 { v82 } else { v161 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v167 = b.select(v66, v64, v164);
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.bin(BinOp::Xor, v178, v168);
+    st.r_set(b, s7 as u32, v179, None);
+    let v180 = b.extract(v179, 31, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v174, None);
+        st.set(b, regs::N, v180, None);
     }
-    let v175 = b.konst(Width::new(32), 0x0);
-    let v176 = b.cmp(CmpOp::Eq, v173, v175);
-    let v178 = b.konst(Width::new(1), 0x1);
-    let v179 = b.konst(Width::new(1), 0x0);
-    let v180 = b.select(v176, v178, v179);
+    let v181 = b.konst(Width::new(32), 0x0);
+    let v182 = b.cmp(CmpOp::Eq, v179, v181);
+    let v184 = b.konst(Width::new(1), 0x1);
+    let v185 = b.konst(Width::new(1), 0x0);
+    let v186 = b.select(v182, v184, v185);
     if s11 {
-        st.set(b, regs::Z, v180, None);
+        st.set(b, regs::Z, v186, None);
     }
     if s11 {
-        st.set(b, regs::C, v161, None);
+        st.set(b, regs::C, v167, None);
     }
     Ok(())
 }
@@ -7213,7 +7354,7 @@ pub(super) fn LDRD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s6: u128 = (w >> 8) & 0xf;
     let s7: u128 = (w >> 0) & 0xf;
     st.cond_guard(b, ((w >> 28) & 0xf));
-    let s10: u128 = (s5 >> 0) & 0x1;
+    let s10: u128 = (w >> 12) & 0x1;
     let s11: bool = s10 == 0x1u128;
     if s11 {
         return Err(LiftError::Undefined(ENC));
@@ -7314,7 +7455,7 @@ pub(super) fn LDRD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s5: u128 = (w >> 12) & 0xf;
     let s6: u128 = (w >> 0) & 0xf;
     st.cond_guard(b, ((w >> 28) & 0xf));
-    let s7: u128 = (s5 >> 0) & 0x1;
+    let s7: u128 = (w >> 12) & 0x1;
     let s8: bool = s7 == 0x1u128;
     if s8 {
         return Err(LiftError::Undefined(ENC));
@@ -7880,13 +8021,12 @@ pub(super) fn MOV_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 12) & 0xf;
-    let s3: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s16: i128 = s2 as i128;
     let s17: bool = s1 == 0x1u128;
     let v18 = st.get(b, regs::C);
-    let s19: u128 = (s3 >> 0) & 0xff;
-    let s20: u128 = (s3 >> 8) & 0xf;
+    let s19: u128 = (w >> 0) & 0xff;
+    let s20: u128 = (w >> 8) & 0xf;
     let s21: i128 = s20 as i128;
     let s22: i128 = (2i128).wrapping_mul(s21);
     let s23: bool = s22 == (0i128);
@@ -7993,91 +8133,97 @@ pub(super) fn MOV_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v86 = b.konst(Width::new(1), 0x0);
     let v87 = if s78 { v83 } else { v86 };
     let v88 = b.konst(Width::new(128), (s61) as u128);
-    let v89 = b.bin(BinOp::Shl, v70, v88);
-    let s92: bool = s62 == (1i128);
-    let s94: bool = s61 > (0i128);
-    let s95: bool = s61 <= (32i128);
-    let s96: bool = s94 && s95;
-    let s98: i128 = s61.wrapping_sub((1i128));
-    let v99 = b.konst(Width::new(128), (s98) as u128);
-    let v100 = b.bin(BinOp::LShr, v70, v99);
-    let v101 = b.extract(v100, 0, Width::new(1));
-    let v104 = b.konst(Width::new(1), 0x0);
-    let v105 = if s96 { v101 } else { v104 };
-    let v106 = b.konst(Width::new(128), (s61) as u128);
-    let v107 = b.bin(BinOp::LShr, v70, v106);
-    let s110: bool = s62 == (2i128);
-    let s112: bool = s61 == (0i128);
-    let s116: bool = s61 >= (32i128);
-    let v118 = b.extract(v70, 31, Width::new(1));
-    let s121: i128 = s61.wrapping_sub((1i128));
-    let v122 = b.konst(Width::new(128), (s121) as u128);
-    let v123 = b.bin(BinOp::LShr, v70, v122);
-    let v124 = b.extract(v123, 0, Width::new(1));
-    let v125 = if s116 { v118 } else { v124 };
-    let v126 = b.konst(Width::new(1), 0x0);
-    let v127 = if s112 { v126 } else { v125 };
-    let v128 = b.konst(Width::new(128), (s61) as u128);
-    let v129 = b.bin(BinOp::AShr, v70, v128);
-    let s132: bool = s62 == (3i128);
-    let s134: i128 = rt::fmod(s61, (32i128));
-    let v135 = b.konst(Width::new(128), (s134) as u128);
-    let v136 = b.bin(BinOp::LShr, v70, v135);
-    let s137: i128 = (32i128).wrapping_sub(s134);
+    let v89 = b.extract(v88, 0, Width::new(32));
+    let v90 = b.bin(BinOp::Shl, v70, v89);
+    let s93: bool = s62 == (1i128);
+    let s95: bool = s61 > (0i128);
+    let s96: bool = s61 <= (32i128);
+    let s97: bool = s95 && s96;
+    let s99: i128 = s61.wrapping_sub((1i128));
+    let v100 = b.konst(Width::new(128), (s99) as u128);
+    let v101 = b.bin(BinOp::LShr, v70, v100);
+    let v102 = b.extract(v101, 0, Width::new(1));
+    let v105 = b.konst(Width::new(1), 0x0);
+    let v106 = if s97 { v102 } else { v105 };
+    let v107 = b.konst(Width::new(128), (s61) as u128);
+    let v108 = b.extract(v107, 0, Width::new(32));
+    let v109 = b.bin(BinOp::LShr, v70, v108);
+    let s112: bool = s62 == (2i128);
+    let s114: bool = s61 == (0i128);
+    let s118: bool = s61 >= (32i128);
+    let v120 = b.extract(v70, 31, Width::new(1));
+    let s123: i128 = s61.wrapping_sub((1i128));
+    let v124 = b.konst(Width::new(128), (s123) as u128);
+    let v125 = b.bin(BinOp::LShr, v70, v124);
+    let v126 = b.extract(v125, 0, Width::new(1));
+    let v127 = if s118 { v120 } else { v126 };
+    let v128 = b.konst(Width::new(1), 0x0);
+    let v129 = if s114 { v128 } else { v127 };
+    let v130 = b.konst(Width::new(128), (s61) as u128);
+    let v131 = b.extract(v130, 0, Width::new(32));
+    let v132 = b.bin(BinOp::AShr, v70, v131);
+    let s135: bool = s62 == (3i128);
+    let s137: i128 = rt::fmod(s61, (32i128));
     let v138 = b.konst(Width::new(128), (s137) as u128);
-    let v139 = b.bin(BinOp::Shl, v70, v138);
-    let v140 = b.bin(BinOp::Or, v136, v139);
-    let v141 = b.extract(v140, 31, Width::new(1));
-    let v146 = b.konst(Width::new(128), 1u128);
-    let v147 = b.bin(BinOp::LShr, v70, v146);
-    let v148 = b.extract(v147, 0, Width::new(31));
-    let v149 = b.concat(v71, v148);
-    let v150 = b.extract(v70, 0, Width::new(1));
-    let v153 = if s132 { v141 } else { v150 };
-    let v154 = if s132 { v140 } else { v149 };
-    let v156 = if s110 { v127 } else { v153 };
-    let v157 = if s110 { v129 } else { v154 };
-    let v159 = if s92 { v105 } else { v156 };
-    let v160 = if s92 { v107 } else { v157 };
-    let v162 = if s74 { v87 } else { v159 };
-    let v163 = if s74 { v89 } else { v160 };
-    let v165 = if s72 { v71 } else { v162 };
-    let v166 = if s72 { v70 } else { v163 };
-    let s168: bool = s18 == (15i128);
-    let s169: bool = s168 && s20;
-    if s169 {
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::LShr, v70, v139);
+    let s141: i128 = (32i128).wrapping_sub(s137);
+    let v142 = b.konst(Width::new(128), (s141) as u128);
+    let v143 = b.extract(v142, 0, Width::new(32));
+    let v144 = b.bin(BinOp::Shl, v70, v143);
+    let v145 = b.bin(BinOp::Or, v140, v144);
+    let v146 = b.extract(v145, 31, Width::new(1));
+    let v151 = b.konst(Width::new(128), 1u128);
+    let v152 = b.extract(v151, 0, Width::new(32));
+    let v153 = b.bin(BinOp::LShr, v70, v152);
+    let v154 = b.extract(v153, 0, Width::new(31));
+    let v155 = b.concat(v71, v154);
+    let v156 = b.extract(v70, 0, Width::new(1));
+    let v159 = if s135 { v146 } else { v156 };
+    let v160 = if s135 { v145 } else { v155 };
+    let v162 = if s112 { v129 } else { v159 };
+    let v163 = if s112 { v132 } else { v160 };
+    let v165 = if s93 { v106 } else { v162 };
+    let v166 = if s93 { v109 } else { v163 };
+    let v168 = if s74 { v87 } else { v165 };
+    let v169 = if s74 { v90 } else { v166 };
+    let v171 = if s72 { v71 } else { v168 };
+    let v172 = if s72 { v70 } else { v169 };
+    let s174: bool = s18 == (15i128);
+    let s175: bool = s174 && s20;
+    if s175 {
         st.restore_cpsr(b, false, None);
     }
-    if s169 {
-        st.branch_aligned(b, v166, None);
-    }
-    let s170: bool = !s20;
-    let s171: bool = s168 && s170;
-    let v172 = b.extract(v166, 2, Width::new(30));
-    let v173 = b.konst(Width::new(2), 0x0);
-    let v174 = b.concat(v172, v173);
-    if s171 {
-        st.branch(b, Target::Dynamic(v174), Kind::Jump, None);
-    }
-    let s175: bool = !s168;
     if s175 {
-        st.r_set(b, s18 as u32, v166, None);
+        st.branch_aligned(b, v172, None);
     }
-    let s176: bool = s175 && s20;
-    let v177 = b.extract(v166, 31, Width::new(1));
-    if s176 {
-        st.set(b, regs::N, v177, None);
+    let s176: bool = !s20;
+    let s177: bool = s174 && s176;
+    let v178 = b.extract(v172, 2, Width::new(30));
+    let v179 = b.konst(Width::new(2), 0x0);
+    let v180 = b.concat(v178, v179);
+    if s177 {
+        st.branch(b, Target::Dynamic(v180), Kind::Jump, None);
     }
-    let v178 = b.konst(Width::new(32), 0x0);
-    let v179 = b.cmp(CmpOp::Eq, v166, v178);
-    let v181 = b.konst(Width::new(1), 0x1);
-    let v182 = b.konst(Width::new(1), 0x0);
-    let v183 = b.select(v179, v181, v182);
-    if s176 {
-        st.set(b, regs::Z, v183, None);
+    let s181: bool = !s174;
+    if s181 {
+        st.r_set(b, s18 as u32, v172, None);
     }
-    if s176 {
-        st.set(b, regs::C, v165, None);
+    let s182: bool = s181 && s20;
+    let v183 = b.extract(v172, 31, Width::new(1));
+    if s182 {
+        st.set(b, regs::N, v183, None);
+    }
+    let v184 = b.konst(Width::new(32), 0x0);
+    let v185 = b.cmp(CmpOp::Eq, v172, v184);
+    let v187 = b.konst(Width::new(1), 0x1);
+    let v188 = b.konst(Width::new(1), 0x0);
+    let v189 = b.select(v185, v187, v188);
+    if s182 {
+        st.set(b, regs::Z, v189, None);
+    }
+    if s182 {
+        st.set(b, regs::C, v171, None);
     }
     Ok(())
 }
@@ -8142,74 +8288,80 @@ pub(super) fn MOV_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v86 = b.extract(v85, 0, Width::new(1));
     let v89 = b.konst(Width::new(1), 0x0);
     let v90 = b.select(v81, v86, v89);
-    let v91 = b.bin(BinOp::Shl, v71, v64);
-    let s93: bool = s40 == (1i128);
-    let v95 = b.konst(Width::new(128), 0u128);
-    let v96 = b.cmp(CmpOp::Slt, v95, v64);
-    let v97 = b.konst(Width::new(128), 32u128);
-    let v98 = b.cmp(CmpOp::Sle, v64, v97);
-    let v99 = b.and(v96, v98);
-    let v101 = b.konst(Width::new(128), 1u128);
-    let v102 = b.bin(BinOp::Sub, v64, v101);
-    let v103 = b.bin(BinOp::LShr, v71, v102);
-    let v104 = b.extract(v103, 0, Width::new(1));
-    let v107 = b.konst(Width::new(1), 0x0);
-    let v108 = b.select(v99, v104, v107);
-    let v109 = b.bin(BinOp::LShr, v71, v64);
-    let s112: bool = s40 == (2i128);
-    let v114 = b.konst(Width::new(128), 0u128);
-    let v115 = b.cmp(CmpOp::Eq, v64, v114);
-    let v119 = b.konst(Width::new(128), 32u128);
-    let v120 = b.cmp(CmpOp::Sle, v119, v64);
-    let v122 = b.extract(v71, 31, Width::new(1));
-    let v125 = b.konst(Width::new(128), 1u128);
-    let v126 = b.bin(BinOp::Sub, v64, v125);
-    let v127 = b.bin(BinOp::LShr, v71, v126);
-    let v128 = b.extract(v127, 0, Width::new(1));
-    let v129 = b.select(v120, v122, v128);
-    let v130 = b.konst(Width::new(1), 0x0);
-    let v131 = b.select(v115, v130, v129);
-    let v132 = b.bin(BinOp::AShr, v71, v64);
-    let s135: bool = s40 == (3i128);
-    let v138 = b.konst(Width::new(128), 31u128);
-    let v139 = b.bin(BinOp::And, v64, v138);
-    let v140 = b.bin(BinOp::LShr, v71, v139);
-    let v141 = b.konst(Width::new(128), 32u128);
-    let v142 = b.bin(BinOp::Sub, v141, v139);
-    let v143 = b.bin(BinOp::Shl, v71, v142);
-    let v144 = b.bin(BinOp::Or, v140, v143);
-    let v145 = b.extract(v144, 31, Width::new(1));
-    let v150 = b.konst(Width::new(128), 1u128);
-    let v151 = b.bin(BinOp::LShr, v71, v150);
-    let v152 = b.extract(v151, 0, Width::new(31));
-    let v153 = b.concat(v72, v152);
-    let v154 = b.extract(v71, 0, Width::new(1));
-    let v157 = if s135 { v145 } else { v154 };
-    let v158 = if s135 { v144 } else { v153 };
-    let v160 = if s112 { v131 } else { v157 };
-    let v161 = if s112 { v132 } else { v158 };
-    let v163 = if s93 { v108 } else { v160 };
-    let v164 = if s93 { v109 } else { v161 };
-    let v166 = if s76 { v90 } else { v163 };
-    let v167 = if s76 { v91 } else { v164 };
-    let v169 = b.select(v74, v72, v166);
-    let v170 = b.select(v74, v71, v167);
-    let v171 = v74;
-    st.r_set(b, s18 as u32, v170, None);
-    let v174 = b.extract(v170, 31, Width::new(1));
+    let v91 = b.extract(v64, 0, Width::new(32));
+    let v92 = b.bin(BinOp::Shl, v71, v91);
+    let s94: bool = s40 == (1i128);
+    let v96 = b.konst(Width::new(128), 0u128);
+    let v97 = b.cmp(CmpOp::Slt, v96, v64);
+    let v98 = b.konst(Width::new(128), 32u128);
+    let v99 = b.cmp(CmpOp::Sle, v64, v98);
+    let v100 = b.and(v97, v99);
+    let v102 = b.konst(Width::new(128), 1u128);
+    let v103 = b.bin(BinOp::Sub, v64, v102);
+    let v104 = b.bin(BinOp::LShr, v71, v103);
+    let v105 = b.extract(v104, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x0);
+    let v109 = b.select(v100, v105, v108);
+    let v110 = b.extract(v64, 0, Width::new(32));
+    let v111 = b.bin(BinOp::LShr, v71, v110);
+    let s114: bool = s40 == (2i128);
+    let v116 = b.konst(Width::new(128), 0u128);
+    let v117 = b.cmp(CmpOp::Eq, v64, v116);
+    let v121 = b.konst(Width::new(128), 32u128);
+    let v122 = b.cmp(CmpOp::Sle, v121, v64);
+    let v124 = b.extract(v71, 31, Width::new(1));
+    let v127 = b.konst(Width::new(128), 1u128);
+    let v128 = b.bin(BinOp::Sub, v64, v127);
+    let v129 = b.bin(BinOp::LShr, v71, v128);
+    let v130 = b.extract(v129, 0, Width::new(1));
+    let v131 = b.select(v122, v124, v130);
+    let v132 = b.konst(Width::new(1), 0x0);
+    let v133 = b.select(v117, v132, v131);
+    let v134 = b.extract(v64, 0, Width::new(32));
+    let v135 = b.bin(BinOp::AShr, v71, v134);
+    let s138: bool = s40 == (3i128);
+    let v141 = b.konst(Width::new(128), 31u128);
+    let v142 = b.bin(BinOp::And, v64, v141);
+    let v143 = b.extract(v142, 0, Width::new(32));
+    let v144 = b.bin(BinOp::LShr, v71, v143);
+    let v145 = b.konst(Width::new(128), 32u128);
+    let v146 = b.bin(BinOp::Sub, v145, v142);
+    let v147 = b.extract(v146, 0, Width::new(32));
+    let v148 = b.bin(BinOp::Shl, v71, v147);
+    let v149 = b.bin(BinOp::Or, v144, v148);
+    let v150 = b.extract(v149, 31, Width::new(1));
+    let v155 = b.konst(Width::new(128), 1u128);
+    let v156 = b.extract(v155, 0, Width::new(32));
+    let v157 = b.bin(BinOp::LShr, v71, v156);
+    let v158 = b.extract(v157, 0, Width::new(31));
+    let v159 = b.concat(v72, v158);
+    let v160 = b.extract(v71, 0, Width::new(1));
+    let v163 = if s138 { v150 } else { v160 };
+    let v164 = if s138 { v149 } else { v159 };
+    let v166 = if s114 { v133 } else { v163 };
+    let v167 = if s114 { v135 } else { v164 };
+    let v169 = if s94 { v109 } else { v166 };
+    let v170 = if s94 { v111 } else { v167 };
+    let v172 = if s76 { v90 } else { v169 };
+    let v173 = if s76 { v92 } else { v170 };
+    let v175 = b.select(v74, v72, v172);
+    let v176 = b.select(v74, v71, v173);
+    let v177 = v74;
+    st.r_set(b, s18 as u32, v176, None);
+    let v180 = b.extract(v176, 31, Width::new(1));
     if s21 {
-        st.set(b, regs::N, v174, None);
+        st.set(b, regs::N, v180, None);
     }
-    let v175 = b.konst(Width::new(32), 0x0);
-    let v176 = b.cmp(CmpOp::Eq, v170, v175);
-    let v178 = b.konst(Width::new(1), 0x1);
-    let v179 = b.konst(Width::new(1), 0x0);
-    let v180 = b.select(v176, v178, v179);
+    let v181 = b.konst(Width::new(32), 0x0);
+    let v182 = b.cmp(CmpOp::Eq, v176, v181);
+    let v184 = b.konst(Width::new(1), 0x1);
+    let v185 = b.konst(Width::new(1), 0x0);
+    let v186 = b.select(v182, v184, v185);
     if s21 {
-        st.set(b, regs::Z, v180, None);
+        st.set(b, regs::Z, v186, None);
     }
     if s21 {
-        st.set(b, regs::C, v169, None);
+        st.set(b, regs::C, v175, None);
     }
     Ok(())
 }
@@ -8272,13 +8424,12 @@ pub(super) fn MVN_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 12) & 0xf;
-    let s3: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s16: i128 = s2 as i128;
     let s17: bool = s1 == 0x1u128;
     let v18 = st.get(b, regs::C);
-    let s19: u128 = (s3 >> 0) & 0xff;
-    let s20: u128 = (s3 >> 8) & 0xf;
+    let s19: u128 = (w >> 0) & 0xff;
+    let s20: u128 = (w >> 8) & 0xf;
     let s21: i128 = s20 as i128;
     let s22: i128 = (2i128).wrapping_mul(s21);
     let s23: bool = s22 == (0i128);
@@ -8386,92 +8537,98 @@ pub(super) fn MVN_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v86 = b.konst(Width::new(1), 0x0);
     let v87 = if s78 { v83 } else { v86 };
     let v88 = b.konst(Width::new(128), (s61) as u128);
-    let v89 = b.bin(BinOp::Shl, v70, v88);
-    let s92: bool = s62 == (1i128);
-    let s94: bool = s61 > (0i128);
-    let s95: bool = s61 <= (32i128);
-    let s96: bool = s94 && s95;
-    let s98: i128 = s61.wrapping_sub((1i128));
-    let v99 = b.konst(Width::new(128), (s98) as u128);
-    let v100 = b.bin(BinOp::LShr, v70, v99);
-    let v101 = b.extract(v100, 0, Width::new(1));
-    let v104 = b.konst(Width::new(1), 0x0);
-    let v105 = if s96 { v101 } else { v104 };
-    let v106 = b.konst(Width::new(128), (s61) as u128);
-    let v107 = b.bin(BinOp::LShr, v70, v106);
-    let s110: bool = s62 == (2i128);
-    let s112: bool = s61 == (0i128);
-    let s116: bool = s61 >= (32i128);
-    let v118 = b.extract(v70, 31, Width::new(1));
-    let s121: i128 = s61.wrapping_sub((1i128));
-    let v122 = b.konst(Width::new(128), (s121) as u128);
-    let v123 = b.bin(BinOp::LShr, v70, v122);
-    let v124 = b.extract(v123, 0, Width::new(1));
-    let v125 = if s116 { v118 } else { v124 };
-    let v126 = b.konst(Width::new(1), 0x0);
-    let v127 = if s112 { v126 } else { v125 };
-    let v128 = b.konst(Width::new(128), (s61) as u128);
-    let v129 = b.bin(BinOp::AShr, v70, v128);
-    let s132: bool = s62 == (3i128);
-    let s134: i128 = rt::fmod(s61, (32i128));
-    let v135 = b.konst(Width::new(128), (s134) as u128);
-    let v136 = b.bin(BinOp::LShr, v70, v135);
-    let s137: i128 = (32i128).wrapping_sub(s134);
+    let v89 = b.extract(v88, 0, Width::new(32));
+    let v90 = b.bin(BinOp::Shl, v70, v89);
+    let s93: bool = s62 == (1i128);
+    let s95: bool = s61 > (0i128);
+    let s96: bool = s61 <= (32i128);
+    let s97: bool = s95 && s96;
+    let s99: i128 = s61.wrapping_sub((1i128));
+    let v100 = b.konst(Width::new(128), (s99) as u128);
+    let v101 = b.bin(BinOp::LShr, v70, v100);
+    let v102 = b.extract(v101, 0, Width::new(1));
+    let v105 = b.konst(Width::new(1), 0x0);
+    let v106 = if s97 { v102 } else { v105 };
+    let v107 = b.konst(Width::new(128), (s61) as u128);
+    let v108 = b.extract(v107, 0, Width::new(32));
+    let v109 = b.bin(BinOp::LShr, v70, v108);
+    let s112: bool = s62 == (2i128);
+    let s114: bool = s61 == (0i128);
+    let s118: bool = s61 >= (32i128);
+    let v120 = b.extract(v70, 31, Width::new(1));
+    let s123: i128 = s61.wrapping_sub((1i128));
+    let v124 = b.konst(Width::new(128), (s123) as u128);
+    let v125 = b.bin(BinOp::LShr, v70, v124);
+    let v126 = b.extract(v125, 0, Width::new(1));
+    let v127 = if s118 { v120 } else { v126 };
+    let v128 = b.konst(Width::new(1), 0x0);
+    let v129 = if s114 { v128 } else { v127 };
+    let v130 = b.konst(Width::new(128), (s61) as u128);
+    let v131 = b.extract(v130, 0, Width::new(32));
+    let v132 = b.bin(BinOp::AShr, v70, v131);
+    let s135: bool = s62 == (3i128);
+    let s137: i128 = rt::fmod(s61, (32i128));
     let v138 = b.konst(Width::new(128), (s137) as u128);
-    let v139 = b.bin(BinOp::Shl, v70, v138);
-    let v140 = b.bin(BinOp::Or, v136, v139);
-    let v141 = b.extract(v140, 31, Width::new(1));
-    let v146 = b.konst(Width::new(128), 1u128);
-    let v147 = b.bin(BinOp::LShr, v70, v146);
-    let v148 = b.extract(v147, 0, Width::new(31));
-    let v149 = b.concat(v71, v148);
-    let v150 = b.extract(v70, 0, Width::new(1));
-    let v153 = if s132 { v141 } else { v150 };
-    let v154 = if s132 { v140 } else { v149 };
-    let v156 = if s110 { v127 } else { v153 };
-    let v157 = if s110 { v129 } else { v154 };
-    let v159 = if s92 { v105 } else { v156 };
-    let v160 = if s92 { v107 } else { v157 };
-    let v162 = if s74 { v87 } else { v159 };
-    let v163 = if s74 { v89 } else { v160 };
-    let v165 = if s72 { v71 } else { v162 };
-    let v166 = if s72 { v70 } else { v163 };
-    let v168 = b.not(v166);
-    let s169: bool = s18 == (15i128);
-    let s170: bool = s169 && s20;
-    if s170 {
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::LShr, v70, v139);
+    let s141: i128 = (32i128).wrapping_sub(s137);
+    let v142 = b.konst(Width::new(128), (s141) as u128);
+    let v143 = b.extract(v142, 0, Width::new(32));
+    let v144 = b.bin(BinOp::Shl, v70, v143);
+    let v145 = b.bin(BinOp::Or, v140, v144);
+    let v146 = b.extract(v145, 31, Width::new(1));
+    let v151 = b.konst(Width::new(128), 1u128);
+    let v152 = b.extract(v151, 0, Width::new(32));
+    let v153 = b.bin(BinOp::LShr, v70, v152);
+    let v154 = b.extract(v153, 0, Width::new(31));
+    let v155 = b.concat(v71, v154);
+    let v156 = b.extract(v70, 0, Width::new(1));
+    let v159 = if s135 { v146 } else { v156 };
+    let v160 = if s135 { v145 } else { v155 };
+    let v162 = if s112 { v129 } else { v159 };
+    let v163 = if s112 { v132 } else { v160 };
+    let v165 = if s93 { v106 } else { v162 };
+    let v166 = if s93 { v109 } else { v163 };
+    let v168 = if s74 { v87 } else { v165 };
+    let v169 = if s74 { v90 } else { v166 };
+    let v171 = if s72 { v71 } else { v168 };
+    let v172 = if s72 { v70 } else { v169 };
+    let v174 = b.not(v172);
+    let s175: bool = s18 == (15i128);
+    let s176: bool = s175 && s20;
+    if s176 {
         st.restore_cpsr(b, false, None);
     }
-    if s170 {
-        st.branch_aligned(b, v168, None);
-    }
-    let s171: bool = !s20;
-    let s172: bool = s169 && s171;
-    let v173 = b.extract(v168, 2, Width::new(30));
-    let v174 = b.konst(Width::new(2), 0x0);
-    let v175 = b.concat(v173, v174);
-    if s172 {
-        st.branch(b, Target::Dynamic(v175), Kind::Jump, None);
-    }
-    let s176: bool = !s169;
     if s176 {
-        st.r_set(b, s18 as u32, v168, None);
+        st.branch_aligned(b, v174, None);
     }
-    let s177: bool = s176 && s20;
-    let v178 = b.extract(v168, 31, Width::new(1));
-    if s177 {
-        st.set(b, regs::N, v178, None);
+    let s177: bool = !s20;
+    let s178: bool = s175 && s177;
+    let v179 = b.extract(v174, 2, Width::new(30));
+    let v180 = b.konst(Width::new(2), 0x0);
+    let v181 = b.concat(v179, v180);
+    if s178 {
+        st.branch(b, Target::Dynamic(v181), Kind::Jump, None);
     }
-    let v179 = b.konst(Width::new(32), 0x0);
-    let v180 = b.cmp(CmpOp::Eq, v168, v179);
-    let v182 = b.konst(Width::new(1), 0x1);
-    let v183 = b.konst(Width::new(1), 0x0);
-    let v184 = b.select(v180, v182, v183);
-    if s177 {
-        st.set(b, regs::Z, v184, None);
+    let s182: bool = !s175;
+    if s182 {
+        st.r_set(b, s18 as u32, v174, None);
     }
-    if s177 {
-        st.set(b, regs::C, v165, None);
+    let s183: bool = s182 && s20;
+    let v184 = b.extract(v174, 31, Width::new(1));
+    if s183 {
+        st.set(b, regs::N, v184, None);
+    }
+    let v185 = b.konst(Width::new(32), 0x0);
+    let v186 = b.cmp(CmpOp::Eq, v174, v185);
+    let v188 = b.konst(Width::new(1), 0x1);
+    let v189 = b.konst(Width::new(1), 0x0);
+    let v190 = b.select(v186, v188, v189);
+    if s183 {
+        st.set(b, regs::Z, v190, None);
+    }
+    if s183 {
+        st.set(b, regs::C, v171, None);
     }
     Ok(())
 }
@@ -8536,75 +8693,81 @@ pub(super) fn MVN_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v86 = b.extract(v85, 0, Width::new(1));
     let v89 = b.konst(Width::new(1), 0x0);
     let v90 = b.select(v81, v86, v89);
-    let v91 = b.bin(BinOp::Shl, v71, v64);
-    let s93: bool = s40 == (1i128);
-    let v95 = b.konst(Width::new(128), 0u128);
-    let v96 = b.cmp(CmpOp::Slt, v95, v64);
-    let v97 = b.konst(Width::new(128), 32u128);
-    let v98 = b.cmp(CmpOp::Sle, v64, v97);
-    let v99 = b.and(v96, v98);
-    let v101 = b.konst(Width::new(128), 1u128);
-    let v102 = b.bin(BinOp::Sub, v64, v101);
-    let v103 = b.bin(BinOp::LShr, v71, v102);
-    let v104 = b.extract(v103, 0, Width::new(1));
-    let v107 = b.konst(Width::new(1), 0x0);
-    let v108 = b.select(v99, v104, v107);
-    let v109 = b.bin(BinOp::LShr, v71, v64);
-    let s112: bool = s40 == (2i128);
-    let v114 = b.konst(Width::new(128), 0u128);
-    let v115 = b.cmp(CmpOp::Eq, v64, v114);
-    let v119 = b.konst(Width::new(128), 32u128);
-    let v120 = b.cmp(CmpOp::Sle, v119, v64);
-    let v122 = b.extract(v71, 31, Width::new(1));
-    let v125 = b.konst(Width::new(128), 1u128);
-    let v126 = b.bin(BinOp::Sub, v64, v125);
-    let v127 = b.bin(BinOp::LShr, v71, v126);
-    let v128 = b.extract(v127, 0, Width::new(1));
-    let v129 = b.select(v120, v122, v128);
-    let v130 = b.konst(Width::new(1), 0x0);
-    let v131 = b.select(v115, v130, v129);
-    let v132 = b.bin(BinOp::AShr, v71, v64);
-    let s135: bool = s40 == (3i128);
-    let v138 = b.konst(Width::new(128), 31u128);
-    let v139 = b.bin(BinOp::And, v64, v138);
-    let v140 = b.bin(BinOp::LShr, v71, v139);
-    let v141 = b.konst(Width::new(128), 32u128);
-    let v142 = b.bin(BinOp::Sub, v141, v139);
-    let v143 = b.bin(BinOp::Shl, v71, v142);
-    let v144 = b.bin(BinOp::Or, v140, v143);
-    let v145 = b.extract(v144, 31, Width::new(1));
-    let v150 = b.konst(Width::new(128), 1u128);
-    let v151 = b.bin(BinOp::LShr, v71, v150);
-    let v152 = b.extract(v151, 0, Width::new(31));
-    let v153 = b.concat(v72, v152);
-    let v154 = b.extract(v71, 0, Width::new(1));
-    let v157 = if s135 { v145 } else { v154 };
-    let v158 = if s135 { v144 } else { v153 };
-    let v160 = if s112 { v131 } else { v157 };
-    let v161 = if s112 { v132 } else { v158 };
-    let v163 = if s93 { v108 } else { v160 };
-    let v164 = if s93 { v109 } else { v161 };
-    let v166 = if s76 { v90 } else { v163 };
-    let v167 = if s76 { v91 } else { v164 };
-    let v169 = b.select(v74, v72, v166);
-    let v170 = b.select(v74, v71, v167);
-    let v171 = v74;
-    let v174 = b.not(v170);
-    st.r_set(b, s18 as u32, v174, None);
-    let v175 = b.extract(v174, 31, Width::new(1));
+    let v91 = b.extract(v64, 0, Width::new(32));
+    let v92 = b.bin(BinOp::Shl, v71, v91);
+    let s94: bool = s40 == (1i128);
+    let v96 = b.konst(Width::new(128), 0u128);
+    let v97 = b.cmp(CmpOp::Slt, v96, v64);
+    let v98 = b.konst(Width::new(128), 32u128);
+    let v99 = b.cmp(CmpOp::Sle, v64, v98);
+    let v100 = b.and(v97, v99);
+    let v102 = b.konst(Width::new(128), 1u128);
+    let v103 = b.bin(BinOp::Sub, v64, v102);
+    let v104 = b.bin(BinOp::LShr, v71, v103);
+    let v105 = b.extract(v104, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x0);
+    let v109 = b.select(v100, v105, v108);
+    let v110 = b.extract(v64, 0, Width::new(32));
+    let v111 = b.bin(BinOp::LShr, v71, v110);
+    let s114: bool = s40 == (2i128);
+    let v116 = b.konst(Width::new(128), 0u128);
+    let v117 = b.cmp(CmpOp::Eq, v64, v116);
+    let v121 = b.konst(Width::new(128), 32u128);
+    let v122 = b.cmp(CmpOp::Sle, v121, v64);
+    let v124 = b.extract(v71, 31, Width::new(1));
+    let v127 = b.konst(Width::new(128), 1u128);
+    let v128 = b.bin(BinOp::Sub, v64, v127);
+    let v129 = b.bin(BinOp::LShr, v71, v128);
+    let v130 = b.extract(v129, 0, Width::new(1));
+    let v131 = b.select(v122, v124, v130);
+    let v132 = b.konst(Width::new(1), 0x0);
+    let v133 = b.select(v117, v132, v131);
+    let v134 = b.extract(v64, 0, Width::new(32));
+    let v135 = b.bin(BinOp::AShr, v71, v134);
+    let s138: bool = s40 == (3i128);
+    let v141 = b.konst(Width::new(128), 31u128);
+    let v142 = b.bin(BinOp::And, v64, v141);
+    let v143 = b.extract(v142, 0, Width::new(32));
+    let v144 = b.bin(BinOp::LShr, v71, v143);
+    let v145 = b.konst(Width::new(128), 32u128);
+    let v146 = b.bin(BinOp::Sub, v145, v142);
+    let v147 = b.extract(v146, 0, Width::new(32));
+    let v148 = b.bin(BinOp::Shl, v71, v147);
+    let v149 = b.bin(BinOp::Or, v144, v148);
+    let v150 = b.extract(v149, 31, Width::new(1));
+    let v155 = b.konst(Width::new(128), 1u128);
+    let v156 = b.extract(v155, 0, Width::new(32));
+    let v157 = b.bin(BinOp::LShr, v71, v156);
+    let v158 = b.extract(v157, 0, Width::new(31));
+    let v159 = b.concat(v72, v158);
+    let v160 = b.extract(v71, 0, Width::new(1));
+    let v163 = if s138 { v150 } else { v160 };
+    let v164 = if s138 { v149 } else { v159 };
+    let v166 = if s114 { v133 } else { v163 };
+    let v167 = if s114 { v135 } else { v164 };
+    let v169 = if s94 { v109 } else { v166 };
+    let v170 = if s94 { v111 } else { v167 };
+    let v172 = if s76 { v90 } else { v169 };
+    let v173 = if s76 { v92 } else { v170 };
+    let v175 = b.select(v74, v72, v172);
+    let v176 = b.select(v74, v71, v173);
+    let v177 = v74;
+    let v180 = b.not(v176);
+    st.r_set(b, s18 as u32, v180, None);
+    let v181 = b.extract(v180, 31, Width::new(1));
     if s21 {
-        st.set(b, regs::N, v175, None);
+        st.set(b, regs::N, v181, None);
     }
-    let v176 = b.konst(Width::new(32), 0x0);
-    let v177 = b.cmp(CmpOp::Eq, v174, v176);
-    let v179 = b.konst(Width::new(1), 0x1);
-    let v180 = b.konst(Width::new(1), 0x0);
-    let v181 = b.select(v177, v179, v180);
+    let v182 = b.konst(Width::new(32), 0x0);
+    let v183 = b.cmp(CmpOp::Eq, v180, v182);
+    let v185 = b.konst(Width::new(1), 0x1);
+    let v186 = b.konst(Width::new(1), 0x0);
+    let v187 = b.select(v183, v185, v186);
     if s21 {
-        st.set(b, regs::Z, v181, None);
+        st.set(b, regs::Z, v187, None);
     }
     if s21 {
-        st.set(b, regs::C, v169, None);
+        st.set(b, regs::C, v175, None);
     }
     Ok(())
 }
@@ -8619,14 +8782,13 @@ pub(super) fn ORR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
     let v8 = st.get(b, regs::C);
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -8743,98 +8905,104 @@ pub(super) fn ORR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v76 = b.konst(Width::new(1), 0x0);
     let v77 = if s68 { v73 } else { v76 };
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let s84: bool = s51 > (0i128);
-    let s85: bool = s51 <= (32i128);
-    let s86: bool = s84 && s85;
-    let s88: i128 = s51.wrapping_sub((1i128));
-    let v89 = b.konst(Width::new(128), (s88) as u128);
-    let v90 = b.bin(BinOp::LShr, v60, v89);
-    let v91 = b.extract(v90, 0, Width::new(1));
-    let v94 = b.konst(Width::new(1), 0x0);
-    let v95 = if s86 { v91 } else { v94 };
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let s102: bool = s51 == (0i128);
-    let s106: bool = s51 >= (32i128);
-    let v108 = b.extract(v60, 31, Width::new(1));
-    let s111: i128 = s51.wrapping_sub((1i128));
-    let v112 = b.konst(Width::new(128), (s111) as u128);
-    let v113 = b.bin(BinOp::LShr, v60, v112);
-    let v114 = b.extract(v113, 0, Width::new(1));
-    let v115 = if s106 { v108 } else { v114 };
-    let v116 = b.konst(Width::new(1), 0x0);
-    let v117 = if s102 { v116 } else { v115 };
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let s85: bool = s51 > (0i128);
+    let s86: bool = s51 <= (32i128);
+    let s87: bool = s85 && s86;
+    let s89: i128 = s51.wrapping_sub((1i128));
+    let v90 = b.konst(Width::new(128), (s89) as u128);
+    let v91 = b.bin(BinOp::LShr, v60, v90);
+    let v92 = b.extract(v91, 0, Width::new(1));
+    let v95 = b.konst(Width::new(1), 0x0);
+    let v96 = if s87 { v92 } else { v95 };
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let s104: bool = s51 == (0i128);
+    let s108: bool = s51 >= (32i128);
+    let v110 = b.extract(v60, 31, Width::new(1));
+    let s113: i128 = s51.wrapping_sub((1i128));
+    let v114 = b.konst(Width::new(128), (s113) as u128);
+    let v115 = b.bin(BinOp::LShr, v60, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v117 = if s108 { v110 } else { v116 };
+    let v118 = b.konst(Width::new(1), 0x0);
+    let v119 = if s104 { v118 } else { v117 };
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v131 = b.extract(v130, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v140 = b.extract(v60, 0, Width::new(1));
-    let v143 = if s122 { v131 } else { v140 };
-    let v144 = if s122 { v130 } else { v139 };
-    let v146 = if s100 { v117 } else { v143 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v149 = if s82 { v95 } else { v146 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v152 = if s64 { v77 } else { v149 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v155 = if s62 { v61 } else { v152 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.bin(BinOp::Or, v164, v156);
-    let s166: bool = s7 == (15i128);
-    let s167: bool = s166 && s10;
-    if s167 {
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v136 = b.extract(v135, 31, Width::new(1));
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v146 = b.extract(v60, 0, Width::new(1));
+    let v149 = if s125 { v136 } else { v146 };
+    let v150 = if s125 { v135 } else { v145 };
+    let v152 = if s102 { v119 } else { v149 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v155 = if s83 { v96 } else { v152 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v158 = if s64 { v77 } else { v155 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v161 = if s62 { v61 } else { v158 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.bin(BinOp::Or, v170, v162);
+    let s172: bool = s7 == (15i128);
+    let s173: bool = s172 && s10;
+    if s173 {
         st.restore_cpsr(b, false, None);
     }
-    if s167 {
-        st.branch_aligned(b, v165, None);
-    }
-    let s168: bool = !s10;
-    let s169: bool = s166 && s168;
-    let v170 = b.extract(v165, 2, Width::new(30));
-    let v171 = b.konst(Width::new(2), 0x0);
-    let v172 = b.concat(v170, v171);
-    if s169 {
-        st.branch(b, Target::Dynamic(v172), Kind::Jump, None);
-    }
-    let s173: bool = !s166;
     if s173 {
-        st.r_set(b, s7 as u32, v165, None);
+        st.branch_aligned(b, v171, None);
     }
-    let s174: bool = s173 && s10;
-    let v175 = b.extract(v165, 31, Width::new(1));
-    if s174 {
-        st.set(b, regs::N, v175, None);
+    let s174: bool = !s10;
+    let s175: bool = s172 && s174;
+    let v176 = b.extract(v171, 2, Width::new(30));
+    let v177 = b.konst(Width::new(2), 0x0);
+    let v178 = b.concat(v176, v177);
+    if s175 {
+        st.branch(b, Target::Dynamic(v178), Kind::Jump, None);
     }
-    let v176 = b.konst(Width::new(32), 0x0);
-    let v177 = b.cmp(CmpOp::Eq, v165, v176);
-    let v179 = b.konst(Width::new(1), 0x1);
-    let v180 = b.konst(Width::new(1), 0x0);
-    let v181 = b.select(v177, v179, v180);
-    if s174 {
-        st.set(b, regs::Z, v181, None);
+    let s179: bool = !s172;
+    if s179 {
+        st.r_set(b, s7 as u32, v171, None);
     }
-    if s174 {
-        st.set(b, regs::C, v155, None);
+    let s180: bool = s179 && s10;
+    let v181 = b.extract(v171, 31, Width::new(1));
+    if s180 {
+        st.set(b, regs::N, v181, None);
+    }
+    let v182 = b.konst(Width::new(32), 0x0);
+    let v183 = b.cmp(CmpOp::Eq, v171, v182);
+    let v185 = b.konst(Width::new(1), 0x1);
+    let v186 = b.konst(Width::new(1), 0x0);
+    let v187 = b.select(v183, v185, v186);
+    if s180 {
+        st.set(b, regs::Z, v187, None);
+    }
+    if s180 {
+        st.set(b, regs::C, v161, None);
     }
     Ok(())
 }
@@ -8901,81 +9069,87 @@ pub(super) fn ORR_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v78 = b.extract(v77, 0, Width::new(1));
     let v81 = b.konst(Width::new(1), 0x0);
     let v82 = b.select(v73, v78, v81);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v87 = b.konst(Width::new(128), 0u128);
-    let v88 = b.cmp(CmpOp::Slt, v87, v56);
-    let v89 = b.konst(Width::new(128), 32u128);
-    let v90 = b.cmp(CmpOp::Sle, v56, v89);
-    let v91 = b.and(v88, v90);
-    let v93 = b.konst(Width::new(128), 1u128);
-    let v94 = b.bin(BinOp::Sub, v56, v93);
-    let v95 = b.bin(BinOp::LShr, v63, v94);
-    let v96 = b.extract(v95, 0, Width::new(1));
-    let v99 = b.konst(Width::new(1), 0x0);
-    let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Eq, v56, v106);
-    let v111 = b.konst(Width::new(128), 32u128);
-    let v112 = b.cmp(CmpOp::Sle, v111, v56);
-    let v114 = b.extract(v63, 31, Width::new(1));
-    let v117 = b.konst(Width::new(128), 1u128);
-    let v118 = b.bin(BinOp::Sub, v56, v117);
-    let v119 = b.bin(BinOp::LShr, v63, v118);
-    let v120 = b.extract(v119, 0, Width::new(1));
-    let v121 = b.select(v112, v114, v120);
-    let v122 = b.konst(Width::new(1), 0x0);
-    let v123 = b.select(v107, v122, v121);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v137 = b.extract(v136, 31, Width::new(1));
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v146 = b.extract(v63, 0, Width::new(1));
-    let v149 = if s127 { v137 } else { v146 };
-    let v150 = if s127 { v136 } else { v145 };
-    let v152 = if s104 { v123 } else { v149 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v155 = if s85 { v100 } else { v152 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v158 = if s68 { v82 } else { v155 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v161 = b.select(v66, v64, v158);
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.bin(BinOp::Or, v172, v162);
-    st.r_set(b, s7 as u32, v173, None);
-    let v174 = b.extract(v173, 31, Width::new(1));
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v88 = b.konst(Width::new(128), 0u128);
+    let v89 = b.cmp(CmpOp::Slt, v88, v56);
+    let v90 = b.konst(Width::new(128), 32u128);
+    let v91 = b.cmp(CmpOp::Sle, v56, v90);
+    let v92 = b.and(v89, v91);
+    let v94 = b.konst(Width::new(128), 1u128);
+    let v95 = b.bin(BinOp::Sub, v56, v94);
+    let v96 = b.bin(BinOp::LShr, v63, v95);
+    let v97 = b.extract(v96, 0, Width::new(1));
+    let v100 = b.konst(Width::new(1), 0x0);
+    let v101 = b.select(v92, v97, v100);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v108 = b.konst(Width::new(128), 0u128);
+    let v109 = b.cmp(CmpOp::Eq, v56, v108);
+    let v113 = b.konst(Width::new(128), 32u128);
+    let v114 = b.cmp(CmpOp::Sle, v113, v56);
+    let v116 = b.extract(v63, 31, Width::new(1));
+    let v119 = b.konst(Width::new(128), 1u128);
+    let v120 = b.bin(BinOp::Sub, v56, v119);
+    let v121 = b.bin(BinOp::LShr, v63, v120);
+    let v122 = b.extract(v121, 0, Width::new(1));
+    let v123 = b.select(v114, v116, v122);
+    let v124 = b.konst(Width::new(1), 0x0);
+    let v125 = b.select(v109, v124, v123);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v142 = b.extract(v141, 31, Width::new(1));
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v152 = b.extract(v63, 0, Width::new(1));
+    let v155 = if s130 { v142 } else { v152 };
+    let v156 = if s130 { v141 } else { v151 };
+    let v158 = if s106 { v125 } else { v155 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v161 = if s86 { v101 } else { v158 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v164 = if s68 { v82 } else { v161 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v167 = b.select(v66, v64, v164);
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.bin(BinOp::Or, v178, v168);
+    st.r_set(b, s7 as u32, v179, None);
+    let v180 = b.extract(v179, 31, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v174, None);
+        st.set(b, regs::N, v180, None);
     }
-    let v175 = b.konst(Width::new(32), 0x0);
-    let v176 = b.cmp(CmpOp::Eq, v173, v175);
-    let v178 = b.konst(Width::new(1), 0x1);
-    let v179 = b.konst(Width::new(1), 0x0);
-    let v180 = b.select(v176, v178, v179);
+    let v181 = b.konst(Width::new(32), 0x0);
+    let v182 = b.cmp(CmpOp::Eq, v179, v181);
+    let v184 = b.konst(Width::new(1), 0x1);
+    let v185 = b.konst(Width::new(1), 0x0);
+    let v186 = b.select(v182, v184, v185);
     if s11 {
-        st.set(b, regs::Z, v180, None);
+        st.set(b, regs::Z, v186, None);
     }
     if s11 {
-        st.set(b, regs::C, v161, None);
+        st.set(b, regs::C, v167, None);
     }
     Ok(())
 }
@@ -9222,13 +9396,12 @@ pub(super) fn RSB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -9365,103 +9538,109 @@ pub(super) fn RSB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s62: bool = s51 == (0i128);
     let s64: bool = s52 == (0i128);
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v144 = if s122 { v130 } else { v139 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.not(v164);
-    let v166 = b.zext(v165, Width::W128);
-    let v167 = b.zext(v156, Width::W128);
-    let v168 = b.bin(BinOp::Add, v166, v167);
-    let v169 = b.konst(Width::new(128), 1u128);
-    let v170 = b.bin(BinOp::Add, v168, v169);
-    let v171 = b.sext(v165, Width::W128);
-    let v172 = b.sext(v156, Width::W128);
-    let v173 = b.bin(BinOp::Add, v171, v172);
-    let v174 = b.konst(Width::new(128), 1u128);
-    let v175 = b.bin(BinOp::Add, v173, v174);
-    let v176 = b.extract(v170, 0, Width::new(32));
-    let v177 = b.extract(v176, 31, Width::new(1));
-    let v178 = b.konst(Width::new(32), 0x0);
-    let v179 = b.cmp(CmpOp::Eq, v176, v178);
-    let v181 = b.konst(Width::new(1), 0x1);
-    let v182 = b.konst(Width::new(1), 0x0);
-    let v183 = b.select(v179, v181, v182);
-    let v184 = b.zext(v176, Width::W128);
-    let v185 = b.cmp(CmpOp::Eq, v184, v170);
-    let v187 = b.konst(Width::new(1), 0x0);
-    let v188 = b.konst(Width::new(1), 0x1);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v150 = if s125 { v135 } else { v145 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.not(v170);
+    let v172 = b.zext(v171, Width::W128);
+    let v173 = b.zext(v162, Width::W128);
+    let v174 = b.bin(BinOp::Add, v172, v173);
+    let v175 = b.konst(Width::new(128), 1u128);
+    let v176 = b.bin(BinOp::Add, v174, v175);
+    let v177 = b.sext(v171, Width::W128);
+    let v178 = b.sext(v162, Width::W128);
+    let v179 = b.bin(BinOp::Add, v177, v178);
+    let v180 = b.konst(Width::new(128), 1u128);
+    let v181 = b.bin(BinOp::Add, v179, v180);
+    let v182 = b.extract(v176, 0, Width::new(32));
+    let v183 = b.extract(v182, 31, Width::new(1));
+    let v184 = b.konst(Width::new(32), 0x0);
+    let v185 = b.cmp(CmpOp::Eq, v182, v184);
+    let v187 = b.konst(Width::new(1), 0x1);
+    let v188 = b.konst(Width::new(1), 0x0);
     let v189 = b.select(v185, v187, v188);
-    let v190 = b.sext(v176, Width::W128);
-    let v191 = b.cmp(CmpOp::Eq, v190, v175);
+    let v190 = b.zext(v182, Width::W128);
+    let v191 = b.cmp(CmpOp::Eq, v190, v176);
     let v193 = b.konst(Width::new(1), 0x0);
     let v194 = b.konst(Width::new(1), 0x1);
     let v195 = b.select(v191, v193, v194);
-    let v196 = b.concat(v177, v183);
-    let v197 = b.concat(v196, v189);
-    let v198 = b.concat(v197, v195);
-    let s199: bool = s7 == (15i128);
-    let s200: bool = s199 && s10;
-    if s200 {
+    let v196 = b.sext(v182, Width::W128);
+    let v197 = b.cmp(CmpOp::Eq, v196, v181);
+    let v199 = b.konst(Width::new(1), 0x0);
+    let v200 = b.konst(Width::new(1), 0x1);
+    let v201 = b.select(v197, v199, v200);
+    let v202 = b.concat(v183, v189);
+    let v203 = b.concat(v202, v195);
+    let v204 = b.concat(v203, v201);
+    let s205: bool = s7 == (15i128);
+    let s206: bool = s205 && s10;
+    if s206 {
         st.restore_cpsr(b, false, None);
     }
-    if s200 {
-        st.branch_aligned(b, v176, None);
-    }
-    let s201: bool = !s10;
-    let s202: bool = s199 && s201;
-    let v203 = b.extract(v176, 2, Width::new(30));
-    let v204 = b.konst(Width::new(2), 0x0);
-    let v205 = b.concat(v203, v204);
-    if s202 {
-        st.branch(b, Target::Dynamic(v205), Kind::Jump, None);
-    }
-    let s206: bool = !s199;
     if s206 {
-        st.r_set(b, s7 as u32, v176, None);
+        st.branch_aligned(b, v182, None);
     }
-    let s207: bool = s206 && s10;
-    let v208 = b.extract(v198, 3, Width::new(1));
-    if s207 {
-        st.set(b, regs::N, v208, None);
+    let s207: bool = !s10;
+    let s208: bool = s205 && s207;
+    let v209 = b.extract(v182, 2, Width::new(30));
+    let v210 = b.konst(Width::new(2), 0x0);
+    let v211 = b.concat(v209, v210);
+    if s208 {
+        st.branch(b, Target::Dynamic(v211), Kind::Jump, None);
     }
-    let v209 = b.extract(v198, 2, Width::new(1));
-    if s207 {
-        st.set(b, regs::Z, v209, None);
+    let s212: bool = !s205;
+    if s212 {
+        st.r_set(b, s7 as u32, v182, None);
     }
-    let v210 = b.extract(v198, 1, Width::new(1));
-    if s207 {
-        st.set(b, regs::C, v210, None);
+    let s213: bool = s212 && s10;
+    let v214 = b.extract(v204, 3, Width::new(1));
+    if s213 {
+        st.set(b, regs::N, v214, None);
     }
-    let v211 = b.extract(v198, 0, Width::new(1));
-    if s207 {
-        st.set(b, regs::V, v211, None);
+    let v215 = b.extract(v204, 2, Width::new(1));
+    if s213 {
+        st.set(b, regs::Z, v215, None);
+    }
+    let v216 = b.extract(v204, 1, Width::new(1));
+    if s213 {
+        st.set(b, regs::C, v216, None);
+    }
+    let v217 = b.extract(v204, 0, Width::new(1));
+    if s213 {
+        st.set(b, regs::V, v217, None);
     }
     Ok(())
 }
@@ -9517,82 +9696,88 @@ pub(super) fn RSB_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.not(v172);
-    let v174 = b.zext(v173, Width::W128);
-    let v175 = b.zext(v162, Width::W128);
-    let v176 = b.bin(BinOp::Add, v174, v175);
-    let v177 = b.konst(Width::new(128), 1u128);
-    let v178 = b.bin(BinOp::Add, v176, v177);
-    let v179 = b.sext(v173, Width::W128);
-    let v180 = b.sext(v162, Width::W128);
-    let v181 = b.bin(BinOp::Add, v179, v180);
-    let v182 = b.konst(Width::new(128), 1u128);
-    let v183 = b.bin(BinOp::Add, v181, v182);
-    let v184 = b.extract(v178, 0, Width::new(32));
-    let v185 = b.extract(v184, 31, Width::new(1));
-    let v186 = b.konst(Width::new(32), 0x0);
-    let v187 = b.cmp(CmpOp::Eq, v184, v186);
-    let v189 = b.konst(Width::new(1), 0x1);
-    let v190 = b.konst(Width::new(1), 0x0);
-    let v191 = b.select(v187, v189, v190);
-    let v192 = b.zext(v184, Width::W128);
-    let v193 = b.cmp(CmpOp::Eq, v192, v178);
-    let v195 = b.konst(Width::new(1), 0x0);
-    let v196 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.not(v178);
+    let v180 = b.zext(v179, Width::W128);
+    let v181 = b.zext(v168, Width::W128);
+    let v182 = b.bin(BinOp::Add, v180, v181);
+    let v183 = b.konst(Width::new(128), 1u128);
+    let v184 = b.bin(BinOp::Add, v182, v183);
+    let v185 = b.sext(v179, Width::W128);
+    let v186 = b.sext(v168, Width::W128);
+    let v187 = b.bin(BinOp::Add, v185, v186);
+    let v188 = b.konst(Width::new(128), 1u128);
+    let v189 = b.bin(BinOp::Add, v187, v188);
+    let v190 = b.extract(v184, 0, Width::new(32));
+    let v191 = b.extract(v190, 31, Width::new(1));
+    let v192 = b.konst(Width::new(32), 0x0);
+    let v193 = b.cmp(CmpOp::Eq, v190, v192);
+    let v195 = b.konst(Width::new(1), 0x1);
+    let v196 = b.konst(Width::new(1), 0x0);
     let v197 = b.select(v193, v195, v196);
-    let v198 = b.sext(v184, Width::W128);
-    let v199 = b.cmp(CmpOp::Eq, v198, v183);
+    let v198 = b.zext(v190, Width::W128);
+    let v199 = b.cmp(CmpOp::Eq, v198, v184);
     let v201 = b.konst(Width::new(1), 0x0);
     let v202 = b.konst(Width::new(1), 0x1);
     let v203 = b.select(v199, v201, v202);
-    let v204 = b.concat(v185, v191);
-    let v205 = b.concat(v204, v197);
-    let v206 = b.concat(v205, v203);
-    st.r_set(b, s7 as u32, v184, None);
-    let v207 = b.extract(v206, 3, Width::new(1));
+    let v204 = b.sext(v190, Width::W128);
+    let v205 = b.cmp(CmpOp::Eq, v204, v189);
+    let v207 = b.konst(Width::new(1), 0x0);
+    let v208 = b.konst(Width::new(1), 0x1);
+    let v209 = b.select(v205, v207, v208);
+    let v210 = b.concat(v191, v197);
+    let v211 = b.concat(v210, v203);
+    let v212 = b.concat(v211, v209);
+    st.r_set(b, s7 as u32, v190, None);
+    let v213 = b.extract(v212, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v207, None);
+        st.set(b, regs::N, v213, None);
     }
-    let v208 = b.extract(v206, 2, Width::new(1));
+    let v214 = b.extract(v212, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v208, None);
+        st.set(b, regs::Z, v214, None);
     }
-    let v209 = b.extract(v206, 1, Width::new(1));
+    let v215 = b.extract(v212, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v209, None);
+        st.set(b, regs::C, v215, None);
     }
-    let v210 = b.extract(v206, 0, Width::new(1));
+    let v216 = b.extract(v212, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v210, None);
+        st.set(b, regs::V, v216, None);
     }
     Ok(())
 }
@@ -9607,13 +9792,12 @@ pub(super) fn RSC_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -9751,104 +9935,110 @@ pub(super) fn RSC_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s62: bool = s51 == (0i128);
     let s64: bool = s52 == (0i128);
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v144 = if s122 { v130 } else { v139 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.not(v164);
-    let v166 = st.get(b, regs::C);
-    let v167 = b.zext(v165, Width::W128);
-    let v168 = b.zext(v156, Width::W128);
-    let v169 = b.bin(BinOp::Add, v167, v168);
-    let v170 = b.zext(v166, Width::W128);
-    let v171 = b.bin(BinOp::Add, v169, v170);
-    let v172 = b.sext(v165, Width::W128);
-    let v173 = b.sext(v156, Width::W128);
-    let v174 = b.bin(BinOp::Add, v172, v173);
-    let v175 = b.zext(v166, Width::W128);
-    let v176 = b.bin(BinOp::Add, v174, v175);
-    let v177 = b.extract(v171, 0, Width::new(32));
-    let v178 = b.extract(v177, 31, Width::new(1));
-    let v179 = b.konst(Width::new(32), 0x0);
-    let v180 = b.cmp(CmpOp::Eq, v177, v179);
-    let v182 = b.konst(Width::new(1), 0x1);
-    let v183 = b.konst(Width::new(1), 0x0);
-    let v184 = b.select(v180, v182, v183);
-    let v185 = b.zext(v177, Width::W128);
-    let v186 = b.cmp(CmpOp::Eq, v185, v171);
-    let v188 = b.konst(Width::new(1), 0x0);
-    let v189 = b.konst(Width::new(1), 0x1);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v150 = if s125 { v135 } else { v145 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.not(v170);
+    let v172 = st.get(b, regs::C);
+    let v173 = b.zext(v171, Width::W128);
+    let v174 = b.zext(v162, Width::W128);
+    let v175 = b.bin(BinOp::Add, v173, v174);
+    let v176 = b.zext(v172, Width::W128);
+    let v177 = b.bin(BinOp::Add, v175, v176);
+    let v178 = b.sext(v171, Width::W128);
+    let v179 = b.sext(v162, Width::W128);
+    let v180 = b.bin(BinOp::Add, v178, v179);
+    let v181 = b.zext(v172, Width::W128);
+    let v182 = b.bin(BinOp::Add, v180, v181);
+    let v183 = b.extract(v177, 0, Width::new(32));
+    let v184 = b.extract(v183, 31, Width::new(1));
+    let v185 = b.konst(Width::new(32), 0x0);
+    let v186 = b.cmp(CmpOp::Eq, v183, v185);
+    let v188 = b.konst(Width::new(1), 0x1);
+    let v189 = b.konst(Width::new(1), 0x0);
     let v190 = b.select(v186, v188, v189);
-    let v191 = b.sext(v177, Width::W128);
-    let v192 = b.cmp(CmpOp::Eq, v191, v176);
+    let v191 = b.zext(v183, Width::W128);
+    let v192 = b.cmp(CmpOp::Eq, v191, v177);
     let v194 = b.konst(Width::new(1), 0x0);
     let v195 = b.konst(Width::new(1), 0x1);
     let v196 = b.select(v192, v194, v195);
-    let v197 = b.concat(v178, v184);
-    let v198 = b.concat(v197, v190);
-    let v199 = b.concat(v198, v196);
-    let s200: bool = s7 == (15i128);
-    let s201: bool = s200 && s10;
-    if s201 {
+    let v197 = b.sext(v183, Width::W128);
+    let v198 = b.cmp(CmpOp::Eq, v197, v182);
+    let v200 = b.konst(Width::new(1), 0x0);
+    let v201 = b.konst(Width::new(1), 0x1);
+    let v202 = b.select(v198, v200, v201);
+    let v203 = b.concat(v184, v190);
+    let v204 = b.concat(v203, v196);
+    let v205 = b.concat(v204, v202);
+    let s206: bool = s7 == (15i128);
+    let s207: bool = s206 && s10;
+    if s207 {
         st.restore_cpsr(b, false, None);
     }
-    if s201 {
-        st.branch_aligned(b, v177, None);
-    }
-    let s202: bool = !s10;
-    let s203: bool = s200 && s202;
-    let v204 = b.extract(v177, 2, Width::new(30));
-    let v205 = b.konst(Width::new(2), 0x0);
-    let v206 = b.concat(v204, v205);
-    if s203 {
-        st.branch(b, Target::Dynamic(v206), Kind::Jump, None);
-    }
-    let s207: bool = !s200;
     if s207 {
-        st.r_set(b, s7 as u32, v177, None);
+        st.branch_aligned(b, v183, None);
     }
-    let s208: bool = s207 && s10;
-    let v209 = b.extract(v199, 3, Width::new(1));
-    if s208 {
-        st.set(b, regs::N, v209, None);
+    let s208: bool = !s10;
+    let s209: bool = s206 && s208;
+    let v210 = b.extract(v183, 2, Width::new(30));
+    let v211 = b.konst(Width::new(2), 0x0);
+    let v212 = b.concat(v210, v211);
+    if s209 {
+        st.branch(b, Target::Dynamic(v212), Kind::Jump, None);
     }
-    let v210 = b.extract(v199, 2, Width::new(1));
-    if s208 {
-        st.set(b, regs::Z, v210, None);
+    let s213: bool = !s206;
+    if s213 {
+        st.r_set(b, s7 as u32, v183, None);
     }
-    let v211 = b.extract(v199, 1, Width::new(1));
-    if s208 {
-        st.set(b, regs::C, v211, None);
+    let s214: bool = s213 && s10;
+    let v215 = b.extract(v205, 3, Width::new(1));
+    if s214 {
+        st.set(b, regs::N, v215, None);
     }
-    let v212 = b.extract(v199, 0, Width::new(1));
-    if s208 {
-        st.set(b, regs::V, v212, None);
+    let v216 = b.extract(v205, 2, Width::new(1));
+    if s214 {
+        st.set(b, regs::Z, v216, None);
+    }
+    let v217 = b.extract(v205, 1, Width::new(1));
+    if s214 {
+        st.set(b, regs::C, v217, None);
+    }
+    let v218 = b.extract(v205, 0, Width::new(1));
+    if s214 {
+        st.set(b, regs::V, v218, None);
     }
     Ok(())
 }
@@ -9904,83 +10094,89 @@ pub(super) fn RSC_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.not(v172);
-    let v174 = st.get(b, regs::C);
-    let v175 = b.zext(v173, Width::W128);
-    let v176 = b.zext(v162, Width::W128);
-    let v177 = b.bin(BinOp::Add, v175, v176);
-    let v178 = b.zext(v174, Width::W128);
-    let v179 = b.bin(BinOp::Add, v177, v178);
-    let v180 = b.sext(v173, Width::W128);
-    let v181 = b.sext(v162, Width::W128);
-    let v182 = b.bin(BinOp::Add, v180, v181);
-    let v183 = b.zext(v174, Width::W128);
-    let v184 = b.bin(BinOp::Add, v182, v183);
-    let v185 = b.extract(v179, 0, Width::new(32));
-    let v186 = b.extract(v185, 31, Width::new(1));
-    let v187 = b.konst(Width::new(32), 0x0);
-    let v188 = b.cmp(CmpOp::Eq, v185, v187);
-    let v190 = b.konst(Width::new(1), 0x1);
-    let v191 = b.konst(Width::new(1), 0x0);
-    let v192 = b.select(v188, v190, v191);
-    let v193 = b.zext(v185, Width::W128);
-    let v194 = b.cmp(CmpOp::Eq, v193, v179);
-    let v196 = b.konst(Width::new(1), 0x0);
-    let v197 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.not(v178);
+    let v180 = st.get(b, regs::C);
+    let v181 = b.zext(v179, Width::W128);
+    let v182 = b.zext(v168, Width::W128);
+    let v183 = b.bin(BinOp::Add, v181, v182);
+    let v184 = b.zext(v180, Width::W128);
+    let v185 = b.bin(BinOp::Add, v183, v184);
+    let v186 = b.sext(v179, Width::W128);
+    let v187 = b.sext(v168, Width::W128);
+    let v188 = b.bin(BinOp::Add, v186, v187);
+    let v189 = b.zext(v180, Width::W128);
+    let v190 = b.bin(BinOp::Add, v188, v189);
+    let v191 = b.extract(v185, 0, Width::new(32));
+    let v192 = b.extract(v191, 31, Width::new(1));
+    let v193 = b.konst(Width::new(32), 0x0);
+    let v194 = b.cmp(CmpOp::Eq, v191, v193);
+    let v196 = b.konst(Width::new(1), 0x1);
+    let v197 = b.konst(Width::new(1), 0x0);
     let v198 = b.select(v194, v196, v197);
-    let v199 = b.sext(v185, Width::W128);
-    let v200 = b.cmp(CmpOp::Eq, v199, v184);
+    let v199 = b.zext(v191, Width::W128);
+    let v200 = b.cmp(CmpOp::Eq, v199, v185);
     let v202 = b.konst(Width::new(1), 0x0);
     let v203 = b.konst(Width::new(1), 0x1);
     let v204 = b.select(v200, v202, v203);
-    let v205 = b.concat(v186, v192);
-    let v206 = b.concat(v205, v198);
-    let v207 = b.concat(v206, v204);
-    st.r_set(b, s7 as u32, v185, None);
-    let v208 = b.extract(v207, 3, Width::new(1));
+    let v205 = b.sext(v191, Width::W128);
+    let v206 = b.cmp(CmpOp::Eq, v205, v190);
+    let v208 = b.konst(Width::new(1), 0x0);
+    let v209 = b.konst(Width::new(1), 0x1);
+    let v210 = b.select(v206, v208, v209);
+    let v211 = b.concat(v192, v198);
+    let v212 = b.concat(v211, v204);
+    let v213 = b.concat(v212, v210);
+    st.r_set(b, s7 as u32, v191, None);
+    let v214 = b.extract(v213, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v208, None);
+        st.set(b, regs::N, v214, None);
     }
-    let v209 = b.extract(v207, 2, Width::new(1));
+    let v215 = b.extract(v213, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v209, None);
+        st.set(b, regs::Z, v215, None);
     }
-    let v210 = b.extract(v207, 1, Width::new(1));
+    let v216 = b.extract(v213, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v210, None);
+        st.set(b, regs::C, v216, None);
     }
-    let v211 = b.extract(v207, 0, Width::new(1));
+    let v217 = b.extract(v213, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v211, None);
+        st.set(b, regs::V, v217, None);
     }
     Ok(())
 }
@@ -9995,13 +10191,12 @@ pub(super) fn SBC_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
     let s3: u128 = (w >> 12) & 0xf;
-    let s4: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: i128 = s2 as i128;
     let s7: bool = s1 == 0x1u128;
-    let s9: u128 = (s4 >> 0) & 0xff;
-    let s10: u128 = (s4 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -10139,104 +10334,110 @@ pub(super) fn SBC_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s62: bool = s51 == (0i128);
     let s64: bool = s52 == (0i128);
     let v78 = b.konst(Width::new(128), (s51) as u128);
-    let v79 = b.bin(BinOp::Shl, v60, v78);
-    let s82: bool = s52 == (1i128);
-    let v96 = b.konst(Width::new(128), (s51) as u128);
-    let v97 = b.bin(BinOp::LShr, v60, v96);
-    let s100: bool = s52 == (2i128);
-    let v118 = b.konst(Width::new(128), (s51) as u128);
-    let v119 = b.bin(BinOp::AShr, v60, v118);
-    let s122: bool = s52 == (3i128);
-    let s124: i128 = rt::fmod(s51, (32i128));
-    let v125 = b.konst(Width::new(128), (s124) as u128);
-    let v126 = b.bin(BinOp::LShr, v60, v125);
-    let s127: i128 = (32i128).wrapping_sub(s124);
+    let v79 = b.extract(v78, 0, Width::new(32));
+    let v80 = b.bin(BinOp::Shl, v60, v79);
+    let s83: bool = s52 == (1i128);
+    let v97 = b.konst(Width::new(128), (s51) as u128);
+    let v98 = b.extract(v97, 0, Width::new(32));
+    let v99 = b.bin(BinOp::LShr, v60, v98);
+    let s102: bool = s52 == (2i128);
+    let v120 = b.konst(Width::new(128), (s51) as u128);
+    let v121 = b.extract(v120, 0, Width::new(32));
+    let v122 = b.bin(BinOp::AShr, v60, v121);
+    let s125: bool = s52 == (3i128);
+    let s127: i128 = rt::fmod(s51, (32i128));
     let v128 = b.konst(Width::new(128), (s127) as u128);
-    let v129 = b.bin(BinOp::Shl, v60, v128);
-    let v130 = b.bin(BinOp::Or, v126, v129);
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::LShr, v60, v136);
-    let v138 = b.extract(v137, 0, Width::new(31));
-    let v139 = b.concat(v61, v138);
-    let v144 = if s122 { v130 } else { v139 };
-    let v147 = if s100 { v119 } else { v144 };
-    let v150 = if s82 { v97 } else { v147 };
-    let v153 = if s64 { v79 } else { v150 };
-    let v156 = if s62 { v60 } else { v153 };
-    let s158: bool = s8 == (15i128);
-    let s159: u128 = (pc >> 0) & 0xffffffff;
-    let s160: u128 = s159.wrapping_add(0x8u128) & 0xffffffff;
-    let v162 = st.r_read(b, s8 as u32);
-    let v163 = b.konst(Width::new(32), s160);
-    let v164 = if s158 { v163 } else { v162 };
-    let v165 = b.not(v156);
-    let v166 = st.get(b, regs::C);
-    let v167 = b.zext(v164, Width::W128);
-    let v168 = b.zext(v165, Width::W128);
-    let v169 = b.bin(BinOp::Add, v167, v168);
-    let v170 = b.zext(v166, Width::W128);
-    let v171 = b.bin(BinOp::Add, v169, v170);
-    let v172 = b.sext(v164, Width::W128);
-    let v173 = b.sext(v165, Width::W128);
-    let v174 = b.bin(BinOp::Add, v172, v173);
-    let v175 = b.zext(v166, Width::W128);
-    let v176 = b.bin(BinOp::Add, v174, v175);
-    let v177 = b.extract(v171, 0, Width::new(32));
-    let v178 = b.extract(v177, 31, Width::new(1));
-    let v179 = b.konst(Width::new(32), 0x0);
-    let v180 = b.cmp(CmpOp::Eq, v177, v179);
-    let v182 = b.konst(Width::new(1), 0x1);
-    let v183 = b.konst(Width::new(1), 0x0);
-    let v184 = b.select(v180, v182, v183);
-    let v185 = b.zext(v177, Width::W128);
-    let v186 = b.cmp(CmpOp::Eq, v185, v171);
-    let v188 = b.konst(Width::new(1), 0x0);
-    let v189 = b.konst(Width::new(1), 0x1);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::LShr, v60, v129);
+    let s131: i128 = (32i128).wrapping_sub(s127);
+    let v132 = b.konst(Width::new(128), (s131) as u128);
+    let v133 = b.extract(v132, 0, Width::new(32));
+    let v134 = b.bin(BinOp::Shl, v60, v133);
+    let v135 = b.bin(BinOp::Or, v130, v134);
+    let v141 = b.konst(Width::new(128), 1u128);
+    let v142 = b.extract(v141, 0, Width::new(32));
+    let v143 = b.bin(BinOp::LShr, v60, v142);
+    let v144 = b.extract(v143, 0, Width::new(31));
+    let v145 = b.concat(v61, v144);
+    let v150 = if s125 { v135 } else { v145 };
+    let v153 = if s102 { v122 } else { v150 };
+    let v156 = if s83 { v99 } else { v153 };
+    let v159 = if s64 { v80 } else { v156 };
+    let v162 = if s62 { v60 } else { v159 };
+    let s164: bool = s8 == (15i128);
+    let s165: u128 = (pc >> 0) & 0xffffffff;
+    let s166: u128 = s165.wrapping_add(0x8u128) & 0xffffffff;
+    let v168 = st.r_read(b, s8 as u32);
+    let v169 = b.konst(Width::new(32), s166);
+    let v170 = if s164 { v169 } else { v168 };
+    let v171 = b.not(v162);
+    let v172 = st.get(b, regs::C);
+    let v173 = b.zext(v170, Width::W128);
+    let v174 = b.zext(v171, Width::W128);
+    let v175 = b.bin(BinOp::Add, v173, v174);
+    let v176 = b.zext(v172, Width::W128);
+    let v177 = b.bin(BinOp::Add, v175, v176);
+    let v178 = b.sext(v170, Width::W128);
+    let v179 = b.sext(v171, Width::W128);
+    let v180 = b.bin(BinOp::Add, v178, v179);
+    let v181 = b.zext(v172, Width::W128);
+    let v182 = b.bin(BinOp::Add, v180, v181);
+    let v183 = b.extract(v177, 0, Width::new(32));
+    let v184 = b.extract(v183, 31, Width::new(1));
+    let v185 = b.konst(Width::new(32), 0x0);
+    let v186 = b.cmp(CmpOp::Eq, v183, v185);
+    let v188 = b.konst(Width::new(1), 0x1);
+    let v189 = b.konst(Width::new(1), 0x0);
     let v190 = b.select(v186, v188, v189);
-    let v191 = b.sext(v177, Width::W128);
-    let v192 = b.cmp(CmpOp::Eq, v191, v176);
+    let v191 = b.zext(v183, Width::W128);
+    let v192 = b.cmp(CmpOp::Eq, v191, v177);
     let v194 = b.konst(Width::new(1), 0x0);
     let v195 = b.konst(Width::new(1), 0x1);
     let v196 = b.select(v192, v194, v195);
-    let v197 = b.concat(v178, v184);
-    let v198 = b.concat(v197, v190);
-    let v199 = b.concat(v198, v196);
-    let s200: bool = s7 == (15i128);
-    let s201: bool = s200 && s10;
-    if s201 {
+    let v197 = b.sext(v183, Width::W128);
+    let v198 = b.cmp(CmpOp::Eq, v197, v182);
+    let v200 = b.konst(Width::new(1), 0x0);
+    let v201 = b.konst(Width::new(1), 0x1);
+    let v202 = b.select(v198, v200, v201);
+    let v203 = b.concat(v184, v190);
+    let v204 = b.concat(v203, v196);
+    let v205 = b.concat(v204, v202);
+    let s206: bool = s7 == (15i128);
+    let s207: bool = s206 && s10;
+    if s207 {
         st.restore_cpsr(b, false, None);
     }
-    if s201 {
-        st.branch_aligned(b, v177, None);
-    }
-    let s202: bool = !s10;
-    let s203: bool = s200 && s202;
-    let v204 = b.extract(v177, 2, Width::new(30));
-    let v205 = b.konst(Width::new(2), 0x0);
-    let v206 = b.concat(v204, v205);
-    if s203 {
-        st.branch(b, Target::Dynamic(v206), Kind::Jump, None);
-    }
-    let s207: bool = !s200;
     if s207 {
-        st.r_set(b, s7 as u32, v177, None);
+        st.branch_aligned(b, v183, None);
     }
-    let s208: bool = s207 && s10;
-    let v209 = b.extract(v199, 3, Width::new(1));
-    if s208 {
-        st.set(b, regs::N, v209, None);
+    let s208: bool = !s10;
+    let s209: bool = s206 && s208;
+    let v210 = b.extract(v183, 2, Width::new(30));
+    let v211 = b.konst(Width::new(2), 0x0);
+    let v212 = b.concat(v210, v211);
+    if s209 {
+        st.branch(b, Target::Dynamic(v212), Kind::Jump, None);
     }
-    let v210 = b.extract(v199, 2, Width::new(1));
-    if s208 {
-        st.set(b, regs::Z, v210, None);
+    let s213: bool = !s206;
+    if s213 {
+        st.r_set(b, s7 as u32, v183, None);
     }
-    let v211 = b.extract(v199, 1, Width::new(1));
-    if s208 {
-        st.set(b, regs::C, v211, None);
+    let s214: bool = s213 && s10;
+    let v215 = b.extract(v205, 3, Width::new(1));
+    if s214 {
+        st.set(b, regs::N, v215, None);
     }
-    let v212 = b.extract(v199, 0, Width::new(1));
-    if s208 {
-        st.set(b, regs::V, v212, None);
+    let v216 = b.extract(v205, 2, Width::new(1));
+    if s214 {
+        st.set(b, regs::Z, v216, None);
+    }
+    let v217 = b.extract(v205, 1, Width::new(1));
+    if s214 {
+        st.set(b, regs::C, v217, None);
+    }
+    let v218 = b.extract(v205, 0, Width::new(1));
+    if s214 {
+        st.set(b, regs::V, v218, None);
     }
     Ok(())
 }
@@ -10292,83 +10493,89 @@ pub(super) fn SBC_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.not(v162);
-    let v174 = st.get(b, regs::C);
-    let v175 = b.zext(v172, Width::W128);
-    let v176 = b.zext(v173, Width::W128);
-    let v177 = b.bin(BinOp::Add, v175, v176);
-    let v178 = b.zext(v174, Width::W128);
-    let v179 = b.bin(BinOp::Add, v177, v178);
-    let v180 = b.sext(v172, Width::W128);
-    let v181 = b.sext(v173, Width::W128);
-    let v182 = b.bin(BinOp::Add, v180, v181);
-    let v183 = b.zext(v174, Width::W128);
-    let v184 = b.bin(BinOp::Add, v182, v183);
-    let v185 = b.extract(v179, 0, Width::new(32));
-    let v186 = b.extract(v185, 31, Width::new(1));
-    let v187 = b.konst(Width::new(32), 0x0);
-    let v188 = b.cmp(CmpOp::Eq, v185, v187);
-    let v190 = b.konst(Width::new(1), 0x1);
-    let v191 = b.konst(Width::new(1), 0x0);
-    let v192 = b.select(v188, v190, v191);
-    let v193 = b.zext(v185, Width::W128);
-    let v194 = b.cmp(CmpOp::Eq, v193, v179);
-    let v196 = b.konst(Width::new(1), 0x0);
-    let v197 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.not(v168);
+    let v180 = st.get(b, regs::C);
+    let v181 = b.zext(v178, Width::W128);
+    let v182 = b.zext(v179, Width::W128);
+    let v183 = b.bin(BinOp::Add, v181, v182);
+    let v184 = b.zext(v180, Width::W128);
+    let v185 = b.bin(BinOp::Add, v183, v184);
+    let v186 = b.sext(v178, Width::W128);
+    let v187 = b.sext(v179, Width::W128);
+    let v188 = b.bin(BinOp::Add, v186, v187);
+    let v189 = b.zext(v180, Width::W128);
+    let v190 = b.bin(BinOp::Add, v188, v189);
+    let v191 = b.extract(v185, 0, Width::new(32));
+    let v192 = b.extract(v191, 31, Width::new(1));
+    let v193 = b.konst(Width::new(32), 0x0);
+    let v194 = b.cmp(CmpOp::Eq, v191, v193);
+    let v196 = b.konst(Width::new(1), 0x1);
+    let v197 = b.konst(Width::new(1), 0x0);
     let v198 = b.select(v194, v196, v197);
-    let v199 = b.sext(v185, Width::W128);
-    let v200 = b.cmp(CmpOp::Eq, v199, v184);
+    let v199 = b.zext(v191, Width::W128);
+    let v200 = b.cmp(CmpOp::Eq, v199, v185);
     let v202 = b.konst(Width::new(1), 0x0);
     let v203 = b.konst(Width::new(1), 0x1);
     let v204 = b.select(v200, v202, v203);
-    let v205 = b.concat(v186, v192);
-    let v206 = b.concat(v205, v198);
-    let v207 = b.concat(v206, v204);
-    st.r_set(b, s7 as u32, v185, None);
-    let v208 = b.extract(v207, 3, Width::new(1));
+    let v205 = b.sext(v191, Width::W128);
+    let v206 = b.cmp(CmpOp::Eq, v205, v190);
+    let v208 = b.konst(Width::new(1), 0x0);
+    let v209 = b.konst(Width::new(1), 0x1);
+    let v210 = b.select(v206, v208, v209);
+    let v211 = b.concat(v192, v198);
+    let v212 = b.concat(v211, v204);
+    let v213 = b.concat(v212, v210);
+    st.r_set(b, s7 as u32, v191, None);
+    let v214 = b.extract(v213, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v208, None);
+        st.set(b, regs::N, v214, None);
     }
-    let v209 = b.extract(v207, 2, Width::new(1));
+    let v215 = b.extract(v213, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v209, None);
+        st.set(b, regs::Z, v215, None);
     }
-    let v210 = b.extract(v207, 1, Width::new(1));
+    let v216 = b.extract(v213, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v210, None);
+        st.set(b, regs::C, v216, None);
     }
-    let v211 = b.extract(v207, 0, Width::new(1));
+    let v217 = b.extract(v213, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v211, None);
+        st.set(b, regs::V, v217, None);
     }
     Ok(())
 }
@@ -10849,7 +11056,7 @@ pub(super) fn STRD_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s6: u128 = (w >> 8) & 0xf;
     let s7: u128 = (w >> 0) & 0xf;
     st.cond_guard(b, ((w >> 28) & 0xf));
-    let s8: u128 = (s5 >> 0) & 0x1;
+    let s8: u128 = (w >> 12) & 0x1;
     let s9: bool = s8 == 0x1u128;
     if s9 {
         return Err(LiftError::Undefined(ENC));
@@ -10965,7 +11172,7 @@ pub(super) fn STRD_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let s5: u128 = (w >> 12) & 0xf;
     let s6: u128 = (w >> 0) & 0xf;
     st.cond_guard(b, ((w >> 28) & 0xf));
-    let s7: u128 = (s5 >> 0) & 0x1;
+    let s7: u128 = (w >> 12) & 0x1;
     let s8: bool = s7 == 0x1u128;
     if s8 {
         return Err(LiftError::Undefined(ENC));
@@ -11248,11 +11455,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     match word & 0x001f0000 {
         0x00000000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11286,11 +11492,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00010000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11324,11 +11529,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00020000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11362,11 +11566,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00030000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11400,11 +11603,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00040000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11438,11 +11640,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00050000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11476,11 +11677,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00060000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11514,11 +11714,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00070000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11552,11 +11751,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00080000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11590,11 +11788,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00090000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11628,11 +11825,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000a0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11666,11 +11862,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000b0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11704,11 +11899,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000c0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11742,11 +11936,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000d0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11780,11 +11973,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x000e0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11822,11 +12014,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00100000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11901,11 +12092,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00110000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -11980,11 +12170,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00120000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12059,11 +12248,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00130000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12138,11 +12326,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00140000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12217,11 +12404,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00150000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12296,11 +12482,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00160000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12375,11 +12560,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00170000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12454,11 +12638,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00180000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12533,11 +12716,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x00190000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12612,11 +12794,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001a0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12691,11 +12872,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001b0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12770,11 +12950,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001c0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12849,11 +13028,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001d0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -12928,11 +13106,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001e0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -13007,11 +13184,10 @@ pub(super) fn SUB_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         }
         0x001f0000 => {
             let s1: u128 = (w >> 12) & 0xf;
-            let s2: u128 = (w >> 0) & 0xfff;
             st.cond_guard(b, ((w >> 28) & 0xf));
             let s3: i128 = s1 as i128;
-            let s5: u128 = (s2 >> 0) & 0xff;
-            let s6: u128 = (s2 >> 8) & 0xf;
+            let s5: u128 = (w >> 0) & 0xff;
+            let s6: u128 = (w >> 8) & 0xf;
             let s7: i128 = s6 as i128;
             let s8: i128 = (2i128).wrapping_mul(s7);
             let s9: bool = s8 == (0i128);
@@ -13134,98 +13310,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 0);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 0);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13269,98 +13451,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 1);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 1);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13404,98 +13592,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 2);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 2);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13539,98 +13733,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 3);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 3);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13674,98 +13874,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 4);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 4);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13809,98 +14015,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 5);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 5);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -13944,98 +14156,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 6);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 6);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14079,98 +14297,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 7);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 7);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14214,98 +14438,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 8);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 8);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14349,98 +14579,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 9);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 9);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14484,98 +14720,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 10);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 10);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14619,98 +14861,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 11);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 11);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14754,98 +15002,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 12);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 12);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -14889,98 +15143,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 13);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 13);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -15024,98 +15284,104 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let v156 = st.r_read(b, 14);
-            let v157 = b.not(v154);
-            let v158 = b.zext(v156, Width::W128);
-            let v159 = b.zext(v157, Width::W128);
-            let v160 = b.bin(BinOp::Add, v158, v159);
-            let v161 = b.konst(Width::new(128), 1u128);
-            let v162 = b.bin(BinOp::Add, v160, v161);
-            let v163 = b.sext(v156, Width::W128);
-            let v164 = b.sext(v157, Width::W128);
-            let v165 = b.bin(BinOp::Add, v163, v164);
-            let v166 = b.konst(Width::new(128), 1u128);
-            let v167 = b.bin(BinOp::Add, v165, v166);
-            let v168 = b.extract(v162, 0, Width::new(32));
-            let v169 = b.extract(v168, 31, Width::new(1));
-            let v170 = b.konst(Width::new(32), 0x0);
-            let v171 = b.cmp(CmpOp::Eq, v168, v170);
-            let v173 = b.konst(Width::new(1), 0x1);
-            let v174 = b.konst(Width::new(1), 0x0);
-            let v175 = b.select(v171, v173, v174);
-            let v176 = b.zext(v168, Width::W128);
-            let v177 = b.cmp(CmpOp::Eq, v176, v162);
-            let v179 = b.konst(Width::new(1), 0x0);
-            let v180 = b.konst(Width::new(1), 0x1);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let v162 = st.r_read(b, 14);
+            let v163 = b.not(v160);
+            let v164 = b.zext(v162, Width::W128);
+            let v165 = b.zext(v163, Width::W128);
+            let v166 = b.bin(BinOp::Add, v164, v165);
+            let v167 = b.konst(Width::new(128), 1u128);
+            let v168 = b.bin(BinOp::Add, v166, v167);
+            let v169 = b.sext(v162, Width::W128);
+            let v170 = b.sext(v163, Width::W128);
+            let v171 = b.bin(BinOp::Add, v169, v170);
+            let v172 = b.konst(Width::new(128), 1u128);
+            let v173 = b.bin(BinOp::Add, v171, v172);
+            let v174 = b.extract(v168, 0, Width::new(32));
+            let v175 = b.extract(v174, 31, Width::new(1));
+            let v176 = b.konst(Width::new(32), 0x0);
+            let v177 = b.cmp(CmpOp::Eq, v174, v176);
+            let v179 = b.konst(Width::new(1), 0x1);
+            let v180 = b.konst(Width::new(1), 0x0);
             let v181 = b.select(v177, v179, v180);
-            let v182 = b.sext(v168, Width::W128);
-            let v183 = b.cmp(CmpOp::Eq, v182, v167);
+            let v182 = b.zext(v174, Width::W128);
+            let v183 = b.cmp(CmpOp::Eq, v182, v168);
             let v185 = b.konst(Width::new(1), 0x0);
             let v186 = b.konst(Width::new(1), 0x1);
             let v187 = b.select(v183, v185, v186);
-            let v188 = b.concat(v169, v175);
-            let v189 = b.concat(v188, v181);
-            let v190 = b.concat(v189, v187);
-            let s191: bool = s6 == (15i128);
-            let s192: bool = s191 && s8;
-            if s192 {
+            let v188 = b.sext(v174, Width::W128);
+            let v189 = b.cmp(CmpOp::Eq, v188, v173);
+            let v191 = b.konst(Width::new(1), 0x0);
+            let v192 = b.konst(Width::new(1), 0x1);
+            let v193 = b.select(v189, v191, v192);
+            let v194 = b.concat(v175, v181);
+            let v195 = b.concat(v194, v187);
+            let v196 = b.concat(v195, v193);
+            let s197: bool = s6 == (15i128);
+            let s198: bool = s197 && s8;
+            if s198 {
                 st.restore_cpsr(b, false, None);
             }
-            if s192 {
-                st.branch_aligned(b, v168, None);
-            }
-            let s193: bool = !s8;
-            let s194: bool = s191 && s193;
-            let v195 = b.extract(v168, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
-            if s194 {
-                st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-            }
-            let s198: bool = !s191;
             if s198 {
-                st.r_set(b, s6 as u32, v168, None);
+                st.branch_aligned(b, v174, None);
             }
-            let s199: bool = s198 && s8;
-            let v200 = b.extract(v190, 3, Width::new(1));
-            if s199 {
-                st.set(b, regs::N, v200, None);
+            let s199: bool = !s8;
+            let s200: bool = s197 && s199;
+            let v201 = b.extract(v174, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
+            if s200 {
+                st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
             }
-            let v201 = b.extract(v190, 2, Width::new(1));
-            if s199 {
-                st.set(b, regs::Z, v201, None);
+            let s204: bool = !s197;
+            if s204 {
+                st.r_set(b, s6 as u32, v174, None);
             }
-            let v202 = b.extract(v190, 1, Width::new(1));
-            if s199 {
-                st.set(b, regs::C, v202, None);
+            let s205: bool = s204 && s8;
+            let v206 = b.extract(v196, 3, Width::new(1));
+            if s205 {
+                st.set(b, regs::N, v206, None);
             }
-            let v203 = b.extract(v190, 0, Width::new(1));
-            if s199 {
-                st.set(b, regs::V, v203, None);
+            let v207 = b.extract(v196, 2, Width::new(1));
+            if s205 {
+                st.set(b, regs::Z, v207, None);
+            }
+            let v208 = b.extract(v196, 1, Width::new(1));
+            if s205 {
+                st.set(b, regs::C, v208, None);
+            }
+            let v209 = b.extract(v196, 0, Width::new(1));
+            if s205 {
+                st.set(b, regs::V, v209, None);
             }
             Ok(())
         }
@@ -15159,101 +15425,107 @@ pub(super) fn SUB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s60: bool = s49 == (0i128);
             let s62: bool = s50 == (0i128);
             let v76 = b.konst(Width::new(128), (s49) as u128);
-            let v77 = b.bin(BinOp::Shl, v58, v76);
-            let s80: bool = s50 == (1i128);
-            let v94 = b.konst(Width::new(128), (s49) as u128);
-            let v95 = b.bin(BinOp::LShr, v58, v94);
-            let s98: bool = s50 == (2i128);
-            let v116 = b.konst(Width::new(128), (s49) as u128);
-            let v117 = b.bin(BinOp::AShr, v58, v116);
-            let s120: bool = s50 == (3i128);
-            let s122: i128 = rt::fmod(s49, (32i128));
-            let v123 = b.konst(Width::new(128), (s122) as u128);
-            let v124 = b.bin(BinOp::LShr, v58, v123);
-            let s125: i128 = (32i128).wrapping_sub(s122);
+            let v77 = b.extract(v76, 0, Width::new(32));
+            let v78 = b.bin(BinOp::Shl, v58, v77);
+            let s81: bool = s50 == (1i128);
+            let v95 = b.konst(Width::new(128), (s49) as u128);
+            let v96 = b.extract(v95, 0, Width::new(32));
+            let v97 = b.bin(BinOp::LShr, v58, v96);
+            let s100: bool = s50 == (2i128);
+            let v118 = b.konst(Width::new(128), (s49) as u128);
+            let v119 = b.extract(v118, 0, Width::new(32));
+            let v120 = b.bin(BinOp::AShr, v58, v119);
+            let s123: bool = s50 == (3i128);
+            let s125: i128 = rt::fmod(s49, (32i128));
             let v126 = b.konst(Width::new(128), (s125) as u128);
-            let v127 = b.bin(BinOp::Shl, v58, v126);
-            let v128 = b.bin(BinOp::Or, v124, v127);
-            let v134 = b.konst(Width::new(128), 1u128);
-            let v135 = b.bin(BinOp::LShr, v58, v134);
-            let v136 = b.extract(v135, 0, Width::new(31));
-            let v137 = b.concat(v59, v136);
-            let v142 = if s120 { v128 } else { v137 };
-            let v145 = if s98 { v117 } else { v142 };
-            let v148 = if s80 { v95 } else { v145 };
-            let v151 = if s62 { v77 } else { v148 };
-            let v154 = if s60 { v58 } else { v151 };
-            let s156: u128 = (pc >> 0) & 0xffffffff;
-            let s157: u128 = s156.wrapping_add(0x8u128) & 0xffffffff;
-            let v158 = b.not(v154);
-            let s159: i128 = s157 as i128;
-            let v160 = b.zext(v158, Width::W128);
-            let v161 = b.konst(Width::new(128), (s159) as u128);
-            let v162 = b.bin(BinOp::Add, v161, v160);
-            let v163 = b.konst(Width::new(128), 1u128);
-            let v164 = b.bin(BinOp::Add, v162, v163);
-            let s165: i128 = rt::sint(s157, 32);
-            let v166 = b.sext(v158, Width::W128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::LShr, v58, v127);
+            let s129: i128 = (32i128).wrapping_sub(s125);
+            let v130 = b.konst(Width::new(128), (s129) as u128);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::Shl, v58, v131);
+            let v133 = b.bin(BinOp::Or, v128, v132);
+            let v139 = b.konst(Width::new(128), 1u128);
+            let v140 = b.extract(v139, 0, Width::new(32));
+            let v141 = b.bin(BinOp::LShr, v58, v140);
+            let v142 = b.extract(v141, 0, Width::new(31));
+            let v143 = b.concat(v59, v142);
+            let v148 = if s123 { v133 } else { v143 };
+            let v151 = if s100 { v120 } else { v148 };
+            let v154 = if s81 { v97 } else { v151 };
+            let v157 = if s62 { v78 } else { v154 };
+            let v160 = if s60 { v58 } else { v157 };
+            let s162: u128 = (pc >> 0) & 0xffffffff;
+            let s163: u128 = s162.wrapping_add(0x8u128) & 0xffffffff;
+            let v164 = b.not(v160);
+            let s165: i128 = s163 as i128;
+            let v166 = b.zext(v164, Width::W128);
             let v167 = b.konst(Width::new(128), (s165) as u128);
             let v168 = b.bin(BinOp::Add, v167, v166);
             let v169 = b.konst(Width::new(128), 1u128);
             let v170 = b.bin(BinOp::Add, v168, v169);
-            let v171 = b.extract(v164, 0, Width::new(32));
-            let v172 = b.extract(v171, 31, Width::new(1));
-            let v173 = b.konst(Width::new(32), 0x0);
-            let v174 = b.cmp(CmpOp::Eq, v171, v173);
-            let v176 = b.konst(Width::new(1), 0x1);
-            let v177 = b.konst(Width::new(1), 0x0);
-            let v178 = b.select(v174, v176, v177);
-            let v179 = b.zext(v171, Width::W128);
-            let v180 = b.cmp(CmpOp::Eq, v179, v164);
-            let v182 = b.konst(Width::new(1), 0x0);
-            let v183 = b.konst(Width::new(1), 0x1);
+            let s171: i128 = rt::sint(s163, 32);
+            let v172 = b.sext(v164, Width::W128);
+            let v173 = b.konst(Width::new(128), (s171) as u128);
+            let v174 = b.bin(BinOp::Add, v173, v172);
+            let v175 = b.konst(Width::new(128), 1u128);
+            let v176 = b.bin(BinOp::Add, v174, v175);
+            let v177 = b.extract(v170, 0, Width::new(32));
+            let v178 = b.extract(v177, 31, Width::new(1));
+            let v179 = b.konst(Width::new(32), 0x0);
+            let v180 = b.cmp(CmpOp::Eq, v177, v179);
+            let v182 = b.konst(Width::new(1), 0x1);
+            let v183 = b.konst(Width::new(1), 0x0);
             let v184 = b.select(v180, v182, v183);
-            let v185 = b.sext(v171, Width::W128);
+            let v185 = b.zext(v177, Width::W128);
             let v186 = b.cmp(CmpOp::Eq, v185, v170);
             let v188 = b.konst(Width::new(1), 0x0);
             let v189 = b.konst(Width::new(1), 0x1);
             let v190 = b.select(v186, v188, v189);
-            let v191 = b.concat(v172, v178);
-            let v192 = b.concat(v191, v184);
-            let v193 = b.concat(v192, v190);
-            let s194: bool = s6 == (15i128);
-            let s195: bool = s194 && s8;
-            if s195 {
+            let v191 = b.sext(v177, Width::W128);
+            let v192 = b.cmp(CmpOp::Eq, v191, v176);
+            let v194 = b.konst(Width::new(1), 0x0);
+            let v195 = b.konst(Width::new(1), 0x1);
+            let v196 = b.select(v192, v194, v195);
+            let v197 = b.concat(v178, v184);
+            let v198 = b.concat(v197, v190);
+            let v199 = b.concat(v198, v196);
+            let s200: bool = s6 == (15i128);
+            let s201: bool = s200 && s8;
+            if s201 {
                 st.restore_cpsr(b, false, None);
             }
-            if s195 {
-                st.branch_aligned(b, v171, None);
-            }
-            let s196: bool = !s8;
-            let s197: bool = s194 && s196;
-            let v198 = b.extract(v171, 2, Width::new(30));
-            let v199 = b.konst(Width::new(2), 0x0);
-            let v200 = b.concat(v198, v199);
-            if s197 {
-                st.branch(b, Target::Dynamic(v200), Kind::Jump, None);
-            }
-            let s201: bool = !s194;
             if s201 {
-                st.r_set(b, s6 as u32, v171, None);
+                st.branch_aligned(b, v177, None);
             }
-            let s202: bool = s201 && s8;
-            let v203 = b.extract(v193, 3, Width::new(1));
-            if s202 {
-                st.set(b, regs::N, v203, None);
+            let s202: bool = !s8;
+            let s203: bool = s200 && s202;
+            let v204 = b.extract(v177, 2, Width::new(30));
+            let v205 = b.konst(Width::new(2), 0x0);
+            let v206 = b.concat(v204, v205);
+            if s203 {
+                st.branch(b, Target::Dynamic(v206), Kind::Jump, None);
             }
-            let v204 = b.extract(v193, 2, Width::new(1));
-            if s202 {
-                st.set(b, regs::Z, v204, None);
+            let s207: bool = !s200;
+            if s207 {
+                st.r_set(b, s6 as u32, v177, None);
             }
-            let v205 = b.extract(v193, 1, Width::new(1));
-            if s202 {
-                st.set(b, regs::C, v205, None);
+            let s208: bool = s207 && s8;
+            let v209 = b.extract(v199, 3, Width::new(1));
+            if s208 {
+                st.set(b, regs::N, v209, None);
             }
-            let v206 = b.extract(v193, 0, Width::new(1));
-            if s202 {
-                st.set(b, regs::V, v206, None);
+            let v210 = b.extract(v199, 2, Width::new(1));
+            if s208 {
+                st.set(b, regs::Z, v210, None);
+            }
+            let v211 = b.extract(v199, 1, Width::new(1));
+            if s208 {
+                st.set(b, regs::C, v211, None);
+            }
+            let v212 = b.extract(v199, 0, Width::new(1));
+            if s208 {
+                st.set(b, regs::V, v212, None);
             }
             Ok(())
         }
@@ -15312,82 +15584,88 @@ pub(super) fn SUB_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v65 = b.konst(Width::new(128), 0u128);
     let v66 = b.cmp(CmpOp::Eq, v56, v65);
     let s68: bool = s30 == (0i128);
-    let v83 = b.bin(BinOp::Shl, v63, v56);
-    let s85: bool = s30 == (1i128);
-    let v101 = b.bin(BinOp::LShr, v63, v56);
-    let s104: bool = s30 == (2i128);
-    let v124 = b.bin(BinOp::AShr, v63, v56);
-    let s127: bool = s30 == (3i128);
-    let v130 = b.konst(Width::new(128), 31u128);
-    let v131 = b.bin(BinOp::And, v56, v130);
-    let v132 = b.bin(BinOp::LShr, v63, v131);
-    let v133 = b.konst(Width::new(128), 32u128);
-    let v134 = b.bin(BinOp::Sub, v133, v131);
-    let v135 = b.bin(BinOp::Shl, v63, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v63, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v64, v144);
-    let v150 = if s127 { v136 } else { v145 };
-    let v153 = if s104 { v124 } else { v150 };
-    let v156 = if s85 { v101 } else { v153 };
-    let v159 = if s68 { v83 } else { v156 };
-    let v162 = b.select(v66, v63, v159);
-    let v163 = v66;
-    let s166: bool = s8 == (15i128);
-    let s167: u128 = (pc >> 0) & 0xffffffff;
-    let s168: u128 = s167.wrapping_add(0xcu128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s168);
-    let v172 = if s166 { v171 } else { v170 };
-    let v173 = b.not(v162);
-    let v174 = b.zext(v172, Width::W128);
-    let v175 = b.zext(v173, Width::W128);
-    let v176 = b.bin(BinOp::Add, v174, v175);
-    let v177 = b.konst(Width::new(128), 1u128);
-    let v178 = b.bin(BinOp::Add, v176, v177);
-    let v179 = b.sext(v172, Width::W128);
-    let v180 = b.sext(v173, Width::W128);
-    let v181 = b.bin(BinOp::Add, v179, v180);
-    let v182 = b.konst(Width::new(128), 1u128);
-    let v183 = b.bin(BinOp::Add, v181, v182);
-    let v184 = b.extract(v178, 0, Width::new(32));
-    let v185 = b.extract(v184, 31, Width::new(1));
-    let v186 = b.konst(Width::new(32), 0x0);
-    let v187 = b.cmp(CmpOp::Eq, v184, v186);
-    let v189 = b.konst(Width::new(1), 0x1);
-    let v190 = b.konst(Width::new(1), 0x0);
-    let v191 = b.select(v187, v189, v190);
-    let v192 = b.zext(v184, Width::W128);
-    let v193 = b.cmp(CmpOp::Eq, v192, v178);
-    let v195 = b.konst(Width::new(1), 0x0);
-    let v196 = b.konst(Width::new(1), 0x1);
+    let v83 = b.extract(v56, 0, Width::new(32));
+    let v84 = b.bin(BinOp::Shl, v63, v83);
+    let s86: bool = s30 == (1i128);
+    let v102 = b.extract(v56, 0, Width::new(32));
+    let v103 = b.bin(BinOp::LShr, v63, v102);
+    let s106: bool = s30 == (2i128);
+    let v126 = b.extract(v56, 0, Width::new(32));
+    let v127 = b.bin(BinOp::AShr, v63, v126);
+    let s130: bool = s30 == (3i128);
+    let v133 = b.konst(Width::new(128), 31u128);
+    let v134 = b.bin(BinOp::And, v56, v133);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v63, v135);
+    let v137 = b.konst(Width::new(128), 32u128);
+    let v138 = b.bin(BinOp::Sub, v137, v134);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v63, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v63, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v64, v150);
+    let v156 = if s130 { v141 } else { v151 };
+    let v159 = if s106 { v127 } else { v156 };
+    let v162 = if s86 { v103 } else { v159 };
+    let v165 = if s68 { v84 } else { v162 };
+    let v168 = b.select(v66, v63, v165);
+    let v169 = v66;
+    let s172: bool = s8 == (15i128);
+    let s173: u128 = (pc >> 0) & 0xffffffff;
+    let s174: u128 = s173.wrapping_add(0xcu128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s174);
+    let v178 = if s172 { v177 } else { v176 };
+    let v179 = b.not(v168);
+    let v180 = b.zext(v178, Width::W128);
+    let v181 = b.zext(v179, Width::W128);
+    let v182 = b.bin(BinOp::Add, v180, v181);
+    let v183 = b.konst(Width::new(128), 1u128);
+    let v184 = b.bin(BinOp::Add, v182, v183);
+    let v185 = b.sext(v178, Width::W128);
+    let v186 = b.sext(v179, Width::W128);
+    let v187 = b.bin(BinOp::Add, v185, v186);
+    let v188 = b.konst(Width::new(128), 1u128);
+    let v189 = b.bin(BinOp::Add, v187, v188);
+    let v190 = b.extract(v184, 0, Width::new(32));
+    let v191 = b.extract(v190, 31, Width::new(1));
+    let v192 = b.konst(Width::new(32), 0x0);
+    let v193 = b.cmp(CmpOp::Eq, v190, v192);
+    let v195 = b.konst(Width::new(1), 0x1);
+    let v196 = b.konst(Width::new(1), 0x0);
     let v197 = b.select(v193, v195, v196);
-    let v198 = b.sext(v184, Width::W128);
-    let v199 = b.cmp(CmpOp::Eq, v198, v183);
+    let v198 = b.zext(v190, Width::W128);
+    let v199 = b.cmp(CmpOp::Eq, v198, v184);
     let v201 = b.konst(Width::new(1), 0x0);
     let v202 = b.konst(Width::new(1), 0x1);
     let v203 = b.select(v199, v201, v202);
-    let v204 = b.concat(v185, v191);
-    let v205 = b.concat(v204, v197);
-    let v206 = b.concat(v205, v203);
-    st.r_set(b, s7 as u32, v184, None);
-    let v207 = b.extract(v206, 3, Width::new(1));
+    let v204 = b.sext(v190, Width::W128);
+    let v205 = b.cmp(CmpOp::Eq, v204, v189);
+    let v207 = b.konst(Width::new(1), 0x0);
+    let v208 = b.konst(Width::new(1), 0x1);
+    let v209 = b.select(v205, v207, v208);
+    let v210 = b.concat(v191, v197);
+    let v211 = b.concat(v210, v203);
+    let v212 = b.concat(v211, v209);
+    st.r_set(b, s7 as u32, v190, None);
+    let v213 = b.extract(v212, 3, Width::new(1));
     if s11 {
-        st.set(b, regs::N, v207, None);
+        st.set(b, regs::N, v213, None);
     }
-    let v208 = b.extract(v206, 2, Width::new(1));
+    let v214 = b.extract(v212, 2, Width::new(1));
     if s11 {
-        st.set(b, regs::Z, v208, None);
+        st.set(b, regs::Z, v214, None);
     }
-    let v209 = b.extract(v206, 1, Width::new(1));
+    let v215 = b.extract(v212, 1, Width::new(1));
     if s11 {
-        st.set(b, regs::C, v209, None);
+        st.set(b, regs::C, v215, None);
     }
-    let v210 = b.extract(v206, 0, Width::new(1));
+    let v216 = b.extract(v212, 0, Width::new(1));
     if s11 {
-        st.set(b, regs::V, v210, None);
+        st.set(b, regs::V, v216, None);
     }
     Ok(())
 }
@@ -15401,12 +15679,11 @@ pub(super) fn SUB_SP_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 20) & 0x1;
     let s2: u128 = (w >> 12) & 0xf;
-    let s3: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
-    let s7: u128 = (s3 >> 0) & 0xff;
-    let s8: u128 = (s3 >> 8) & 0xf;
+    let s7: u128 = (w >> 0) & 0xff;
+    let s8: u128 = (w >> 8) & 0xf;
     let s9: i128 = s8 as i128;
     let s10: i128 = (2i128).wrapping_mul(s9);
     let s11: bool = s10 == (0i128);
@@ -15536,98 +15813,104 @@ pub(super) fn SUB_SP_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let s60: bool = s49 == (0i128);
     let s62: bool = s50 == (0i128);
     let v76 = b.konst(Width::new(128), (s49) as u128);
-    let v77 = b.bin(BinOp::Shl, v58, v76);
-    let s80: bool = s50 == (1i128);
-    let v94 = b.konst(Width::new(128), (s49) as u128);
-    let v95 = b.bin(BinOp::LShr, v58, v94);
-    let s98: bool = s50 == (2i128);
-    let v116 = b.konst(Width::new(128), (s49) as u128);
-    let v117 = b.bin(BinOp::AShr, v58, v116);
-    let s120: bool = s50 == (3i128);
-    let s122: i128 = rt::fmod(s49, (32i128));
-    let v123 = b.konst(Width::new(128), (s122) as u128);
-    let v124 = b.bin(BinOp::LShr, v58, v123);
-    let s125: i128 = (32i128).wrapping_sub(s122);
+    let v77 = b.extract(v76, 0, Width::new(32));
+    let v78 = b.bin(BinOp::Shl, v58, v77);
+    let s81: bool = s50 == (1i128);
+    let v95 = b.konst(Width::new(128), (s49) as u128);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::LShr, v58, v96);
+    let s100: bool = s50 == (2i128);
+    let v118 = b.konst(Width::new(128), (s49) as u128);
+    let v119 = b.extract(v118, 0, Width::new(32));
+    let v120 = b.bin(BinOp::AShr, v58, v119);
+    let s123: bool = s50 == (3i128);
+    let s125: i128 = rt::fmod(s49, (32i128));
     let v126 = b.konst(Width::new(128), (s125) as u128);
-    let v127 = b.bin(BinOp::Shl, v58, v126);
-    let v128 = b.bin(BinOp::Or, v124, v127);
-    let v134 = b.konst(Width::new(128), 1u128);
-    let v135 = b.bin(BinOp::LShr, v58, v134);
-    let v136 = b.extract(v135, 0, Width::new(31));
-    let v137 = b.concat(v59, v136);
-    let v142 = if s120 { v128 } else { v137 };
-    let v145 = if s98 { v117 } else { v142 };
-    let v148 = if s80 { v95 } else { v145 };
-    let v151 = if s62 { v77 } else { v148 };
-    let v154 = if s60 { v58 } else { v151 };
-    let v156 = st.r_read(b, 13);
-    let v157 = b.not(v154);
-    let v158 = b.zext(v156, Width::W128);
-    let v159 = b.zext(v157, Width::W128);
-    let v160 = b.bin(BinOp::Add, v158, v159);
-    let v161 = b.konst(Width::new(128), 1u128);
-    let v162 = b.bin(BinOp::Add, v160, v161);
-    let v163 = b.sext(v156, Width::W128);
-    let v164 = b.sext(v157, Width::W128);
-    let v165 = b.bin(BinOp::Add, v163, v164);
-    let v166 = b.konst(Width::new(128), 1u128);
-    let v167 = b.bin(BinOp::Add, v165, v166);
-    let v168 = b.extract(v162, 0, Width::new(32));
-    let v169 = b.extract(v168, 31, Width::new(1));
-    let v170 = b.konst(Width::new(32), 0x0);
-    let v171 = b.cmp(CmpOp::Eq, v168, v170);
-    let v173 = b.konst(Width::new(1), 0x1);
-    let v174 = b.konst(Width::new(1), 0x0);
-    let v175 = b.select(v171, v173, v174);
-    let v176 = b.zext(v168, Width::W128);
-    let v177 = b.cmp(CmpOp::Eq, v176, v162);
-    let v179 = b.konst(Width::new(1), 0x0);
-    let v180 = b.konst(Width::new(1), 0x1);
+    let v127 = b.extract(v126, 0, Width::new(32));
+    let v128 = b.bin(BinOp::LShr, v58, v127);
+    let s129: i128 = (32i128).wrapping_sub(s125);
+    let v130 = b.konst(Width::new(128), (s129) as u128);
+    let v131 = b.extract(v130, 0, Width::new(32));
+    let v132 = b.bin(BinOp::Shl, v58, v131);
+    let v133 = b.bin(BinOp::Or, v128, v132);
+    let v139 = b.konst(Width::new(128), 1u128);
+    let v140 = b.extract(v139, 0, Width::new(32));
+    let v141 = b.bin(BinOp::LShr, v58, v140);
+    let v142 = b.extract(v141, 0, Width::new(31));
+    let v143 = b.concat(v59, v142);
+    let v148 = if s123 { v133 } else { v143 };
+    let v151 = if s100 { v120 } else { v148 };
+    let v154 = if s81 { v97 } else { v151 };
+    let v157 = if s62 { v78 } else { v154 };
+    let v160 = if s60 { v58 } else { v157 };
+    let v162 = st.r_read(b, 13);
+    let v163 = b.not(v160);
+    let v164 = b.zext(v162, Width::W128);
+    let v165 = b.zext(v163, Width::W128);
+    let v166 = b.bin(BinOp::Add, v164, v165);
+    let v167 = b.konst(Width::new(128), 1u128);
+    let v168 = b.bin(BinOp::Add, v166, v167);
+    let v169 = b.sext(v162, Width::W128);
+    let v170 = b.sext(v163, Width::W128);
+    let v171 = b.bin(BinOp::Add, v169, v170);
+    let v172 = b.konst(Width::new(128), 1u128);
+    let v173 = b.bin(BinOp::Add, v171, v172);
+    let v174 = b.extract(v168, 0, Width::new(32));
+    let v175 = b.extract(v174, 31, Width::new(1));
+    let v176 = b.konst(Width::new(32), 0x0);
+    let v177 = b.cmp(CmpOp::Eq, v174, v176);
+    let v179 = b.konst(Width::new(1), 0x1);
+    let v180 = b.konst(Width::new(1), 0x0);
     let v181 = b.select(v177, v179, v180);
-    let v182 = b.sext(v168, Width::W128);
-    let v183 = b.cmp(CmpOp::Eq, v182, v167);
+    let v182 = b.zext(v174, Width::W128);
+    let v183 = b.cmp(CmpOp::Eq, v182, v168);
     let v185 = b.konst(Width::new(1), 0x0);
     let v186 = b.konst(Width::new(1), 0x1);
     let v187 = b.select(v183, v185, v186);
-    let v188 = b.concat(v169, v175);
-    let v189 = b.concat(v188, v181);
-    let v190 = b.concat(v189, v187);
-    let s191: bool = s6 == (15i128);
-    let s192: bool = s191 && s8;
-    if s192 {
+    let v188 = b.sext(v174, Width::W128);
+    let v189 = b.cmp(CmpOp::Eq, v188, v173);
+    let v191 = b.konst(Width::new(1), 0x0);
+    let v192 = b.konst(Width::new(1), 0x1);
+    let v193 = b.select(v189, v191, v192);
+    let v194 = b.concat(v175, v181);
+    let v195 = b.concat(v194, v187);
+    let v196 = b.concat(v195, v193);
+    let s197: bool = s6 == (15i128);
+    let s198: bool = s197 && s8;
+    if s198 {
         st.restore_cpsr(b, false, None);
     }
-    if s192 {
-        st.branch_aligned(b, v168, None);
-    }
-    let s193: bool = !s8;
-    let s194: bool = s191 && s193;
-    let v195 = b.extract(v168, 2, Width::new(30));
-    let v196 = b.konst(Width::new(2), 0x0);
-    let v197 = b.concat(v195, v196);
-    if s194 {
-        st.branch(b, Target::Dynamic(v197), Kind::Jump, None);
-    }
-    let s198: bool = !s191;
     if s198 {
-        st.r_set(b, s6 as u32, v168, None);
+        st.branch_aligned(b, v174, None);
     }
-    let s199: bool = s198 && s8;
-    let v200 = b.extract(v190, 3, Width::new(1));
-    if s199 {
-        st.set(b, regs::N, v200, None);
+    let s199: bool = !s8;
+    let s200: bool = s197 && s199;
+    let v201 = b.extract(v174, 2, Width::new(30));
+    let v202 = b.konst(Width::new(2), 0x0);
+    let v203 = b.concat(v201, v202);
+    if s200 {
+        st.branch(b, Target::Dynamic(v203), Kind::Jump, None);
     }
-    let v201 = b.extract(v190, 2, Width::new(1));
-    if s199 {
-        st.set(b, regs::Z, v201, None);
+    let s204: bool = !s197;
+    if s204 {
+        st.r_set(b, s6 as u32, v174, None);
     }
-    let v202 = b.extract(v190, 1, Width::new(1));
-    if s199 {
-        st.set(b, regs::C, v202, None);
+    let s205: bool = s204 && s8;
+    let v206 = b.extract(v196, 3, Width::new(1));
+    if s205 {
+        st.set(b, regs::N, v206, None);
     }
-    let v203 = b.extract(v190, 0, Width::new(1));
-    if s199 {
-        st.set(b, regs::V, v203, None);
+    let v207 = b.extract(v196, 2, Width::new(1));
+    if s205 {
+        st.set(b, regs::Z, v207, None);
+    }
+    let v208 = b.extract(v196, 1, Width::new(1));
+    if s205 {
+        st.set(b, regs::C, v208, None);
+    }
+    let v209 = b.extract(v196, 0, Width::new(1));
+    if s205 {
+        st.set(b, regs::V, v209, None);
     }
     Ok(())
 }
@@ -15640,7 +15923,6 @@ pub(super) fn TEQ_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 16) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     let s15: u128 = (w >> 12) & 0xf;
     let s16: bool = s15 == 0xfu128;
     if s16 {
@@ -15655,8 +15937,8 @@ pub(super) fn TEQ_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     }
     let s18: i128 = s1 as i128;
     let v19 = st.get(b, regs::C);
-    let s20: u128 = (s2 >> 0) & 0xff;
-    let s21: u128 = (s2 >> 8) & 0xf;
+    let s20: u128 = (w >> 0) & 0xff;
+    let s21: u128 = (w >> 8) & 0xf;
     let s22: i128 = s21 as i128;
     let s23: i128 = (2i128).wrapping_mul(s22);
     let s24: bool = s23 == (0i128);
@@ -15761,78 +16043,84 @@ pub(super) fn TEQ_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v93 = b.konst(Width::new(1), 0x0);
     let v94 = if s85 { v90 } else { v93 };
     let v95 = b.konst(Width::new(128), (s64) as u128);
-    let v96 = b.bin(BinOp::Shl, v75, v95);
-    let s99: bool = s65 == (1i128);
-    let s101: bool = s64 > (0i128);
-    let s102: bool = s64 <= (32i128);
-    let s103: bool = s101 && s102;
-    let s105: i128 = s64.wrapping_sub((1i128));
-    let v106 = b.konst(Width::new(128), (s105) as u128);
-    let v107 = b.bin(BinOp::LShr, v75, v106);
-    let v108 = b.extract(v107, 0, Width::new(1));
-    let v111 = b.konst(Width::new(1), 0x0);
-    let v112 = if s103 { v108 } else { v111 };
-    let v113 = b.konst(Width::new(128), (s64) as u128);
-    let v114 = b.bin(BinOp::LShr, v75, v113);
-    let s117: bool = s65 == (2i128);
-    let s119: bool = s64 == (0i128);
-    let s123: bool = s64 >= (32i128);
-    let v125 = b.extract(v75, 31, Width::new(1));
-    let s128: i128 = s64.wrapping_sub((1i128));
-    let v129 = b.konst(Width::new(128), (s128) as u128);
-    let v130 = b.bin(BinOp::LShr, v75, v129);
-    let v131 = b.extract(v130, 0, Width::new(1));
-    let v132 = if s123 { v125 } else { v131 };
-    let v133 = b.konst(Width::new(1), 0x0);
-    let v134 = if s119 { v133 } else { v132 };
-    let v135 = b.konst(Width::new(128), (s64) as u128);
-    let v136 = b.bin(BinOp::AShr, v75, v135);
-    let s139: bool = s65 == (3i128);
-    let s141: i128 = rt::fmod(s64, (32i128));
-    let v142 = b.konst(Width::new(128), (s141) as u128);
-    let v143 = b.bin(BinOp::LShr, v75, v142);
-    let s144: i128 = (32i128).wrapping_sub(s141);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::Shl, v75, v96);
+    let s100: bool = s65 == (1i128);
+    let s102: bool = s64 > (0i128);
+    let s103: bool = s64 <= (32i128);
+    let s104: bool = s102 && s103;
+    let s106: i128 = s64.wrapping_sub((1i128));
+    let v107 = b.konst(Width::new(128), (s106) as u128);
+    let v108 = b.bin(BinOp::LShr, v75, v107);
+    let v109 = b.extract(v108, 0, Width::new(1));
+    let v112 = b.konst(Width::new(1), 0x0);
+    let v113 = if s104 { v109 } else { v112 };
+    let v114 = b.konst(Width::new(128), (s64) as u128);
+    let v115 = b.extract(v114, 0, Width::new(32));
+    let v116 = b.bin(BinOp::LShr, v75, v115);
+    let s119: bool = s65 == (2i128);
+    let s121: bool = s64 == (0i128);
+    let s125: bool = s64 >= (32i128);
+    let v127 = b.extract(v75, 31, Width::new(1));
+    let s130: i128 = s64.wrapping_sub((1i128));
+    let v131 = b.konst(Width::new(128), (s130) as u128);
+    let v132 = b.bin(BinOp::LShr, v75, v131);
+    let v133 = b.extract(v132, 0, Width::new(1));
+    let v134 = if s125 { v127 } else { v133 };
+    let v135 = b.konst(Width::new(1), 0x0);
+    let v136 = if s121 { v135 } else { v134 };
+    let v137 = b.konst(Width::new(128), (s64) as u128);
+    let v138 = b.extract(v137, 0, Width::new(32));
+    let v139 = b.bin(BinOp::AShr, v75, v138);
+    let s142: bool = s65 == (3i128);
+    let s144: i128 = rt::fmod(s64, (32i128));
     let v145 = b.konst(Width::new(128), (s144) as u128);
-    let v146 = b.bin(BinOp::Shl, v75, v145);
-    let v147 = b.bin(BinOp::Or, v143, v146);
-    let v148 = b.extract(v147, 31, Width::new(1));
-    let v153 = b.konst(Width::new(128), 1u128);
-    let v154 = b.bin(BinOp::LShr, v75, v153);
-    let v155 = b.extract(v154, 0, Width::new(31));
-    let v156 = b.concat(v76, v155);
-    let v157 = b.extract(v75, 0, Width::new(1));
-    let v160 = if s139 { v148 } else { v157 };
-    let v161 = if s139 { v147 } else { v156 };
-    let v163 = if s117 { v134 } else { v160 };
-    let v164 = if s117 { v136 } else { v161 };
-    let v166 = if s99 { v112 } else { v163 };
-    let v167 = if s99 { v114 } else { v164 };
-    let v169 = if s81 { v94 } else { v166 };
-    let v170 = if s81 { v96 } else { v167 };
-    let v172 = if s77 { v76 } else { v169 };
-    let v173 = if s77 { v75 } else { v170 };
-    let s175: bool = s20 == (15i128);
-    let s176: bool = s19 && s175;
-    let s177: u128 = (pc >> 0) & 0xffffffff;
-    let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-    let v181 = st.r_read(b, s20 as u32);
-    let v182 = b.konst(Width::new(32), s178);
-    let v183 = if s176 { v182 } else { v181 };
-    let v184 = b.bin(BinOp::Xor, v183, v173);
-    let v185 = b.extract(v184, 31, Width::new(1));
+    let v146 = b.extract(v145, 0, Width::new(32));
+    let v147 = b.bin(BinOp::LShr, v75, v146);
+    let s148: i128 = (32i128).wrapping_sub(s144);
+    let v149 = b.konst(Width::new(128), (s148) as u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::Shl, v75, v150);
+    let v152 = b.bin(BinOp::Or, v147, v151);
+    let v153 = b.extract(v152, 31, Width::new(1));
+    let v158 = b.konst(Width::new(128), 1u128);
+    let v159 = b.extract(v158, 0, Width::new(32));
+    let v160 = b.bin(BinOp::LShr, v75, v159);
+    let v161 = b.extract(v160, 0, Width::new(31));
+    let v162 = b.concat(v76, v161);
+    let v163 = b.extract(v75, 0, Width::new(1));
+    let v166 = if s142 { v153 } else { v163 };
+    let v167 = if s142 { v152 } else { v162 };
+    let v169 = if s119 { v136 } else { v166 };
+    let v170 = if s119 { v139 } else { v167 };
+    let v172 = if s100 { v113 } else { v169 };
+    let v173 = if s100 { v116 } else { v170 };
+    let v175 = if s81 { v94 } else { v172 };
+    let v176 = if s81 { v97 } else { v173 };
+    let v178 = if s77 { v76 } else { v175 };
+    let v179 = if s77 { v75 } else { v176 };
+    let s181: bool = s20 == (15i128);
+    let s182: bool = s19 && s181;
+    let s183: u128 = (pc >> 0) & 0xffffffff;
+    let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+    let v187 = st.r_read(b, s20 as u32);
+    let v188 = b.konst(Width::new(32), s184);
+    let v189 = if s182 { v188 } else { v187 };
+    let v190 = b.bin(BinOp::Xor, v189, v179);
+    let v191 = b.extract(v190, 31, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v185, None);
+        st.set(b, regs::N, v191, None);
     }
-    let v186 = b.konst(Width::new(32), 0x0);
-    let v187 = b.cmp(CmpOp::Eq, v184, v186);
-    let v189 = b.konst(Width::new(1), 0x1);
-    let v190 = b.konst(Width::new(1), 0x0);
-    let v191 = b.select(v187, v189, v190);
+    let v192 = b.konst(Width::new(32), 0x0);
+    let v193 = b.cmp(CmpOp::Eq, v190, v192);
+    let v195 = b.konst(Width::new(1), 0x1);
+    let v196 = b.konst(Width::new(1), 0x0);
+    let v197 = b.select(v193, v195, v196);
     if s19 {
-        st.set(b, regs::Z, v191, None);
+        st.set(b, regs::Z, v197, None);
     }
     if s19 {
-        st.set(b, regs::C, v172, None);
+        st.set(b, regs::C, v178, None);
     }
     Ok(())
 }
@@ -15913,80 +16201,86 @@ pub(super) fn TEQ_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v96 = b.extract(v95, 0, Width::new(1));
     let v99 = b.konst(Width::new(1), 0x0);
     let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::Shl, v80, v71);
-    let s104: bool = s43 == (1i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Slt, v106, v71);
-    let v108 = b.konst(Width::new(128), 32u128);
-    let v109 = b.cmp(CmpOp::Sle, v71, v108);
-    let v110 = b.and(v107, v109);
-    let v112 = b.konst(Width::new(128), 1u128);
-    let v113 = b.bin(BinOp::Sub, v71, v112);
-    let v114 = b.bin(BinOp::LShr, v80, v113);
-    let v115 = b.extract(v114, 0, Width::new(1));
-    let v118 = b.konst(Width::new(1), 0x0);
-    let v119 = b.select(v110, v115, v118);
-    let v120 = b.bin(BinOp::LShr, v80, v71);
-    let s123: bool = s43 == (2i128);
-    let v125 = b.konst(Width::new(128), 0u128);
-    let v126 = b.cmp(CmpOp::Eq, v71, v125);
-    let v130 = b.konst(Width::new(128), 32u128);
-    let v131 = b.cmp(CmpOp::Sle, v130, v71);
-    let v133 = b.extract(v80, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::Sub, v71, v136);
-    let v138 = b.bin(BinOp::LShr, v80, v137);
-    let v139 = b.extract(v138, 0, Width::new(1));
-    let v140 = b.select(v131, v133, v139);
-    let v141 = b.konst(Width::new(1), 0x0);
-    let v142 = b.select(v126, v141, v140);
-    let v143 = b.bin(BinOp::AShr, v80, v71);
-    let s146: bool = s43 == (3i128);
-    let v149 = b.konst(Width::new(128), 31u128);
-    let v150 = b.bin(BinOp::And, v71, v149);
-    let v151 = b.bin(BinOp::LShr, v80, v150);
-    let v152 = b.konst(Width::new(128), 32u128);
-    let v153 = b.bin(BinOp::Sub, v152, v150);
-    let v154 = b.bin(BinOp::Shl, v80, v153);
-    let v155 = b.bin(BinOp::Or, v151, v154);
-    let v156 = b.extract(v155, 31, Width::new(1));
-    let v161 = b.konst(Width::new(128), 1u128);
-    let v162 = b.bin(BinOp::LShr, v80, v161);
-    let v163 = b.extract(v162, 0, Width::new(31));
-    let v164 = b.concat(v81, v163);
-    let v165 = b.extract(v80, 0, Width::new(1));
-    let v168 = if s146 { v156 } else { v165 };
-    let v169 = if s146 { v155 } else { v164 };
-    let v171 = if s123 { v142 } else { v168 };
-    let v172 = if s123 { v143 } else { v169 };
-    let v174 = if s104 { v119 } else { v171 };
-    let v175 = if s104 { v120 } else { v172 };
-    let v177 = if s85 { v100 } else { v174 };
-    let v178 = if s85 { v101 } else { v175 };
-    let v180 = b.select(v83, v81, v177);
-    let v181 = b.select(v83, v80, v178);
-    let s185: bool = s20 == (15i128);
-    let s186: bool = s19 && s185;
-    let s187: u128 = (pc >> 0) & 0xffffffff;
-    let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-    let v191 = st.r_read(b, s20 as u32);
-    let v192 = b.konst(Width::new(32), s188);
-    let v193 = if s186 { v192 } else { v191 };
-    let v194 = b.bin(BinOp::Xor, v193, v181);
-    let v195 = b.extract(v194, 31, Width::new(1));
+    let v101 = b.extract(v71, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v80, v101);
+    let s105: bool = s43 == (1i128);
+    let v107 = b.konst(Width::new(128), 0u128);
+    let v108 = b.cmp(CmpOp::Slt, v107, v71);
+    let v109 = b.konst(Width::new(128), 32u128);
+    let v110 = b.cmp(CmpOp::Sle, v71, v109);
+    let v111 = b.and(v108, v110);
+    let v113 = b.konst(Width::new(128), 1u128);
+    let v114 = b.bin(BinOp::Sub, v71, v113);
+    let v115 = b.bin(BinOp::LShr, v80, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v119 = b.konst(Width::new(1), 0x0);
+    let v120 = b.select(v111, v116, v119);
+    let v121 = b.extract(v71, 0, Width::new(32));
+    let v122 = b.bin(BinOp::LShr, v80, v121);
+    let s125: bool = s43 == (2i128);
+    let v127 = b.konst(Width::new(128), 0u128);
+    let v128 = b.cmp(CmpOp::Eq, v71, v127);
+    let v132 = b.konst(Width::new(128), 32u128);
+    let v133 = b.cmp(CmpOp::Sle, v132, v71);
+    let v135 = b.extract(v80, 31, Width::new(1));
+    let v138 = b.konst(Width::new(128), 1u128);
+    let v139 = b.bin(BinOp::Sub, v71, v138);
+    let v140 = b.bin(BinOp::LShr, v80, v139);
+    let v141 = b.extract(v140, 0, Width::new(1));
+    let v142 = b.select(v133, v135, v141);
+    let v143 = b.konst(Width::new(1), 0x0);
+    let v144 = b.select(v128, v143, v142);
+    let v145 = b.extract(v71, 0, Width::new(32));
+    let v146 = b.bin(BinOp::AShr, v80, v145);
+    let s149: bool = s43 == (3i128);
+    let v152 = b.konst(Width::new(128), 31u128);
+    let v153 = b.bin(BinOp::And, v71, v152);
+    let v154 = b.extract(v153, 0, Width::new(32));
+    let v155 = b.bin(BinOp::LShr, v80, v154);
+    let v156 = b.konst(Width::new(128), 32u128);
+    let v157 = b.bin(BinOp::Sub, v156, v153);
+    let v158 = b.extract(v157, 0, Width::new(32));
+    let v159 = b.bin(BinOp::Shl, v80, v158);
+    let v160 = b.bin(BinOp::Or, v155, v159);
+    let v161 = b.extract(v160, 31, Width::new(1));
+    let v166 = b.konst(Width::new(128), 1u128);
+    let v167 = b.extract(v166, 0, Width::new(32));
+    let v168 = b.bin(BinOp::LShr, v80, v167);
+    let v169 = b.extract(v168, 0, Width::new(31));
+    let v170 = b.concat(v81, v169);
+    let v171 = b.extract(v80, 0, Width::new(1));
+    let v174 = if s149 { v161 } else { v171 };
+    let v175 = if s149 { v160 } else { v170 };
+    let v177 = if s125 { v144 } else { v174 };
+    let v178 = if s125 { v146 } else { v175 };
+    let v180 = if s105 { v120 } else { v177 };
+    let v181 = if s105 { v122 } else { v178 };
+    let v183 = if s85 { v100 } else { v180 };
+    let v184 = if s85 { v102 } else { v181 };
+    let v186 = b.select(v83, v81, v183);
+    let v187 = b.select(v83, v80, v184);
+    let s191: bool = s20 == (15i128);
+    let s192: bool = s19 && s191;
+    let s193: u128 = (pc >> 0) & 0xffffffff;
+    let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+    let v197 = st.r_read(b, s20 as u32);
+    let v198 = b.konst(Width::new(32), s194);
+    let v199 = if s192 { v198 } else { v197 };
+    let v200 = b.bin(BinOp::Xor, v199, v187);
+    let v201 = b.extract(v200, 31, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v195, None);
+        st.set(b, regs::N, v201, None);
     }
-    let v196 = b.konst(Width::new(32), 0x0);
-    let v197 = b.cmp(CmpOp::Eq, v194, v196);
-    let v199 = b.konst(Width::new(1), 0x1);
-    let v200 = b.konst(Width::new(1), 0x0);
-    let v201 = b.select(v197, v199, v200);
+    let v202 = b.konst(Width::new(32), 0x0);
+    let v203 = b.cmp(CmpOp::Eq, v200, v202);
+    let v205 = b.konst(Width::new(1), 0x1);
+    let v206 = b.konst(Width::new(1), 0x0);
+    let v207 = b.select(v203, v205, v206);
     if s19 {
-        st.set(b, regs::Z, v201, None);
+        st.set(b, regs::Z, v207, None);
     }
     if s19 {
-        st.set(b, regs::C, v180, None);
+        st.set(b, regs::C, v186, None);
     }
     Ok(())
 }
@@ -15999,7 +16293,6 @@ pub(super) fn TST_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 16) & 0xf;
-    let s2: u128 = (w >> 0) & 0xfff;
     let s15: u128 = (w >> 12) & 0xf;
     let s16: bool = s15 == 0xfu128;
     if s16 {
@@ -16014,8 +16307,8 @@ pub(super) fn TST_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     }
     let s18: i128 = s1 as i128;
     let v19 = st.get(b, regs::C);
-    let s20: u128 = (s2 >> 0) & 0xff;
-    let s21: u128 = (s2 >> 8) & 0xf;
+    let s20: u128 = (w >> 0) & 0xff;
+    let s21: u128 = (w >> 8) & 0xf;
     let s22: i128 = s21 as i128;
     let s23: i128 = (2i128).wrapping_mul(s22);
     let s24: bool = s23 == (0i128);
@@ -16120,78 +16413,84 @@ pub(super) fn TST_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v93 = b.konst(Width::new(1), 0x0);
     let v94 = if s85 { v90 } else { v93 };
     let v95 = b.konst(Width::new(128), (s64) as u128);
-    let v96 = b.bin(BinOp::Shl, v75, v95);
-    let s99: bool = s65 == (1i128);
-    let s101: bool = s64 > (0i128);
-    let s102: bool = s64 <= (32i128);
-    let s103: bool = s101 && s102;
-    let s105: i128 = s64.wrapping_sub((1i128));
-    let v106 = b.konst(Width::new(128), (s105) as u128);
-    let v107 = b.bin(BinOp::LShr, v75, v106);
-    let v108 = b.extract(v107, 0, Width::new(1));
-    let v111 = b.konst(Width::new(1), 0x0);
-    let v112 = if s103 { v108 } else { v111 };
-    let v113 = b.konst(Width::new(128), (s64) as u128);
-    let v114 = b.bin(BinOp::LShr, v75, v113);
-    let s117: bool = s65 == (2i128);
-    let s119: bool = s64 == (0i128);
-    let s123: bool = s64 >= (32i128);
-    let v125 = b.extract(v75, 31, Width::new(1));
-    let s128: i128 = s64.wrapping_sub((1i128));
-    let v129 = b.konst(Width::new(128), (s128) as u128);
-    let v130 = b.bin(BinOp::LShr, v75, v129);
-    let v131 = b.extract(v130, 0, Width::new(1));
-    let v132 = if s123 { v125 } else { v131 };
-    let v133 = b.konst(Width::new(1), 0x0);
-    let v134 = if s119 { v133 } else { v132 };
-    let v135 = b.konst(Width::new(128), (s64) as u128);
-    let v136 = b.bin(BinOp::AShr, v75, v135);
-    let s139: bool = s65 == (3i128);
-    let s141: i128 = rt::fmod(s64, (32i128));
-    let v142 = b.konst(Width::new(128), (s141) as u128);
-    let v143 = b.bin(BinOp::LShr, v75, v142);
-    let s144: i128 = (32i128).wrapping_sub(s141);
+    let v96 = b.extract(v95, 0, Width::new(32));
+    let v97 = b.bin(BinOp::Shl, v75, v96);
+    let s100: bool = s65 == (1i128);
+    let s102: bool = s64 > (0i128);
+    let s103: bool = s64 <= (32i128);
+    let s104: bool = s102 && s103;
+    let s106: i128 = s64.wrapping_sub((1i128));
+    let v107 = b.konst(Width::new(128), (s106) as u128);
+    let v108 = b.bin(BinOp::LShr, v75, v107);
+    let v109 = b.extract(v108, 0, Width::new(1));
+    let v112 = b.konst(Width::new(1), 0x0);
+    let v113 = if s104 { v109 } else { v112 };
+    let v114 = b.konst(Width::new(128), (s64) as u128);
+    let v115 = b.extract(v114, 0, Width::new(32));
+    let v116 = b.bin(BinOp::LShr, v75, v115);
+    let s119: bool = s65 == (2i128);
+    let s121: bool = s64 == (0i128);
+    let s125: bool = s64 >= (32i128);
+    let v127 = b.extract(v75, 31, Width::new(1));
+    let s130: i128 = s64.wrapping_sub((1i128));
+    let v131 = b.konst(Width::new(128), (s130) as u128);
+    let v132 = b.bin(BinOp::LShr, v75, v131);
+    let v133 = b.extract(v132, 0, Width::new(1));
+    let v134 = if s125 { v127 } else { v133 };
+    let v135 = b.konst(Width::new(1), 0x0);
+    let v136 = if s121 { v135 } else { v134 };
+    let v137 = b.konst(Width::new(128), (s64) as u128);
+    let v138 = b.extract(v137, 0, Width::new(32));
+    let v139 = b.bin(BinOp::AShr, v75, v138);
+    let s142: bool = s65 == (3i128);
+    let s144: i128 = rt::fmod(s64, (32i128));
     let v145 = b.konst(Width::new(128), (s144) as u128);
-    let v146 = b.bin(BinOp::Shl, v75, v145);
-    let v147 = b.bin(BinOp::Or, v143, v146);
-    let v148 = b.extract(v147, 31, Width::new(1));
-    let v153 = b.konst(Width::new(128), 1u128);
-    let v154 = b.bin(BinOp::LShr, v75, v153);
-    let v155 = b.extract(v154, 0, Width::new(31));
-    let v156 = b.concat(v76, v155);
-    let v157 = b.extract(v75, 0, Width::new(1));
-    let v160 = if s139 { v148 } else { v157 };
-    let v161 = if s139 { v147 } else { v156 };
-    let v163 = if s117 { v134 } else { v160 };
-    let v164 = if s117 { v136 } else { v161 };
-    let v166 = if s99 { v112 } else { v163 };
-    let v167 = if s99 { v114 } else { v164 };
-    let v169 = if s81 { v94 } else { v166 };
-    let v170 = if s81 { v96 } else { v167 };
-    let v172 = if s77 { v76 } else { v169 };
-    let v173 = if s77 { v75 } else { v170 };
-    let s175: bool = s20 == (15i128);
-    let s176: bool = s19 && s175;
-    let s177: u128 = (pc >> 0) & 0xffffffff;
-    let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-    let v181 = st.r_read(b, s20 as u32);
-    let v182 = b.konst(Width::new(32), s178);
-    let v183 = if s176 { v182 } else { v181 };
-    let v184 = b.bin(BinOp::And, v183, v173);
-    let v185 = b.extract(v184, 31, Width::new(1));
+    let v146 = b.extract(v145, 0, Width::new(32));
+    let v147 = b.bin(BinOp::LShr, v75, v146);
+    let s148: i128 = (32i128).wrapping_sub(s144);
+    let v149 = b.konst(Width::new(128), (s148) as u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::Shl, v75, v150);
+    let v152 = b.bin(BinOp::Or, v147, v151);
+    let v153 = b.extract(v152, 31, Width::new(1));
+    let v158 = b.konst(Width::new(128), 1u128);
+    let v159 = b.extract(v158, 0, Width::new(32));
+    let v160 = b.bin(BinOp::LShr, v75, v159);
+    let v161 = b.extract(v160, 0, Width::new(31));
+    let v162 = b.concat(v76, v161);
+    let v163 = b.extract(v75, 0, Width::new(1));
+    let v166 = if s142 { v153 } else { v163 };
+    let v167 = if s142 { v152 } else { v162 };
+    let v169 = if s119 { v136 } else { v166 };
+    let v170 = if s119 { v139 } else { v167 };
+    let v172 = if s100 { v113 } else { v169 };
+    let v173 = if s100 { v116 } else { v170 };
+    let v175 = if s81 { v94 } else { v172 };
+    let v176 = if s81 { v97 } else { v173 };
+    let v178 = if s77 { v76 } else { v175 };
+    let v179 = if s77 { v75 } else { v176 };
+    let s181: bool = s20 == (15i128);
+    let s182: bool = s19 && s181;
+    let s183: u128 = (pc >> 0) & 0xffffffff;
+    let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+    let v187 = st.r_read(b, s20 as u32);
+    let v188 = b.konst(Width::new(32), s184);
+    let v189 = if s182 { v188 } else { v187 };
+    let v190 = b.bin(BinOp::And, v189, v179);
+    let v191 = b.extract(v190, 31, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v185, None);
+        st.set(b, regs::N, v191, None);
     }
-    let v186 = b.konst(Width::new(32), 0x0);
-    let v187 = b.cmp(CmpOp::Eq, v184, v186);
-    let v189 = b.konst(Width::new(1), 0x1);
-    let v190 = b.konst(Width::new(1), 0x0);
-    let v191 = b.select(v187, v189, v190);
+    let v192 = b.konst(Width::new(32), 0x0);
+    let v193 = b.cmp(CmpOp::Eq, v190, v192);
+    let v195 = b.konst(Width::new(1), 0x1);
+    let v196 = b.konst(Width::new(1), 0x0);
+    let v197 = b.select(v193, v195, v196);
     if s19 {
-        st.set(b, regs::Z, v191, None);
+        st.set(b, regs::Z, v197, None);
     }
     if s19 {
-        st.set(b, regs::C, v172, None);
+        st.set(b, regs::C, v178, None);
     }
     Ok(())
 }
@@ -16272,80 +16571,86 @@ pub(super) fn TST_rr_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v96 = b.extract(v95, 0, Width::new(1));
     let v99 = b.konst(Width::new(1), 0x0);
     let v100 = b.select(v91, v96, v99);
-    let v101 = b.bin(BinOp::Shl, v80, v71);
-    let s104: bool = s43 == (1i128);
-    let v106 = b.konst(Width::new(128), 0u128);
-    let v107 = b.cmp(CmpOp::Slt, v106, v71);
-    let v108 = b.konst(Width::new(128), 32u128);
-    let v109 = b.cmp(CmpOp::Sle, v71, v108);
-    let v110 = b.and(v107, v109);
-    let v112 = b.konst(Width::new(128), 1u128);
-    let v113 = b.bin(BinOp::Sub, v71, v112);
-    let v114 = b.bin(BinOp::LShr, v80, v113);
-    let v115 = b.extract(v114, 0, Width::new(1));
-    let v118 = b.konst(Width::new(1), 0x0);
-    let v119 = b.select(v110, v115, v118);
-    let v120 = b.bin(BinOp::LShr, v80, v71);
-    let s123: bool = s43 == (2i128);
-    let v125 = b.konst(Width::new(128), 0u128);
-    let v126 = b.cmp(CmpOp::Eq, v71, v125);
-    let v130 = b.konst(Width::new(128), 32u128);
-    let v131 = b.cmp(CmpOp::Sle, v130, v71);
-    let v133 = b.extract(v80, 31, Width::new(1));
-    let v136 = b.konst(Width::new(128), 1u128);
-    let v137 = b.bin(BinOp::Sub, v71, v136);
-    let v138 = b.bin(BinOp::LShr, v80, v137);
-    let v139 = b.extract(v138, 0, Width::new(1));
-    let v140 = b.select(v131, v133, v139);
-    let v141 = b.konst(Width::new(1), 0x0);
-    let v142 = b.select(v126, v141, v140);
-    let v143 = b.bin(BinOp::AShr, v80, v71);
-    let s146: bool = s43 == (3i128);
-    let v149 = b.konst(Width::new(128), 31u128);
-    let v150 = b.bin(BinOp::And, v71, v149);
-    let v151 = b.bin(BinOp::LShr, v80, v150);
-    let v152 = b.konst(Width::new(128), 32u128);
-    let v153 = b.bin(BinOp::Sub, v152, v150);
-    let v154 = b.bin(BinOp::Shl, v80, v153);
-    let v155 = b.bin(BinOp::Or, v151, v154);
-    let v156 = b.extract(v155, 31, Width::new(1));
-    let v161 = b.konst(Width::new(128), 1u128);
-    let v162 = b.bin(BinOp::LShr, v80, v161);
-    let v163 = b.extract(v162, 0, Width::new(31));
-    let v164 = b.concat(v81, v163);
-    let v165 = b.extract(v80, 0, Width::new(1));
-    let v168 = if s146 { v156 } else { v165 };
-    let v169 = if s146 { v155 } else { v164 };
-    let v171 = if s123 { v142 } else { v168 };
-    let v172 = if s123 { v143 } else { v169 };
-    let v174 = if s104 { v119 } else { v171 };
-    let v175 = if s104 { v120 } else { v172 };
-    let v177 = if s85 { v100 } else { v174 };
-    let v178 = if s85 { v101 } else { v175 };
-    let v180 = b.select(v83, v81, v177);
-    let v181 = b.select(v83, v80, v178);
-    let s185: bool = s20 == (15i128);
-    let s186: bool = s19 && s185;
-    let s187: u128 = (pc >> 0) & 0xffffffff;
-    let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-    let v191 = st.r_read(b, s20 as u32);
-    let v192 = b.konst(Width::new(32), s188);
-    let v193 = if s186 { v192 } else { v191 };
-    let v194 = b.bin(BinOp::And, v193, v181);
-    let v195 = b.extract(v194, 31, Width::new(1));
+    let v101 = b.extract(v71, 0, Width::new(32));
+    let v102 = b.bin(BinOp::Shl, v80, v101);
+    let s105: bool = s43 == (1i128);
+    let v107 = b.konst(Width::new(128), 0u128);
+    let v108 = b.cmp(CmpOp::Slt, v107, v71);
+    let v109 = b.konst(Width::new(128), 32u128);
+    let v110 = b.cmp(CmpOp::Sle, v71, v109);
+    let v111 = b.and(v108, v110);
+    let v113 = b.konst(Width::new(128), 1u128);
+    let v114 = b.bin(BinOp::Sub, v71, v113);
+    let v115 = b.bin(BinOp::LShr, v80, v114);
+    let v116 = b.extract(v115, 0, Width::new(1));
+    let v119 = b.konst(Width::new(1), 0x0);
+    let v120 = b.select(v111, v116, v119);
+    let v121 = b.extract(v71, 0, Width::new(32));
+    let v122 = b.bin(BinOp::LShr, v80, v121);
+    let s125: bool = s43 == (2i128);
+    let v127 = b.konst(Width::new(128), 0u128);
+    let v128 = b.cmp(CmpOp::Eq, v71, v127);
+    let v132 = b.konst(Width::new(128), 32u128);
+    let v133 = b.cmp(CmpOp::Sle, v132, v71);
+    let v135 = b.extract(v80, 31, Width::new(1));
+    let v138 = b.konst(Width::new(128), 1u128);
+    let v139 = b.bin(BinOp::Sub, v71, v138);
+    let v140 = b.bin(BinOp::LShr, v80, v139);
+    let v141 = b.extract(v140, 0, Width::new(1));
+    let v142 = b.select(v133, v135, v141);
+    let v143 = b.konst(Width::new(1), 0x0);
+    let v144 = b.select(v128, v143, v142);
+    let v145 = b.extract(v71, 0, Width::new(32));
+    let v146 = b.bin(BinOp::AShr, v80, v145);
+    let s149: bool = s43 == (3i128);
+    let v152 = b.konst(Width::new(128), 31u128);
+    let v153 = b.bin(BinOp::And, v71, v152);
+    let v154 = b.extract(v153, 0, Width::new(32));
+    let v155 = b.bin(BinOp::LShr, v80, v154);
+    let v156 = b.konst(Width::new(128), 32u128);
+    let v157 = b.bin(BinOp::Sub, v156, v153);
+    let v158 = b.extract(v157, 0, Width::new(32));
+    let v159 = b.bin(BinOp::Shl, v80, v158);
+    let v160 = b.bin(BinOp::Or, v155, v159);
+    let v161 = b.extract(v160, 31, Width::new(1));
+    let v166 = b.konst(Width::new(128), 1u128);
+    let v167 = b.extract(v166, 0, Width::new(32));
+    let v168 = b.bin(BinOp::LShr, v80, v167);
+    let v169 = b.extract(v168, 0, Width::new(31));
+    let v170 = b.concat(v81, v169);
+    let v171 = b.extract(v80, 0, Width::new(1));
+    let v174 = if s149 { v161 } else { v171 };
+    let v175 = if s149 { v160 } else { v170 };
+    let v177 = if s125 { v144 } else { v174 };
+    let v178 = if s125 { v146 } else { v175 };
+    let v180 = if s105 { v120 } else { v177 };
+    let v181 = if s105 { v122 } else { v178 };
+    let v183 = if s85 { v100 } else { v180 };
+    let v184 = if s85 { v102 } else { v181 };
+    let v186 = b.select(v83, v81, v183);
+    let v187 = b.select(v83, v80, v184);
+    let s191: bool = s20 == (15i128);
+    let s192: bool = s19 && s191;
+    let s193: u128 = (pc >> 0) & 0xffffffff;
+    let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+    let v197 = st.r_read(b, s20 as u32);
+    let v198 = b.konst(Width::new(32), s194);
+    let v199 = if s192 { v198 } else { v197 };
+    let v200 = b.bin(BinOp::And, v199, v187);
+    let v201 = b.extract(v200, 31, Width::new(1));
     if s19 {
-        st.set(b, regs::N, v195, None);
+        st.set(b, regs::N, v201, None);
     }
-    let v196 = b.konst(Width::new(32), 0x0);
-    let v197 = b.cmp(CmpOp::Eq, v194, v196);
-    let v199 = b.konst(Width::new(1), 0x1);
-    let v200 = b.konst(Width::new(1), 0x0);
-    let v201 = b.select(v197, v199, v200);
+    let v202 = b.konst(Width::new(32), 0x0);
+    let v203 = b.cmp(CmpOp::Eq, v200, v202);
+    let v205 = b.konst(Width::new(1), 0x1);
+    let v206 = b.konst(Width::new(1), 0x0);
+    let v207 = b.select(v203, v205, v206);
     if s19 {
-        st.set(b, regs::Z, v201, None);
+        st.set(b, regs::Z, v207, None);
     }
     if s19 {
-        st.set(b, regs::C, v180, None);
+        st.set(b, regs::C, v186, None);
     }
     Ok(())
 }
@@ -16499,10 +16804,9 @@ pub(super) fn MSR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 22) & 0x1;
     let s2: u128 = (w >> 16) & 0xf;
-    let s3: u128 = (w >> 0) & 0xfff;
     st.cond_guard(b, ((w >> 28) & 0xf));
-    let s9: u128 = (s3 >> 0) & 0xff;
-    let s10: u128 = (s3 >> 8) & 0xf;
+    let s9: u128 = (w >> 0) & 0xff;
+    let s10: u128 = (w >> 8) & 0xf;
     let s11: i128 = s10 as i128;
     let s12: i128 = (2i128).wrapping_mul(s11);
     let s13: bool = s12 == (0i128);
@@ -16844,55 +17148,57 @@ pub(super) fn LDR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v52 = b.cmp(CmpOp::Eq, v50, v51);
             let v55 = b.konst(Width::new(128), 31u128);
             let v56 = b.bin(BinOp::And, v50, v55);
-            let v57 = b.bin(BinOp::LShr, v46, v56);
-            let v58 = b.konst(Width::new(128), 32u128);
-            let v59 = b.bin(BinOp::Sub, v58, v56);
-            let v60 = b.bin(BinOp::Shl, v46, v59);
-            let v61 = b.bin(BinOp::Or, v57, v60);
-            let v62 = b.select(v52, v46, v61);
+            let v57 = b.extract(v56, 0, Width::new(32));
+            let v58 = b.bin(BinOp::LShr, v46, v57);
+            let v59 = b.konst(Width::new(128), 32u128);
+            let v60 = b.bin(BinOp::Sub, v59, v56);
+            let v61 = b.extract(v60, 0, Width::new(32));
+            let v62 = b.bin(BinOp::Shl, v46, v61);
+            let v63 = b.bin(BinOp::Or, v58, v62);
+            let v64 = b.select(v52, v46, v63);
             st.r_set(b, s8 as u32, v35, None);
-            let s63: bool = s7 == (15i128);
-            let v64 = b.extract(v42, 0, Width::new(2));
-            let v65 = b.konst(Width::new(2), 0x0);
-            let v66 = b.cmp(CmpOp::Eq, v64, v65);
-            let v67 = b.extract(v62, 0, Width::new(1));
-            if s63 {
-                st.set_thumb(b, v67, Some(v66));
+            let s65: bool = s7 == (15i128);
+            let v66 = b.extract(v42, 0, Width::new(2));
+            let v67 = b.konst(Width::new(2), 0x0);
+            let v68 = b.cmp(CmpOp::Eq, v66, v67);
+            let v69 = b.extract(v64, 0, Width::new(1));
+            if s65 {
+                st.set_thumb(b, v69, Some(v68));
             }
-            let v68 = b.extract(v62, 0, Width::new(1));
-            let v69 = b.konst(Width::new(1), 0x1);
-            let v70 = b.cmp(CmpOp::Eq, v68, v69);
-            let v72 = b.extract(v62, 1, Width::new(31));
-            let v73 = b.konst(Width::new(1), 0x0);
-            let v74 = b.concat(v72, v73);
-            let v77 = b.extract(v62, 2, Width::new(30));
-            let v78 = b.konst(Width::new(2), 0x0);
-            let v79 = b.concat(v77, v78);
-            let v80 = b.select(v70, v74, v79);
-            if s63 {
-                st.branch(b, Target::Dynamic(v80), Kind::Jump, Some(v66));
+            let v70 = b.extract(v64, 0, Width::new(1));
+            let v71 = b.konst(Width::new(1), 0x1);
+            let v72 = b.cmp(CmpOp::Eq, v70, v71);
+            let v74 = b.extract(v64, 1, Width::new(31));
+            let v75 = b.konst(Width::new(1), 0x0);
+            let v76 = b.concat(v74, v75);
+            let v79 = b.extract(v64, 2, Width::new(30));
+            let v80 = b.konst(Width::new(2), 0x0);
+            let v81 = b.concat(v79, v80);
+            let v82 = b.select(v72, v76, v81);
+            if s65 {
+                st.branch(b, Target::Dynamic(v82), Kind::Jump, Some(v68));
             }
-            let v81 = b.not(v66);
-            let v82 = b.extract(v62, 0, Width::new(1));
-            if s63 {
-                st.set_thumb(b, v82, Some(v81));
+            let v83 = b.not(v68);
+            let v84 = b.extract(v64, 0, Width::new(1));
+            if s65 {
+                st.set_thumb(b, v84, Some(v83));
             }
-            let v83 = b.extract(v62, 0, Width::new(1));
-            let v84 = b.konst(Width::new(1), 0x1);
-            let v85 = b.cmp(CmpOp::Eq, v83, v84);
-            let v87 = b.extract(v62, 1, Width::new(31));
-            let v88 = b.konst(Width::new(1), 0x0);
-            let v89 = b.concat(v87, v88);
-            let v92 = b.extract(v62, 2, Width::new(30));
-            let v93 = b.konst(Width::new(2), 0x0);
-            let v94 = b.concat(v92, v93);
-            let v95 = b.select(v85, v89, v94);
-            if s63 {
-                st.branch(b, Target::Dynamic(v95), Kind::Jump, Some(v81));
+            let v85 = b.extract(v64, 0, Width::new(1));
+            let v86 = b.konst(Width::new(1), 0x1);
+            let v87 = b.cmp(CmpOp::Eq, v85, v86);
+            let v89 = b.extract(v64, 1, Width::new(31));
+            let v90 = b.konst(Width::new(1), 0x0);
+            let v91 = b.concat(v89, v90);
+            let v94 = b.extract(v64, 2, Width::new(30));
+            let v95 = b.konst(Width::new(2), 0x0);
+            let v96 = b.concat(v94, v95);
+            let v97 = b.select(v87, v91, v96);
+            if s65 {
+                st.branch(b, Target::Dynamic(v97), Kind::Jump, Some(v83));
             }
-            let s96: bool = !s63;
-            if s96 {
-                st.r_set(b, s7 as u32, v62, None);
+            let s98: bool = !s65;
+            if s98 {
+                st.r_set(b, s7 as u32, v64, None);
             }
             Ok(())
         }
@@ -16945,14 +17251,16 @@ pub(super) fn LDR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v54 = b.cmp(CmpOp::Eq, v52, v53);
             let v57 = b.konst(Width::new(128), 31u128);
             let v58 = b.bin(BinOp::And, v52, v57);
-            let v59 = b.bin(BinOp::LShr, v48, v58);
-            let v60 = b.konst(Width::new(128), 32u128);
-            let v61 = b.bin(BinOp::Sub, v60, v58);
-            let v62 = b.bin(BinOp::Shl, v48, v61);
-            let v63 = b.bin(BinOp::Or, v59, v62);
-            let v64 = b.select(v54, v48, v63);
+            let v59 = b.extract(v58, 0, Width::new(32));
+            let v60 = b.bin(BinOp::LShr, v48, v59);
+            let v61 = b.konst(Width::new(128), 32u128);
+            let v62 = b.bin(BinOp::Sub, v61, v58);
+            let v63 = b.extract(v62, 0, Width::new(32));
+            let v64 = b.bin(BinOp::Shl, v48, v63);
+            let v65 = b.bin(BinOp::Or, v60, v64);
+            let v66 = b.select(v54, v48, v65);
             st.r_set(b, s6 as u32, v37, None);
-            st.r_set(b, s5 as u32, v64, None);
+            st.r_set(b, s5 as u32, v66, None);
             Ok(())
         }
         0x01000000 => {
@@ -16998,54 +17306,56 @@ pub(super) fn LDR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v45 = b.cmp(CmpOp::Eq, v43, v44);
             let v48 = b.konst(Width::new(128), 31u128);
             let v49 = b.bin(BinOp::And, v43, v48);
-            let v50 = b.bin(BinOp::LShr, v39, v49);
-            let v51 = b.konst(Width::new(128), 32u128);
-            let v52 = b.bin(BinOp::Sub, v51, v49);
-            let v53 = b.bin(BinOp::Shl, v39, v52);
-            let v54 = b.bin(BinOp::Or, v50, v53);
-            let v55 = b.select(v45, v39, v54);
-            let s56: bool = s7 == (15i128);
-            let v57 = b.extract(v33, 0, Width::new(2));
-            let v58 = b.konst(Width::new(2), 0x0);
-            let v59 = b.cmp(CmpOp::Eq, v57, v58);
-            let v60 = b.extract(v55, 0, Width::new(1));
-            if s56 {
-                st.set_thumb(b, v60, Some(v59));
+            let v50 = b.extract(v49, 0, Width::new(32));
+            let v51 = b.bin(BinOp::LShr, v39, v50);
+            let v52 = b.konst(Width::new(128), 32u128);
+            let v53 = b.bin(BinOp::Sub, v52, v49);
+            let v54 = b.extract(v53, 0, Width::new(32));
+            let v55 = b.bin(BinOp::Shl, v39, v54);
+            let v56 = b.bin(BinOp::Or, v51, v55);
+            let v57 = b.select(v45, v39, v56);
+            let s58: bool = s7 == (15i128);
+            let v59 = b.extract(v33, 0, Width::new(2));
+            let v60 = b.konst(Width::new(2), 0x0);
+            let v61 = b.cmp(CmpOp::Eq, v59, v60);
+            let v62 = b.extract(v57, 0, Width::new(1));
+            if s58 {
+                st.set_thumb(b, v62, Some(v61));
             }
-            let v61 = b.extract(v55, 0, Width::new(1));
-            let v62 = b.konst(Width::new(1), 0x1);
-            let v63 = b.cmp(CmpOp::Eq, v61, v62);
-            let v65 = b.extract(v55, 1, Width::new(31));
-            let v66 = b.konst(Width::new(1), 0x0);
-            let v67 = b.concat(v65, v66);
-            let v70 = b.extract(v55, 2, Width::new(30));
-            let v71 = b.konst(Width::new(2), 0x0);
-            let v72 = b.concat(v70, v71);
-            let v73 = b.select(v63, v67, v72);
-            if s56 {
-                st.branch(b, Target::Dynamic(v73), Kind::Jump, Some(v59));
+            let v63 = b.extract(v57, 0, Width::new(1));
+            let v64 = b.konst(Width::new(1), 0x1);
+            let v65 = b.cmp(CmpOp::Eq, v63, v64);
+            let v67 = b.extract(v57, 1, Width::new(31));
+            let v68 = b.konst(Width::new(1), 0x0);
+            let v69 = b.concat(v67, v68);
+            let v72 = b.extract(v57, 2, Width::new(30));
+            let v73 = b.konst(Width::new(2), 0x0);
+            let v74 = b.concat(v72, v73);
+            let v75 = b.select(v65, v69, v74);
+            if s58 {
+                st.branch(b, Target::Dynamic(v75), Kind::Jump, Some(v61));
             }
-            let v74 = b.not(v59);
-            let v75 = b.extract(v55, 0, Width::new(1));
-            if s56 {
-                st.set_thumb(b, v75, Some(v74));
+            let v76 = b.not(v61);
+            let v77 = b.extract(v57, 0, Width::new(1));
+            if s58 {
+                st.set_thumb(b, v77, Some(v76));
             }
-            let v76 = b.extract(v55, 0, Width::new(1));
-            let v77 = b.konst(Width::new(1), 0x1);
-            let v78 = b.cmp(CmpOp::Eq, v76, v77);
-            let v80 = b.extract(v55, 1, Width::new(31));
-            let v81 = b.konst(Width::new(1), 0x0);
-            let v82 = b.concat(v80, v81);
-            let v85 = b.extract(v55, 2, Width::new(30));
-            let v86 = b.konst(Width::new(2), 0x0);
-            let v87 = b.concat(v85, v86);
-            let v88 = b.select(v78, v82, v87);
-            if s56 {
-                st.branch(b, Target::Dynamic(v88), Kind::Jump, Some(v74));
+            let v78 = b.extract(v57, 0, Width::new(1));
+            let v79 = b.konst(Width::new(1), 0x1);
+            let v80 = b.cmp(CmpOp::Eq, v78, v79);
+            let v82 = b.extract(v57, 1, Width::new(31));
+            let v83 = b.konst(Width::new(1), 0x0);
+            let v84 = b.concat(v82, v83);
+            let v87 = b.extract(v57, 2, Width::new(30));
+            let v88 = b.konst(Width::new(2), 0x0);
+            let v89 = b.concat(v87, v88);
+            let v90 = b.select(v80, v84, v89);
+            if s58 {
+                st.branch(b, Target::Dynamic(v90), Kind::Jump, Some(v76));
             }
-            let s89: bool = !s56;
-            if s89 {
-                st.r_set(b, s7 as u32, v55, None);
+            let s91: bool = !s58;
+            if s91 {
+                st.r_set(b, s7 as u32, v57, None);
             }
             Ok(())
         }
@@ -17092,55 +17402,57 @@ pub(super) fn LDR_i_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let v45 = b.cmp(CmpOp::Eq, v43, v44);
             let v48 = b.konst(Width::new(128), 31u128);
             let v49 = b.bin(BinOp::And, v43, v48);
-            let v50 = b.bin(BinOp::LShr, v39, v49);
-            let v51 = b.konst(Width::new(128), 32u128);
-            let v52 = b.bin(BinOp::Sub, v51, v49);
-            let v53 = b.bin(BinOp::Shl, v39, v52);
-            let v54 = b.bin(BinOp::Or, v50, v53);
-            let v55 = b.select(v45, v39, v54);
+            let v50 = b.extract(v49, 0, Width::new(32));
+            let v51 = b.bin(BinOp::LShr, v39, v50);
+            let v52 = b.konst(Width::new(128), 32u128);
+            let v53 = b.bin(BinOp::Sub, v52, v49);
+            let v54 = b.extract(v53, 0, Width::new(32));
+            let v55 = b.bin(BinOp::Shl, v39, v54);
+            let v56 = b.bin(BinOp::Or, v51, v55);
+            let v57 = b.select(v45, v39, v56);
             st.r_set(b, s8 as u32, v35, None);
-            let s56: bool = s7 == (15i128);
-            let v57 = b.extract(v35, 0, Width::new(2));
-            let v58 = b.konst(Width::new(2), 0x0);
-            let v59 = b.cmp(CmpOp::Eq, v57, v58);
-            let v60 = b.extract(v55, 0, Width::new(1));
-            if s56 {
-                st.set_thumb(b, v60, Some(v59));
+            let s58: bool = s7 == (15i128);
+            let v59 = b.extract(v35, 0, Width::new(2));
+            let v60 = b.konst(Width::new(2), 0x0);
+            let v61 = b.cmp(CmpOp::Eq, v59, v60);
+            let v62 = b.extract(v57, 0, Width::new(1));
+            if s58 {
+                st.set_thumb(b, v62, Some(v61));
             }
-            let v61 = b.extract(v55, 0, Width::new(1));
-            let v62 = b.konst(Width::new(1), 0x1);
-            let v63 = b.cmp(CmpOp::Eq, v61, v62);
-            let v65 = b.extract(v55, 1, Width::new(31));
-            let v66 = b.konst(Width::new(1), 0x0);
-            let v67 = b.concat(v65, v66);
-            let v70 = b.extract(v55, 2, Width::new(30));
-            let v71 = b.konst(Width::new(2), 0x0);
-            let v72 = b.concat(v70, v71);
-            let v73 = b.select(v63, v67, v72);
-            if s56 {
-                st.branch(b, Target::Dynamic(v73), Kind::Jump, Some(v59));
+            let v63 = b.extract(v57, 0, Width::new(1));
+            let v64 = b.konst(Width::new(1), 0x1);
+            let v65 = b.cmp(CmpOp::Eq, v63, v64);
+            let v67 = b.extract(v57, 1, Width::new(31));
+            let v68 = b.konst(Width::new(1), 0x0);
+            let v69 = b.concat(v67, v68);
+            let v72 = b.extract(v57, 2, Width::new(30));
+            let v73 = b.konst(Width::new(2), 0x0);
+            let v74 = b.concat(v72, v73);
+            let v75 = b.select(v65, v69, v74);
+            if s58 {
+                st.branch(b, Target::Dynamic(v75), Kind::Jump, Some(v61));
             }
-            let v74 = b.not(v59);
-            let v75 = b.extract(v55, 0, Width::new(1));
-            if s56 {
-                st.set_thumb(b, v75, Some(v74));
+            let v76 = b.not(v61);
+            let v77 = b.extract(v57, 0, Width::new(1));
+            if s58 {
+                st.set_thumb(b, v77, Some(v76));
             }
-            let v76 = b.extract(v55, 0, Width::new(1));
-            let v77 = b.konst(Width::new(1), 0x1);
-            let v78 = b.cmp(CmpOp::Eq, v76, v77);
-            let v80 = b.extract(v55, 1, Width::new(31));
-            let v81 = b.konst(Width::new(1), 0x0);
-            let v82 = b.concat(v80, v81);
-            let v85 = b.extract(v55, 2, Width::new(30));
-            let v86 = b.konst(Width::new(2), 0x0);
-            let v87 = b.concat(v85, v86);
-            let v88 = b.select(v78, v82, v87);
-            if s56 {
-                st.branch(b, Target::Dynamic(v88), Kind::Jump, Some(v74));
+            let v78 = b.extract(v57, 0, Width::new(1));
+            let v79 = b.konst(Width::new(1), 0x1);
+            let v80 = b.cmp(CmpOp::Eq, v78, v79);
+            let v82 = b.extract(v57, 1, Width::new(31));
+            let v83 = b.konst(Width::new(1), 0x0);
+            let v84 = b.concat(v82, v83);
+            let v87 = b.extract(v57, 2, Width::new(30));
+            let v88 = b.konst(Width::new(2), 0x0);
+            let v89 = b.concat(v87, v88);
+            let v90 = b.select(v80, v84, v89);
+            if s58 {
+                st.branch(b, Target::Dynamic(v90), Kind::Jump, Some(v76));
             }
-            let s89: bool = !s56;
-            if s89 {
-                st.r_set(b, s7 as u32, v55, None);
+            let s91: bool = !s58;
+            if s91 {
+                st.r_set(b, s7 as u32, v57, None);
             }
             Ok(())
         }
@@ -17203,14 +17515,16 @@ pub(super) fn LDRT_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let v54 = b.cmp(CmpOp::Eq, v52, v53);
     let v57 = b.konst(Width::new(128), 31u128);
     let v58 = b.bin(BinOp::And, v52, v57);
-    let v59 = b.bin(BinOp::LShr, v48, v58);
-    let v60 = b.konst(Width::new(128), 32u128);
-    let v61 = b.bin(BinOp::Sub, v60, v58);
-    let v62 = b.bin(BinOp::Shl, v48, v61);
-    let v63 = b.bin(BinOp::Or, v59, v62);
-    let v64 = b.select(v54, v48, v63);
+    let v59 = b.extract(v58, 0, Width::new(32));
+    let v60 = b.bin(BinOp::LShr, v48, v59);
+    let v61 = b.konst(Width::new(128), 32u128);
+    let v62 = b.bin(BinOp::Sub, v61, v58);
+    let v63 = b.extract(v62, 0, Width::new(32));
+    let v64 = b.bin(BinOp::Shl, v48, v63);
+    let v65 = b.bin(BinOp::Or, v60, v64);
+    let v66 = b.select(v54, v48, v65);
     st.r_set(b, s6 as u32, v37, None);
-    st.r_set(b, s5 as u32, v64, None);
+    st.r_set(b, s5 as u32, v66, None);
     Ok(())
 }
 
@@ -17832,60 +18146,66 @@ pub(super) fn LDRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s8 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s8 as u32);
-            let v193 = b.konst(Width::new(32), s190);
-            let v194 = if s188 { v193 } else { v192 };
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s8 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s8 as u32);
+            let v199 = b.konst(Width::new(32), s196);
+            let v200 = if s194 { v199 } else { v198 };
             st.data(false, 1);
-            let v195 = b.load(v194, Width::new(8), Endian::Little, Order::Plain);
+            let v201 = b.load(v200, Width::new(8), Endian::Little, Order::Plain);
             st.internal(1);
-            let v196 = b.zext(v195, Width::new(32));
-            st.r_set(b, s8 as u32, v187, None);
-            st.r_set(b, s7 as u32, v196, None);
+            let v202 = b.zext(v201, Width::new(32));
+            st.r_set(b, s8 as u32, v193, None);
+            st.r_set(b, s7 as u32, v202, None);
             Ok(())
         }
         0x00200000 => {
@@ -17930,60 +18250,66 @@ pub(super) fn LDRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s8 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s8 as u32);
-            let v193 = b.konst(Width::new(32), s190);
-            let v194 = if s188 { v193 } else { v192 };
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s8 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s8 as u32);
+            let v199 = b.konst(Width::new(32), s196);
+            let v200 = if s194 { v199 } else { v198 };
             st.data(false, 1);
-            let v195 = b.load(v194, Width::new(8), Endian::Little, Order::Plain);
+            let v201 = b.load(v200, Width::new(8), Endian::Little, Order::Plain);
             st.internal(1);
-            let v196 = b.zext(v195, Width::new(32));
-            st.r_set(b, s8 as u32, v187, None);
-            st.r_set(b, s7 as u32, v196, None);
+            let v202 = b.zext(v201, Width::new(32));
+            st.r_set(b, s8 as u32, v193, None);
+            st.r_set(b, s7 as u32, v202, None);
             Ok(())
         }
         0x01000000 => {
@@ -18028,53 +18354,59 @@ pub(super) fn LDRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s66: bool = s51 == (0i128);
             let s68: bool = s52 == (0i128);
             let v82 = b.konst(Width::new(128), (s51) as u128);
-            let v83 = b.bin(BinOp::Shl, v64, v82);
-            let s86: bool = s52 == (1i128);
-            let v100 = b.konst(Width::new(128), (s51) as u128);
-            let v101 = b.bin(BinOp::LShr, v64, v100);
-            let s104: bool = s52 == (2i128);
-            let v122 = b.konst(Width::new(128), (s51) as u128);
-            let v123 = b.bin(BinOp::AShr, v64, v122);
-            let s126: bool = s52 == (3i128);
-            let s128: i128 = rt::fmod(s51, (32i128));
-            let v129 = b.konst(Width::new(128), (s128) as u128);
-            let v130 = b.bin(BinOp::LShr, v64, v129);
-            let s131: i128 = (32i128).wrapping_sub(s128);
+            let v83 = b.extract(v82, 0, Width::new(32));
+            let v84 = b.bin(BinOp::Shl, v64, v83);
+            let s87: bool = s52 == (1i128);
+            let v101 = b.konst(Width::new(128), (s51) as u128);
+            let v102 = b.extract(v101, 0, Width::new(32));
+            let v103 = b.bin(BinOp::LShr, v64, v102);
+            let s106: bool = s52 == (2i128);
+            let v124 = b.konst(Width::new(128), (s51) as u128);
+            let v125 = b.extract(v124, 0, Width::new(32));
+            let v126 = b.bin(BinOp::AShr, v64, v125);
+            let s129: bool = s52 == (3i128);
+            let s131: i128 = rt::fmod(s51, (32i128));
             let v132 = b.konst(Width::new(128), (s131) as u128);
-            let v133 = b.bin(BinOp::Shl, v64, v132);
-            let v134 = b.bin(BinOp::Or, v130, v133);
-            let v140 = b.konst(Width::new(128), 1u128);
-            let v141 = b.bin(BinOp::LShr, v64, v140);
-            let v142 = b.extract(v141, 0, Width::new(31));
-            let v143 = b.concat(v65, v142);
-            let v148 = if s126 { v134 } else { v143 };
-            let v151 = if s104 { v123 } else { v148 };
-            let v154 = if s86 { v101 } else { v151 };
-            let v157 = if s68 { v83 } else { v154 };
-            let v160 = if s66 { v64 } else { v157 };
-            let s162: bool = s8 == (15i128);
-            let s163: bool = s10 && s162;
-            let s164: u128 = (pc >> 0) & 0xffffffff;
-            let s165: u128 = s164.wrapping_add(0x8u128) & 0xffffffff;
-            let v168 = st.r_read(b, s8 as u32);
-            let v169 = b.konst(Width::new(32), s165);
-            let v170 = if s163 { v169 } else { v168 };
-            let v171 = b.bin(BinOp::Add, v170, v160);
-            let s172: bool = !s10;
-            let s173: bool = s8 == (15i128);
-            let s174: bool = s172 && s173;
-            let s175: u128 = (pc >> 0) & 0xffffffff;
-            let s176: u128 = s175.wrapping_add(0x8u128) & 0xffffffff;
-            let v179 = st.r_read(b, s8 as u32);
-            let v180 = b.konst(Width::new(32), s176);
-            let v181 = if s174 { v180 } else { v179 };
-            let v182 = b.bin(BinOp::Sub, v181, v160);
-            let v183 = if s10 { v171 } else { v182 };
+            let v133 = b.extract(v132, 0, Width::new(32));
+            let v134 = b.bin(BinOp::LShr, v64, v133);
+            let s135: i128 = (32i128).wrapping_sub(s131);
+            let v136 = b.konst(Width::new(128), (s135) as u128);
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::Shl, v64, v137);
+            let v139 = b.bin(BinOp::Or, v134, v138);
+            let v145 = b.konst(Width::new(128), 1u128);
+            let v146 = b.extract(v145, 0, Width::new(32));
+            let v147 = b.bin(BinOp::LShr, v64, v146);
+            let v148 = b.extract(v147, 0, Width::new(31));
+            let v149 = b.concat(v65, v148);
+            let v154 = if s129 { v139 } else { v149 };
+            let v157 = if s106 { v126 } else { v154 };
+            let v160 = if s87 { v103 } else { v157 };
+            let v163 = if s68 { v84 } else { v160 };
+            let v166 = if s66 { v64 } else { v163 };
+            let s168: bool = s8 == (15i128);
+            let s169: bool = s10 && s168;
+            let s170: u128 = (pc >> 0) & 0xffffffff;
+            let s171: u128 = s170.wrapping_add(0x8u128) & 0xffffffff;
+            let v174 = st.r_read(b, s8 as u32);
+            let v175 = b.konst(Width::new(32), s171);
+            let v176 = if s169 { v175 } else { v174 };
+            let v177 = b.bin(BinOp::Add, v176, v166);
+            let s178: bool = !s10;
+            let s179: bool = s8 == (15i128);
+            let s180: bool = s178 && s179;
+            let s181: u128 = (pc >> 0) & 0xffffffff;
+            let s182: u128 = s181.wrapping_add(0x8u128) & 0xffffffff;
+            let v185 = st.r_read(b, s8 as u32);
+            let v186 = b.konst(Width::new(32), s182);
+            let v187 = if s180 { v186 } else { v185 };
+            let v188 = b.bin(BinOp::Sub, v187, v166);
+            let v189 = if s10 { v177 } else { v188 };
             st.data(false, 1);
-            let v186 = b.load(v183, Width::new(8), Endian::Little, Order::Plain);
+            let v192 = b.load(v189, Width::new(8), Endian::Little, Order::Plain);
             st.internal(1);
-            let v187 = b.zext(v186, Width::new(32));
-            st.r_set(b, s7 as u32, v187, None);
+            let v193 = b.zext(v192, Width::new(32));
+            st.r_set(b, s7 as u32, v193, None);
             Ok(())
         }
         0x01200000 => {
@@ -18119,54 +18451,60 @@ pub(super) fn LDRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
             st.data(false, 1);
-            let v188 = b.load(v187, Width::new(8), Endian::Little, Order::Plain);
+            let v194 = b.load(v193, Width::new(8), Endian::Little, Order::Plain);
             st.internal(1);
-            let v189 = b.zext(v188, Width::new(32));
-            st.r_set(b, s8 as u32, v187, None);
-            st.r_set(b, s7 as u32, v189, None);
+            let v195 = b.zext(v194, Width::new(32));
+            st.r_set(b, s8 as u32, v193, None);
+            st.r_set(b, s7 as u32, v195, None);
             Ok(())
         }
         _ => unreachable!(),
@@ -18221,60 +18559,66 @@ pub(super) fn LDRBT_A2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s70: bool = s51 == (0i128);
     let s72: bool = s52 == (0i128);
     let v86 = b.konst(Width::new(128), (s51) as u128);
-    let v87 = b.bin(BinOp::Shl, v68, v86);
-    let s90: bool = s52 == (1i128);
-    let v104 = b.konst(Width::new(128), (s51) as u128);
-    let v105 = b.bin(BinOp::LShr, v68, v104);
-    let s108: bool = s52 == (2i128);
-    let v126 = b.konst(Width::new(128), (s51) as u128);
-    let v127 = b.bin(BinOp::AShr, v68, v126);
-    let s130: bool = s52 == (3i128);
-    let s132: i128 = rt::fmod(s51, (32i128));
-    let v133 = b.konst(Width::new(128), (s132) as u128);
-    let v134 = b.bin(BinOp::LShr, v68, v133);
-    let s135: i128 = (32i128).wrapping_sub(s132);
+    let v87 = b.extract(v86, 0, Width::new(32));
+    let v88 = b.bin(BinOp::Shl, v68, v87);
+    let s91: bool = s52 == (1i128);
+    let v105 = b.konst(Width::new(128), (s51) as u128);
+    let v106 = b.extract(v105, 0, Width::new(32));
+    let v107 = b.bin(BinOp::LShr, v68, v106);
+    let s110: bool = s52 == (2i128);
+    let v128 = b.konst(Width::new(128), (s51) as u128);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::AShr, v68, v129);
+    let s133: bool = s52 == (3i128);
+    let s135: i128 = rt::fmod(s51, (32i128));
     let v136 = b.konst(Width::new(128), (s135) as u128);
-    let v137 = b.bin(BinOp::Shl, v68, v136);
-    let v138 = b.bin(BinOp::Or, v134, v137);
-    let v144 = b.konst(Width::new(128), 1u128);
-    let v145 = b.bin(BinOp::LShr, v68, v144);
-    let v146 = b.extract(v145, 0, Width::new(31));
-    let v147 = b.concat(v69, v146);
-    let v152 = if s130 { v138 } else { v147 };
-    let v155 = if s108 { v127 } else { v152 };
-    let v158 = if s90 { v105 } else { v155 };
-    let v161 = if s72 { v87 } else { v158 };
-    let v164 = if s70 { v68 } else { v161 };
-    let s166: bool = s8 == (15i128);
-    let s167: bool = s10 && s166;
-    let s168: u128 = (pc >> 0) & 0xffffffff;
-    let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-    let v172 = st.r_read(b, s8 as u32);
-    let v173 = b.konst(Width::new(32), s169);
-    let v174 = if s167 { v173 } else { v172 };
-    let v175 = b.bin(BinOp::Add, v174, v164);
-    let s176: bool = !s10;
-    let s177: bool = s8 == (15i128);
-    let s178: bool = s176 && s177;
-    let s179: u128 = (pc >> 0) & 0xffffffff;
-    let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-    let v183 = st.r_read(b, s8 as u32);
-    let v184 = b.konst(Width::new(32), s180);
-    let v185 = if s178 { v184 } else { v183 };
-    let v186 = b.bin(BinOp::Sub, v185, v164);
-    let v187 = if s10 { v175 } else { v186 };
-    let s188: bool = s8 == (15i128);
-    let s189: u128 = (pc >> 0) & 0xffffffff;
-    let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-    let v192 = st.r_read(b, s8 as u32);
-    let v193 = b.konst(Width::new(32), s190);
-    let v194 = if s188 { v193 } else { v192 };
+    let v137 = b.extract(v136, 0, Width::new(32));
+    let v138 = b.bin(BinOp::LShr, v68, v137);
+    let s139: i128 = (32i128).wrapping_sub(s135);
+    let v140 = b.konst(Width::new(128), (s139) as u128);
+    let v141 = b.extract(v140, 0, Width::new(32));
+    let v142 = b.bin(BinOp::Shl, v68, v141);
+    let v143 = b.bin(BinOp::Or, v138, v142);
+    let v149 = b.konst(Width::new(128), 1u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::LShr, v68, v150);
+    let v152 = b.extract(v151, 0, Width::new(31));
+    let v153 = b.concat(v69, v152);
+    let v158 = if s133 { v143 } else { v153 };
+    let v161 = if s110 { v130 } else { v158 };
+    let v164 = if s91 { v107 } else { v161 };
+    let v167 = if s72 { v88 } else { v164 };
+    let v170 = if s70 { v68 } else { v167 };
+    let s172: bool = s8 == (15i128);
+    let s173: bool = s10 && s172;
+    let s174: u128 = (pc >> 0) & 0xffffffff;
+    let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+    let v178 = st.r_read(b, s8 as u32);
+    let v179 = b.konst(Width::new(32), s175);
+    let v180 = if s173 { v179 } else { v178 };
+    let v181 = b.bin(BinOp::Add, v180, v170);
+    let s182: bool = !s10;
+    let s183: bool = s8 == (15i128);
+    let s184: bool = s182 && s183;
+    let s185: u128 = (pc >> 0) & 0xffffffff;
+    let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+    let v189 = st.r_read(b, s8 as u32);
+    let v190 = b.konst(Width::new(32), s186);
+    let v191 = if s184 { v190 } else { v189 };
+    let v192 = b.bin(BinOp::Sub, v191, v170);
+    let v193 = if s10 { v181 } else { v192 };
+    let s194: bool = s8 == (15i128);
+    let s195: u128 = (pc >> 0) & 0xffffffff;
+    let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+    let v198 = st.r_read(b, s8 as u32);
+    let v199 = b.konst(Width::new(32), s196);
+    let v200 = if s194 { v199 } else { v198 };
     st.data(false, 1);
-    let v195 = b.load(v194, Width::new(8), Endian::Little, Order::Plain);
+    let v201 = b.load(v200, Width::new(8), Endian::Little, Order::Plain);
     st.internal(1);
-    let v196 = b.zext(v195, Width::new(32));
-    st.r_set(b, s8 as u32, v187, None);
-    st.r_set(b, s7 as u32, v196, None);
+    let v202 = b.zext(v201, Width::new(32));
+    st.r_set(b, s8 as u32, v193, None);
+    st.r_set(b, s7 as u32, v202, None);
     Ok(())
 }
 
@@ -18330,117 +18674,125 @@ pub(super) fn LDR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s68: bool = s51 == (0i128);
             let s70: bool = s52 == (0i128);
             let v84 = b.konst(Width::new(128), (s51) as u128);
-            let v85 = b.bin(BinOp::Shl, v66, v84);
-            let s88: bool = s52 == (1i128);
-            let v102 = b.konst(Width::new(128), (s51) as u128);
-            let v103 = b.bin(BinOp::LShr, v66, v102);
-            let s106: bool = s52 == (2i128);
-            let v124 = b.konst(Width::new(128), (s51) as u128);
-            let v125 = b.bin(BinOp::AShr, v66, v124);
-            let s128: bool = s52 == (3i128);
-            let s130: i128 = rt::fmod(s51, (32i128));
-            let v131 = b.konst(Width::new(128), (s130) as u128);
-            let v132 = b.bin(BinOp::LShr, v66, v131);
-            let s133: i128 = (32i128).wrapping_sub(s130);
+            let v85 = b.extract(v84, 0, Width::new(32));
+            let v86 = b.bin(BinOp::Shl, v66, v85);
+            let s89: bool = s52 == (1i128);
+            let v103 = b.konst(Width::new(128), (s51) as u128);
+            let v104 = b.extract(v103, 0, Width::new(32));
+            let v105 = b.bin(BinOp::LShr, v66, v104);
+            let s108: bool = s52 == (2i128);
+            let v126 = b.konst(Width::new(128), (s51) as u128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::AShr, v66, v127);
+            let s131: bool = s52 == (3i128);
+            let s133: i128 = rt::fmod(s51, (32i128));
             let v134 = b.konst(Width::new(128), (s133) as u128);
-            let v135 = b.bin(BinOp::Shl, v66, v134);
-            let v136 = b.bin(BinOp::Or, v132, v135);
-            let v142 = b.konst(Width::new(128), 1u128);
-            let v143 = b.bin(BinOp::LShr, v66, v142);
-            let v144 = b.extract(v143, 0, Width::new(31));
-            let v145 = b.concat(v67, v144);
-            let v150 = if s128 { v136 } else { v145 };
-            let v153 = if s106 { v125 } else { v150 };
-            let v156 = if s88 { v103 } else { v153 };
-            let v159 = if s70 { v85 } else { v156 };
-            let v162 = if s68 { v66 } else { v159 };
-            let s164: bool = s8 == (15i128);
-            let s165: bool = s10 && s164;
-            let s166: u128 = (pc >> 0) & 0xffffffff;
-            let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-            let v170 = st.r_read(b, s8 as u32);
-            let v171 = b.konst(Width::new(32), s167);
-            let v172 = if s165 { v171 } else { v170 };
-            let v173 = b.bin(BinOp::Add, v172, v162);
-            let s174: bool = !s10;
-            let s175: bool = s8 == (15i128);
-            let s176: bool = s174 && s175;
-            let s177: u128 = (pc >> 0) & 0xffffffff;
-            let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-            let v181 = st.r_read(b, s8 as u32);
-            let v182 = b.konst(Width::new(32), s178);
-            let v183 = if s176 { v182 } else { v181 };
-            let v184 = b.bin(BinOp::Sub, v183, v162);
-            let v185 = if s10 { v173 } else { v184 };
-            let s186: bool = s8 == (15i128);
-            let s187: u128 = (pc >> 0) & 0xffffffff;
-            let s188: u128 = s187.wrapping_add(0x8u128) & 0xffffffff;
-            let v190 = st.r_read(b, s8 as u32);
-            let v191 = b.konst(Width::new(32), s188);
-            let v192 = if s186 { v191 } else { v190 };
-            let v193 = b.extract(v192, 2, Width::new(30));
-            let v194 = b.konst(Width::new(2), 0x0);
-            let v195 = b.concat(v193, v194);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::LShr, v66, v135);
+            let s137: i128 = (32i128).wrapping_sub(s133);
+            let v138 = b.konst(Width::new(128), (s137) as u128);
+            let v139 = b.extract(v138, 0, Width::new(32));
+            let v140 = b.bin(BinOp::Shl, v66, v139);
+            let v141 = b.bin(BinOp::Or, v136, v140);
+            let v147 = b.konst(Width::new(128), 1u128);
+            let v148 = b.extract(v147, 0, Width::new(32));
+            let v149 = b.bin(BinOp::LShr, v66, v148);
+            let v150 = b.extract(v149, 0, Width::new(31));
+            let v151 = b.concat(v67, v150);
+            let v156 = if s131 { v141 } else { v151 };
+            let v159 = if s108 { v128 } else { v156 };
+            let v162 = if s89 { v105 } else { v159 };
+            let v165 = if s70 { v86 } else { v162 };
+            let v168 = if s68 { v66 } else { v165 };
+            let s170: bool = s8 == (15i128);
+            let s171: bool = s10 && s170;
+            let s172: u128 = (pc >> 0) & 0xffffffff;
+            let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+            let v176 = st.r_read(b, s8 as u32);
+            let v177 = b.konst(Width::new(32), s173);
+            let v178 = if s171 { v177 } else { v176 };
+            let v179 = b.bin(BinOp::Add, v178, v168);
+            let s180: bool = !s10;
+            let s181: bool = s8 == (15i128);
+            let s182: bool = s180 && s181;
+            let s183: u128 = (pc >> 0) & 0xffffffff;
+            let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+            let v187 = st.r_read(b, s8 as u32);
+            let v188 = b.konst(Width::new(32), s184);
+            let v189 = if s182 { v188 } else { v187 };
+            let v190 = b.bin(BinOp::Sub, v189, v168);
+            let v191 = if s10 { v179 } else { v190 };
+            let s192: bool = s8 == (15i128);
+            let s193: u128 = (pc >> 0) & 0xffffffff;
+            let s194: u128 = s193.wrapping_add(0x8u128) & 0xffffffff;
+            let v196 = st.r_read(b, s8 as u32);
+            let v197 = b.konst(Width::new(32), s194);
+            let v198 = if s192 { v197 } else { v196 };
+            let v199 = b.extract(v198, 2, Width::new(30));
+            let v200 = b.konst(Width::new(2), 0x0);
+            let v201 = b.concat(v199, v200);
             st.data(false, 4);
-            let v196 = b.load(v195, Width::new(32), Endian::Little, Order::Plain);
+            let v202 = b.load(v201, Width::new(32), Endian::Little, Order::Plain);
             st.internal(1);
-            let v197 = b.extract(v192, 0, Width::new(2));
-            let v198 = b.zext(v197, Width::W128);
-            let v199 = b.konst(Width::new(128), 8u128);
-            let v200 = b.bin(BinOp::Mul, v199, v198);
-            let v201 = b.konst(Width::new(128), 0u128);
-            let v202 = b.cmp(CmpOp::Eq, v200, v201);
-            let v205 = b.konst(Width::new(128), 31u128);
-            let v206 = b.bin(BinOp::And, v200, v205);
-            let v207 = b.bin(BinOp::LShr, v196, v206);
-            let v208 = b.konst(Width::new(128), 32u128);
-            let v209 = b.bin(BinOp::Sub, v208, v206);
-            let v210 = b.bin(BinOp::Shl, v196, v209);
-            let v211 = b.bin(BinOp::Or, v207, v210);
-            let v212 = b.select(v202, v196, v211);
-            st.r_set(b, s8 as u32, v185, None);
-            let s213: bool = s7 == (15i128);
-            let v214 = b.extract(v192, 0, Width::new(2));
-            let v215 = b.konst(Width::new(2), 0x0);
-            let v216 = b.cmp(CmpOp::Eq, v214, v215);
-            let v217 = b.extract(v212, 0, Width::new(1));
-            if s213 {
-                st.set_thumb(b, v217, Some(v216));
+            let v203 = b.extract(v198, 0, Width::new(2));
+            let v204 = b.zext(v203, Width::W128);
+            let v205 = b.konst(Width::new(128), 8u128);
+            let v206 = b.bin(BinOp::Mul, v205, v204);
+            let v207 = b.konst(Width::new(128), 0u128);
+            let v208 = b.cmp(CmpOp::Eq, v206, v207);
+            let v211 = b.konst(Width::new(128), 31u128);
+            let v212 = b.bin(BinOp::And, v206, v211);
+            let v213 = b.extract(v212, 0, Width::new(32));
+            let v214 = b.bin(BinOp::LShr, v202, v213);
+            let v215 = b.konst(Width::new(128), 32u128);
+            let v216 = b.bin(BinOp::Sub, v215, v212);
+            let v217 = b.extract(v216, 0, Width::new(32));
+            let v218 = b.bin(BinOp::Shl, v202, v217);
+            let v219 = b.bin(BinOp::Or, v214, v218);
+            let v220 = b.select(v208, v202, v219);
+            st.r_set(b, s8 as u32, v191, None);
+            let s221: bool = s7 == (15i128);
+            let v222 = b.extract(v198, 0, Width::new(2));
+            let v223 = b.konst(Width::new(2), 0x0);
+            let v224 = b.cmp(CmpOp::Eq, v222, v223);
+            let v225 = b.extract(v220, 0, Width::new(1));
+            if s221 {
+                st.set_thumb(b, v225, Some(v224));
             }
-            let v218 = b.extract(v212, 0, Width::new(1));
-            let v219 = b.konst(Width::new(1), 0x1);
-            let v220 = b.cmp(CmpOp::Eq, v218, v219);
-            let v222 = b.extract(v212, 1, Width::new(31));
-            let v223 = b.konst(Width::new(1), 0x0);
-            let v224 = b.concat(v222, v223);
-            let v227 = b.extract(v212, 2, Width::new(30));
-            let v228 = b.konst(Width::new(2), 0x0);
-            let v229 = b.concat(v227, v228);
-            let v230 = b.select(v220, v224, v229);
-            if s213 {
-                st.branch(b, Target::Dynamic(v230), Kind::Jump, Some(v216));
+            let v226 = b.extract(v220, 0, Width::new(1));
+            let v227 = b.konst(Width::new(1), 0x1);
+            let v228 = b.cmp(CmpOp::Eq, v226, v227);
+            let v230 = b.extract(v220, 1, Width::new(31));
+            let v231 = b.konst(Width::new(1), 0x0);
+            let v232 = b.concat(v230, v231);
+            let v235 = b.extract(v220, 2, Width::new(30));
+            let v236 = b.konst(Width::new(2), 0x0);
+            let v237 = b.concat(v235, v236);
+            let v238 = b.select(v228, v232, v237);
+            if s221 {
+                st.branch(b, Target::Dynamic(v238), Kind::Jump, Some(v224));
             }
-            let v231 = b.not(v216);
-            let v232 = b.extract(v212, 0, Width::new(1));
-            if s213 {
-                st.set_thumb(b, v232, Some(v231));
+            let v239 = b.not(v224);
+            let v240 = b.extract(v220, 0, Width::new(1));
+            if s221 {
+                st.set_thumb(b, v240, Some(v239));
             }
-            let v233 = b.extract(v212, 0, Width::new(1));
-            let v234 = b.konst(Width::new(1), 0x1);
-            let v235 = b.cmp(CmpOp::Eq, v233, v234);
-            let v237 = b.extract(v212, 1, Width::new(31));
-            let v238 = b.konst(Width::new(1), 0x0);
-            let v239 = b.concat(v237, v238);
-            let v242 = b.extract(v212, 2, Width::new(30));
-            let v243 = b.konst(Width::new(2), 0x0);
-            let v244 = b.concat(v242, v243);
-            let v245 = b.select(v235, v239, v244);
-            if s213 {
-                st.branch(b, Target::Dynamic(v245), Kind::Jump, Some(v231));
+            let v241 = b.extract(v220, 0, Width::new(1));
+            let v242 = b.konst(Width::new(1), 0x1);
+            let v243 = b.cmp(CmpOp::Eq, v241, v242);
+            let v245 = b.extract(v220, 1, Width::new(31));
+            let v246 = b.konst(Width::new(1), 0x0);
+            let v247 = b.concat(v245, v246);
+            let v250 = b.extract(v220, 2, Width::new(30));
+            let v251 = b.konst(Width::new(2), 0x0);
+            let v252 = b.concat(v250, v251);
+            let v253 = b.select(v243, v247, v252);
+            if s221 {
+                st.branch(b, Target::Dynamic(v253), Kind::Jump, Some(v239));
             }
-            let s246: bool = !s213;
-            if s246 {
-                st.r_set(b, s7 as u32, v212, None);
+            let s254: bool = !s221;
+            if s254 {
+                st.r_set(b, s7 as u32, v220, None);
             }
             Ok(())
         }
@@ -18486,76 +18838,84 @@ pub(super) fn LDR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s8 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s8 as u32);
-            let v193 = b.konst(Width::new(32), s190);
-            let v194 = if s188 { v193 } else { v192 };
-            let v195 = b.extract(v194, 2, Width::new(30));
-            let v196 = b.konst(Width::new(2), 0x0);
-            let v197 = b.concat(v195, v196);
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s8 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s8 as u32);
+            let v199 = b.konst(Width::new(32), s196);
+            let v200 = if s194 { v199 } else { v198 };
+            let v201 = b.extract(v200, 2, Width::new(30));
+            let v202 = b.konst(Width::new(2), 0x0);
+            let v203 = b.concat(v201, v202);
             st.data(false, 4);
-            let v198 = b.load(v197, Width::new(32), Endian::Little, Order::Plain);
+            let v204 = b.load(v203, Width::new(32), Endian::Little, Order::Plain);
             st.internal(1);
-            let v199 = b.extract(v194, 0, Width::new(2));
-            let v200 = b.zext(v199, Width::W128);
-            let v201 = b.konst(Width::new(128), 8u128);
-            let v202 = b.bin(BinOp::Mul, v201, v200);
-            let v203 = b.konst(Width::new(128), 0u128);
-            let v204 = b.cmp(CmpOp::Eq, v202, v203);
-            let v207 = b.konst(Width::new(128), 31u128);
-            let v208 = b.bin(BinOp::And, v202, v207);
-            let v209 = b.bin(BinOp::LShr, v198, v208);
-            let v210 = b.konst(Width::new(128), 32u128);
-            let v211 = b.bin(BinOp::Sub, v210, v208);
-            let v212 = b.bin(BinOp::Shl, v198, v211);
-            let v213 = b.bin(BinOp::Or, v209, v212);
-            let v214 = b.select(v204, v198, v213);
-            st.r_set(b, s8 as u32, v187, None);
-            st.r_set(b, s7 as u32, v214, None);
+            let v205 = b.extract(v200, 0, Width::new(2));
+            let v206 = b.zext(v205, Width::W128);
+            let v207 = b.konst(Width::new(128), 8u128);
+            let v208 = b.bin(BinOp::Mul, v207, v206);
+            let v209 = b.konst(Width::new(128), 0u128);
+            let v210 = b.cmp(CmpOp::Eq, v208, v209);
+            let v213 = b.konst(Width::new(128), 31u128);
+            let v214 = b.bin(BinOp::And, v208, v213);
+            let v215 = b.extract(v214, 0, Width::new(32));
+            let v216 = b.bin(BinOp::LShr, v204, v215);
+            let v217 = b.konst(Width::new(128), 32u128);
+            let v218 = b.bin(BinOp::Sub, v217, v214);
+            let v219 = b.extract(v218, 0, Width::new(32));
+            let v220 = b.bin(BinOp::Shl, v204, v219);
+            let v221 = b.bin(BinOp::Or, v216, v220);
+            let v222 = b.select(v210, v204, v221);
+            st.r_set(b, s8 as u32, v193, None);
+            st.r_set(b, s7 as u32, v222, None);
             Ok(())
         }
         0x01000000 => {
@@ -18600,110 +18960,118 @@ pub(super) fn LDR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s64: bool = s51 == (0i128);
             let s66: bool = s52 == (0i128);
             let v80 = b.konst(Width::new(128), (s51) as u128);
-            let v81 = b.bin(BinOp::Shl, v62, v80);
-            let s84: bool = s52 == (1i128);
-            let v98 = b.konst(Width::new(128), (s51) as u128);
-            let v99 = b.bin(BinOp::LShr, v62, v98);
-            let s102: bool = s52 == (2i128);
-            let v120 = b.konst(Width::new(128), (s51) as u128);
-            let v121 = b.bin(BinOp::AShr, v62, v120);
-            let s124: bool = s52 == (3i128);
-            let s126: i128 = rt::fmod(s51, (32i128));
-            let v127 = b.konst(Width::new(128), (s126) as u128);
-            let v128 = b.bin(BinOp::LShr, v62, v127);
-            let s129: i128 = (32i128).wrapping_sub(s126);
+            let v81 = b.extract(v80, 0, Width::new(32));
+            let v82 = b.bin(BinOp::Shl, v62, v81);
+            let s85: bool = s52 == (1i128);
+            let v99 = b.konst(Width::new(128), (s51) as u128);
+            let v100 = b.extract(v99, 0, Width::new(32));
+            let v101 = b.bin(BinOp::LShr, v62, v100);
+            let s104: bool = s52 == (2i128);
+            let v122 = b.konst(Width::new(128), (s51) as u128);
+            let v123 = b.extract(v122, 0, Width::new(32));
+            let v124 = b.bin(BinOp::AShr, v62, v123);
+            let s127: bool = s52 == (3i128);
+            let s129: i128 = rt::fmod(s51, (32i128));
             let v130 = b.konst(Width::new(128), (s129) as u128);
-            let v131 = b.bin(BinOp::Shl, v62, v130);
-            let v132 = b.bin(BinOp::Or, v128, v131);
-            let v138 = b.konst(Width::new(128), 1u128);
-            let v139 = b.bin(BinOp::LShr, v62, v138);
-            let v140 = b.extract(v139, 0, Width::new(31));
-            let v141 = b.concat(v63, v140);
-            let v146 = if s124 { v132 } else { v141 };
-            let v149 = if s102 { v121 } else { v146 };
-            let v152 = if s84 { v99 } else { v149 };
-            let v155 = if s66 { v81 } else { v152 };
-            let v158 = if s64 { v62 } else { v155 };
-            let s160: bool = s8 == (15i128);
-            let s161: bool = s10 && s160;
-            let s162: u128 = (pc >> 0) & 0xffffffff;
-            let s163: u128 = s162.wrapping_add(0x8u128) & 0xffffffff;
-            let v166 = st.r_read(b, s8 as u32);
-            let v167 = b.konst(Width::new(32), s163);
-            let v168 = if s161 { v167 } else { v166 };
-            let v169 = b.bin(BinOp::Add, v168, v158);
-            let s170: bool = !s10;
-            let s171: bool = s8 == (15i128);
-            let s172: bool = s170 && s171;
-            let s173: u128 = (pc >> 0) & 0xffffffff;
-            let s174: u128 = s173.wrapping_add(0x8u128) & 0xffffffff;
-            let v177 = st.r_read(b, s8 as u32);
-            let v178 = b.konst(Width::new(32), s174);
-            let v179 = if s172 { v178 } else { v177 };
-            let v180 = b.bin(BinOp::Sub, v179, v158);
-            let v181 = if s10 { v169 } else { v180 };
-            let v184 = b.extract(v181, 2, Width::new(30));
-            let v185 = b.konst(Width::new(2), 0x0);
-            let v186 = b.concat(v184, v185);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::LShr, v62, v131);
+            let s133: i128 = (32i128).wrapping_sub(s129);
+            let v134 = b.konst(Width::new(128), (s133) as u128);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::Shl, v62, v135);
+            let v137 = b.bin(BinOp::Or, v132, v136);
+            let v143 = b.konst(Width::new(128), 1u128);
+            let v144 = b.extract(v143, 0, Width::new(32));
+            let v145 = b.bin(BinOp::LShr, v62, v144);
+            let v146 = b.extract(v145, 0, Width::new(31));
+            let v147 = b.concat(v63, v146);
+            let v152 = if s127 { v137 } else { v147 };
+            let v155 = if s104 { v124 } else { v152 };
+            let v158 = if s85 { v101 } else { v155 };
+            let v161 = if s66 { v82 } else { v158 };
+            let v164 = if s64 { v62 } else { v161 };
+            let s166: bool = s8 == (15i128);
+            let s167: bool = s10 && s166;
+            let s168: u128 = (pc >> 0) & 0xffffffff;
+            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
+            let v172 = st.r_read(b, s8 as u32);
+            let v173 = b.konst(Width::new(32), s169);
+            let v174 = if s167 { v173 } else { v172 };
+            let v175 = b.bin(BinOp::Add, v174, v164);
+            let s176: bool = !s10;
+            let s177: bool = s8 == (15i128);
+            let s178: bool = s176 && s177;
+            let s179: u128 = (pc >> 0) & 0xffffffff;
+            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
+            let v183 = st.r_read(b, s8 as u32);
+            let v184 = b.konst(Width::new(32), s180);
+            let v185 = if s178 { v184 } else { v183 };
+            let v186 = b.bin(BinOp::Sub, v185, v164);
+            let v187 = if s10 { v175 } else { v186 };
+            let v190 = b.extract(v187, 2, Width::new(30));
+            let v191 = b.konst(Width::new(2), 0x0);
+            let v192 = b.concat(v190, v191);
             st.data(false, 4);
-            let v187 = b.load(v186, Width::new(32), Endian::Little, Order::Plain);
+            let v193 = b.load(v192, Width::new(32), Endian::Little, Order::Plain);
             st.internal(1);
-            let v188 = b.extract(v181, 0, Width::new(2));
-            let v189 = b.zext(v188, Width::W128);
-            let v190 = b.konst(Width::new(128), 8u128);
-            let v191 = b.bin(BinOp::Mul, v190, v189);
-            let v192 = b.konst(Width::new(128), 0u128);
-            let v193 = b.cmp(CmpOp::Eq, v191, v192);
-            let v196 = b.konst(Width::new(128), 31u128);
-            let v197 = b.bin(BinOp::And, v191, v196);
-            let v198 = b.bin(BinOp::LShr, v187, v197);
-            let v199 = b.konst(Width::new(128), 32u128);
-            let v200 = b.bin(BinOp::Sub, v199, v197);
-            let v201 = b.bin(BinOp::Shl, v187, v200);
-            let v202 = b.bin(BinOp::Or, v198, v201);
-            let v203 = b.select(v193, v187, v202);
-            let s204: bool = s7 == (15i128);
-            let v205 = b.extract(v181, 0, Width::new(2));
-            let v206 = b.konst(Width::new(2), 0x0);
-            let v207 = b.cmp(CmpOp::Eq, v205, v206);
-            let v208 = b.extract(v203, 0, Width::new(1));
-            if s204 {
-                st.set_thumb(b, v208, Some(v207));
+            let v194 = b.extract(v187, 0, Width::new(2));
+            let v195 = b.zext(v194, Width::W128);
+            let v196 = b.konst(Width::new(128), 8u128);
+            let v197 = b.bin(BinOp::Mul, v196, v195);
+            let v198 = b.konst(Width::new(128), 0u128);
+            let v199 = b.cmp(CmpOp::Eq, v197, v198);
+            let v202 = b.konst(Width::new(128), 31u128);
+            let v203 = b.bin(BinOp::And, v197, v202);
+            let v204 = b.extract(v203, 0, Width::new(32));
+            let v205 = b.bin(BinOp::LShr, v193, v204);
+            let v206 = b.konst(Width::new(128), 32u128);
+            let v207 = b.bin(BinOp::Sub, v206, v203);
+            let v208 = b.extract(v207, 0, Width::new(32));
+            let v209 = b.bin(BinOp::Shl, v193, v208);
+            let v210 = b.bin(BinOp::Or, v205, v209);
+            let v211 = b.select(v199, v193, v210);
+            let s212: bool = s7 == (15i128);
+            let v213 = b.extract(v187, 0, Width::new(2));
+            let v214 = b.konst(Width::new(2), 0x0);
+            let v215 = b.cmp(CmpOp::Eq, v213, v214);
+            let v216 = b.extract(v211, 0, Width::new(1));
+            if s212 {
+                st.set_thumb(b, v216, Some(v215));
             }
-            let v209 = b.extract(v203, 0, Width::new(1));
-            let v210 = b.konst(Width::new(1), 0x1);
-            let v211 = b.cmp(CmpOp::Eq, v209, v210);
-            let v213 = b.extract(v203, 1, Width::new(31));
-            let v214 = b.konst(Width::new(1), 0x0);
-            let v215 = b.concat(v213, v214);
-            let v218 = b.extract(v203, 2, Width::new(30));
-            let v219 = b.konst(Width::new(2), 0x0);
-            let v220 = b.concat(v218, v219);
-            let v221 = b.select(v211, v215, v220);
-            if s204 {
-                st.branch(b, Target::Dynamic(v221), Kind::Jump, Some(v207));
+            let v217 = b.extract(v211, 0, Width::new(1));
+            let v218 = b.konst(Width::new(1), 0x1);
+            let v219 = b.cmp(CmpOp::Eq, v217, v218);
+            let v221 = b.extract(v211, 1, Width::new(31));
+            let v222 = b.konst(Width::new(1), 0x0);
+            let v223 = b.concat(v221, v222);
+            let v226 = b.extract(v211, 2, Width::new(30));
+            let v227 = b.konst(Width::new(2), 0x0);
+            let v228 = b.concat(v226, v227);
+            let v229 = b.select(v219, v223, v228);
+            if s212 {
+                st.branch(b, Target::Dynamic(v229), Kind::Jump, Some(v215));
             }
-            let v222 = b.not(v207);
-            let v223 = b.extract(v203, 0, Width::new(1));
-            if s204 {
-                st.set_thumb(b, v223, Some(v222));
+            let v230 = b.not(v215);
+            let v231 = b.extract(v211, 0, Width::new(1));
+            if s212 {
+                st.set_thumb(b, v231, Some(v230));
             }
-            let v224 = b.extract(v203, 0, Width::new(1));
-            let v225 = b.konst(Width::new(1), 0x1);
-            let v226 = b.cmp(CmpOp::Eq, v224, v225);
-            let v228 = b.extract(v203, 1, Width::new(31));
-            let v229 = b.konst(Width::new(1), 0x0);
-            let v230 = b.concat(v228, v229);
-            let v233 = b.extract(v203, 2, Width::new(30));
-            let v234 = b.konst(Width::new(2), 0x0);
-            let v235 = b.concat(v233, v234);
-            let v236 = b.select(v226, v230, v235);
-            if s204 {
-                st.branch(b, Target::Dynamic(v236), Kind::Jump, Some(v222));
+            let v232 = b.extract(v211, 0, Width::new(1));
+            let v233 = b.konst(Width::new(1), 0x1);
+            let v234 = b.cmp(CmpOp::Eq, v232, v233);
+            let v236 = b.extract(v211, 1, Width::new(31));
+            let v237 = b.konst(Width::new(1), 0x0);
+            let v238 = b.concat(v236, v237);
+            let v241 = b.extract(v211, 2, Width::new(30));
+            let v242 = b.konst(Width::new(2), 0x0);
+            let v243 = b.concat(v241, v242);
+            let v244 = b.select(v234, v238, v243);
+            if s212 {
+                st.branch(b, Target::Dynamic(v244), Kind::Jump, Some(v230));
             }
-            let s237: bool = !s204;
-            if s237 {
-                st.r_set(b, s7 as u32, v203, None);
+            let s245: bool = !s212;
+            if s245 {
+                st.r_set(b, s7 as u32, v211, None);
             }
             Ok(())
         }
@@ -18749,111 +19117,119 @@ pub(super) fn LDR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s68: bool = s51 == (0i128);
             let s70: bool = s52 == (0i128);
             let v84 = b.konst(Width::new(128), (s51) as u128);
-            let v85 = b.bin(BinOp::Shl, v66, v84);
-            let s88: bool = s52 == (1i128);
-            let v102 = b.konst(Width::new(128), (s51) as u128);
-            let v103 = b.bin(BinOp::LShr, v66, v102);
-            let s106: bool = s52 == (2i128);
-            let v124 = b.konst(Width::new(128), (s51) as u128);
-            let v125 = b.bin(BinOp::AShr, v66, v124);
-            let s128: bool = s52 == (3i128);
-            let s130: i128 = rt::fmod(s51, (32i128));
-            let v131 = b.konst(Width::new(128), (s130) as u128);
-            let v132 = b.bin(BinOp::LShr, v66, v131);
-            let s133: i128 = (32i128).wrapping_sub(s130);
+            let v85 = b.extract(v84, 0, Width::new(32));
+            let v86 = b.bin(BinOp::Shl, v66, v85);
+            let s89: bool = s52 == (1i128);
+            let v103 = b.konst(Width::new(128), (s51) as u128);
+            let v104 = b.extract(v103, 0, Width::new(32));
+            let v105 = b.bin(BinOp::LShr, v66, v104);
+            let s108: bool = s52 == (2i128);
+            let v126 = b.konst(Width::new(128), (s51) as u128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::AShr, v66, v127);
+            let s131: bool = s52 == (3i128);
+            let s133: i128 = rt::fmod(s51, (32i128));
             let v134 = b.konst(Width::new(128), (s133) as u128);
-            let v135 = b.bin(BinOp::Shl, v66, v134);
-            let v136 = b.bin(BinOp::Or, v132, v135);
-            let v142 = b.konst(Width::new(128), 1u128);
-            let v143 = b.bin(BinOp::LShr, v66, v142);
-            let v144 = b.extract(v143, 0, Width::new(31));
-            let v145 = b.concat(v67, v144);
-            let v150 = if s128 { v136 } else { v145 };
-            let v153 = if s106 { v125 } else { v150 };
-            let v156 = if s88 { v103 } else { v153 };
-            let v159 = if s70 { v85 } else { v156 };
-            let v162 = if s68 { v66 } else { v159 };
-            let s164: bool = s8 == (15i128);
-            let s165: bool = s10 && s164;
-            let s166: u128 = (pc >> 0) & 0xffffffff;
-            let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-            let v170 = st.r_read(b, s8 as u32);
-            let v171 = b.konst(Width::new(32), s167);
-            let v172 = if s165 { v171 } else { v170 };
-            let v173 = b.bin(BinOp::Add, v172, v162);
-            let s174: bool = !s10;
-            let s175: bool = s8 == (15i128);
-            let s176: bool = s174 && s175;
-            let s177: u128 = (pc >> 0) & 0xffffffff;
-            let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-            let v181 = st.r_read(b, s8 as u32);
-            let v182 = b.konst(Width::new(32), s178);
-            let v183 = if s176 { v182 } else { v181 };
-            let v184 = b.bin(BinOp::Sub, v183, v162);
-            let v185 = if s10 { v173 } else { v184 };
-            let v186 = b.extract(v185, 2, Width::new(30));
-            let v187 = b.konst(Width::new(2), 0x0);
-            let v188 = b.concat(v186, v187);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::LShr, v66, v135);
+            let s137: i128 = (32i128).wrapping_sub(s133);
+            let v138 = b.konst(Width::new(128), (s137) as u128);
+            let v139 = b.extract(v138, 0, Width::new(32));
+            let v140 = b.bin(BinOp::Shl, v66, v139);
+            let v141 = b.bin(BinOp::Or, v136, v140);
+            let v147 = b.konst(Width::new(128), 1u128);
+            let v148 = b.extract(v147, 0, Width::new(32));
+            let v149 = b.bin(BinOp::LShr, v66, v148);
+            let v150 = b.extract(v149, 0, Width::new(31));
+            let v151 = b.concat(v67, v150);
+            let v156 = if s131 { v141 } else { v151 };
+            let v159 = if s108 { v128 } else { v156 };
+            let v162 = if s89 { v105 } else { v159 };
+            let v165 = if s70 { v86 } else { v162 };
+            let v168 = if s68 { v66 } else { v165 };
+            let s170: bool = s8 == (15i128);
+            let s171: bool = s10 && s170;
+            let s172: u128 = (pc >> 0) & 0xffffffff;
+            let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+            let v176 = st.r_read(b, s8 as u32);
+            let v177 = b.konst(Width::new(32), s173);
+            let v178 = if s171 { v177 } else { v176 };
+            let v179 = b.bin(BinOp::Add, v178, v168);
+            let s180: bool = !s10;
+            let s181: bool = s8 == (15i128);
+            let s182: bool = s180 && s181;
+            let s183: u128 = (pc >> 0) & 0xffffffff;
+            let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+            let v187 = st.r_read(b, s8 as u32);
+            let v188 = b.konst(Width::new(32), s184);
+            let v189 = if s182 { v188 } else { v187 };
+            let v190 = b.bin(BinOp::Sub, v189, v168);
+            let v191 = if s10 { v179 } else { v190 };
+            let v192 = b.extract(v191, 2, Width::new(30));
+            let v193 = b.konst(Width::new(2), 0x0);
+            let v194 = b.concat(v192, v193);
             st.data(false, 4);
-            let v189 = b.load(v188, Width::new(32), Endian::Little, Order::Plain);
+            let v195 = b.load(v194, Width::new(32), Endian::Little, Order::Plain);
             st.internal(1);
-            let v190 = b.extract(v185, 0, Width::new(2));
-            let v191 = b.zext(v190, Width::W128);
-            let v192 = b.konst(Width::new(128), 8u128);
-            let v193 = b.bin(BinOp::Mul, v192, v191);
-            let v194 = b.konst(Width::new(128), 0u128);
-            let v195 = b.cmp(CmpOp::Eq, v193, v194);
-            let v198 = b.konst(Width::new(128), 31u128);
-            let v199 = b.bin(BinOp::And, v193, v198);
-            let v200 = b.bin(BinOp::LShr, v189, v199);
-            let v201 = b.konst(Width::new(128), 32u128);
-            let v202 = b.bin(BinOp::Sub, v201, v199);
-            let v203 = b.bin(BinOp::Shl, v189, v202);
-            let v204 = b.bin(BinOp::Or, v200, v203);
-            let v205 = b.select(v195, v189, v204);
-            st.r_set(b, s8 as u32, v185, None);
-            let s206: bool = s7 == (15i128);
-            let v207 = b.extract(v185, 0, Width::new(2));
-            let v208 = b.konst(Width::new(2), 0x0);
-            let v209 = b.cmp(CmpOp::Eq, v207, v208);
-            let v210 = b.extract(v205, 0, Width::new(1));
-            if s206 {
-                st.set_thumb(b, v210, Some(v209));
+            let v196 = b.extract(v191, 0, Width::new(2));
+            let v197 = b.zext(v196, Width::W128);
+            let v198 = b.konst(Width::new(128), 8u128);
+            let v199 = b.bin(BinOp::Mul, v198, v197);
+            let v200 = b.konst(Width::new(128), 0u128);
+            let v201 = b.cmp(CmpOp::Eq, v199, v200);
+            let v204 = b.konst(Width::new(128), 31u128);
+            let v205 = b.bin(BinOp::And, v199, v204);
+            let v206 = b.extract(v205, 0, Width::new(32));
+            let v207 = b.bin(BinOp::LShr, v195, v206);
+            let v208 = b.konst(Width::new(128), 32u128);
+            let v209 = b.bin(BinOp::Sub, v208, v205);
+            let v210 = b.extract(v209, 0, Width::new(32));
+            let v211 = b.bin(BinOp::Shl, v195, v210);
+            let v212 = b.bin(BinOp::Or, v207, v211);
+            let v213 = b.select(v201, v195, v212);
+            st.r_set(b, s8 as u32, v191, None);
+            let s214: bool = s7 == (15i128);
+            let v215 = b.extract(v191, 0, Width::new(2));
+            let v216 = b.konst(Width::new(2), 0x0);
+            let v217 = b.cmp(CmpOp::Eq, v215, v216);
+            let v218 = b.extract(v213, 0, Width::new(1));
+            if s214 {
+                st.set_thumb(b, v218, Some(v217));
             }
-            let v211 = b.extract(v205, 0, Width::new(1));
-            let v212 = b.konst(Width::new(1), 0x1);
-            let v213 = b.cmp(CmpOp::Eq, v211, v212);
-            let v215 = b.extract(v205, 1, Width::new(31));
-            let v216 = b.konst(Width::new(1), 0x0);
-            let v217 = b.concat(v215, v216);
-            let v220 = b.extract(v205, 2, Width::new(30));
-            let v221 = b.konst(Width::new(2), 0x0);
-            let v222 = b.concat(v220, v221);
-            let v223 = b.select(v213, v217, v222);
-            if s206 {
-                st.branch(b, Target::Dynamic(v223), Kind::Jump, Some(v209));
+            let v219 = b.extract(v213, 0, Width::new(1));
+            let v220 = b.konst(Width::new(1), 0x1);
+            let v221 = b.cmp(CmpOp::Eq, v219, v220);
+            let v223 = b.extract(v213, 1, Width::new(31));
+            let v224 = b.konst(Width::new(1), 0x0);
+            let v225 = b.concat(v223, v224);
+            let v228 = b.extract(v213, 2, Width::new(30));
+            let v229 = b.konst(Width::new(2), 0x0);
+            let v230 = b.concat(v228, v229);
+            let v231 = b.select(v221, v225, v230);
+            if s214 {
+                st.branch(b, Target::Dynamic(v231), Kind::Jump, Some(v217));
             }
-            let v224 = b.not(v209);
-            let v225 = b.extract(v205, 0, Width::new(1));
-            if s206 {
-                st.set_thumb(b, v225, Some(v224));
+            let v232 = b.not(v217);
+            let v233 = b.extract(v213, 0, Width::new(1));
+            if s214 {
+                st.set_thumb(b, v233, Some(v232));
             }
-            let v226 = b.extract(v205, 0, Width::new(1));
-            let v227 = b.konst(Width::new(1), 0x1);
-            let v228 = b.cmp(CmpOp::Eq, v226, v227);
-            let v230 = b.extract(v205, 1, Width::new(31));
-            let v231 = b.konst(Width::new(1), 0x0);
-            let v232 = b.concat(v230, v231);
-            let v235 = b.extract(v205, 2, Width::new(30));
-            let v236 = b.konst(Width::new(2), 0x0);
-            let v237 = b.concat(v235, v236);
-            let v238 = b.select(v228, v232, v237);
-            if s206 {
-                st.branch(b, Target::Dynamic(v238), Kind::Jump, Some(v224));
+            let v234 = b.extract(v213, 0, Width::new(1));
+            let v235 = b.konst(Width::new(1), 0x1);
+            let v236 = b.cmp(CmpOp::Eq, v234, v235);
+            let v238 = b.extract(v213, 1, Width::new(31));
+            let v239 = b.konst(Width::new(1), 0x0);
+            let v240 = b.concat(v238, v239);
+            let v243 = b.extract(v213, 2, Width::new(30));
+            let v244 = b.konst(Width::new(2), 0x0);
+            let v245 = b.concat(v243, v244);
+            let v246 = b.select(v236, v240, v245);
+            if s214 {
+                st.branch(b, Target::Dynamic(v246), Kind::Jump, Some(v232));
             }
-            let s239: bool = !s206;
-            if s239 {
-                st.r_set(b, s7 as u32, v205, None);
+            let s247: bool = !s214;
+            if s247 {
+                st.r_set(b, s7 as u32, v213, None);
             }
             Ok(())
         }
@@ -18909,76 +19285,84 @@ pub(super) fn LDRT_A2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s70: bool = s51 == (0i128);
     let s72: bool = s52 == (0i128);
     let v86 = b.konst(Width::new(128), (s51) as u128);
-    let v87 = b.bin(BinOp::Shl, v68, v86);
-    let s90: bool = s52 == (1i128);
-    let v104 = b.konst(Width::new(128), (s51) as u128);
-    let v105 = b.bin(BinOp::LShr, v68, v104);
-    let s108: bool = s52 == (2i128);
-    let v126 = b.konst(Width::new(128), (s51) as u128);
-    let v127 = b.bin(BinOp::AShr, v68, v126);
-    let s130: bool = s52 == (3i128);
-    let s132: i128 = rt::fmod(s51, (32i128));
-    let v133 = b.konst(Width::new(128), (s132) as u128);
-    let v134 = b.bin(BinOp::LShr, v68, v133);
-    let s135: i128 = (32i128).wrapping_sub(s132);
+    let v87 = b.extract(v86, 0, Width::new(32));
+    let v88 = b.bin(BinOp::Shl, v68, v87);
+    let s91: bool = s52 == (1i128);
+    let v105 = b.konst(Width::new(128), (s51) as u128);
+    let v106 = b.extract(v105, 0, Width::new(32));
+    let v107 = b.bin(BinOp::LShr, v68, v106);
+    let s110: bool = s52 == (2i128);
+    let v128 = b.konst(Width::new(128), (s51) as u128);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::AShr, v68, v129);
+    let s133: bool = s52 == (3i128);
+    let s135: i128 = rt::fmod(s51, (32i128));
     let v136 = b.konst(Width::new(128), (s135) as u128);
-    let v137 = b.bin(BinOp::Shl, v68, v136);
-    let v138 = b.bin(BinOp::Or, v134, v137);
-    let v144 = b.konst(Width::new(128), 1u128);
-    let v145 = b.bin(BinOp::LShr, v68, v144);
-    let v146 = b.extract(v145, 0, Width::new(31));
-    let v147 = b.concat(v69, v146);
-    let v152 = if s130 { v138 } else { v147 };
-    let v155 = if s108 { v127 } else { v152 };
-    let v158 = if s90 { v105 } else { v155 };
-    let v161 = if s72 { v87 } else { v158 };
-    let v164 = if s70 { v68 } else { v161 };
-    let s166: bool = s8 == (15i128);
-    let s167: bool = s10 && s166;
-    let s168: u128 = (pc >> 0) & 0xffffffff;
-    let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-    let v172 = st.r_read(b, s8 as u32);
-    let v173 = b.konst(Width::new(32), s169);
-    let v174 = if s167 { v173 } else { v172 };
-    let v175 = b.bin(BinOp::Add, v174, v164);
-    let s176: bool = !s10;
-    let s177: bool = s8 == (15i128);
-    let s178: bool = s176 && s177;
-    let s179: u128 = (pc >> 0) & 0xffffffff;
-    let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-    let v183 = st.r_read(b, s8 as u32);
-    let v184 = b.konst(Width::new(32), s180);
-    let v185 = if s178 { v184 } else { v183 };
-    let v186 = b.bin(BinOp::Sub, v185, v164);
-    let v187 = if s10 { v175 } else { v186 };
-    let s188: bool = s8 == (15i128);
-    let s189: u128 = (pc >> 0) & 0xffffffff;
-    let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-    let v192 = st.r_read(b, s8 as u32);
-    let v193 = b.konst(Width::new(32), s190);
-    let v194 = if s188 { v193 } else { v192 };
-    let v195 = b.extract(v194, 2, Width::new(30));
-    let v196 = b.konst(Width::new(2), 0x0);
-    let v197 = b.concat(v195, v196);
+    let v137 = b.extract(v136, 0, Width::new(32));
+    let v138 = b.bin(BinOp::LShr, v68, v137);
+    let s139: i128 = (32i128).wrapping_sub(s135);
+    let v140 = b.konst(Width::new(128), (s139) as u128);
+    let v141 = b.extract(v140, 0, Width::new(32));
+    let v142 = b.bin(BinOp::Shl, v68, v141);
+    let v143 = b.bin(BinOp::Or, v138, v142);
+    let v149 = b.konst(Width::new(128), 1u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::LShr, v68, v150);
+    let v152 = b.extract(v151, 0, Width::new(31));
+    let v153 = b.concat(v69, v152);
+    let v158 = if s133 { v143 } else { v153 };
+    let v161 = if s110 { v130 } else { v158 };
+    let v164 = if s91 { v107 } else { v161 };
+    let v167 = if s72 { v88 } else { v164 };
+    let v170 = if s70 { v68 } else { v167 };
+    let s172: bool = s8 == (15i128);
+    let s173: bool = s10 && s172;
+    let s174: u128 = (pc >> 0) & 0xffffffff;
+    let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+    let v178 = st.r_read(b, s8 as u32);
+    let v179 = b.konst(Width::new(32), s175);
+    let v180 = if s173 { v179 } else { v178 };
+    let v181 = b.bin(BinOp::Add, v180, v170);
+    let s182: bool = !s10;
+    let s183: bool = s8 == (15i128);
+    let s184: bool = s182 && s183;
+    let s185: u128 = (pc >> 0) & 0xffffffff;
+    let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+    let v189 = st.r_read(b, s8 as u32);
+    let v190 = b.konst(Width::new(32), s186);
+    let v191 = if s184 { v190 } else { v189 };
+    let v192 = b.bin(BinOp::Sub, v191, v170);
+    let v193 = if s10 { v181 } else { v192 };
+    let s194: bool = s8 == (15i128);
+    let s195: u128 = (pc >> 0) & 0xffffffff;
+    let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+    let v198 = st.r_read(b, s8 as u32);
+    let v199 = b.konst(Width::new(32), s196);
+    let v200 = if s194 { v199 } else { v198 };
+    let v201 = b.extract(v200, 2, Width::new(30));
+    let v202 = b.konst(Width::new(2), 0x0);
+    let v203 = b.concat(v201, v202);
     st.data(false, 4);
-    let v198 = b.load(v197, Width::new(32), Endian::Little, Order::Plain);
+    let v204 = b.load(v203, Width::new(32), Endian::Little, Order::Plain);
     st.internal(1);
-    let v199 = b.extract(v194, 0, Width::new(2));
-    let v200 = b.zext(v199, Width::W128);
-    let v201 = b.konst(Width::new(128), 8u128);
-    let v202 = b.bin(BinOp::Mul, v201, v200);
-    let v203 = b.konst(Width::new(128), 0u128);
-    let v204 = b.cmp(CmpOp::Eq, v202, v203);
-    let v207 = b.konst(Width::new(128), 31u128);
-    let v208 = b.bin(BinOp::And, v202, v207);
-    let v209 = b.bin(BinOp::LShr, v198, v208);
-    let v210 = b.konst(Width::new(128), 32u128);
-    let v211 = b.bin(BinOp::Sub, v210, v208);
-    let v212 = b.bin(BinOp::Shl, v198, v211);
-    let v213 = b.bin(BinOp::Or, v209, v212);
-    let v214 = b.select(v204, v198, v213);
-    st.r_set(b, s8 as u32, v187, None);
-    st.r_set(b, s7 as u32, v214, None);
+    let v205 = b.extract(v200, 0, Width::new(2));
+    let v206 = b.zext(v205, Width::W128);
+    let v207 = b.konst(Width::new(128), 8u128);
+    let v208 = b.bin(BinOp::Mul, v207, v206);
+    let v209 = b.konst(Width::new(128), 0u128);
+    let v210 = b.cmp(CmpOp::Eq, v208, v209);
+    let v213 = b.konst(Width::new(128), 31u128);
+    let v214 = b.bin(BinOp::And, v208, v213);
+    let v215 = b.extract(v214, 0, Width::new(32));
+    let v216 = b.bin(BinOp::LShr, v204, v215);
+    let v217 = b.konst(Width::new(128), 32u128);
+    let v218 = b.bin(BinOp::Sub, v217, v214);
+    let v219 = b.extract(v218, 0, Width::new(32));
+    let v220 = b.bin(BinOp::Shl, v204, v219);
+    let v221 = b.bin(BinOp::Or, v216, v220);
+    let v222 = b.select(v210, v204, v221);
+    st.r_set(b, s8 as u32, v193, None);
+    st.r_set(b, s7 as u32, v222, None);
     Ok(())
 }
 
@@ -19034,71 +19418,77 @@ pub(super) fn STRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s8 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s8 as u32);
-            let v193 = b.konst(Width::new(32), s190);
-            let v194 = if s188 { v193 } else { v192 };
-            let s195: bool = s7 == (15i128);
-            let s196: u128 = (pc >> 0) & 0xffffffff;
-            let s197: u128 = s196.wrapping_add(0xcu128) & 0xffffffff;
-            let s198: bool = !s195;
-            let s199: bool = s7 == (15i128);
-            let s200: bool = s198 && s199;
-            let s201: u128 = (pc >> 0) & 0xffffffff;
-            let s202: u128 = s201.wrapping_add(0x8u128) & 0xffffffff;
-            let v205 = st.r_read(b, s7 as u32);
-            let v206 = b.konst(Width::new(32), s202);
-            let v207 = if s200 { v206 } else { v205 };
-            let v208 = b.konst(Width::new(32), s197);
-            let v209 = if s195 { v208 } else { v207 };
-            let v210 = b.extract(v209, 0, Width::new(8));
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s8 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s8 as u32);
+            let v199 = b.konst(Width::new(32), s196);
+            let v200 = if s194 { v199 } else { v198 };
+            let s201: bool = s7 == (15i128);
+            let s202: u128 = (pc >> 0) & 0xffffffff;
+            let s203: u128 = s202.wrapping_add(0xcu128) & 0xffffffff;
+            let s204: bool = !s201;
+            let s205: bool = s7 == (15i128);
+            let s206: bool = s204 && s205;
+            let s207: u128 = (pc >> 0) & 0xffffffff;
+            let s208: u128 = s207.wrapping_add(0x8u128) & 0xffffffff;
+            let v211 = st.r_read(b, s7 as u32);
+            let v212 = b.konst(Width::new(32), s208);
+            let v213 = if s206 { v212 } else { v211 };
+            let v214 = b.konst(Width::new(32), s203);
+            let v215 = if s201 { v214 } else { v213 };
+            let v216 = b.extract(v215, 0, Width::new(8));
             st.data(true, 1);
-            b.store(v194, v210, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v187, None);
+            b.store(v200, v216, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v193, None);
             Ok(())
         }
         0x00200000 => {
@@ -19143,71 +19533,77 @@ pub(super) fn STRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s8 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s8 as u32);
-            let v193 = b.konst(Width::new(32), s190);
-            let v194 = if s188 { v193 } else { v192 };
-            let s195: bool = s7 == (15i128);
-            let s196: u128 = (pc >> 0) & 0xffffffff;
-            let s197: u128 = s196.wrapping_add(0xcu128) & 0xffffffff;
-            let s198: bool = !s195;
-            let s199: bool = s7 == (15i128);
-            let s200: bool = s198 && s199;
-            let s201: u128 = (pc >> 0) & 0xffffffff;
-            let s202: u128 = s201.wrapping_add(0x8u128) & 0xffffffff;
-            let v205 = st.r_read(b, s7 as u32);
-            let v206 = b.konst(Width::new(32), s202);
-            let v207 = if s200 { v206 } else { v205 };
-            let v208 = b.konst(Width::new(32), s197);
-            let v209 = if s195 { v208 } else { v207 };
-            let v210 = b.extract(v209, 0, Width::new(8));
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s8 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s8 as u32);
+            let v199 = b.konst(Width::new(32), s196);
+            let v200 = if s194 { v199 } else { v198 };
+            let s201: bool = s7 == (15i128);
+            let s202: u128 = (pc >> 0) & 0xffffffff;
+            let s203: u128 = s202.wrapping_add(0xcu128) & 0xffffffff;
+            let s204: bool = !s201;
+            let s205: bool = s7 == (15i128);
+            let s206: bool = s204 && s205;
+            let s207: u128 = (pc >> 0) & 0xffffffff;
+            let s208: u128 = s207.wrapping_add(0x8u128) & 0xffffffff;
+            let v211 = st.r_read(b, s7 as u32);
+            let v212 = b.konst(Width::new(32), s208);
+            let v213 = if s206 { v212 } else { v211 };
+            let v214 = b.konst(Width::new(32), s203);
+            let v215 = if s201 { v214 } else { v213 };
+            let v216 = b.extract(v215, 0, Width::new(8));
             st.data(true, 1);
-            b.store(v194, v210, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v187, None);
+            b.store(v200, v216, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v193, None);
             Ok(())
         }
         0x01000000 => {
@@ -19252,64 +19648,70 @@ pub(super) fn STRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s66: bool = s51 == (0i128);
             let s68: bool = s52 == (0i128);
             let v82 = b.konst(Width::new(128), (s51) as u128);
-            let v83 = b.bin(BinOp::Shl, v64, v82);
-            let s86: bool = s52 == (1i128);
-            let v100 = b.konst(Width::new(128), (s51) as u128);
-            let v101 = b.bin(BinOp::LShr, v64, v100);
-            let s104: bool = s52 == (2i128);
-            let v122 = b.konst(Width::new(128), (s51) as u128);
-            let v123 = b.bin(BinOp::AShr, v64, v122);
-            let s126: bool = s52 == (3i128);
-            let s128: i128 = rt::fmod(s51, (32i128));
-            let v129 = b.konst(Width::new(128), (s128) as u128);
-            let v130 = b.bin(BinOp::LShr, v64, v129);
-            let s131: i128 = (32i128).wrapping_sub(s128);
+            let v83 = b.extract(v82, 0, Width::new(32));
+            let v84 = b.bin(BinOp::Shl, v64, v83);
+            let s87: bool = s52 == (1i128);
+            let v101 = b.konst(Width::new(128), (s51) as u128);
+            let v102 = b.extract(v101, 0, Width::new(32));
+            let v103 = b.bin(BinOp::LShr, v64, v102);
+            let s106: bool = s52 == (2i128);
+            let v124 = b.konst(Width::new(128), (s51) as u128);
+            let v125 = b.extract(v124, 0, Width::new(32));
+            let v126 = b.bin(BinOp::AShr, v64, v125);
+            let s129: bool = s52 == (3i128);
+            let s131: i128 = rt::fmod(s51, (32i128));
             let v132 = b.konst(Width::new(128), (s131) as u128);
-            let v133 = b.bin(BinOp::Shl, v64, v132);
-            let v134 = b.bin(BinOp::Or, v130, v133);
-            let v140 = b.konst(Width::new(128), 1u128);
-            let v141 = b.bin(BinOp::LShr, v64, v140);
-            let v142 = b.extract(v141, 0, Width::new(31));
-            let v143 = b.concat(v65, v142);
-            let v148 = if s126 { v134 } else { v143 };
-            let v151 = if s104 { v123 } else { v148 };
-            let v154 = if s86 { v101 } else { v151 };
-            let v157 = if s68 { v83 } else { v154 };
-            let v160 = if s66 { v64 } else { v157 };
-            let s162: bool = s8 == (15i128);
-            let s163: bool = s10 && s162;
-            let s164: u128 = (pc >> 0) & 0xffffffff;
-            let s165: u128 = s164.wrapping_add(0x8u128) & 0xffffffff;
-            let v168 = st.r_read(b, s8 as u32);
-            let v169 = b.konst(Width::new(32), s165);
-            let v170 = if s163 { v169 } else { v168 };
-            let v171 = b.bin(BinOp::Add, v170, v160);
-            let s172: bool = !s10;
-            let s173: bool = s8 == (15i128);
-            let s174: bool = s172 && s173;
-            let s175: u128 = (pc >> 0) & 0xffffffff;
-            let s176: u128 = s175.wrapping_add(0x8u128) & 0xffffffff;
-            let v179 = st.r_read(b, s8 as u32);
-            let v180 = b.konst(Width::new(32), s176);
-            let v181 = if s174 { v180 } else { v179 };
-            let v182 = b.bin(BinOp::Sub, v181, v160);
-            let v183 = if s10 { v171 } else { v182 };
-            let s186: bool = s7 == (15i128);
-            let s187: u128 = (pc >> 0) & 0xffffffff;
-            let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-            let s189: bool = !s186;
-            let s190: bool = s7 == (15i128);
-            let s191: bool = s189 && s190;
-            let s192: u128 = (pc >> 0) & 0xffffffff;
-            let s193: u128 = s192.wrapping_add(0x8u128) & 0xffffffff;
-            let v196 = st.r_read(b, s7 as u32);
-            let v197 = b.konst(Width::new(32), s193);
-            let v198 = if s191 { v197 } else { v196 };
-            let v199 = b.konst(Width::new(32), s188);
-            let v200 = if s186 { v199 } else { v198 };
-            let v201 = b.extract(v200, 0, Width::new(8));
+            let v133 = b.extract(v132, 0, Width::new(32));
+            let v134 = b.bin(BinOp::LShr, v64, v133);
+            let s135: i128 = (32i128).wrapping_sub(s131);
+            let v136 = b.konst(Width::new(128), (s135) as u128);
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::Shl, v64, v137);
+            let v139 = b.bin(BinOp::Or, v134, v138);
+            let v145 = b.konst(Width::new(128), 1u128);
+            let v146 = b.extract(v145, 0, Width::new(32));
+            let v147 = b.bin(BinOp::LShr, v64, v146);
+            let v148 = b.extract(v147, 0, Width::new(31));
+            let v149 = b.concat(v65, v148);
+            let v154 = if s129 { v139 } else { v149 };
+            let v157 = if s106 { v126 } else { v154 };
+            let v160 = if s87 { v103 } else { v157 };
+            let v163 = if s68 { v84 } else { v160 };
+            let v166 = if s66 { v64 } else { v163 };
+            let s168: bool = s8 == (15i128);
+            let s169: bool = s10 && s168;
+            let s170: u128 = (pc >> 0) & 0xffffffff;
+            let s171: u128 = s170.wrapping_add(0x8u128) & 0xffffffff;
+            let v174 = st.r_read(b, s8 as u32);
+            let v175 = b.konst(Width::new(32), s171);
+            let v176 = if s169 { v175 } else { v174 };
+            let v177 = b.bin(BinOp::Add, v176, v166);
+            let s178: bool = !s10;
+            let s179: bool = s8 == (15i128);
+            let s180: bool = s178 && s179;
+            let s181: u128 = (pc >> 0) & 0xffffffff;
+            let s182: u128 = s181.wrapping_add(0x8u128) & 0xffffffff;
+            let v185 = st.r_read(b, s8 as u32);
+            let v186 = b.konst(Width::new(32), s182);
+            let v187 = if s180 { v186 } else { v185 };
+            let v188 = b.bin(BinOp::Sub, v187, v166);
+            let v189 = if s10 { v177 } else { v188 };
+            let s192: bool = s7 == (15i128);
+            let s193: u128 = (pc >> 0) & 0xffffffff;
+            let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+            let s195: bool = !s192;
+            let s196: bool = s7 == (15i128);
+            let s197: bool = s195 && s196;
+            let s198: u128 = (pc >> 0) & 0xffffffff;
+            let s199: u128 = s198.wrapping_add(0x8u128) & 0xffffffff;
+            let v202 = st.r_read(b, s7 as u32);
+            let v203 = b.konst(Width::new(32), s199);
+            let v204 = if s197 { v203 } else { v202 };
+            let v205 = b.konst(Width::new(32), s194);
+            let v206 = if s192 { v205 } else { v204 };
+            let v207 = b.extract(v206, 0, Width::new(8));
             st.data(true, 1);
-            b.store(v183, v201, Endian::Little, Order::Plain);
+            b.store(v189, v207, Endian::Little, Order::Plain);
             Ok(())
         }
         0x01200000 => {
@@ -19354,65 +19756,71 @@ pub(super) fn STRB_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             let s70: bool = s51 == (0i128);
             let s72: bool = s52 == (0i128);
             let v86 = b.konst(Width::new(128), (s51) as u128);
-            let v87 = b.bin(BinOp::Shl, v68, v86);
-            let s90: bool = s52 == (1i128);
-            let v104 = b.konst(Width::new(128), (s51) as u128);
-            let v105 = b.bin(BinOp::LShr, v68, v104);
-            let s108: bool = s52 == (2i128);
-            let v126 = b.konst(Width::new(128), (s51) as u128);
-            let v127 = b.bin(BinOp::AShr, v68, v126);
-            let s130: bool = s52 == (3i128);
-            let s132: i128 = rt::fmod(s51, (32i128));
-            let v133 = b.konst(Width::new(128), (s132) as u128);
-            let v134 = b.bin(BinOp::LShr, v68, v133);
-            let s135: i128 = (32i128).wrapping_sub(s132);
+            let v87 = b.extract(v86, 0, Width::new(32));
+            let v88 = b.bin(BinOp::Shl, v68, v87);
+            let s91: bool = s52 == (1i128);
+            let v105 = b.konst(Width::new(128), (s51) as u128);
+            let v106 = b.extract(v105, 0, Width::new(32));
+            let v107 = b.bin(BinOp::LShr, v68, v106);
+            let s110: bool = s52 == (2i128);
+            let v128 = b.konst(Width::new(128), (s51) as u128);
+            let v129 = b.extract(v128, 0, Width::new(32));
+            let v130 = b.bin(BinOp::AShr, v68, v129);
+            let s133: bool = s52 == (3i128);
+            let s135: i128 = rt::fmod(s51, (32i128));
             let v136 = b.konst(Width::new(128), (s135) as u128);
-            let v137 = b.bin(BinOp::Shl, v68, v136);
-            let v138 = b.bin(BinOp::Or, v134, v137);
-            let v144 = b.konst(Width::new(128), 1u128);
-            let v145 = b.bin(BinOp::LShr, v68, v144);
-            let v146 = b.extract(v145, 0, Width::new(31));
-            let v147 = b.concat(v69, v146);
-            let v152 = if s130 { v138 } else { v147 };
-            let v155 = if s108 { v127 } else { v152 };
-            let v158 = if s90 { v105 } else { v155 };
-            let v161 = if s72 { v87 } else { v158 };
-            let v164 = if s70 { v68 } else { v161 };
-            let s166: bool = s8 == (15i128);
-            let s167: bool = s10 && s166;
-            let s168: u128 = (pc >> 0) & 0xffffffff;
-            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-            let v172 = st.r_read(b, s8 as u32);
-            let v173 = b.konst(Width::new(32), s169);
-            let v174 = if s167 { v173 } else { v172 };
-            let v175 = b.bin(BinOp::Add, v174, v164);
-            let s176: bool = !s10;
-            let s177: bool = s8 == (15i128);
-            let s178: bool = s176 && s177;
-            let s179: u128 = (pc >> 0) & 0xffffffff;
-            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-            let v183 = st.r_read(b, s8 as u32);
-            let v184 = b.konst(Width::new(32), s180);
-            let v185 = if s178 { v184 } else { v183 };
-            let v186 = b.bin(BinOp::Sub, v185, v164);
-            let v187 = if s10 { v175 } else { v186 };
-            let s188: bool = s7 == (15i128);
-            let s189: u128 = (pc >> 0) & 0xffffffff;
-            let s190: u128 = s189.wrapping_add(0xcu128) & 0xffffffff;
-            let s191: bool = !s188;
-            let s192: bool = s7 == (15i128);
-            let s193: bool = s191 && s192;
-            let s194: u128 = (pc >> 0) & 0xffffffff;
-            let s195: u128 = s194.wrapping_add(0x8u128) & 0xffffffff;
-            let v198 = st.r_read(b, s7 as u32);
-            let v199 = b.konst(Width::new(32), s195);
-            let v200 = if s193 { v199 } else { v198 };
-            let v201 = b.konst(Width::new(32), s190);
-            let v202 = if s188 { v201 } else { v200 };
-            let v203 = b.extract(v202, 0, Width::new(8));
+            let v137 = b.extract(v136, 0, Width::new(32));
+            let v138 = b.bin(BinOp::LShr, v68, v137);
+            let s139: i128 = (32i128).wrapping_sub(s135);
+            let v140 = b.konst(Width::new(128), (s139) as u128);
+            let v141 = b.extract(v140, 0, Width::new(32));
+            let v142 = b.bin(BinOp::Shl, v68, v141);
+            let v143 = b.bin(BinOp::Or, v138, v142);
+            let v149 = b.konst(Width::new(128), 1u128);
+            let v150 = b.extract(v149, 0, Width::new(32));
+            let v151 = b.bin(BinOp::LShr, v68, v150);
+            let v152 = b.extract(v151, 0, Width::new(31));
+            let v153 = b.concat(v69, v152);
+            let v158 = if s133 { v143 } else { v153 };
+            let v161 = if s110 { v130 } else { v158 };
+            let v164 = if s91 { v107 } else { v161 };
+            let v167 = if s72 { v88 } else { v164 };
+            let v170 = if s70 { v68 } else { v167 };
+            let s172: bool = s8 == (15i128);
+            let s173: bool = s10 && s172;
+            let s174: u128 = (pc >> 0) & 0xffffffff;
+            let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+            let v178 = st.r_read(b, s8 as u32);
+            let v179 = b.konst(Width::new(32), s175);
+            let v180 = if s173 { v179 } else { v178 };
+            let v181 = b.bin(BinOp::Add, v180, v170);
+            let s182: bool = !s10;
+            let s183: bool = s8 == (15i128);
+            let s184: bool = s182 && s183;
+            let s185: u128 = (pc >> 0) & 0xffffffff;
+            let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+            let v189 = st.r_read(b, s8 as u32);
+            let v190 = b.konst(Width::new(32), s186);
+            let v191 = if s184 { v190 } else { v189 };
+            let v192 = b.bin(BinOp::Sub, v191, v170);
+            let v193 = if s10 { v181 } else { v192 };
+            let s194: bool = s7 == (15i128);
+            let s195: u128 = (pc >> 0) & 0xffffffff;
+            let s196: u128 = s195.wrapping_add(0xcu128) & 0xffffffff;
+            let s197: bool = !s194;
+            let s198: bool = s7 == (15i128);
+            let s199: bool = s197 && s198;
+            let s200: u128 = (pc >> 0) & 0xffffffff;
+            let s201: u128 = s200.wrapping_add(0x8u128) & 0xffffffff;
+            let v204 = st.r_read(b, s7 as u32);
+            let v205 = b.konst(Width::new(32), s201);
+            let v206 = if s199 { v205 } else { v204 };
+            let v207 = b.konst(Width::new(32), s196);
+            let v208 = if s194 { v207 } else { v206 };
+            let v209 = b.extract(v208, 0, Width::new(8));
             st.data(true, 1);
-            b.store(v187, v203, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v187, None);
+            b.store(v193, v209, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v193, None);
             Ok(())
         }
         _ => unreachable!(),
@@ -19467,71 +19875,77 @@ pub(super) fn STRBT_A2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s70: bool = s51 == (0i128);
     let s72: bool = s52 == (0i128);
     let v86 = b.konst(Width::new(128), (s51) as u128);
-    let v87 = b.bin(BinOp::Shl, v68, v86);
-    let s90: bool = s52 == (1i128);
-    let v104 = b.konst(Width::new(128), (s51) as u128);
-    let v105 = b.bin(BinOp::LShr, v68, v104);
-    let s108: bool = s52 == (2i128);
-    let v126 = b.konst(Width::new(128), (s51) as u128);
-    let v127 = b.bin(BinOp::AShr, v68, v126);
-    let s130: bool = s52 == (3i128);
-    let s132: i128 = rt::fmod(s51, (32i128));
-    let v133 = b.konst(Width::new(128), (s132) as u128);
-    let v134 = b.bin(BinOp::LShr, v68, v133);
-    let s135: i128 = (32i128).wrapping_sub(s132);
+    let v87 = b.extract(v86, 0, Width::new(32));
+    let v88 = b.bin(BinOp::Shl, v68, v87);
+    let s91: bool = s52 == (1i128);
+    let v105 = b.konst(Width::new(128), (s51) as u128);
+    let v106 = b.extract(v105, 0, Width::new(32));
+    let v107 = b.bin(BinOp::LShr, v68, v106);
+    let s110: bool = s52 == (2i128);
+    let v128 = b.konst(Width::new(128), (s51) as u128);
+    let v129 = b.extract(v128, 0, Width::new(32));
+    let v130 = b.bin(BinOp::AShr, v68, v129);
+    let s133: bool = s52 == (3i128);
+    let s135: i128 = rt::fmod(s51, (32i128));
     let v136 = b.konst(Width::new(128), (s135) as u128);
-    let v137 = b.bin(BinOp::Shl, v68, v136);
-    let v138 = b.bin(BinOp::Or, v134, v137);
-    let v144 = b.konst(Width::new(128), 1u128);
-    let v145 = b.bin(BinOp::LShr, v68, v144);
-    let v146 = b.extract(v145, 0, Width::new(31));
-    let v147 = b.concat(v69, v146);
-    let v152 = if s130 { v138 } else { v147 };
-    let v155 = if s108 { v127 } else { v152 };
-    let v158 = if s90 { v105 } else { v155 };
-    let v161 = if s72 { v87 } else { v158 };
-    let v164 = if s70 { v68 } else { v161 };
-    let s166: bool = s8 == (15i128);
-    let s167: bool = s10 && s166;
-    let s168: u128 = (pc >> 0) & 0xffffffff;
-    let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
-    let v172 = st.r_read(b, s8 as u32);
-    let v173 = b.konst(Width::new(32), s169);
-    let v174 = if s167 { v173 } else { v172 };
-    let v175 = b.bin(BinOp::Add, v174, v164);
-    let s176: bool = !s10;
-    let s177: bool = s8 == (15i128);
-    let s178: bool = s176 && s177;
-    let s179: u128 = (pc >> 0) & 0xffffffff;
-    let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
-    let v183 = st.r_read(b, s8 as u32);
-    let v184 = b.konst(Width::new(32), s180);
-    let v185 = if s178 { v184 } else { v183 };
-    let v186 = b.bin(BinOp::Sub, v185, v164);
-    let v187 = if s10 { v175 } else { v186 };
-    let s188: bool = s8 == (15i128);
-    let s189: u128 = (pc >> 0) & 0xffffffff;
-    let s190: u128 = s189.wrapping_add(0x8u128) & 0xffffffff;
-    let v192 = st.r_read(b, s8 as u32);
-    let v193 = b.konst(Width::new(32), s190);
-    let v194 = if s188 { v193 } else { v192 };
-    let s195: bool = s7 == (15i128);
-    let s196: u128 = (pc >> 0) & 0xffffffff;
-    let s197: u128 = s196.wrapping_add(0xcu128) & 0xffffffff;
-    let s198: bool = !s195;
-    let s199: bool = s7 == (15i128);
-    let s200: bool = s198 && s199;
-    let s201: u128 = (pc >> 0) & 0xffffffff;
-    let s202: u128 = s201.wrapping_add(0x8u128) & 0xffffffff;
-    let v205 = st.r_read(b, s7 as u32);
-    let v206 = b.konst(Width::new(32), s202);
-    let v207 = if s200 { v206 } else { v205 };
-    let v208 = b.konst(Width::new(32), s197);
-    let v209 = if s195 { v208 } else { v207 };
-    let v210 = b.extract(v209, 0, Width::new(8));
+    let v137 = b.extract(v136, 0, Width::new(32));
+    let v138 = b.bin(BinOp::LShr, v68, v137);
+    let s139: i128 = (32i128).wrapping_sub(s135);
+    let v140 = b.konst(Width::new(128), (s139) as u128);
+    let v141 = b.extract(v140, 0, Width::new(32));
+    let v142 = b.bin(BinOp::Shl, v68, v141);
+    let v143 = b.bin(BinOp::Or, v138, v142);
+    let v149 = b.konst(Width::new(128), 1u128);
+    let v150 = b.extract(v149, 0, Width::new(32));
+    let v151 = b.bin(BinOp::LShr, v68, v150);
+    let v152 = b.extract(v151, 0, Width::new(31));
+    let v153 = b.concat(v69, v152);
+    let v158 = if s133 { v143 } else { v153 };
+    let v161 = if s110 { v130 } else { v158 };
+    let v164 = if s91 { v107 } else { v161 };
+    let v167 = if s72 { v88 } else { v164 };
+    let v170 = if s70 { v68 } else { v167 };
+    let s172: bool = s8 == (15i128);
+    let s173: bool = s10 && s172;
+    let s174: u128 = (pc >> 0) & 0xffffffff;
+    let s175: u128 = s174.wrapping_add(0x8u128) & 0xffffffff;
+    let v178 = st.r_read(b, s8 as u32);
+    let v179 = b.konst(Width::new(32), s175);
+    let v180 = if s173 { v179 } else { v178 };
+    let v181 = b.bin(BinOp::Add, v180, v170);
+    let s182: bool = !s10;
+    let s183: bool = s8 == (15i128);
+    let s184: bool = s182 && s183;
+    let s185: u128 = (pc >> 0) & 0xffffffff;
+    let s186: u128 = s185.wrapping_add(0x8u128) & 0xffffffff;
+    let v189 = st.r_read(b, s8 as u32);
+    let v190 = b.konst(Width::new(32), s186);
+    let v191 = if s184 { v190 } else { v189 };
+    let v192 = b.bin(BinOp::Sub, v191, v170);
+    let v193 = if s10 { v181 } else { v192 };
+    let s194: bool = s8 == (15i128);
+    let s195: u128 = (pc >> 0) & 0xffffffff;
+    let s196: u128 = s195.wrapping_add(0x8u128) & 0xffffffff;
+    let v198 = st.r_read(b, s8 as u32);
+    let v199 = b.konst(Width::new(32), s196);
+    let v200 = if s194 { v199 } else { v198 };
+    let s201: bool = s7 == (15i128);
+    let s202: u128 = (pc >> 0) & 0xffffffff;
+    let s203: u128 = s202.wrapping_add(0xcu128) & 0xffffffff;
+    let s204: bool = !s201;
+    let s205: bool = s7 == (15i128);
+    let s206: bool = s204 && s205;
+    let s207: u128 = (pc >> 0) & 0xffffffff;
+    let s208: u128 = s207.wrapping_add(0x8u128) & 0xffffffff;
+    let v211 = st.r_read(b, s7 as u32);
+    let v212 = b.konst(Width::new(32), s208);
+    let v213 = if s206 { v212 } else { v211 };
+    let v214 = b.konst(Width::new(32), s203);
+    let v215 = if s201 { v214 } else { v213 };
+    let v216 = b.extract(v215, 0, Width::new(8));
     st.data(true, 1);
-    b.store(v194, v210, Endian::Little, Order::Plain);
-    st.r_set(b, s8 as u32, v187, None);
+    b.store(v200, v216, Endian::Little, Order::Plain);
+    st.r_set(b, s8 as u32, v193, None);
     Ok(())
 }
 
@@ -19587,73 +20001,79 @@ pub(super) fn STR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s68: bool = s51 == (0i128);
             let s70: bool = s52 == (0i128);
             let v84 = b.konst(Width::new(128), (s51) as u128);
-            let v85 = b.bin(BinOp::Shl, v66, v84);
-            let s88: bool = s52 == (1i128);
-            let v102 = b.konst(Width::new(128), (s51) as u128);
-            let v103 = b.bin(BinOp::LShr, v66, v102);
-            let s106: bool = s52 == (2i128);
-            let v124 = b.konst(Width::new(128), (s51) as u128);
-            let v125 = b.bin(BinOp::AShr, v66, v124);
-            let s128: bool = s52 == (3i128);
-            let s130: i128 = rt::fmod(s51, (32i128));
-            let v131 = b.konst(Width::new(128), (s130) as u128);
-            let v132 = b.bin(BinOp::LShr, v66, v131);
-            let s133: i128 = (32i128).wrapping_sub(s130);
+            let v85 = b.extract(v84, 0, Width::new(32));
+            let v86 = b.bin(BinOp::Shl, v66, v85);
+            let s89: bool = s52 == (1i128);
+            let v103 = b.konst(Width::new(128), (s51) as u128);
+            let v104 = b.extract(v103, 0, Width::new(32));
+            let v105 = b.bin(BinOp::LShr, v66, v104);
+            let s108: bool = s52 == (2i128);
+            let v126 = b.konst(Width::new(128), (s51) as u128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::AShr, v66, v127);
+            let s131: bool = s52 == (3i128);
+            let s133: i128 = rt::fmod(s51, (32i128));
             let v134 = b.konst(Width::new(128), (s133) as u128);
-            let v135 = b.bin(BinOp::Shl, v66, v134);
-            let v136 = b.bin(BinOp::Or, v132, v135);
-            let v142 = b.konst(Width::new(128), 1u128);
-            let v143 = b.bin(BinOp::LShr, v66, v142);
-            let v144 = b.extract(v143, 0, Width::new(31));
-            let v145 = b.concat(v67, v144);
-            let v150 = if s128 { v136 } else { v145 };
-            let v153 = if s106 { v125 } else { v150 };
-            let v156 = if s88 { v103 } else { v153 };
-            let v159 = if s70 { v85 } else { v156 };
-            let v162 = if s68 { v66 } else { v159 };
-            let s164: bool = s8 == (15i128);
-            let s165: bool = s10 && s164;
-            let s166: u128 = (pc >> 0) & 0xffffffff;
-            let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-            let v170 = st.r_read(b, s8 as u32);
-            let v171 = b.konst(Width::new(32), s167);
-            let v172 = if s165 { v171 } else { v170 };
-            let v173 = b.bin(BinOp::Add, v172, v162);
-            let s174: bool = !s10;
-            let s175: bool = s8 == (15i128);
-            let s176: bool = s174 && s175;
-            let s177: u128 = (pc >> 0) & 0xffffffff;
-            let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-            let v181 = st.r_read(b, s8 as u32);
-            let v182 = b.konst(Width::new(32), s178);
-            let v183 = if s176 { v182 } else { v181 };
-            let v184 = b.bin(BinOp::Sub, v183, v162);
-            let v185 = if s10 { v173 } else { v184 };
-            let s186: bool = s8 == (15i128);
-            let s187: u128 = (pc >> 0) & 0xffffffff;
-            let s188: u128 = s187.wrapping_add(0x8u128) & 0xffffffff;
-            let v190 = st.r_read(b, s8 as u32);
-            let v191 = b.konst(Width::new(32), s188);
-            let v192 = if s186 { v191 } else { v190 };
-            let s193: bool = s7 == (15i128);
-            let s194: u128 = (pc >> 0) & 0xffffffff;
-            let s195: u128 = s194.wrapping_add(0xcu128) & 0xffffffff;
-            let s196: bool = !s193;
-            let s197: bool = s7 == (15i128);
-            let s198: bool = s196 && s197;
-            let s199: u128 = (pc >> 0) & 0xffffffff;
-            let s200: u128 = s199.wrapping_add(0x8u128) & 0xffffffff;
-            let v203 = st.r_read(b, s7 as u32);
-            let v204 = b.konst(Width::new(32), s200);
-            let v205 = if s198 { v204 } else { v203 };
-            let v206 = b.konst(Width::new(32), s195);
-            let v207 = if s193 { v206 } else { v205 };
-            let v208 = b.extract(v192, 2, Width::new(30));
-            let v209 = b.konst(Width::new(2), 0x0);
-            let v210 = b.concat(v208, v209);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::LShr, v66, v135);
+            let s137: i128 = (32i128).wrapping_sub(s133);
+            let v138 = b.konst(Width::new(128), (s137) as u128);
+            let v139 = b.extract(v138, 0, Width::new(32));
+            let v140 = b.bin(BinOp::Shl, v66, v139);
+            let v141 = b.bin(BinOp::Or, v136, v140);
+            let v147 = b.konst(Width::new(128), 1u128);
+            let v148 = b.extract(v147, 0, Width::new(32));
+            let v149 = b.bin(BinOp::LShr, v66, v148);
+            let v150 = b.extract(v149, 0, Width::new(31));
+            let v151 = b.concat(v67, v150);
+            let v156 = if s131 { v141 } else { v151 };
+            let v159 = if s108 { v128 } else { v156 };
+            let v162 = if s89 { v105 } else { v159 };
+            let v165 = if s70 { v86 } else { v162 };
+            let v168 = if s68 { v66 } else { v165 };
+            let s170: bool = s8 == (15i128);
+            let s171: bool = s10 && s170;
+            let s172: u128 = (pc >> 0) & 0xffffffff;
+            let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+            let v176 = st.r_read(b, s8 as u32);
+            let v177 = b.konst(Width::new(32), s173);
+            let v178 = if s171 { v177 } else { v176 };
+            let v179 = b.bin(BinOp::Add, v178, v168);
+            let s180: bool = !s10;
+            let s181: bool = s8 == (15i128);
+            let s182: bool = s180 && s181;
+            let s183: u128 = (pc >> 0) & 0xffffffff;
+            let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+            let v187 = st.r_read(b, s8 as u32);
+            let v188 = b.konst(Width::new(32), s184);
+            let v189 = if s182 { v188 } else { v187 };
+            let v190 = b.bin(BinOp::Sub, v189, v168);
+            let v191 = if s10 { v179 } else { v190 };
+            let s192: bool = s8 == (15i128);
+            let s193: u128 = (pc >> 0) & 0xffffffff;
+            let s194: u128 = s193.wrapping_add(0x8u128) & 0xffffffff;
+            let v196 = st.r_read(b, s8 as u32);
+            let v197 = b.konst(Width::new(32), s194);
+            let v198 = if s192 { v197 } else { v196 };
+            let s199: bool = s7 == (15i128);
+            let s200: u128 = (pc >> 0) & 0xffffffff;
+            let s201: u128 = s200.wrapping_add(0xcu128) & 0xffffffff;
+            let s202: bool = !s199;
+            let s203: bool = s7 == (15i128);
+            let s204: bool = s202 && s203;
+            let s205: u128 = (pc >> 0) & 0xffffffff;
+            let s206: u128 = s205.wrapping_add(0x8u128) & 0xffffffff;
+            let v209 = st.r_read(b, s7 as u32);
+            let v210 = b.konst(Width::new(32), s206);
+            let v211 = if s204 { v210 } else { v209 };
+            let v212 = b.konst(Width::new(32), s201);
+            let v213 = if s199 { v212 } else { v211 };
+            let v214 = b.extract(v198, 2, Width::new(30));
+            let v215 = b.konst(Width::new(2), 0x0);
+            let v216 = b.concat(v214, v215);
             st.data(true, 4);
-            b.store(v210, v207, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v185, None);
+            b.store(v216, v213, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v191, None);
             Ok(())
         }
         0x00200000 => {
@@ -19698,73 +20118,79 @@ pub(super) fn STR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s68: bool = s51 == (0i128);
             let s70: bool = s52 == (0i128);
             let v84 = b.konst(Width::new(128), (s51) as u128);
-            let v85 = b.bin(BinOp::Shl, v66, v84);
-            let s88: bool = s52 == (1i128);
-            let v102 = b.konst(Width::new(128), (s51) as u128);
-            let v103 = b.bin(BinOp::LShr, v66, v102);
-            let s106: bool = s52 == (2i128);
-            let v124 = b.konst(Width::new(128), (s51) as u128);
-            let v125 = b.bin(BinOp::AShr, v66, v124);
-            let s128: bool = s52 == (3i128);
-            let s130: i128 = rt::fmod(s51, (32i128));
-            let v131 = b.konst(Width::new(128), (s130) as u128);
-            let v132 = b.bin(BinOp::LShr, v66, v131);
-            let s133: i128 = (32i128).wrapping_sub(s130);
+            let v85 = b.extract(v84, 0, Width::new(32));
+            let v86 = b.bin(BinOp::Shl, v66, v85);
+            let s89: bool = s52 == (1i128);
+            let v103 = b.konst(Width::new(128), (s51) as u128);
+            let v104 = b.extract(v103, 0, Width::new(32));
+            let v105 = b.bin(BinOp::LShr, v66, v104);
+            let s108: bool = s52 == (2i128);
+            let v126 = b.konst(Width::new(128), (s51) as u128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::AShr, v66, v127);
+            let s131: bool = s52 == (3i128);
+            let s133: i128 = rt::fmod(s51, (32i128));
             let v134 = b.konst(Width::new(128), (s133) as u128);
-            let v135 = b.bin(BinOp::Shl, v66, v134);
-            let v136 = b.bin(BinOp::Or, v132, v135);
-            let v142 = b.konst(Width::new(128), 1u128);
-            let v143 = b.bin(BinOp::LShr, v66, v142);
-            let v144 = b.extract(v143, 0, Width::new(31));
-            let v145 = b.concat(v67, v144);
-            let v150 = if s128 { v136 } else { v145 };
-            let v153 = if s106 { v125 } else { v150 };
-            let v156 = if s88 { v103 } else { v153 };
-            let v159 = if s70 { v85 } else { v156 };
-            let v162 = if s68 { v66 } else { v159 };
-            let s164: bool = s8 == (15i128);
-            let s165: bool = s10 && s164;
-            let s166: u128 = (pc >> 0) & 0xffffffff;
-            let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-            let v170 = st.r_read(b, s8 as u32);
-            let v171 = b.konst(Width::new(32), s167);
-            let v172 = if s165 { v171 } else { v170 };
-            let v173 = b.bin(BinOp::Add, v172, v162);
-            let s174: bool = !s10;
-            let s175: bool = s8 == (15i128);
-            let s176: bool = s174 && s175;
-            let s177: u128 = (pc >> 0) & 0xffffffff;
-            let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-            let v181 = st.r_read(b, s8 as u32);
-            let v182 = b.konst(Width::new(32), s178);
-            let v183 = if s176 { v182 } else { v181 };
-            let v184 = b.bin(BinOp::Sub, v183, v162);
-            let v185 = if s10 { v173 } else { v184 };
-            let s186: bool = s8 == (15i128);
-            let s187: u128 = (pc >> 0) & 0xffffffff;
-            let s188: u128 = s187.wrapping_add(0x8u128) & 0xffffffff;
-            let v190 = st.r_read(b, s8 as u32);
-            let v191 = b.konst(Width::new(32), s188);
-            let v192 = if s186 { v191 } else { v190 };
-            let s193: bool = s7 == (15i128);
-            let s194: u128 = (pc >> 0) & 0xffffffff;
-            let s195: u128 = s194.wrapping_add(0xcu128) & 0xffffffff;
-            let s196: bool = !s193;
-            let s197: bool = s7 == (15i128);
-            let s198: bool = s196 && s197;
-            let s199: u128 = (pc >> 0) & 0xffffffff;
-            let s200: u128 = s199.wrapping_add(0x8u128) & 0xffffffff;
-            let v203 = st.r_read(b, s7 as u32);
-            let v204 = b.konst(Width::new(32), s200);
-            let v205 = if s198 { v204 } else { v203 };
-            let v206 = b.konst(Width::new(32), s195);
-            let v207 = if s193 { v206 } else { v205 };
-            let v208 = b.extract(v192, 2, Width::new(30));
-            let v209 = b.konst(Width::new(2), 0x0);
-            let v210 = b.concat(v208, v209);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::LShr, v66, v135);
+            let s137: i128 = (32i128).wrapping_sub(s133);
+            let v138 = b.konst(Width::new(128), (s137) as u128);
+            let v139 = b.extract(v138, 0, Width::new(32));
+            let v140 = b.bin(BinOp::Shl, v66, v139);
+            let v141 = b.bin(BinOp::Or, v136, v140);
+            let v147 = b.konst(Width::new(128), 1u128);
+            let v148 = b.extract(v147, 0, Width::new(32));
+            let v149 = b.bin(BinOp::LShr, v66, v148);
+            let v150 = b.extract(v149, 0, Width::new(31));
+            let v151 = b.concat(v67, v150);
+            let v156 = if s131 { v141 } else { v151 };
+            let v159 = if s108 { v128 } else { v156 };
+            let v162 = if s89 { v105 } else { v159 };
+            let v165 = if s70 { v86 } else { v162 };
+            let v168 = if s68 { v66 } else { v165 };
+            let s170: bool = s8 == (15i128);
+            let s171: bool = s10 && s170;
+            let s172: u128 = (pc >> 0) & 0xffffffff;
+            let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+            let v176 = st.r_read(b, s8 as u32);
+            let v177 = b.konst(Width::new(32), s173);
+            let v178 = if s171 { v177 } else { v176 };
+            let v179 = b.bin(BinOp::Add, v178, v168);
+            let s180: bool = !s10;
+            let s181: bool = s8 == (15i128);
+            let s182: bool = s180 && s181;
+            let s183: u128 = (pc >> 0) & 0xffffffff;
+            let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+            let v187 = st.r_read(b, s8 as u32);
+            let v188 = b.konst(Width::new(32), s184);
+            let v189 = if s182 { v188 } else { v187 };
+            let v190 = b.bin(BinOp::Sub, v189, v168);
+            let v191 = if s10 { v179 } else { v190 };
+            let s192: bool = s8 == (15i128);
+            let s193: u128 = (pc >> 0) & 0xffffffff;
+            let s194: u128 = s193.wrapping_add(0x8u128) & 0xffffffff;
+            let v196 = st.r_read(b, s8 as u32);
+            let v197 = b.konst(Width::new(32), s194);
+            let v198 = if s192 { v197 } else { v196 };
+            let s199: bool = s7 == (15i128);
+            let s200: u128 = (pc >> 0) & 0xffffffff;
+            let s201: u128 = s200.wrapping_add(0xcu128) & 0xffffffff;
+            let s202: bool = !s199;
+            let s203: bool = s7 == (15i128);
+            let s204: bool = s202 && s203;
+            let s205: u128 = (pc >> 0) & 0xffffffff;
+            let s206: u128 = s205.wrapping_add(0x8u128) & 0xffffffff;
+            let v209 = st.r_read(b, s7 as u32);
+            let v210 = b.konst(Width::new(32), s206);
+            let v211 = if s204 { v210 } else { v209 };
+            let v212 = b.konst(Width::new(32), s201);
+            let v213 = if s199 { v212 } else { v211 };
+            let v214 = b.extract(v198, 2, Width::new(30));
+            let v215 = b.konst(Width::new(2), 0x0);
+            let v216 = b.concat(v214, v215);
             st.data(true, 4);
-            b.store(v210, v207, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v185, None);
+            b.store(v216, v213, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v191, None);
             Ok(())
         }
         0x01000000 => {
@@ -19809,66 +20235,72 @@ pub(super) fn STR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s64: bool = s51 == (0i128);
             let s66: bool = s52 == (0i128);
             let v80 = b.konst(Width::new(128), (s51) as u128);
-            let v81 = b.bin(BinOp::Shl, v62, v80);
-            let s84: bool = s52 == (1i128);
-            let v98 = b.konst(Width::new(128), (s51) as u128);
-            let v99 = b.bin(BinOp::LShr, v62, v98);
-            let s102: bool = s52 == (2i128);
-            let v120 = b.konst(Width::new(128), (s51) as u128);
-            let v121 = b.bin(BinOp::AShr, v62, v120);
-            let s124: bool = s52 == (3i128);
-            let s126: i128 = rt::fmod(s51, (32i128));
-            let v127 = b.konst(Width::new(128), (s126) as u128);
-            let v128 = b.bin(BinOp::LShr, v62, v127);
-            let s129: i128 = (32i128).wrapping_sub(s126);
+            let v81 = b.extract(v80, 0, Width::new(32));
+            let v82 = b.bin(BinOp::Shl, v62, v81);
+            let s85: bool = s52 == (1i128);
+            let v99 = b.konst(Width::new(128), (s51) as u128);
+            let v100 = b.extract(v99, 0, Width::new(32));
+            let v101 = b.bin(BinOp::LShr, v62, v100);
+            let s104: bool = s52 == (2i128);
+            let v122 = b.konst(Width::new(128), (s51) as u128);
+            let v123 = b.extract(v122, 0, Width::new(32));
+            let v124 = b.bin(BinOp::AShr, v62, v123);
+            let s127: bool = s52 == (3i128);
+            let s129: i128 = rt::fmod(s51, (32i128));
             let v130 = b.konst(Width::new(128), (s129) as u128);
-            let v131 = b.bin(BinOp::Shl, v62, v130);
-            let v132 = b.bin(BinOp::Or, v128, v131);
-            let v138 = b.konst(Width::new(128), 1u128);
-            let v139 = b.bin(BinOp::LShr, v62, v138);
-            let v140 = b.extract(v139, 0, Width::new(31));
-            let v141 = b.concat(v63, v140);
-            let v146 = if s124 { v132 } else { v141 };
-            let v149 = if s102 { v121 } else { v146 };
-            let v152 = if s84 { v99 } else { v149 };
-            let v155 = if s66 { v81 } else { v152 };
-            let v158 = if s64 { v62 } else { v155 };
-            let s160: bool = s8 == (15i128);
-            let s161: bool = s10 && s160;
-            let s162: u128 = (pc >> 0) & 0xffffffff;
-            let s163: u128 = s162.wrapping_add(0x8u128) & 0xffffffff;
-            let v166 = st.r_read(b, s8 as u32);
-            let v167 = b.konst(Width::new(32), s163);
-            let v168 = if s161 { v167 } else { v166 };
-            let v169 = b.bin(BinOp::Add, v168, v158);
-            let s170: bool = !s10;
-            let s171: bool = s8 == (15i128);
-            let s172: bool = s170 && s171;
-            let s173: u128 = (pc >> 0) & 0xffffffff;
-            let s174: u128 = s173.wrapping_add(0x8u128) & 0xffffffff;
-            let v177 = st.r_read(b, s8 as u32);
-            let v178 = b.konst(Width::new(32), s174);
-            let v179 = if s172 { v178 } else { v177 };
-            let v180 = b.bin(BinOp::Sub, v179, v158);
-            let v181 = if s10 { v169 } else { v180 };
-            let s182: bool = s7 == (15i128);
-            let s183: u128 = (pc >> 0) & 0xffffffff;
-            let s184: u128 = s183.wrapping_add(0xcu128) & 0xffffffff;
-            let s185: bool = !s182;
-            let s186: bool = s7 == (15i128);
-            let s187: bool = s185 && s186;
-            let s188: u128 = (pc >> 0) & 0xffffffff;
-            let s189: u128 = s188.wrapping_add(0x8u128) & 0xffffffff;
-            let v192 = st.r_read(b, s7 as u32);
-            let v193 = b.konst(Width::new(32), s189);
-            let v194 = if s187 { v193 } else { v192 };
-            let v195 = b.konst(Width::new(32), s184);
-            let v196 = if s182 { v195 } else { v194 };
-            let v199 = b.extract(v181, 2, Width::new(30));
-            let v200 = b.konst(Width::new(2), 0x0);
-            let v201 = b.concat(v199, v200);
+            let v131 = b.extract(v130, 0, Width::new(32));
+            let v132 = b.bin(BinOp::LShr, v62, v131);
+            let s133: i128 = (32i128).wrapping_sub(s129);
+            let v134 = b.konst(Width::new(128), (s133) as u128);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::Shl, v62, v135);
+            let v137 = b.bin(BinOp::Or, v132, v136);
+            let v143 = b.konst(Width::new(128), 1u128);
+            let v144 = b.extract(v143, 0, Width::new(32));
+            let v145 = b.bin(BinOp::LShr, v62, v144);
+            let v146 = b.extract(v145, 0, Width::new(31));
+            let v147 = b.concat(v63, v146);
+            let v152 = if s127 { v137 } else { v147 };
+            let v155 = if s104 { v124 } else { v152 };
+            let v158 = if s85 { v101 } else { v155 };
+            let v161 = if s66 { v82 } else { v158 };
+            let v164 = if s64 { v62 } else { v161 };
+            let s166: bool = s8 == (15i128);
+            let s167: bool = s10 && s166;
+            let s168: u128 = (pc >> 0) & 0xffffffff;
+            let s169: u128 = s168.wrapping_add(0x8u128) & 0xffffffff;
+            let v172 = st.r_read(b, s8 as u32);
+            let v173 = b.konst(Width::new(32), s169);
+            let v174 = if s167 { v173 } else { v172 };
+            let v175 = b.bin(BinOp::Add, v174, v164);
+            let s176: bool = !s10;
+            let s177: bool = s8 == (15i128);
+            let s178: bool = s176 && s177;
+            let s179: u128 = (pc >> 0) & 0xffffffff;
+            let s180: u128 = s179.wrapping_add(0x8u128) & 0xffffffff;
+            let v183 = st.r_read(b, s8 as u32);
+            let v184 = b.konst(Width::new(32), s180);
+            let v185 = if s178 { v184 } else { v183 };
+            let v186 = b.bin(BinOp::Sub, v185, v164);
+            let v187 = if s10 { v175 } else { v186 };
+            let s188: bool = s7 == (15i128);
+            let s189: u128 = (pc >> 0) & 0xffffffff;
+            let s190: u128 = s189.wrapping_add(0xcu128) & 0xffffffff;
+            let s191: bool = !s188;
+            let s192: bool = s7 == (15i128);
+            let s193: bool = s191 && s192;
+            let s194: u128 = (pc >> 0) & 0xffffffff;
+            let s195: u128 = s194.wrapping_add(0x8u128) & 0xffffffff;
+            let v198 = st.r_read(b, s7 as u32);
+            let v199 = b.konst(Width::new(32), s195);
+            let v200 = if s193 { v199 } else { v198 };
+            let v201 = b.konst(Width::new(32), s190);
+            let v202 = if s188 { v201 } else { v200 };
+            let v205 = b.extract(v187, 2, Width::new(30));
+            let v206 = b.konst(Width::new(2), 0x0);
+            let v207 = b.concat(v205, v206);
             st.data(true, 4);
-            b.store(v201, v196, Endian::Little, Order::Plain);
+            b.store(v207, v202, Endian::Little, Order::Plain);
             Ok(())
         }
         0x01200000 => {
@@ -19913,67 +20345,73 @@ pub(super) fn STR_r_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
             let s68: bool = s51 == (0i128);
             let s70: bool = s52 == (0i128);
             let v84 = b.konst(Width::new(128), (s51) as u128);
-            let v85 = b.bin(BinOp::Shl, v66, v84);
-            let s88: bool = s52 == (1i128);
-            let v102 = b.konst(Width::new(128), (s51) as u128);
-            let v103 = b.bin(BinOp::LShr, v66, v102);
-            let s106: bool = s52 == (2i128);
-            let v124 = b.konst(Width::new(128), (s51) as u128);
-            let v125 = b.bin(BinOp::AShr, v66, v124);
-            let s128: bool = s52 == (3i128);
-            let s130: i128 = rt::fmod(s51, (32i128));
-            let v131 = b.konst(Width::new(128), (s130) as u128);
-            let v132 = b.bin(BinOp::LShr, v66, v131);
-            let s133: i128 = (32i128).wrapping_sub(s130);
+            let v85 = b.extract(v84, 0, Width::new(32));
+            let v86 = b.bin(BinOp::Shl, v66, v85);
+            let s89: bool = s52 == (1i128);
+            let v103 = b.konst(Width::new(128), (s51) as u128);
+            let v104 = b.extract(v103, 0, Width::new(32));
+            let v105 = b.bin(BinOp::LShr, v66, v104);
+            let s108: bool = s52 == (2i128);
+            let v126 = b.konst(Width::new(128), (s51) as u128);
+            let v127 = b.extract(v126, 0, Width::new(32));
+            let v128 = b.bin(BinOp::AShr, v66, v127);
+            let s131: bool = s52 == (3i128);
+            let s133: i128 = rt::fmod(s51, (32i128));
             let v134 = b.konst(Width::new(128), (s133) as u128);
-            let v135 = b.bin(BinOp::Shl, v66, v134);
-            let v136 = b.bin(BinOp::Or, v132, v135);
-            let v142 = b.konst(Width::new(128), 1u128);
-            let v143 = b.bin(BinOp::LShr, v66, v142);
-            let v144 = b.extract(v143, 0, Width::new(31));
-            let v145 = b.concat(v67, v144);
-            let v150 = if s128 { v136 } else { v145 };
-            let v153 = if s106 { v125 } else { v150 };
-            let v156 = if s88 { v103 } else { v153 };
-            let v159 = if s70 { v85 } else { v156 };
-            let v162 = if s68 { v66 } else { v159 };
-            let s164: bool = s8 == (15i128);
-            let s165: bool = s10 && s164;
-            let s166: u128 = (pc >> 0) & 0xffffffff;
-            let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-            let v170 = st.r_read(b, s8 as u32);
-            let v171 = b.konst(Width::new(32), s167);
-            let v172 = if s165 { v171 } else { v170 };
-            let v173 = b.bin(BinOp::Add, v172, v162);
-            let s174: bool = !s10;
-            let s175: bool = s8 == (15i128);
-            let s176: bool = s174 && s175;
-            let s177: u128 = (pc >> 0) & 0xffffffff;
-            let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-            let v181 = st.r_read(b, s8 as u32);
-            let v182 = b.konst(Width::new(32), s178);
-            let v183 = if s176 { v182 } else { v181 };
-            let v184 = b.bin(BinOp::Sub, v183, v162);
-            let v185 = if s10 { v173 } else { v184 };
-            let s186: bool = s7 == (15i128);
-            let s187: u128 = (pc >> 0) & 0xffffffff;
-            let s188: u128 = s187.wrapping_add(0xcu128) & 0xffffffff;
-            let s189: bool = !s186;
-            let s190: bool = s7 == (15i128);
-            let s191: bool = s189 && s190;
-            let s192: u128 = (pc >> 0) & 0xffffffff;
-            let s193: u128 = s192.wrapping_add(0x8u128) & 0xffffffff;
-            let v196 = st.r_read(b, s7 as u32);
-            let v197 = b.konst(Width::new(32), s193);
-            let v198 = if s191 { v197 } else { v196 };
-            let v199 = b.konst(Width::new(32), s188);
-            let v200 = if s186 { v199 } else { v198 };
-            let v201 = b.extract(v185, 2, Width::new(30));
-            let v202 = b.konst(Width::new(2), 0x0);
-            let v203 = b.concat(v201, v202);
+            let v135 = b.extract(v134, 0, Width::new(32));
+            let v136 = b.bin(BinOp::LShr, v66, v135);
+            let s137: i128 = (32i128).wrapping_sub(s133);
+            let v138 = b.konst(Width::new(128), (s137) as u128);
+            let v139 = b.extract(v138, 0, Width::new(32));
+            let v140 = b.bin(BinOp::Shl, v66, v139);
+            let v141 = b.bin(BinOp::Or, v136, v140);
+            let v147 = b.konst(Width::new(128), 1u128);
+            let v148 = b.extract(v147, 0, Width::new(32));
+            let v149 = b.bin(BinOp::LShr, v66, v148);
+            let v150 = b.extract(v149, 0, Width::new(31));
+            let v151 = b.concat(v67, v150);
+            let v156 = if s131 { v141 } else { v151 };
+            let v159 = if s108 { v128 } else { v156 };
+            let v162 = if s89 { v105 } else { v159 };
+            let v165 = if s70 { v86 } else { v162 };
+            let v168 = if s68 { v66 } else { v165 };
+            let s170: bool = s8 == (15i128);
+            let s171: bool = s10 && s170;
+            let s172: u128 = (pc >> 0) & 0xffffffff;
+            let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+            let v176 = st.r_read(b, s8 as u32);
+            let v177 = b.konst(Width::new(32), s173);
+            let v178 = if s171 { v177 } else { v176 };
+            let v179 = b.bin(BinOp::Add, v178, v168);
+            let s180: bool = !s10;
+            let s181: bool = s8 == (15i128);
+            let s182: bool = s180 && s181;
+            let s183: u128 = (pc >> 0) & 0xffffffff;
+            let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+            let v187 = st.r_read(b, s8 as u32);
+            let v188 = b.konst(Width::new(32), s184);
+            let v189 = if s182 { v188 } else { v187 };
+            let v190 = b.bin(BinOp::Sub, v189, v168);
+            let v191 = if s10 { v179 } else { v190 };
+            let s192: bool = s7 == (15i128);
+            let s193: u128 = (pc >> 0) & 0xffffffff;
+            let s194: u128 = s193.wrapping_add(0xcu128) & 0xffffffff;
+            let s195: bool = !s192;
+            let s196: bool = s7 == (15i128);
+            let s197: bool = s195 && s196;
+            let s198: u128 = (pc >> 0) & 0xffffffff;
+            let s199: u128 = s198.wrapping_add(0x8u128) & 0xffffffff;
+            let v202 = st.r_read(b, s7 as u32);
+            let v203 = b.konst(Width::new(32), s199);
+            let v204 = if s197 { v203 } else { v202 };
+            let v205 = b.konst(Width::new(32), s194);
+            let v206 = if s192 { v205 } else { v204 };
+            let v207 = b.extract(v191, 2, Width::new(30));
+            let v208 = b.konst(Width::new(2), 0x0);
+            let v209 = b.concat(v207, v208);
             st.data(true, 4);
-            b.store(v203, v200, Endian::Little, Order::Plain);
-            st.r_set(b, s8 as u32, v185, None);
+            b.store(v209, v206, Endian::Little, Order::Plain);
+            st.r_set(b, s8 as u32, v191, None);
             Ok(())
         }
         _ => unreachable!(),
@@ -20028,73 +20466,79 @@ pub(super) fn STRT_A2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     let s68: bool = s51 == (0i128);
     let s70: bool = s52 == (0i128);
     let v84 = b.konst(Width::new(128), (s51) as u128);
-    let v85 = b.bin(BinOp::Shl, v66, v84);
-    let s88: bool = s52 == (1i128);
-    let v102 = b.konst(Width::new(128), (s51) as u128);
-    let v103 = b.bin(BinOp::LShr, v66, v102);
-    let s106: bool = s52 == (2i128);
-    let v124 = b.konst(Width::new(128), (s51) as u128);
-    let v125 = b.bin(BinOp::AShr, v66, v124);
-    let s128: bool = s52 == (3i128);
-    let s130: i128 = rt::fmod(s51, (32i128));
-    let v131 = b.konst(Width::new(128), (s130) as u128);
-    let v132 = b.bin(BinOp::LShr, v66, v131);
-    let s133: i128 = (32i128).wrapping_sub(s130);
+    let v85 = b.extract(v84, 0, Width::new(32));
+    let v86 = b.bin(BinOp::Shl, v66, v85);
+    let s89: bool = s52 == (1i128);
+    let v103 = b.konst(Width::new(128), (s51) as u128);
+    let v104 = b.extract(v103, 0, Width::new(32));
+    let v105 = b.bin(BinOp::LShr, v66, v104);
+    let s108: bool = s52 == (2i128);
+    let v126 = b.konst(Width::new(128), (s51) as u128);
+    let v127 = b.extract(v126, 0, Width::new(32));
+    let v128 = b.bin(BinOp::AShr, v66, v127);
+    let s131: bool = s52 == (3i128);
+    let s133: i128 = rt::fmod(s51, (32i128));
     let v134 = b.konst(Width::new(128), (s133) as u128);
-    let v135 = b.bin(BinOp::Shl, v66, v134);
-    let v136 = b.bin(BinOp::Or, v132, v135);
-    let v142 = b.konst(Width::new(128), 1u128);
-    let v143 = b.bin(BinOp::LShr, v66, v142);
-    let v144 = b.extract(v143, 0, Width::new(31));
-    let v145 = b.concat(v67, v144);
-    let v150 = if s128 { v136 } else { v145 };
-    let v153 = if s106 { v125 } else { v150 };
-    let v156 = if s88 { v103 } else { v153 };
-    let v159 = if s70 { v85 } else { v156 };
-    let v162 = if s68 { v66 } else { v159 };
-    let s164: bool = s8 == (15i128);
-    let s165: bool = s10 && s164;
-    let s166: u128 = (pc >> 0) & 0xffffffff;
-    let s167: u128 = s166.wrapping_add(0x8u128) & 0xffffffff;
-    let v170 = st.r_read(b, s8 as u32);
-    let v171 = b.konst(Width::new(32), s167);
-    let v172 = if s165 { v171 } else { v170 };
-    let v173 = b.bin(BinOp::Add, v172, v162);
-    let s174: bool = !s10;
-    let s175: bool = s8 == (15i128);
-    let s176: bool = s174 && s175;
-    let s177: u128 = (pc >> 0) & 0xffffffff;
-    let s178: u128 = s177.wrapping_add(0x8u128) & 0xffffffff;
-    let v181 = st.r_read(b, s8 as u32);
-    let v182 = b.konst(Width::new(32), s178);
-    let v183 = if s176 { v182 } else { v181 };
-    let v184 = b.bin(BinOp::Sub, v183, v162);
-    let v185 = if s10 { v173 } else { v184 };
-    let s186: bool = s8 == (15i128);
-    let s187: u128 = (pc >> 0) & 0xffffffff;
-    let s188: u128 = s187.wrapping_add(0x8u128) & 0xffffffff;
-    let v190 = st.r_read(b, s8 as u32);
-    let v191 = b.konst(Width::new(32), s188);
-    let v192 = if s186 { v191 } else { v190 };
-    let s193: bool = s7 == (15i128);
-    let s194: u128 = (pc >> 0) & 0xffffffff;
-    let s195: u128 = s194.wrapping_add(0xcu128) & 0xffffffff;
-    let s196: bool = !s193;
-    let s197: bool = s7 == (15i128);
-    let s198: bool = s196 && s197;
-    let s199: u128 = (pc >> 0) & 0xffffffff;
-    let s200: u128 = s199.wrapping_add(0x8u128) & 0xffffffff;
-    let v203 = st.r_read(b, s7 as u32);
-    let v204 = b.konst(Width::new(32), s200);
-    let v205 = if s198 { v204 } else { v203 };
-    let v206 = b.konst(Width::new(32), s195);
-    let v207 = if s193 { v206 } else { v205 };
-    let v208 = b.extract(v192, 2, Width::new(30));
-    let v209 = b.konst(Width::new(2), 0x0);
-    let v210 = b.concat(v208, v209);
+    let v135 = b.extract(v134, 0, Width::new(32));
+    let v136 = b.bin(BinOp::LShr, v66, v135);
+    let s137: i128 = (32i128).wrapping_sub(s133);
+    let v138 = b.konst(Width::new(128), (s137) as u128);
+    let v139 = b.extract(v138, 0, Width::new(32));
+    let v140 = b.bin(BinOp::Shl, v66, v139);
+    let v141 = b.bin(BinOp::Or, v136, v140);
+    let v147 = b.konst(Width::new(128), 1u128);
+    let v148 = b.extract(v147, 0, Width::new(32));
+    let v149 = b.bin(BinOp::LShr, v66, v148);
+    let v150 = b.extract(v149, 0, Width::new(31));
+    let v151 = b.concat(v67, v150);
+    let v156 = if s131 { v141 } else { v151 };
+    let v159 = if s108 { v128 } else { v156 };
+    let v162 = if s89 { v105 } else { v159 };
+    let v165 = if s70 { v86 } else { v162 };
+    let v168 = if s68 { v66 } else { v165 };
+    let s170: bool = s8 == (15i128);
+    let s171: bool = s10 && s170;
+    let s172: u128 = (pc >> 0) & 0xffffffff;
+    let s173: u128 = s172.wrapping_add(0x8u128) & 0xffffffff;
+    let v176 = st.r_read(b, s8 as u32);
+    let v177 = b.konst(Width::new(32), s173);
+    let v178 = if s171 { v177 } else { v176 };
+    let v179 = b.bin(BinOp::Add, v178, v168);
+    let s180: bool = !s10;
+    let s181: bool = s8 == (15i128);
+    let s182: bool = s180 && s181;
+    let s183: u128 = (pc >> 0) & 0xffffffff;
+    let s184: u128 = s183.wrapping_add(0x8u128) & 0xffffffff;
+    let v187 = st.r_read(b, s8 as u32);
+    let v188 = b.konst(Width::new(32), s184);
+    let v189 = if s182 { v188 } else { v187 };
+    let v190 = b.bin(BinOp::Sub, v189, v168);
+    let v191 = if s10 { v179 } else { v190 };
+    let s192: bool = s8 == (15i128);
+    let s193: u128 = (pc >> 0) & 0xffffffff;
+    let s194: u128 = s193.wrapping_add(0x8u128) & 0xffffffff;
+    let v196 = st.r_read(b, s8 as u32);
+    let v197 = b.konst(Width::new(32), s194);
+    let v198 = if s192 { v197 } else { v196 };
+    let s199: bool = s7 == (15i128);
+    let s200: u128 = (pc >> 0) & 0xffffffff;
+    let s201: u128 = s200.wrapping_add(0xcu128) & 0xffffffff;
+    let s202: bool = !s199;
+    let s203: bool = s7 == (15i128);
+    let s204: bool = s202 && s203;
+    let s205: u128 = (pc >> 0) & 0xffffffff;
+    let s206: u128 = s205.wrapping_add(0x8u128) & 0xffffffff;
+    let v209 = st.r_read(b, s7 as u32);
+    let v210 = b.konst(Width::new(32), s206);
+    let v211 = if s204 { v210 } else { v209 };
+    let v212 = b.konst(Width::new(32), s201);
+    let v213 = if s199 { v212 } else { v211 };
+    let v214 = b.extract(v198, 2, Width::new(30));
+    let v215 = b.konst(Width::new(2), 0x0);
+    let v216 = b.concat(v214, v215);
     st.data(true, 4);
-    b.store(v210, v207, Endian::Little, Order::Plain);
-    st.r_set(b, s8 as u32, v185, None);
+    b.store(v216, v213, Endian::Little, Order::Plain);
+    st.r_set(b, s8 as u32, v191, None);
     Ok(())
 }
 
@@ -20112,66 +20556,66 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: bool = s4 == 0x0u128;
-    let s8: u128 = (s4 >> 0) & 0x1;
+    let s8: u128 = (w >> 0) & 0x1;
     let s9: bool = s8 == 0x1u128;
     let s13: i128 = if s9 { (1i128) } else { (0i128) };
-    let s14: u128 = (s4 >> 1) & 0x1;
+    let s14: u128 = (w >> 1) & 0x1;
     let s15: bool = s14 == 0x1u128;
     let s17: i128 = s13.wrapping_add((1i128));
     let s20: i128 = if s15 { s17 } else { s13 };
-    let s21: u128 = (s4 >> 2) & 0x1;
+    let s21: u128 = (w >> 2) & 0x1;
     let s22: bool = s21 == 0x1u128;
     let s24: i128 = s20.wrapping_add((1i128));
     let s27: i128 = if s22 { s24 } else { s20 };
-    let s28: u128 = (s4 >> 3) & 0x1;
+    let s28: u128 = (w >> 3) & 0x1;
     let s29: bool = s28 == 0x1u128;
     let s31: i128 = s27.wrapping_add((1i128));
     let s34: i128 = if s29 { s31 } else { s27 };
-    let s35: u128 = (s4 >> 4) & 0x1;
+    let s35: u128 = (w >> 4) & 0x1;
     let s36: bool = s35 == 0x1u128;
     let s38: i128 = s34.wrapping_add((1i128));
     let s41: i128 = if s36 { s38 } else { s34 };
-    let s42: u128 = (s4 >> 5) & 0x1;
+    let s42: u128 = (w >> 5) & 0x1;
     let s43: bool = s42 == 0x1u128;
     let s45: i128 = s41.wrapping_add((1i128));
     let s48: i128 = if s43 { s45 } else { s41 };
-    let s49: u128 = (s4 >> 6) & 0x1;
+    let s49: u128 = (w >> 6) & 0x1;
     let s50: bool = s49 == 0x1u128;
     let s52: i128 = s48.wrapping_add((1i128));
     let s55: i128 = if s50 { s52 } else { s48 };
-    let s56: u128 = (s4 >> 7) & 0x1;
+    let s56: u128 = (w >> 7) & 0x1;
     let s57: bool = s56 == 0x1u128;
     let s59: i128 = s55.wrapping_add((1i128));
     let s62: i128 = if s57 { s59 } else { s55 };
-    let s63: u128 = (s4 >> 8) & 0x1;
+    let s63: u128 = (w >> 8) & 0x1;
     let s64: bool = s63 == 0x1u128;
     let s66: i128 = s62.wrapping_add((1i128));
     let s69: i128 = if s64 { s66 } else { s62 };
-    let s70: u128 = (s4 >> 9) & 0x1;
+    let s70: u128 = (w >> 9) & 0x1;
     let s71: bool = s70 == 0x1u128;
     let s73: i128 = s69.wrapping_add((1i128));
     let s76: i128 = if s71 { s73 } else { s69 };
-    let s77: u128 = (s4 >> 10) & 0x1;
+    let s77: u128 = (w >> 10) & 0x1;
     let s78: bool = s77 == 0x1u128;
     let s80: i128 = s76.wrapping_add((1i128));
     let s83: i128 = if s78 { s80 } else { s76 };
-    let s84: u128 = (s4 >> 11) & 0x1;
+    let s84: u128 = (w >> 11) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s87: i128 = s83.wrapping_add((1i128));
     let s90: i128 = if s85 { s87 } else { s83 };
-    let s91: u128 = (s4 >> 12) & 0x1;
+    let s91: u128 = (w >> 12) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s94: i128 = s90.wrapping_add((1i128));
     let s97: i128 = if s92 { s94 } else { s90 };
-    let s98: u128 = (s4 >> 13) & 0x1;
+    let s98: u128 = (w >> 13) & 0x1;
     let s99: bool = s98 == 0x1u128;
     let s101: i128 = s97.wrapping_add((1i128));
     let s104: i128 = if s99 { s101 } else { s97 };
-    let s105: u128 = (s4 >> 14) & 0x1;
+    let s105: u128 = (w >> 14) & 0x1;
     let s106: bool = s105 == 0x1u128;
     let s108: i128 = s104.wrapping_add((1i128));
     let s111: i128 = if s106 { s108 } else { s104 };
-    let s112: u128 = (s4 >> 15) & 0x1;
+    let s112: u128 = (w >> 15) & 0x1;
     let s113: bool = s112 == 0x1u128;
     let s115: i128 = s111.wrapping_add((1i128));
     let s118: i128 = if s113 { s115 } else { s111 };
@@ -20192,7 +20636,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v135 = b.konst(Width::new(32), 0x4);
     let v136 = b.bin(BinOp::Add, v133, v135);
     let v138 = if s134 { v136 } else { v133 };
-    let s139: u128 = (s4 >> 0) & 0x1;
+    let s139: u128 = (w >> 0) & 0x1;
     let s140: bool = s139 == 0x1u128;
     let v141 = b.extract(v138, 2, Width::new(30));
     let v142 = b.konst(Width::new(2), 0x0);
@@ -20207,7 +20651,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v145 = b.konst(Width::new(32), 0x4);
     let v146 = b.bin(BinOp::Add, v138, v145);
     let v148 = if s140 { v146 } else { v138 };
-    let s149: u128 = (s4 >> 1) & 0x1;
+    let s149: u128 = (w >> 1) & 0x1;
     let s150: bool = s149 == 0x1u128;
     let v151 = b.extract(v148, 2, Width::new(30));
     let v152 = b.konst(Width::new(2), 0x0);
@@ -20222,7 +20666,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v155 = b.konst(Width::new(32), 0x4);
     let v156 = b.bin(BinOp::Add, v148, v155);
     let v158 = if s150 { v156 } else { v148 };
-    let s159: u128 = (s4 >> 2) & 0x1;
+    let s159: u128 = (w >> 2) & 0x1;
     let s160: bool = s159 == 0x1u128;
     let v161 = b.extract(v158, 2, Width::new(30));
     let v162 = b.konst(Width::new(2), 0x0);
@@ -20237,7 +20681,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v165 = b.konst(Width::new(32), 0x4);
     let v166 = b.bin(BinOp::Add, v158, v165);
     let v168 = if s160 { v166 } else { v158 };
-    let s169: u128 = (s4 >> 3) & 0x1;
+    let s169: u128 = (w >> 3) & 0x1;
     let s170: bool = s169 == 0x1u128;
     let v171 = b.extract(v168, 2, Width::new(30));
     let v172 = b.konst(Width::new(2), 0x0);
@@ -20252,7 +20696,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v175 = b.konst(Width::new(32), 0x4);
     let v176 = b.bin(BinOp::Add, v168, v175);
     let v178 = if s170 { v176 } else { v168 };
-    let s179: u128 = (s4 >> 4) & 0x1;
+    let s179: u128 = (w >> 4) & 0x1;
     let s180: bool = s179 == 0x1u128;
     let v181 = b.extract(v178, 2, Width::new(30));
     let v182 = b.konst(Width::new(2), 0x0);
@@ -20267,7 +20711,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v185 = b.konst(Width::new(32), 0x4);
     let v186 = b.bin(BinOp::Add, v178, v185);
     let v188 = if s180 { v186 } else { v178 };
-    let s189: u128 = (s4 >> 5) & 0x1;
+    let s189: u128 = (w >> 5) & 0x1;
     let s190: bool = s189 == 0x1u128;
     let v191 = b.extract(v188, 2, Width::new(30));
     let v192 = b.konst(Width::new(2), 0x0);
@@ -20282,7 +20726,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v195 = b.konst(Width::new(32), 0x4);
     let v196 = b.bin(BinOp::Add, v188, v195);
     let v198 = if s190 { v196 } else { v188 };
-    let s199: u128 = (s4 >> 6) & 0x1;
+    let s199: u128 = (w >> 6) & 0x1;
     let s200: bool = s199 == 0x1u128;
     let v201 = b.extract(v198, 2, Width::new(30));
     let v202 = b.konst(Width::new(2), 0x0);
@@ -20297,7 +20741,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v205 = b.konst(Width::new(32), 0x4);
     let v206 = b.bin(BinOp::Add, v198, v205);
     let v208 = if s200 { v206 } else { v198 };
-    let s209: u128 = (s4 >> 7) & 0x1;
+    let s209: u128 = (w >> 7) & 0x1;
     let s210: bool = s209 == 0x1u128;
     let v211 = b.extract(v208, 2, Width::new(30));
     let v212 = b.konst(Width::new(2), 0x0);
@@ -20312,7 +20756,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v215 = b.konst(Width::new(32), 0x4);
     let v216 = b.bin(BinOp::Add, v208, v215);
     let v218 = if s210 { v216 } else { v208 };
-    let s219: u128 = (s4 >> 8) & 0x1;
+    let s219: u128 = (w >> 8) & 0x1;
     let s220: bool = s219 == 0x1u128;
     let v221 = b.extract(v218, 2, Width::new(30));
     let v222 = b.konst(Width::new(2), 0x0);
@@ -20327,7 +20771,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v225 = b.konst(Width::new(32), 0x4);
     let v226 = b.bin(BinOp::Add, v218, v225);
     let v228 = if s220 { v226 } else { v218 };
-    let s229: u128 = (s4 >> 9) & 0x1;
+    let s229: u128 = (w >> 9) & 0x1;
     let s230: bool = s229 == 0x1u128;
     let v231 = b.extract(v228, 2, Width::new(30));
     let v232 = b.konst(Width::new(2), 0x0);
@@ -20342,7 +20786,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v235 = b.konst(Width::new(32), 0x4);
     let v236 = b.bin(BinOp::Add, v228, v235);
     let v238 = if s230 { v236 } else { v228 };
-    let s239: u128 = (s4 >> 10) & 0x1;
+    let s239: u128 = (w >> 10) & 0x1;
     let s240: bool = s239 == 0x1u128;
     let v241 = b.extract(v238, 2, Width::new(30));
     let v242 = b.konst(Width::new(2), 0x0);
@@ -20357,7 +20801,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v245 = b.konst(Width::new(32), 0x4);
     let v246 = b.bin(BinOp::Add, v238, v245);
     let v248 = if s240 { v246 } else { v238 };
-    let s249: u128 = (s4 >> 11) & 0x1;
+    let s249: u128 = (w >> 11) & 0x1;
     let s250: bool = s249 == 0x1u128;
     let v251 = b.extract(v248, 2, Width::new(30));
     let v252 = b.konst(Width::new(2), 0x0);
@@ -20372,7 +20816,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v255 = b.konst(Width::new(32), 0x4);
     let v256 = b.bin(BinOp::Add, v248, v255);
     let v258 = if s250 { v256 } else { v248 };
-    let s259: u128 = (s4 >> 12) & 0x1;
+    let s259: u128 = (w >> 12) & 0x1;
     let s260: bool = s259 == 0x1u128;
     let v261 = b.extract(v258, 2, Width::new(30));
     let v262 = b.konst(Width::new(2), 0x0);
@@ -20387,7 +20831,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v265 = b.konst(Width::new(32), 0x4);
     let v266 = b.bin(BinOp::Add, v258, v265);
     let v268 = if s260 { v266 } else { v258 };
-    let s269: u128 = (s4 >> 13) & 0x1;
+    let s269: u128 = (w >> 13) & 0x1;
     let s270: bool = s269 == 0x1u128;
     let v271 = b.extract(v268, 2, Width::new(30));
     let v272 = b.konst(Width::new(2), 0x0);
@@ -20402,7 +20846,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v275 = b.konst(Width::new(32), 0x4);
     let v276 = b.bin(BinOp::Add, v268, v275);
     let v278 = if s270 { v276 } else { v268 };
-    let s279: u128 = (s4 >> 14) & 0x1;
+    let s279: u128 = (w >> 14) & 0x1;
     let s280: bool = s279 == 0x1u128;
     let v281 = b.extract(v278, 2, Width::new(30));
     let v282 = b.konst(Width::new(2), 0x0);
@@ -20417,7 +20861,7 @@ pub(super) fn STM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let v285 = b.konst(Width::new(32), 0x4);
     let v286 = b.bin(BinOp::Add, v278, v285);
     let v288 = if s280 { v286 } else { v278 };
-    let s289: u128 = (s4 >> 15) & 0x1;
+    let s289: u128 = (w >> 15) & 0x1;
     let s290: bool = s289 == 0x1u128;
     let v291 = b.extract(v288, 2, Width::new(30));
     let v292 = b.konst(Width::new(2), 0x0);
@@ -20459,379 +20903,375 @@ pub(super) fn LDM_uw_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     st.cond_guard(b, ((w >> 28) & 0xf));
     let s5: i128 = s3 as i128;
     let s6: bool = s4 == 0x0u128;
-    let s8: u128 = (s4 >> 0) & 0x1;
+    let s8: u128 = (w >> 0) & 0x1;
     let s9: bool = s8 == 0x1u128;
     let s13: i128 = if s9 { (1i128) } else { (0i128) };
-    let s14: u128 = (s4 >> 1) & 0x1;
+    let s14: u128 = (w >> 1) & 0x1;
     let s15: bool = s14 == 0x1u128;
     let s17: i128 = s13.wrapping_add((1i128));
     let s20: i128 = if s15 { s17 } else { s13 };
-    let s21: u128 = (s4 >> 2) & 0x1;
+    let s21: u128 = (w >> 2) & 0x1;
     let s22: bool = s21 == 0x1u128;
     let s24: i128 = s20.wrapping_add((1i128));
     let s27: i128 = if s22 { s24 } else { s20 };
-    let s28: u128 = (s4 >> 3) & 0x1;
+    let s28: u128 = (w >> 3) & 0x1;
     let s29: bool = s28 == 0x1u128;
     let s31: i128 = s27.wrapping_add((1i128));
     let s34: i128 = if s29 { s31 } else { s27 };
-    let s35: u128 = (s4 >> 4) & 0x1;
+    let s35: u128 = (w >> 4) & 0x1;
     let s36: bool = s35 == 0x1u128;
     let s38: i128 = s34.wrapping_add((1i128));
     let s41: i128 = if s36 { s38 } else { s34 };
-    let s42: u128 = (s4 >> 5) & 0x1;
+    let s42: u128 = (w >> 5) & 0x1;
     let s43: bool = s42 == 0x1u128;
     let s45: i128 = s41.wrapping_add((1i128));
     let s48: i128 = if s43 { s45 } else { s41 };
-    let s49: u128 = (s4 >> 6) & 0x1;
+    let s49: u128 = (w >> 6) & 0x1;
     let s50: bool = s49 == 0x1u128;
     let s52: i128 = s48.wrapping_add((1i128));
     let s55: i128 = if s50 { s52 } else { s48 };
-    let s56: u128 = (s4 >> 7) & 0x1;
+    let s56: u128 = (w >> 7) & 0x1;
     let s57: bool = s56 == 0x1u128;
     let s59: i128 = s55.wrapping_add((1i128));
     let s62: i128 = if s57 { s59 } else { s55 };
-    let s63: u128 = (s4 >> 8) & 0x1;
+    let s63: u128 = (w >> 8) & 0x1;
     let s64: bool = s63 == 0x1u128;
     let s66: i128 = s62.wrapping_add((1i128));
     let s69: i128 = if s64 { s66 } else { s62 };
-    let s70: u128 = (s4 >> 9) & 0x1;
+    let s70: u128 = (w >> 9) & 0x1;
     let s71: bool = s70 == 0x1u128;
     let s73: i128 = s69.wrapping_add((1i128));
     let s76: i128 = if s71 { s73 } else { s69 };
-    let s77: u128 = (s4 >> 10) & 0x1;
+    let s77: u128 = (w >> 10) & 0x1;
     let s78: bool = s77 == 0x1u128;
     let s80: i128 = s76.wrapping_add((1i128));
     let s83: i128 = if s78 { s80 } else { s76 };
-    let s84: u128 = (s4 >> 11) & 0x1;
+    let s84: u128 = (w >> 11) & 0x1;
     let s85: bool = s84 == 0x1u128;
     let s87: i128 = s83.wrapping_add((1i128));
     let s90: i128 = if s85 { s87 } else { s83 };
-    let s91: u128 = (s4 >> 12) & 0x1;
+    let s91: u128 = (w >> 12) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s94: i128 = s90.wrapping_add((1i128));
     let s97: i128 = if s92 { s94 } else { s90 };
-    let s98: u128 = (s4 >> 13) & 0x1;
+    let s98: u128 = (w >> 13) & 0x1;
     let s99: bool = s98 == 0x1u128;
     let s101: i128 = s97.wrapping_add((1i128));
     let s104: i128 = if s99 { s101 } else { s97 };
-    let s105: u128 = (s4 >> 14) & 0x1;
+    let s105: u128 = (w >> 14) & 0x1;
     let s106: bool = s105 == 0x1u128;
     let s108: i128 = s104.wrapping_add((1i128));
     let s111: i128 = if s106 { s108 } else { s104 };
-    let s112: u128 = (s4 >> 15) & 0x1;
-    let s113: bool = s112 == 0x1u128;
-    let s115: i128 = s111.wrapping_add((1i128));
-    let s118: i128 = if s113 { s115 } else { s111 };
-    let s119: i128 = if s6 { (16i128) } else { s118 };
-    let s120: bool = s5 == (15i128);
-    let s121: u128 = (pc >> 0) & 0xffffffff;
-    let s122: u128 = s121.wrapping_add(0x8u128) & 0xffffffff;
-    let v124 = st.r_read(b, s5 as u32);
-    let v125 = b.konst(Width::new(32), s122);
-    let v126 = if s120 { v125 } else { v124 };
-    let s127: bool = s2 == 0x1u128;
-    let s129: i128 = (4i128).wrapping_mul(s119);
-    let s130: u128 = ((s129 >> 0) as u128) & 0xffffffff;
-    let v131 = b.konst(Width::new(32), s130);
-    let v132 = b.bin(BinOp::Sub, v126, v131);
-    let v133 = if s127 { v126 } else { v132 };
-    let s134: bool = s1 == s2;
-    let v135 = b.konst(Width::new(32), 0x4);
-    let v136 = b.bin(BinOp::Add, v133, v135);
-    let v138 = if s134 { v136 } else { v133 };
-    let s139: u128 = (s4 >> 0) & 0x1;
-    let s140: bool = s139 == 0x1u128;
-    let v141 = b.extract(v138, 2, Width::new(30));
-    let v142 = b.konst(Width::new(2), 0x0);
-    let v143 = b.concat(v141, v142);
-    if s140 {
+    let s112: i128 = if s6 { (16i128) } else { s111 };
+    let s113: bool = s5 == (15i128);
+    let s114: u128 = (pc >> 0) & 0xffffffff;
+    let s115: u128 = s114.wrapping_add(0x8u128) & 0xffffffff;
+    let v117 = st.r_read(b, s5 as u32);
+    let v118 = b.konst(Width::new(32), s115);
+    let v119 = if s113 { v118 } else { v117 };
+    let s120: bool = s2 == 0x1u128;
+    let s122: i128 = (4i128).wrapping_mul(s112);
+    let s123: u128 = ((s122 >> 0) as u128) & 0xffffffff;
+    let v124 = b.konst(Width::new(32), s123);
+    let v125 = b.bin(BinOp::Sub, v119, v124);
+    let v126 = if s120 { v119 } else { v125 };
+    let s127: bool = s1 == s2;
+    let v128 = b.konst(Width::new(32), 0x4);
+    let v129 = b.bin(BinOp::Add, v126, v128);
+    let v131 = if s127 { v129 } else { v126 };
+    let s132: u128 = (w >> 0) & 0x1;
+    let s133: bool = s132 == 0x1u128;
+    let v134 = b.extract(v131, 2, Width::new(30));
+    let v135 = b.konst(Width::new(2), 0x0);
+    let v136 = b.concat(v134, v135);
+    if s133 {
         st.data(false, 4);
     }
-    let v144 = if s140 {
-        b.load(v143, Width::new(32), Endian::Little, Order::Plain)
+    let v137 = if s133 {
+        b.load(v136, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s140 {
-        st.user_set(b, 0, v144, None);
+    if s133 {
+        st.user_set(b, 0, v137, None);
     }
-    let v145 = b.konst(Width::new(32), 0x4);
-    let v146 = b.bin(BinOp::Add, v138, v145);
-    let v148 = if s140 { v146 } else { v138 };
-    let s149: u128 = (s4 >> 1) & 0x1;
-    let s150: bool = s149 == 0x1u128;
-    let v151 = b.extract(v148, 2, Width::new(30));
-    let v152 = b.konst(Width::new(2), 0x0);
-    let v153 = b.concat(v151, v152);
-    if s150 {
+    let v138 = b.konst(Width::new(32), 0x4);
+    let v139 = b.bin(BinOp::Add, v131, v138);
+    let v141 = if s133 { v139 } else { v131 };
+    let s142: u128 = (w >> 1) & 0x1;
+    let s143: bool = s142 == 0x1u128;
+    let v144 = b.extract(v141, 2, Width::new(30));
+    let v145 = b.konst(Width::new(2), 0x0);
+    let v146 = b.concat(v144, v145);
+    if s143 {
         st.data(false, 4);
     }
-    let v154 = if s150 {
-        b.load(v153, Width::new(32), Endian::Little, Order::Plain)
+    let v147 = if s143 {
+        b.load(v146, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s150 {
-        st.user_set(b, 1, v154, None);
+    if s143 {
+        st.user_set(b, 1, v147, None);
     }
-    let v155 = b.konst(Width::new(32), 0x4);
-    let v156 = b.bin(BinOp::Add, v148, v155);
-    let v158 = if s150 { v156 } else { v148 };
-    let s159: u128 = (s4 >> 2) & 0x1;
-    let s160: bool = s159 == 0x1u128;
-    let v161 = b.extract(v158, 2, Width::new(30));
-    let v162 = b.konst(Width::new(2), 0x0);
-    let v163 = b.concat(v161, v162);
-    if s160 {
+    let v148 = b.konst(Width::new(32), 0x4);
+    let v149 = b.bin(BinOp::Add, v141, v148);
+    let v151 = if s143 { v149 } else { v141 };
+    let s152: u128 = (w >> 2) & 0x1;
+    let s153: bool = s152 == 0x1u128;
+    let v154 = b.extract(v151, 2, Width::new(30));
+    let v155 = b.konst(Width::new(2), 0x0);
+    let v156 = b.concat(v154, v155);
+    if s153 {
         st.data(false, 4);
     }
-    let v164 = if s160 {
-        b.load(v163, Width::new(32), Endian::Little, Order::Plain)
+    let v157 = if s153 {
+        b.load(v156, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s160 {
-        st.user_set(b, 2, v164, None);
+    if s153 {
+        st.user_set(b, 2, v157, None);
     }
-    let v165 = b.konst(Width::new(32), 0x4);
-    let v166 = b.bin(BinOp::Add, v158, v165);
-    let v168 = if s160 { v166 } else { v158 };
-    let s169: u128 = (s4 >> 3) & 0x1;
-    let s170: bool = s169 == 0x1u128;
-    let v171 = b.extract(v168, 2, Width::new(30));
-    let v172 = b.konst(Width::new(2), 0x0);
-    let v173 = b.concat(v171, v172);
-    if s170 {
+    let v158 = b.konst(Width::new(32), 0x4);
+    let v159 = b.bin(BinOp::Add, v151, v158);
+    let v161 = if s153 { v159 } else { v151 };
+    let s162: u128 = (w >> 3) & 0x1;
+    let s163: bool = s162 == 0x1u128;
+    let v164 = b.extract(v161, 2, Width::new(30));
+    let v165 = b.konst(Width::new(2), 0x0);
+    let v166 = b.concat(v164, v165);
+    if s163 {
         st.data(false, 4);
     }
-    let v174 = if s170 {
-        b.load(v173, Width::new(32), Endian::Little, Order::Plain)
+    let v167 = if s163 {
+        b.load(v166, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s170 {
-        st.user_set(b, 3, v174, None);
+    if s163 {
+        st.user_set(b, 3, v167, None);
     }
-    let v175 = b.konst(Width::new(32), 0x4);
-    let v176 = b.bin(BinOp::Add, v168, v175);
-    let v178 = if s170 { v176 } else { v168 };
-    let s179: u128 = (s4 >> 4) & 0x1;
-    let s180: bool = s179 == 0x1u128;
-    let v181 = b.extract(v178, 2, Width::new(30));
-    let v182 = b.konst(Width::new(2), 0x0);
-    let v183 = b.concat(v181, v182);
-    if s180 {
+    let v168 = b.konst(Width::new(32), 0x4);
+    let v169 = b.bin(BinOp::Add, v161, v168);
+    let v171 = if s163 { v169 } else { v161 };
+    let s172: u128 = (w >> 4) & 0x1;
+    let s173: bool = s172 == 0x1u128;
+    let v174 = b.extract(v171, 2, Width::new(30));
+    let v175 = b.konst(Width::new(2), 0x0);
+    let v176 = b.concat(v174, v175);
+    if s173 {
         st.data(false, 4);
     }
-    let v184 = if s180 {
-        b.load(v183, Width::new(32), Endian::Little, Order::Plain)
+    let v177 = if s173 {
+        b.load(v176, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s180 {
-        st.user_set(b, 4, v184, None);
+    if s173 {
+        st.user_set(b, 4, v177, None);
     }
-    let v185 = b.konst(Width::new(32), 0x4);
-    let v186 = b.bin(BinOp::Add, v178, v185);
-    let v188 = if s180 { v186 } else { v178 };
-    let s189: u128 = (s4 >> 5) & 0x1;
-    let s190: bool = s189 == 0x1u128;
-    let v191 = b.extract(v188, 2, Width::new(30));
-    let v192 = b.konst(Width::new(2), 0x0);
-    let v193 = b.concat(v191, v192);
-    if s190 {
+    let v178 = b.konst(Width::new(32), 0x4);
+    let v179 = b.bin(BinOp::Add, v171, v178);
+    let v181 = if s173 { v179 } else { v171 };
+    let s182: u128 = (w >> 5) & 0x1;
+    let s183: bool = s182 == 0x1u128;
+    let v184 = b.extract(v181, 2, Width::new(30));
+    let v185 = b.konst(Width::new(2), 0x0);
+    let v186 = b.concat(v184, v185);
+    if s183 {
         st.data(false, 4);
     }
-    let v194 = if s190 {
-        b.load(v193, Width::new(32), Endian::Little, Order::Plain)
+    let v187 = if s183 {
+        b.load(v186, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s190 {
-        st.user_set(b, 5, v194, None);
+    if s183 {
+        st.user_set(b, 5, v187, None);
     }
-    let v195 = b.konst(Width::new(32), 0x4);
-    let v196 = b.bin(BinOp::Add, v188, v195);
-    let v198 = if s190 { v196 } else { v188 };
-    let s199: u128 = (s4 >> 6) & 0x1;
-    let s200: bool = s199 == 0x1u128;
-    let v201 = b.extract(v198, 2, Width::new(30));
-    let v202 = b.konst(Width::new(2), 0x0);
-    let v203 = b.concat(v201, v202);
-    if s200 {
+    let v188 = b.konst(Width::new(32), 0x4);
+    let v189 = b.bin(BinOp::Add, v181, v188);
+    let v191 = if s183 { v189 } else { v181 };
+    let s192: u128 = (w >> 6) & 0x1;
+    let s193: bool = s192 == 0x1u128;
+    let v194 = b.extract(v191, 2, Width::new(30));
+    let v195 = b.konst(Width::new(2), 0x0);
+    let v196 = b.concat(v194, v195);
+    if s193 {
         st.data(false, 4);
     }
-    let v204 = if s200 {
-        b.load(v203, Width::new(32), Endian::Little, Order::Plain)
+    let v197 = if s193 {
+        b.load(v196, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s200 {
-        st.user_set(b, 6, v204, None);
+    if s193 {
+        st.user_set(b, 6, v197, None);
     }
-    let v205 = b.konst(Width::new(32), 0x4);
-    let v206 = b.bin(BinOp::Add, v198, v205);
-    let v208 = if s200 { v206 } else { v198 };
-    let s209: u128 = (s4 >> 7) & 0x1;
-    let s210: bool = s209 == 0x1u128;
-    let v211 = b.extract(v208, 2, Width::new(30));
-    let v212 = b.konst(Width::new(2), 0x0);
-    let v213 = b.concat(v211, v212);
-    if s210 {
+    let v198 = b.konst(Width::new(32), 0x4);
+    let v199 = b.bin(BinOp::Add, v191, v198);
+    let v201 = if s193 { v199 } else { v191 };
+    let s202: u128 = (w >> 7) & 0x1;
+    let s203: bool = s202 == 0x1u128;
+    let v204 = b.extract(v201, 2, Width::new(30));
+    let v205 = b.konst(Width::new(2), 0x0);
+    let v206 = b.concat(v204, v205);
+    if s203 {
         st.data(false, 4);
     }
-    let v214 = if s210 {
-        b.load(v213, Width::new(32), Endian::Little, Order::Plain)
+    let v207 = if s203 {
+        b.load(v206, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s210 {
-        st.user_set(b, 7, v214, None);
+    if s203 {
+        st.user_set(b, 7, v207, None);
     }
-    let v215 = b.konst(Width::new(32), 0x4);
-    let v216 = b.bin(BinOp::Add, v208, v215);
-    let v218 = if s210 { v216 } else { v208 };
-    let s219: u128 = (s4 >> 8) & 0x1;
-    let s220: bool = s219 == 0x1u128;
-    let v221 = b.extract(v218, 2, Width::new(30));
-    let v222 = b.konst(Width::new(2), 0x0);
-    let v223 = b.concat(v221, v222);
-    if s220 {
+    let v208 = b.konst(Width::new(32), 0x4);
+    let v209 = b.bin(BinOp::Add, v201, v208);
+    let v211 = if s203 { v209 } else { v201 };
+    let s212: u128 = (w >> 8) & 0x1;
+    let s213: bool = s212 == 0x1u128;
+    let v214 = b.extract(v211, 2, Width::new(30));
+    let v215 = b.konst(Width::new(2), 0x0);
+    let v216 = b.concat(v214, v215);
+    if s213 {
         st.data(false, 4);
     }
-    let v224 = if s220 {
-        b.load(v223, Width::new(32), Endian::Little, Order::Plain)
+    let v217 = if s213 {
+        b.load(v216, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s220 {
-        st.user_set(b, 8, v224, None);
+    if s213 {
+        st.user_set(b, 8, v217, None);
     }
-    let v225 = b.konst(Width::new(32), 0x4);
-    let v226 = b.bin(BinOp::Add, v218, v225);
-    let v228 = if s220 { v226 } else { v218 };
-    let s229: u128 = (s4 >> 9) & 0x1;
-    let s230: bool = s229 == 0x1u128;
-    let v231 = b.extract(v228, 2, Width::new(30));
-    let v232 = b.konst(Width::new(2), 0x0);
-    let v233 = b.concat(v231, v232);
-    if s230 {
+    let v218 = b.konst(Width::new(32), 0x4);
+    let v219 = b.bin(BinOp::Add, v211, v218);
+    let v221 = if s213 { v219 } else { v211 };
+    let s222: u128 = (w >> 9) & 0x1;
+    let s223: bool = s222 == 0x1u128;
+    let v224 = b.extract(v221, 2, Width::new(30));
+    let v225 = b.konst(Width::new(2), 0x0);
+    let v226 = b.concat(v224, v225);
+    if s223 {
         st.data(false, 4);
     }
-    let v234 = if s230 {
-        b.load(v233, Width::new(32), Endian::Little, Order::Plain)
+    let v227 = if s223 {
+        b.load(v226, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s230 {
-        st.user_set(b, 9, v234, None);
+    if s223 {
+        st.user_set(b, 9, v227, None);
     }
-    let v235 = b.konst(Width::new(32), 0x4);
-    let v236 = b.bin(BinOp::Add, v228, v235);
-    let v238 = if s230 { v236 } else { v228 };
-    let s239: u128 = (s4 >> 10) & 0x1;
-    let s240: bool = s239 == 0x1u128;
-    let v241 = b.extract(v238, 2, Width::new(30));
-    let v242 = b.konst(Width::new(2), 0x0);
-    let v243 = b.concat(v241, v242);
-    if s240 {
+    let v228 = b.konst(Width::new(32), 0x4);
+    let v229 = b.bin(BinOp::Add, v221, v228);
+    let v231 = if s223 { v229 } else { v221 };
+    let s232: u128 = (w >> 10) & 0x1;
+    let s233: bool = s232 == 0x1u128;
+    let v234 = b.extract(v231, 2, Width::new(30));
+    let v235 = b.konst(Width::new(2), 0x0);
+    let v236 = b.concat(v234, v235);
+    if s233 {
         st.data(false, 4);
     }
-    let v244 = if s240 {
-        b.load(v243, Width::new(32), Endian::Little, Order::Plain)
+    let v237 = if s233 {
+        b.load(v236, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s240 {
-        st.user_set(b, 10, v244, None);
+    if s233 {
+        st.user_set(b, 10, v237, None);
     }
-    let v245 = b.konst(Width::new(32), 0x4);
-    let v246 = b.bin(BinOp::Add, v238, v245);
-    let v248 = if s240 { v246 } else { v238 };
-    let s249: u128 = (s4 >> 11) & 0x1;
-    let s250: bool = s249 == 0x1u128;
-    let v251 = b.extract(v248, 2, Width::new(30));
-    let v252 = b.konst(Width::new(2), 0x0);
-    let v253 = b.concat(v251, v252);
-    if s250 {
+    let v238 = b.konst(Width::new(32), 0x4);
+    let v239 = b.bin(BinOp::Add, v231, v238);
+    let v241 = if s233 { v239 } else { v231 };
+    let s242: u128 = (w >> 11) & 0x1;
+    let s243: bool = s242 == 0x1u128;
+    let v244 = b.extract(v241, 2, Width::new(30));
+    let v245 = b.konst(Width::new(2), 0x0);
+    let v246 = b.concat(v244, v245);
+    if s243 {
         st.data(false, 4);
     }
-    let v254 = if s250 {
-        b.load(v253, Width::new(32), Endian::Little, Order::Plain)
+    let v247 = if s243 {
+        b.load(v246, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s250 {
-        st.user_set(b, 11, v254, None);
+    if s243 {
+        st.user_set(b, 11, v247, None);
     }
-    let v255 = b.konst(Width::new(32), 0x4);
-    let v256 = b.bin(BinOp::Add, v248, v255);
-    let v258 = if s250 { v256 } else { v248 };
-    let s259: u128 = (s4 >> 12) & 0x1;
-    let s260: bool = s259 == 0x1u128;
-    let v261 = b.extract(v258, 2, Width::new(30));
-    let v262 = b.konst(Width::new(2), 0x0);
-    let v263 = b.concat(v261, v262);
-    if s260 {
+    let v248 = b.konst(Width::new(32), 0x4);
+    let v249 = b.bin(BinOp::Add, v241, v248);
+    let v251 = if s243 { v249 } else { v241 };
+    let s252: u128 = (w >> 12) & 0x1;
+    let s253: bool = s252 == 0x1u128;
+    let v254 = b.extract(v251, 2, Width::new(30));
+    let v255 = b.konst(Width::new(2), 0x0);
+    let v256 = b.concat(v254, v255);
+    if s253 {
         st.data(false, 4);
     }
-    let v264 = if s260 {
-        b.load(v263, Width::new(32), Endian::Little, Order::Plain)
+    let v257 = if s253 {
+        b.load(v256, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s260 {
-        st.user_set(b, 12, v264, None);
+    if s253 {
+        st.user_set(b, 12, v257, None);
     }
-    let v265 = b.konst(Width::new(32), 0x4);
-    let v266 = b.bin(BinOp::Add, v258, v265);
-    let v268 = if s260 { v266 } else { v258 };
-    let s269: u128 = (s4 >> 13) & 0x1;
-    let s270: bool = s269 == 0x1u128;
-    let v271 = b.extract(v268, 2, Width::new(30));
-    let v272 = b.konst(Width::new(2), 0x0);
-    let v273 = b.concat(v271, v272);
-    if s270 {
+    let v258 = b.konst(Width::new(32), 0x4);
+    let v259 = b.bin(BinOp::Add, v251, v258);
+    let v261 = if s253 { v259 } else { v251 };
+    let s262: u128 = (w >> 13) & 0x1;
+    let s263: bool = s262 == 0x1u128;
+    let v264 = b.extract(v261, 2, Width::new(30));
+    let v265 = b.konst(Width::new(2), 0x0);
+    let v266 = b.concat(v264, v265);
+    if s263 {
         st.data(false, 4);
     }
-    let v274 = if s270 {
-        b.load(v273, Width::new(32), Endian::Little, Order::Plain)
+    let v267 = if s263 {
+        b.load(v266, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s270 {
-        st.user_set(b, 13, v274, None);
+    if s263 {
+        st.user_set(b, 13, v267, None);
     }
-    let v275 = b.konst(Width::new(32), 0x4);
-    let v276 = b.bin(BinOp::Add, v268, v275);
-    let v278 = if s270 { v276 } else { v268 };
-    let s279: u128 = (s4 >> 14) & 0x1;
-    let s280: bool = s279 == 0x1u128;
-    let v281 = b.extract(v278, 2, Width::new(30));
-    let v282 = b.konst(Width::new(2), 0x0);
-    let v283 = b.concat(v281, v282);
-    if s280 {
+    let v268 = b.konst(Width::new(32), 0x4);
+    let v269 = b.bin(BinOp::Add, v261, v268);
+    let v271 = if s263 { v269 } else { v261 };
+    let s272: u128 = (w >> 14) & 0x1;
+    let s273: bool = s272 == 0x1u128;
+    let v274 = b.extract(v271, 2, Width::new(30));
+    let v275 = b.konst(Width::new(2), 0x0);
+    let v276 = b.concat(v274, v275);
+    if s273 {
         st.data(false, 4);
     }
-    let v284 = if s280 {
-        b.load(v283, Width::new(32), Endian::Little, Order::Plain)
+    let v277 = if s273 {
+        b.load(v276, Width::new(32), Endian::Little, Order::Plain)
     } else {
         b.konst(Width::new(32), 0)
     };
-    if s280 {
-        st.user_set(b, 14, v284, None);
+    if s273 {
+        st.user_set(b, 14, v277, None);
     }
-    let s289: bool = s2 == 0x1u128;
-    let s290: i128 = (4i128).wrapping_mul(s119);
-    let s291: u128 = ((s290 >> 0) as u128) & 0xffffffff;
-    let v292 = b.konst(Width::new(32), s291);
-    let v293 = b.bin(BinOp::Add, v126, v292);
-    let s295: i128 = (4i128).wrapping_mul(s119);
-    let s296: u128 = ((s295 >> 0) as u128) & 0xffffffff;
-    let v297 = b.konst(Width::new(32), s296);
-    let v298 = b.bin(BinOp::Sub, v126, v297);
-    let v299 = if s289 { v293 } else { v298 };
-    st.r_set(b, s5 as u32, v299, None);
+    let s282: bool = s2 == 0x1u128;
+    let s283: i128 = (4i128).wrapping_mul(s112);
+    let s284: u128 = ((s283 >> 0) as u128) & 0xffffffff;
+    let v285 = b.konst(Width::new(32), s284);
+    let v286 = b.bin(BinOp::Add, v119, v285);
+    let s288: i128 = (4i128).wrapping_mul(s112);
+    let s289: u128 = ((s288 >> 0) as u128) & 0xffffffff;
+    let v290 = b.konst(Width::new(32), s289);
+    let v291 = b.bin(BinOp::Sub, v119, v290);
+    let v292 = if s282 { v286 } else { v291 };
+    st.r_set(b, s5 as u32, v292, None);
     st.internal(1);
     Ok(())
 }
@@ -20929,66 +21369,66 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s93: bool = s3 == 0x0u128;
-    let s95: u128 = (s3 >> 0) & 0x1;
+    let s95: u128 = (w >> 0) & 0x1;
     let s96: bool = s95 == 0x1u128;
     let s100: i128 = if s96 { (1i128) } else { (0i128) };
-    let s101: u128 = (s3 >> 1) & 0x1;
+    let s101: u128 = (w >> 1) & 0x1;
     let s102: bool = s101 == 0x1u128;
     let s104: i128 = s100.wrapping_add((1i128));
     let s107: i128 = if s102 { s104 } else { s100 };
-    let s108: u128 = (s3 >> 2) & 0x1;
+    let s108: u128 = (w >> 2) & 0x1;
     let s109: bool = s108 == 0x1u128;
     let s111: i128 = s107.wrapping_add((1i128));
     let s114: i128 = if s109 { s111 } else { s107 };
-    let s115: u128 = (s3 >> 3) & 0x1;
+    let s115: u128 = (w >> 3) & 0x1;
     let s116: bool = s115 == 0x1u128;
     let s118: i128 = s114.wrapping_add((1i128));
     let s121: i128 = if s116 { s118 } else { s114 };
-    let s122: u128 = (s3 >> 4) & 0x1;
+    let s122: u128 = (w >> 4) & 0x1;
     let s123: bool = s122 == 0x1u128;
     let s125: i128 = s121.wrapping_add((1i128));
     let s128: i128 = if s123 { s125 } else { s121 };
-    let s129: u128 = (s3 >> 5) & 0x1;
+    let s129: u128 = (w >> 5) & 0x1;
     let s130: bool = s129 == 0x1u128;
     let s132: i128 = s128.wrapping_add((1i128));
     let s135: i128 = if s130 { s132 } else { s128 };
-    let s136: u128 = (s3 >> 6) & 0x1;
+    let s136: u128 = (w >> 6) & 0x1;
     let s137: bool = s136 == 0x1u128;
     let s139: i128 = s135.wrapping_add((1i128));
     let s142: i128 = if s137 { s139 } else { s135 };
-    let s143: u128 = (s3 >> 7) & 0x1;
+    let s143: u128 = (w >> 7) & 0x1;
     let s144: bool = s143 == 0x1u128;
     let s146: i128 = s142.wrapping_add((1i128));
     let s149: i128 = if s144 { s146 } else { s142 };
-    let s150: u128 = (s3 >> 8) & 0x1;
+    let s150: u128 = (w >> 8) & 0x1;
     let s151: bool = s150 == 0x1u128;
     let s153: i128 = s149.wrapping_add((1i128));
     let s156: i128 = if s151 { s153 } else { s149 };
-    let s157: u128 = (s3 >> 9) & 0x1;
+    let s157: u128 = (w >> 9) & 0x1;
     let s158: bool = s157 == 0x1u128;
     let s160: i128 = s156.wrapping_add((1i128));
     let s163: i128 = if s158 { s160 } else { s156 };
-    let s164: u128 = (s3 >> 10) & 0x1;
+    let s164: u128 = (w >> 10) & 0x1;
     let s165: bool = s164 == 0x1u128;
     let s167: i128 = s163.wrapping_add((1i128));
     let s170: i128 = if s165 { s167 } else { s163 };
-    let s171: u128 = (s3 >> 11) & 0x1;
+    let s171: u128 = (w >> 11) & 0x1;
     let s172: bool = s171 == 0x1u128;
     let s174: i128 = s170.wrapping_add((1i128));
     let s177: i128 = if s172 { s174 } else { s170 };
-    let s178: u128 = (s3 >> 12) & 0x1;
+    let s178: u128 = (w >> 12) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let s181: i128 = s177.wrapping_add((1i128));
     let s184: i128 = if s179 { s181 } else { s177 };
-    let s185: u128 = (s3 >> 13) & 0x1;
+    let s185: u128 = (w >> 13) & 0x1;
     let s186: bool = s185 == 0x1u128;
     let s188: i128 = s184.wrapping_add((1i128));
     let s191: i128 = if s186 { s188 } else { s184 };
-    let s192: u128 = (s3 >> 14) & 0x1;
+    let s192: u128 = (w >> 14) & 0x1;
     let s193: bool = s192 == 0x1u128;
     let s195: i128 = s191.wrapping_add((1i128));
     let s198: i128 = if s193 { s195 } else { s191 };
-    let s199: u128 = (s3 >> 15) & 0x1;
+    let s199: u128 = (w >> 15) & 0x1;
     let s200: bool = s199 == 0x1u128;
     let s202: i128 = s198.wrapping_add((1i128));
     let s205: i128 = if s200 { s202 } else { s198 };
@@ -21009,7 +21449,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s222: u128 = ((s221 >> 0) as u128) & 0xffffffff;
     let v223 = b.konst(Width::new(32), s222);
     let v224 = b.bin(BinOp::Add, v220, v223);
-    let s225: u128 = (s3 >> 0) & 0x1;
+    let s225: u128 = (w >> 0) & 0x1;
     let s226: bool = s225 == 0x1u128;
     let v227 = b.extract(v213, 2, Width::new(30));
     let v228 = b.konst(Width::new(2), 0x0);
@@ -21028,7 +21468,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v231 = b.konst(Width::new(32), 0x4);
     let v232 = b.bin(BinOp::Add, v213, v231);
     let v234 = if s226 { v232 } else { v213 };
-    let s235: u128 = (s3 >> 1) & 0x1;
+    let s235: u128 = (w >> 1) & 0x1;
     let s236: bool = s235 == 0x1u128;
     let v237 = b.extract(v234, 2, Width::new(30));
     let v238 = b.konst(Width::new(2), 0x0);
@@ -21047,7 +21487,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v241 = b.konst(Width::new(32), 0x4);
     let v242 = b.bin(BinOp::Add, v234, v241);
     let v244 = if s236 { v242 } else { v234 };
-    let s245: u128 = (s3 >> 2) & 0x1;
+    let s245: u128 = (w >> 2) & 0x1;
     let s246: bool = s245 == 0x1u128;
     let v247 = b.extract(v244, 2, Width::new(30));
     let v248 = b.konst(Width::new(2), 0x0);
@@ -21066,7 +21506,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v251 = b.konst(Width::new(32), 0x4);
     let v252 = b.bin(BinOp::Add, v244, v251);
     let v254 = if s246 { v252 } else { v244 };
-    let s255: u128 = (s3 >> 3) & 0x1;
+    let s255: u128 = (w >> 3) & 0x1;
     let s256: bool = s255 == 0x1u128;
     let v257 = b.extract(v254, 2, Width::new(30));
     let v258 = b.konst(Width::new(2), 0x0);
@@ -21085,7 +21525,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v261 = b.konst(Width::new(32), 0x4);
     let v262 = b.bin(BinOp::Add, v254, v261);
     let v264 = if s256 { v262 } else { v254 };
-    let s265: u128 = (s3 >> 4) & 0x1;
+    let s265: u128 = (w >> 4) & 0x1;
     let s266: bool = s265 == 0x1u128;
     let v267 = b.extract(v264, 2, Width::new(30));
     let v268 = b.konst(Width::new(2), 0x0);
@@ -21104,7 +21544,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v271 = b.konst(Width::new(32), 0x4);
     let v272 = b.bin(BinOp::Add, v264, v271);
     let v274 = if s266 { v272 } else { v264 };
-    let s275: u128 = (s3 >> 5) & 0x1;
+    let s275: u128 = (w >> 5) & 0x1;
     let s276: bool = s275 == 0x1u128;
     let v277 = b.extract(v274, 2, Width::new(30));
     let v278 = b.konst(Width::new(2), 0x0);
@@ -21123,7 +21563,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v281 = b.konst(Width::new(32), 0x4);
     let v282 = b.bin(BinOp::Add, v274, v281);
     let v284 = if s276 { v282 } else { v274 };
-    let s285: u128 = (s3 >> 6) & 0x1;
+    let s285: u128 = (w >> 6) & 0x1;
     let s286: bool = s285 == 0x1u128;
     let v287 = b.extract(v284, 2, Width::new(30));
     let v288 = b.konst(Width::new(2), 0x0);
@@ -21142,7 +21582,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v291 = b.konst(Width::new(32), 0x4);
     let v292 = b.bin(BinOp::Add, v284, v291);
     let v294 = if s286 { v292 } else { v284 };
-    let s295: u128 = (s3 >> 7) & 0x1;
+    let s295: u128 = (w >> 7) & 0x1;
     let s296: bool = s295 == 0x1u128;
     let v297 = b.extract(v294, 2, Width::new(30));
     let v298 = b.konst(Width::new(2), 0x0);
@@ -21161,7 +21601,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v301 = b.konst(Width::new(32), 0x4);
     let v302 = b.bin(BinOp::Add, v294, v301);
     let v304 = if s296 { v302 } else { v294 };
-    let s305: u128 = (s3 >> 8) & 0x1;
+    let s305: u128 = (w >> 8) & 0x1;
     let s306: bool = s305 == 0x1u128;
     let v307 = b.extract(v304, 2, Width::new(30));
     let v308 = b.konst(Width::new(2), 0x0);
@@ -21180,7 +21620,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v311 = b.konst(Width::new(32), 0x4);
     let v312 = b.bin(BinOp::Add, v304, v311);
     let v314 = if s306 { v312 } else { v304 };
-    let s315: u128 = (s3 >> 9) & 0x1;
+    let s315: u128 = (w >> 9) & 0x1;
     let s316: bool = s315 == 0x1u128;
     let v317 = b.extract(v314, 2, Width::new(30));
     let v318 = b.konst(Width::new(2), 0x0);
@@ -21199,7 +21639,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v321 = b.konst(Width::new(32), 0x4);
     let v322 = b.bin(BinOp::Add, v314, v321);
     let v324 = if s316 { v322 } else { v314 };
-    let s325: u128 = (s3 >> 10) & 0x1;
+    let s325: u128 = (w >> 10) & 0x1;
     let s326: bool = s325 == 0x1u128;
     let v327 = b.extract(v324, 2, Width::new(30));
     let v328 = b.konst(Width::new(2), 0x0);
@@ -21218,7 +21658,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v331 = b.konst(Width::new(32), 0x4);
     let v332 = b.bin(BinOp::Add, v324, v331);
     let v334 = if s326 { v332 } else { v324 };
-    let s335: u128 = (s3 >> 11) & 0x1;
+    let s335: u128 = (w >> 11) & 0x1;
     let s336: bool = s335 == 0x1u128;
     let v337 = b.extract(v334, 2, Width::new(30));
     let v338 = b.konst(Width::new(2), 0x0);
@@ -21237,7 +21677,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v341 = b.konst(Width::new(32), 0x4);
     let v342 = b.bin(BinOp::Add, v334, v341);
     let v344 = if s336 { v342 } else { v334 };
-    let s345: u128 = (s3 >> 12) & 0x1;
+    let s345: u128 = (w >> 12) & 0x1;
     let s346: bool = s345 == 0x1u128;
     let v347 = b.extract(v344, 2, Width::new(30));
     let v348 = b.konst(Width::new(2), 0x0);
@@ -21256,7 +21696,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v351 = b.konst(Width::new(32), 0x4);
     let v352 = b.bin(BinOp::Add, v344, v351);
     let v354 = if s346 { v352 } else { v344 };
-    let s355: u128 = (s3 >> 13) & 0x1;
+    let s355: u128 = (w >> 13) & 0x1;
     let s356: bool = s355 == 0x1u128;
     let v357 = b.extract(v354, 2, Width::new(30));
     let v358 = b.konst(Width::new(2), 0x0);
@@ -21275,7 +21715,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v361 = b.konst(Width::new(32), 0x4);
     let v362 = b.bin(BinOp::Add, v354, v361);
     let v364 = if s356 { v362 } else { v354 };
-    let s365: u128 = (s3 >> 14) & 0x1;
+    let s365: u128 = (w >> 14) & 0x1;
     let s366: bool = s365 == 0x1u128;
     let v367 = b.extract(v364, 2, Width::new(30));
     let v368 = b.konst(Width::new(2), 0x0);
@@ -21294,7 +21734,7 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v371 = b.konst(Width::new(32), 0x4);
     let v372 = b.bin(BinOp::Add, v364, v371);
     let v374 = if s366 { v372 } else { v364 };
-    let s375: u128 = (s3 >> 15) & 0x1;
+    let s375: u128 = (w >> 15) & 0x1;
     let s376: bool = s375 == 0x1u128;
     let v377 = b.extract(v374, 2, Width::new(30));
     let v378 = b.konst(Width::new(2), 0x0);
@@ -21335,80 +21775,80 @@ pub(super) fn LDM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s395: bool = s394 == 0x0u128;
     let s396: u128 = rt::shl(0x1u128, s4, 16);
     let s397: bool = s3 == s396;
-    let s398: u128 = (s3 >> 15) & 0x1;
+    let s398: u128 = (w >> 15) & 0x1;
     let s399: bool = s398 == 0x1u128;
     let s400: bool = !s399;
-    let s401: u128 = (s3 >> 14) & 0x1;
+    let s401: u128 = (w >> 14) & 0x1;
     let s402: bool = s401 == 0x1u128;
     let s403: bool = s400 && s402;
     let s404: bool = !s402;
     let s405: bool = s400 && s404;
-    let s406: u128 = (s3 >> 13) & 0x1;
+    let s406: u128 = (w >> 13) & 0x1;
     let s407: bool = s406 == 0x1u128;
     let s408: bool = s405 && s407;
     let s409: bool = !s407;
     let s410: bool = s405 && s409;
-    let s411: u128 = (s3 >> 12) & 0x1;
+    let s411: u128 = (w >> 12) & 0x1;
     let s412: bool = s411 == 0x1u128;
     let s413: bool = s410 && s412;
     let s414: bool = !s412;
     let s415: bool = s410 && s414;
-    let s416: u128 = (s3 >> 11) & 0x1;
+    let s416: u128 = (w >> 11) & 0x1;
     let s417: bool = s416 == 0x1u128;
     let s418: bool = s415 && s417;
     let s419: bool = !s417;
     let s420: bool = s415 && s419;
-    let s421: u128 = (s3 >> 10) & 0x1;
+    let s421: u128 = (w >> 10) & 0x1;
     let s422: bool = s421 == 0x1u128;
     let s423: bool = s420 && s422;
     let s424: bool = !s422;
     let s425: bool = s420 && s424;
-    let s426: u128 = (s3 >> 9) & 0x1;
+    let s426: u128 = (w >> 9) & 0x1;
     let s427: bool = s426 == 0x1u128;
     let s428: bool = s425 && s427;
     let s429: bool = !s427;
     let s430: bool = s425 && s429;
-    let s431: u128 = (s3 >> 8) & 0x1;
+    let s431: u128 = (w >> 8) & 0x1;
     let s432: bool = s431 == 0x1u128;
     let s433: bool = s430 && s432;
     let s434: bool = !s432;
     let s435: bool = s430 && s434;
-    let s436: u128 = (s3 >> 7) & 0x1;
+    let s436: u128 = (w >> 7) & 0x1;
     let s437: bool = s436 == 0x1u128;
     let s438: bool = s435 && s437;
     let s439: bool = !s437;
     let s440: bool = s435 && s439;
-    let s441: u128 = (s3 >> 6) & 0x1;
+    let s441: u128 = (w >> 6) & 0x1;
     let s442: bool = s441 == 0x1u128;
     let s443: bool = s440 && s442;
     let s444: bool = !s442;
     let s445: bool = s440 && s444;
-    let s446: u128 = (s3 >> 5) & 0x1;
+    let s446: u128 = (w >> 5) & 0x1;
     let s447: bool = s446 == 0x1u128;
     let s448: bool = s445 && s447;
     let s449: bool = !s447;
     let s450: bool = s445 && s449;
-    let s451: u128 = (s3 >> 4) & 0x1;
+    let s451: u128 = (w >> 4) & 0x1;
     let s452: bool = s451 == 0x1u128;
     let s453: bool = s450 && s452;
     let s454: bool = !s452;
     let s455: bool = s450 && s454;
-    let s456: u128 = (s3 >> 3) & 0x1;
+    let s456: u128 = (w >> 3) & 0x1;
     let s457: bool = s456 == 0x1u128;
     let s458: bool = s455 && s457;
     let s459: bool = !s457;
     let s460: bool = s455 && s459;
-    let s461: u128 = (s3 >> 2) & 0x1;
+    let s461: u128 = (w >> 2) & 0x1;
     let s462: bool = s461 == 0x1u128;
     let s463: bool = s460 && s462;
     let s464: bool = !s462;
     let s465: bool = s460 && s464;
-    let s466: u128 = (s3 >> 1) & 0x1;
+    let s466: u128 = (w >> 1) & 0x1;
     let s467: bool = s466 == 0x1u128;
     let s468: bool = s465 && s467;
     let s469: bool = !s467;
     let s470: bool = s465 && s469;
-    let s471: u128 = (s3 >> 0) & 0x1;
+    let s471: u128 = (w >> 0) & 0x1;
     let s472: bool = s471 == 0x1u128;
     let s473: bool = s470 && s472;
     let s476: i128 = if s473 { (0i128) } else { (-1i128) };
@@ -21451,66 +21891,66 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s93: bool = s3 == 0x0u128;
-    let s95: u128 = (s3 >> 0) & 0x1;
+    let s95: u128 = (w >> 0) & 0x1;
     let s96: bool = s95 == 0x1u128;
     let s100: i128 = if s96 { (1i128) } else { (0i128) };
-    let s101: u128 = (s3 >> 1) & 0x1;
+    let s101: u128 = (w >> 1) & 0x1;
     let s102: bool = s101 == 0x1u128;
     let s104: i128 = s100.wrapping_add((1i128));
     let s107: i128 = if s102 { s104 } else { s100 };
-    let s108: u128 = (s3 >> 2) & 0x1;
+    let s108: u128 = (w >> 2) & 0x1;
     let s109: bool = s108 == 0x1u128;
     let s111: i128 = s107.wrapping_add((1i128));
     let s114: i128 = if s109 { s111 } else { s107 };
-    let s115: u128 = (s3 >> 3) & 0x1;
+    let s115: u128 = (w >> 3) & 0x1;
     let s116: bool = s115 == 0x1u128;
     let s118: i128 = s114.wrapping_add((1i128));
     let s121: i128 = if s116 { s118 } else { s114 };
-    let s122: u128 = (s3 >> 4) & 0x1;
+    let s122: u128 = (w >> 4) & 0x1;
     let s123: bool = s122 == 0x1u128;
     let s125: i128 = s121.wrapping_add((1i128));
     let s128: i128 = if s123 { s125 } else { s121 };
-    let s129: u128 = (s3 >> 5) & 0x1;
+    let s129: u128 = (w >> 5) & 0x1;
     let s130: bool = s129 == 0x1u128;
     let s132: i128 = s128.wrapping_add((1i128));
     let s135: i128 = if s130 { s132 } else { s128 };
-    let s136: u128 = (s3 >> 6) & 0x1;
+    let s136: u128 = (w >> 6) & 0x1;
     let s137: bool = s136 == 0x1u128;
     let s139: i128 = s135.wrapping_add((1i128));
     let s142: i128 = if s137 { s139 } else { s135 };
-    let s143: u128 = (s3 >> 7) & 0x1;
+    let s143: u128 = (w >> 7) & 0x1;
     let s144: bool = s143 == 0x1u128;
     let s146: i128 = s142.wrapping_add((1i128));
     let s149: i128 = if s144 { s146 } else { s142 };
-    let s150: u128 = (s3 >> 8) & 0x1;
+    let s150: u128 = (w >> 8) & 0x1;
     let s151: bool = s150 == 0x1u128;
     let s153: i128 = s149.wrapping_add((1i128));
     let s156: i128 = if s151 { s153 } else { s149 };
-    let s157: u128 = (s3 >> 9) & 0x1;
+    let s157: u128 = (w >> 9) & 0x1;
     let s158: bool = s157 == 0x1u128;
     let s160: i128 = s156.wrapping_add((1i128));
     let s163: i128 = if s158 { s160 } else { s156 };
-    let s164: u128 = (s3 >> 10) & 0x1;
+    let s164: u128 = (w >> 10) & 0x1;
     let s165: bool = s164 == 0x1u128;
     let s167: i128 = s163.wrapping_add((1i128));
     let s170: i128 = if s165 { s167 } else { s163 };
-    let s171: u128 = (s3 >> 11) & 0x1;
+    let s171: u128 = (w >> 11) & 0x1;
     let s172: bool = s171 == 0x1u128;
     let s174: i128 = s170.wrapping_add((1i128));
     let s177: i128 = if s172 { s174 } else { s170 };
-    let s178: u128 = (s3 >> 12) & 0x1;
+    let s178: u128 = (w >> 12) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let s181: i128 = s177.wrapping_add((1i128));
     let s184: i128 = if s179 { s181 } else { s177 };
-    let s185: u128 = (s3 >> 13) & 0x1;
+    let s185: u128 = (w >> 13) & 0x1;
     let s186: bool = s185 == 0x1u128;
     let s188: i128 = s184.wrapping_add((1i128));
     let s191: i128 = if s186 { s188 } else { s184 };
-    let s192: u128 = (s3 >> 14) & 0x1;
+    let s192: u128 = (w >> 14) & 0x1;
     let s193: bool = s192 == 0x1u128;
     let s195: i128 = s191.wrapping_add((1i128));
     let s198: i128 = if s193 { s195 } else { s191 };
-    let s199: u128 = (s3 >> 15) & 0x1;
+    let s199: u128 = (w >> 15) & 0x1;
     let s200: bool = s199 == 0x1u128;
     let s202: i128 = s198.wrapping_add((1i128));
     let s205: i128 = if s200 { s202 } else { s198 };
@@ -21537,7 +21977,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s228: u128 = ((s227 >> 0) as u128) & 0xffffffff;
     let v229 = b.konst(Width::new(32), s228);
     let v230 = b.bin(BinOp::Sub, v226, v229);
-    let s231: u128 = (s3 >> 0) & 0x1;
+    let s231: u128 = (w >> 0) & 0x1;
     let s232: bool = s231 == 0x1u128;
     let v233 = b.extract(v219, 2, Width::new(30));
     let v234 = b.konst(Width::new(2), 0x0);
@@ -21556,7 +21996,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v237 = b.konst(Width::new(32), 0x4);
     let v238 = b.bin(BinOp::Add, v219, v237);
     let v240 = if s232 { v238 } else { v219 };
-    let s241: u128 = (s3 >> 1) & 0x1;
+    let s241: u128 = (w >> 1) & 0x1;
     let s242: bool = s241 == 0x1u128;
     let v243 = b.extract(v240, 2, Width::new(30));
     let v244 = b.konst(Width::new(2), 0x0);
@@ -21575,7 +22015,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v247 = b.konst(Width::new(32), 0x4);
     let v248 = b.bin(BinOp::Add, v240, v247);
     let v250 = if s242 { v248 } else { v240 };
-    let s251: u128 = (s3 >> 2) & 0x1;
+    let s251: u128 = (w >> 2) & 0x1;
     let s252: bool = s251 == 0x1u128;
     let v253 = b.extract(v250, 2, Width::new(30));
     let v254 = b.konst(Width::new(2), 0x0);
@@ -21594,7 +22034,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v257 = b.konst(Width::new(32), 0x4);
     let v258 = b.bin(BinOp::Add, v250, v257);
     let v260 = if s252 { v258 } else { v250 };
-    let s261: u128 = (s3 >> 3) & 0x1;
+    let s261: u128 = (w >> 3) & 0x1;
     let s262: bool = s261 == 0x1u128;
     let v263 = b.extract(v260, 2, Width::new(30));
     let v264 = b.konst(Width::new(2), 0x0);
@@ -21613,7 +22053,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v267 = b.konst(Width::new(32), 0x4);
     let v268 = b.bin(BinOp::Add, v260, v267);
     let v270 = if s262 { v268 } else { v260 };
-    let s271: u128 = (s3 >> 4) & 0x1;
+    let s271: u128 = (w >> 4) & 0x1;
     let s272: bool = s271 == 0x1u128;
     let v273 = b.extract(v270, 2, Width::new(30));
     let v274 = b.konst(Width::new(2), 0x0);
@@ -21632,7 +22072,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v277 = b.konst(Width::new(32), 0x4);
     let v278 = b.bin(BinOp::Add, v270, v277);
     let v280 = if s272 { v278 } else { v270 };
-    let s281: u128 = (s3 >> 5) & 0x1;
+    let s281: u128 = (w >> 5) & 0x1;
     let s282: bool = s281 == 0x1u128;
     let v283 = b.extract(v280, 2, Width::new(30));
     let v284 = b.konst(Width::new(2), 0x0);
@@ -21651,7 +22091,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v287 = b.konst(Width::new(32), 0x4);
     let v288 = b.bin(BinOp::Add, v280, v287);
     let v290 = if s282 { v288 } else { v280 };
-    let s291: u128 = (s3 >> 6) & 0x1;
+    let s291: u128 = (w >> 6) & 0x1;
     let s292: bool = s291 == 0x1u128;
     let v293 = b.extract(v290, 2, Width::new(30));
     let v294 = b.konst(Width::new(2), 0x0);
@@ -21670,7 +22110,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v297 = b.konst(Width::new(32), 0x4);
     let v298 = b.bin(BinOp::Add, v290, v297);
     let v300 = if s292 { v298 } else { v290 };
-    let s301: u128 = (s3 >> 7) & 0x1;
+    let s301: u128 = (w >> 7) & 0x1;
     let s302: bool = s301 == 0x1u128;
     let v303 = b.extract(v300, 2, Width::new(30));
     let v304 = b.konst(Width::new(2), 0x0);
@@ -21689,7 +22129,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v307 = b.konst(Width::new(32), 0x4);
     let v308 = b.bin(BinOp::Add, v300, v307);
     let v310 = if s302 { v308 } else { v300 };
-    let s311: u128 = (s3 >> 8) & 0x1;
+    let s311: u128 = (w >> 8) & 0x1;
     let s312: bool = s311 == 0x1u128;
     let v313 = b.extract(v310, 2, Width::new(30));
     let v314 = b.konst(Width::new(2), 0x0);
@@ -21708,7 +22148,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v317 = b.konst(Width::new(32), 0x4);
     let v318 = b.bin(BinOp::Add, v310, v317);
     let v320 = if s312 { v318 } else { v310 };
-    let s321: u128 = (s3 >> 9) & 0x1;
+    let s321: u128 = (w >> 9) & 0x1;
     let s322: bool = s321 == 0x1u128;
     let v323 = b.extract(v320, 2, Width::new(30));
     let v324 = b.konst(Width::new(2), 0x0);
@@ -21727,7 +22167,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v327 = b.konst(Width::new(32), 0x4);
     let v328 = b.bin(BinOp::Add, v320, v327);
     let v330 = if s322 { v328 } else { v320 };
-    let s331: u128 = (s3 >> 10) & 0x1;
+    let s331: u128 = (w >> 10) & 0x1;
     let s332: bool = s331 == 0x1u128;
     let v333 = b.extract(v330, 2, Width::new(30));
     let v334 = b.konst(Width::new(2), 0x0);
@@ -21746,7 +22186,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v337 = b.konst(Width::new(32), 0x4);
     let v338 = b.bin(BinOp::Add, v330, v337);
     let v340 = if s332 { v338 } else { v330 };
-    let s341: u128 = (s3 >> 11) & 0x1;
+    let s341: u128 = (w >> 11) & 0x1;
     let s342: bool = s341 == 0x1u128;
     let v343 = b.extract(v340, 2, Width::new(30));
     let v344 = b.konst(Width::new(2), 0x0);
@@ -21765,7 +22205,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v347 = b.konst(Width::new(32), 0x4);
     let v348 = b.bin(BinOp::Add, v340, v347);
     let v350 = if s342 { v348 } else { v340 };
-    let s351: u128 = (s3 >> 12) & 0x1;
+    let s351: u128 = (w >> 12) & 0x1;
     let s352: bool = s351 == 0x1u128;
     let v353 = b.extract(v350, 2, Width::new(30));
     let v354 = b.konst(Width::new(2), 0x0);
@@ -21784,7 +22224,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v357 = b.konst(Width::new(32), 0x4);
     let v358 = b.bin(BinOp::Add, v350, v357);
     let v360 = if s352 { v358 } else { v350 };
-    let s361: u128 = (s3 >> 13) & 0x1;
+    let s361: u128 = (w >> 13) & 0x1;
     let s362: bool = s361 == 0x1u128;
     let v363 = b.extract(v360, 2, Width::new(30));
     let v364 = b.konst(Width::new(2), 0x0);
@@ -21803,7 +22243,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v367 = b.konst(Width::new(32), 0x4);
     let v368 = b.bin(BinOp::Add, v360, v367);
     let v370 = if s362 { v368 } else { v360 };
-    let s371: u128 = (s3 >> 14) & 0x1;
+    let s371: u128 = (w >> 14) & 0x1;
     let s372: bool = s371 == 0x1u128;
     let v373 = b.extract(v370, 2, Width::new(30));
     let v374 = b.konst(Width::new(2), 0x0);
@@ -21822,7 +22262,7 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v377 = b.konst(Width::new(32), 0x4);
     let v378 = b.bin(BinOp::Add, v370, v377);
     let v380 = if s372 { v378 } else { v370 };
-    let s381: u128 = (s3 >> 15) & 0x1;
+    let s381: u128 = (w >> 15) & 0x1;
     let s382: bool = s381 == 0x1u128;
     let v383 = b.extract(v380, 2, Width::new(30));
     let v384 = b.konst(Width::new(2), 0x0);
@@ -21863,80 +22303,80 @@ pub(super) fn LDMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s401: bool = s400 == 0x0u128;
     let s402: u128 = rt::shl(0x1u128, s4, 16);
     let s403: bool = s3 == s402;
-    let s404: u128 = (s3 >> 15) & 0x1;
+    let s404: u128 = (w >> 15) & 0x1;
     let s405: bool = s404 == 0x1u128;
     let s406: bool = !s405;
-    let s407: u128 = (s3 >> 14) & 0x1;
+    let s407: u128 = (w >> 14) & 0x1;
     let s408: bool = s407 == 0x1u128;
     let s409: bool = s406 && s408;
     let s410: bool = !s408;
     let s411: bool = s406 && s410;
-    let s412: u128 = (s3 >> 13) & 0x1;
+    let s412: u128 = (w >> 13) & 0x1;
     let s413: bool = s412 == 0x1u128;
     let s414: bool = s411 && s413;
     let s415: bool = !s413;
     let s416: bool = s411 && s415;
-    let s417: u128 = (s3 >> 12) & 0x1;
+    let s417: u128 = (w >> 12) & 0x1;
     let s418: bool = s417 == 0x1u128;
     let s419: bool = s416 && s418;
     let s420: bool = !s418;
     let s421: bool = s416 && s420;
-    let s422: u128 = (s3 >> 11) & 0x1;
+    let s422: u128 = (w >> 11) & 0x1;
     let s423: bool = s422 == 0x1u128;
     let s424: bool = s421 && s423;
     let s425: bool = !s423;
     let s426: bool = s421 && s425;
-    let s427: u128 = (s3 >> 10) & 0x1;
+    let s427: u128 = (w >> 10) & 0x1;
     let s428: bool = s427 == 0x1u128;
     let s429: bool = s426 && s428;
     let s430: bool = !s428;
     let s431: bool = s426 && s430;
-    let s432: u128 = (s3 >> 9) & 0x1;
+    let s432: u128 = (w >> 9) & 0x1;
     let s433: bool = s432 == 0x1u128;
     let s434: bool = s431 && s433;
     let s435: bool = !s433;
     let s436: bool = s431 && s435;
-    let s437: u128 = (s3 >> 8) & 0x1;
+    let s437: u128 = (w >> 8) & 0x1;
     let s438: bool = s437 == 0x1u128;
     let s439: bool = s436 && s438;
     let s440: bool = !s438;
     let s441: bool = s436 && s440;
-    let s442: u128 = (s3 >> 7) & 0x1;
+    let s442: u128 = (w >> 7) & 0x1;
     let s443: bool = s442 == 0x1u128;
     let s444: bool = s441 && s443;
     let s445: bool = !s443;
     let s446: bool = s441 && s445;
-    let s447: u128 = (s3 >> 6) & 0x1;
+    let s447: u128 = (w >> 6) & 0x1;
     let s448: bool = s447 == 0x1u128;
     let s449: bool = s446 && s448;
     let s450: bool = !s448;
     let s451: bool = s446 && s450;
-    let s452: u128 = (s3 >> 5) & 0x1;
+    let s452: u128 = (w >> 5) & 0x1;
     let s453: bool = s452 == 0x1u128;
     let s454: bool = s451 && s453;
     let s455: bool = !s453;
     let s456: bool = s451 && s455;
-    let s457: u128 = (s3 >> 4) & 0x1;
+    let s457: u128 = (w >> 4) & 0x1;
     let s458: bool = s457 == 0x1u128;
     let s459: bool = s456 && s458;
     let s460: bool = !s458;
     let s461: bool = s456 && s460;
-    let s462: u128 = (s3 >> 3) & 0x1;
+    let s462: u128 = (w >> 3) & 0x1;
     let s463: bool = s462 == 0x1u128;
     let s464: bool = s461 && s463;
     let s465: bool = !s463;
     let s466: bool = s461 && s465;
-    let s467: u128 = (s3 >> 2) & 0x1;
+    let s467: u128 = (w >> 2) & 0x1;
     let s468: bool = s467 == 0x1u128;
     let s469: bool = s466 && s468;
     let s470: bool = !s468;
     let s471: bool = s466 && s470;
-    let s472: u128 = (s3 >> 1) & 0x1;
+    let s472: u128 = (w >> 1) & 0x1;
     let s473: bool = s472 == 0x1u128;
     let s474: bool = s471 && s473;
     let s475: bool = !s473;
     let s476: bool = s471 && s475;
-    let s477: u128 = (s3 >> 0) & 0x1;
+    let s477: u128 = (w >> 0) & 0x1;
     let s478: bool = s477 == 0x1u128;
     let s479: bool = s476 && s478;
     let s482: i128 = if s479 { (0i128) } else { (-1i128) };
@@ -21979,66 +22419,66 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s93: bool = s3 == 0x0u128;
-    let s95: u128 = (s3 >> 0) & 0x1;
+    let s95: u128 = (w >> 0) & 0x1;
     let s96: bool = s95 == 0x1u128;
     let s100: i128 = if s96 { (1i128) } else { (0i128) };
-    let s101: u128 = (s3 >> 1) & 0x1;
+    let s101: u128 = (w >> 1) & 0x1;
     let s102: bool = s101 == 0x1u128;
     let s104: i128 = s100.wrapping_add((1i128));
     let s107: i128 = if s102 { s104 } else { s100 };
-    let s108: u128 = (s3 >> 2) & 0x1;
+    let s108: u128 = (w >> 2) & 0x1;
     let s109: bool = s108 == 0x1u128;
     let s111: i128 = s107.wrapping_add((1i128));
     let s114: i128 = if s109 { s111 } else { s107 };
-    let s115: u128 = (s3 >> 3) & 0x1;
+    let s115: u128 = (w >> 3) & 0x1;
     let s116: bool = s115 == 0x1u128;
     let s118: i128 = s114.wrapping_add((1i128));
     let s121: i128 = if s116 { s118 } else { s114 };
-    let s122: u128 = (s3 >> 4) & 0x1;
+    let s122: u128 = (w >> 4) & 0x1;
     let s123: bool = s122 == 0x1u128;
     let s125: i128 = s121.wrapping_add((1i128));
     let s128: i128 = if s123 { s125 } else { s121 };
-    let s129: u128 = (s3 >> 5) & 0x1;
+    let s129: u128 = (w >> 5) & 0x1;
     let s130: bool = s129 == 0x1u128;
     let s132: i128 = s128.wrapping_add((1i128));
     let s135: i128 = if s130 { s132 } else { s128 };
-    let s136: u128 = (s3 >> 6) & 0x1;
+    let s136: u128 = (w >> 6) & 0x1;
     let s137: bool = s136 == 0x1u128;
     let s139: i128 = s135.wrapping_add((1i128));
     let s142: i128 = if s137 { s139 } else { s135 };
-    let s143: u128 = (s3 >> 7) & 0x1;
+    let s143: u128 = (w >> 7) & 0x1;
     let s144: bool = s143 == 0x1u128;
     let s146: i128 = s142.wrapping_add((1i128));
     let s149: i128 = if s144 { s146 } else { s142 };
-    let s150: u128 = (s3 >> 8) & 0x1;
+    let s150: u128 = (w >> 8) & 0x1;
     let s151: bool = s150 == 0x1u128;
     let s153: i128 = s149.wrapping_add((1i128));
     let s156: i128 = if s151 { s153 } else { s149 };
-    let s157: u128 = (s3 >> 9) & 0x1;
+    let s157: u128 = (w >> 9) & 0x1;
     let s158: bool = s157 == 0x1u128;
     let s160: i128 = s156.wrapping_add((1i128));
     let s163: i128 = if s158 { s160 } else { s156 };
-    let s164: u128 = (s3 >> 10) & 0x1;
+    let s164: u128 = (w >> 10) & 0x1;
     let s165: bool = s164 == 0x1u128;
     let s167: i128 = s163.wrapping_add((1i128));
     let s170: i128 = if s165 { s167 } else { s163 };
-    let s171: u128 = (s3 >> 11) & 0x1;
+    let s171: u128 = (w >> 11) & 0x1;
     let s172: bool = s171 == 0x1u128;
     let s174: i128 = s170.wrapping_add((1i128));
     let s177: i128 = if s172 { s174 } else { s170 };
-    let s178: u128 = (s3 >> 12) & 0x1;
+    let s178: u128 = (w >> 12) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let s181: i128 = s177.wrapping_add((1i128));
     let s184: i128 = if s179 { s181 } else { s177 };
-    let s185: u128 = (s3 >> 13) & 0x1;
+    let s185: u128 = (w >> 13) & 0x1;
     let s186: bool = s185 == 0x1u128;
     let s188: i128 = s184.wrapping_add((1i128));
     let s191: i128 = if s186 { s188 } else { s184 };
-    let s192: u128 = (s3 >> 14) & 0x1;
+    let s192: u128 = (w >> 14) & 0x1;
     let s193: bool = s192 == 0x1u128;
     let s195: i128 = s191.wrapping_add((1i128));
     let s198: i128 = if s193 { s195 } else { s191 };
-    let s199: u128 = (s3 >> 15) & 0x1;
+    let s199: u128 = (w >> 15) & 0x1;
     let s200: bool = s199 == 0x1u128;
     let s202: i128 = s198.wrapping_add((1i128));
     let s205: i128 = if s200 { s202 } else { s198 };
@@ -22063,7 +22503,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s226: u128 = ((s225 >> 0) as u128) & 0xffffffff;
     let v227 = b.konst(Width::new(32), s226);
     let v228 = b.bin(BinOp::Sub, v224, v227);
-    let s229: u128 = (s3 >> 0) & 0x1;
+    let s229: u128 = (w >> 0) & 0x1;
     let s230: bool = s229 == 0x1u128;
     let v231 = b.extract(v217, 2, Width::new(30));
     let v232 = b.konst(Width::new(2), 0x0);
@@ -22082,7 +22522,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v235 = b.konst(Width::new(32), 0x4);
     let v236 = b.bin(BinOp::Add, v217, v235);
     let v238 = if s230 { v236 } else { v217 };
-    let s239: u128 = (s3 >> 1) & 0x1;
+    let s239: u128 = (w >> 1) & 0x1;
     let s240: bool = s239 == 0x1u128;
     let v241 = b.extract(v238, 2, Width::new(30));
     let v242 = b.konst(Width::new(2), 0x0);
@@ -22101,7 +22541,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v245 = b.konst(Width::new(32), 0x4);
     let v246 = b.bin(BinOp::Add, v238, v245);
     let v248 = if s240 { v246 } else { v238 };
-    let s249: u128 = (s3 >> 2) & 0x1;
+    let s249: u128 = (w >> 2) & 0x1;
     let s250: bool = s249 == 0x1u128;
     let v251 = b.extract(v248, 2, Width::new(30));
     let v252 = b.konst(Width::new(2), 0x0);
@@ -22120,7 +22560,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v255 = b.konst(Width::new(32), 0x4);
     let v256 = b.bin(BinOp::Add, v248, v255);
     let v258 = if s250 { v256 } else { v248 };
-    let s259: u128 = (s3 >> 3) & 0x1;
+    let s259: u128 = (w >> 3) & 0x1;
     let s260: bool = s259 == 0x1u128;
     let v261 = b.extract(v258, 2, Width::new(30));
     let v262 = b.konst(Width::new(2), 0x0);
@@ -22139,7 +22579,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v265 = b.konst(Width::new(32), 0x4);
     let v266 = b.bin(BinOp::Add, v258, v265);
     let v268 = if s260 { v266 } else { v258 };
-    let s269: u128 = (s3 >> 4) & 0x1;
+    let s269: u128 = (w >> 4) & 0x1;
     let s270: bool = s269 == 0x1u128;
     let v271 = b.extract(v268, 2, Width::new(30));
     let v272 = b.konst(Width::new(2), 0x0);
@@ -22158,7 +22598,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v275 = b.konst(Width::new(32), 0x4);
     let v276 = b.bin(BinOp::Add, v268, v275);
     let v278 = if s270 { v276 } else { v268 };
-    let s279: u128 = (s3 >> 5) & 0x1;
+    let s279: u128 = (w >> 5) & 0x1;
     let s280: bool = s279 == 0x1u128;
     let v281 = b.extract(v278, 2, Width::new(30));
     let v282 = b.konst(Width::new(2), 0x0);
@@ -22177,7 +22617,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v285 = b.konst(Width::new(32), 0x4);
     let v286 = b.bin(BinOp::Add, v278, v285);
     let v288 = if s280 { v286 } else { v278 };
-    let s289: u128 = (s3 >> 6) & 0x1;
+    let s289: u128 = (w >> 6) & 0x1;
     let s290: bool = s289 == 0x1u128;
     let v291 = b.extract(v288, 2, Width::new(30));
     let v292 = b.konst(Width::new(2), 0x0);
@@ -22196,7 +22636,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v295 = b.konst(Width::new(32), 0x4);
     let v296 = b.bin(BinOp::Add, v288, v295);
     let v298 = if s290 { v296 } else { v288 };
-    let s299: u128 = (s3 >> 7) & 0x1;
+    let s299: u128 = (w >> 7) & 0x1;
     let s300: bool = s299 == 0x1u128;
     let v301 = b.extract(v298, 2, Width::new(30));
     let v302 = b.konst(Width::new(2), 0x0);
@@ -22215,7 +22655,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v305 = b.konst(Width::new(32), 0x4);
     let v306 = b.bin(BinOp::Add, v298, v305);
     let v308 = if s300 { v306 } else { v298 };
-    let s309: u128 = (s3 >> 8) & 0x1;
+    let s309: u128 = (w >> 8) & 0x1;
     let s310: bool = s309 == 0x1u128;
     let v311 = b.extract(v308, 2, Width::new(30));
     let v312 = b.konst(Width::new(2), 0x0);
@@ -22234,7 +22674,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v315 = b.konst(Width::new(32), 0x4);
     let v316 = b.bin(BinOp::Add, v308, v315);
     let v318 = if s310 { v316 } else { v308 };
-    let s319: u128 = (s3 >> 9) & 0x1;
+    let s319: u128 = (w >> 9) & 0x1;
     let s320: bool = s319 == 0x1u128;
     let v321 = b.extract(v318, 2, Width::new(30));
     let v322 = b.konst(Width::new(2), 0x0);
@@ -22253,7 +22693,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v325 = b.konst(Width::new(32), 0x4);
     let v326 = b.bin(BinOp::Add, v318, v325);
     let v328 = if s320 { v326 } else { v318 };
-    let s329: u128 = (s3 >> 10) & 0x1;
+    let s329: u128 = (w >> 10) & 0x1;
     let s330: bool = s329 == 0x1u128;
     let v331 = b.extract(v328, 2, Width::new(30));
     let v332 = b.konst(Width::new(2), 0x0);
@@ -22272,7 +22712,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v335 = b.konst(Width::new(32), 0x4);
     let v336 = b.bin(BinOp::Add, v328, v335);
     let v338 = if s330 { v336 } else { v328 };
-    let s339: u128 = (s3 >> 11) & 0x1;
+    let s339: u128 = (w >> 11) & 0x1;
     let s340: bool = s339 == 0x1u128;
     let v341 = b.extract(v338, 2, Width::new(30));
     let v342 = b.konst(Width::new(2), 0x0);
@@ -22291,7 +22731,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v345 = b.konst(Width::new(32), 0x4);
     let v346 = b.bin(BinOp::Add, v338, v345);
     let v348 = if s340 { v346 } else { v338 };
-    let s349: u128 = (s3 >> 12) & 0x1;
+    let s349: u128 = (w >> 12) & 0x1;
     let s350: bool = s349 == 0x1u128;
     let v351 = b.extract(v348, 2, Width::new(30));
     let v352 = b.konst(Width::new(2), 0x0);
@@ -22310,7 +22750,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v355 = b.konst(Width::new(32), 0x4);
     let v356 = b.bin(BinOp::Add, v348, v355);
     let v358 = if s350 { v356 } else { v348 };
-    let s359: u128 = (s3 >> 13) & 0x1;
+    let s359: u128 = (w >> 13) & 0x1;
     let s360: bool = s359 == 0x1u128;
     let v361 = b.extract(v358, 2, Width::new(30));
     let v362 = b.konst(Width::new(2), 0x0);
@@ -22329,7 +22769,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v365 = b.konst(Width::new(32), 0x4);
     let v366 = b.bin(BinOp::Add, v358, v365);
     let v368 = if s360 { v366 } else { v358 };
-    let s369: u128 = (s3 >> 14) & 0x1;
+    let s369: u128 = (w >> 14) & 0x1;
     let s370: bool = s369 == 0x1u128;
     let v371 = b.extract(v368, 2, Width::new(30));
     let v372 = b.konst(Width::new(2), 0x0);
@@ -22348,7 +22788,7 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v375 = b.konst(Width::new(32), 0x4);
     let v376 = b.bin(BinOp::Add, v368, v375);
     let v378 = if s370 { v376 } else { v368 };
-    let s379: u128 = (s3 >> 15) & 0x1;
+    let s379: u128 = (w >> 15) & 0x1;
     let s380: bool = s379 == 0x1u128;
     let v381 = b.extract(v378, 2, Width::new(30));
     let v382 = b.konst(Width::new(2), 0x0);
@@ -22389,80 +22829,80 @@ pub(super) fn LDMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s399: bool = s398 == 0x0u128;
     let s400: u128 = rt::shl(0x1u128, s4, 16);
     let s401: bool = s3 == s400;
-    let s402: u128 = (s3 >> 15) & 0x1;
+    let s402: u128 = (w >> 15) & 0x1;
     let s403: bool = s402 == 0x1u128;
     let s404: bool = !s403;
-    let s405: u128 = (s3 >> 14) & 0x1;
+    let s405: u128 = (w >> 14) & 0x1;
     let s406: bool = s405 == 0x1u128;
     let s407: bool = s404 && s406;
     let s408: bool = !s406;
     let s409: bool = s404 && s408;
-    let s410: u128 = (s3 >> 13) & 0x1;
+    let s410: u128 = (w >> 13) & 0x1;
     let s411: bool = s410 == 0x1u128;
     let s412: bool = s409 && s411;
     let s413: bool = !s411;
     let s414: bool = s409 && s413;
-    let s415: u128 = (s3 >> 12) & 0x1;
+    let s415: u128 = (w >> 12) & 0x1;
     let s416: bool = s415 == 0x1u128;
     let s417: bool = s414 && s416;
     let s418: bool = !s416;
     let s419: bool = s414 && s418;
-    let s420: u128 = (s3 >> 11) & 0x1;
+    let s420: u128 = (w >> 11) & 0x1;
     let s421: bool = s420 == 0x1u128;
     let s422: bool = s419 && s421;
     let s423: bool = !s421;
     let s424: bool = s419 && s423;
-    let s425: u128 = (s3 >> 10) & 0x1;
+    let s425: u128 = (w >> 10) & 0x1;
     let s426: bool = s425 == 0x1u128;
     let s427: bool = s424 && s426;
     let s428: bool = !s426;
     let s429: bool = s424 && s428;
-    let s430: u128 = (s3 >> 9) & 0x1;
+    let s430: u128 = (w >> 9) & 0x1;
     let s431: bool = s430 == 0x1u128;
     let s432: bool = s429 && s431;
     let s433: bool = !s431;
     let s434: bool = s429 && s433;
-    let s435: u128 = (s3 >> 8) & 0x1;
+    let s435: u128 = (w >> 8) & 0x1;
     let s436: bool = s435 == 0x1u128;
     let s437: bool = s434 && s436;
     let s438: bool = !s436;
     let s439: bool = s434 && s438;
-    let s440: u128 = (s3 >> 7) & 0x1;
+    let s440: u128 = (w >> 7) & 0x1;
     let s441: bool = s440 == 0x1u128;
     let s442: bool = s439 && s441;
     let s443: bool = !s441;
     let s444: bool = s439 && s443;
-    let s445: u128 = (s3 >> 6) & 0x1;
+    let s445: u128 = (w >> 6) & 0x1;
     let s446: bool = s445 == 0x1u128;
     let s447: bool = s444 && s446;
     let s448: bool = !s446;
     let s449: bool = s444 && s448;
-    let s450: u128 = (s3 >> 5) & 0x1;
+    let s450: u128 = (w >> 5) & 0x1;
     let s451: bool = s450 == 0x1u128;
     let s452: bool = s449 && s451;
     let s453: bool = !s451;
     let s454: bool = s449 && s453;
-    let s455: u128 = (s3 >> 4) & 0x1;
+    let s455: u128 = (w >> 4) & 0x1;
     let s456: bool = s455 == 0x1u128;
     let s457: bool = s454 && s456;
     let s458: bool = !s456;
     let s459: bool = s454 && s458;
-    let s460: u128 = (s3 >> 3) & 0x1;
+    let s460: u128 = (w >> 3) & 0x1;
     let s461: bool = s460 == 0x1u128;
     let s462: bool = s459 && s461;
     let s463: bool = !s461;
     let s464: bool = s459 && s463;
-    let s465: u128 = (s3 >> 2) & 0x1;
+    let s465: u128 = (w >> 2) & 0x1;
     let s466: bool = s465 == 0x1u128;
     let s467: bool = s464 && s466;
     let s468: bool = !s466;
     let s469: bool = s464 && s468;
-    let s470: u128 = (s3 >> 1) & 0x1;
+    let s470: u128 = (w >> 1) & 0x1;
     let s471: bool = s470 == 0x1u128;
     let s472: bool = s469 && s471;
     let s473: bool = !s471;
     let s474: bool = s469 && s473;
-    let s475: u128 = (s3 >> 0) & 0x1;
+    let s475: u128 = (w >> 0) & 0x1;
     let s476: bool = s475 == 0x1u128;
     let s477: bool = s474 && s476;
     let s480: i128 = if s477 { (0i128) } else { (-1i128) };
@@ -22505,66 +22945,66 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s93: bool = s3 == 0x0u128;
-    let s95: u128 = (s3 >> 0) & 0x1;
+    let s95: u128 = (w >> 0) & 0x1;
     let s96: bool = s95 == 0x1u128;
     let s100: i128 = if s96 { (1i128) } else { (0i128) };
-    let s101: u128 = (s3 >> 1) & 0x1;
+    let s101: u128 = (w >> 1) & 0x1;
     let s102: bool = s101 == 0x1u128;
     let s104: i128 = s100.wrapping_add((1i128));
     let s107: i128 = if s102 { s104 } else { s100 };
-    let s108: u128 = (s3 >> 2) & 0x1;
+    let s108: u128 = (w >> 2) & 0x1;
     let s109: bool = s108 == 0x1u128;
     let s111: i128 = s107.wrapping_add((1i128));
     let s114: i128 = if s109 { s111 } else { s107 };
-    let s115: u128 = (s3 >> 3) & 0x1;
+    let s115: u128 = (w >> 3) & 0x1;
     let s116: bool = s115 == 0x1u128;
     let s118: i128 = s114.wrapping_add((1i128));
     let s121: i128 = if s116 { s118 } else { s114 };
-    let s122: u128 = (s3 >> 4) & 0x1;
+    let s122: u128 = (w >> 4) & 0x1;
     let s123: bool = s122 == 0x1u128;
     let s125: i128 = s121.wrapping_add((1i128));
     let s128: i128 = if s123 { s125 } else { s121 };
-    let s129: u128 = (s3 >> 5) & 0x1;
+    let s129: u128 = (w >> 5) & 0x1;
     let s130: bool = s129 == 0x1u128;
     let s132: i128 = s128.wrapping_add((1i128));
     let s135: i128 = if s130 { s132 } else { s128 };
-    let s136: u128 = (s3 >> 6) & 0x1;
+    let s136: u128 = (w >> 6) & 0x1;
     let s137: bool = s136 == 0x1u128;
     let s139: i128 = s135.wrapping_add((1i128));
     let s142: i128 = if s137 { s139 } else { s135 };
-    let s143: u128 = (s3 >> 7) & 0x1;
+    let s143: u128 = (w >> 7) & 0x1;
     let s144: bool = s143 == 0x1u128;
     let s146: i128 = s142.wrapping_add((1i128));
     let s149: i128 = if s144 { s146 } else { s142 };
-    let s150: u128 = (s3 >> 8) & 0x1;
+    let s150: u128 = (w >> 8) & 0x1;
     let s151: bool = s150 == 0x1u128;
     let s153: i128 = s149.wrapping_add((1i128));
     let s156: i128 = if s151 { s153 } else { s149 };
-    let s157: u128 = (s3 >> 9) & 0x1;
+    let s157: u128 = (w >> 9) & 0x1;
     let s158: bool = s157 == 0x1u128;
     let s160: i128 = s156.wrapping_add((1i128));
     let s163: i128 = if s158 { s160 } else { s156 };
-    let s164: u128 = (s3 >> 10) & 0x1;
+    let s164: u128 = (w >> 10) & 0x1;
     let s165: bool = s164 == 0x1u128;
     let s167: i128 = s163.wrapping_add((1i128));
     let s170: i128 = if s165 { s167 } else { s163 };
-    let s171: u128 = (s3 >> 11) & 0x1;
+    let s171: u128 = (w >> 11) & 0x1;
     let s172: bool = s171 == 0x1u128;
     let s174: i128 = s170.wrapping_add((1i128));
     let s177: i128 = if s172 { s174 } else { s170 };
-    let s178: u128 = (s3 >> 12) & 0x1;
+    let s178: u128 = (w >> 12) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let s181: i128 = s177.wrapping_add((1i128));
     let s184: i128 = if s179 { s181 } else { s177 };
-    let s185: u128 = (s3 >> 13) & 0x1;
+    let s185: u128 = (w >> 13) & 0x1;
     let s186: bool = s185 == 0x1u128;
     let s188: i128 = s184.wrapping_add((1i128));
     let s191: i128 = if s186 { s188 } else { s184 };
-    let s192: u128 = (s3 >> 14) & 0x1;
+    let s192: u128 = (w >> 14) & 0x1;
     let s193: bool = s192 == 0x1u128;
     let s195: i128 = s191.wrapping_add((1i128));
     let s198: i128 = if s193 { s195 } else { s191 };
-    let s199: u128 = (s3 >> 15) & 0x1;
+    let s199: u128 = (w >> 15) & 0x1;
     let s200: bool = s199 == 0x1u128;
     let s202: i128 = s198.wrapping_add((1i128));
     let s205: i128 = if s200 { s202 } else { s198 };
@@ -22587,7 +23027,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s224: u128 = ((s223 >> 0) as u128) & 0xffffffff;
     let v225 = b.konst(Width::new(32), s224);
     let v226 = b.bin(BinOp::Add, v222, v225);
-    let s227: u128 = (s3 >> 0) & 0x1;
+    let s227: u128 = (w >> 0) & 0x1;
     let s228: bool = s227 == 0x1u128;
     let v229 = b.extract(v215, 2, Width::new(30));
     let v230 = b.konst(Width::new(2), 0x0);
@@ -22606,7 +23046,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v233 = b.konst(Width::new(32), 0x4);
     let v234 = b.bin(BinOp::Add, v215, v233);
     let v236 = if s228 { v234 } else { v215 };
-    let s237: u128 = (s3 >> 1) & 0x1;
+    let s237: u128 = (w >> 1) & 0x1;
     let s238: bool = s237 == 0x1u128;
     let v239 = b.extract(v236, 2, Width::new(30));
     let v240 = b.konst(Width::new(2), 0x0);
@@ -22625,7 +23065,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v243 = b.konst(Width::new(32), 0x4);
     let v244 = b.bin(BinOp::Add, v236, v243);
     let v246 = if s238 { v244 } else { v236 };
-    let s247: u128 = (s3 >> 2) & 0x1;
+    let s247: u128 = (w >> 2) & 0x1;
     let s248: bool = s247 == 0x1u128;
     let v249 = b.extract(v246, 2, Width::new(30));
     let v250 = b.konst(Width::new(2), 0x0);
@@ -22644,7 +23084,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v253 = b.konst(Width::new(32), 0x4);
     let v254 = b.bin(BinOp::Add, v246, v253);
     let v256 = if s248 { v254 } else { v246 };
-    let s257: u128 = (s3 >> 3) & 0x1;
+    let s257: u128 = (w >> 3) & 0x1;
     let s258: bool = s257 == 0x1u128;
     let v259 = b.extract(v256, 2, Width::new(30));
     let v260 = b.konst(Width::new(2), 0x0);
@@ -22663,7 +23103,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v263 = b.konst(Width::new(32), 0x4);
     let v264 = b.bin(BinOp::Add, v256, v263);
     let v266 = if s258 { v264 } else { v256 };
-    let s267: u128 = (s3 >> 4) & 0x1;
+    let s267: u128 = (w >> 4) & 0x1;
     let s268: bool = s267 == 0x1u128;
     let v269 = b.extract(v266, 2, Width::new(30));
     let v270 = b.konst(Width::new(2), 0x0);
@@ -22682,7 +23122,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v273 = b.konst(Width::new(32), 0x4);
     let v274 = b.bin(BinOp::Add, v266, v273);
     let v276 = if s268 { v274 } else { v266 };
-    let s277: u128 = (s3 >> 5) & 0x1;
+    let s277: u128 = (w >> 5) & 0x1;
     let s278: bool = s277 == 0x1u128;
     let v279 = b.extract(v276, 2, Width::new(30));
     let v280 = b.konst(Width::new(2), 0x0);
@@ -22701,7 +23141,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v283 = b.konst(Width::new(32), 0x4);
     let v284 = b.bin(BinOp::Add, v276, v283);
     let v286 = if s278 { v284 } else { v276 };
-    let s287: u128 = (s3 >> 6) & 0x1;
+    let s287: u128 = (w >> 6) & 0x1;
     let s288: bool = s287 == 0x1u128;
     let v289 = b.extract(v286, 2, Width::new(30));
     let v290 = b.konst(Width::new(2), 0x0);
@@ -22720,7 +23160,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v293 = b.konst(Width::new(32), 0x4);
     let v294 = b.bin(BinOp::Add, v286, v293);
     let v296 = if s288 { v294 } else { v286 };
-    let s297: u128 = (s3 >> 7) & 0x1;
+    let s297: u128 = (w >> 7) & 0x1;
     let s298: bool = s297 == 0x1u128;
     let v299 = b.extract(v296, 2, Width::new(30));
     let v300 = b.konst(Width::new(2), 0x0);
@@ -22739,7 +23179,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v303 = b.konst(Width::new(32), 0x4);
     let v304 = b.bin(BinOp::Add, v296, v303);
     let v306 = if s298 { v304 } else { v296 };
-    let s307: u128 = (s3 >> 8) & 0x1;
+    let s307: u128 = (w >> 8) & 0x1;
     let s308: bool = s307 == 0x1u128;
     let v309 = b.extract(v306, 2, Width::new(30));
     let v310 = b.konst(Width::new(2), 0x0);
@@ -22758,7 +23198,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v313 = b.konst(Width::new(32), 0x4);
     let v314 = b.bin(BinOp::Add, v306, v313);
     let v316 = if s308 { v314 } else { v306 };
-    let s317: u128 = (s3 >> 9) & 0x1;
+    let s317: u128 = (w >> 9) & 0x1;
     let s318: bool = s317 == 0x1u128;
     let v319 = b.extract(v316, 2, Width::new(30));
     let v320 = b.konst(Width::new(2), 0x0);
@@ -22777,7 +23217,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v323 = b.konst(Width::new(32), 0x4);
     let v324 = b.bin(BinOp::Add, v316, v323);
     let v326 = if s318 { v324 } else { v316 };
-    let s327: u128 = (s3 >> 10) & 0x1;
+    let s327: u128 = (w >> 10) & 0x1;
     let s328: bool = s327 == 0x1u128;
     let v329 = b.extract(v326, 2, Width::new(30));
     let v330 = b.konst(Width::new(2), 0x0);
@@ -22796,7 +23236,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v333 = b.konst(Width::new(32), 0x4);
     let v334 = b.bin(BinOp::Add, v326, v333);
     let v336 = if s328 { v334 } else { v326 };
-    let s337: u128 = (s3 >> 11) & 0x1;
+    let s337: u128 = (w >> 11) & 0x1;
     let s338: bool = s337 == 0x1u128;
     let v339 = b.extract(v336, 2, Width::new(30));
     let v340 = b.konst(Width::new(2), 0x0);
@@ -22815,7 +23255,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v343 = b.konst(Width::new(32), 0x4);
     let v344 = b.bin(BinOp::Add, v336, v343);
     let v346 = if s338 { v344 } else { v336 };
-    let s347: u128 = (s3 >> 12) & 0x1;
+    let s347: u128 = (w >> 12) & 0x1;
     let s348: bool = s347 == 0x1u128;
     let v349 = b.extract(v346, 2, Width::new(30));
     let v350 = b.konst(Width::new(2), 0x0);
@@ -22834,7 +23274,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v353 = b.konst(Width::new(32), 0x4);
     let v354 = b.bin(BinOp::Add, v346, v353);
     let v356 = if s348 { v354 } else { v346 };
-    let s357: u128 = (s3 >> 13) & 0x1;
+    let s357: u128 = (w >> 13) & 0x1;
     let s358: bool = s357 == 0x1u128;
     let v359 = b.extract(v356, 2, Width::new(30));
     let v360 = b.konst(Width::new(2), 0x0);
@@ -22853,7 +23293,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v363 = b.konst(Width::new(32), 0x4);
     let v364 = b.bin(BinOp::Add, v356, v363);
     let v366 = if s358 { v364 } else { v356 };
-    let s367: u128 = (s3 >> 14) & 0x1;
+    let s367: u128 = (w >> 14) & 0x1;
     let s368: bool = s367 == 0x1u128;
     let v369 = b.extract(v366, 2, Width::new(30));
     let v370 = b.konst(Width::new(2), 0x0);
@@ -22872,7 +23312,7 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v373 = b.konst(Width::new(32), 0x4);
     let v374 = b.bin(BinOp::Add, v366, v373);
     let v376 = if s368 { v374 } else { v366 };
-    let s377: u128 = (s3 >> 15) & 0x1;
+    let s377: u128 = (w >> 15) & 0x1;
     let s378: bool = s377 == 0x1u128;
     let v379 = b.extract(v376, 2, Width::new(30));
     let v380 = b.konst(Width::new(2), 0x0);
@@ -22913,80 +23353,80 @@ pub(super) fn LDMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s397: bool = s396 == 0x0u128;
     let s398: u128 = rt::shl(0x1u128, s4, 16);
     let s399: bool = s3 == s398;
-    let s400: u128 = (s3 >> 15) & 0x1;
+    let s400: u128 = (w >> 15) & 0x1;
     let s401: bool = s400 == 0x1u128;
     let s402: bool = !s401;
-    let s403: u128 = (s3 >> 14) & 0x1;
+    let s403: u128 = (w >> 14) & 0x1;
     let s404: bool = s403 == 0x1u128;
     let s405: bool = s402 && s404;
     let s406: bool = !s404;
     let s407: bool = s402 && s406;
-    let s408: u128 = (s3 >> 13) & 0x1;
+    let s408: u128 = (w >> 13) & 0x1;
     let s409: bool = s408 == 0x1u128;
     let s410: bool = s407 && s409;
     let s411: bool = !s409;
     let s412: bool = s407 && s411;
-    let s413: u128 = (s3 >> 12) & 0x1;
+    let s413: u128 = (w >> 12) & 0x1;
     let s414: bool = s413 == 0x1u128;
     let s415: bool = s412 && s414;
     let s416: bool = !s414;
     let s417: bool = s412 && s416;
-    let s418: u128 = (s3 >> 11) & 0x1;
+    let s418: u128 = (w >> 11) & 0x1;
     let s419: bool = s418 == 0x1u128;
     let s420: bool = s417 && s419;
     let s421: bool = !s419;
     let s422: bool = s417 && s421;
-    let s423: u128 = (s3 >> 10) & 0x1;
+    let s423: u128 = (w >> 10) & 0x1;
     let s424: bool = s423 == 0x1u128;
     let s425: bool = s422 && s424;
     let s426: bool = !s424;
     let s427: bool = s422 && s426;
-    let s428: u128 = (s3 >> 9) & 0x1;
+    let s428: u128 = (w >> 9) & 0x1;
     let s429: bool = s428 == 0x1u128;
     let s430: bool = s427 && s429;
     let s431: bool = !s429;
     let s432: bool = s427 && s431;
-    let s433: u128 = (s3 >> 8) & 0x1;
+    let s433: u128 = (w >> 8) & 0x1;
     let s434: bool = s433 == 0x1u128;
     let s435: bool = s432 && s434;
     let s436: bool = !s434;
     let s437: bool = s432 && s436;
-    let s438: u128 = (s3 >> 7) & 0x1;
+    let s438: u128 = (w >> 7) & 0x1;
     let s439: bool = s438 == 0x1u128;
     let s440: bool = s437 && s439;
     let s441: bool = !s439;
     let s442: bool = s437 && s441;
-    let s443: u128 = (s3 >> 6) & 0x1;
+    let s443: u128 = (w >> 6) & 0x1;
     let s444: bool = s443 == 0x1u128;
     let s445: bool = s442 && s444;
     let s446: bool = !s444;
     let s447: bool = s442 && s446;
-    let s448: u128 = (s3 >> 5) & 0x1;
+    let s448: u128 = (w >> 5) & 0x1;
     let s449: bool = s448 == 0x1u128;
     let s450: bool = s447 && s449;
     let s451: bool = !s449;
     let s452: bool = s447 && s451;
-    let s453: u128 = (s3 >> 4) & 0x1;
+    let s453: u128 = (w >> 4) & 0x1;
     let s454: bool = s453 == 0x1u128;
     let s455: bool = s452 && s454;
     let s456: bool = !s454;
     let s457: bool = s452 && s456;
-    let s458: u128 = (s3 >> 3) & 0x1;
+    let s458: u128 = (w >> 3) & 0x1;
     let s459: bool = s458 == 0x1u128;
     let s460: bool = s457 && s459;
     let s461: bool = !s459;
     let s462: bool = s457 && s461;
-    let s463: u128 = (s3 >> 2) & 0x1;
+    let s463: u128 = (w >> 2) & 0x1;
     let s464: bool = s463 == 0x1u128;
     let s465: bool = s462 && s464;
     let s466: bool = !s464;
     let s467: bool = s462 && s466;
-    let s468: u128 = (s3 >> 1) & 0x1;
+    let s468: u128 = (w >> 1) & 0x1;
     let s469: bool = s468 == 0x1u128;
     let s470: bool = s467 && s469;
     let s471: bool = !s469;
     let s472: bool = s467 && s471;
-    let s473: u128 = (s3 >> 0) & 0x1;
+    let s473: u128 = (w >> 0) & 0x1;
     let s474: bool = s473 == 0x1u128;
     let s475: bool = s472 && s474;
     let s478: i128 = if s475 { (0i128) } else { (-1i128) };
@@ -23029,66 +23469,66 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s89: bool = s3 == 0x0u128;
-    let s91: u128 = (s3 >> 0) & 0x1;
+    let s91: u128 = (w >> 0) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s96: i128 = if s92 { (1i128) } else { (0i128) };
-    let s97: u128 = (s3 >> 1) & 0x1;
+    let s97: u128 = (w >> 1) & 0x1;
     let s98: bool = s97 == 0x1u128;
     let s100: i128 = s96.wrapping_add((1i128));
     let s103: i128 = if s98 { s100 } else { s96 };
-    let s104: u128 = (s3 >> 2) & 0x1;
+    let s104: u128 = (w >> 2) & 0x1;
     let s105: bool = s104 == 0x1u128;
     let s107: i128 = s103.wrapping_add((1i128));
     let s110: i128 = if s105 { s107 } else { s103 };
-    let s111: u128 = (s3 >> 3) & 0x1;
+    let s111: u128 = (w >> 3) & 0x1;
     let s112: bool = s111 == 0x1u128;
     let s114: i128 = s110.wrapping_add((1i128));
     let s117: i128 = if s112 { s114 } else { s110 };
-    let s118: u128 = (s3 >> 4) & 0x1;
+    let s118: u128 = (w >> 4) & 0x1;
     let s119: bool = s118 == 0x1u128;
     let s121: i128 = s117.wrapping_add((1i128));
     let s124: i128 = if s119 { s121 } else { s117 };
-    let s125: u128 = (s3 >> 5) & 0x1;
+    let s125: u128 = (w >> 5) & 0x1;
     let s126: bool = s125 == 0x1u128;
     let s128: i128 = s124.wrapping_add((1i128));
     let s131: i128 = if s126 { s128 } else { s124 };
-    let s132: u128 = (s3 >> 6) & 0x1;
+    let s132: u128 = (w >> 6) & 0x1;
     let s133: bool = s132 == 0x1u128;
     let s135: i128 = s131.wrapping_add((1i128));
     let s138: i128 = if s133 { s135 } else { s131 };
-    let s139: u128 = (s3 >> 7) & 0x1;
+    let s139: u128 = (w >> 7) & 0x1;
     let s140: bool = s139 == 0x1u128;
     let s142: i128 = s138.wrapping_add((1i128));
     let s145: i128 = if s140 { s142 } else { s138 };
-    let s146: u128 = (s3 >> 8) & 0x1;
+    let s146: u128 = (w >> 8) & 0x1;
     let s147: bool = s146 == 0x1u128;
     let s149: i128 = s145.wrapping_add((1i128));
     let s152: i128 = if s147 { s149 } else { s145 };
-    let s153: u128 = (s3 >> 9) & 0x1;
+    let s153: u128 = (w >> 9) & 0x1;
     let s154: bool = s153 == 0x1u128;
     let s156: i128 = s152.wrapping_add((1i128));
     let s159: i128 = if s154 { s156 } else { s152 };
-    let s160: u128 = (s3 >> 10) & 0x1;
+    let s160: u128 = (w >> 10) & 0x1;
     let s161: bool = s160 == 0x1u128;
     let s163: i128 = s159.wrapping_add((1i128));
     let s166: i128 = if s161 { s163 } else { s159 };
-    let s167: u128 = (s3 >> 11) & 0x1;
+    let s167: u128 = (w >> 11) & 0x1;
     let s168: bool = s167 == 0x1u128;
     let s170: i128 = s166.wrapping_add((1i128));
     let s173: i128 = if s168 { s170 } else { s166 };
-    let s174: u128 = (s3 >> 12) & 0x1;
+    let s174: u128 = (w >> 12) & 0x1;
     let s175: bool = s174 == 0x1u128;
     let s177: i128 = s173.wrapping_add((1i128));
     let s180: i128 = if s175 { s177 } else { s173 };
-    let s181: u128 = (s3 >> 13) & 0x1;
+    let s181: u128 = (w >> 13) & 0x1;
     let s182: bool = s181 == 0x1u128;
     let s184: i128 = s180.wrapping_add((1i128));
     let s187: i128 = if s182 { s184 } else { s180 };
-    let s188: u128 = (s3 >> 14) & 0x1;
+    let s188: u128 = (w >> 14) & 0x1;
     let s189: bool = s188 == 0x1u128;
     let s191: i128 = s187.wrapping_add((1i128));
     let s194: i128 = if s189 { s191 } else { s187 };
-    let s195: u128 = (s3 >> 15) & 0x1;
+    let s195: u128 = (w >> 15) & 0x1;
     let s196: bool = s195 == 0x1u128;
     let s198: i128 = s194.wrapping_add((1i128));
     let s201: i128 = if s196 { s198 } else { s194 };
@@ -23109,7 +23549,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let s218: u128 = ((s217 >> 0) as u128) & 0xffffffff;
     let v219 = b.konst(Width::new(32), s218);
     let v220 = b.bin(BinOp::Add, v216, v219);
-    let s221: u128 = (s3 >> 0) & 0x1;
+    let s221: u128 = (w >> 0) & 0x1;
     let s222: bool = s221 == 0x1u128;
     let v223 = b.extract(v209, 2, Width::new(30));
     let v224 = b.konst(Width::new(2), 0x0);
@@ -23124,7 +23564,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v227 = b.konst(Width::new(32), 0x4);
     let v228 = b.bin(BinOp::Add, v209, v227);
     let v230 = if s222 { v228 } else { v209 };
-    let s231: u128 = (s3 >> 1) & 0x1;
+    let s231: u128 = (w >> 1) & 0x1;
     let s232: bool = s231 == 0x1u128;
     let v233 = b.extract(v230, 2, Width::new(30));
     let v234 = b.konst(Width::new(2), 0x0);
@@ -23139,7 +23579,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v237 = b.konst(Width::new(32), 0x4);
     let v238 = b.bin(BinOp::Add, v230, v237);
     let v240 = if s232 { v238 } else { v230 };
-    let s241: u128 = (s3 >> 2) & 0x1;
+    let s241: u128 = (w >> 2) & 0x1;
     let s242: bool = s241 == 0x1u128;
     let v243 = b.extract(v240, 2, Width::new(30));
     let v244 = b.konst(Width::new(2), 0x0);
@@ -23154,7 +23594,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v247 = b.konst(Width::new(32), 0x4);
     let v248 = b.bin(BinOp::Add, v240, v247);
     let v250 = if s242 { v248 } else { v240 };
-    let s251: u128 = (s3 >> 3) & 0x1;
+    let s251: u128 = (w >> 3) & 0x1;
     let s252: bool = s251 == 0x1u128;
     let v253 = b.extract(v250, 2, Width::new(30));
     let v254 = b.konst(Width::new(2), 0x0);
@@ -23169,7 +23609,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v257 = b.konst(Width::new(32), 0x4);
     let v258 = b.bin(BinOp::Add, v250, v257);
     let v260 = if s252 { v258 } else { v250 };
-    let s261: u128 = (s3 >> 4) & 0x1;
+    let s261: u128 = (w >> 4) & 0x1;
     let s262: bool = s261 == 0x1u128;
     let v263 = b.extract(v260, 2, Width::new(30));
     let v264 = b.konst(Width::new(2), 0x0);
@@ -23184,7 +23624,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v267 = b.konst(Width::new(32), 0x4);
     let v268 = b.bin(BinOp::Add, v260, v267);
     let v270 = if s262 { v268 } else { v260 };
-    let s271: u128 = (s3 >> 5) & 0x1;
+    let s271: u128 = (w >> 5) & 0x1;
     let s272: bool = s271 == 0x1u128;
     let v273 = b.extract(v270, 2, Width::new(30));
     let v274 = b.konst(Width::new(2), 0x0);
@@ -23199,7 +23639,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v277 = b.konst(Width::new(32), 0x4);
     let v278 = b.bin(BinOp::Add, v270, v277);
     let v280 = if s272 { v278 } else { v270 };
-    let s281: u128 = (s3 >> 6) & 0x1;
+    let s281: u128 = (w >> 6) & 0x1;
     let s282: bool = s281 == 0x1u128;
     let v283 = b.extract(v280, 2, Width::new(30));
     let v284 = b.konst(Width::new(2), 0x0);
@@ -23214,7 +23654,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v287 = b.konst(Width::new(32), 0x4);
     let v288 = b.bin(BinOp::Add, v280, v287);
     let v290 = if s282 { v288 } else { v280 };
-    let s291: u128 = (s3 >> 7) & 0x1;
+    let s291: u128 = (w >> 7) & 0x1;
     let s292: bool = s291 == 0x1u128;
     let v293 = b.extract(v290, 2, Width::new(30));
     let v294 = b.konst(Width::new(2), 0x0);
@@ -23229,7 +23669,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v297 = b.konst(Width::new(32), 0x4);
     let v298 = b.bin(BinOp::Add, v290, v297);
     let v300 = if s292 { v298 } else { v290 };
-    let s301: u128 = (s3 >> 8) & 0x1;
+    let s301: u128 = (w >> 8) & 0x1;
     let s302: bool = s301 == 0x1u128;
     let v303 = b.extract(v300, 2, Width::new(30));
     let v304 = b.konst(Width::new(2), 0x0);
@@ -23244,7 +23684,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v307 = b.konst(Width::new(32), 0x4);
     let v308 = b.bin(BinOp::Add, v300, v307);
     let v310 = if s302 { v308 } else { v300 };
-    let s311: u128 = (s3 >> 9) & 0x1;
+    let s311: u128 = (w >> 9) & 0x1;
     let s312: bool = s311 == 0x1u128;
     let v313 = b.extract(v310, 2, Width::new(30));
     let v314 = b.konst(Width::new(2), 0x0);
@@ -23259,7 +23699,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v317 = b.konst(Width::new(32), 0x4);
     let v318 = b.bin(BinOp::Add, v310, v317);
     let v320 = if s312 { v318 } else { v310 };
-    let s321: u128 = (s3 >> 10) & 0x1;
+    let s321: u128 = (w >> 10) & 0x1;
     let s322: bool = s321 == 0x1u128;
     let v323 = b.extract(v320, 2, Width::new(30));
     let v324 = b.konst(Width::new(2), 0x0);
@@ -23274,7 +23714,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v327 = b.konst(Width::new(32), 0x4);
     let v328 = b.bin(BinOp::Add, v320, v327);
     let v330 = if s322 { v328 } else { v320 };
-    let s331: u128 = (s3 >> 11) & 0x1;
+    let s331: u128 = (w >> 11) & 0x1;
     let s332: bool = s331 == 0x1u128;
     let v333 = b.extract(v330, 2, Width::new(30));
     let v334 = b.konst(Width::new(2), 0x0);
@@ -23289,7 +23729,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v337 = b.konst(Width::new(32), 0x4);
     let v338 = b.bin(BinOp::Add, v330, v337);
     let v340 = if s332 { v338 } else { v330 };
-    let s341: u128 = (s3 >> 12) & 0x1;
+    let s341: u128 = (w >> 12) & 0x1;
     let s342: bool = s341 == 0x1u128;
     let v343 = b.extract(v340, 2, Width::new(30));
     let v344 = b.konst(Width::new(2), 0x0);
@@ -23304,7 +23744,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v347 = b.konst(Width::new(32), 0x4);
     let v348 = b.bin(BinOp::Add, v340, v347);
     let v350 = if s342 { v348 } else { v340 };
-    let s351: u128 = (s3 >> 13) & 0x1;
+    let s351: u128 = (w >> 13) & 0x1;
     let s352: bool = s351 == 0x1u128;
     let v353 = b.extract(v350, 2, Width::new(30));
     let v354 = b.konst(Width::new(2), 0x0);
@@ -23319,7 +23759,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v357 = b.konst(Width::new(32), 0x4);
     let v358 = b.bin(BinOp::Add, v350, v357);
     let v360 = if s352 { v358 } else { v350 };
-    let s361: u128 = (s3 >> 14) & 0x1;
+    let s361: u128 = (w >> 14) & 0x1;
     let s362: bool = s361 == 0x1u128;
     let v363 = b.extract(v360, 2, Width::new(30));
     let v364 = b.konst(Width::new(2), 0x0);
@@ -23334,7 +23774,7 @@ pub(super) fn STM_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     let v367 = b.konst(Width::new(32), 0x4);
     let v368 = b.bin(BinOp::Add, v360, v367);
     let v370 = if s362 { v368 } else { v360 };
-    let s371: u128 = (s3 >> 15) & 0x1;
+    let s371: u128 = (w >> 15) & 0x1;
     let s372: bool = s371 == 0x1u128;
     let v373 = b.extract(v370, 2, Width::new(30));
     let v374 = b.konst(Width::new(2), 0x0);
@@ -23368,66 +23808,66 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s89: bool = s3 == 0x0u128;
-    let s91: u128 = (s3 >> 0) & 0x1;
+    let s91: u128 = (w >> 0) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s96: i128 = if s92 { (1i128) } else { (0i128) };
-    let s97: u128 = (s3 >> 1) & 0x1;
+    let s97: u128 = (w >> 1) & 0x1;
     let s98: bool = s97 == 0x1u128;
     let s100: i128 = s96.wrapping_add((1i128));
     let s103: i128 = if s98 { s100 } else { s96 };
-    let s104: u128 = (s3 >> 2) & 0x1;
+    let s104: u128 = (w >> 2) & 0x1;
     let s105: bool = s104 == 0x1u128;
     let s107: i128 = s103.wrapping_add((1i128));
     let s110: i128 = if s105 { s107 } else { s103 };
-    let s111: u128 = (s3 >> 3) & 0x1;
+    let s111: u128 = (w >> 3) & 0x1;
     let s112: bool = s111 == 0x1u128;
     let s114: i128 = s110.wrapping_add((1i128));
     let s117: i128 = if s112 { s114 } else { s110 };
-    let s118: u128 = (s3 >> 4) & 0x1;
+    let s118: u128 = (w >> 4) & 0x1;
     let s119: bool = s118 == 0x1u128;
     let s121: i128 = s117.wrapping_add((1i128));
     let s124: i128 = if s119 { s121 } else { s117 };
-    let s125: u128 = (s3 >> 5) & 0x1;
+    let s125: u128 = (w >> 5) & 0x1;
     let s126: bool = s125 == 0x1u128;
     let s128: i128 = s124.wrapping_add((1i128));
     let s131: i128 = if s126 { s128 } else { s124 };
-    let s132: u128 = (s3 >> 6) & 0x1;
+    let s132: u128 = (w >> 6) & 0x1;
     let s133: bool = s132 == 0x1u128;
     let s135: i128 = s131.wrapping_add((1i128));
     let s138: i128 = if s133 { s135 } else { s131 };
-    let s139: u128 = (s3 >> 7) & 0x1;
+    let s139: u128 = (w >> 7) & 0x1;
     let s140: bool = s139 == 0x1u128;
     let s142: i128 = s138.wrapping_add((1i128));
     let s145: i128 = if s140 { s142 } else { s138 };
-    let s146: u128 = (s3 >> 8) & 0x1;
+    let s146: u128 = (w >> 8) & 0x1;
     let s147: bool = s146 == 0x1u128;
     let s149: i128 = s145.wrapping_add((1i128));
     let s152: i128 = if s147 { s149 } else { s145 };
-    let s153: u128 = (s3 >> 9) & 0x1;
+    let s153: u128 = (w >> 9) & 0x1;
     let s154: bool = s153 == 0x1u128;
     let s156: i128 = s152.wrapping_add((1i128));
     let s159: i128 = if s154 { s156 } else { s152 };
-    let s160: u128 = (s3 >> 10) & 0x1;
+    let s160: u128 = (w >> 10) & 0x1;
     let s161: bool = s160 == 0x1u128;
     let s163: i128 = s159.wrapping_add((1i128));
     let s166: i128 = if s161 { s163 } else { s159 };
-    let s167: u128 = (s3 >> 11) & 0x1;
+    let s167: u128 = (w >> 11) & 0x1;
     let s168: bool = s167 == 0x1u128;
     let s170: i128 = s166.wrapping_add((1i128));
     let s173: i128 = if s168 { s170 } else { s166 };
-    let s174: u128 = (s3 >> 12) & 0x1;
+    let s174: u128 = (w >> 12) & 0x1;
     let s175: bool = s174 == 0x1u128;
     let s177: i128 = s173.wrapping_add((1i128));
     let s180: i128 = if s175 { s177 } else { s173 };
-    let s181: u128 = (s3 >> 13) & 0x1;
+    let s181: u128 = (w >> 13) & 0x1;
     let s182: bool = s181 == 0x1u128;
     let s184: i128 = s180.wrapping_add((1i128));
     let s187: i128 = if s182 { s184 } else { s180 };
-    let s188: u128 = (s3 >> 14) & 0x1;
+    let s188: u128 = (w >> 14) & 0x1;
     let s189: bool = s188 == 0x1u128;
     let s191: i128 = s187.wrapping_add((1i128));
     let s194: i128 = if s189 { s191 } else { s187 };
-    let s195: u128 = (s3 >> 15) & 0x1;
+    let s195: u128 = (w >> 15) & 0x1;
     let s196: bool = s195 == 0x1u128;
     let s198: i128 = s194.wrapping_add((1i128));
     let s201: i128 = if s196 { s198 } else { s194 };
@@ -23454,7 +23894,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s224: u128 = ((s223 >> 0) as u128) & 0xffffffff;
     let v225 = b.konst(Width::new(32), s224);
     let v226 = b.bin(BinOp::Sub, v222, v225);
-    let s227: u128 = (s3 >> 0) & 0x1;
+    let s227: u128 = (w >> 0) & 0x1;
     let s228: bool = s227 == 0x1u128;
     let v229 = b.extract(v215, 2, Width::new(30));
     let v230 = b.konst(Width::new(2), 0x0);
@@ -23469,7 +23909,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v233 = b.konst(Width::new(32), 0x4);
     let v234 = b.bin(BinOp::Add, v215, v233);
     let v236 = if s228 { v234 } else { v215 };
-    let s237: u128 = (s3 >> 1) & 0x1;
+    let s237: u128 = (w >> 1) & 0x1;
     let s238: bool = s237 == 0x1u128;
     let v239 = b.extract(v236, 2, Width::new(30));
     let v240 = b.konst(Width::new(2), 0x0);
@@ -23484,7 +23924,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v243 = b.konst(Width::new(32), 0x4);
     let v244 = b.bin(BinOp::Add, v236, v243);
     let v246 = if s238 { v244 } else { v236 };
-    let s247: u128 = (s3 >> 2) & 0x1;
+    let s247: u128 = (w >> 2) & 0x1;
     let s248: bool = s247 == 0x1u128;
     let v249 = b.extract(v246, 2, Width::new(30));
     let v250 = b.konst(Width::new(2), 0x0);
@@ -23499,7 +23939,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v253 = b.konst(Width::new(32), 0x4);
     let v254 = b.bin(BinOp::Add, v246, v253);
     let v256 = if s248 { v254 } else { v246 };
-    let s257: u128 = (s3 >> 3) & 0x1;
+    let s257: u128 = (w >> 3) & 0x1;
     let s258: bool = s257 == 0x1u128;
     let v259 = b.extract(v256, 2, Width::new(30));
     let v260 = b.konst(Width::new(2), 0x0);
@@ -23514,7 +23954,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v263 = b.konst(Width::new(32), 0x4);
     let v264 = b.bin(BinOp::Add, v256, v263);
     let v266 = if s258 { v264 } else { v256 };
-    let s267: u128 = (s3 >> 4) & 0x1;
+    let s267: u128 = (w >> 4) & 0x1;
     let s268: bool = s267 == 0x1u128;
     let v269 = b.extract(v266, 2, Width::new(30));
     let v270 = b.konst(Width::new(2), 0x0);
@@ -23529,7 +23969,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v273 = b.konst(Width::new(32), 0x4);
     let v274 = b.bin(BinOp::Add, v266, v273);
     let v276 = if s268 { v274 } else { v266 };
-    let s277: u128 = (s3 >> 5) & 0x1;
+    let s277: u128 = (w >> 5) & 0x1;
     let s278: bool = s277 == 0x1u128;
     let v279 = b.extract(v276, 2, Width::new(30));
     let v280 = b.konst(Width::new(2), 0x0);
@@ -23544,7 +23984,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v283 = b.konst(Width::new(32), 0x4);
     let v284 = b.bin(BinOp::Add, v276, v283);
     let v286 = if s278 { v284 } else { v276 };
-    let s287: u128 = (s3 >> 6) & 0x1;
+    let s287: u128 = (w >> 6) & 0x1;
     let s288: bool = s287 == 0x1u128;
     let v289 = b.extract(v286, 2, Width::new(30));
     let v290 = b.konst(Width::new(2), 0x0);
@@ -23559,7 +23999,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v293 = b.konst(Width::new(32), 0x4);
     let v294 = b.bin(BinOp::Add, v286, v293);
     let v296 = if s288 { v294 } else { v286 };
-    let s297: u128 = (s3 >> 7) & 0x1;
+    let s297: u128 = (w >> 7) & 0x1;
     let s298: bool = s297 == 0x1u128;
     let v299 = b.extract(v296, 2, Width::new(30));
     let v300 = b.konst(Width::new(2), 0x0);
@@ -23574,7 +24014,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v303 = b.konst(Width::new(32), 0x4);
     let v304 = b.bin(BinOp::Add, v296, v303);
     let v306 = if s298 { v304 } else { v296 };
-    let s307: u128 = (s3 >> 8) & 0x1;
+    let s307: u128 = (w >> 8) & 0x1;
     let s308: bool = s307 == 0x1u128;
     let v309 = b.extract(v306, 2, Width::new(30));
     let v310 = b.konst(Width::new(2), 0x0);
@@ -23589,7 +24029,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v313 = b.konst(Width::new(32), 0x4);
     let v314 = b.bin(BinOp::Add, v306, v313);
     let v316 = if s308 { v314 } else { v306 };
-    let s317: u128 = (s3 >> 9) & 0x1;
+    let s317: u128 = (w >> 9) & 0x1;
     let s318: bool = s317 == 0x1u128;
     let v319 = b.extract(v316, 2, Width::new(30));
     let v320 = b.konst(Width::new(2), 0x0);
@@ -23604,7 +24044,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v323 = b.konst(Width::new(32), 0x4);
     let v324 = b.bin(BinOp::Add, v316, v323);
     let v326 = if s318 { v324 } else { v316 };
-    let s327: u128 = (s3 >> 10) & 0x1;
+    let s327: u128 = (w >> 10) & 0x1;
     let s328: bool = s327 == 0x1u128;
     let v329 = b.extract(v326, 2, Width::new(30));
     let v330 = b.konst(Width::new(2), 0x0);
@@ -23619,7 +24059,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v333 = b.konst(Width::new(32), 0x4);
     let v334 = b.bin(BinOp::Add, v326, v333);
     let v336 = if s328 { v334 } else { v326 };
-    let s337: u128 = (s3 >> 11) & 0x1;
+    let s337: u128 = (w >> 11) & 0x1;
     let s338: bool = s337 == 0x1u128;
     let v339 = b.extract(v336, 2, Width::new(30));
     let v340 = b.konst(Width::new(2), 0x0);
@@ -23634,7 +24074,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v343 = b.konst(Width::new(32), 0x4);
     let v344 = b.bin(BinOp::Add, v336, v343);
     let v346 = if s338 { v344 } else { v336 };
-    let s347: u128 = (s3 >> 12) & 0x1;
+    let s347: u128 = (w >> 12) & 0x1;
     let s348: bool = s347 == 0x1u128;
     let v349 = b.extract(v346, 2, Width::new(30));
     let v350 = b.konst(Width::new(2), 0x0);
@@ -23649,7 +24089,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v353 = b.konst(Width::new(32), 0x4);
     let v354 = b.bin(BinOp::Add, v346, v353);
     let v356 = if s348 { v354 } else { v346 };
-    let s357: u128 = (s3 >> 13) & 0x1;
+    let s357: u128 = (w >> 13) & 0x1;
     let s358: bool = s357 == 0x1u128;
     let v359 = b.extract(v356, 2, Width::new(30));
     let v360 = b.konst(Width::new(2), 0x0);
@@ -23664,7 +24104,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v363 = b.konst(Width::new(32), 0x4);
     let v364 = b.bin(BinOp::Add, v356, v363);
     let v366 = if s358 { v364 } else { v356 };
-    let s367: u128 = (s3 >> 14) & 0x1;
+    let s367: u128 = (w >> 14) & 0x1;
     let s368: bool = s367 == 0x1u128;
     let v369 = b.extract(v366, 2, Width::new(30));
     let v370 = b.konst(Width::new(2), 0x0);
@@ -23679,7 +24119,7 @@ pub(super) fn STMDA_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v373 = b.konst(Width::new(32), 0x4);
     let v374 = b.bin(BinOp::Add, v366, v373);
     let v376 = if s368 { v374 } else { v366 };
-    let s377: u128 = (s3 >> 15) & 0x1;
+    let s377: u128 = (w >> 15) & 0x1;
     let s378: bool = s377 == 0x1u128;
     let v379 = b.extract(v376, 2, Width::new(30));
     let v380 = b.konst(Width::new(2), 0x0);
@@ -23713,66 +24153,66 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s89: bool = s3 == 0x0u128;
-    let s91: u128 = (s3 >> 0) & 0x1;
+    let s91: u128 = (w >> 0) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s96: i128 = if s92 { (1i128) } else { (0i128) };
-    let s97: u128 = (s3 >> 1) & 0x1;
+    let s97: u128 = (w >> 1) & 0x1;
     let s98: bool = s97 == 0x1u128;
     let s100: i128 = s96.wrapping_add((1i128));
     let s103: i128 = if s98 { s100 } else { s96 };
-    let s104: u128 = (s3 >> 2) & 0x1;
+    let s104: u128 = (w >> 2) & 0x1;
     let s105: bool = s104 == 0x1u128;
     let s107: i128 = s103.wrapping_add((1i128));
     let s110: i128 = if s105 { s107 } else { s103 };
-    let s111: u128 = (s3 >> 3) & 0x1;
+    let s111: u128 = (w >> 3) & 0x1;
     let s112: bool = s111 == 0x1u128;
     let s114: i128 = s110.wrapping_add((1i128));
     let s117: i128 = if s112 { s114 } else { s110 };
-    let s118: u128 = (s3 >> 4) & 0x1;
+    let s118: u128 = (w >> 4) & 0x1;
     let s119: bool = s118 == 0x1u128;
     let s121: i128 = s117.wrapping_add((1i128));
     let s124: i128 = if s119 { s121 } else { s117 };
-    let s125: u128 = (s3 >> 5) & 0x1;
+    let s125: u128 = (w >> 5) & 0x1;
     let s126: bool = s125 == 0x1u128;
     let s128: i128 = s124.wrapping_add((1i128));
     let s131: i128 = if s126 { s128 } else { s124 };
-    let s132: u128 = (s3 >> 6) & 0x1;
+    let s132: u128 = (w >> 6) & 0x1;
     let s133: bool = s132 == 0x1u128;
     let s135: i128 = s131.wrapping_add((1i128));
     let s138: i128 = if s133 { s135 } else { s131 };
-    let s139: u128 = (s3 >> 7) & 0x1;
+    let s139: u128 = (w >> 7) & 0x1;
     let s140: bool = s139 == 0x1u128;
     let s142: i128 = s138.wrapping_add((1i128));
     let s145: i128 = if s140 { s142 } else { s138 };
-    let s146: u128 = (s3 >> 8) & 0x1;
+    let s146: u128 = (w >> 8) & 0x1;
     let s147: bool = s146 == 0x1u128;
     let s149: i128 = s145.wrapping_add((1i128));
     let s152: i128 = if s147 { s149 } else { s145 };
-    let s153: u128 = (s3 >> 9) & 0x1;
+    let s153: u128 = (w >> 9) & 0x1;
     let s154: bool = s153 == 0x1u128;
     let s156: i128 = s152.wrapping_add((1i128));
     let s159: i128 = if s154 { s156 } else { s152 };
-    let s160: u128 = (s3 >> 10) & 0x1;
+    let s160: u128 = (w >> 10) & 0x1;
     let s161: bool = s160 == 0x1u128;
     let s163: i128 = s159.wrapping_add((1i128));
     let s166: i128 = if s161 { s163 } else { s159 };
-    let s167: u128 = (s3 >> 11) & 0x1;
+    let s167: u128 = (w >> 11) & 0x1;
     let s168: bool = s167 == 0x1u128;
     let s170: i128 = s166.wrapping_add((1i128));
     let s173: i128 = if s168 { s170 } else { s166 };
-    let s174: u128 = (s3 >> 12) & 0x1;
+    let s174: u128 = (w >> 12) & 0x1;
     let s175: bool = s174 == 0x1u128;
     let s177: i128 = s173.wrapping_add((1i128));
     let s180: i128 = if s175 { s177 } else { s173 };
-    let s181: u128 = (s3 >> 13) & 0x1;
+    let s181: u128 = (w >> 13) & 0x1;
     let s182: bool = s181 == 0x1u128;
     let s184: i128 = s180.wrapping_add((1i128));
     let s187: i128 = if s182 { s184 } else { s180 };
-    let s188: u128 = (s3 >> 14) & 0x1;
+    let s188: u128 = (w >> 14) & 0x1;
     let s189: bool = s188 == 0x1u128;
     let s191: i128 = s187.wrapping_add((1i128));
     let s194: i128 = if s189 { s191 } else { s187 };
-    let s195: u128 = (s3 >> 15) & 0x1;
+    let s195: u128 = (w >> 15) & 0x1;
     let s196: bool = s195 == 0x1u128;
     let s198: i128 = s194.wrapping_add((1i128));
     let s201: i128 = if s196 { s198 } else { s194 };
@@ -23797,7 +24237,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s222: u128 = ((s221 >> 0) as u128) & 0xffffffff;
     let v223 = b.konst(Width::new(32), s222);
     let v224 = b.bin(BinOp::Sub, v220, v223);
-    let s225: u128 = (s3 >> 0) & 0x1;
+    let s225: u128 = (w >> 0) & 0x1;
     let s226: bool = s225 == 0x1u128;
     let v227 = b.extract(v213, 2, Width::new(30));
     let v228 = b.konst(Width::new(2), 0x0);
@@ -23812,7 +24252,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v231 = b.konst(Width::new(32), 0x4);
     let v232 = b.bin(BinOp::Add, v213, v231);
     let v234 = if s226 { v232 } else { v213 };
-    let s235: u128 = (s3 >> 1) & 0x1;
+    let s235: u128 = (w >> 1) & 0x1;
     let s236: bool = s235 == 0x1u128;
     let v237 = b.extract(v234, 2, Width::new(30));
     let v238 = b.konst(Width::new(2), 0x0);
@@ -23827,7 +24267,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v241 = b.konst(Width::new(32), 0x4);
     let v242 = b.bin(BinOp::Add, v234, v241);
     let v244 = if s236 { v242 } else { v234 };
-    let s245: u128 = (s3 >> 2) & 0x1;
+    let s245: u128 = (w >> 2) & 0x1;
     let s246: bool = s245 == 0x1u128;
     let v247 = b.extract(v244, 2, Width::new(30));
     let v248 = b.konst(Width::new(2), 0x0);
@@ -23842,7 +24282,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v251 = b.konst(Width::new(32), 0x4);
     let v252 = b.bin(BinOp::Add, v244, v251);
     let v254 = if s246 { v252 } else { v244 };
-    let s255: u128 = (s3 >> 3) & 0x1;
+    let s255: u128 = (w >> 3) & 0x1;
     let s256: bool = s255 == 0x1u128;
     let v257 = b.extract(v254, 2, Width::new(30));
     let v258 = b.konst(Width::new(2), 0x0);
@@ -23857,7 +24297,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v261 = b.konst(Width::new(32), 0x4);
     let v262 = b.bin(BinOp::Add, v254, v261);
     let v264 = if s256 { v262 } else { v254 };
-    let s265: u128 = (s3 >> 4) & 0x1;
+    let s265: u128 = (w >> 4) & 0x1;
     let s266: bool = s265 == 0x1u128;
     let v267 = b.extract(v264, 2, Width::new(30));
     let v268 = b.konst(Width::new(2), 0x0);
@@ -23872,7 +24312,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v271 = b.konst(Width::new(32), 0x4);
     let v272 = b.bin(BinOp::Add, v264, v271);
     let v274 = if s266 { v272 } else { v264 };
-    let s275: u128 = (s3 >> 5) & 0x1;
+    let s275: u128 = (w >> 5) & 0x1;
     let s276: bool = s275 == 0x1u128;
     let v277 = b.extract(v274, 2, Width::new(30));
     let v278 = b.konst(Width::new(2), 0x0);
@@ -23887,7 +24327,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v281 = b.konst(Width::new(32), 0x4);
     let v282 = b.bin(BinOp::Add, v274, v281);
     let v284 = if s276 { v282 } else { v274 };
-    let s285: u128 = (s3 >> 6) & 0x1;
+    let s285: u128 = (w >> 6) & 0x1;
     let s286: bool = s285 == 0x1u128;
     let v287 = b.extract(v284, 2, Width::new(30));
     let v288 = b.konst(Width::new(2), 0x0);
@@ -23902,7 +24342,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v291 = b.konst(Width::new(32), 0x4);
     let v292 = b.bin(BinOp::Add, v284, v291);
     let v294 = if s286 { v292 } else { v284 };
-    let s295: u128 = (s3 >> 7) & 0x1;
+    let s295: u128 = (w >> 7) & 0x1;
     let s296: bool = s295 == 0x1u128;
     let v297 = b.extract(v294, 2, Width::new(30));
     let v298 = b.konst(Width::new(2), 0x0);
@@ -23917,7 +24357,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v301 = b.konst(Width::new(32), 0x4);
     let v302 = b.bin(BinOp::Add, v294, v301);
     let v304 = if s296 { v302 } else { v294 };
-    let s305: u128 = (s3 >> 8) & 0x1;
+    let s305: u128 = (w >> 8) & 0x1;
     let s306: bool = s305 == 0x1u128;
     let v307 = b.extract(v304, 2, Width::new(30));
     let v308 = b.konst(Width::new(2), 0x0);
@@ -23932,7 +24372,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v311 = b.konst(Width::new(32), 0x4);
     let v312 = b.bin(BinOp::Add, v304, v311);
     let v314 = if s306 { v312 } else { v304 };
-    let s315: u128 = (s3 >> 9) & 0x1;
+    let s315: u128 = (w >> 9) & 0x1;
     let s316: bool = s315 == 0x1u128;
     let v317 = b.extract(v314, 2, Width::new(30));
     let v318 = b.konst(Width::new(2), 0x0);
@@ -23947,7 +24387,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v321 = b.konst(Width::new(32), 0x4);
     let v322 = b.bin(BinOp::Add, v314, v321);
     let v324 = if s316 { v322 } else { v314 };
-    let s325: u128 = (s3 >> 10) & 0x1;
+    let s325: u128 = (w >> 10) & 0x1;
     let s326: bool = s325 == 0x1u128;
     let v327 = b.extract(v324, 2, Width::new(30));
     let v328 = b.konst(Width::new(2), 0x0);
@@ -23962,7 +24402,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v331 = b.konst(Width::new(32), 0x4);
     let v332 = b.bin(BinOp::Add, v324, v331);
     let v334 = if s326 { v332 } else { v324 };
-    let s335: u128 = (s3 >> 11) & 0x1;
+    let s335: u128 = (w >> 11) & 0x1;
     let s336: bool = s335 == 0x1u128;
     let v337 = b.extract(v334, 2, Width::new(30));
     let v338 = b.konst(Width::new(2), 0x0);
@@ -23977,7 +24417,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v341 = b.konst(Width::new(32), 0x4);
     let v342 = b.bin(BinOp::Add, v334, v341);
     let v344 = if s336 { v342 } else { v334 };
-    let s345: u128 = (s3 >> 12) & 0x1;
+    let s345: u128 = (w >> 12) & 0x1;
     let s346: bool = s345 == 0x1u128;
     let v347 = b.extract(v344, 2, Width::new(30));
     let v348 = b.konst(Width::new(2), 0x0);
@@ -23992,7 +24432,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v351 = b.konst(Width::new(32), 0x4);
     let v352 = b.bin(BinOp::Add, v344, v351);
     let v354 = if s346 { v352 } else { v344 };
-    let s355: u128 = (s3 >> 13) & 0x1;
+    let s355: u128 = (w >> 13) & 0x1;
     let s356: bool = s355 == 0x1u128;
     let v357 = b.extract(v354, 2, Width::new(30));
     let v358 = b.konst(Width::new(2), 0x0);
@@ -24007,7 +24447,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v361 = b.konst(Width::new(32), 0x4);
     let v362 = b.bin(BinOp::Add, v354, v361);
     let v364 = if s356 { v362 } else { v354 };
-    let s365: u128 = (s3 >> 14) & 0x1;
+    let s365: u128 = (w >> 14) & 0x1;
     let s366: bool = s365 == 0x1u128;
     let v367 = b.extract(v364, 2, Width::new(30));
     let v368 = b.konst(Width::new(2), 0x0);
@@ -24022,7 +24462,7 @@ pub(super) fn STMDB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v371 = b.konst(Width::new(32), 0x4);
     let v372 = b.bin(BinOp::Add, v364, v371);
     let v374 = if s366 { v372 } else { v364 };
-    let s375: u128 = (s3 >> 15) & 0x1;
+    let s375: u128 = (w >> 15) & 0x1;
     let s376: bool = s375 == 0x1u128;
     let v377 = b.extract(v374, 2, Width::new(30));
     let v378 = b.konst(Width::new(2), 0x0);
@@ -24056,66 +24496,66 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s4: i128 = s2 as i128;
     let s5: bool = s1 == 0x1u128;
     let s89: bool = s3 == 0x0u128;
-    let s91: u128 = (s3 >> 0) & 0x1;
+    let s91: u128 = (w >> 0) & 0x1;
     let s92: bool = s91 == 0x1u128;
     let s96: i128 = if s92 { (1i128) } else { (0i128) };
-    let s97: u128 = (s3 >> 1) & 0x1;
+    let s97: u128 = (w >> 1) & 0x1;
     let s98: bool = s97 == 0x1u128;
     let s100: i128 = s96.wrapping_add((1i128));
     let s103: i128 = if s98 { s100 } else { s96 };
-    let s104: u128 = (s3 >> 2) & 0x1;
+    let s104: u128 = (w >> 2) & 0x1;
     let s105: bool = s104 == 0x1u128;
     let s107: i128 = s103.wrapping_add((1i128));
     let s110: i128 = if s105 { s107 } else { s103 };
-    let s111: u128 = (s3 >> 3) & 0x1;
+    let s111: u128 = (w >> 3) & 0x1;
     let s112: bool = s111 == 0x1u128;
     let s114: i128 = s110.wrapping_add((1i128));
     let s117: i128 = if s112 { s114 } else { s110 };
-    let s118: u128 = (s3 >> 4) & 0x1;
+    let s118: u128 = (w >> 4) & 0x1;
     let s119: bool = s118 == 0x1u128;
     let s121: i128 = s117.wrapping_add((1i128));
     let s124: i128 = if s119 { s121 } else { s117 };
-    let s125: u128 = (s3 >> 5) & 0x1;
+    let s125: u128 = (w >> 5) & 0x1;
     let s126: bool = s125 == 0x1u128;
     let s128: i128 = s124.wrapping_add((1i128));
     let s131: i128 = if s126 { s128 } else { s124 };
-    let s132: u128 = (s3 >> 6) & 0x1;
+    let s132: u128 = (w >> 6) & 0x1;
     let s133: bool = s132 == 0x1u128;
     let s135: i128 = s131.wrapping_add((1i128));
     let s138: i128 = if s133 { s135 } else { s131 };
-    let s139: u128 = (s3 >> 7) & 0x1;
+    let s139: u128 = (w >> 7) & 0x1;
     let s140: bool = s139 == 0x1u128;
     let s142: i128 = s138.wrapping_add((1i128));
     let s145: i128 = if s140 { s142 } else { s138 };
-    let s146: u128 = (s3 >> 8) & 0x1;
+    let s146: u128 = (w >> 8) & 0x1;
     let s147: bool = s146 == 0x1u128;
     let s149: i128 = s145.wrapping_add((1i128));
     let s152: i128 = if s147 { s149 } else { s145 };
-    let s153: u128 = (s3 >> 9) & 0x1;
+    let s153: u128 = (w >> 9) & 0x1;
     let s154: bool = s153 == 0x1u128;
     let s156: i128 = s152.wrapping_add((1i128));
     let s159: i128 = if s154 { s156 } else { s152 };
-    let s160: u128 = (s3 >> 10) & 0x1;
+    let s160: u128 = (w >> 10) & 0x1;
     let s161: bool = s160 == 0x1u128;
     let s163: i128 = s159.wrapping_add((1i128));
     let s166: i128 = if s161 { s163 } else { s159 };
-    let s167: u128 = (s3 >> 11) & 0x1;
+    let s167: u128 = (w >> 11) & 0x1;
     let s168: bool = s167 == 0x1u128;
     let s170: i128 = s166.wrapping_add((1i128));
     let s173: i128 = if s168 { s170 } else { s166 };
-    let s174: u128 = (s3 >> 12) & 0x1;
+    let s174: u128 = (w >> 12) & 0x1;
     let s175: bool = s174 == 0x1u128;
     let s177: i128 = s173.wrapping_add((1i128));
     let s180: i128 = if s175 { s177 } else { s173 };
-    let s181: u128 = (s3 >> 13) & 0x1;
+    let s181: u128 = (w >> 13) & 0x1;
     let s182: bool = s181 == 0x1u128;
     let s184: i128 = s180.wrapping_add((1i128));
     let s187: i128 = if s182 { s184 } else { s180 };
-    let s188: u128 = (s3 >> 14) & 0x1;
+    let s188: u128 = (w >> 14) & 0x1;
     let s189: bool = s188 == 0x1u128;
     let s191: i128 = s187.wrapping_add((1i128));
     let s194: i128 = if s189 { s191 } else { s187 };
-    let s195: u128 = (s3 >> 15) & 0x1;
+    let s195: u128 = (w >> 15) & 0x1;
     let s196: bool = s195 == 0x1u128;
     let s198: i128 = s194.wrapping_add((1i128));
     let s201: i128 = if s196 { s198 } else { s194 };
@@ -24138,7 +24578,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s220: u128 = ((s219 >> 0) as u128) & 0xffffffff;
     let v221 = b.konst(Width::new(32), s220);
     let v222 = b.bin(BinOp::Add, v218, v221);
-    let s223: u128 = (s3 >> 0) & 0x1;
+    let s223: u128 = (w >> 0) & 0x1;
     let s224: bool = s223 == 0x1u128;
     let v225 = b.extract(v211, 2, Width::new(30));
     let v226 = b.konst(Width::new(2), 0x0);
@@ -24153,7 +24593,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v229 = b.konst(Width::new(32), 0x4);
     let v230 = b.bin(BinOp::Add, v211, v229);
     let v232 = if s224 { v230 } else { v211 };
-    let s233: u128 = (s3 >> 1) & 0x1;
+    let s233: u128 = (w >> 1) & 0x1;
     let s234: bool = s233 == 0x1u128;
     let v235 = b.extract(v232, 2, Width::new(30));
     let v236 = b.konst(Width::new(2), 0x0);
@@ -24168,7 +24608,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v239 = b.konst(Width::new(32), 0x4);
     let v240 = b.bin(BinOp::Add, v232, v239);
     let v242 = if s234 { v240 } else { v232 };
-    let s243: u128 = (s3 >> 2) & 0x1;
+    let s243: u128 = (w >> 2) & 0x1;
     let s244: bool = s243 == 0x1u128;
     let v245 = b.extract(v242, 2, Width::new(30));
     let v246 = b.konst(Width::new(2), 0x0);
@@ -24183,7 +24623,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v249 = b.konst(Width::new(32), 0x4);
     let v250 = b.bin(BinOp::Add, v242, v249);
     let v252 = if s244 { v250 } else { v242 };
-    let s253: u128 = (s3 >> 3) & 0x1;
+    let s253: u128 = (w >> 3) & 0x1;
     let s254: bool = s253 == 0x1u128;
     let v255 = b.extract(v252, 2, Width::new(30));
     let v256 = b.konst(Width::new(2), 0x0);
@@ -24198,7 +24638,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v259 = b.konst(Width::new(32), 0x4);
     let v260 = b.bin(BinOp::Add, v252, v259);
     let v262 = if s254 { v260 } else { v252 };
-    let s263: u128 = (s3 >> 4) & 0x1;
+    let s263: u128 = (w >> 4) & 0x1;
     let s264: bool = s263 == 0x1u128;
     let v265 = b.extract(v262, 2, Width::new(30));
     let v266 = b.konst(Width::new(2), 0x0);
@@ -24213,7 +24653,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v269 = b.konst(Width::new(32), 0x4);
     let v270 = b.bin(BinOp::Add, v262, v269);
     let v272 = if s264 { v270 } else { v262 };
-    let s273: u128 = (s3 >> 5) & 0x1;
+    let s273: u128 = (w >> 5) & 0x1;
     let s274: bool = s273 == 0x1u128;
     let v275 = b.extract(v272, 2, Width::new(30));
     let v276 = b.konst(Width::new(2), 0x0);
@@ -24228,7 +24668,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v279 = b.konst(Width::new(32), 0x4);
     let v280 = b.bin(BinOp::Add, v272, v279);
     let v282 = if s274 { v280 } else { v272 };
-    let s283: u128 = (s3 >> 6) & 0x1;
+    let s283: u128 = (w >> 6) & 0x1;
     let s284: bool = s283 == 0x1u128;
     let v285 = b.extract(v282, 2, Width::new(30));
     let v286 = b.konst(Width::new(2), 0x0);
@@ -24243,7 +24683,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v289 = b.konst(Width::new(32), 0x4);
     let v290 = b.bin(BinOp::Add, v282, v289);
     let v292 = if s284 { v290 } else { v282 };
-    let s293: u128 = (s3 >> 7) & 0x1;
+    let s293: u128 = (w >> 7) & 0x1;
     let s294: bool = s293 == 0x1u128;
     let v295 = b.extract(v292, 2, Width::new(30));
     let v296 = b.konst(Width::new(2), 0x0);
@@ -24258,7 +24698,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v299 = b.konst(Width::new(32), 0x4);
     let v300 = b.bin(BinOp::Add, v292, v299);
     let v302 = if s294 { v300 } else { v292 };
-    let s303: u128 = (s3 >> 8) & 0x1;
+    let s303: u128 = (w >> 8) & 0x1;
     let s304: bool = s303 == 0x1u128;
     let v305 = b.extract(v302, 2, Width::new(30));
     let v306 = b.konst(Width::new(2), 0x0);
@@ -24273,7 +24713,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v309 = b.konst(Width::new(32), 0x4);
     let v310 = b.bin(BinOp::Add, v302, v309);
     let v312 = if s304 { v310 } else { v302 };
-    let s313: u128 = (s3 >> 9) & 0x1;
+    let s313: u128 = (w >> 9) & 0x1;
     let s314: bool = s313 == 0x1u128;
     let v315 = b.extract(v312, 2, Width::new(30));
     let v316 = b.konst(Width::new(2), 0x0);
@@ -24288,7 +24728,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v319 = b.konst(Width::new(32), 0x4);
     let v320 = b.bin(BinOp::Add, v312, v319);
     let v322 = if s314 { v320 } else { v312 };
-    let s323: u128 = (s3 >> 10) & 0x1;
+    let s323: u128 = (w >> 10) & 0x1;
     let s324: bool = s323 == 0x1u128;
     let v325 = b.extract(v322, 2, Width::new(30));
     let v326 = b.konst(Width::new(2), 0x0);
@@ -24303,7 +24743,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v329 = b.konst(Width::new(32), 0x4);
     let v330 = b.bin(BinOp::Add, v322, v329);
     let v332 = if s324 { v330 } else { v322 };
-    let s333: u128 = (s3 >> 11) & 0x1;
+    let s333: u128 = (w >> 11) & 0x1;
     let s334: bool = s333 == 0x1u128;
     let v335 = b.extract(v332, 2, Width::new(30));
     let v336 = b.konst(Width::new(2), 0x0);
@@ -24318,7 +24758,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v339 = b.konst(Width::new(32), 0x4);
     let v340 = b.bin(BinOp::Add, v332, v339);
     let v342 = if s334 { v340 } else { v332 };
-    let s343: u128 = (s3 >> 12) & 0x1;
+    let s343: u128 = (w >> 12) & 0x1;
     let s344: bool = s343 == 0x1u128;
     let v345 = b.extract(v342, 2, Width::new(30));
     let v346 = b.konst(Width::new(2), 0x0);
@@ -24333,7 +24773,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v349 = b.konst(Width::new(32), 0x4);
     let v350 = b.bin(BinOp::Add, v342, v349);
     let v352 = if s344 { v350 } else { v342 };
-    let s353: u128 = (s3 >> 13) & 0x1;
+    let s353: u128 = (w >> 13) & 0x1;
     let s354: bool = s353 == 0x1u128;
     let v355 = b.extract(v352, 2, Width::new(30));
     let v356 = b.konst(Width::new(2), 0x0);
@@ -24348,7 +24788,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v359 = b.konst(Width::new(32), 0x4);
     let v360 = b.bin(BinOp::Add, v352, v359);
     let v362 = if s354 { v360 } else { v352 };
-    let s363: u128 = (s3 >> 14) & 0x1;
+    let s363: u128 = (w >> 14) & 0x1;
     let s364: bool = s363 == 0x1u128;
     let v365 = b.extract(v362, 2, Width::new(30));
     let v366 = b.konst(Width::new(2), 0x0);
@@ -24363,7 +24803,7 @@ pub(super) fn STMIB_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v369 = b.konst(Width::new(32), 0x4);
     let v370 = b.bin(BinOp::Add, v362, v369);
     let v372 = if s364 { v370 } else { v362 };
-    let s373: u128 = (s3 >> 15) & 0x1;
+    let s373: u128 = (w >> 15) & 0x1;
     let s374: bool = s373 == 0x1u128;
     let v375 = b.extract(v372, 2, Width::new(30));
     let v376 = b.konst(Width::new(2), 0x0);
@@ -24400,62 +24840,62 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s7: bool = s3 == 0x1u128;
     let s8: bool = s2 == 0x1u128;
     let s9: bool = s1 == s2;
-    let s16: u128 = (s5 >> 0) & 0x1;
+    let s16: u128 = (w >> 0) & 0x1;
     let s17: bool = s16 == 0x1u128;
     let s19: i128 = if s17 { (1i128) } else { (0i128) };
-    let s20: u128 = (s5 >> 1) & 0x1;
+    let s20: u128 = (w >> 1) & 0x1;
     let s21: bool = s20 == 0x1u128;
     let s22: i128 = s19.wrapping_add((1i128));
     let s24: i128 = if s21 { s22 } else { s19 };
-    let s25: u128 = (s5 >> 2) & 0x1;
+    let s25: u128 = (w >> 2) & 0x1;
     let s26: bool = s25 == 0x1u128;
     let s27: i128 = s24.wrapping_add((1i128));
     let s29: i128 = if s26 { s27 } else { s24 };
-    let s30: u128 = (s5 >> 3) & 0x1;
+    let s30: u128 = (w >> 3) & 0x1;
     let s31: bool = s30 == 0x1u128;
     let s32: i128 = s29.wrapping_add((1i128));
     let s34: i128 = if s31 { s32 } else { s29 };
-    let s35: u128 = (s5 >> 4) & 0x1;
+    let s35: u128 = (w >> 4) & 0x1;
     let s36: bool = s35 == 0x1u128;
     let s37: i128 = s34.wrapping_add((1i128));
     let s39: i128 = if s36 { s37 } else { s34 };
-    let s40: u128 = (s5 >> 5) & 0x1;
+    let s40: u128 = (w >> 5) & 0x1;
     let s41: bool = s40 == 0x1u128;
     let s42: i128 = s39.wrapping_add((1i128));
     let s44: i128 = if s41 { s42 } else { s39 };
-    let s45: u128 = (s5 >> 6) & 0x1;
+    let s45: u128 = (w >> 6) & 0x1;
     let s46: bool = s45 == 0x1u128;
     let s47: i128 = s44.wrapping_add((1i128));
     let s49: i128 = if s46 { s47 } else { s44 };
-    let s50: u128 = (s5 >> 7) & 0x1;
+    let s50: u128 = (w >> 7) & 0x1;
     let s51: bool = s50 == 0x1u128;
     let s52: i128 = s49.wrapping_add((1i128));
     let s54: i128 = if s51 { s52 } else { s49 };
-    let s55: u128 = (s5 >> 8) & 0x1;
+    let s55: u128 = (w >> 8) & 0x1;
     let s56: bool = s55 == 0x1u128;
     let s57: i128 = s54.wrapping_add((1i128));
     let s59: i128 = if s56 { s57 } else { s54 };
-    let s60: u128 = (s5 >> 9) & 0x1;
+    let s60: u128 = (w >> 9) & 0x1;
     let s61: bool = s60 == 0x1u128;
     let s62: i128 = s59.wrapping_add((1i128));
     let s64: i128 = if s61 { s62 } else { s59 };
-    let s65: u128 = (s5 >> 10) & 0x1;
+    let s65: u128 = (w >> 10) & 0x1;
     let s66: bool = s65 == 0x1u128;
     let s67: i128 = s64.wrapping_add((1i128));
     let s69: i128 = if s66 { s67 } else { s64 };
-    let s70: u128 = (s5 >> 11) & 0x1;
+    let s70: u128 = (w >> 11) & 0x1;
     let s71: bool = s70 == 0x1u128;
     let s72: i128 = s69.wrapping_add((1i128));
     let s74: i128 = if s71 { s72 } else { s69 };
-    let s75: u128 = (s5 >> 12) & 0x1;
+    let s75: u128 = (w >> 12) & 0x1;
     let s76: bool = s75 == 0x1u128;
     let s77: i128 = s74.wrapping_add((1i128));
     let s79: i128 = if s76 { s77 } else { s74 };
-    let s80: u128 = (s5 >> 13) & 0x1;
+    let s80: u128 = (w >> 13) & 0x1;
     let s81: bool = s80 == 0x1u128;
     let s82: i128 = s79.wrapping_add((1i128));
     let s84: i128 = if s81 { s82 } else { s79 };
-    let s85: u128 = (s5 >> 14) & 0x1;
+    let s85: u128 = (w >> 14) & 0x1;
     let s86: bool = s85 == 0x1u128;
     let s87: i128 = s84.wrapping_add((1i128));
     let s89: i128 = if s86 { s87 } else { s84 };
@@ -24483,7 +24923,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v115 = b.konst(Width::new(32), s114);
     let v116 = b.bin(BinOp::Sub, v97, v115);
     let v117 = if s8 { v111 } else { v116 };
-    let s118: u128 = (s5 >> 0) & 0x1;
+    let s118: u128 = (w >> 0) & 0x1;
     let s119: bool = s118 == 0x1u128;
     let v120 = b.extract(v107, 2, Width::new(30));
     let v121 = b.konst(Width::new(2), 0x0);
@@ -24502,7 +24942,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v124 = b.konst(Width::new(32), 0x4);
     let v125 = b.bin(BinOp::Add, v107, v124);
     let v127 = if s119 { v125 } else { v107 };
-    let s128: u128 = (s5 >> 1) & 0x1;
+    let s128: u128 = (w >> 1) & 0x1;
     let s129: bool = s128 == 0x1u128;
     let v130 = b.extract(v127, 2, Width::new(30));
     let v131 = b.konst(Width::new(2), 0x0);
@@ -24521,7 +24961,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v134 = b.konst(Width::new(32), 0x4);
     let v135 = b.bin(BinOp::Add, v127, v134);
     let v137 = if s129 { v135 } else { v127 };
-    let s138: u128 = (s5 >> 2) & 0x1;
+    let s138: u128 = (w >> 2) & 0x1;
     let s139: bool = s138 == 0x1u128;
     let v140 = b.extract(v137, 2, Width::new(30));
     let v141 = b.konst(Width::new(2), 0x0);
@@ -24540,7 +24980,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v144 = b.konst(Width::new(32), 0x4);
     let v145 = b.bin(BinOp::Add, v137, v144);
     let v147 = if s139 { v145 } else { v137 };
-    let s148: u128 = (s5 >> 3) & 0x1;
+    let s148: u128 = (w >> 3) & 0x1;
     let s149: bool = s148 == 0x1u128;
     let v150 = b.extract(v147, 2, Width::new(30));
     let v151 = b.konst(Width::new(2), 0x0);
@@ -24559,7 +24999,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v154 = b.konst(Width::new(32), 0x4);
     let v155 = b.bin(BinOp::Add, v147, v154);
     let v157 = if s149 { v155 } else { v147 };
-    let s158: u128 = (s5 >> 4) & 0x1;
+    let s158: u128 = (w >> 4) & 0x1;
     let s159: bool = s158 == 0x1u128;
     let v160 = b.extract(v157, 2, Width::new(30));
     let v161 = b.konst(Width::new(2), 0x0);
@@ -24578,7 +25018,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v164 = b.konst(Width::new(32), 0x4);
     let v165 = b.bin(BinOp::Add, v157, v164);
     let v167 = if s159 { v165 } else { v157 };
-    let s168: u128 = (s5 >> 5) & 0x1;
+    let s168: u128 = (w >> 5) & 0x1;
     let s169: bool = s168 == 0x1u128;
     let v170 = b.extract(v167, 2, Width::new(30));
     let v171 = b.konst(Width::new(2), 0x0);
@@ -24597,7 +25037,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v174 = b.konst(Width::new(32), 0x4);
     let v175 = b.bin(BinOp::Add, v167, v174);
     let v177 = if s169 { v175 } else { v167 };
-    let s178: u128 = (s5 >> 6) & 0x1;
+    let s178: u128 = (w >> 6) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let v180 = b.extract(v177, 2, Width::new(30));
     let v181 = b.konst(Width::new(2), 0x0);
@@ -24616,7 +25056,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v184 = b.konst(Width::new(32), 0x4);
     let v185 = b.bin(BinOp::Add, v177, v184);
     let v187 = if s179 { v185 } else { v177 };
-    let s188: u128 = (s5 >> 7) & 0x1;
+    let s188: u128 = (w >> 7) & 0x1;
     let s189: bool = s188 == 0x1u128;
     let v190 = b.extract(v187, 2, Width::new(30));
     let v191 = b.konst(Width::new(2), 0x0);
@@ -24635,7 +25075,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v194 = b.konst(Width::new(32), 0x4);
     let v195 = b.bin(BinOp::Add, v187, v194);
     let v197 = if s189 { v195 } else { v187 };
-    let s198: u128 = (s5 >> 8) & 0x1;
+    let s198: u128 = (w >> 8) & 0x1;
     let s199: bool = s198 == 0x1u128;
     let v200 = b.extract(v197, 2, Width::new(30));
     let v201 = b.konst(Width::new(2), 0x0);
@@ -24654,7 +25094,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v204 = b.konst(Width::new(32), 0x4);
     let v205 = b.bin(BinOp::Add, v197, v204);
     let v207 = if s199 { v205 } else { v197 };
-    let s208: u128 = (s5 >> 9) & 0x1;
+    let s208: u128 = (w >> 9) & 0x1;
     let s209: bool = s208 == 0x1u128;
     let v210 = b.extract(v207, 2, Width::new(30));
     let v211 = b.konst(Width::new(2), 0x0);
@@ -24673,7 +25113,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v214 = b.konst(Width::new(32), 0x4);
     let v215 = b.bin(BinOp::Add, v207, v214);
     let v217 = if s209 { v215 } else { v207 };
-    let s218: u128 = (s5 >> 10) & 0x1;
+    let s218: u128 = (w >> 10) & 0x1;
     let s219: bool = s218 == 0x1u128;
     let v220 = b.extract(v217, 2, Width::new(30));
     let v221 = b.konst(Width::new(2), 0x0);
@@ -24692,7 +25132,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v224 = b.konst(Width::new(32), 0x4);
     let v225 = b.bin(BinOp::Add, v217, v224);
     let v227 = if s219 { v225 } else { v217 };
-    let s228: u128 = (s5 >> 11) & 0x1;
+    let s228: u128 = (w >> 11) & 0x1;
     let s229: bool = s228 == 0x1u128;
     let v230 = b.extract(v227, 2, Width::new(30));
     let v231 = b.konst(Width::new(2), 0x0);
@@ -24711,7 +25151,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v234 = b.konst(Width::new(32), 0x4);
     let v235 = b.bin(BinOp::Add, v227, v234);
     let v237 = if s229 { v235 } else { v227 };
-    let s238: u128 = (s5 >> 12) & 0x1;
+    let s238: u128 = (w >> 12) & 0x1;
     let s239: bool = s238 == 0x1u128;
     let v240 = b.extract(v237, 2, Width::new(30));
     let v241 = b.konst(Width::new(2), 0x0);
@@ -24730,7 +25170,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v244 = b.konst(Width::new(32), 0x4);
     let v245 = b.bin(BinOp::Add, v237, v244);
     let v247 = if s239 { v245 } else { v237 };
-    let s248: u128 = (s5 >> 13) & 0x1;
+    let s248: u128 = (w >> 13) & 0x1;
     let s249: bool = s248 == 0x1u128;
     let v250 = b.extract(v247, 2, Width::new(30));
     let v251 = b.konst(Width::new(2), 0x0);
@@ -24749,7 +25189,7 @@ pub(super) fn LDM_e_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v254 = b.konst(Width::new(32), 0x4);
     let v255 = b.bin(BinOp::Add, v247, v254);
     let v257 = if s249 { v255 } else { v247 };
-    let s258: u128 = (s5 >> 14) & 0x1;
+    let s258: u128 = (w >> 14) & 0x1;
     let s259: bool = s258 == 0x1u128;
     let v260 = b.extract(v257, 2, Width::new(30));
     let v261 = b.konst(Width::new(2), 0x0);
@@ -24811,62 +25251,62 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
         st.internal(1);
     }
     let s94: bool = !s93;
-    let s95: u128 = (s4 >> 0) & 0x1;
+    let s95: u128 = (w >> 0) & 0x1;
     let s96: bool = s95 == 0x1u128;
     let s100: i128 = if s96 { (1i128) } else { (0i128) };
-    let s101: u128 = (s4 >> 1) & 0x1;
+    let s101: u128 = (w >> 1) & 0x1;
     let s102: bool = s101 == 0x1u128;
     let s104: i128 = s100.wrapping_add((1i128));
     let s107: i128 = if s102 { s104 } else { s100 };
-    let s108: u128 = (s4 >> 2) & 0x1;
+    let s108: u128 = (w >> 2) & 0x1;
     let s109: bool = s108 == 0x1u128;
     let s111: i128 = s107.wrapping_add((1i128));
     let s114: i128 = if s109 { s111 } else { s107 };
-    let s115: u128 = (s4 >> 3) & 0x1;
+    let s115: u128 = (w >> 3) & 0x1;
     let s116: bool = s115 == 0x1u128;
     let s118: i128 = s114.wrapping_add((1i128));
     let s121: i128 = if s116 { s118 } else { s114 };
-    let s122: u128 = (s4 >> 4) & 0x1;
+    let s122: u128 = (w >> 4) & 0x1;
     let s123: bool = s122 == 0x1u128;
     let s125: i128 = s121.wrapping_add((1i128));
     let s128: i128 = if s123 { s125 } else { s121 };
-    let s129: u128 = (s4 >> 5) & 0x1;
+    let s129: u128 = (w >> 5) & 0x1;
     let s130: bool = s129 == 0x1u128;
     let s132: i128 = s128.wrapping_add((1i128));
     let s135: i128 = if s130 { s132 } else { s128 };
-    let s136: u128 = (s4 >> 6) & 0x1;
+    let s136: u128 = (w >> 6) & 0x1;
     let s137: bool = s136 == 0x1u128;
     let s139: i128 = s135.wrapping_add((1i128));
     let s142: i128 = if s137 { s139 } else { s135 };
-    let s143: u128 = (s4 >> 7) & 0x1;
+    let s143: u128 = (w >> 7) & 0x1;
     let s144: bool = s143 == 0x1u128;
     let s146: i128 = s142.wrapping_add((1i128));
     let s149: i128 = if s144 { s146 } else { s142 };
-    let s150: u128 = (s4 >> 8) & 0x1;
+    let s150: u128 = (w >> 8) & 0x1;
     let s151: bool = s150 == 0x1u128;
     let s153: i128 = s149.wrapping_add((1i128));
     let s156: i128 = if s151 { s153 } else { s149 };
-    let s157: u128 = (s4 >> 9) & 0x1;
+    let s157: u128 = (w >> 9) & 0x1;
     let s158: bool = s157 == 0x1u128;
     let s160: i128 = s156.wrapping_add((1i128));
     let s163: i128 = if s158 { s160 } else { s156 };
-    let s164: u128 = (s4 >> 10) & 0x1;
+    let s164: u128 = (w >> 10) & 0x1;
     let s165: bool = s164 == 0x1u128;
     let s167: i128 = s163.wrapping_add((1i128));
     let s170: i128 = if s165 { s167 } else { s163 };
-    let s171: u128 = (s4 >> 11) & 0x1;
+    let s171: u128 = (w >> 11) & 0x1;
     let s172: bool = s171 == 0x1u128;
     let s174: i128 = s170.wrapping_add((1i128));
     let s177: i128 = if s172 { s174 } else { s170 };
-    let s178: u128 = (s4 >> 12) & 0x1;
+    let s178: u128 = (w >> 12) & 0x1;
     let s179: bool = s178 == 0x1u128;
     let s181: i128 = s177.wrapping_add((1i128));
     let s184: i128 = if s179 { s181 } else { s177 };
-    let s185: u128 = (s4 >> 13) & 0x1;
+    let s185: u128 = (w >> 13) & 0x1;
     let s186: bool = s185 == 0x1u128;
     let s188: i128 = s184.wrapping_add((1i128));
     let s191: i128 = if s186 { s188 } else { s184 };
-    let s192: u128 = (s4 >> 14) & 0x1;
+    let s192: u128 = (w >> 14) & 0x1;
     let s193: bool = s192 == 0x1u128;
     let s195: i128 = s191.wrapping_add((1i128));
     let s198: i128 = if s193 { s195 } else { s191 };
@@ -24878,7 +25318,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v208 = b.konst(Width::new(32), 0x4);
     let v209 = b.bin(BinOp::Add, v206, v208);
     let v212 = if s7 { v209 } else { v206 };
-    let s213: u128 = (s4 >> 0) & 0x1;
+    let s213: u128 = (w >> 0) & 0x1;
     let s214: bool = s213 == 0x1u128;
     let s215: bool = s94 && s214;
     let v216 = b.extract(v212, 2, Width::new(30));
@@ -24898,7 +25338,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v220 = b.konst(Width::new(32), 0x4);
     let v221 = b.bin(BinOp::Add, v212, v220);
     let v224 = if s214 { v221 } else { v212 };
-    let s225: u128 = (s4 >> 1) & 0x1;
+    let s225: u128 = (w >> 1) & 0x1;
     let s226: bool = s225 == 0x1u128;
     let s227: bool = s94 && s226;
     let v228 = b.extract(v224, 2, Width::new(30));
@@ -24918,7 +25358,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v232 = b.konst(Width::new(32), 0x4);
     let v233 = b.bin(BinOp::Add, v224, v232);
     let v236 = if s226 { v233 } else { v224 };
-    let s237: u128 = (s4 >> 2) & 0x1;
+    let s237: u128 = (w >> 2) & 0x1;
     let s238: bool = s237 == 0x1u128;
     let s239: bool = s94 && s238;
     let v240 = b.extract(v236, 2, Width::new(30));
@@ -24938,7 +25378,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v244 = b.konst(Width::new(32), 0x4);
     let v245 = b.bin(BinOp::Add, v236, v244);
     let v248 = if s238 { v245 } else { v236 };
-    let s249: u128 = (s4 >> 3) & 0x1;
+    let s249: u128 = (w >> 3) & 0x1;
     let s250: bool = s249 == 0x1u128;
     let s251: bool = s94 && s250;
     let v252 = b.extract(v248, 2, Width::new(30));
@@ -24958,7 +25398,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v256 = b.konst(Width::new(32), 0x4);
     let v257 = b.bin(BinOp::Add, v248, v256);
     let v260 = if s250 { v257 } else { v248 };
-    let s261: u128 = (s4 >> 4) & 0x1;
+    let s261: u128 = (w >> 4) & 0x1;
     let s262: bool = s261 == 0x1u128;
     let s263: bool = s94 && s262;
     let v264 = b.extract(v260, 2, Width::new(30));
@@ -24978,7 +25418,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v268 = b.konst(Width::new(32), 0x4);
     let v269 = b.bin(BinOp::Add, v260, v268);
     let v272 = if s262 { v269 } else { v260 };
-    let s273: u128 = (s4 >> 5) & 0x1;
+    let s273: u128 = (w >> 5) & 0x1;
     let s274: bool = s273 == 0x1u128;
     let s275: bool = s94 && s274;
     let v276 = b.extract(v272, 2, Width::new(30));
@@ -24998,7 +25438,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v280 = b.konst(Width::new(32), 0x4);
     let v281 = b.bin(BinOp::Add, v272, v280);
     let v284 = if s274 { v281 } else { v272 };
-    let s285: u128 = (s4 >> 6) & 0x1;
+    let s285: u128 = (w >> 6) & 0x1;
     let s286: bool = s285 == 0x1u128;
     let s287: bool = s94 && s286;
     let v288 = b.extract(v284, 2, Width::new(30));
@@ -25018,7 +25458,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v292 = b.konst(Width::new(32), 0x4);
     let v293 = b.bin(BinOp::Add, v284, v292);
     let v296 = if s286 { v293 } else { v284 };
-    let s297: u128 = (s4 >> 7) & 0x1;
+    let s297: u128 = (w >> 7) & 0x1;
     let s298: bool = s297 == 0x1u128;
     let s299: bool = s94 && s298;
     let v300 = b.extract(v296, 2, Width::new(30));
@@ -25038,7 +25478,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v304 = b.konst(Width::new(32), 0x4);
     let v305 = b.bin(BinOp::Add, v296, v304);
     let v308 = if s298 { v305 } else { v296 };
-    let s309: u128 = (s4 >> 8) & 0x1;
+    let s309: u128 = (w >> 8) & 0x1;
     let s310: bool = s309 == 0x1u128;
     let s311: bool = s94 && s310;
     let v312 = b.extract(v308, 2, Width::new(30));
@@ -25058,7 +25498,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v316 = b.konst(Width::new(32), 0x4);
     let v317 = b.bin(BinOp::Add, v308, v316);
     let v320 = if s310 { v317 } else { v308 };
-    let s321: u128 = (s4 >> 9) & 0x1;
+    let s321: u128 = (w >> 9) & 0x1;
     let s322: bool = s321 == 0x1u128;
     let s323: bool = s94 && s322;
     let v324 = b.extract(v320, 2, Width::new(30));
@@ -25078,7 +25518,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v328 = b.konst(Width::new(32), 0x4);
     let v329 = b.bin(BinOp::Add, v320, v328);
     let v332 = if s322 { v329 } else { v320 };
-    let s333: u128 = (s4 >> 10) & 0x1;
+    let s333: u128 = (w >> 10) & 0x1;
     let s334: bool = s333 == 0x1u128;
     let s335: bool = s94 && s334;
     let v336 = b.extract(v332, 2, Width::new(30));
@@ -25098,7 +25538,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v340 = b.konst(Width::new(32), 0x4);
     let v341 = b.bin(BinOp::Add, v332, v340);
     let v344 = if s334 { v341 } else { v332 };
-    let s345: u128 = (s4 >> 11) & 0x1;
+    let s345: u128 = (w >> 11) & 0x1;
     let s346: bool = s345 == 0x1u128;
     let s347: bool = s94 && s346;
     let v348 = b.extract(v344, 2, Width::new(30));
@@ -25118,7 +25558,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v352 = b.konst(Width::new(32), 0x4);
     let v353 = b.bin(BinOp::Add, v344, v352);
     let v356 = if s346 { v353 } else { v344 };
-    let s357: u128 = (s4 >> 12) & 0x1;
+    let s357: u128 = (w >> 12) & 0x1;
     let s358: bool = s357 == 0x1u128;
     let s359: bool = s94 && s358;
     let v360 = b.extract(v356, 2, Width::new(30));
@@ -25138,7 +25578,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v364 = b.konst(Width::new(32), 0x4);
     let v365 = b.bin(BinOp::Add, v356, v364);
     let v368 = if s358 { v365 } else { v356 };
-    let s369: u128 = (s4 >> 13) & 0x1;
+    let s369: u128 = (w >> 13) & 0x1;
     let s370: bool = s369 == 0x1u128;
     let s371: bool = s94 && s370;
     let v372 = b.extract(v368, 2, Width::new(30));
@@ -25158,7 +25598,7 @@ pub(super) fn LDM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v376 = b.konst(Width::new(32), 0x4);
     let v377 = b.bin(BinOp::Add, v368, v376);
     let v380 = if s370 { v377 } else { v368 };
-    let s381: u128 = (s4 >> 14) & 0x1;
+    let s381: u128 = (w >> 14) & 0x1;
     let s382: bool = s381 == 0x1u128;
     let s383: bool = s94 && s382;
     let v384 = b.extract(v380, 2, Width::new(30));
@@ -25197,66 +25637,66 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let s6: bool = s2 == 0x1u128;
     let s7: bool = s1 == s2;
     let s91: bool = s4 == 0x0u128;
-    let s93: u128 = (s4 >> 0) & 0x1;
+    let s93: u128 = (w >> 0) & 0x1;
     let s94: bool = s93 == 0x1u128;
     let s98: i128 = if s94 { (1i128) } else { (0i128) };
-    let s99: u128 = (s4 >> 1) & 0x1;
+    let s99: u128 = (w >> 1) & 0x1;
     let s100: bool = s99 == 0x1u128;
     let s102: i128 = s98.wrapping_add((1i128));
     let s105: i128 = if s100 { s102 } else { s98 };
-    let s106: u128 = (s4 >> 2) & 0x1;
+    let s106: u128 = (w >> 2) & 0x1;
     let s107: bool = s106 == 0x1u128;
     let s109: i128 = s105.wrapping_add((1i128));
     let s112: i128 = if s107 { s109 } else { s105 };
-    let s113: u128 = (s4 >> 3) & 0x1;
+    let s113: u128 = (w >> 3) & 0x1;
     let s114: bool = s113 == 0x1u128;
     let s116: i128 = s112.wrapping_add((1i128));
     let s119: i128 = if s114 { s116 } else { s112 };
-    let s120: u128 = (s4 >> 4) & 0x1;
+    let s120: u128 = (w >> 4) & 0x1;
     let s121: bool = s120 == 0x1u128;
     let s123: i128 = s119.wrapping_add((1i128));
     let s126: i128 = if s121 { s123 } else { s119 };
-    let s127: u128 = (s4 >> 5) & 0x1;
+    let s127: u128 = (w >> 5) & 0x1;
     let s128: bool = s127 == 0x1u128;
     let s130: i128 = s126.wrapping_add((1i128));
     let s133: i128 = if s128 { s130 } else { s126 };
-    let s134: u128 = (s4 >> 6) & 0x1;
+    let s134: u128 = (w >> 6) & 0x1;
     let s135: bool = s134 == 0x1u128;
     let s137: i128 = s133.wrapping_add((1i128));
     let s140: i128 = if s135 { s137 } else { s133 };
-    let s141: u128 = (s4 >> 7) & 0x1;
+    let s141: u128 = (w >> 7) & 0x1;
     let s142: bool = s141 == 0x1u128;
     let s144: i128 = s140.wrapping_add((1i128));
     let s147: i128 = if s142 { s144 } else { s140 };
-    let s148: u128 = (s4 >> 8) & 0x1;
+    let s148: u128 = (w >> 8) & 0x1;
     let s149: bool = s148 == 0x1u128;
     let s151: i128 = s147.wrapping_add((1i128));
     let s154: i128 = if s149 { s151 } else { s147 };
-    let s155: u128 = (s4 >> 9) & 0x1;
+    let s155: u128 = (w >> 9) & 0x1;
     let s156: bool = s155 == 0x1u128;
     let s158: i128 = s154.wrapping_add((1i128));
     let s161: i128 = if s156 { s158 } else { s154 };
-    let s162: u128 = (s4 >> 10) & 0x1;
+    let s162: u128 = (w >> 10) & 0x1;
     let s163: bool = s162 == 0x1u128;
     let s165: i128 = s161.wrapping_add((1i128));
     let s168: i128 = if s163 { s165 } else { s161 };
-    let s169: u128 = (s4 >> 11) & 0x1;
+    let s169: u128 = (w >> 11) & 0x1;
     let s170: bool = s169 == 0x1u128;
     let s172: i128 = s168.wrapping_add((1i128));
     let s175: i128 = if s170 { s172 } else { s168 };
-    let s176: u128 = (s4 >> 12) & 0x1;
+    let s176: u128 = (w >> 12) & 0x1;
     let s177: bool = s176 == 0x1u128;
     let s179: i128 = s175.wrapping_add((1i128));
     let s182: i128 = if s177 { s179 } else { s175 };
-    let s183: u128 = (s4 >> 13) & 0x1;
+    let s183: u128 = (w >> 13) & 0x1;
     let s184: bool = s183 == 0x1u128;
     let s186: i128 = s182.wrapping_add((1i128));
     let s189: i128 = if s184 { s186 } else { s182 };
-    let s190: u128 = (s4 >> 14) & 0x1;
+    let s190: u128 = (w >> 14) & 0x1;
     let s191: bool = s190 == 0x1u128;
     let s193: i128 = s189.wrapping_add((1i128));
     let s196: i128 = if s191 { s193 } else { s189 };
-    let s197: u128 = (s4 >> 15) & 0x1;
+    let s197: u128 = (w >> 15) & 0x1;
     let s198: bool = s197 == 0x1u128;
     let s200: i128 = s196.wrapping_add((1i128));
     let s203: i128 = if s198 { s200 } else { s196 };
@@ -25275,7 +25715,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v218 = b.konst(Width::new(32), 0x4);
     let v219 = b.bin(BinOp::Add, v217, v218);
     let v221 = if s7 { v219 } else { v217 };
-    let s222: u128 = (s4 >> 0) & 0x1;
+    let s222: u128 = (w >> 0) & 0x1;
     let s223: bool = s222 == 0x1u128;
     let v224 = b.extract(v221, 2, Width::new(30));
     let v225 = b.konst(Width::new(2), 0x0);
@@ -25290,7 +25730,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v228 = b.konst(Width::new(32), 0x4);
     let v229 = b.bin(BinOp::Add, v221, v228);
     let v231 = if s223 { v229 } else { v221 };
-    let s232: u128 = (s4 >> 1) & 0x1;
+    let s232: u128 = (w >> 1) & 0x1;
     let s233: bool = s232 == 0x1u128;
     let v234 = b.extract(v231, 2, Width::new(30));
     let v235 = b.konst(Width::new(2), 0x0);
@@ -25305,7 +25745,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v238 = b.konst(Width::new(32), 0x4);
     let v239 = b.bin(BinOp::Add, v231, v238);
     let v241 = if s233 { v239 } else { v231 };
-    let s242: u128 = (s4 >> 2) & 0x1;
+    let s242: u128 = (w >> 2) & 0x1;
     let s243: bool = s242 == 0x1u128;
     let v244 = b.extract(v241, 2, Width::new(30));
     let v245 = b.konst(Width::new(2), 0x0);
@@ -25320,7 +25760,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v248 = b.konst(Width::new(32), 0x4);
     let v249 = b.bin(BinOp::Add, v241, v248);
     let v251 = if s243 { v249 } else { v241 };
-    let s252: u128 = (s4 >> 3) & 0x1;
+    let s252: u128 = (w >> 3) & 0x1;
     let s253: bool = s252 == 0x1u128;
     let v254 = b.extract(v251, 2, Width::new(30));
     let v255 = b.konst(Width::new(2), 0x0);
@@ -25335,7 +25775,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v258 = b.konst(Width::new(32), 0x4);
     let v259 = b.bin(BinOp::Add, v251, v258);
     let v261 = if s253 { v259 } else { v251 };
-    let s262: u128 = (s4 >> 4) & 0x1;
+    let s262: u128 = (w >> 4) & 0x1;
     let s263: bool = s262 == 0x1u128;
     let v264 = b.extract(v261, 2, Width::new(30));
     let v265 = b.konst(Width::new(2), 0x0);
@@ -25350,7 +25790,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v268 = b.konst(Width::new(32), 0x4);
     let v269 = b.bin(BinOp::Add, v261, v268);
     let v271 = if s263 { v269 } else { v261 };
-    let s272: u128 = (s4 >> 5) & 0x1;
+    let s272: u128 = (w >> 5) & 0x1;
     let s273: bool = s272 == 0x1u128;
     let v274 = b.extract(v271, 2, Width::new(30));
     let v275 = b.konst(Width::new(2), 0x0);
@@ -25365,7 +25805,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v278 = b.konst(Width::new(32), 0x4);
     let v279 = b.bin(BinOp::Add, v271, v278);
     let v281 = if s273 { v279 } else { v271 };
-    let s282: u128 = (s4 >> 6) & 0x1;
+    let s282: u128 = (w >> 6) & 0x1;
     let s283: bool = s282 == 0x1u128;
     let v284 = b.extract(v281, 2, Width::new(30));
     let v285 = b.konst(Width::new(2), 0x0);
@@ -25380,7 +25820,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v288 = b.konst(Width::new(32), 0x4);
     let v289 = b.bin(BinOp::Add, v281, v288);
     let v291 = if s283 { v289 } else { v281 };
-    let s292: u128 = (s4 >> 7) & 0x1;
+    let s292: u128 = (w >> 7) & 0x1;
     let s293: bool = s292 == 0x1u128;
     let v294 = b.extract(v291, 2, Width::new(30));
     let v295 = b.konst(Width::new(2), 0x0);
@@ -25395,7 +25835,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v298 = b.konst(Width::new(32), 0x4);
     let v299 = b.bin(BinOp::Add, v291, v298);
     let v301 = if s293 { v299 } else { v291 };
-    let s302: u128 = (s4 >> 8) & 0x1;
+    let s302: u128 = (w >> 8) & 0x1;
     let s303: bool = s302 == 0x1u128;
     let v304 = b.extract(v301, 2, Width::new(30));
     let v305 = b.konst(Width::new(2), 0x0);
@@ -25410,7 +25850,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v308 = b.konst(Width::new(32), 0x4);
     let v309 = b.bin(BinOp::Add, v301, v308);
     let v311 = if s303 { v309 } else { v301 };
-    let s312: u128 = (s4 >> 9) & 0x1;
+    let s312: u128 = (w >> 9) & 0x1;
     let s313: bool = s312 == 0x1u128;
     let v314 = b.extract(v311, 2, Width::new(30));
     let v315 = b.konst(Width::new(2), 0x0);
@@ -25425,7 +25865,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v318 = b.konst(Width::new(32), 0x4);
     let v319 = b.bin(BinOp::Add, v311, v318);
     let v321 = if s313 { v319 } else { v311 };
-    let s322: u128 = (s4 >> 10) & 0x1;
+    let s322: u128 = (w >> 10) & 0x1;
     let s323: bool = s322 == 0x1u128;
     let v324 = b.extract(v321, 2, Width::new(30));
     let v325 = b.konst(Width::new(2), 0x0);
@@ -25440,7 +25880,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v328 = b.konst(Width::new(32), 0x4);
     let v329 = b.bin(BinOp::Add, v321, v328);
     let v331 = if s323 { v329 } else { v321 };
-    let s332: u128 = (s4 >> 11) & 0x1;
+    let s332: u128 = (w >> 11) & 0x1;
     let s333: bool = s332 == 0x1u128;
     let v334 = b.extract(v331, 2, Width::new(30));
     let v335 = b.konst(Width::new(2), 0x0);
@@ -25455,7 +25895,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v338 = b.konst(Width::new(32), 0x4);
     let v339 = b.bin(BinOp::Add, v331, v338);
     let v341 = if s333 { v339 } else { v331 };
-    let s342: u128 = (s4 >> 12) & 0x1;
+    let s342: u128 = (w >> 12) & 0x1;
     let s343: bool = s342 == 0x1u128;
     let v344 = b.extract(v341, 2, Width::new(30));
     let v345 = b.konst(Width::new(2), 0x0);
@@ -25470,7 +25910,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v348 = b.konst(Width::new(32), 0x4);
     let v349 = b.bin(BinOp::Add, v341, v348);
     let v351 = if s343 { v349 } else { v341 };
-    let s352: u128 = (s4 >> 13) & 0x1;
+    let s352: u128 = (w >> 13) & 0x1;
     let s353: bool = s352 == 0x1u128;
     let v354 = b.extract(v351, 2, Width::new(30));
     let v355 = b.konst(Width::new(2), 0x0);
@@ -25485,7 +25925,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v358 = b.konst(Width::new(32), 0x4);
     let v359 = b.bin(BinOp::Add, v351, v358);
     let v361 = if s353 { v359 } else { v351 };
-    let s362: u128 = (s4 >> 14) & 0x1;
+    let s362: u128 = (w >> 14) & 0x1;
     let s363: bool = s362 == 0x1u128;
     let v364 = b.extract(v361, 2, Width::new(30));
     let v365 = b.konst(Width::new(2), 0x0);
@@ -25500,7 +25940,7 @@ pub(super) fn STM_u_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v368 = b.konst(Width::new(32), 0x4);
     let v369 = b.bin(BinOp::Add, v361, v368);
     let v371 = if s363 { v369 } else { v361 };
-    let s372: u128 = (s4 >> 15) & 0x1;
+    let s372: u128 = (w >> 15) & 0x1;
     let s373: bool = s372 == 0x1u128;
     let v374 = b.extract(v371, 2, Width::new(30));
     let v375 = b.konst(Width::new(2), 0x0);

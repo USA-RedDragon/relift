@@ -16903,38 +16903,29 @@ pub(super) fn ST1_asisdlso_D1_1d(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, V_read, X_read.
 pub(super) fn ST1_asisdlso_H1_1h(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 43];
+    let mut v = vec![relift_ir::Value(0); 36];
     const ENC: Encoding = Encoding::ST1_asisdlso_H1_1h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s9: u128 = (s3 >> 0) & 0x1;
-    let s10: bool = s9 == 0x1u128;
-    if s10 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s11: bool = !s10;
-    let s12: u128 = (s5 << 1) | s4;
-    let s13: u128 = (s3 >> 1) & 0x1;
-    let s14: u128 = (s12 << 1) | s13;
-    let s15: i128 = s14 as i128;
-    let s21: bool = s7 == (31i128);
-    v[23] = st.sp_read(b);
-    v[26] = st.x_read(b, s7 as u32, 64);
-    v[27] = if s21 { v[23] } else { v[26] };
-    v[28] = st.v_read(b, s6 as u32, 128);
-    let s32: i128 = s15.wrapping_mul((16i128));
-    v[38] = b.konst(Width::new(128), (s32) as u128);
+    let s9: u128 = (s5 << 1) | s4;
+    let s10: u128 = (w >> 11) & 0x1;
+    let s11: u128 = (s9 << 1) | s10;
+    let s12: i128 = s11 as i128;
+    let s16: bool = s7 == (31i128);
+    v[17] = st.sp_read(b);
+    v[19] = st.x_read(b, s7 as u32, 64);
+    v[20] = if s16 { v[17] } else { v[19] };
+    v[21] = st.v_read(b, s6 as u32, 128);
+    let s25: i128 = s12.wrapping_mul((16i128));
+    v[31] = b.konst(Width::new(128), (s25) as u128);
     tab::run(b, &mut v, &T613);
-    if s11 {
-        b.store(v[42], v[40], Endian::Little, Order::Plain);
-    }
+    b.store(v[35], v[33], Endian::Little, Order::Plain);
     Ok(())
 }
 
@@ -17154,49 +17145,38 @@ pub(super) fn ST1_asisdlsop_H1_i1h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 52];
+    let mut v = vec![relift_ir::Value(0); 43];
     const ENC: Encoding = Encoding::ST1_asisdlsop_H1_i1h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s8: u128 = (s3 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s10: bool = !s9;
-    let s11: u128 = (s5 << 1) | s4;
-    let s12: u128 = (s3 >> 1) & 0x1;
-    let s13: u128 = (s11 << 1) | s12;
-    let s14: i128 = s13 as i128;
-    let s20: bool = s7 == (31i128);
-    v[22] = st.sp_read(b);
-    v[25] = st.x_read(b, s7 as u32, 64);
-    v[26] = if s20 { v[22] } else { v[25] };
-    v[27] = st.v_read(b, s6 as u32, 128);
-    let s31: i128 = s14.wrapping_mul((16i128));
-    v[37] = b.konst(Width::new(128), (s31) as u128);
+    let s8: u128 = (s5 << 1) | s4;
+    let s9: u128 = (w >> 11) & 0x1;
+    let s10: u128 = (s8 << 1) | s9;
+    let s11: i128 = s10 as i128;
+    let s15: bool = s7 == (31i128);
+    v[16] = st.sp_read(b);
+    v[18] = st.x_read(b, s7 as u32, 64);
+    v[19] = if s15 { v[16] } else { v[18] };
+    v[20] = st.v_read(b, s6 as u32, 128);
+    let s24: i128 = s11.wrapping_mul((16i128));
+    v[30] = b.konst(Width::new(128), (s24) as u128);
     tab::run(b, &mut v, &T623);
-    if s10 {
-        b.store(v[41], v[39], Endian::Little, Order::Plain);
-    }
-    let s44: bool = s7 == (31i128);
-    let s45: bool = s10 && s44;
+    b.store(v[34], v[32], Endian::Little, Order::Plain);
+    let s37: bool = s7 == (31i128);
     tab::run(b, &mut v, &T624);
-    if s45 {
-        st.sp_set(b, v[47], None);
+    if s37 {
+        st.sp_set(b, v[39], None);
     }
-    let s48: bool = !s44;
-    let s49: bool = s10 && s48;
+    let s40: bool = !s37;
     tab::run(b, &mut v, &T625);
-    if s49 {
-        st.x_set(b, s7 as u32, v[51], None);
+    if s40 {
+        st.x_set(b, s7 as u32, v[42], None);
     }
     Ok(())
 }
@@ -17209,55 +17189,44 @@ pub(super) fn ST1_asisdlsop_HX1_r1h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 59];
+    let mut v = vec![relift_ir::Value(0); 48];
     const ENC: Encoding = Encoding::ST1_asisdlsop_HX1_r1h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 16) & 0x1f;
     let s6: u128 = (w >> 30) & 0x1;
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s5 as i128;
-    let s10: u128 = (s3 >> 0) & 0x1;
-    let s11: bool = s10 == 0x1u128;
-    if s11 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s12: bool = !s11;
-    let s13: u128 = (s6 << 1) | s4;
-    let s14: u128 = (s3 >> 1) & 0x1;
-    let s15: u128 = (s13 << 1) | s14;
-    let s16: i128 = s15 as i128;
-    let s22: bool = s8 == (31i128);
-    v[24] = st.sp_read(b);
-    v[27] = st.x_read(b, s8 as u32, 64);
-    v[28] = if s22 { v[24] } else { v[27] };
-    v[29] = st.v_read(b, s7 as u32, 128);
-    let s33: i128 = s16.wrapping_mul((16i128));
-    v[39] = b.konst(Width::new(128), (s33) as u128);
+    let s10: u128 = (s6 << 1) | s4;
+    let s11: u128 = (w >> 11) & 0x1;
+    let s12: u128 = (s10 << 1) | s11;
+    let s13: i128 = s12 as i128;
+    let s17: bool = s8 == (31i128);
+    v[18] = st.sp_read(b);
+    v[20] = st.x_read(b, s8 as u32, 64);
+    v[21] = if s17 { v[18] } else { v[20] };
+    v[22] = st.v_read(b, s7 as u32, 128);
+    let s26: i128 = s13.wrapping_mul((16i128));
+    v[32] = b.konst(Width::new(128), (s26) as u128);
     tab::run(b, &mut v, &T626);
-    if s12 {
-        b.store(v[43], v[41], Endian::Little, Order::Plain);
+    b.store(v[36], v[34], Endian::Little, Order::Plain);
+    let s39: bool = s9 != (31i128);
+    v[40] = st.x_read(b, s9 as u32, 64);
+    v[42] = b.konst(Width::new(64), 0x2);
+    v[43] = if s39 { v[40] } else { v[42] };
+    let s44: bool = s8 == (31i128);
+    v[45] = b.bin(BinOp::Add, v[21], v[43]);
+    if s44 {
+        st.sp_set(b, v[45], None);
     }
-    let s46: bool = s9 != (31i128);
-    v[48] = st.x_read(b, s9 as u32, 64);
-    v[51] = b.konst(Width::new(64), 0x2);
-    v[52] = if s46 { v[48] } else { v[51] };
-    let s53: bool = s8 == (31i128);
-    let s54: bool = s12 && s53;
-    v[55] = b.bin(BinOp::Add, v[28], v[52]);
-    if s54 {
-        st.sp_set(b, v[55], None);
-    }
-    let s56: bool = !s53;
-    let s57: bool = s12 && s56;
-    v[58] = b.bin(BinOp::Add, v[28], v[52]);
-    if s57 {
-        st.x_set(b, s8 as u32, v[58], None);
+    let s46: bool = !s44;
+    v[47] = b.bin(BinOp::Add, v[21], v[43]);
+    if s46 {
+        st.x_set(b, s8 as u32, v[47], None);
     }
     Ok(())
 }
@@ -17426,47 +17395,36 @@ pub(super) fn ST2_asisdlso_D2_2d(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, V_read, X_read.
 pub(super) fn ST2_asisdlso_H2_2h(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 60];
+    let mut v = vec![relift_ir::Value(0); 53];
     const ENC: Encoding = Encoding::ST2_asisdlso_H2_2h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s9: u128 = (s3 >> 0) & 0x1;
-    let s10: bool = s9 == 0x1u128;
-    if s10 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s11: bool = !s10;
-    let s12: u128 = (s5 << 1) | s4;
-    let s13: u128 = (s3 >> 1) & 0x1;
-    let s14: u128 = (s12 << 1) | s13;
-    let s15: i128 = s14 as i128;
-    let s21: bool = s7 == (31i128);
-    v[23] = st.sp_read(b);
-    v[26] = st.x_read(b, s7 as u32, 64);
-    v[27] = if s21 { v[23] } else { v[26] };
-    v[28] = st.v_read(b, s6 as u32, 128);
-    let s32: i128 = s15.wrapping_mul((16i128));
-    v[38] = b.konst(Width::new(128), (s32) as u128);
+    let s9: u128 = (s5 << 1) | s4;
+    let s10: u128 = (w >> 11) & 0x1;
+    let s11: u128 = (s9 << 1) | s10;
+    let s12: i128 = s11 as i128;
+    let s16: bool = s7 == (31i128);
+    v[17] = st.sp_read(b);
+    v[19] = st.x_read(b, s7 as u32, 64);
+    v[20] = if s16 { v[17] } else { v[19] };
+    v[21] = st.v_read(b, s6 as u32, 128);
+    let s25: i128 = s12.wrapping_mul((16i128));
+    v[31] = b.konst(Width::new(128), (s25) as u128);
     tab::run(b, &mut v, &T613);
-    if s11 {
-        b.store(v[42], v[40], Endian::Little, Order::Plain);
-    }
-    let s43: i128 = s6.wrapping_add((1i128));
-    let s44: i128 = rt::fmod(s43, (32i128));
-    v[45] = st.v_read(b, s44 as u32, 128);
-    let s49: i128 = s15.wrapping_mul((16i128));
-    v[55] = b.konst(Width::new(128), (s49) as u128);
+    b.store(v[35], v[33], Endian::Little, Order::Plain);
+    let s36: i128 = s6.wrapping_add((1i128));
+    let s37: i128 = rt::fmod(s36, (32i128));
+    v[38] = st.v_read(b, s37 as u32, 128);
+    let s42: i128 = s12.wrapping_mul((16i128));
+    v[48] = b.konst(Width::new(128), (s42) as u128);
     tab::run(b, &mut v, &T633);
-    if s11 {
-        b.store(v[59], v[57], Endian::Little, Order::Plain);
-    }
+    b.store(v[52], v[50], Endian::Little, Order::Plain);
     Ok(())
 }
 
@@ -17721,58 +17679,45 @@ pub(super) fn ST2_asisdlsop_H2_i2h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 69];
+    let mut v = vec![relift_ir::Value(0); 60];
     const ENC: Encoding = Encoding::ST2_asisdlsop_H2_i2h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s8: u128 = (s3 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s10: bool = !s9;
-    let s11: u128 = (s5 << 1) | s4;
-    let s12: u128 = (s3 >> 1) & 0x1;
-    let s13: u128 = (s11 << 1) | s12;
-    let s14: i128 = s13 as i128;
-    let s20: bool = s7 == (31i128);
-    v[22] = st.sp_read(b);
-    v[25] = st.x_read(b, s7 as u32, 64);
-    v[26] = if s20 { v[22] } else { v[25] };
-    v[27] = st.v_read(b, s6 as u32, 128);
-    let s31: i128 = s14.wrapping_mul((16i128));
-    v[37] = b.konst(Width::new(128), (s31) as u128);
+    let s8: u128 = (s5 << 1) | s4;
+    let s9: u128 = (w >> 11) & 0x1;
+    let s10: u128 = (s8 << 1) | s9;
+    let s11: i128 = s10 as i128;
+    let s15: bool = s7 == (31i128);
+    v[16] = st.sp_read(b);
+    v[18] = st.x_read(b, s7 as u32, 64);
+    v[19] = if s15 { v[16] } else { v[18] };
+    v[20] = st.v_read(b, s6 as u32, 128);
+    let s24: i128 = s11.wrapping_mul((16i128));
+    v[30] = b.konst(Width::new(128), (s24) as u128);
     tab::run(b, &mut v, &T623);
-    if s10 {
-        b.store(v[41], v[39], Endian::Little, Order::Plain);
-    }
-    let s42: i128 = s6.wrapping_add((1i128));
-    let s43: i128 = rt::fmod(s42, (32i128));
-    v[44] = st.v_read(b, s43 as u32, 128);
-    let s48: i128 = s14.wrapping_mul((16i128));
-    v[54] = b.konst(Width::new(128), (s48) as u128);
+    b.store(v[34], v[32], Endian::Little, Order::Plain);
+    let s35: i128 = s6.wrapping_add((1i128));
+    let s36: i128 = rt::fmod(s35, (32i128));
+    v[37] = st.v_read(b, s36 as u32, 128);
+    let s41: i128 = s11.wrapping_mul((16i128));
+    v[47] = b.konst(Width::new(128), (s41) as u128);
     tab::run(b, &mut v, &T643);
-    if s10 {
-        b.store(v[58], v[56], Endian::Little, Order::Plain);
-    }
-    let s61: bool = s7 == (31i128);
-    let s62: bool = s10 && s61;
+    b.store(v[51], v[49], Endian::Little, Order::Plain);
+    let s54: bool = s7 == (31i128);
     tab::run(b, &mut v, &T644);
-    if s62 {
-        st.sp_set(b, v[64], None);
+    if s54 {
+        st.sp_set(b, v[56], None);
     }
-    let s65: bool = !s61;
-    let s66: bool = s10 && s65;
+    let s57: bool = !s54;
     tab::run(b, &mut v, &T645);
-    if s66 {
-        st.x_set(b, s7 as u32, v[68], None);
+    if s57 {
+        st.x_set(b, s7 as u32, v[59], None);
     }
     Ok(())
 }
@@ -17785,64 +17730,51 @@ pub(super) fn ST2_asisdlsop_HX2_r2h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 76];
+    let mut v = vec![relift_ir::Value(0); 65];
     const ENC: Encoding = Encoding::ST2_asisdlsop_HX2_r2h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 16) & 0x1f;
     let s6: u128 = (w >> 30) & 0x1;
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s5 as i128;
-    let s10: u128 = (s3 >> 0) & 0x1;
-    let s11: bool = s10 == 0x1u128;
-    if s11 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s12: bool = !s11;
-    let s13: u128 = (s6 << 1) | s4;
-    let s14: u128 = (s3 >> 1) & 0x1;
-    let s15: u128 = (s13 << 1) | s14;
-    let s16: i128 = s15 as i128;
-    let s22: bool = s8 == (31i128);
-    v[24] = st.sp_read(b);
-    v[27] = st.x_read(b, s8 as u32, 64);
-    v[28] = if s22 { v[24] } else { v[27] };
-    v[29] = st.v_read(b, s7 as u32, 128);
-    let s33: i128 = s16.wrapping_mul((16i128));
-    v[39] = b.konst(Width::new(128), (s33) as u128);
+    let s10: u128 = (s6 << 1) | s4;
+    let s11: u128 = (w >> 11) & 0x1;
+    let s12: u128 = (s10 << 1) | s11;
+    let s13: i128 = s12 as i128;
+    let s17: bool = s8 == (31i128);
+    v[18] = st.sp_read(b);
+    v[20] = st.x_read(b, s8 as u32, 64);
+    v[21] = if s17 { v[18] } else { v[20] };
+    v[22] = st.v_read(b, s7 as u32, 128);
+    let s26: i128 = s13.wrapping_mul((16i128));
+    v[32] = b.konst(Width::new(128), (s26) as u128);
     tab::run(b, &mut v, &T626);
-    if s12 {
-        b.store(v[43], v[41], Endian::Little, Order::Plain);
-    }
-    let s44: i128 = s7.wrapping_add((1i128));
-    let s45: i128 = rt::fmod(s44, (32i128));
-    v[46] = st.v_read(b, s45 as u32, 128);
-    let s50: i128 = s16.wrapping_mul((16i128));
-    v[56] = b.konst(Width::new(128), (s50) as u128);
+    b.store(v[36], v[34], Endian::Little, Order::Plain);
+    let s37: i128 = s7.wrapping_add((1i128));
+    let s38: i128 = rt::fmod(s37, (32i128));
+    v[39] = st.v_read(b, s38 as u32, 128);
+    let s43: i128 = s13.wrapping_mul((16i128));
+    v[49] = b.konst(Width::new(128), (s43) as u128);
     tab::run(b, &mut v, &T646);
-    if s12 {
-        b.store(v[60], v[58], Endian::Little, Order::Plain);
+    b.store(v[53], v[51], Endian::Little, Order::Plain);
+    let s56: bool = s9 != (31i128);
+    v[57] = st.x_read(b, s9 as u32, 64);
+    v[59] = b.konst(Width::new(64), 0x4);
+    v[60] = if s56 { v[57] } else { v[59] };
+    let s61: bool = s8 == (31i128);
+    v[62] = b.bin(BinOp::Add, v[21], v[60]);
+    if s61 {
+        st.sp_set(b, v[62], None);
     }
-    let s63: bool = s9 != (31i128);
-    v[65] = st.x_read(b, s9 as u32, 64);
-    v[68] = b.konst(Width::new(64), 0x4);
-    v[69] = if s63 { v[65] } else { v[68] };
-    let s70: bool = s8 == (31i128);
-    let s71: bool = s12 && s70;
-    v[72] = b.bin(BinOp::Add, v[28], v[69]);
-    if s71 {
-        st.sp_set(b, v[72], None);
-    }
-    let s73: bool = !s70;
-    let s74: bool = s12 && s73;
-    v[75] = b.bin(BinOp::Add, v[28], v[69]);
-    if s74 {
-        st.x_set(b, s8 as u32, v[75], None);
+    let s63: bool = !s61;
+    v[64] = b.bin(BinOp::Add, v[21], v[60]);
+    if s63 {
+        st.x_set(b, s8 as u32, v[64], None);
     }
     Ok(())
 }
@@ -18039,56 +17971,43 @@ pub(super) fn ST3_asisdlso_D3_3d(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, V_read, X_read.
 pub(super) fn ST3_asisdlso_H3_3h(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 77];
+    let mut v = vec![relift_ir::Value(0); 70];
     const ENC: Encoding = Encoding::ST3_asisdlso_H3_3h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s9: u128 = (s3 >> 0) & 0x1;
-    let s10: bool = s9 == 0x1u128;
-    if s10 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s11: bool = !s10;
-    let s12: u128 = (s5 << 1) | s4;
-    let s13: u128 = (s3 >> 1) & 0x1;
-    let s14: u128 = (s12 << 1) | s13;
-    let s15: i128 = s14 as i128;
-    let s21: bool = s7 == (31i128);
-    v[23] = st.sp_read(b);
-    v[26] = st.x_read(b, s7 as u32, 64);
-    v[27] = if s21 { v[23] } else { v[26] };
-    v[28] = st.v_read(b, s6 as u32, 128);
-    let s32: i128 = s15.wrapping_mul((16i128));
-    v[38] = b.konst(Width::new(128), (s32) as u128);
+    let s9: u128 = (s5 << 1) | s4;
+    let s10: u128 = (w >> 11) & 0x1;
+    let s11: u128 = (s9 << 1) | s10;
+    let s12: i128 = s11 as i128;
+    let s16: bool = s7 == (31i128);
+    v[17] = st.sp_read(b);
+    v[19] = st.x_read(b, s7 as u32, 64);
+    v[20] = if s16 { v[17] } else { v[19] };
+    v[21] = st.v_read(b, s6 as u32, 128);
+    let s25: i128 = s12.wrapping_mul((16i128));
+    v[31] = b.konst(Width::new(128), (s25) as u128);
     tab::run(b, &mut v, &T613);
-    if s11 {
-        b.store(v[42], v[40], Endian::Little, Order::Plain);
-    }
-    let s43: i128 = s6.wrapping_add((1i128));
-    let s44: i128 = rt::fmod(s43, (32i128));
-    v[45] = st.v_read(b, s44 as u32, 128);
-    let s49: i128 = s15.wrapping_mul((16i128));
-    v[55] = b.konst(Width::new(128), (s49) as u128);
+    b.store(v[35], v[33], Endian::Little, Order::Plain);
+    let s36: i128 = s6.wrapping_add((1i128));
+    let s37: i128 = rt::fmod(s36, (32i128));
+    v[38] = st.v_read(b, s37 as u32, 128);
+    let s42: i128 = s12.wrapping_mul((16i128));
+    v[48] = b.konst(Width::new(128), (s42) as u128);
     tab::run(b, &mut v, &T633);
-    if s11 {
-        b.store(v[59], v[57], Endian::Little, Order::Plain);
-    }
-    let s60: i128 = s44.wrapping_add((1i128));
-    let s61: i128 = rt::fmod(s60, (32i128));
-    v[62] = st.v_read(b, s61 as u32, 128);
-    let s66: i128 = s15.wrapping_mul((16i128));
-    v[72] = b.konst(Width::new(128), (s66) as u128);
+    b.store(v[52], v[50], Endian::Little, Order::Plain);
+    let s53: i128 = s37.wrapping_add((1i128));
+    let s54: i128 = rt::fmod(s53, (32i128));
+    v[55] = st.v_read(b, s54 as u32, 128);
+    let s59: i128 = s12.wrapping_mul((16i128));
+    v[65] = b.konst(Width::new(128), (s59) as u128);
     tab::run(b, &mut v, &T653);
-    if s11 {
-        b.store(v[76], v[74], Endian::Little, Order::Plain);
-    }
+    b.store(v[69], v[67], Endian::Little, Order::Plain);
     Ok(())
 }
 
@@ -18378,67 +18297,52 @@ pub(super) fn ST3_asisdlsop_H3_i3h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 86];
+    let mut v = vec![relift_ir::Value(0); 77];
     const ENC: Encoding = Encoding::ST3_asisdlsop_H3_i3h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s8: u128 = (s3 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s10: bool = !s9;
-    let s11: u128 = (s5 << 1) | s4;
-    let s12: u128 = (s3 >> 1) & 0x1;
-    let s13: u128 = (s11 << 1) | s12;
-    let s14: i128 = s13 as i128;
-    let s20: bool = s7 == (31i128);
-    v[22] = st.sp_read(b);
-    v[25] = st.x_read(b, s7 as u32, 64);
-    v[26] = if s20 { v[22] } else { v[25] };
-    v[27] = st.v_read(b, s6 as u32, 128);
-    let s31: i128 = s14.wrapping_mul((16i128));
-    v[37] = b.konst(Width::new(128), (s31) as u128);
+    let s8: u128 = (s5 << 1) | s4;
+    let s9: u128 = (w >> 11) & 0x1;
+    let s10: u128 = (s8 << 1) | s9;
+    let s11: i128 = s10 as i128;
+    let s15: bool = s7 == (31i128);
+    v[16] = st.sp_read(b);
+    v[18] = st.x_read(b, s7 as u32, 64);
+    v[19] = if s15 { v[16] } else { v[18] };
+    v[20] = st.v_read(b, s6 as u32, 128);
+    let s24: i128 = s11.wrapping_mul((16i128));
+    v[30] = b.konst(Width::new(128), (s24) as u128);
     tab::run(b, &mut v, &T623);
-    if s10 {
-        b.store(v[41], v[39], Endian::Little, Order::Plain);
-    }
-    let s42: i128 = s6.wrapping_add((1i128));
-    let s43: i128 = rt::fmod(s42, (32i128));
-    v[44] = st.v_read(b, s43 as u32, 128);
-    let s48: i128 = s14.wrapping_mul((16i128));
-    v[54] = b.konst(Width::new(128), (s48) as u128);
+    b.store(v[34], v[32], Endian::Little, Order::Plain);
+    let s35: i128 = s6.wrapping_add((1i128));
+    let s36: i128 = rt::fmod(s35, (32i128));
+    v[37] = st.v_read(b, s36 as u32, 128);
+    let s41: i128 = s11.wrapping_mul((16i128));
+    v[47] = b.konst(Width::new(128), (s41) as u128);
     tab::run(b, &mut v, &T643);
-    if s10 {
-        b.store(v[58], v[56], Endian::Little, Order::Plain);
-    }
-    let s59: i128 = s43.wrapping_add((1i128));
-    let s60: i128 = rt::fmod(s59, (32i128));
-    v[61] = st.v_read(b, s60 as u32, 128);
-    let s65: i128 = s14.wrapping_mul((16i128));
-    v[71] = b.konst(Width::new(128), (s65) as u128);
+    b.store(v[51], v[49], Endian::Little, Order::Plain);
+    let s52: i128 = s36.wrapping_add((1i128));
+    let s53: i128 = rt::fmod(s52, (32i128));
+    v[54] = st.v_read(b, s53 as u32, 128);
+    let s58: i128 = s11.wrapping_mul((16i128));
+    v[64] = b.konst(Width::new(128), (s58) as u128);
     tab::run(b, &mut v, &T663);
-    if s10 {
-        b.store(v[75], v[73], Endian::Little, Order::Plain);
-    }
-    let s78: bool = s7 == (31i128);
-    let s79: bool = s10 && s78;
+    b.store(v[68], v[66], Endian::Little, Order::Plain);
+    let s71: bool = s7 == (31i128);
     tab::run(b, &mut v, &T664);
-    if s79 {
-        st.sp_set(b, v[81], None);
+    if s71 {
+        st.sp_set(b, v[73], None);
     }
-    let s82: bool = !s78;
-    let s83: bool = s10 && s82;
+    let s74: bool = !s71;
     tab::run(b, &mut v, &T665);
-    if s83 {
-        st.x_set(b, s7 as u32, v[85], None);
+    if s74 {
+        st.x_set(b, s7 as u32, v[76], None);
     }
     Ok(())
 }
@@ -18451,73 +18355,58 @@ pub(super) fn ST3_asisdlsop_HX3_r3h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 93];
+    let mut v = vec![relift_ir::Value(0); 82];
     const ENC: Encoding = Encoding::ST3_asisdlsop_HX3_r3h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 16) & 0x1f;
     let s6: u128 = (w >> 30) & 0x1;
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s5 as i128;
-    let s10: u128 = (s3 >> 0) & 0x1;
-    let s11: bool = s10 == 0x1u128;
-    if s11 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s12: bool = !s11;
-    let s13: u128 = (s6 << 1) | s4;
-    let s14: u128 = (s3 >> 1) & 0x1;
-    let s15: u128 = (s13 << 1) | s14;
-    let s16: i128 = s15 as i128;
-    let s22: bool = s8 == (31i128);
-    v[24] = st.sp_read(b);
-    v[27] = st.x_read(b, s8 as u32, 64);
-    v[28] = if s22 { v[24] } else { v[27] };
-    v[29] = st.v_read(b, s7 as u32, 128);
-    let s33: i128 = s16.wrapping_mul((16i128));
-    v[39] = b.konst(Width::new(128), (s33) as u128);
+    let s10: u128 = (s6 << 1) | s4;
+    let s11: u128 = (w >> 11) & 0x1;
+    let s12: u128 = (s10 << 1) | s11;
+    let s13: i128 = s12 as i128;
+    let s17: bool = s8 == (31i128);
+    v[18] = st.sp_read(b);
+    v[20] = st.x_read(b, s8 as u32, 64);
+    v[21] = if s17 { v[18] } else { v[20] };
+    v[22] = st.v_read(b, s7 as u32, 128);
+    let s26: i128 = s13.wrapping_mul((16i128));
+    v[32] = b.konst(Width::new(128), (s26) as u128);
     tab::run(b, &mut v, &T626);
-    if s12 {
-        b.store(v[43], v[41], Endian::Little, Order::Plain);
-    }
-    let s44: i128 = s7.wrapping_add((1i128));
-    let s45: i128 = rt::fmod(s44, (32i128));
-    v[46] = st.v_read(b, s45 as u32, 128);
-    let s50: i128 = s16.wrapping_mul((16i128));
-    v[56] = b.konst(Width::new(128), (s50) as u128);
+    b.store(v[36], v[34], Endian::Little, Order::Plain);
+    let s37: i128 = s7.wrapping_add((1i128));
+    let s38: i128 = rt::fmod(s37, (32i128));
+    v[39] = st.v_read(b, s38 as u32, 128);
+    let s43: i128 = s13.wrapping_mul((16i128));
+    v[49] = b.konst(Width::new(128), (s43) as u128);
     tab::run(b, &mut v, &T646);
-    if s12 {
-        b.store(v[60], v[58], Endian::Little, Order::Plain);
-    }
-    let s61: i128 = s45.wrapping_add((1i128));
-    let s62: i128 = rt::fmod(s61, (32i128));
-    v[63] = st.v_read(b, s62 as u32, 128);
-    let s67: i128 = s16.wrapping_mul((16i128));
-    v[73] = b.konst(Width::new(128), (s67) as u128);
+    b.store(v[53], v[51], Endian::Little, Order::Plain);
+    let s54: i128 = s38.wrapping_add((1i128));
+    let s55: i128 = rt::fmod(s54, (32i128));
+    v[56] = st.v_read(b, s55 as u32, 128);
+    let s60: i128 = s13.wrapping_mul((16i128));
+    v[66] = b.konst(Width::new(128), (s60) as u128);
     tab::run(b, &mut v, &T666);
-    if s12 {
-        b.store(v[77], v[75], Endian::Little, Order::Plain);
+    b.store(v[70], v[68], Endian::Little, Order::Plain);
+    let s73: bool = s9 != (31i128);
+    v[74] = st.x_read(b, s9 as u32, 64);
+    v[76] = b.konst(Width::new(64), 0x6);
+    v[77] = if s73 { v[74] } else { v[76] };
+    let s78: bool = s8 == (31i128);
+    v[79] = b.bin(BinOp::Add, v[21], v[77]);
+    if s78 {
+        st.sp_set(b, v[79], None);
     }
-    let s80: bool = s9 != (31i128);
-    v[82] = st.x_read(b, s9 as u32, 64);
-    v[85] = b.konst(Width::new(64), 0x6);
-    v[86] = if s80 { v[82] } else { v[85] };
-    let s87: bool = s8 == (31i128);
-    let s88: bool = s12 && s87;
-    v[89] = b.bin(BinOp::Add, v[28], v[86]);
-    if s88 {
-        st.sp_set(b, v[89], None);
-    }
-    let s90: bool = !s87;
-    let s91: bool = s12 && s90;
-    v[92] = b.bin(BinOp::Add, v[28], v[86]);
-    if s91 {
-        st.x_set(b, s8 as u32, v[92], None);
+    let s80: bool = !s78;
+    v[81] = b.bin(BinOp::Add, v[21], v[77]);
+    if s80 {
+        st.x_set(b, s8 as u32, v[81], None);
     }
     Ok(())
 }
@@ -18742,65 +18631,50 @@ pub(super) fn ST4_asisdlso_D4_4d(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, IsFeatureImplemented, Mem_set, SP_read, V_read, X_read.
 pub(super) fn ST4_asisdlso_H4_4h(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 94];
+    let mut v = vec![relift_ir::Value(0); 87];
     const ENC: Encoding = Encoding::ST4_asisdlso_H4_4h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s9: u128 = (s3 >> 0) & 0x1;
-    let s10: bool = s9 == 0x1u128;
-    if s10 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s11: bool = !s10;
-    let s12: u128 = (s5 << 1) | s4;
-    let s13: u128 = (s3 >> 1) & 0x1;
-    let s14: u128 = (s12 << 1) | s13;
-    let s15: i128 = s14 as i128;
-    let s21: bool = s7 == (31i128);
-    v[23] = st.sp_read(b);
-    v[26] = st.x_read(b, s7 as u32, 64);
-    v[27] = if s21 { v[23] } else { v[26] };
-    v[28] = st.v_read(b, s6 as u32, 128);
-    let s32: i128 = s15.wrapping_mul((16i128));
-    v[38] = b.konst(Width::new(128), (s32) as u128);
+    let s9: u128 = (s5 << 1) | s4;
+    let s10: u128 = (w >> 11) & 0x1;
+    let s11: u128 = (s9 << 1) | s10;
+    let s12: i128 = s11 as i128;
+    let s16: bool = s7 == (31i128);
+    v[17] = st.sp_read(b);
+    v[19] = st.x_read(b, s7 as u32, 64);
+    v[20] = if s16 { v[17] } else { v[19] };
+    v[21] = st.v_read(b, s6 as u32, 128);
+    let s25: i128 = s12.wrapping_mul((16i128));
+    v[31] = b.konst(Width::new(128), (s25) as u128);
     tab::run(b, &mut v, &T613);
-    if s11 {
-        b.store(v[42], v[40], Endian::Little, Order::Plain);
-    }
-    let s43: i128 = s6.wrapping_add((1i128));
-    let s44: i128 = rt::fmod(s43, (32i128));
-    v[45] = st.v_read(b, s44 as u32, 128);
-    let s49: i128 = s15.wrapping_mul((16i128));
-    v[55] = b.konst(Width::new(128), (s49) as u128);
+    b.store(v[35], v[33], Endian::Little, Order::Plain);
+    let s36: i128 = s6.wrapping_add((1i128));
+    let s37: i128 = rt::fmod(s36, (32i128));
+    v[38] = st.v_read(b, s37 as u32, 128);
+    let s42: i128 = s12.wrapping_mul((16i128));
+    v[48] = b.konst(Width::new(128), (s42) as u128);
     tab::run(b, &mut v, &T633);
-    if s11 {
-        b.store(v[59], v[57], Endian::Little, Order::Plain);
-    }
-    let s60: i128 = s44.wrapping_add((1i128));
-    let s61: i128 = rt::fmod(s60, (32i128));
-    v[62] = st.v_read(b, s61 as u32, 128);
-    let s66: i128 = s15.wrapping_mul((16i128));
-    v[72] = b.konst(Width::new(128), (s66) as u128);
+    b.store(v[52], v[50], Endian::Little, Order::Plain);
+    let s53: i128 = s37.wrapping_add((1i128));
+    let s54: i128 = rt::fmod(s53, (32i128));
+    v[55] = st.v_read(b, s54 as u32, 128);
+    let s59: i128 = s12.wrapping_mul((16i128));
+    v[65] = b.konst(Width::new(128), (s59) as u128);
     tab::run(b, &mut v, &T653);
-    if s11 {
-        b.store(v[76], v[74], Endian::Little, Order::Plain);
-    }
-    let s77: i128 = s61.wrapping_add((1i128));
-    let s78: i128 = rt::fmod(s77, (32i128));
-    v[79] = st.v_read(b, s78 as u32, 128);
-    let s83: i128 = s15.wrapping_mul((16i128));
-    v[89] = b.konst(Width::new(128), (s83) as u128);
+    b.store(v[69], v[67], Endian::Little, Order::Plain);
+    let s70: i128 = s54.wrapping_add((1i128));
+    let s71: i128 = rt::fmod(s70, (32i128));
+    v[72] = st.v_read(b, s71 as u32, 128);
+    let s76: i128 = s12.wrapping_mul((16i128));
+    v[82] = b.konst(Width::new(128), (s76) as u128);
     tab::run(b, &mut v, &T673);
-    if s11 {
-        b.store(v[93], v[91], Endian::Little, Order::Plain);
-    }
+    b.store(v[86], v[84], Endian::Little, Order::Plain);
     Ok(())
 }
 
@@ -19125,76 +18999,59 @@ pub(super) fn ST4_asisdlsop_H4_i4h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 103];
+    let mut v = vec![relift_ir::Value(0); 94];
     const ENC: Encoding = Encoding::ST4_asisdlsop_H4_i4h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 30) & 0x1;
     let s6: i128 = s1 as i128;
     let s7: i128 = s2 as i128;
-    let s8: u128 = (s3 >> 0) & 0x1;
-    let s9: bool = s8 == 0x1u128;
-    if s9 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s10: bool = !s9;
-    let s11: u128 = (s5 << 1) | s4;
-    let s12: u128 = (s3 >> 1) & 0x1;
-    let s13: u128 = (s11 << 1) | s12;
-    let s14: i128 = s13 as i128;
-    let s20: bool = s7 == (31i128);
-    v[22] = st.sp_read(b);
-    v[25] = st.x_read(b, s7 as u32, 64);
-    v[26] = if s20 { v[22] } else { v[25] };
-    v[27] = st.v_read(b, s6 as u32, 128);
-    let s31: i128 = s14.wrapping_mul((16i128));
-    v[37] = b.konst(Width::new(128), (s31) as u128);
+    let s8: u128 = (s5 << 1) | s4;
+    let s9: u128 = (w >> 11) & 0x1;
+    let s10: u128 = (s8 << 1) | s9;
+    let s11: i128 = s10 as i128;
+    let s15: bool = s7 == (31i128);
+    v[16] = st.sp_read(b);
+    v[18] = st.x_read(b, s7 as u32, 64);
+    v[19] = if s15 { v[16] } else { v[18] };
+    v[20] = st.v_read(b, s6 as u32, 128);
+    let s24: i128 = s11.wrapping_mul((16i128));
+    v[30] = b.konst(Width::new(128), (s24) as u128);
     tab::run(b, &mut v, &T623);
-    if s10 {
-        b.store(v[41], v[39], Endian::Little, Order::Plain);
-    }
-    let s42: i128 = s6.wrapping_add((1i128));
-    let s43: i128 = rt::fmod(s42, (32i128));
-    v[44] = st.v_read(b, s43 as u32, 128);
-    let s48: i128 = s14.wrapping_mul((16i128));
-    v[54] = b.konst(Width::new(128), (s48) as u128);
+    b.store(v[34], v[32], Endian::Little, Order::Plain);
+    let s35: i128 = s6.wrapping_add((1i128));
+    let s36: i128 = rt::fmod(s35, (32i128));
+    v[37] = st.v_read(b, s36 as u32, 128);
+    let s41: i128 = s11.wrapping_mul((16i128));
+    v[47] = b.konst(Width::new(128), (s41) as u128);
     tab::run(b, &mut v, &T643);
-    if s10 {
-        b.store(v[58], v[56], Endian::Little, Order::Plain);
-    }
-    let s59: i128 = s43.wrapping_add((1i128));
-    let s60: i128 = rt::fmod(s59, (32i128));
-    v[61] = st.v_read(b, s60 as u32, 128);
-    let s65: i128 = s14.wrapping_mul((16i128));
-    v[71] = b.konst(Width::new(128), (s65) as u128);
+    b.store(v[51], v[49], Endian::Little, Order::Plain);
+    let s52: i128 = s36.wrapping_add((1i128));
+    let s53: i128 = rt::fmod(s52, (32i128));
+    v[54] = st.v_read(b, s53 as u32, 128);
+    let s58: i128 = s11.wrapping_mul((16i128));
+    v[64] = b.konst(Width::new(128), (s58) as u128);
     tab::run(b, &mut v, &T663);
-    if s10 {
-        b.store(v[75], v[73], Endian::Little, Order::Plain);
-    }
-    let s76: i128 = s60.wrapping_add((1i128));
-    let s77: i128 = rt::fmod(s76, (32i128));
-    v[78] = st.v_read(b, s77 as u32, 128);
-    let s82: i128 = s14.wrapping_mul((16i128));
-    v[88] = b.konst(Width::new(128), (s82) as u128);
+    b.store(v[68], v[66], Endian::Little, Order::Plain);
+    let s69: i128 = s53.wrapping_add((1i128));
+    let s70: i128 = rt::fmod(s69, (32i128));
+    v[71] = st.v_read(b, s70 as u32, 128);
+    let s75: i128 = s11.wrapping_mul((16i128));
+    v[81] = b.konst(Width::new(128), (s75) as u128);
     tab::run(b, &mut v, &T683);
-    if s10 {
-        b.store(v[92], v[90], Endian::Little, Order::Plain);
-    }
-    let s95: bool = s7 == (31i128);
-    let s96: bool = s10 && s95;
+    b.store(v[85], v[83], Endian::Little, Order::Plain);
+    let s88: bool = s7 == (31i128);
     tab::run(b, &mut v, &T684);
-    if s96 {
-        st.sp_set(b, v[98], None);
+    if s88 {
+        st.sp_set(b, v[90], None);
     }
-    let s99: bool = !s95;
-    let s100: bool = s10 && s99;
+    let s91: bool = !s88;
     tab::run(b, &mut v, &T685);
-    if s100 {
-        st.x_set(b, s7 as u32, v[102], None);
+    if s91 {
+        st.x_set(b, s7 as u32, v[93], None);
     }
     Ok(())
 }
@@ -19207,82 +19064,65 @@ pub(super) fn ST4_asisdlsop_HX4_r4h(
     b: &mut Builder,
     st: &mut St,
 ) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 110];
+    let mut v = vec![relift_ir::Value(0); 99];
     const ENC: Encoding = Encoding::ST4_asisdlsop_HX4_r4h;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     let s1: u128 = (w >> 0) & 0x1f;
     let s2: u128 = (w >> 5) & 0x1f;
-    let s3: u128 = (w >> 10) & 0x3;
     let s4: u128 = (w >> 12) & 0x1;
     let s5: u128 = (w >> 16) & 0x1f;
     let s6: u128 = (w >> 30) & 0x1;
     let s7: i128 = s1 as i128;
     let s8: i128 = s2 as i128;
     let s9: i128 = s5 as i128;
-    let s10: u128 = (s3 >> 0) & 0x1;
-    let s11: bool = s10 == 0x1u128;
-    if s11 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s12: bool = !s11;
-    let s13: u128 = (s6 << 1) | s4;
-    let s14: u128 = (s3 >> 1) & 0x1;
-    let s15: u128 = (s13 << 1) | s14;
-    let s16: i128 = s15 as i128;
-    let s22: bool = s8 == (31i128);
-    v[24] = st.sp_read(b);
-    v[27] = st.x_read(b, s8 as u32, 64);
-    v[28] = if s22 { v[24] } else { v[27] };
-    v[29] = st.v_read(b, s7 as u32, 128);
-    let s33: i128 = s16.wrapping_mul((16i128));
-    v[39] = b.konst(Width::new(128), (s33) as u128);
+    let s10: u128 = (s6 << 1) | s4;
+    let s11: u128 = (w >> 11) & 0x1;
+    let s12: u128 = (s10 << 1) | s11;
+    let s13: i128 = s12 as i128;
+    let s17: bool = s8 == (31i128);
+    v[18] = st.sp_read(b);
+    v[20] = st.x_read(b, s8 as u32, 64);
+    v[21] = if s17 { v[18] } else { v[20] };
+    v[22] = st.v_read(b, s7 as u32, 128);
+    let s26: i128 = s13.wrapping_mul((16i128));
+    v[32] = b.konst(Width::new(128), (s26) as u128);
     tab::run(b, &mut v, &T626);
-    if s12 {
-        b.store(v[43], v[41], Endian::Little, Order::Plain);
-    }
-    let s44: i128 = s7.wrapping_add((1i128));
-    let s45: i128 = rt::fmod(s44, (32i128));
-    v[46] = st.v_read(b, s45 as u32, 128);
-    let s50: i128 = s16.wrapping_mul((16i128));
-    v[56] = b.konst(Width::new(128), (s50) as u128);
+    b.store(v[36], v[34], Endian::Little, Order::Plain);
+    let s37: i128 = s7.wrapping_add((1i128));
+    let s38: i128 = rt::fmod(s37, (32i128));
+    v[39] = st.v_read(b, s38 as u32, 128);
+    let s43: i128 = s13.wrapping_mul((16i128));
+    v[49] = b.konst(Width::new(128), (s43) as u128);
     tab::run(b, &mut v, &T646);
-    if s12 {
-        b.store(v[60], v[58], Endian::Little, Order::Plain);
-    }
-    let s61: i128 = s45.wrapping_add((1i128));
-    let s62: i128 = rt::fmod(s61, (32i128));
-    v[63] = st.v_read(b, s62 as u32, 128);
-    let s67: i128 = s16.wrapping_mul((16i128));
-    v[73] = b.konst(Width::new(128), (s67) as u128);
+    b.store(v[53], v[51], Endian::Little, Order::Plain);
+    let s54: i128 = s38.wrapping_add((1i128));
+    let s55: i128 = rt::fmod(s54, (32i128));
+    v[56] = st.v_read(b, s55 as u32, 128);
+    let s60: i128 = s13.wrapping_mul((16i128));
+    v[66] = b.konst(Width::new(128), (s60) as u128);
     tab::run(b, &mut v, &T666);
-    if s12 {
-        b.store(v[77], v[75], Endian::Little, Order::Plain);
-    }
-    let s78: i128 = s62.wrapping_add((1i128));
-    let s79: i128 = rt::fmod(s78, (32i128));
-    v[80] = st.v_read(b, s79 as u32, 128);
-    let s84: i128 = s16.wrapping_mul((16i128));
-    v[90] = b.konst(Width::new(128), (s84) as u128);
+    b.store(v[70], v[68], Endian::Little, Order::Plain);
+    let s71: i128 = s55.wrapping_add((1i128));
+    let s72: i128 = rt::fmod(s71, (32i128));
+    v[73] = st.v_read(b, s72 as u32, 128);
+    let s77: i128 = s13.wrapping_mul((16i128));
+    v[83] = b.konst(Width::new(128), (s77) as u128);
     tab::run(b, &mut v, &T686);
-    if s12 {
-        b.store(v[94], v[92], Endian::Little, Order::Plain);
+    b.store(v[87], v[85], Endian::Little, Order::Plain);
+    let s90: bool = s9 != (31i128);
+    v[91] = st.x_read(b, s9 as u32, 64);
+    v[93] = b.konst(Width::new(64), 0x8);
+    v[94] = if s90 { v[91] } else { v[93] };
+    let s95: bool = s8 == (31i128);
+    v[96] = b.bin(BinOp::Add, v[21], v[94]);
+    if s95 {
+        st.sp_set(b, v[96], None);
     }
-    let s97: bool = s9 != (31i128);
-    v[99] = st.x_read(b, s9 as u32, 64);
-    v[102] = b.konst(Width::new(64), 0x8);
-    v[103] = if s97 { v[99] } else { v[102] };
-    let s104: bool = s8 == (31i128);
-    let s105: bool = s12 && s104;
-    v[106] = b.bin(BinOp::Add, v[28], v[103]);
-    if s105 {
-        st.sp_set(b, v[106], None);
-    }
-    let s107: bool = !s104;
-    let s108: bool = s12 && s107;
-    v[109] = b.bin(BinOp::Add, v[28], v[103]);
-    if s108 {
-        st.x_set(b, s8 as u32, v[109], None);
+    let s97: bool = !s95;
+    v[98] = b.bin(BinOp::Add, v[21], v[94]);
+    if s97 {
+        st.x_set(b, s8 as u32, v[98], None);
     }
     Ok(())
 }
@@ -23990,10 +23830,10 @@ static T612: [Op; 4] = [
 
 /// Table 613.
 static T613: [Op; 4] = [
-    Op::Bin(39, BinOp::LShr, 28, 38),
-    Op::Extract(40, 39, 0, Width::new(16)),
-    Op::Konst(41, Width::new(64), 0x0u128),
-    Op::Bin(42, BinOp::Add, 27, 41),
+    Op::Bin(32, BinOp::LShr, 21, 31),
+    Op::Extract(33, 32, 0, Width::new(16)),
+    Op::Konst(34, Width::new(64), 0x0u128),
+    Op::Bin(35, BinOp::Add, 20, 34),
 ];
 
 /// Table 614.
@@ -24062,30 +23902,30 @@ static T622: [Op; 4] = [
 
 /// Table 623.
 static T623: [Op; 4] = [
-    Op::Bin(38, BinOp::LShr, 27, 37),
-    Op::Extract(39, 38, 0, Width::new(16)),
-    Op::Konst(40, Width::new(64), 0x0u128),
-    Op::Bin(41, BinOp::Add, 26, 40),
+    Op::Bin(31, BinOp::LShr, 20, 30),
+    Op::Extract(32, 31, 0, Width::new(16)),
+    Op::Konst(33, Width::new(64), 0x0u128),
+    Op::Bin(34, BinOp::Add, 19, 33),
 ];
 
 /// Table 624.
 static T624: [Op; 2] = [
-    Op::Konst(46, Width::new(64), 0x2u128),
-    Op::Bin(47, BinOp::Add, 26, 46),
+    Op::Konst(38, Width::new(64), 0x2u128),
+    Op::Bin(39, BinOp::Add, 19, 38),
 ];
 
 /// Table 625.
 static T625: [Op; 2] = [
-    Op::Konst(50, Width::new(64), 0x2u128),
-    Op::Bin(51, BinOp::Add, 26, 50),
+    Op::Konst(41, Width::new(64), 0x2u128),
+    Op::Bin(42, BinOp::Add, 19, 41),
 ];
 
 /// Table 626.
 static T626: [Op; 4] = [
-    Op::Bin(40, BinOp::LShr, 29, 39),
-    Op::Extract(41, 40, 0, Width::new(16)),
-    Op::Konst(42, Width::new(64), 0x0u128),
-    Op::Bin(43, BinOp::Add, 28, 42),
+    Op::Bin(33, BinOp::LShr, 22, 32),
+    Op::Extract(34, 33, 0, Width::new(16)),
+    Op::Konst(35, Width::new(64), 0x0u128),
+    Op::Bin(36, BinOp::Add, 21, 35),
 ];
 
 /// Table 627.
@@ -24134,10 +23974,10 @@ static T632: [Op; 4] = [
 
 /// Table 633.
 static T633: [Op; 4] = [
-    Op::Bin(56, BinOp::LShr, 45, 55),
-    Op::Extract(57, 56, 0, Width::new(16)),
-    Op::Konst(58, Width::new(64), 0x2u128),
-    Op::Bin(59, BinOp::Add, 27, 58),
+    Op::Bin(49, BinOp::LShr, 38, 48),
+    Op::Extract(50, 49, 0, Width::new(16)),
+    Op::Konst(51, Width::new(64), 0x2u128),
+    Op::Bin(52, BinOp::Add, 20, 51),
 ];
 
 /// Table 634.
@@ -24206,30 +24046,30 @@ static T642: [Op; 4] = [
 
 /// Table 643.
 static T643: [Op; 4] = [
-    Op::Bin(55, BinOp::LShr, 44, 54),
-    Op::Extract(56, 55, 0, Width::new(16)),
-    Op::Konst(57, Width::new(64), 0x2u128),
-    Op::Bin(58, BinOp::Add, 26, 57),
+    Op::Bin(48, BinOp::LShr, 37, 47),
+    Op::Extract(49, 48, 0, Width::new(16)),
+    Op::Konst(50, Width::new(64), 0x2u128),
+    Op::Bin(51, BinOp::Add, 19, 50),
 ];
 
 /// Table 644.
 static T644: [Op; 2] = [
-    Op::Konst(63, Width::new(64), 0x4u128),
-    Op::Bin(64, BinOp::Add, 26, 63),
+    Op::Konst(55, Width::new(64), 0x4u128),
+    Op::Bin(56, BinOp::Add, 19, 55),
 ];
 
 /// Table 645.
 static T645: [Op; 2] = [
-    Op::Konst(67, Width::new(64), 0x4u128),
-    Op::Bin(68, BinOp::Add, 26, 67),
+    Op::Konst(58, Width::new(64), 0x4u128),
+    Op::Bin(59, BinOp::Add, 19, 58),
 ];
 
 /// Table 646.
 static T646: [Op; 4] = [
-    Op::Bin(57, BinOp::LShr, 46, 56),
-    Op::Extract(58, 57, 0, Width::new(16)),
-    Op::Konst(59, Width::new(64), 0x2u128),
-    Op::Bin(60, BinOp::Add, 28, 59),
+    Op::Bin(50, BinOp::LShr, 39, 49),
+    Op::Extract(51, 50, 0, Width::new(16)),
+    Op::Konst(52, Width::new(64), 0x2u128),
+    Op::Bin(53, BinOp::Add, 21, 52),
 ];
 
 /// Table 647.
@@ -24278,10 +24118,10 @@ static T652: [Op; 4] = [
 
 /// Table 653.
 static T653: [Op; 4] = [
-    Op::Bin(73, BinOp::LShr, 62, 72),
-    Op::Extract(74, 73, 0, Width::new(16)),
-    Op::Konst(75, Width::new(64), 0x4u128),
-    Op::Bin(76, BinOp::Add, 27, 75),
+    Op::Bin(66, BinOp::LShr, 55, 65),
+    Op::Extract(67, 66, 0, Width::new(16)),
+    Op::Konst(68, Width::new(64), 0x4u128),
+    Op::Bin(69, BinOp::Add, 20, 68),
 ];
 
 /// Table 654.
@@ -24350,30 +24190,30 @@ static T662: [Op; 4] = [
 
 /// Table 663.
 static T663: [Op; 4] = [
-    Op::Bin(72, BinOp::LShr, 61, 71),
-    Op::Extract(73, 72, 0, Width::new(16)),
-    Op::Konst(74, Width::new(64), 0x4u128),
-    Op::Bin(75, BinOp::Add, 26, 74),
+    Op::Bin(65, BinOp::LShr, 54, 64),
+    Op::Extract(66, 65, 0, Width::new(16)),
+    Op::Konst(67, Width::new(64), 0x4u128),
+    Op::Bin(68, BinOp::Add, 19, 67),
 ];
 
 /// Table 664.
 static T664: [Op; 2] = [
-    Op::Konst(80, Width::new(64), 0x6u128),
-    Op::Bin(81, BinOp::Add, 26, 80),
+    Op::Konst(72, Width::new(64), 0x6u128),
+    Op::Bin(73, BinOp::Add, 19, 72),
 ];
 
 /// Table 665.
 static T665: [Op; 2] = [
-    Op::Konst(84, Width::new(64), 0x6u128),
-    Op::Bin(85, BinOp::Add, 26, 84),
+    Op::Konst(75, Width::new(64), 0x6u128),
+    Op::Bin(76, BinOp::Add, 19, 75),
 ];
 
 /// Table 666.
 static T666: [Op; 4] = [
-    Op::Bin(74, BinOp::LShr, 63, 73),
-    Op::Extract(75, 74, 0, Width::new(16)),
-    Op::Konst(76, Width::new(64), 0x4u128),
-    Op::Bin(77, BinOp::Add, 28, 76),
+    Op::Bin(67, BinOp::LShr, 56, 66),
+    Op::Extract(68, 67, 0, Width::new(16)),
+    Op::Konst(69, Width::new(64), 0x4u128),
+    Op::Bin(70, BinOp::Add, 21, 69),
 ];
 
 /// Table 667.
@@ -24422,10 +24262,10 @@ static T672: [Op; 4] = [
 
 /// Table 673.
 static T673: [Op; 4] = [
-    Op::Bin(90, BinOp::LShr, 79, 89),
-    Op::Extract(91, 90, 0, Width::new(16)),
-    Op::Konst(92, Width::new(64), 0x6u128),
-    Op::Bin(93, BinOp::Add, 27, 92),
+    Op::Bin(83, BinOp::LShr, 72, 82),
+    Op::Extract(84, 83, 0, Width::new(16)),
+    Op::Konst(85, Width::new(64), 0x6u128),
+    Op::Bin(86, BinOp::Add, 20, 85),
 ];
 
 /// Table 674.
@@ -24494,30 +24334,30 @@ static T682: [Op; 4] = [
 
 /// Table 683.
 static T683: [Op; 4] = [
-    Op::Bin(89, BinOp::LShr, 78, 88),
-    Op::Extract(90, 89, 0, Width::new(16)),
-    Op::Konst(91, Width::new(64), 0x6u128),
-    Op::Bin(92, BinOp::Add, 26, 91),
+    Op::Bin(82, BinOp::LShr, 71, 81),
+    Op::Extract(83, 82, 0, Width::new(16)),
+    Op::Konst(84, Width::new(64), 0x6u128),
+    Op::Bin(85, BinOp::Add, 19, 84),
 ];
 
 /// Table 684.
 static T684: [Op; 2] = [
-    Op::Konst(97, Width::new(64), 0x8u128),
-    Op::Bin(98, BinOp::Add, 26, 97),
+    Op::Konst(89, Width::new(64), 0x8u128),
+    Op::Bin(90, BinOp::Add, 19, 89),
 ];
 
 /// Table 685.
 static T685: [Op; 2] = [
-    Op::Konst(101, Width::new(64), 0x8u128),
-    Op::Bin(102, BinOp::Add, 26, 101),
+    Op::Konst(92, Width::new(64), 0x8u128),
+    Op::Bin(93, BinOp::Add, 19, 92),
 ];
 
 /// Table 686.
 static T686: [Op; 4] = [
-    Op::Bin(91, BinOp::LShr, 80, 90),
-    Op::Extract(92, 91, 0, Width::new(16)),
-    Op::Konst(93, Width::new(64), 0x6u128),
-    Op::Bin(94, BinOp::Add, 28, 93),
+    Op::Bin(84, BinOp::LShr, 73, 83),
+    Op::Extract(85, 84, 0, Width::new(16)),
+    Op::Konst(86, Width::new(64), 0x6u128),
+    Op::Bin(87, BinOp::Add, 21, 86),
 ];
 
 /// Table 687.

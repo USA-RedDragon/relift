@@ -4722,7 +4722,7 @@ pub(super) fn SCVTF_asisdshf_C(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 16];
+    let mut v = vec![relift_ir::Value(0); 14];
     const ENC: Encoding = Encoding::SHL_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4732,21 +4732,13 @@ pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = s11.wrapping_sub((64i128));
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = b.konst(Width::new(128), (s12) as u128);
-    v[15] = b.bin(BinOp::Shl, v[13], v[14]);
-    if s9 {
-        st.v_set(b, s5 as u32, v[15], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = s8.wrapping_sub((64i128));
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T3);
+    st.v_set(b, s5 as u32, v[13], None);
     Ok(())
 }
 
@@ -4754,7 +4746,7 @@ pub(super) fn SHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SLI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 22];
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::SLI_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -4764,26 +4756,18 @@ pub(super) fn SLI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = s11.wrapping_sub((64i128));
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    let s15: u128 = rt::shl(0xffffffffffffffffu128, s12, 64);
-    v[16] = b.konst(Width::new(128), (s12) as u128);
-    v[17] = b.bin(BinOp::Shl, v[13], v[16]);
-    let s18: u128 = !s15 & 0xffffffffffffffff;
-    v[19] = b.konst(Width::new(64), s18);
-    tab::run(b, &mut v, &T3);
-    if s9 {
-        st.v_set(b, s5 as u32, v[21], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = s8.wrapping_sub((64i128));
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    let s12: u128 = rt::shl(0xffffffffffffffffu128, s9, 64);
+    v[13] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T4);
+    let s16: u128 = !s12 & 0xffffffffffffffff;
+    v[17] = b.konst(Width::new(64), s16);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s5 as u32, v[19], None);
     Ok(())
 }
 
@@ -4805,10 +4789,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
@@ -4818,7 +4801,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T4);
+            tab::run(b, &mut v, &T6);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4826,10 +4809,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -4839,7 +4821,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T5);
+            tab::run(b, &mut v, &T7);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4847,10 +4829,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -4860,7 +4841,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T5);
+            tab::run(b, &mut v, &T7);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4868,10 +4849,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4881,7 +4861,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T6);
+            tab::run(b, &mut v, &T8);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4889,10 +4869,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4902,7 +4881,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T6);
+            tab::run(b, &mut v, &T8);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4910,10 +4889,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4923,7 +4901,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T6);
+            tab::run(b, &mut v, &T8);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -4931,10 +4909,9 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -4944,7 +4921,7 @@ pub(super) fn SQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T6);
+            tab::run(b, &mut v, &T8);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5007,10 +4984,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
@@ -5020,7 +4996,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T7);
+            tab::run(b, &mut v, &T9);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5028,10 +5004,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -5041,7 +5016,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T8);
+            tab::run(b, &mut v, &T10);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5049,10 +5024,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -5062,7 +5036,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T8);
+            tab::run(b, &mut v, &T10);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5070,10 +5044,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5083,7 +5056,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5091,10 +5064,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5104,7 +5076,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5112,10 +5084,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5125,7 +5096,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5133,10 +5104,9 @@ pub(super) fn SQRSHRUN_asisdshf_N(
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -5146,7 +5116,7 @@ pub(super) fn SQRSHRUN_asisdshf_N(
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -5205,17 +5175,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 8);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T10);
+            tab::run(b, &mut v, &T12);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5223,17 +5192,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T11);
+            tab::run(b, &mut v, &T13);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5241,17 +5209,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T11);
+            tab::run(b, &mut v, &T13);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5259,17 +5226,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5277,17 +5243,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5295,17 +5260,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5313,17 +5277,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5331,17 +5294,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5349,17 +5311,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5367,17 +5328,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5385,17 +5345,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5403,17 +5362,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5421,17 +5379,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5439,17 +5396,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5457,17 +5413,16 @@ pub(super) fn SQSHLU_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5494,17 +5449,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 8);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T14);
+            tab::run(b, &mut v, &T16);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5512,17 +5466,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T15);
+            tab::run(b, &mut v, &T17);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5530,17 +5483,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T15);
+            tab::run(b, &mut v, &T17);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5548,17 +5500,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T16);
+            tab::run(b, &mut v, &T18);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5566,17 +5517,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T16);
+            tab::run(b, &mut v, &T18);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5584,17 +5534,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T16);
+            tab::run(b, &mut v, &T18);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5602,17 +5551,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T16);
+            tab::run(b, &mut v, &T18);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5620,17 +5568,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5638,17 +5585,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5656,17 +5602,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5674,17 +5619,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5692,17 +5636,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5710,17 +5653,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5728,17 +5670,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5746,17 +5687,16 @@ pub(super) fn SQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T17);
+            tab::run(b, &mut v, &T19);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5783,16 +5723,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T18);
+            tab::run(b, &mut v, &T20);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5800,16 +5739,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T19);
+            tab::run(b, &mut v, &T21);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5817,16 +5755,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T19);
+            tab::run(b, &mut v, &T21);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5834,16 +5771,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T20);
+            tab::run(b, &mut v, &T22);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5851,16 +5787,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T20);
+            tab::run(b, &mut v, &T22);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5868,16 +5803,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T20);
+            tab::run(b, &mut v, &T22);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5885,16 +5819,15 @@ pub(super) fn SQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T20);
+            tab::run(b, &mut v, &T22);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5953,16 +5886,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T21);
+            tab::run(b, &mut v, &T23);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5970,16 +5902,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T22);
+            tab::run(b, &mut v, &T24);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -5987,16 +5918,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T22);
+            tab::run(b, &mut v, &T24);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -6004,16 +5934,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -6021,16 +5950,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -6038,16 +5966,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -6055,16 +5982,15 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.sext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -6109,7 +6035,7 @@ pub(super) fn SQSHRUN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 22];
+    let mut v = vec![relift_ir::Value(0); 20];
     const ENC: Encoding = Encoding::SRI_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6119,26 +6045,18 @@ pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    let s15: u128 = rt::lshr(0xffffffffffffffffu128, s12);
-    v[16] = b.konst(Width::new(128), (s12) as u128);
-    v[17] = b.bin(BinOp::LShr, v[13], v[16]);
-    let s18: u128 = !s15 & 0xffffffffffffffff;
-    v[19] = b.konst(Width::new(64), s18);
-    tab::run(b, &mut v, &T3);
-    if s9 {
-        st.v_set(b, s5 as u32, v[21], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    let s12: u128 = rt::lshr(0xffffffffffffffffu128, s9);
+    v[13] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T26);
+    let s16: u128 = !s12 & 0xffffffffffffffff;
+    v[17] = b.konst(Width::new(64), s16);
+    tab::run(b, &mut v, &T5);
+    st.v_set(b, s5 as u32, v[19], None);
     Ok(())
 }
 
@@ -6146,7 +6064,7 @@ pub(super) fn SRI_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 24];
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::SRSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6156,26 +6074,18 @@ pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = b.sext(v[13], Width::W128);
-    let s15: i128 = s12.wrapping_sub((1i128));
-    let s16: i128 = rt::shl_int((1i128), s15);
-    v[17] = b.konst(Width::new(128), (s16) as u128);
-    v[18] = b.bin(BinOp::Add, v[14], v[17]);
-    v[19] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T24);
-    if s9 {
-        st.v_set(b, s5 as u32, v[23], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = b.sext(v[10], Width::W128);
+    let s12: i128 = s9.wrapping_sub((1i128));
+    let s13: i128 = rt::shl_int((1i128), s12);
+    v[14] = b.konst(Width::new(128), (s13) as u128);
+    v[15] = b.bin(BinOp::Add, v[11], v[14]);
+    v[16] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T27);
+    st.v_set(b, s5 as u32, v[20], None);
     Ok(())
 }
 
@@ -6183,7 +6093,7 @@ pub(super) fn SRSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 24];
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::SRSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6193,27 +6103,19 @@ pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    v[15] = b.sext(v[13], Width::W128);
-    let s16: i128 = s12.wrapping_sub((1i128));
-    let s17: i128 = rt::shl_int((1i128), s16);
-    v[18] = b.konst(Width::new(128), (s17) as u128);
-    v[19] = b.bin(BinOp::Add, v[15], v[18]);
-    v[20] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T25);
-    if s9 {
-        st.v_set(b, s5 as u32, v[23], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    v[12] = b.sext(v[10], Width::W128);
+    let s13: i128 = s9.wrapping_sub((1i128));
+    let s14: i128 = rt::shl_int((1i128), s13);
+    v[15] = b.konst(Width::new(128), (s14) as u128);
+    v[16] = b.bin(BinOp::Add, v[12], v[15]);
+    v[17] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T28);
+    st.v_set(b, s5 as u32, v[20], None);
     Ok(())
 }
 
@@ -6221,7 +6123,7 @@ pub(super) fn SRSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 20];
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::SSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6231,22 +6133,14 @@ pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = b.sext(v[13], Width::W128);
-    v[15] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T26);
-    if s9 {
-        st.v_set(b, s5 as u32, v[19], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = b.sext(v[10], Width::W128);
+    v[12] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T29);
+    st.v_set(b, s5 as u32, v[16], None);
     Ok(())
 }
 
@@ -6254,7 +6148,7 @@ pub(super) fn SSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn SSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 20];
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::SSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -6264,23 +6158,15 @@ pub(super) fn SSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    v[15] = b.sext(v[13], Width::W128);
-    v[16] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T27);
-    if s9 {
-        st.v_set(b, s5 as u32, v[19], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    v[12] = b.sext(v[10], Width::W128);
+    v[13] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T30);
+    st.v_set(b, s5 as u32, v[16], None);
     Ok(())
 }
 
@@ -7869,10 +7755,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
@@ -7882,7 +7767,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T7);
+            tab::run(b, &mut v, &T9);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7890,10 +7775,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -7903,7 +7787,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T8);
+            tab::run(b, &mut v, &T10);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7911,10 +7795,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
@@ -7924,7 +7807,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T8);
+            tab::run(b, &mut v, &T10);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7932,10 +7815,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7945,7 +7827,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7953,10 +7835,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7966,7 +7847,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7974,10 +7855,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -7987,7 +7867,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -7995,10 +7875,9 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
@@ -8008,7 +7887,7 @@ pub(super) fn UQRSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Res
             v[13] = b.konst(Width::new(128), (s12) as u128);
             v[14] = b.bin(BinOp::Add, v[10], v[13]);
             v[15] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T9);
+            tab::run(b, &mut v, &T11);
             st.set_qc(b, Some(v[33]));
             st.v_set(b, s4 as u32, v[34], None);
             Ok(())
@@ -8067,17 +7946,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((8i128));
             v[9] = st.v_read(b, s5 as u32, 8);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T10);
+            tab::run(b, &mut v, &T12);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8085,17 +7963,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T11);
+            tab::run(b, &mut v, &T13);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8103,17 +7980,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((16i128));
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T11);
+            tab::run(b, &mut v, &T13);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8121,17 +7997,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8139,17 +8014,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8157,17 +8031,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8175,17 +8048,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((32i128));
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T12);
+            tab::run(b, &mut v, &T14);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8193,17 +8065,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00400000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x8u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8211,17 +8082,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00480000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x9u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8229,17 +8099,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00500000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xau128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8247,17 +8116,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00580000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xbu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8265,17 +8133,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00600000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xcu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8283,17 +8150,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00680000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xdu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8301,17 +8167,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00700000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xeu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8319,17 +8184,16 @@ pub(super) fn UQSHL_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
         0x00780000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0xfu128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = s7.wrapping_sub((64i128));
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
             v[12] = rt::shl_int_ir(b, v[10], v[11]);
-            tab::run(b, &mut v, &T13);
+            tab::run(b, &mut v, &T15);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8356,16 +8220,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00080000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x1u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (16i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 16);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T21);
+            tab::run(b, &mut v, &T23);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8373,16 +8236,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00100000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x2u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T22);
+            tab::run(b, &mut v, &T24);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8390,16 +8252,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00180000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x3u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (32i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 32);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T22);
+            tab::run(b, &mut v, &T24);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8407,16 +8268,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00200000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x4u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8424,16 +8284,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00280000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x5u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8441,16 +8300,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00300000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x6u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8458,16 +8316,15 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
         0x00380000 => {
             let s1: u128 = (w >> 0) & 0x1f;
             let s2: u128 = (w >> 5) & 0x1f;
-            let s3: u128 = (w >> 16) & 0x7;
             let s4: i128 = s1 as i128;
             let s5: i128 = s2 as i128;
-            let s6: u128 = (0x7u128 << 3) | s3;
+            let s6: u128 = (w >> 16) & 0x7f;
             let s7: i128 = s6 as i128;
             let s8: i128 = (64i128).wrapping_sub(s7);
             v[9] = st.v_read(b, s5 as u32, 64);
             v[10] = b.zext(v[9], Width::W128);
             v[11] = b.konst(Width::new(128), (s8) as u128);
-            tab::run(b, &mut v, &T23);
+            tab::run(b, &mut v, &T25);
             st.set_qc(b, Some(v[29]));
             st.v_set(b, s4 as u32, v[30], None);
             Ok(())
@@ -8512,7 +8369,7 @@ pub(super) fn UQSHRN_asisdshf_N(word: u32, b: &mut Builder, st: &mut St) -> Resu
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 24];
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::URSHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8522,26 +8379,18 @@ pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = b.zext(v[13], Width::W128);
-    let s15: i128 = s12.wrapping_sub((1i128));
-    let s16: i128 = rt::shl_int((1i128), s15);
-    v[17] = b.konst(Width::new(128), (s16) as u128);
-    v[18] = b.bin(BinOp::Add, v[14], v[17]);
-    v[19] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T24);
-    if s9 {
-        st.v_set(b, s5 as u32, v[23], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = b.zext(v[10], Width::W128);
+    let s12: i128 = s9.wrapping_sub((1i128));
+    let s13: i128 = rt::shl_int((1i128), s12);
+    v[14] = b.konst(Width::new(128), (s13) as u128);
+    v[15] = b.bin(BinOp::Add, v[11], v[14]);
+    v[16] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T27);
+    st.v_set(b, s5 as u32, v[20], None);
     Ok(())
 }
 
@@ -8549,7 +8398,7 @@ pub(super) fn URSHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 24];
+    let mut v = vec![relift_ir::Value(0); 21];
     const ENC: Encoding = Encoding::URSRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8559,27 +8408,19 @@ pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    v[15] = b.zext(v[13], Width::W128);
-    let s16: i128 = s12.wrapping_sub((1i128));
-    let s17: i128 = rt::shl_int((1i128), s16);
-    v[18] = b.konst(Width::new(128), (s17) as u128);
-    v[19] = b.bin(BinOp::Add, v[15], v[18]);
-    v[20] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T25);
-    if s9 {
-        st.v_set(b, s5 as u32, v[23], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    v[12] = b.zext(v[10], Width::W128);
+    let s13: i128 = s9.wrapping_sub((1i128));
+    let s14: i128 = rt::shl_int((1i128), s13);
+    v[15] = b.konst(Width::new(128), (s14) as u128);
+    v[16] = b.bin(BinOp::Add, v[12], v[15]);
+    v[17] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T28);
+    st.v_set(b, s5 as u32, v[20], None);
     Ok(())
 }
 
@@ -8587,7 +8428,7 @@ pub(super) fn URSRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Resul
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 20];
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::USHR_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8597,22 +8438,14 @@ pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = b.zext(v[13], Width::W128);
-    v[15] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T26);
-    if s9 {
-        st.v_set(b, s5 as u32, v[19], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = b.zext(v[10], Width::W128);
+    v[12] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T29);
+    st.v_set(b, s5 as u32, v[16], None);
     Ok(())
 }
 
@@ -8620,7 +8453,7 @@ pub(super) fn USHR_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
 ///
 /// Cut: ENV, V_read, V_set.
 pub(super) fn USRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
-    let mut v = vec![relift_ir::Value(0); 20];
+    let mut v = vec![relift_ir::Value(0); 17];
     const ENC: Encoding = Encoding::USRA_asisdshf_R;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
@@ -8630,23 +8463,15 @@ pub(super) fn USRA_asisdshf_R(word: u32, b: &mut Builder, st: &mut St) -> Result
     let s4: u128 = (w >> 19) & 0xf;
     let s5: i128 = s1 as i128;
     let s6: i128 = s2 as i128;
-    let s7: u128 = (s4 >> 3) & 0x1;
-    let s8: bool = s7 != 0x1u128;
-    if s8 {
-        return Err(LiftError::Undefined(ENC));
-    }
-    let s9: bool = !s8;
-    let s10: u128 = (s4 << 3) | s3;
-    let s11: i128 = s10 as i128;
-    let s12: i128 = (128i128).wrapping_sub(s11);
-    v[13] = st.v_read(b, s6 as u32, 64);
-    v[14] = st.v_read(b, s5 as u32, 64);
-    v[15] = b.zext(v[13], Width::W128);
-    v[16] = b.konst(Width::new(128), (s12) as u128);
-    tab::run(b, &mut v, &T27);
-    if s9 {
-        st.v_set(b, s5 as u32, v[19], None);
-    }
+    let s7: u128 = (s4 << 3) | s3;
+    let s8: i128 = s7 as i128;
+    let s9: i128 = (128i128).wrapping_sub(s8);
+    v[10] = st.v_read(b, s6 as u32, 64);
+    v[11] = st.v_read(b, s5 as u32, 64);
+    v[12] = b.zext(v[10], Width::W128);
+    v[13] = b.konst(Width::new(128), (s9) as u128);
+    tab::run(b, &mut v, &T30);
+    st.v_set(b, s5 as u32, v[16], None);
     Ok(())
 }
 
@@ -8711,12 +8536,24 @@ static T2: [Op; 2] = [Op::Konst(7, Width::new(64), 0x0u128), Op::Concat(8, 7, 6)
 
 /// Table 3.
 static T3: [Op; 2] = [
-    Op::Bin(20, BinOp::And, 14, 19),
-    Op::Bin(21, BinOp::Or, 20, 17),
+    Op::Extract(12, 11, 0, Width::new(64)),
+    Op::Bin(13, BinOp::Shl, 10, 12),
 ];
 
 /// Table 4.
-static T4: [Op; 15] = [
+static T4: [Op; 2] = [
+    Op::Extract(14, 13, 0, Width::new(64)),
+    Op::Bin(15, BinOp::Shl, 10, 14),
+];
+
+/// Table 5.
+static T5: [Op; 2] = [
+    Op::Bin(18, BinOp::And, 11, 17),
+    Op::Bin(19, BinOp::Or, 18, 15),
+];
+
+/// Table 6.
+static T6: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 127u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8742,8 +8579,8 @@ static T4: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(8)),
 ];
 
-/// Table 5.
-static T5: [Op; 15] = [
+/// Table 7.
+static T7: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 32767u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8769,8 +8606,8 @@ static T5: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(16)),
 ];
 
-/// Table 6.
-static T6: [Op; 15] = [
+/// Table 8.
+static T8: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 2147483647u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8796,8 +8633,8 @@ static T6: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(32)),
 ];
 
-/// Table 7.
-static T7: [Op; 15] = [
+/// Table 9.
+static T9: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 255u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8815,8 +8652,8 @@ static T7: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(8)),
 ];
 
-/// Table 8.
-static T8: [Op; 15] = [
+/// Table 10.
+static T10: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 65535u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8834,8 +8671,8 @@ static T8: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(16)),
 ];
 
-/// Table 9.
-static T9: [Op; 15] = [
+/// Table 11.
+static T11: [Op; 15] = [
     Op::Bin(16, BinOp::AShr, 14, 15),
     Op::Konst(17, Width::new(128), 4294967295u128),
     Op::Cmp(18, CmpOp::Slt, 17, 16),
@@ -8853,8 +8690,8 @@ static T9: [Op; 15] = [
     Op::Extract(34, 31, 0, Width::new(32)),
 ];
 
-/// Table 10.
-static T10: [Op; 14] = [
+/// Table 12.
+static T12: [Op; 14] = [
     Op::Konst(13, Width::new(128), 255u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(16, Width::new(128), 0u128),
@@ -8871,8 +8708,8 @@ static T10: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(8)),
 ];
 
-/// Table 11.
-static T11: [Op; 14] = [
+/// Table 13.
+static T13: [Op; 14] = [
     Op::Konst(13, Width::new(128), 65535u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(16, Width::new(128), 0u128),
@@ -8889,8 +8726,8 @@ static T11: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(16)),
 ];
 
-/// Table 12.
-static T12: [Op; 14] = [
+/// Table 14.
+static T14: [Op; 14] = [
     Op::Konst(13, Width::new(128), 4294967295u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(16, Width::new(128), 0u128),
@@ -8907,8 +8744,8 @@ static T12: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(32)),
 ];
 
-/// Table 13.
-static T13: [Op; 14] = [
+/// Table 15.
+static T15: [Op; 14] = [
     Op::Konst(13, Width::new(128), 18446744073709551615u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(16, Width::new(128), 0u128),
@@ -8925,8 +8762,8 @@ static T13: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(64)),
 ];
 
-/// Table 14.
-static T14: [Op; 14] = [
+/// Table 16.
+static T16: [Op; 14] = [
     Op::Konst(13, Width::new(128), 127u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(
@@ -8951,8 +8788,8 @@ static T14: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(8)),
 ];
 
-/// Table 15.
-static T15: [Op; 14] = [
+/// Table 17.
+static T17: [Op; 14] = [
     Op::Konst(13, Width::new(128), 32767u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(
@@ -8977,8 +8814,8 @@ static T15: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(16)),
 ];
 
-/// Table 16.
-static T16: [Op; 14] = [
+/// Table 18.
+static T18: [Op; 14] = [
     Op::Konst(13, Width::new(128), 2147483647u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(
@@ -9003,8 +8840,8 @@ static T16: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(32)),
 ];
 
-/// Table 17.
-static T17: [Op; 14] = [
+/// Table 19.
+static T19: [Op; 14] = [
     Op::Konst(13, Width::new(128), 9223372036854775807u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
     Op::Konst(
@@ -9029,8 +8866,8 @@ static T17: [Op; 14] = [
     Op::Extract(30, 27, 0, Width::new(64)),
 ];
 
-/// Table 18.
-static T18: [Op; 15] = [
+/// Table 20.
+static T20: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 127u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9056,8 +8893,8 @@ static T18: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(8)),
 ];
 
-/// Table 19.
-static T19: [Op; 15] = [
+/// Table 21.
+static T21: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 32767u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9083,8 +8920,8 @@ static T19: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(16)),
 ];
 
-/// Table 20.
-static T20: [Op; 15] = [
+/// Table 22.
+static T22: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 2147483647u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9110,8 +8947,8 @@ static T20: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(32)),
 ];
 
-/// Table 21.
-static T21: [Op; 15] = [
+/// Table 23.
+static T23: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 255u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9129,8 +8966,8 @@ static T21: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(8)),
 ];
 
-/// Table 22.
-static T22: [Op; 15] = [
+/// Table 24.
+static T24: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 65535u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9148,8 +8985,8 @@ static T22: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(16)),
 ];
 
-/// Table 23.
-static T23: [Op; 15] = [
+/// Table 25.
+static T25: [Op; 15] = [
     Op::Bin(12, BinOp::AShr, 10, 11),
     Op::Konst(13, Width::new(128), 4294967295u128),
     Op::Cmp(14, CmpOp::Slt, 13, 12),
@@ -9167,32 +9004,38 @@ static T23: [Op; 15] = [
     Op::Extract(30, 27, 0, Width::new(32)),
 ];
 
-/// Table 24.
-static T24: [Op; 4] = [
-    Op::Bin(20, BinOp::AShr, 18, 19),
-    Op::Extract(21, 20, 0, Width::new(64)),
-    Op::Konst(22, Width::new(64), 0x0u128),
-    Op::Bin(23, BinOp::Add, 22, 21),
-];
-
-/// Table 25.
-static T25: [Op; 3] = [
-    Op::Bin(21, BinOp::AShr, 19, 20),
-    Op::Extract(22, 21, 0, Width::new(64)),
-    Op::Bin(23, BinOp::Add, 14, 22),
-];
-
 /// Table 26.
-static T26: [Op; 4] = [
-    Op::Bin(16, BinOp::AShr, 14, 15),
-    Op::Extract(17, 16, 0, Width::new(64)),
-    Op::Konst(18, Width::new(64), 0x0u128),
-    Op::Bin(19, BinOp::Add, 18, 17),
+static T26: [Op; 2] = [
+    Op::Extract(14, 13, 0, Width::new(64)),
+    Op::Bin(15, BinOp::LShr, 10, 14),
 ];
 
 /// Table 27.
-static T27: [Op; 3] = [
+static T27: [Op; 4] = [
     Op::Bin(17, BinOp::AShr, 15, 16),
     Op::Extract(18, 17, 0, Width::new(64)),
-    Op::Bin(19, BinOp::Add, 14, 18),
+    Op::Konst(19, Width::new(64), 0x0u128),
+    Op::Bin(20, BinOp::Add, 19, 18),
+];
+
+/// Table 28.
+static T28: [Op; 3] = [
+    Op::Bin(18, BinOp::AShr, 16, 17),
+    Op::Extract(19, 18, 0, Width::new(64)),
+    Op::Bin(20, BinOp::Add, 11, 19),
+];
+
+/// Table 29.
+static T29: [Op; 4] = [
+    Op::Bin(13, BinOp::AShr, 11, 12),
+    Op::Extract(14, 13, 0, Width::new(64)),
+    Op::Konst(15, Width::new(64), 0x0u128),
+    Op::Bin(16, BinOp::Add, 15, 14),
+];
+
+/// Table 30.
+static T30: [Op; 3] = [
+    Op::Bin(14, BinOp::AShr, 12, 13),
+    Op::Extract(15, 14, 0, Width::new(64)),
+    Op::Bin(16, BinOp::Add, 11, 15),
 ];

@@ -28,7 +28,7 @@ pub(super) fn Mfc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v6 = b.cmp(CmpOp::Eq, v4, v5);
     let v7 = st.fpr(b, (s2) as u8);
     let v8 = b.extract(v7, 0, Width::new(32));
-    let s10: u128 = (s2 >> 0) & 0x1;
+    let s10: u128 = (w >> 11) & 0x1;
     let s11: bool = s10 == 0x1u128;
     let s12: u128 = s2 & 0x1eu128;
     let v13 = st.fpr(b, (s12) as u8);
@@ -106,7 +106,7 @@ pub(super) fn Mtc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v11 = b.concat(v10, v4);
     st.set_fpr(b, (s2) as u8, v11, Some(v8));
     let v12 = b.not(v8);
-    let s13: u128 = (s2 >> 0) & 0x1;
+    let s13: u128 = (w >> 11) & 0x1;
     let s14: bool = s13 == 0x1u128;
     let s15: u128 = s2 & 0x1eu128;
     let s16: u128 = s2 & 0x1eu128;
@@ -2777,7 +2777,7 @@ pub(super) fn Lwc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.set_fpr(b, (s2) as u8, v22, Some(v19));
     let v23 = b.not(v18);
     let v24 = b.and(v12, v23);
-    let s25: u128 = (s2 >> 0) & 0x1;
+    let s25: u128 = (w >> 16) & 0x1;
     let s26: bool = s25 == 0x1u128;
     let s27: u128 = s2 & 0x1eu128;
     let s28: u128 = s2 & 0x1eu128;
@@ -2861,7 +2861,7 @@ pub(super) fn Swc1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v17 = b.cmp(CmpOp::Eq, v15, v16);
     let v19 = st.fpr(b, (s2) as u8);
     let v20 = b.extract(v19, 0, Width::new(32));
-    let s23: u128 = (s2 >> 0) & 0x1;
+    let s23: u128 = (w >> 16) & 0x1;
     let s24: bool = s23 == 0x1u128;
     let s25: u128 = s2 & 0x1eu128;
     let v26 = st.fpr(b, (s25) as u8);
