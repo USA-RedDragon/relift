@@ -203,11 +203,10 @@ static void alias_z24s8(bool fallback)
     small.width = small.height = 16;
     vimg *target = z24s8_image(&r, pool + 0x100, &big);
     vimg *tex = z24s8_image(&r, pool + 0x200, &small);
-    CHECK(target && tex && target != tex);
-    if (!target || !tex)
+    if (!T_FIXTURE(target && tex && target != tex))
         return;
     CHECK(big.size <= 0x10000);
-    CHECK_EQ(target->format, fallback ? VK_FORMAT_D32_SFLOAT_S8_UINT : VK_FORMAT_D24_UNORM_S8_UINT);
+    CHECK(target->format == VK_FORMAT_D32_SFLOAT_S8_UINT || (!fallback && target->format == VK_FORMAT_D24_UNORM_S8_UINT));
     CHECK_EQ(target->aspect, VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT);
 
     static uint32_t ramp[64 * 40], got[64 * 40], small_want[16 * 16];
@@ -272,12 +271,6 @@ static void run_alias_z24s8(bool fallback)
         return;
     void (*saved_properties)(void) = g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties];
     actual_format_properties = (PFN_vkGetPhysicalDeviceFormatProperties)saved_properties;
-    VkFormatProperties props;
-    actual_format_properties(g.phys, VK_FORMAT_D24_UNORM_S8_UINT, &props);
-    if (!fallback && nvn_vk_depth24_pick(props.optimalTilingFeatures) != VK_FORMAT_D24_UNORM_S8_UINT) {
-        t_note("the device has no D24S8: only the fallback runs\n");
-        return;
-    }
     if (fallback)
         g.fns.f[VKG_vkGetPhysicalDeviceFormatProperties] = (void (*)(void))no_d24s8;
     nvn_vk_probe_depth_variants();

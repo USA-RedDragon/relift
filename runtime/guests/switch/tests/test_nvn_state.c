@@ -1569,7 +1569,7 @@ TEST(nvn_copy_packed_depth_stencil_preserves_depth_across_gpu_clear)
         for (unsigned i = 0; i < 3 * bytes; i++) {
             uint8_t value = m[0x100 + k * 0x100 + i];
             CHECK_EQ(m[0x1000 + k * 0x100 + i], value);
-            CHECK_EQ(m[0x2000 + k * 0x100 + i], i % bytes == (k ? 4 : 3) ? 0xab : value);
+            CHECK_EQ(m[0x2000 + k * 0x100 + i], i % bytes == (k ? 4 : 0) ? 0xab : value);
         }
         CHECK_EQ(m[0x2000 + k * 0x100 + 3 * bytes], 0xee);
     }

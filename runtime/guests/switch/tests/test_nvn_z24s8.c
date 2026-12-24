@@ -68,16 +68,15 @@ TEST(nvn_z24s8_float_host_round_trips_every_depth)
 {
     enum { N = 4096 };
     static uint8_t texels[N * 4], back[N * 4], depth[N * 4], stencil[N];
-    for (uint32_t base = 0; base < 1u << 24; base += N) {
+    uint32_t bad = 0;
+    for (uint32_t base = 0; base < 1u << 24 && !bad; base += N) {
         for (uint32_t i = 0; i < N; i++) {
             uint32_t w = (base + i) << 8 | (i & 0xff);
             memcpy(texels + 4 * i, &w, 4);
         }
         nvn_z24s8_split(texels, N, true, depth, stencil);
         nvn_z24s8_join(depth, stencil, N, true, back);
-        if (memcmp(texels, back, sizeof back)) {
-            CHECK(false);
-            return;
-        }
+        bad = memcmp(texels, back, sizeof back) ? base + 1 : 0;
     }
+    CHECK_EQ(bad, 0u);
 }
