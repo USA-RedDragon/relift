@@ -7,7 +7,6 @@ xbox360	Xbox 360	Xenon (PowerPC, 3 cores), Xenos	Planned; not on main.
 dreamcast	Dreamcast	SH-4, ARM7 (AICA), PowerVR2	Planned; not on main.	
 nes	NES and Famicom	6502 (2A03)	Planned; not on main.	
 snes	SNES and Super Famicom	65C816, SPC700	Planned; not on main.	
-saturn	Saturn	SH-2 x2, 68000 (SCSP), SCU DSP	Planned; not on main.	
 ps4	PlayStation 4	x86-64 (Jaguar), GCN	Planned; not on main.	
 ps5	PlayStation 5	x86-64 (Zen 2), RDNA 2	Planned; not on main. Library functions and the AGC graphics API have no public spec yet.	
 xboxone	Xbox One	x86-64 (Jaguar), GCN	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	

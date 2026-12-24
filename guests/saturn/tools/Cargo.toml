@@ -1,0 +1,32 @@
+[package]
+name = "relift-saturn-tools"
+description = "`relift-saturn`: prints a Saturn disc's IP.BIN header, track table and 1st read file as text or JSON, and lists or extracts the ISO 9660 files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-saturn-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+relift-saturn-formats = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-saturn"
+path = "src/bin/relift-saturn.rs"
+test = false

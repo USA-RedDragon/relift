@@ -1,0 +1,25 @@
+[package]
+name = "relift-saturn-formats"
+description = "Sega Saturn disc import: ISO, BIN/CUE and raw sector readers with the track table, the IP.BIN system area header, and the ISO 9660 tree with the 1st read file; reads bytes only, CHD is not read"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+iso9660 = { workspace = true }
+rcue = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

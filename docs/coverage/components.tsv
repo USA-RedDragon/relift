@@ -106,6 +106,8 @@ guests/ps3/guest	ps3	Cell PPE instructions
 guests/ps3/guest	ps3	Cell SPU instructions	
 guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only
 guests/psp/guest	psp	Allegrex instructions	
+guests/saturn/formats	-		disc image import, no spec table for Saturn yet
+guests/saturn/tools	-		command line tool over the disc formats crate
 guests/sms/analyze	-		function discovery tool for lifting, no platform part
 guests/sms/formats	sms	Cartridge and mappers	
 guests/sms/guest	sms	Z80 opcodes	
