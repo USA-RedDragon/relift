@@ -726,6 +726,18 @@ static int32_t sema_create(rl_psp *m, rl_ctx *c)
     return (int32_t)o->uid;
 }
 
+/** @brief What a semaphore's count would be after its waiters took what `count` can serve. */
+static int64_t sema_left(rl_psp *m, rl_psp_obj *o, int64_t count)
+{
+    rl_psp_thread *t = NULL;
+    for (;;) {
+        t = next_waiter(m, PSP_WAIT_SEMA, o->uid, o->attr & 0x100u, t);
+        if (!t || (int64_t)t->wa > count)
+            return count;
+        count -= t->wa;
+    }
+}
+
 static bool sema_serve(rl_psp *m, rl_psp_obj *o)
 {
     bool any = false;
@@ -1284,7 +1296,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(PSP_UNKNOWN_SEMID);
         int32_t n = (int32_t)a1;
         int64_t after = (int64_t)o->count + n;
-        if (after > o->max)
+        if (sema_left(m, o, after) > o->max)
             RET(PSP_SEMA_OVF);
         o->count = (int32_t)after;
         rl_psp_ret(c, 0);
