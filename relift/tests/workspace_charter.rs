@@ -1365,6 +1365,7 @@ const CHARTERS: &[Charter] = &[
             "nod",
             "relift-cpu-arm32-analyze",
             "relift-cpu-ppc",
+            "relift-cpu-tlcs900h",
             "relift-cpu-x86",
             "relift-cpu-z80",
             "relift-testguest",

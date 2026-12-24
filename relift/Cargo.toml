@@ -100,6 +100,7 @@ nod = { workspace = true }
 relift-testguest = { workspace = true }
 relift-cpu-arm32-analyze = { workspace = true }
 relift-cpu-ppc = { workspace = true }
+relift-cpu-tlcs900h = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
 

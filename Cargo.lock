@@ -1690,6 +1690,7 @@ dependencies = [
  "relift-cpu-arm64",
  "relift-cpu-ppc",
  "relift-cpu-sm83",
+ "relift-cpu-tlcs900h",
  "relift-cpu-x86",
  "relift-cpu-z80",
  "relift-diff",
