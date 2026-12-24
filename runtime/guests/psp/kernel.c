@@ -129,10 +129,24 @@ static void make_ready(rl_psp *m, rl_psp_thread *t, bool head)
     t->seq = head ? --m->head_seq : ++m->tail_seq;
 }
 
+/** @brief An event flag wait that ends unserved still writes the pattern it ended with. */
+static void evf_end_bits(rl_psp *m, rl_psp_thread *t)
+{
+    if (t->wait_type != PSP_WAIT_EVF || !t->wc)
+        return;
+    for (unsigned i = 0; i < RL_PSP_OBJECTS; i++)
+        if (m->objs[i].uid == t->wait_id && (m->objs[i].kind == PSP_OBJ_EVF || m->objs[i].kind == PSP_OBJ_FREE)) {
+            rl_psp_wr32(m, t->wc, (uint32_t)m->objs[i].count);
+            return;
+        }
+}
+
 static void end_wait(rl_psp *m, rl_psp_thread *t, int32_t result)
 {
     if (!t->waiting)
         return;
+    if (result != 0)
+        evf_end_bits(m, t);
     t->waiting = false;
     t->woken = true;
     t->wait_result = result;
