@@ -1,0 +1,29 @@
+[package]
+name = "relift-psp"
+description = "The PlayStation Portable guest: the Allegrex frontend for the runtime's PSP layer (RAM, the scratchpad and VRAM as plain memory, calls that open host frames, import stubs as HLE calls by library and NID) and a decrypted ELF or PRX module relocated at a fixed base and lifted by discovery"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-mips = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-psp-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

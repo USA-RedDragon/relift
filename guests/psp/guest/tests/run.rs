@@ -1,0 +1,201 @@
+//! PSP modules lifted to C, built with the runtime's PSP layer and run
+//! headless: what they print through the firmware's stdout must equal the
+//! expected output byte for byte, and their exit status must be the one
+//! they pass to the firmware.
+//!
+//! `tests/data/hello.prx` is relift's own MIT fixture (`hello.c` beside it,
+//! built with pspdev as its README says).
+
+use std::path::{Path, PathBuf};
+
+use relift_psp::program::{PRX_BASE, Program, lift};
+
+fn manifest() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// The runtime libraries the harness links, built once per test process.
+fn runtime_libs() -> &'static [PathBuf] {
+    static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| {
+        let rt = manifest().join("../../../runtime");
+        let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-rtb");
+        let libs: Vec<PathBuf> = [
+            "librelift_psp.a",
+            "librelift_allegrex.a",
+            "librelift_core.a",
+        ]
+        .iter()
+        .map(|n| build.join(n))
+        .collect();
+        let mk = relift_proc::command("make")
+            .arg("-C")
+            .arg(&rt)
+            .arg("-j8")
+            .arg(format!("BUILD={}", build.display()))
+            .args(&libs)
+            .output()
+            .expect("runs make");
+        assert!(
+            mk.status.success(),
+            "{}",
+            String::from_utf8_lossy(&mk.stderr)
+        );
+        libs
+    })
+}
+
+fn host_ldlibs() -> Vec<String> {
+    let out = relift_proc::command("make")
+        .arg("-s")
+        .arg("-C")
+        .arg(manifest().join("../../../runtime"))
+        .arg("print-ldlibs")
+        .output()
+        .expect("runs make");
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The outcome of one program.
+struct Run {
+    /// What it printed to stdout.
+    stdout: Vec<u8>,
+    /// What it printed to stderr.
+    stderr: String,
+    /// Its exit status.
+    status: Option<i32>,
+    /// Instructions that did not lift.
+    failed: usize,
+}
+
+/// Lifts the module at `file`, builds it with the harness under `name`
+/// using `zig cc` and runs it.
+fn run(name: &str, file: &Path) -> Run {
+    let bytes = std::fs::read(file).expect("reads the module");
+    let p = Program::load(&file.display().to_string(), &bytes).expect("a PSP module");
+    let l = lift(&p);
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("psprun-{name}"));
+    std::fs::create_dir_all(&tmp).expect("makes the dir");
+    for f in &l.output.files {
+        relift_cache::write_if_changed(&tmp.join(&f.name), f.text.as_bytes()).expect("writes");
+    }
+    let image = tmp.join("image.bin");
+    relift_cache::write_if_changed(&image, &p.image).expect("writes the image");
+    let rt = manifest().join("../../../runtime");
+    let bin = tmp.join("psprun");
+    let mut cc = relift_proc::command("zig");
+    cc.args([
+        "cc",
+        "-std=c11",
+        "-O1",
+        "-D_GNU_SOURCE",
+        "-Wall",
+        "-Wno-unused-label",
+        "-fno-sanitize=undefined",
+    ]);
+    for d in [
+        "core/include",
+        "core",
+        "cpus/allegrex/include",
+        "cpus/allegrex",
+        "guests/psp",
+        "guests/psp/include",
+    ] {
+        cc.arg(format!("-I{}", rt.join(d).display()));
+    }
+    cc.arg(format!("-I{}", tmp.display()))
+        .arg(manifest().join("tests/harness.c"));
+    for f in l.output.files.iter().filter(|f| f.name.ends_with(".c")) {
+        cc.arg(tmp.join(&f.name));
+    }
+    let libs = runtime_libs();
+    cc.args(libs)
+        .args(libs)
+        .args(host_ldlibs())
+        .args(["-lpthread", "-lm", "-ldl", "-o"])
+        .arg(&bin);
+    let out = cc.output().expect("runs zig cc");
+    assert!(
+        out.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut child = relift_proc::command(&bin)
+        .arg(&image)
+        .arg(format!("{:#x}", p.base))
+        .arg(format!("{:#x}", p.entry))
+        .arg(format!("{:#x}", p.gp))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let start = std::time::Instant::now();
+    while child.try_wait().expect("waits").is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().expect("stops the harness after 60 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let out = child.wait_with_output().expect("reads its output");
+    Run {
+        stdout: out.stdout,
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        status: out.status.code(),
+        failed: l.failed,
+    }
+}
+
+#[test]
+fn hello_loads_at_the_user_base_with_its_imports_resolved() {
+    let bytes = std::fs::read(manifest().join("tests/data/hello.prx")).expect("reads");
+    let p = Program::load("hello.prx", &bytes).expect("a PSP module");
+    assert!(p.prx);
+    assert_eq!(p.base, PRX_BASE);
+    assert_eq!(p.name, "relift_hello");
+    let mut names: Vec<&str> = p
+        .imports
+        .iter()
+        .map(|i| i.known.map_or("?", |k| k.name))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        [
+            "sceIoWrite",
+            "sceKernelCreateCallback",
+            "sceKernelExitGame",
+            "sceKernelExitGameWithStatus",
+            "sceKernelRegisterExitCallback",
+            "sceKernelStdout",
+        ]
+    );
+    let l = lift(&p);
+    assert_eq!(l.failed, 0, "{:?}", l.failures);
+    assert!(l.unknown_imports.is_empty());
+    let table = l
+        .output
+        .files
+        .iter()
+        .find(|f| f.name == "psp_imports.c")
+        .expect("the import table");
+    assert!(table.text.contains("RL_PSP_HLE_IO_WRITE"));
+}
+
+#[test]
+fn hello_prints_and_exits_with_its_status() {
+    let r = run("hello", &manifest().join("tests/data/hello.prx"));
+    let want = std::fs::read(manifest().join("tests/data/hello.expected")).expect("reads");
+    assert_eq!(r.failed, 0);
+    assert!(
+        r.stdout == want,
+        "stdout differs ({} vs {} bytes); stderr: {}\n{}",
+        r.stdout.len(),
+        want.len(),
+        r.stderr,
+        String::from_utf8_lossy(&r.stdout)
+    );
+    assert_eq!(r.status, Some(7), "stderr: {}", r.stderr);
+}

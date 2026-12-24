@@ -88,6 +88,7 @@ const STANDALONE: &[&str] = &[
     "relift-linux-thunkgen",
     "relift-n64-tools",
     "relift-ps2",
+    "relift-psp",
     "relift-wiiu-formats",
     "relift-rtjit",
     "relift-nds-tools",
@@ -1097,6 +1098,20 @@ const CHARTERS: &[Charter] = &[
             "relift-ps3-formats",
         ],
         dev: &["relift-cache", "relift-cpu-spu", "relift-ir", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-psp",
+        why: "the PlayStation Portable guest: the Allegrex frontend for the runtime's PSP layer and a decrypted ELF or PRX relocated at a fixed base, lifted by discovery with import stubs as HLE calls; not yet reached from the relift binary",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-mips",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-psp-formats",
+        ],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

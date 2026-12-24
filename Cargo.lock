@@ -2870,6 +2870,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-psp"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-cpu-mips",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "relift-psp-formats",
+]
+
+[[package]]
 name = "relift-psp-formats"
 version = "0.0.0"
 dependencies = [

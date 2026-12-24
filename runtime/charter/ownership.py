@@ -79,6 +79,7 @@ def compiler(unit):
         "nds": "arm32",
         "ps1": "r3000a",
         "ps2": "r5900",
+        "psp": "allegrex",
         "wiiu": "ppc",
     }.get(guest)
     if cpu:

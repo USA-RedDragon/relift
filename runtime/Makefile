@@ -172,6 +172,8 @@ SPU_INC := $(CORE_INC) -Icpus/spu/include -Icpus/spu
 WIIU_INC := $(PPC_INC) -Iguests/wiiu -Igpuapi/vk/gen $(if $(R700_LIB),-DRL_WIIU_R700 -I../gpus/r700c/include)
 R5900_INC := $(CORE_INC) -Icpus/r5900/include -Icpus/r5900
 PS2_INC = $(R5900_INC) -Iguests/ps2 -Iguests/ps2/include
+ALLEGREX_INC := $(CORE_INC) -Icpus/allegrex/include -Icpus/allegrex
+PSP_INC = $(ALLEGREX_INC) -Iguests/psp -Iguests/psp/include
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
 NDS_INC := $(ARM32_INC) -Iguests/nds
 ZSTD_DEFS := -DZSTDLIB_VISIBLE= -DZSTDLIB_HIDDEN=
@@ -255,6 +257,10 @@ R5900_SRCS := $(wildcard cpus/r5900/*.c)
 R5900_HDRS := $(CORE_HDRS) $(wildcard cpus/r5900/include/relift/r5900/*.h cpus/r5900/*.h)
 PS2_SRCS := $(wildcard guests/ps2/*.c)
 PS2_HDRS := $(R5900_HDRS) $(wildcard guests/ps2/*.h guests/ps2/include/relift/ps2/*.h)
+ALLEGREX_SRCS := $(wildcard cpus/allegrex/*.c)
+ALLEGREX_HDRS := $(CORE_HDRS) $(wildcard cpus/allegrex/include/relift/allegrex/*.h cpus/allegrex/*.h)
+PSP_SRCS := $(wildcard guests/psp/*.c)
+PSP_HDRS := $(ALLEGREX_HDRS) $(wildcard guests/psp/*.h guests/psp/include/relift/psp/*.h)
 PS1R_SRCS := $(wildcard guests/ps1/run/*.c)
 PS1R_HDRS := $(R3000A_HDRS) $(PS1_HDRS) $(wildcard guests/ps1/run/*.h guests/ps1/run/include/relift/ps1/*.h)
 N64R_INC := $(MIPS_INC) -Icpus/rsp -Icpus/rsp/include -Iguests/n64 -Iguests/n64/run -Iguests/n64/run/include
@@ -385,6 +391,8 @@ PS1_TEST_OBJS := $(call obj,$(PS1_TEST_SRCS))
 R3000A_OBJS := $(call obj,$(R3000A_SRCS))
 R5900_OBJS := $(call obj,$(R5900_SRCS))
 PS2_OBJS := $(call obj,$(PS2_SRCS))
+ALLEGREX_OBJS := $(call obj,$(ALLEGREX_SRCS))
+PSP_OBJS := $(call obj,$(PSP_SRCS))
 R3000A_TEST_OBJS := $(call obj,$(R3000A_TEST_SRCS))
 PS1R_OBJS := $(call obj,$(PS1R_SRCS))
 N64R_OBJS := $(call obj,$(N64R_SRCS))
@@ -441,6 +449,8 @@ PS1_LIB := $(BUILD)/librelift_ps1.a
 R3000A_LIB := $(BUILD)/librelift_r3000a.a
 R5900_LIB := $(BUILD)/librelift_r5900.a
 PS2_LIB := $(BUILD)/librelift_ps2.a
+ALLEGREX_LIB := $(BUILD)/librelift_allegrex.a
+PSP_LIB := $(BUILD)/librelift_psp.a
 PS1R_LIB := $(BUILD)/librelift_ps1_run.a
 N64R_LIB := $(BUILD)/librelift_n64_run.a
 NDSR_LIB := $(BUILD)/librelift_nds_run.a
@@ -518,8 +528,8 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
 .PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
-libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
+libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 portable: $(PORTABLE)
 
 .PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds
@@ -767,6 +777,12 @@ $(R5900_OBJS): $(BUILD)/obj/%.o: %.c $(R5900_HDRS)
 $(PS2_OBJS): $(BUILD)/obj/%.o: %.c $(PS2_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PS2_INC) $(CFLAGS) -c $< -o $@
+$(ALLEGREX_OBJS): $(BUILD)/obj/%.o: %.c $(ALLEGREX_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ALLEGREX_INC) $(CFLAGS) -c $< -o $@
+$(PSP_OBJS): $(BUILD)/obj/%.o: %.c $(PSP_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PSP_INC) $(CFLAGS) -c $< -o $@
 
 $(R3000A_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(R3000A_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -872,6 +888,8 @@ $(PS1_LIB): $(PS1_OBJS)
 $(R3000A_LIB): $(R3000A_OBJS)
 $(R5900_LIB): $(R5900_OBJS)
 $(PS2_LIB): $(PS2_OBJS)
+$(ALLEGREX_LIB): $(ALLEGREX_OBJS)
+$(PSP_LIB): $(PSP_OBJS)
 $(PS1R_LIB): $(PS1R_OBJS)
 $(GC_LIB): $(GC_OBJS)
 $(GCR_LIB): $(GCR_OBJS)
@@ -879,7 +897,7 @@ $(N64R_LIB): $(N64R_OBJS)
 $(NDS_LIB): $(NDS_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(NDS_LIB) $(NDSR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
