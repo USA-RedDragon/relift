@@ -386,13 +386,33 @@ static uint64_t w_hold(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
-enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_N };
+/** Ends its budget, then signals the event of handles[15] and makes one more svc; ok[i]: it kept its core throughout. */
+static uint64_t w_signal_keep(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    int i = idx_of(c);
+    hos_thread *t = hos_current();
+    S.cpu[i] = cpu_now(c);
+    __atomic_store_n(&c->time.budget, 0, __ATOMIC_RELAXED);
+    uint64_t slice = t->slice_ns;
+    bool signalled = svc_c(c, SVC_SIGNAL_EVENT, S.handles[15], 0, 0, 0) == 0;
+    bool kept = t->cur_core == S.cpu[i] && t->slice_ns == slice;
+    host_wait_flag(&S.flag[i + 1]);
+    __atomic_store_n(&c->time.budget, 0, __ATOMIC_RELAXED);
+    t_svc(c, SVC_GET_SYSTEM_TICK, 0, 0, 0, 0, 0, 0);
+    S.ok[i] = signalled && kept && t->cur_core == S.cpu[i] && t->slice_ns == slice && cpu_now(c) == S.cpu[i];
+    set(&S.flag[i], 1);
+    return RL_OK;
+}
+
+enum { F_COUNT, F_FLAG, F_WAIT_EVENT, F_PING, F_PONG, F_MIGRATE, F_YIELD, F_FLAG_SLEEP, F_HOST_WAIT, F_LOCK, F_SLEEP_FLAG, F_RET_TWICE, F_NVN_HOLDER, F_NVN_WAITER, F_WAIT_EVENT_TID, F_ROUNDS, F_OVERLAP, F_HOLD, F_NVN_DRAINER, F_FLAG2, F_DEVICE_WAIT, F_HOST_SLEEP, F_SIGNAL_KEEP, F_N };
 
 static rl_ctx *setup_guest(rl_ctx *c, uint64_t *heap)
 {
     static rl_fn const fns[F_N] = { w_count,     w_flag, w_wait_event,     w_ping,     w_pong, w_migrate,
                                     w_yield,     w_flag_then_sleep, w_host_wait, w_lock, w_sleep_then_flag, w_ret_twice,
-                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2, w_device_wait, w_host_sleeps };
+                                    w_nvn_holder, w_nvn_waiter, w_wait_event_tid, w_rounds, w_overlap, w_hold, w_nvn_drainer, w_flag2, w_device_wait, w_host_sleeps,
+                                    w_signal_keep };
     uint64_t addrs[F_N];
     for (uint32_t k = 0; k < F_N; k++)
         addrs[k] = t_code(k);
@@ -634,6 +654,27 @@ TEST(a_thread_that_disabled_preemption_keeps_its_core_until_it_synchronizes)
     CHECK_EQ(get(&S.flag[0]), 1);
     CHECK_EQ(tls_u16(c, 0x102), 0);
     CHECK_EQ(join(c, heap, h), 0);
+}
+
+TEST(a_thread_that_signals_another_cores_waiter_keeps_its_own_core)
+{
+    uint64_t heap;
+    rl_ctx *c = setup(&heap);
+    CHECK_EQ(t_svc(c, SVC_CREATE_EVENT, 0, 0, 0, 0, 0, 0), 0);
+    S.handles[15] = (uint32_t)c->x[1];
+    *(uint32_t *)(void *)(t_mem() + S.event) = (uint32_t)c->x[2];
+    uint32_t w = spawn(c, heap, F_WAIT_EVENT, 1, 30, 2);
+    uint32_t s = spawn(c, heap, F_SIGNAL_KEEP, 0, 45, 1);
+    uint32_t l = spawn(c, heap, F_FLAG, 2, 50, 1);
+    CHECK_EQ(start(c, w), 0);
+    CHECK_EQ(start(c, s), 0);
+    CHECK_EQ(start(c, l), 0);
+    CHECK_EQ(join(c, heap, s), 0);
+    CHECK_EQ(join(c, heap, w), 0);
+    CHECK_EQ(join(c, heap, l), 0);
+    CHECK_EQ(S.ok[1], 1);
+    CHECK_EQ(S.cpu[0], 1);
+    CHECK_EQ(S.ok[0], 1);
 }
 
 TEST(a_thread_entry_that_returns_with_x30_set_goes_on_there)
