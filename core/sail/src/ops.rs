@@ -359,6 +359,27 @@ impl<C: Cpu> Gen<'_, C> {
         Ok(self.dy(K::Int, e))
     }
 
+    /// For a slice of the instruction word against a constant: `Some(true)`
+    /// when they differ in a bit of the word that is known, so they are
+    /// unequal whatever the unknown bits are; `None` otherwise.
+    fn known_bits_differ(&self, a: &V, b: &V) -> Option<bool> {
+        let (e, w, k) = match (a, b) {
+            (V::S(K::Bits(w), e, _), V::Bits(_, k)) | (V::Bits(_, k), V::S(K::Bits(w), e, _)) => {
+                (e, *w, *k)
+            }
+            _ => return None,
+        };
+        let lo = self.slices.get(e).copied()?;
+        if lo + w > 64 {
+            return None;
+        }
+        let m = (mask(w) as u64) << lo;
+        let known = (self.known & m) >> lo;
+        let value = (self.value & m) >> lo;
+        let k = k as u64;
+        (value & known != k & known).then_some(true)
+    }
+
     /// A comparison of two integers, bit vectors, booleans or enums.
     pub fn cmp(&mut self, op: Cmp, a: &V, b: &V) -> R<V> {
         let (a, b) = (self.defd(a), self.defd(b));
@@ -400,6 +421,12 @@ impl<C: Cpu> Gen<'_, C> {
             && x != y
         {
             return fail(format!("compare widths {x} {y}"));
+        }
+        if C::FOLD_KNOWN_BITS
+            && matches!(op, Cmp::Eq | Cmp::Ne)
+            && let Some(differ) = self.known_bits_differ(&a, &b)
+        {
+            return Ok(V::Bool(differ == (op == Cmp::Ne)));
         }
         let int = ka == crate::value::Kind::Int;
         if Self::level(&a).max(Self::level(&b)) == 1 {

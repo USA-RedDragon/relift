@@ -199,6 +199,13 @@ pub trait Cpu: Default + Sized {
     /// at run time; 0 refuses such loops. The CPU layer vouches that no
     /// loop of the model runs longer.
     const LOOP_UNROLL: usize = 0;
+
+    /// Whether `==` and `!=` of a slice of the instruction word and a
+    /// constant that differ in a known bit fold to a lift-time result
+    /// instead of a static condition on the unknown bits; a decoder that
+    /// compares the whole word with constants then needs no split on bits
+    /// the known ones already rule out.
+    const FOLD_KNOWN_BITS: bool = false;
 }
 
 /// The two arms of a branch for [`Gen::merge_branch`]: the locals and
