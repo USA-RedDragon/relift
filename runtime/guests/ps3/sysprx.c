@@ -6,11 +6,14 @@
  * descriptor's address, in table order as relift-ps3's Program::load gives
  * them. A call through a stub reaches the import's code address, which no
  * lifted code covers: the PowerPC layer's miss hook answers addresses in
- * the window only, with the import's implementation here by FNID, and an
- * FNID with none stops the program with its library and FNID.
+ * the window only, with the import's implementation here by FNID (cellGcmSys
+ * and the video-out functions of cellSysutil in gcm.c), and an FNID with
+ * none stops the program with its library and FNID. The RSX callback's code
+ * address (rsx.h) is answered the same way.
  */
 #include "ps3.h"
 #include "ppc.h"
+#include "rsx.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -207,6 +210,10 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
     for (size_t i = 0; im && i < sizeof g_table / sizeof g_table[0]; i++)
         if (g_table[i].nid == im->nid && !strcmp(im->library, "sysPrxForUser"))
             fn = g_table[i].fn;
+    if (im && !fn)
+        fn = rl_ps3_gcm_import(im->library, im->nid, NULL);
+    if (!im && c->pc == RL_PS3_RSX_CALLBACK_CODE)
+        fn = rl_ps3_rsx_callback;
     if (!fn)
         return (uint64_t)rl_guest_fatal(c, "ps3", "import %s FNID 0x%08x is not implemented (called from lr 0x%08x)",
                                         im ? im->library : "?", im ? im->nid : 0, (uint32_t)c->lr);
@@ -222,5 +229,5 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
 rl_fn rl_ps3_miss(rl_ctx *c, uint64_t target)
 {
     (void)c;
-    return rl_ps3_import_at(target) ? call_import : NULL;
+    return rl_ps3_import_at(target) || (target == RL_PS3_RSX_CALLBACK_CODE && rl_ps3_rsx_up()) ? call_import : NULL;
 }

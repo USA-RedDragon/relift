@@ -1,0 +1,6 @@
+frame 0 buffer 0 pixel 00ff0000 depth ffffff00
+frame 1 buffer 1 pixel 0000ff00 depth ffffff00
+frame 2 buffer 0 pixel 002040c0 depth ffffff00
+ref 7 label 12345678
+size 1280x720
+wrapped 1 current 06818

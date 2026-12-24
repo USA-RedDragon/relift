@@ -5,10 +5,12 @@
  * against their names, the dev_hdd0 folder's open, write, seek, size,
  * read and close, the LV2 wait objects across host threads, and the
  * reservation granule shared by lwarx and stwcx. with the SPUs' getllar
- * and putllc.
+ * and putllc, and the RSX puller's jumps, call and return, non-incrementing
+ * methods, reference register and labels.
  */
 #include "ps3.h"
 #include "ppc.h"
+#include "rsx.h"
 #include "runner.h"
 
 #include <pthread.h>
@@ -153,9 +155,13 @@ TEST(ps3_user_memory_comes_from_its_own_region)
     CHECK_EQ(rl_ps3_ld32(out + 4), 0u);
     CHECK(rl_ps3_reserved(RL_PS3_IMPORT_BASE, 1));
     CHECK(rl_ps3_reserved(RL_PS3_IMPORT_BASE + RL_PS3_IMPORT_SIZE - 1, 1));
-    CHECK(!rl_ps3_reserved(RL_PS3_IMPORT_BASE + RL_PS3_IMPORT_SIZE, 1));
     CHECK(!rl_ps3_reserved(RL_PS3_IMPORT_BASE - 1, 1));
     CHECK(RL_PS3_USER_BASE + RL_PS3_USER_MEMORY <= RL_PS3_IMPORT_BASE);
+    CHECK(rl_ps3_reserved(RL_PS3_RSX_BASE, 1));
+    CHECK(rl_ps3_reserved(RL_PS3_RSX_BASE + RL_PS3_RSX_SIZE - 1, 1));
+    CHECK(!rl_ps3_reserved(RL_PS3_RSX_BASE + RL_PS3_RSX_SIZE, 1));
+    CHECK(rl_ps3_reserved(RL_PS3_IMPORT_BASE + RL_PS3_IMPORT_SIZE, 1));
+    CHECK(RL_PS3_USER_BASE + RL_PS3_USER_MEMORY <= RL_PS3_RSX_BASE);
     rl_ps3_memory_reset();
 }
 
@@ -286,6 +292,7 @@ TEST(ps3_lv2_wait_objects_hand_off_across_host_threads)
         CHECK(!rl_ps3_reserved(area, 0x10000000u));
         CHECK(!rl_ps3_loaded(area, 0x10000000u));
         CHECK((uint64_t)area + 0x10000000u <= 0xC0000000u);
+        CHECK(area >= RL_PS3_RSX_BASE + RL_PS3_RSX_SIZE || (uint64_t)area + 0x10000000u <= RL_PS3_RSX_BASE);
         areas[nareas++] = area;
     }
     CHECK_EQ(nareas, 7u);
@@ -427,4 +434,45 @@ TEST(ps3_ppu_and_spu_increments_of_one_line_lose_nothing_under_contention)
     uint32_t v;
     memcpy(&v, g_resv_mem + LINE_EA + 4, 4);
     CHECK_EQ(v, CONTEND_ITERS * CONTEND_THREADS);
+}
+static void fifo(uint32_t io, uint32_t w) { rl_ps3_st32(0x30000000u + io, w); }
+
+TEST(ps3_the_rsx_puller_follows_jumps_calls_and_non_incrementing_methods)
+{
+    static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    CHECK(rl_ps3_mem_init());
+    CHECK(rl_ps3_map(0x30000000u, 0x100000u));
+    rl_ps3_rsx_reset();
+    CHECK(rl_ps3_rsx_init(0x30000000u, 0x100000u, RL_PS3_RSX_FIFO_START));
+    uint32_t off = 0;
+    CHECK(rl_ps3_rsx_offset(0x30001234u, &off));
+    CHECK_EQ(off, 0x1234u);
+    CHECK(rl_ps3_rsx_offset(RL_PS3_RSX_LOCAL_BASE + 0x40u, &off));
+    CHECK_EQ(off, 0x40u);
+    fifo(0x1000, 0x20001100u);
+    fifo(0x1100, 0x00001202u);
+    fifo(0x1104, (1u << 18) | 0x50u);
+    fifo(0x1108, 5);
+    fifo(0x110c, (1u << 18) | 0x64u);
+    fifo(0x1110, 0x20);
+    fifo(0x1114, (1u << 18) | 0x6cu);
+    fifo(0x1118, 0xABCD);
+    fifo(0x111c, 0x00001301u);
+    fifo(0x1200, (2u << 18) | 0x1d6cu);
+    fifo(0x1204, 0x30);
+    fifo(0x1208, 0x11443322u);
+    fifo(0x120c, 0x00020000u);
+    fifo(0x1300, 0x40000000u | (2u << 18) | 0x50u);
+    fifo(0x1304, 6);
+    fifo(0x1308, 7);
+    rl_ps3_st32(RL_PS3_RSX_CTRL, 0x130cu);
+    for (int i = 0; i < 2000 && rl_ps3_ld32(RL_PS3_RSX_CTRL + 4) != 0x130cu; i++)
+        rl_sleep_ns(1000000);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_CTRL + 4), 0x130cu);
+    CHECK(!rl_ps3_rsx_stopped());
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_CTRL + 8), 7u);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LABELS + 0x20), 0xABCDu);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LABELS + 0x30), 0x11223344u);
+    rl_ps3_rsx_reset();
 }

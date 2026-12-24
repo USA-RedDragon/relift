@@ -10,6 +10,7 @@
  */
 #include "ps3.h"
 #include "ppc.h"
+#include "rsx.h"
 
 #include <inttypes.h>
 #include <pthread.h>
@@ -364,7 +365,7 @@ static uint64_t lv2_call(rl_ctx *c, bool *stop)
     case 834:
         return RL_PS3_OK;
     default:
-        if (rl_ps3_sync_call(c, n, &sync, stop) || rl_ps3_mmapper_call(c, n, &sync))
+        if (rl_ps3_sync_call(c, n, &sync, stop) || rl_ps3_mmapper_call(c, n, &sync) || rl_ps3_rsx_call(c, n, &sync))
             return sync;
         *stop = true;
         return (uint64_t)rl_guest_fatal(c, "ps3", "LV2 system call %" PRIu64 " is not implemented (lr 0x%08x)", n,
@@ -379,7 +380,7 @@ int rl_ps3_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint32_t insn)
         return rl_guest_fatal(c, "ps3", "trap 0x%x (word 0x%08x) at 0x%08x", code, insn, (uint32_t)c->pc);
     bool stop = false;
     uint64_t r = lv2_call(c, &stop);
-    if (!stop) {
+    if (!stop && !g_exited) {
         c->r[3] = r;
         return RL_OK;
     }

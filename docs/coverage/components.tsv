@@ -197,6 +197,7 @@ runtime/guests/ps1	ps1	Hardware: CD-ROM, DMA, timers
 runtime/guests/ps1	ps1	Input: pads and memory cards	
 runtime/guests/ps1	ps1	Registers: CD-ROM, DMA, timers	
 runtime/guests/ps2	ps2	Kernel and IOP modules	
+runtime/guests/ps3	ps3	Graphics: RSX	
 runtime/guests/ps3	ps3	LV2 syscalls	
 runtime/guests/psp	psp	Firmware imports (HLE)	
 runtime/guests/sms	sms	Audio: PSG and FM	

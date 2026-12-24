@@ -3,7 +3,9 @@
 //! sample `hello-spu-simd`, our own `spu_sync` (four SPU threads on host
 //! threads at once, mailboxes, DMA and a counter line shared by getllar and
 //! putllc on the SPUs and lwarx and stwcx. on the PPU) and our own threads
-//! program (PPU threads and the LV2 wait objects). The file each writes
+//! program (PPU threads and the LV2 wait objects), and our own rsx_clear
+//! (the GCM command buffer through the RSX puller: clears and flips whose
+//! presented frames are read back exactly). The file each writes
 //! under `/dev_hdd0` must equal its expected text. Nothing is interpreted:
 //! code discovery missed stops the run with a named report, which fails the
 //! test.
@@ -15,6 +17,7 @@ use relift_ps3::program::{Program, lift};
 const PPU_ELF: &[u8] = include_bytes!("ps3/hello_spu_simd.elf");
 const SYNC_ELF: &[u8] = include_bytes!("ps3/spu_sync/spu_sync.elf");
 const THREADS_ELF: &[u8] = include_bytes!("ps3/threads/threads.elf");
+const RSX_CLEAR_ELF: &[u8] = include_bytes!("ps3/rsx_clear/rsx_clear.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -302,4 +305,63 @@ fn ppu_threads_and_lv2_sync_give_the_same_totals_on_every_run() {
         assert_eq!(r.status, Some(0), "run {i}: stderr:\n{}", r.stderr);
         let _ = std::fs::remove_dir_all(&r.dir);
     }
+}
+/// The colours rsx_clear clears its three frames to, as the presenter gets them (RGB).
+const RSX_CLEAR_COLOURS: [[u8; 3]; 3] =
+    [[0xFF, 0x00, 0x00], [0x00, 0xFF, 0x00], [0x20, 0x40, 0xC0]];
+
+/// A binary PPM the harness wrote: width, height and the RGB bytes.
+fn read_ppm(path: &Path) -> (usize, usize, Vec<u8>) {
+    let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let mut fields = Vec::new();
+    let mut at = 0;
+    while fields.len() < 4 {
+        while b[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        let start = at;
+        while !b[at].is_ascii_whitespace() {
+            at += 1;
+        }
+        fields.push(String::from_utf8_lossy(&b[start..at]).into_owned());
+    }
+    assert_eq!(fields[0], "P6");
+    let w: usize = fields[1].parse().expect("a width");
+    let h: usize = fields[2].parse().expect("a height");
+    (w, h, b[at + 1..].to_vec())
+}
+
+#[test]
+fn rsx_clear_flips_three_cleared_frames_with_exact_pixels() {
+    let (bin, elf) = build("rsx_clear", RSX_CLEAR_ELF);
+    let r = run_in(&bin, &elf, elf.with_file_name("root"));
+    let got =
+        std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/rsx_clear.txt")).unwrap_or_else(|e| {
+            panic!(
+                "no output file ({e}); status {:?}; stderr:\n{}",
+                r.status, r.stderr
+            )
+        });
+    assert!(
+        got == include_str!("ps3/rsx_clear/expected.txt"),
+        "the file differs; stderr:\n{}\n{got}",
+        r.stderr
+    );
+    assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
+    for (i, colour) in RSX_CLEAR_COLOURS.iter().enumerate() {
+        let (w, h, rgb) = read_ppm(&r.dir.join(format!("frames/frame-{}.ppm", i + 1)));
+        assert_eq!((w, h), (1280, 720), "frame {}", i + 1);
+        assert_eq!(rgb.len(), w * h * 3, "frame {}", i + 1);
+        let off = rgb.as_chunks::<3>().0.iter().position(|p| p != colour);
+        assert_eq!(
+            off,
+            None,
+            "frame {}: a pixel differs from {colour:02x?}",
+            i + 1
+        );
+    }
+    assert!(
+        !r.dir.join("frames/frame-4.ppm").exists(),
+        "exactly three flips"
+    );
 }

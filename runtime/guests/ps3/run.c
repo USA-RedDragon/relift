@@ -7,6 +7,7 @@
  */
 #include "ps3.h"
 #include "ppc.h"
+#include "rsx.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,7 +67,8 @@ void rl_ps3_st64(uint32_t a, uint64_t v)
 
 bool rl_ps3_reserved(uint64_t addr, uint64_t size)
 {
-    return addr < (uint64_t)RL_PS3_IMPORT_BASE + RL_PS3_IMPORT_SIZE && addr + size > RL_PS3_IMPORT_BASE;
+    return (addr < (uint64_t)RL_PS3_IMPORT_BASE + RL_PS3_IMPORT_SIZE && addr + size > RL_PS3_IMPORT_BASE) ||
+           (addr < (uint64_t)RL_PS3_RSX_BASE + RL_PS3_RSX_SIZE && addr + size > RL_PS3_RSX_BASE);
 }
 
 bool rl_ps3_loaded(uint64_t addr, uint64_t size)
@@ -139,6 +141,7 @@ static int start(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *e
     uint64_t lo = 0, hi = 0;
     uint32_t desc = 0;
     rl_ps3_memory_reset();
+    rl_ps3_rsx_reset();
     if (!rl_ps3_load(elf, len, &lo, &hi, &desc) || !rl_ps3_map(STACK_BASE, STACK_SIZE + TLS_SIZE) ||
         !rl_ps3_map(RL_PS3_SPU_LS_BASE, (uint64_t)RL_PS3_SPU_MAX * RL_PS3_SPU_LS_STRIDE))
         return 64 + 3;
@@ -186,6 +189,7 @@ int rl_ps3_run(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *elf
     if (!rl_ps3_fs_init(root))
         return 64;
     int r = start(ppu, spu, elf, len);
+    rl_ps3_rsx_reset();
     if (!rl_ps3_fs_shutdown() && r == 0)
         r = 1;
     return r;

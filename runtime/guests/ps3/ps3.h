@@ -28,16 +28,23 @@
  * | 0x00010000.. | the ELF's text, 0x10000000.. its data (PT_LOAD segments) |
  * | 0x30000000..0x3D4FFFFF | user memory, sys_memory_allocate (RL_PS3_USER_BASE, RL_PS3_USER_MEMORY) |
  * | 0x70000000..0x7000FFFF | reserved by the runtime: the import window (RL_PS3_IMPORT_BASE, RL_PS3_IMPORT_SIZE) |
+ * | 0x70010000..0x7001FFFF | reserved by the runtime: the RSX control register, context and labels (RL_PS3_RSX_BASE, RL_PS3_RSX_SIZE) |
+ * | 0xC0000000..0xCFFFFFFF | RSX local memory (rsx.h RL_PS3_RSX_LOCAL_BASE) |
  * | 0xD0000000.. | the PPU stack |
  * | 0xF0000000.. | SPU thread local store mirrors |
  *
- * The console's mmapper gives areas across 0x30000000..0xBFFFFFFF; the import window is not a console range, so
- * every allocator refuses it (rl_ps3_reserved).
+ * The console's mmapper gives areas across 0x30000000..0xBFFFFFFF; the import window and the RSX block are not
+ * console ranges (a program finds the RSX block only through cellGcmGetControlRegister, cellGcmGetLabelAddress and
+ * the context _cellGcmInitBody gives), so every allocator refuses both (rl_ps3_reserved).
  */
 /** @brief The first import descriptor (relift-ps3's program::IMPORT_BASE, which a test compares with this value); code addresses follow the descriptors. */
 #define RL_PS3_IMPORT_BASE 0x70000000u
 /** @brief The bytes the runtime reserves for the import window: 12 per import, so at most 5461 imports. */
 #define RL_PS3_IMPORT_SIZE 0x10000u
+/** @brief The runtime's RSX block, right after the import window (rsx.h lays it out). */
+#define RL_PS3_RSX_BASE 0x70010000u
+/** @brief The bytes the runtime reserves for the RSX block. */
+#define RL_PS3_RSX_SIZE 0x10000u
 /** @brief The first address of user memory that sys_memory_allocate gives out (ps3-guest.md section 9, psdevwiki). */
 #define RL_PS3_USER_BASE 0x30000000u
 /** @brief The user memory sys_memory_get_user_memory_size reports, inferred: the value the IR shim gives (guests/ps3/guest/tests/ps3.rs). */
@@ -92,7 +99,7 @@ uint64_t rl_ps3_ld64(uint32_t a);
 void rl_ps3_st32(uint32_t a, uint32_t v);
 /** @brief A big-endian 64-bit store. */
 void rl_ps3_st64(uint32_t a, uint64_t v);
-/** @brief Whether [addr, addr + size) touches a range the runtime reserves (the import window). */
+/** @brief Whether [addr, addr + size) touches a range the runtime reserves (the import window or the RSX block). */
 bool rl_ps3_reserved(uint64_t addr, uint64_t size);
 /** @brief Whether [addr, addr + size) touches a PT_LOAD segment of the loaded program. */
 bool rl_ps3_loaded(uint64_t addr, uint64_t size);
