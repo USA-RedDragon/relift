@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use relift_analyze::{Analysis, EntryKind, Insn, Transfer, discover, unresolved_transfers};
 use relift_emit::{Head, Options, Output};
-use relift_guest::{Frontend, Module, Root, RootKind, Section, SectionKind};
+use relift_guest::{EntryRegs, Frontend, Module, Root, RootKind, Section, SectionKind};
 use relift_ps3_formats::Ppu;
 
 use crate::frontend;
@@ -160,8 +160,43 @@ impl Program {
             .collect()
     }
 
+    /// The TOC each function starts with (`r2`), for analysis to read the
+    /// TOC's words through: the program's TOC ([`Program::toc`]) for every
+    /// function, and the second word of its descriptor for a function whose
+    /// descriptor holds another one, such as the entry descriptor's. A
+    /// function that two descriptors give different TOCs starts with none.
+    pub fn entry_regs(&self) -> EntryRegs {
+        let toc = self.toc();
+        let r2 = relift_cpu_ppc::regs::gpr(2);
+        let mut tocs: BTreeMap<u64, BTreeSet<u32>> = BTreeMap::new();
+        tocs.entry(u64::from(self.ppu.entry))
+            .or_default()
+            .insert(self.ppu.toc);
+        for (code, t) in self.code_pairs() {
+            if t == toc || t == self.ppu.toc {
+                tocs.entry(code).or_default().insert(t);
+            }
+        }
+        let by_entry = tocs
+            .into_iter()
+            .filter(|(_, ts)| ts.len() > 1 || !ts.contains(&toc))
+            .map(|(code, ts)| {
+                let regs = match ts.iter().collect::<Vec<_>>()[..] {
+                    [&t] => vec![(r2, u64::from(t))],
+                    _ => Vec::new(),
+                };
+                (code, regs)
+            })
+            .collect();
+        EntryRegs {
+            all: vec![(r2, u64::from(toc))],
+            by_entry,
+        }
+    }
+
     /// The module the analysis sees: the code segment, the other segments
-    /// as data, and the roots.
+    /// as data, the roots and the TOC every function starts with
+    /// ([`Program::entry_regs`]).
     pub fn module(&self) -> Module {
         let t = self.text();
         let range = self.code_range();
@@ -232,7 +267,7 @@ impl Program {
             sections,
             roots,
             pads: Vec::new(),
-            entry_regs: Default::default(),
+            entry_regs: self.entry_regs(),
         }
     }
 

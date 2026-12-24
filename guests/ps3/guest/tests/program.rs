@@ -44,6 +44,28 @@ fn every_reachable_instruction_lifts() {
     assert!(l.functions > 100 && l.lifted > 10_000);
 }
 
+/// The computed jumps of the sample whose table base the function loads
+/// through the TOC in `r2`.
+const TOC_TABLES: [u64; 6] = [0x19f8c, 0x1d4cc, 0x25d08, 0x273cc, 0x291f4, 0x2ddbc];
+
+/// The entry code's `.opd` descriptor holds the shared TOC while the entry
+/// descriptor holds another word, so the entry starts with no known TOC.
+#[test]
+fn jump_tables_read_through_the_toc_are_resolved() {
+    let p = program();
+    let regs = p.entry_regs();
+    assert_eq!(regs.all, [(relift_ir::Reg(2), u64::from(p.toc()))]);
+    assert_ne!(p.ppu.toc, p.toc());
+    assert_eq!(regs.at(u64::from(p.ppu.entry)), []);
+    assert_eq!(regs.by_entry.len(), 1);
+    let l = lift(&p);
+    let open: Vec<u64> = l.unresolved.iter().map(|(_, t)| t.pc).collect();
+    for pc in TOC_TABLES {
+        assert!(!open.contains(&pc), "{pc:#x} is unresolved");
+    }
+    assert_eq!(l.failed, []);
+}
+
 #[test]
 fn the_imports_are_the_samples_in_table_order() {
     let l = lift(&program());
