@@ -8,7 +8,9 @@ Static discovery with no trace, measured against `sega-oracle --system md` (ares
 
 | ROM | 68k found | 68k executed found | missed | false code | unresolved sites (executed) | Z80 image vs oracle dump | Z80 executed found |
 |---|---:|---:|---:|---:|---:|---|---:|
-| battle-4tris (monteslu/retro-homebrew-games build-9) | 16358 | 6856 of 6856 (100%) | 0 | 0 | 28 (0) | boot stub 8192 of 8192 | 8 of 8 |
-| ayther-homebrew v0.1.0 | 13567 | 5201 of 6803 (76.4%) | 1602 | 0 | 33 (5) | driver 8192 of 8192 (dump 0005) | 1660 of 1666 |
+| battle-4tris (monteslu/retro-homebrew-games build-9) | 16358 | 6856 of 6856 (100%) | 0 | 0 | 29 (1) | boot stub 8192 of 8192 | 8 of 8 |
+| ayther-homebrew v0.1.0 | 14827 | 5637 of 6803 (82.9%) | 1166 | 0 | 31 (2) | driver 8192 of 8192 (dump 0005) | 1660 of 1666 |
 
-The ayther misses are one class, stack out-parameters: a caller passes the address of a stack-local array (`pea -$40(a6)`), the callee fills it with object pointers, and the caller later calls through fields of those objects (`movea.l -$40(a6,d0.l),a0`; `jsr (a0)` through `$1e(a0)`, `$22(a0)`, `$2a(a0)`). The walk forgets the locals the callee may write, so the five executed sites `$000604`, `$0008DE`, `$000F14`, `$000F20` and `$00283C` stay unresolved and every function reached only through them is missed. The fix is a callee summary of its writes through pointer arguments. The 6 Z80 misses are instructions whose bytes the driver rewrites at run time beyond the patched variants tried.
+Callees' writes through their pointer arguments are summarized per function and applied in each caller: into the caller's stack (out-parameters and arrays of locals), RAM, or on up through the caller's own pointer arguments. Object pointers in such arrays reach the calls through their fields, including fields of strided RAM records and fields copied by longs at another alignment.
+
+The ayther misses left are calls through fields of RAM objects whose callback values are copied from ROM records reached only through other object fields, and two executed returns through pushed values the walk does not know (`$00ED04`, `$011774`); every one stays reported at its site. The battle-4tris site `$00DB2A` is a pushed return whose value is unknown on one path. The 6 Z80 misses are instructions whose bytes the driver rewrites at run time beyond the patched variants tried.

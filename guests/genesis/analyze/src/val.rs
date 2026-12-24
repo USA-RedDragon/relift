@@ -65,6 +65,23 @@ pub(crate) enum Val {
     Mul(u32),
     /// A load through an entry pointer slot: slot, offset, size.
     Ld(u8, u32, u8),
+    /// A pointer the caller passed on the stack at entry stack plus the
+    /// first offset, plus the second.
+    ArgOff(u32, u32),
+    /// A load through such a pointer: stack offset, offset, size.
+    ALd(u32, u32, u8),
+    /// The frame's stack at an offset plus an unknown index: an array of
+    /// locals.
+    SpIdx(u32),
+    /// A pointer the caller passed on the stack at entry stack plus the
+    /// offset, plus an unknown index: an array the caller owns.
+    AIdx(u32),
+    /// What a function's stack array at an offset holds, over the whole
+    /// walk and every context: entry, offset, size.
+    Stk(u32, u32, u8),
+    /// A field of one of a strided run of RAM records: the address of
+    /// the field in record 0, the stride and the size.
+    RStr(u32, u32, u8),
     /// Bits `lo..lo + bits` of a symbol.
     Part(Rc<Val>, u8, u8),
     /// A symbol above another: high, low and the low part's bits.
@@ -120,6 +137,9 @@ impl Val {
         if self == o {
             return self.clone();
         }
+        if let Some(v) = stride_join(self, o) {
+            return v;
+        }
         match (self.elems(), o.elems()) {
             (Some(mut a), Some(b)) => {
                 a.extend(b);
@@ -143,6 +163,9 @@ impl Val {
             }),
             Val::Mul(s) => Val::Idx(k & m, *s),
             Val::RamOff(c, o) => Val::RamOff(*c, o.wrapping_add(k) & m),
+            Val::ArgOff(a, o) => Val::ArgOff(*a, o.wrapping_add(k) & m),
+            Val::SpIdx(o) => Val::SpIdx(*o),
+            Val::AIdx(o) => Val::AIdx(*o),
             _ => Val::Top,
         }
     }
@@ -160,8 +183,72 @@ impl Val {
                 | Val::Ld(..)
                 | Val::Arg(..)
                 | Val::Deref(..)
+                | Val::ALd(..)
+                | Val::Stk(..)
         )
     }
+}
+
+/// Whether `v` is a 68000 work RAM address.
+fn ramish(v: u32) -> bool {
+    (v & 0xFF_FFFF) >= 0xE0_0000
+}
+
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// The join of two values that are RAM record pointers a stride apart: a
+/// strided index from the lowest.
+fn stride_join(a: &Val, b: &Val) -> Option<Val> {
+    let parts = |v: &Val| -> Option<(Vec<u32>, u32)> {
+        match v {
+            Val::Idx(b, s) if ramish(*b) && *s > 1 => Some((vec![*b], *s)),
+            _ => v.elems().map(|e| (e, 0)),
+        }
+    };
+    let (mut xs, s1) = parts(a)?;
+    let (ys, s2) = parts(b)?;
+    if s1 == 0 && s2 == 0 {
+        return None;
+    }
+    xs.extend(ys);
+    if !xs.iter().all(|x| ramish(*x)) {
+        return None;
+    }
+    let lo = *xs.iter().min()?;
+    let mut st = gcd(s1, s2);
+    for x in &xs {
+        st = gcd(st, x - lo);
+    }
+    (st > 1).then_some(Val::Idx(lo, st))
+}
+
+/// The widening of two different values: a strided index when both are
+/// RAM record pointers a stride apart, else unknown.
+pub(crate) fn widen(a: &Val, b: &Val) -> Val {
+    if let (Some(x), Some(y)) = (a.elems(), b.elems()) {
+        let mut v = x;
+        v.extend(y);
+        v.sort_unstable();
+        v.dedup();
+        if v.len() >= 2 && v.iter().all(|x| ramish(*x)) {
+            let lo = v[0];
+            let st = v.iter().fold(0, |g, x| gcd(g, x - lo));
+            if st > 1 {
+                return Val::Idx(lo, st);
+            }
+        }
+        return Val::Top;
+    }
+    match stride_join(a, b) {
+        Some(v) if v == *a => v,
+        _ => Val::Top,
+    }
+}
+
+fn m_aw(aw: u32) -> u32 {
+    mask(aw)
 }
 
 /// Bits `lo..lo + bits` of `x`, with the parts that recombine joined.
@@ -281,6 +368,23 @@ pub(crate) fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32
     }
     match op {
         BinOp::Add => match (a, b) {
+            (Val::Sp(x), y) | (y, Val::Sp(x))
+                if y.opaque() || matches!(y, Val::Mul(_) | Val::S(_)) =>
+            {
+                Val::SpIdx(*x)
+            }
+            (Val::Arg(o, n), y) | (y, Val::Arg(o, n))
+                if u32::from(*n) * 8 == aw
+                    && (y.opaque() || matches!(y, Val::Mul(_) | Val::S(_)))
+                    && !matches!(y, Val::Arg(..)) =>
+            {
+                Val::AIdx(*o)
+            }
+            (Val::K(k), Val::Arg(o, n)) | (Val::Arg(o, n), Val::K(k))
+                if u32::from(*n) * 8 == aw =>
+            {
+                Val::ArgOff(*o, *k & m_aw(aw))
+            }
             (Val::K(k), Val::Ram(c, s)) | (Val::Ram(c, s), Val::K(k))
                 if u32::from(*s) * 8 == aw && !(index[0] || index[1]) && *k < 0x1_0000 =>
             {

@@ -45,6 +45,9 @@ enum Command {
         /// Write each Z80 image as `<sha256>.bin` into this directory.
         #[arg(long)]
         images: Option<PathBuf>,
+        /// The most abstract block runs per walk.
+        #[arg(long, default_value_t = 20_000_000)]
+        steps: u64,
     },
 }
 
@@ -66,6 +69,7 @@ fn main() -> ExitCode {
             json,
             no_z80,
             images,
+            steps,
         } => {
             let image = input(&file)?;
             let ext = file.extension().and_then(|e| e.to_str());
@@ -73,6 +77,7 @@ fn main() -> ExitCode {
                 Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", file.display()))?;
             let config = Config {
                 z80: !no_z80,
+                steps,
                 ..Config::default()
             };
             let rep = analyze(&cart.rom, config);

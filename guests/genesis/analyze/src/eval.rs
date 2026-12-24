@@ -37,7 +37,7 @@ impl State {
                 if a == b {
                     a.clone()
                 } else if widen {
-                    Val::Top
+                    val::widen(a, b)
                 } else {
                     a.join(b)
                 }
@@ -115,6 +115,11 @@ fn bytes_of(v: &Val, n: u32, big: bool, aw: u32) -> Vec<Val> {
             val::extract(v, sh as u8, 8, aw)
         })
         .collect()
+}
+
+/// The value of bytes in memory order.
+pub(crate) fn join_bytes_pub(b: &[Val], big: bool, aw: u32) -> Val {
+    join_bytes(b, big, aw)
 }
 
 fn join_bytes(b: &[Val], big: bool, aw: u32) -> Val {
@@ -281,11 +286,41 @@ fn entry_byte(arch: &dyn Arch, o: u32) -> Val {
     val::part(&whole, sh as u8, 8, aw)
 }
 
+/// The pointer-sized locals the path knows whole from frame offset `x`
+/// upward, one after another, joined: the entries of a local array.
+fn array_at(arch: &dyn Arch, st: &State, x: u32, n: u8) -> Val {
+    let m = val::mask(arch.aw());
+    let mut out: Option<Val> = None;
+    let mut o = x;
+    while (o as i32) < 0 {
+        let b: Option<Vec<Val>> = (0..u32::from(n))
+            .map(|k| st.mem.get(&Loc::Sp(o.wrapping_add(k) & m)).cloned())
+            .collect();
+        let Some(b) = b else {
+            break;
+        };
+        let v = join_bytes(&b, arch.big(), arch.aw());
+        out = Some(match out {
+            None => v,
+            Some(p) => p.join(&v),
+        });
+        o = o.wrapping_add(u32::from(n)) & m;
+    }
+    out.unwrap_or(Val::Top)
+}
+
 /// The value of `n` bytes at `a` on the path of `st`.
 pub(crate) fn load_at(arch: &dyn Arch, st: &State, a: &Val, n: u8, mem: &mut dyn Mem) -> Val {
     let aw = arch.aw();
     let big = arch.big();
     let m = val::mask(aw);
+    if let Val::SpIdx(x) = a {
+        if u32::from(n) * 8 != aw {
+            return Val::Top;
+        }
+        let v = array_at(arch, st, *x, n);
+        return if v.konst() { v } else { mem.load(a, n) };
+    }
     if let Some(o) = stack_off(a) {
         let locs: Vec<Option<&Val>> = (0..u32::from(n))
             .map(|k| st.mem.get(&Loc::Sp(o.wrapping_add(k) & m)))
@@ -343,6 +378,19 @@ fn store(arch: &dyn Arch, st: &mut State, a: &Val, n: u8, v: &Val, big: bool, me
         }
         return;
     }
+    if let Val::SpIdx(x) = a {
+        let nb = u32::from(n);
+        for (l, cur) in &mut st.mem {
+            if let Loc::Sp(o) = l
+                && (*o as i32) >= (*x as i32)
+                && (*o as i32) < 0
+            {
+                let k = o.wrapping_sub(*x) % nb;
+                *cur = cur.join(&b[k as usize]);
+            }
+        }
+        return;
+    }
     match a {
         Val::K(k) if arch.ram(*k).is_some() => {
             for (i, x) in b.into_iter().enumerate() {
@@ -359,7 +407,14 @@ fn store(arch: &dyn Arch, st: &mut State, a: &Val, n: u8, v: &Val, big: bool, me
         _ => {
             if !matches!(
                 a,
-                Val::Idx(..) | Val::Unk(_) | Val::In(..) | Val::S(_) | Val::RamOff(..)
+                Val::Idx(..)
+                    | Val::Unk(_)
+                    | Val::In(..)
+                    | Val::S(_)
+                    | Val::RamOff(..)
+                    | Val::Arg(..)
+                    | Val::ArgOff(..)
+                    | Val::AIdx(_)
             ) {
                 st.mem.retain(|l, _| matches!(l, Loc::Sp(_)));
             }

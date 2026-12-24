@@ -26,6 +26,7 @@ pub(crate) enum Key {
     Ram(u32, u8),
     Fld(u32, u8),
     RTab(u32, u8),
+    Stk(u32, u32, u8),
 }
 
 impl Key {
@@ -34,13 +35,14 @@ impl Key {
             Val::Ram(a, s) => Some(Key::Ram(*a, *s)),
             Val::Fld(a, s) => Some(Key::Fld(*a, *s)),
             Val::RTab(a, s) => Some(Key::RTab(*a, *s)),
+            Val::Stk(f, o, s) => Some(Key::Stk(*f, *o, *s)),
             _ => None,
         }
     }
 
     fn size(self) -> u8 {
         match self {
-            Key::Ram(_, s) | Key::Fld(_, s) | Key::RTab(_, s) => s,
+            Key::Ram(_, s) | Key::Fld(_, s) | Key::RTab(_, s) | Key::Stk(_, _, s) => s,
         }
     }
 }
@@ -79,6 +81,7 @@ struct Pend {
 struct Summary {
     target: Val,
     state: State,
+    updates: u16,
 }
 
 /// An indirect transfer and what resolved it.
@@ -116,6 +119,12 @@ struct Watch {
 }
 
 const STORE_CAP: usize = 64;
+
+/// The offset of a write through a pointer argument at an unknown index.
+const ANY: u32 = u32::MAX;
+
+/// The most records of a strided RAM run a field is read from.
+const RECORDS: u32 = 64;
 const CTX_CAP: usize = 8;
 const MAX_VISITS: u16 = 12;
 const ARG_DEPTH: u8 = 6;
@@ -123,6 +132,20 @@ const ARG_DEPTH: u8 = 6;
 /// A site in frame `.0` at `.1` waiting on slot `.4` of the callers of
 /// another frame, `.5` levels up.
 type UpWatch = (Fid, u64, State, Via, u16, u8);
+
+/// A site in frame `fid` at `pc` that calls through the `off` bytes of
+/// what pointer `ptr` (an entry slot or stack argument of frame `of`)
+/// points at, waiting for the callers of `of`.
+#[derive(Clone)]
+struct PtrWatch {
+    fid: Fid,
+    pc: u64,
+    ctx: State,
+    via: Via,
+    ptr: Val,
+    off: u32,
+    depth: u8,
+}
 
 /// The tunable limits of a walk.
 #[derive(Clone, Copy, Debug)]
@@ -146,7 +169,10 @@ pub(crate) struct Engine<'a> {
     pending: HashMap<Fid, Vec<Pend>>,
     pub stores: BTreeMap<Key, BTreeSet<u32>>,
     watch: HashMap<Key, Vec<Watch>>,
-    dwatch: HashMap<u32, Vec<(u32, Watch)>>,
+    dwatch: HashMap<Key, Vec<(u32, Watch)>>,
+    copies: HashMap<Key, BTreeSet<Key>>,
+    straddle_seen: HashSet<(Fid, u64, u32)>,
+    out_updates: HashMap<(u32, (Val, u32, u8)), u16>,
     dstores: HashMap<u32, BTreeSet<(u32, Key)>>,
     pub indirect: BTreeMap<u64, Site>,
     tables: HashMap<(u8, u32, u8, u32), Rc<[u32]>>,
@@ -159,6 +185,10 @@ pub(crate) struct Engine<'a> {
     argstores: HashMap<Fid, BTreeSet<(Key, ArgSrc)>>,
     taken: HashSet<(Fid, u64, u32)>,
     open_calls: Vec<(Fid, u64, u64, State)>,
+    outs: HashMap<u32, BTreeMap<(Val, u32, u8), Val>>,
+    by_entry: HashMap<u32, Vec<Fid>>,
+    ptrwatch: HashMap<Fid, Vec<PtrWatch>>,
+    ptrseen: HashSet<(Fid, Val, u32, Fid, u64)>,
     pub assumed: BTreeSet<u64>,
     pub stops: BTreeMap<u64, Stop>,
     pub invalid: BTreeMap<u64, Fid>,
@@ -195,6 +225,9 @@ impl<'a> Engine<'a> {
             stores: BTreeMap::new(),
             watch: HashMap::new(),
             dwatch: HashMap::new(),
+            copies: HashMap::new(),
+            straddle_seen: HashSet::new(),
+            out_updates: HashMap::new(),
             dstores: HashMap::new(),
             indirect: BTreeMap::new(),
             tables: HashMap::new(),
@@ -207,6 +240,10 @@ impl<'a> Engine<'a> {
             argstores: HashMap::new(),
             taken: HashSet::new(),
             open_calls: Vec::new(),
+            outs: HashMap::new(),
+            by_entry: HashMap::new(),
+            ptrwatch: HashMap::new(),
+            ptrseen: HashSet::new(),
             assumed: BTreeSet::new(),
             stops: BTreeMap::new(),
             invalid: BTreeMap::new(),
@@ -293,6 +330,7 @@ impl<'a> Engine<'a> {
             sig: sig.clone(),
         });
         self.fids.insert((t, sig.clone()), fid);
+        self.by_entry.entry(t).or_default().push(fid);
         let ctx = self.entry_ctx(&sig);
         self.push(fid, u64::from(t), ctx);
         fid
@@ -558,6 +596,9 @@ impl<'a> Engine<'a> {
             let v = ctx.regs[usize::from(r)].clone();
             self.arg_resolve(fr0, spc, &sctx, via, &v, fid, &ctx, dep);
         }
+        for w in self.ptrwatch.get(&callee).cloned().unwrap_or_default() {
+            self.ptr_caller(&w, callee, fid, &ctx, retpc);
+        }
         let n = self.rets.get(&callee).map_or(0, Vec::len);
         let p = self.pending[&callee].len() - 1;
         for s in 0..n {
@@ -604,7 +645,22 @@ impl<'a> Engine<'a> {
             | Val::STab(..)
             | Val::RamOff(..)
             | Val::Deref(..) => v.clone(),
-            Val::Idx(..) | Val::Unk(_) | Val::Mul(_) | Val::Ld(..) => Val::Top,
+            Val::ArgOff(o, k) => val::bin(
+                relift_ir::BinOp::Add,
+                &self.subst(&Val::Arg(*o, (aw / 8) as u8), ctx, retpc),
+                &Val::K(*k),
+                aw,
+                [false; 2],
+                aw,
+            ),
+            Val::Idx(..)
+            | Val::Unk(_)
+            | Val::Mul(_)
+            | Val::Ld(..)
+            | Val::ALd(..)
+            | Val::SpIdx(_)
+            | Val::AIdx(_) => Val::Top,
+            Val::RStr(..) | Val::Stk(..) => v.clone(),
             Val::Part(x, lo, b) => val::part(&self.subst(x, ctx, retpc), *lo, *b, aw),
             Val::Cat(h, l, lb) => val::concat(
                 &self.subst(h, ctx, retpc),
@@ -661,7 +717,8 @@ impl<'a> Engine<'a> {
                 }
             }
         }
-        let st = State { regs, mem };
+        let mut st = State { regs, mem };
+        self.apply_outs(callee, caller, &cctx, retpc, &mut st);
         if target == Val::Ret(0) {
             self.push(caller, retpc, st);
             return;
@@ -683,11 +740,236 @@ impl<'a> Engine<'a> {
         }
     }
 
+    /// Applies the writes `callee` makes through its pointer arguments to
+    /// the caller's state after the call: into the caller's own stack
+    /// (an out-parameter), RAM, or on up as a write through the caller's
+    /// own pointer argument.
+    fn apply_outs(&mut self, callee: Fid, caller: Fid, cctx: &State, retpc: u64, st: &mut State) {
+        let aw = self.arch.aw();
+        let m = self.mask();
+        let outs = self
+            .outs
+            .get(&self.frames[callee].entry)
+            .cloned()
+            .unwrap_or_default();
+        for ((ptr, off, n), v) in outs {
+            let pv = self.subst(&ptr, cctx, retpc);
+            let x = self.subst(&v, cctx, retpc);
+            match pv {
+                Val::Sp(o) if off == ANY => {
+                    let pwb = aw / 8;
+                    if n as u32 == pwb {
+                        self.ramstore(Key::Stk(self.frames[caller].entry, o, n), &x);
+                    }
+                    let mut k = o;
+                    while (k as i32) < 0 && k.wrapping_add(pwb) != 0 {
+                        let cur: Option<Vec<Val>> = (0..pwb)
+                            .map(|b| st.mem.get(&Loc::Sp(k.wrapping_add(b) & m)).cloned())
+                            .collect();
+                        let linkage = cur.as_ref().is_some_and(|b| {
+                            matches!(&b[0], Val::Part(w, ..) if matches!(**w, Val::Ret(_) | Val::In(..)))
+                        });
+                        if linkage {
+                            break;
+                        }
+                        let nv = match cur {
+                            Some(b) => {
+                                let old = eval::join_bytes_pub(&b, self.arch.big(), aw);
+                                old.join(&x)
+                            }
+                            None => x.clone(),
+                        };
+                        for b in 0..pwb {
+                            let sh = if self.arch.big() {
+                                8 * (pwb - 1 - b)
+                            } else {
+                                8 * b
+                            };
+                            st.mem.insert(
+                                Loc::Sp(k.wrapping_add(b) & m),
+                                val::extract(&nv, sh as u8, 8, aw),
+                            );
+                        }
+                        k = k.wrapping_add(pwb) & m;
+                    }
+                }
+                Val::Sp(o) => {
+                    if u32::from(n) * 8 == aw {
+                        self.ramstore(Key::Stk(self.frames[caller].entry, o, n), &x);
+                    }
+                    let a = o.wrapping_add(off) & m;
+                    let b: Vec<Val> = (0..u32::from(n))
+                        .map(|k| {
+                            let sh = if self.arch.big() {
+                                8 * (u32::from(n) - 1 - k)
+                            } else {
+                                8 * k
+                            };
+                            val::extract(&x, sh as u8, 8, aw)
+                        })
+                        .collect();
+                    for (k, y) in b.into_iter().enumerate() {
+                        st.mem.insert(Loc::Sp(a.wrapping_add(k as u32) & m), y);
+                    }
+                }
+                Val::K(a) if off != ANY => {
+                    if let Some(c) = self.arch.ram(a.wrapping_add(off)) {
+                        self.ramstore(Key::Ram(c, n), &x);
+                    }
+                }
+                Val::In(r, k) if self.arch.aligned(r) => {
+                    let off = if off == ANY {
+                        ANY
+                    } else {
+                        k.wrapping_add(off) & m
+                    };
+                    self.add_out(caller, (Val::In(r, 0), off, n), x);
+                }
+                Val::Arg(o, w) if u32::from(w) * 8 == aw => {
+                    self.add_out(caller, (Val::Arg(o, w), off, n), x);
+                }
+                Val::ArgOff(o, k) => {
+                    let off = if off == ANY {
+                        ANY
+                    } else {
+                        k.wrapping_add(off) & m
+                    };
+                    self.add_out(caller, (Val::Arg(o, (aw / 8) as u8), off, n), x);
+                }
+                Val::AIdx(o) => {
+                    self.add_out(caller, (Val::Arg(o, (aw / 8) as u8), ANY, n), x);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Records that frame `fid` writes `v` through one of its pointer
+    /// arguments, and resumes its callers again with it.
+    fn add_out(&mut self, fid: Fid, key: (Val, u32, u8), v: Val) {
+        let entry = self.frames[fid].entry;
+        let n = self.out_updates.entry((entry, key.clone())).or_insert(0);
+        *n += 1;
+        let widen = *n > MAX_VISITS;
+        let map = self.outs.entry(entry).or_default();
+        let nv = match map.get(&key) {
+            Some(old) if *old == v => return,
+            Some(_) if widen => Val::Top,
+            Some(old) => old.join(&v),
+            None => v,
+        };
+        if map.get(&key) == Some(&nv) {
+            return;
+        }
+        map.insert(key, nv);
+        for f in self.by_entry.get(&entry).cloned().unwrap_or_default() {
+            let n = self.rets.get(&f).map_or(0, Vec::len);
+            let p = self.pending.get(&f).map_or(0, Vec::len);
+            for pi in 0..p {
+                for si in 0..n {
+                    self.resume(f, pi, si);
+                }
+            }
+        }
+    }
+
+    fn watch_ptr(&mut self, w: PtrWatch, of: Fid) {
+        if w.depth > ARG_DEPTH {
+            return;
+        }
+        self.ptrwatch.entry(of).or_default().push(w.clone());
+        let pend: Vec<(Fid, State, u64)> = self
+            .pending
+            .get(&of)
+            .map(|v| {
+                v.iter()
+                    .map(|p| (p.caller, p.ctx.clone(), p.retpc))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for (cf, cctx, retpc) in pend {
+            self.ptr_caller(&w, of, cf, &cctx, retpc);
+        }
+    }
+
+    /// What one caller `cf` of `of` passes as the pointer of watch `w`.
+    fn ptr_caller(&mut self, w: &PtrWatch, of: Fid, cf: Fid, cctx: &State, retpc: u64) {
+        if !self.ptrseen.insert((of, w.ptr.clone(), w.off, cf, retpc)) {
+            return;
+        }
+        let aw = self.arch.aw();
+        let pw = (aw / 8) as u8;
+        let m = self.mask();
+        let pv = self.subst(&w.ptr, cctx, retpc);
+        if let Some(bases) = pv.elems() {
+            for b in bases {
+                let a = b.wrapping_add(w.off) & m;
+                if let Some(t) = self.arch.rom(a, pw) {
+                    self.take_target(w.fid, w.pc, &w.ctx, w.via, t, None);
+                } else if let Some(c) = self.arch.ram(a) {
+                    self.watch_key(w.fid, w.pc, &w.ctx, w.via, Key::Ram(c, pw), "");
+                }
+            }
+            return;
+        }
+        let up = |ptr: Val, off: u32| PtrWatch {
+            ptr,
+            off: off & m,
+            depth: w.depth + 1,
+            ..w.clone()
+        };
+        match pv {
+            Val::In(r, k) if self.arch.aligned(r) => {
+                self.watch_ptr(up(Val::In(r, 0), w.off.wrapping_add(k)), cf);
+            }
+            Val::Arg(o, n) if n == pw => self.watch_ptr(up(Val::Arg(o, n), w.off), cf),
+            Val::ArgOff(o, k) => self.watch_ptr(up(Val::Arg(o, pw), w.off.wrapping_add(k)), cf),
+            Val::Ram(..) | Val::Fld(..) | Val::RTab(..) | Val::Stk(..)
+                if Key::of(&pv).is_some_and(|k| k.size() == pw) =>
+            {
+                let key = Key::of(&pv).expect("a cell");
+                self.watch_deref(w.fid, w.pc, &w.ctx, w.via, key, w.off);
+                self.watch_key(w.fid, w.pc, &w.ctx, w.via, Key::Fld(w.off, pw), "");
+            }
+            Val::Unk(k) => {
+                self.watch_key(
+                    w.fid,
+                    w.pc,
+                    &w.ctx,
+                    w.via,
+                    Key::Fld(k.wrapping_add(w.off) & m, pw),
+                    "",
+                );
+            }
+            Val::Idx(b, stride) if stride > 1 => {
+                if let Some(c) = self.arch.ram(b.wrapping_add(w.off)) {
+                    self.watch_records(w.fid, w.pc, &w.ctx, w.via, c, stride);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Watches the same field of each of a strided run of RAM records.
+    fn watch_records(&mut self, fid: Fid, pc: u64, ctx: &State, via: Via, c: u32, stride: u32) {
+        let pw = (self.arch.aw() / 8) as u8;
+        for k in 0..RECORDS {
+            let Some(a) = self.arch.ram(c.wrapping_add(k.wrapping_mul(stride))) else {
+                break;
+            };
+            if a < c {
+                break;
+            }
+            self.watch_key(fid, pc, ctx, via, Key::Ram(a, pw), "ram-records-");
+        }
+    }
+
     fn ret(&mut self, fid: Fid, st: State, target: Val) {
         let list = self.rets.entry(fid).or_default();
         let idx = match list.iter().position(|s| s.target == target) {
             Some(i) => {
-                let nc = list[i].state.meet(&st, false);
+                list[i].updates += 1;
+                let nc = list[i].state.meet(&st, list[i].updates > MAX_VISITS);
                 if nc == list[i].state {
                     return;
                 }
@@ -695,7 +977,11 @@ impl<'a> Engine<'a> {
                 i
             }
             None => {
-                list.push(Summary { target, state: st });
+                list.push(Summary {
+                    target,
+                    state: st,
+                    updates: 0,
+                });
                 list.len() - 1
             }
         };
@@ -804,8 +1090,31 @@ impl<'a> Engine<'a> {
                 self.watch_key(fid, pc, &ctx, via, key, "");
             }
             Val::Deref(c, o, n) if u32::from(*n) * 8 == self.arch.aw() => {
-                self.watch_deref(fid, pc, &ctx, via, *c, *o);
+                self.watch_deref(fid, pc, &ctx, via, Key::Ram(*c, *n), *o);
                 self.watch_key(fid, pc, &ctx, via, Key::Fld(*o, *n), "");
+            }
+            Val::RStr(c, stride, n) if u32::from(*n) * 8 == self.arch.aw() => {
+                self.watch_records(fid, pc, &ctx, via, *c, *stride);
+            }
+            Val::Ld(_, off, n) | Val::ALd(_, off, n) if u32::from(*n) * 8 == self.arch.aw() => {
+                let ptr = match tv {
+                    Val::Ld(r, ..) => Val::In(*r, 0),
+                    Val::ALd(o, ..) => Val::Arg(*o, *n),
+                    _ => Val::Top,
+                };
+                self.site(pc, kind, "argument-pointer");
+                self.watch_ptr(
+                    PtrWatch {
+                        fid,
+                        pc,
+                        ctx: ctx.clone(),
+                        via,
+                        ptr,
+                        off: *off,
+                        depth: 0,
+                    },
+                    fid,
+                );
             }
             Val::In(r, 0) => {
                 self.site(pc, kind, "argument");
@@ -888,7 +1197,7 @@ impl<'a> Engine<'a> {
                 }
             }
             Val::Deref(c, o, n) if u32::from(*n) * 8 == self.arch.aw() => {
-                self.watch_deref(fid, pc, ctx, via, *c, *o);
+                self.watch_deref(fid, pc, ctx, via, Key::Ram(*c, *n), *o);
             }
             _ => {}
         }
@@ -901,7 +1210,7 @@ impl<'a> Engine<'a> {
         )
     }
 
-    fn watch_deref(&mut self, fid: Fid, pc: u64, ctx: &State, via: Via, cell: u32, off: u32) {
+    fn watch_deref(&mut self, fid: Fid, pc: u64, ctx: &State, via: Via, key: Key, off: u32) {
         let kind = match via {
             Via::Jump => "jump",
             Via::Call(_) => "call",
@@ -913,7 +1222,7 @@ impl<'a> Engine<'a> {
             ctx: ctx.clone(),
             via,
         };
-        let list = self.dwatch.entry(cell).or_default();
+        let list = self.dwatch.entry(key).or_default();
         if list
             .iter()
             .any(|(o, x)| *o == off && x.fid == fid && x.pc == pc && x.ctx == w.ctx)
@@ -921,14 +1230,78 @@ impl<'a> Engine<'a> {
             return;
         }
         list.push((off, w));
-        let key = Key::Ram(cell, (self.arch.aw() / 8) as u8);
         for v in self.stores.get(&key).cloned().unwrap_or_default() {
-            if let Some(t) = self.deref(v, off)
-                && self.is_code_ptr(t)
-            {
-                self.take_target(fid, pc, ctx, via, t, Some(Key::Ram(cell, 0)));
+            self.deref_target(fid, pc, ctx, via, key, v, off);
+        }
+    }
+
+    /// The target of a call through the `off` bytes of what RAM cell
+    /// `cell` points at, when it holds `v`: a ROM record's code pointer,
+    /// or the RAM cell of a RAM object's field, which is watched in turn.
+    #[allow(clippy::too_many_arguments)]
+    fn deref_target(
+        &mut self,
+        fid: Fid,
+        pc: u64,
+        ctx: &State,
+        via: Via,
+        cell: Key,
+        v: u32,
+        off: u32,
+    ) {
+        let pw = (self.arch.aw() / 8) as u8;
+        if let Some(t) = self.deref(v, off) {
+            if self.is_code_ptr(t) {
+                let how = match cell {
+                    Key::Ram(c, _) => Key::Ram(c, 0),
+                    k => k,
+                };
+                self.take_target(fid, pc, ctx, via, t, Some(how));
+            }
+        } else if let Some(c) = self.arch.ram(v.wrapping_add(off)) {
+            self.watch_key(fid, pc, ctx, via, Key::Ram(c, pw), "ram-object-");
+            if self.straddle_seen.insert((fid, pc, c)) {
+                for t in self.straddled(c) {
+                    if self.is_code_ptr(t) {
+                        self.take_target(fid, pc, ctx, via, t, Some(Key::Ram(c, 0)));
+                    }
+                }
             }
         }
+    }
+
+    /// The pointer-sized values at RAM cell `c` made of the halves of
+    /// constant long or word stores around it (a record copied by longs
+    /// and words at another alignment than the field read).
+    fn straddled(&self, c: u32) -> Vec<u32> {
+        if self.arch.aw() != 32 {
+            return Vec::new();
+        }
+        let get = |a: u32, n: u8| -> Vec<u32> {
+            self.stores
+                .get(&Key::Ram(a & 0xFF_FFFF, n))
+                .map(|s| s.iter().copied().collect())
+                .unwrap_or_default()
+        };
+        let hi: Vec<u32> = get(c.wrapping_sub(2), 4)
+            .into_iter()
+            .map(|v| v & 0xFFFF)
+            .chain(get(c, 2))
+            .collect();
+        let lo: Vec<u32> = get(c.wrapping_add(2), 4)
+            .into_iter()
+            .map(|v| v >> 16)
+            .chain(get(c.wrapping_add(2), 2))
+            .collect();
+        let mut out = Vec::new();
+        if hi.len() * lo.len() <= 16 {
+            for h in &hi {
+                for l in &lo {
+                    out.push(h << 16 | l);
+                }
+            }
+        }
+        out
     }
 
     fn watch_key(&mut self, fid: Fid, pc: u64, ctx: &State, via: Via, key: Key, pre: &str) {
@@ -985,6 +1358,27 @@ impl<'a> Engine<'a> {
                     self.ramstore(key, &Val::K(*x));
                 }
             }
+            Val::Idx(b, st)
+                if *st > 1 && u32::from(key.size()) * 8 == aw && self.arch.ram(*b).is_some() =>
+            {
+                for k in 0..RECORDS {
+                    let x = b.wrapping_add(k.wrapping_mul(*st)) & self.mask();
+                    if self.arch.ram(x).is_none() {
+                        break;
+                    }
+                    self.ramstore(key, &Val::K(x));
+                }
+            }
+            Val::Ram(..) | Val::Fld(..) | Val::RTab(..) | Val::Stk(..)
+                if Key::of(v).is_some_and(|k| k.size() == key.size()) =>
+            {
+                let src = Key::of(v).expect("a cell");
+                if src != key && self.copies.entry(src).or_default().insert(key) {
+                    for x in self.stores.get(&src).cloned().unwrap_or_default() {
+                        self.ramstore(key, &Val::K(x));
+                    }
+                }
+            }
             Val::Deref(c, o, n) if *n == key.size() && u32::from(*n) * 8 == aw => {
                 if self.dstores.entry(*c).or_default().insert((*o, key)) {
                     let src = Key::Ram(*c, *n);
@@ -1007,16 +1401,17 @@ impl<'a> Engine<'a> {
                         self.take_target(w.fid, w.pc, &w.ctx, w.via, x & self.mask(), Some(key));
                     }
                 }
+                for dest in self.copies.get(&key).cloned().unwrap_or_default() {
+                    self.ramstore(dest, &Val::K(x));
+                }
+                if u32::from(key.size()) * 8 == aw {
+                    for (o, w) in self.dwatch.get(&key).cloned().unwrap_or_default() {
+                        self.deref_target(w.fid, w.pc, &w.ctx, w.via, key, x, o);
+                    }
+                }
                 if let Key::Ram(c, n) = key
                     && u32::from(n) * 8 == aw
                 {
-                    for (o, w) in self.dwatch.get(&c).cloned().unwrap_or_default() {
-                        if let Some(t) = self.deref(x, o)
-                            && self.is_code_ptr(t)
-                        {
-                            self.take_target(w.fid, w.pc, &w.ctx, w.via, t, Some(Key::Ram(c, 0)));
-                        }
-                    }
                     for (o, dest) in self.dstores.get(&c).cloned().unwrap_or_default() {
                         if let Some(v) = self.deref(x, o) {
                             self.ramstore(dest, &Val::K(v));
@@ -1320,6 +1715,17 @@ impl Mem for Engine<'_> {
                 Val::Top
             }
             Val::S(s) => {
+                let cells: Option<Vec<u32>> = s.iter().map(|a| arch.ram(*a)).collect();
+                if let Some(mut cells) = cells
+                    && u32::from(size) * 8 == arch.aw()
+                {
+                    cells.sort_unstable();
+                    let lo = cells[0];
+                    let stride = cells.iter().fold(0, |g, c| gcd(g, c - lo));
+                    if stride > 1 {
+                        return Val::RStr(lo, stride, size);
+                    }
+                }
                 let mut out = Vec::new();
                 for a in s.iter() {
                     match arch.rom(*a & self.mask(), size) {
@@ -1343,7 +1749,11 @@ impl Mem for Engine<'_> {
                         Val::STab(b, size, *stride)
                     }
                 } else if let Some(c) = arch.ram(b) {
-                    Val::RTab(c, size)
+                    if *stride > 1 {
+                        Val::RStr(c, *stride, size)
+                    } else {
+                        Val::RTab(c, size)
+                    }
                 } else {
                     self.record(b, size, false, None);
                     Val::Top
@@ -1351,7 +1761,12 @@ impl Mem for Engine<'_> {
             }
             Val::Unk(o) => Val::Fld(*o, size),
             Val::RamOff(c, o) => Val::Deref(*c, *o, size),
+            Val::SpIdx(x) if u32::from(size) * 8 == arch.aw() => {
+                Val::Stk(self.frames[self.cur_fid].entry, *x, size)
+            }
             Val::In(r, o) if arch.aligned(*r) => Val::Ld(*r, *o, size),
+            Val::Arg(o, n) if u32::from(*n) * 8 == arch.aw() => Val::ALd(*o, 0, size),
+            Val::ArgOff(o, k) => Val::ALd(*o, *k, size),
             _ => Val::Top,
         }
     }
@@ -1390,7 +1805,19 @@ impl Mem for Engine<'_> {
                 }
             }
             Val::Unk(o) | Val::RamOff(_, o) => self.ramstore(Key::Fld(*o, size), v),
+            Val::Arg(o, n) if u32::from(*n) * 8 == arch.aw() => {
+                self.add_out(self.cur_fid, (Val::Arg(*o, *n), 0, size), v.clone());
+            }
+            Val::ArgOff(o, k) => {
+                let pw = (arch.aw() / 8) as u8;
+                self.add_out(self.cur_fid, (Val::Arg(*o, pw), *k, size), v.clone());
+            }
+            Val::AIdx(o) => {
+                let pw = (arch.aw() / 8) as u8;
+                self.add_out(self.cur_fid, (Val::Arg(*o, pw), ANY, size), v.clone());
+            }
             Val::In(r, o) if arch.aligned(*r) => {
+                self.add_out(self.cur_fid, (Val::In(*r, 0), *o, size), v.clone());
                 let off = if *o < 0x8000 { *o } else { 0 };
                 self.ramstore(Key::Fld(off, size), v);
             }
@@ -1458,6 +1885,10 @@ fn clobber(mem: &mut BTreeMap<Loc, Val>, from: Option<u32>) {
     });
 }
 
+fn gcd(a: u32, b: u32) -> u32 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
 struct NoMem;
 
 impl Mem for NoMem {
@@ -1479,6 +1910,7 @@ pub(crate) fn key_name(k: Key) -> &'static str {
         Key::Ram(..) => "ram",
         Key::Fld(..) => "field",
         Key::RTab(..) => "ram-table",
+        Key::Stk(..) => "stack-array",
     }
 }
 
@@ -1491,7 +1923,10 @@ fn sym_name(v: &Val) -> &'static str {
         Val::Unk(_) | Val::RamOff(..) => "pointer",
         Val::Deref(..) => "ram-record-narrow",
         Val::Mul(_) => "scaled",
-        Val::Ld(..) => "argument-load",
+        Val::Ld(..) | Val::ALd(..) => "argument-load",
+        Val::ArgOff(..) => "argument-pointer",
+        Val::SpIdx(_) | Val::AIdx(_) => "stack-array",
+        Val::RStr(..) => "ram-records-narrow",
         Val::Part(..) | Val::Cat(..) => "partial",
         _ => "other",
     }

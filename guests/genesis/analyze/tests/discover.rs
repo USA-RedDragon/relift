@@ -463,3 +463,120 @@ fn a_z80_driver_that_patches_its_own_jump_is_walked_with_the_patch() {
     );
     assert!(img.self_modified.contains(&0x08));
 }
+
+#[test]
+fn a_callee_fills_a_stack_local_array_whose_objects_are_called_through() {
+    let mut c = cart();
+    c.words(
+        RESET,
+        &[
+            0x23FC, 0x0000, 0x4600, 0x00FF, 0x0110, 0x4E56, 0xFFF8, 0x4879, 0x00FF, 0x0100, 0x486E,
+            0xFFF8, 0x4EB9, 0x0000, 0x1A00, 0x508F, 0x7000, 0x1039, 0x00FF, 0x0000, 0xD080, 0xD080,
+            0x2F36, 0x08F8, 0x4EB9, 0x0000, 0x1B00, 0x588F,
+        ],
+    )
+    .words(RESET + 56, &STOP_MASKED);
+    c.words(0x1A00, &[0x206F, 0x0004, 0x20AF, 0x0008, 0x4E75]);
+    c.words(0x1B00, &[0x206F, 0x0004, 0x2068, 0x0010, 0x4E90, 0x4E75]);
+    c.words(0x4600, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4600), "{:?}", r.m68k.indirect);
+    assert!(found(&r, RESET + 56));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_ram_object_whose_field_holds_a_callback() {
+    let mut c = cart();
+    c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0xFF_0200));
+    c.words(RESET + 6, &hl(0xFF_015A));
+    c.words(RESET + 10, &[0x23FC])
+        .words(RESET + 12, &hl(0x4700));
+    c.words(RESET + 16, &hl(0xFF_022A));
+    c.words(RESET + 20, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x700).words(
+        0x700,
+        &[0x2079, 0x00FF, 0x015A, 0x2068, 0x002A, 0x4E90, 0x4E73],
+    );
+    c.words(0x4700, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4700), "{:?}", r.m68k.indirect);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_callee_fills_the_callers_array_with_ram_records_called_through() {
+    let mut c = cart();
+    c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0x4800));
+    c.words(RESET + 6, &hl(0xFF_0A1E));
+    c.words(RESET + 10, &[0x23FC])
+        .words(RESET + 12, &hl(0x4900));
+    c.words(RESET + 16, &hl(0xFF_0A4C));
+    c.words(
+        RESET + 20,
+        &[
+            0x4E56, 0xFFF0, 0x486E, 0xFFF0, 0x4EB9, 0x0000, 0x1C00, 0x588F, 0x7000, 0x1039, 0x00FF,
+            0x0000, 0xD080, 0xD080, 0x2076, 0x08F0, 0x2068, 0x001E, 0x4E90,
+        ],
+    )
+    .words(RESET + 58, &STOP_MASKED);
+    c.words(
+        0x1C00,
+        &[
+            0x246F, 0x0004, 0x41F9, 0x00FF, 0x0A00, 0x7200, 0x2588, 0x1800, 0x41E8, 0x002E, 0x5881,
+            0x0C41, 0x0008, 0x66F0, 0x4E75,
+        ],
+    );
+    c.words(0x4800, &[0x4E75]).words(0x4900, &[0x4E75]);
+    let r = run(&c);
+    assert!(
+        found(&r, 0x4800) && found(&r, 0x4900),
+        "{:?}",
+        r.m68k.indirect
+    );
+    assert!(found(&r, RESET + 58));
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_pool_object_passed_on_the_stack_is_called_through_its_field() {
+    let mut c = cart();
+    c.words(RESET, &[0x2079, 0x00FF, 0x0FBC, 0x217C])
+        .words(RESET + 8, &hl(0x4B00));
+    c.words(RESET + 12, &[0x001E, 0x23C8, 0x00FF, 0x015A]);
+    c.words(RESET + 20, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x700).words(
+        0x700,
+        &[
+            0x2F39, 0x00FF, 0x015A, 0x4EB9, 0x0000, 0x1D00, 0x588F, 0x4E73,
+        ],
+    );
+    c.words(0x1D00, &[0x206F, 0x0004, 0x2068, 0x001E, 0x4E90, 0x4E75]);
+    c.words(0x4B00, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4B00), "{:?}", r.m68k.indirect);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
+
+#[test]
+fn a_callback_field_copied_by_longs_at_another_alignment() {
+    let mut c = cart();
+    c.words(RESET, &[0x23FC]).words(RESET + 2, &hl(0xFF_0200));
+    c.words(RESET + 6, &hl(0xFF_015A));
+    c.words(RESET + 10, &[0x23F9])
+        .words(RESET + 12, &hl(0x2900));
+    c.words(RESET + 16, &hl(0xFF_021C));
+    c.words(RESET + 20, &[0x23F9])
+        .words(RESET + 22, &hl(0x2904));
+    c.words(RESET + 26, &hl(0xFF_0220));
+    c.words(RESET + 30, &[0x4E72, 0x2300, 0x60FA]);
+    c.vector(30, 0x700).words(
+        0x700,
+        &[0x2079, 0x00FF, 0x015A, 0x2068, 0x001E, 0x4E90, 0x4E73],
+    );
+    c.raw(0x2900, &[0x12, 0x34, 0x00, 0x00, 0x4A, 0x00, 0x56, 0x78]);
+    c.words(0x4A00, &[0x4E75]);
+    let r = run(&c);
+    assert!(found(&r, 0x4A00), "{:?}", r.m68k.indirect);
+    assert!(open_sites(&r).is_empty(), "{:?}", r.m68k.unresolved);
+}
