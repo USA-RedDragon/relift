@@ -1004,6 +1004,13 @@ ym2413.c  the YM2413 (OPLL): operators, envelopes, the LFOs, rhythm mode,
                                    component/audio/ym2413/ym2413.cpp,
                                    io.cpp, operator.cpp, voice.cpp,
                                    constants.cpp
+ay8910.c  the AY-3-8910 catch-up wrapper (clock, register file, I/O port
+          callbacks, sample buffer) around the vendored emu2149 core
+          (runtime/third_party/emu2149, MIT, see its NOTICE); its sample
+          stream is compared with ares component/audio/ay38910 by
+          check/oracle/ares/ay-compare.py
+ppi8255.c the MSX's Intel 8255 and keyboard matrix, from the 8255 data sheet
+          and the MSX Technical Handbook (relift's own code)
 
 ares license:
 
@@ -1942,6 +1949,47 @@ LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
 ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+===== emu2149 =====
+Group: Other game notices
+License: MIT
+Link: emu2149 source | https://github.com/digital-sound-antiques/emu2149/tree/441f3dc295a9b82db16921461f0678b483db8304
+Source in relift: runtime/third_party/emu2149/LICENSE
+Source in relift: runtime/third_party/emu2149/NOTICE
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Mitsutaka Okazaki
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+Provenance of the vendored AY-3-8910 / YM2149 core (runtime/third_party/emu2149)
+
+emu2149.c,     emu2149 v1.42 by Mitsutaka Okazaki
+emu2149.h      (https://github.com/digital-sound-antiques/emu2149, commit
+               441f3dc295a9b82db16921461f0678b483db8304), unchanged.
+LICENSE        the MIT license text of that commit, unchanged.
+
+relift uses it under the MIT license for the MSX sound chip
+(runtime/guests/sms/ay8910.c). It is built as its authors ship it, without the
+runtime's warning set, and is exempt from the no-comments guard
+(.gitattributes: runtime/third_party/** linguist-vendored).
 
 ===== dav1d =====
 Group: Other game notices

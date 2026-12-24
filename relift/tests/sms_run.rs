@@ -154,7 +154,12 @@ fn build(dir: &Path, rom: &[u8], lifted: &program::Lifted) -> Option<PathBuf> {
     sources.push(c.join("program.c"));
     sources.push(c.join("rom.c"));
     let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
-    for sub in ["core", "guests/sms", "guests/sms/run"] {
+    for sub in [
+        "core",
+        "guests/sms",
+        "guests/sms/run",
+        "third_party/emu2149",
+    ] {
         for entry in std::fs::read_dir(rt.join(sub)).expect("lists") {
             let p = entry.expect("entry").path();
             if matches!(p.extension().and_then(|e| e.to_str()), Some("c" | "S")) {
@@ -179,6 +184,7 @@ fn build(dir: &Path, rom: &[u8], lifted: &program::Lifted) -> Option<PathBuf> {
         "guests/sms",
         "guests/sms/run",
         "guests/sms/run/include",
+        "third_party/emu2149",
     ] {
         flags.push(format!("-I{}", rt.join(inc).display()));
     }

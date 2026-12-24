@@ -90,6 +90,10 @@ const FILES: &[(&str, &[u8])] = &[
         include_bytes!("../../runtime/third_party/zstd/LICENSE"),
     ),
     (
+        "emu2149-LICENSE",
+        include_bytes!("../../runtime/third_party/emu2149/LICENSE"),
+    ),
+    (
         "dav1d-LICENSE",
         include_bytes!("../../runtime/host/dav1d/NOTICE"),
     ),
@@ -392,6 +396,7 @@ mod tests {
             "fsr2-LICENSE",
             "fsr3-LICENSE",
             "zstd-LICENSE",
+            "emu2149-LICENSE",
             "dav1d-LICENSE",
         ]);
         let names = apk

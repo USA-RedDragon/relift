@@ -25,7 +25,13 @@ use crate::ui::Ui;
 const ROM_FILE: &str = "rom.bin";
 
 /// The runtime directories the program compiles, below the runtime root.
-const LAYERS: [&str; 4] = ["core", "cpus/z80", "guests/sms", "guests/sms/run"];
+const LAYERS: [&str; 5] = [
+    "core",
+    "cpus/z80",
+    "guests/sms",
+    "guests/sms/run",
+    "third_party/emu2149",
+];
 
 use relift_cli_defaults::SMS_LIFTED_OPT as LIFTED_OPT;
 
@@ -40,6 +46,7 @@ const SMS_LAYERS: Layers = Layers {
         "guests/sms",
         "guests/sms/run",
         "guests/sms/run/include",
+        "third_party/emu2149",
     ],
     lifted_opt: LIFTED_OPT,
     cache: "sms-runtime",

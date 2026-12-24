@@ -36,7 +36,7 @@
       "runtime/guests/neogeo/NOTICE": "46a180bf8750fffe2aa85c560f07c2b71aa34d1bb7c8b5c7f942ffdda02343a2"
     },
     "ares · Master System and Game Gear": {
-      "runtime/guests/sms/NOTICE": "6a332027c7123d7ba3376e3ae5746881eba71124f59219811aed375e67bad4a1"
+      "runtime/guests/sms/NOTICE": "1764c1b5313ba0c71f4f50e57f35f7c88ff38529e96c164d685d7acdd9d0a558"
     },
     "Ryujinx and envytools": {
       "gpus/sm53/NOTICE": "a408e021d16005fcad23d6c6233624b751386817c6e87cee3283055500bee269"
@@ -100,6 +100,10 @@
     },
     "Zstandard": {
       "runtime/third_party/zstd/LICENSE": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8"
+    },
+    "emu2149": {
+      "runtime/third_party/emu2149/LICENSE": "e0db14654c1f977ec384c3fad3baf6e1f4d21c8369946823bbb6d4e06ebc372b",
+      "runtime/third_party/emu2149/NOTICE": "55faf4f44616cb6a49236938cd520fe82ec138b59594e0fabf91d2735b4415f0"
     },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"

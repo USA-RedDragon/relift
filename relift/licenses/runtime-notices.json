@@ -32,6 +32,7 @@
     {"name": "libuv", "notice": "runtime/third_party/libuv/NOTICE", "group": "WebAssembly runtime", "license": "MIT and additional permissive terms", "links": [["libuv v1.52.1 source", "https://github.com/libuv/libuv/tree/1cfa32ff59c076ffb6ed735bbc8c18361558661f"]], "also": ["runtime/third_party/libuv/LICENSE", "runtime/third_party/libuv/LICENSE-extra"]},
     {"name": "uvwasi", "notice": "runtime/third_party/uvwasi/NOTICE", "group": "WebAssembly runtime", "license": "MIT", "links": [["uvwasi v0.0.23 source", "https://github.com/nodejs/uvwasi/tree/20f283510c0e3fcde421669244e58611b36fe885"]], "also": ["runtime/third_party/uvwasi/LICENSE"]},
     {"name": "Zstandard", "notice": "runtime/third_party/zstd/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
+    {"name": "emu2149", "notice": "runtime/third_party/emu2149/LICENSE", "also": ["runtime/third_party/emu2149/NOTICE"], "group": "Other game notices", "license": "MIT", "links": [["emu2149 source", "https://github.com/digital-sound-antiques/emu2149/tree/441f3dc295a9b82db16921461f0678b483db8304"]]},
     {"name": "dav1d", "notice": "runtime/host/dav1d/NOTICE", "group": "Other game notices", "license": "BSD 2-Clause"},
     {"name": "AppImage type 2 runtime", "notice": "relift/licenses/type2-runtime-LICENSE", "group": "Other game notices", "license": "MIT and third-party terms"},
     {"name": "libvpx-1.17.0", "notice": "relift/licenses/upstream/libvpx-LICENSE", "license": "See libvpx-LICENSE and libvpx-PATENTS", "also": ["relift/licenses/upstream/libvpx-PATENTS"]},

@@ -1,0 +1,11 @@
+Provenance of the vendored AY-3-8910 / YM2149 core (runtime/third_party/emu2149)
+
+emu2149.c,     emu2149 v1.42 by Mitsutaka Okazaki
+emu2149.h      (https://github.com/digital-sound-antiques/emu2149, commit
+               441f3dc295a9b82db16921461f0678b483db8304), unchanged.
+LICENSE        the MIT license text of that commit, unchanged.
+
+relift uses it under the MIT license for the MSX sound chip
+(runtime/guests/sms/ay8910.c). It is built as its authors ship it, without the
+runtime's warning set, and is exempt from the no-comments guard
+(.gitattributes: runtime/third_party/** linguist-vendored).

@@ -43,6 +43,8 @@ third_party/libuv/LICENSE
 third_party/libuv/LICENSE-extra
 third_party/libuv/NOTICE
 third_party/mbedtls/LICENSE
+third_party/emu2149/LICENSE
+third_party/emu2149/NOTICE
 third_party/mbedtls/framework/LICENSE
 third_party/mbedtls/library/Makefile
 third_party/nis/LICENSE

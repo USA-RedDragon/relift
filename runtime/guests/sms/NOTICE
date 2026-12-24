@@ -43,6 +43,13 @@ ym2413.c  the YM2413 (OPLL): operators, envelopes, the LFOs, rhythm mode,
                                    component/audio/ym2413/ym2413.cpp,
                                    io.cpp, operator.cpp, voice.cpp,
                                    constants.cpp
+ay8910.c  the AY-3-8910 catch-up wrapper (clock, register file, I/O port
+          callbacks, sample buffer) around the vendored emu2149 core
+          (runtime/third_party/emu2149, MIT, see its NOTICE); its sample
+          stream is compared with ares component/audio/ay38910 by
+          check/oracle/ares/ay-compare.py
+ppi8255.c the MSX's Intel 8255 and keyboard matrix, from the 8255 data sheet
+          and the MSX Technical Handbook (relift's own code)
 
 ares license:
 

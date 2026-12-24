@@ -204,3 +204,85 @@ TEST(the_fixed_script_matches_the_ares_attenuations)
     CHECK_EQ(n, 750);
     CHECK_EQ(hash, 0xdbfb995ee6250befull);
 }
+
+TEST(ti_variant_seeds_the_15_bit_register)
+{
+    sms_psg_reset_variant(&dev, false, SMS_PSG_TI);
+    CHECK_EQ(dev.s.noise.lfsr, 0x4000);
+    sms_psg_write(&dev, 0, 0xE4);
+    CHECK_EQ(dev.s.noise.lfsr, 0x4000);
+}
+
+TEST(ti_variant_white_noise_taps_bits_0_and_1)
+{
+    sms_psg_reset_variant(&dev, false, SMS_PSG_TI);
+    sms_psg_write(&dev, 0, 0xE4);
+    sms_psg_write(&dev, 0, 0xF0);
+    sms_psg_catch_up(&dev, 16 * 400);
+    CHECK(dev.s.noise.lfsr < 0x8000);
+    CHECK(dev.s.noise.lfsr != 0x4000);
+}
+
+TEST(sega_variant_is_the_default_and_unchanged)
+{
+    sms_psg_reset(&dev, false);
+    CHECK_EQ(dev.s.variant, SMS_PSG_SEGA);
+    CHECK_EQ(dev.s.noise.lfsr, 0x8000);
+    sms_psg_write(&dev, 0, 0xE4);
+    CHECK_EQ(dev.s.noise.lfsr, 0x8000);
+}
+
+static unsigned noise_period(sms_psg_variant variant, uint8_t control)
+{
+    sms_psg_reset_variant(&dev, false, variant);
+    sms_psg_write(&dev, 0, control);
+    uint16_t seed = dev.s.noise.lfsr;
+    unsigned shifts = 0;
+    uint16_t last = seed;
+    for (uint64_t clock = 16; clock < 16ull * 32 * 70000; clock += 16) {
+        sms_psg_catch_up(&dev, clock);
+        sms_psg_sample sink[64];
+        while (sms_psg_drain(&dev, sink, 64) != 0) {
+        }
+        if (dev.s.noise.lfsr != last) {
+            shifts++;
+            last = dev.s.noise.lfsr;
+            if (last == seed)
+                return shifts;
+        }
+    }
+    return 0;
+}
+
+TEST(ti_noise_registers_cycle_through_15_bits)
+{
+    CHECK_EQ(noise_period(SMS_PSG_TI, 0xE4), 32767);
+    CHECK_EQ(noise_period(SMS_PSG_TI, 0xE0), 15);
+}
+
+TEST(sega_noise_register_keeps_its_16_bit_cycle)
+{
+    CHECK_EQ(noise_period(SMS_PSG_SEGA, 0xE4), 57337);
+    CHECK_EQ(noise_period(SMS_PSG_SEGA, 0xE0), 16);
+}
+
+TEST(ti_variant_keeps_tone_and_attenuation_unchanged)
+{
+    static sms_psg other;
+    sms_psg_reset_variant(&dev, false, SMS_PSG_TI);
+    sms_psg_reset(&other, false);
+    for (uint64_t t = 0; t < 4000; t += 7) {
+        uint8_t b = (uint8_t)(0x80u | ((t / 7u) & 0x5Fu));
+        sms_psg_write(&dev, t, b);
+        sms_psg_write(&other, t, b);
+    }
+    sms_psg_catch_up(&dev, 8000);
+    sms_psg_catch_up(&other, 8000);
+    CHECK_EQ(dev.count, other.count);
+    for (unsigned i = 0; i < dev.count; i++) {
+        sms_psg_sample a, b;
+        sms_psg_drain(&dev, &a, 1);
+        sms_psg_drain(&other, &b, 1);
+        CHECK(a.att[0] == b.att[0] && a.att[1] == b.att[1] && a.att[2] == b.att[2]);
+    }
+}

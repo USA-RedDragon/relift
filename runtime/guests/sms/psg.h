@@ -2,7 +2,10 @@
  * @file psg.h
  * @brief The SN76489 sound chip of the Sega Master System and Game Gear: three
  * tone channels, one noise channel with a 16-bit shift register, the Game Gear
- * stereo mask, and the samples it makes at the chip's own rate.
+ * stereo mask, and the samples it makes at the chip's own rate. The ColecoVision
+ * uses the TI SN76489AN, whose noise register has 15 bits and taps bits 0 and 1;
+ * sms_psg_reset_variant selects it. ares keeps the Sega register for every
+ * console, so the SG-1000 and the Sega consoles stay on SMS_PSG_SEGA.
  *
  * Time is in CPU clocks (the Z80's T-states, 3.579545 MHz on NTSC consoles),
  * counted from reset. The chip makes one sample every 16 clocks; sample k is
@@ -35,6 +38,14 @@ typedef struct sms_psg_sample {
     double right;
 } sms_psg_sample;
 
+/** @brief Which silicon: the noise shift register and its feedback taps. */
+typedef enum sms_psg_variant {
+    /** @brief Sega's VDP-integrated part: 16-bit register, white-noise taps bits 0 and 3, seed 0x8000. */
+    SMS_PSG_SEGA = 0,
+    /** @brief TI SN76489AN (ColecoVision): 15-bit register, taps bits 0 and 1, seed 0x4000. */
+    SMS_PSG_TI = 1
+} sms_psg_variant;
+
 /** @brief A tone channel. */
 typedef struct sms_psg_tone {
     uint8_t volume;
@@ -64,6 +75,8 @@ typedef struct sms_psg_state {
     /** @brief The Game Gear stereo port 0x06: bits 4-7 left, bits 0-3 right. */
     uint8_t stereo;
     bool game_gear;
+    /** @brief A sms_psg_variant value. */
+    uint8_t variant;
     /** @brief Samples made since reset. */
     uint64_t samples;
 } sms_psg_state;
@@ -81,6 +94,8 @@ typedef struct sms_psg {
 
 /** @brief Power on: silent, clock 0, empty buffer; game_gear selects stereo output. */
 void sms_psg_reset(sms_psg *p, bool game_gear);
+/** @brief Power on like sms_psg_reset, with the noise register of the given silicon. */
+void sms_psg_reset_variant(sms_psg *p, bool game_gear, sms_psg_variant variant);
 /** @brief Makes every sample completed by clock until. */
 void sms_psg_catch_up(sms_psg *p, uint64_t until);
 /** @brief Catches up to clock time, then writes the chip's data port (0x7E or 0x7F). */

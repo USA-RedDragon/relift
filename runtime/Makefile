@@ -152,7 +152,7 @@ ARM64_INC := $(CORE_INC) -Icpus/arm64/include -Icpus/arm64
 SWITCH_INC := $(ARM64_INC) -Iguests/switch -Igpuapi/vk
 GB_INC := $(CORE_INC) -Iguests/gb
 GBA_INC := $(CORE_INC) -Iguests/gba
-SMS_INC := $(CORE_INC) -Iguests/sms
+SMS_INC := $(CORE_INC) -Iguests/sms -Ithird_party/emu2149
 NEOGEO_INC := $(CORE_INC) -Iguests/neogeo
 GC_INC := $(CORE_INC) -Iguests/gc -I../gpus/flipperc/include
 GCR_INC = $(PPC_INC) -Iguests/gc -I../gpus/flipperc/include -Iguests/gc/run -Iguests/gc/run/include
@@ -234,7 +234,7 @@ LINUX_PPC_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_ppc.c $(PPC_SRCS)
 LINUX_PPC_INC := $(PPC_INC) -Iguests/linux
 LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c)
 LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c
-SMS_SRCS := $(wildcard guests/sms/*.c)
+SMS_SRCS := $(wildcard guests/sms/*.c) third_party/emu2149/emu2149.c
 NEOGEO_SRCS := $(wildcard guests/neogeo/*.c)
 NEOGEO_HDRS := $(CORE_HDRS) $(wildcard guests/neogeo/*.h)
 GC_SRCS := $(wildcard guests/gc/*.c)
@@ -242,7 +242,7 @@ GC_HDRS := $(CORE_HDRS) $(wildcard guests/gc/*.h ../gpus/flipperc/include/*.h)
 GCR_SRCS := $(wildcard guests/gc/run/*.c)
 GCR_HDRS = $(PPC_HDRS) $(GC_HDRS) $(wildcard guests/gc/run/*.h guests/gc/run/include/relift/gc/*.h)
 SMS_HDRS := $(CORE_HDRS) $(wildcard guests/sms/*.h)
-SMSR_INC := $(Z80_INC) -Iguests/sms -Iguests/sms/run -Iguests/sms/run/include
+SMSR_INC := $(Z80_INC) -Iguests/sms -Ithird_party/emu2149 -Iguests/sms/run -Iguests/sms/run/include
 SMSR_SRCS := $(wildcard guests/sms/run/*.c)
 SMSR_HDRS := $(Z80_HDRS) $(SMS_HDRS) $(wildcard guests/sms/run/*.h guests/sms/run/include/relift/sms/*.h)
 N64_SRCS := $(wildcard guests/n64/*.c)
@@ -488,6 +488,7 @@ SMS_PSG_SCRIPT := $(BUILD)/sms_psg_script
 SMS_YM2413_SCRIPT := $(BUILD)/sms_ym2413_script
 NEOGEO_TESTS := $(BUILD)/neogeo_tests
 NEOGEO_YM2610_SCRIPT := $(BUILD)/neogeo_ym2610_script
+SMS_AY_SCRIPT := $(BUILD)/sms_ay_script
 N64_TESTS := $(BUILD)/n64_tests
 WIIU_TESTS := $(BUILD)/wiiu_tests
 PS1_TESTS := $(BUILD)/ps1_tests
@@ -497,7 +498,7 @@ NDSR_TESTS := $(BUILD)/nds_run_tests
 NDS_TESTS := $(BUILD)/nds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(SMS_AY_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(VK_PRESENT)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
 CRASH_TEST := $(BUILD)/crash_test$(EXE)
@@ -644,6 +645,10 @@ $(BUILD)/obj/third_party/zstd/zstddeclib.o: third_party/zstd/zstddeclib.c
 	@mkdir -p $(dir $@)
 	$(CC) $(filter-out $(WARN),$(CFLAGS_BASE)) $(ZSTD_DEFS) $(CFLAGS) -c $< -o $@
 
+$(BUILD)/obj/third_party/emu2149/emu2149.o: third_party/emu2149/emu2149.c third_party/emu2149/emu2149.h
+	@mkdir -p $(dir $@)
+	$(CC) $(filter-out $(WARN),$(CFLAGS_BASE)) $(CFLAGS) -c $< -o $@
+
 $(filter-out $(BUILD)/obj/third_party/%,$(VK_OBJS)): $(BUILD)/obj/%.o: %.c $(VK_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VK_INC) $(CFLAGS) -c $< -o $@
@@ -696,7 +701,7 @@ $(MACOS_X64_OBJS) $(MACOS_X64_TEST_OBJS): $(BUILD)/obj-macx64/%.o: %.c $(wildcar
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MACOS_X64_INC) $(RUNNER_INC) $(MACOS_X64_DEFS) $(CFLAGS) -c $< -o $@
 
-$(SMS_OBJS): $(BUILD)/obj/%.o: %.c $(SMS_HDRS)
+$(filter-out $(BUILD)/obj/third_party/%,$(SMS_OBJS)): $(BUILD)/obj/%.o: %.c $(SMS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SMS_INC) $(CFLAGS) -c $< -o $@
 
@@ -1031,6 +1036,7 @@ $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
 $(SMS_YM2413_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ym2413_script.o $(SMS_OBJS)
 $(NEOGEO_TESTS): $(NEOGEO_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NEOGEO_OBJS)
 $(NEOGEO_YM2610_SCRIPT): $(BUILD)/obj/guests/neogeo/tests/tool/ym2610_script.o $(NEOGEO_OBJS)
+$(SMS_AY_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/ay_script.o $(SMS_OBJS)
 $(GBAR_TESTS): $(GBAR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(GBA_OBJS) $(GBAR_OBJS)
 $(N64_TESTS): $(N64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(N64_OBJS)
 $(WIIU_TESTS): $(WIIU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(WIIU_OBJS)

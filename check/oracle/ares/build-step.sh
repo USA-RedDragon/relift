@@ -1,11 +1,11 @@
 #!/bin/sh
 # Fetches ares at a pinned commit and builds z80-step, the one-instruction
 # stepper over ares' Z80 core, psg-step, the sample stepper over its SN76489,
-# and ym2413-step, the sample stepper over its YM2413,
+# ym2413-step, the sample stepper over its YM2413, and ay-step, the sample stepper over its AY-3-8910,
 # with clang++. ares is ISC; the binary stays
 # outside relift and runs as a separate process. Usage: build-step.sh [cache dir]
 # The cache dir (default ~/.cache/relift/ares-oracle) gets src/ (the ares
-# tree), build/ and bin/z80-step, bin/psg-step and bin/ym2413-step.
+# tree), build/ and bin/z80-step, bin/psg-step, bin/ym2413-step and bin/ay-step.
 set -eu
 commit=0b928930af4cc59ed99e942996f0d3c815379388
 url=https://github.com/ares-emulator/ares/archive/$commit.tar.gz
@@ -47,8 +47,11 @@ $cxx $flags "$here/tlcs900h-step.cpp" "$src/ares/component/processor/tlcs900h/tl
     "$cache/build/nall.o" -o "$cache/bin/tlcs900h-step" -lpthread
 $cxx $flags "$here/m68k-step.cpp" "$src/ares/component/processor/m68000/m68000.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/m68k-step" -lpthread
+$cxx $flags "$here/ay-step.cpp" "$src/ares/component/audio/ay38910/ay38910.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/ay-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
 echo "$cache/bin/tlcs900h-step"
 echo "$cache/bin/m68k-step"
+echo "$cache/bin/ay-step"
