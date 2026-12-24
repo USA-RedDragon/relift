@@ -10,7 +10,7 @@ generated files are committed and never edited by hand.
 |---|---|---|---|
 | `vr4300` | Nintendo 64 CPU: MIPS III, 64-bit registers, FPU, TLB | `gen/vr4300.sail` | complete |
 | `r5900` | PlayStation 2 CPU (Emotion Engine core): MIPS III with 128-bit registers, two multiply pipelines, SA and the MMI | `gen/r5900.sail`, `gen/r5900-mmi.sail`, `gen/r5900-fpu.sail`, `gen/vu.sail` | lifts the integer, MMI, FPU and VU0 macro-mode instructions (checked against a console's results, `tests/r5900_fpu.rs`, `tests/r5900_vu0.rs`); loads, stores, branches, COP0 and VU micro mode next (`.work/design/ps2-ee.md`) |
-| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail`, `gen/vfpu-b.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`), and so do the transcendentals, conversions and packing, sorts, matrix operations and VROT (`tests/allegrex_vfpu_b.rs`); VRND, VSBN and VWBN are reserved |
+| `allegrex` | PlayStation Portable CPU: MIPS32, 32-bit registers, no load delay, likely branches, LL/SC, CLZ/CLO, MIN/MAX, MADD family, ROTR, SEB/SEH/WSBH/WSBW/BITREV, EXT/INS, HALT, MFIC/MTIC; single-precision FPU (COP1), no double and no 64-bit moves; VFPU (COP2) | `gen/allegrex.sail`, `gen/allegrex-fpu.sail`, `gen/vfpu.sail`, `gen/vfpu-b.sail` | lifts the integer, load and store, branch, system and cop1 classes; SYSCALL, CACHE, COP0 and the interrupt controller leave through intrinsics (`tests/allegrex.rs`); the FPU is IEEE single precision with the console's rounding, flush-to-zero, NaN and FCR31 rules (`tests/allegrex_fpu.rs`); the VFPU's registers, prefixes, loads and stores, moves, VCMP and its branches and plain arithmetic lift (`tests/allegrex_vfpu.rs`), and so do the transcendentals, conversions and packing, sorts, matrix operations, VROT and VRND (`tests/allegrex_vfpu_b.rs`); VSBN and VWBN are reserved |
 | `r3000a` | PlayStation CPU: MIPS I, 32-bit registers, load delay slots, no FPU, no TLB, GTE as COP2 | `gen/r3000a.sail`, `gen/gte.sail` | lifts every MIPS I instruction and the GTE; the 1150 ps1-tests GTE answers pass; no runtime layer yet |
 
 ```sh
@@ -100,8 +100,8 @@ Open:
 - COP0 beyond Status, Cause, EPC and BadVAddr goes to the runtime
   through `allegrex_sys_read` and `allegrex_sys_write` and is not modeled
   here.
-- VRNDS, VRNDI, VRNDF1 and VRNDF2 (the VFPU's random generator, whose
-  state has no slot yet), VSBN and VWBN decode as reserved.
+- VSBN and VWBN decode as reserved, and so do VRNDI, VRNDF1 and VRNDF2
+  with a nonzero vs field and VRNDS with a size.
 - VCRSP writes every lane as if the D prefix had no write mask; the
   hardware's masked write is not modeled.
 - Three `prefix_consume` lines still differ from the hardware: VDIV.Q
@@ -166,6 +166,22 @@ that VQMUL, VTFMn, VHTFMn and the transcendental quads write their last
 lane 0 under pending prefixes, VBFY1 and VBFY2 take a swizzled source
 differently, VS2I and VUS2I saturate their wider results, and VDIV,
 VCRSP and VFAD as in part A; in `convert` VF2H of -NaN gives 0x7FFF.
+
+VRND (`vrnd`, 323 of 323 lane-local cases: every recorded state, draw,
+float form, lane order and the vs and vd fields) keeps its state in the
+20-bit words RCX0 to RCX7 (control registers 136 to 143, read as
+0x3F800000 or the word). VRNDS seeds word i with the seed's nibble i over
+its low (RCX0 to RCX3) or high (RCX4 to RCX7) half, read from vs. A draw
+steps three generators on the words' low halves and gives their sum: the
+LCG a = 69069 a + 1 on RCX4:RCX0, the xorshift 13, 17, 5 on RCX5:RCX1,
+and e = 2 e + p + c on RCX7:RCX3 with p, the last e, on RCX6:RCX2 and the
+carry c in the words' bits 19..16 (nibble i in word i), the next carry
+being (e / 2 + p + c) / 2^32. A vector draw writes its first value to the
+last lane, under the D prefix's lane 0 field, and the rest down to lane 0
+without it; VRNDF1 and VRNDF2 put the draw's low 23 bits under the
+exponent of 1 or 2. The VRND rules were derived from the recorded state
+alone, and the carry rule is the simplest one that fits every recorded
+step; `(e + 2p + 2c) / 2^33` fits them too.
 
 ## Load delay slots (R3000A)
 

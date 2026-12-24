@@ -1,7 +1,7 @@
 /** The Allegrex VFPU, part B: an overlay of our own, loaded after
  * gen/vfpu.sail, whose lanes, addressing, prefixes and lane arithmetic it
  * uses. It adds the transcendental unit, the conversions and packing, the
- * matrix operations and VROT.
+ * matrix operations, VROT and the random generator VRND.
  *
  * Copyright (c) relift contributors, MIT. Facts only: the encodings are
  * those pspdev's binutils assembles for -march=allegrex, and the results
@@ -1277,6 +1277,88 @@ function vt_un (op, a) = {
     if fp_nan(x) | (one <_u (x & 0x7FFFFFFF)) then s | nan else vt_asin(x)
   } else if op == 0x44 then vf_add(one, a)
   else a
+}
+
+/** ---- VRNDS, VRNDI, VRNDF1 and VRNDF2: the random generator. Its state
+   is the 20-bit words RCX0 to RCX7. Their low halves are three
+   generators: a = RCX4:RCX0 steps as 69069 a + 1, d = RCX5:RCX1 as the
+   xorshift 13, 17, 5, and e = RCX7:RCX3 with the last e, p = RCX6:RCX2,
+   as 2 e + p + c. The carry c is the words' bits 19..16, RCX0's lowest,
+   and the next one is (e / 2 + p + c) / 2^32. A draw steps all three and
+   gives their sum (cpu/vfpu/vrnd) */
+val vt_rnd : unit -> bits(32)
+function vt_rnd () = {
+  let c : bits(32) = VFPU_RCX7[19 .. 16] @ VFPU_RCX6[19 .. 16] @ VFPU_RCX5[19 .. 16] @ VFPU_RCX4[19 .. 16] @ VFPU_RCX3[19 .. 16] @ VFPU_RCX2[19 .. 16] @ VFPU_RCX1[19 .. 16] @ VFPU_RCX0[19 .. 16];
+  let a : bits(32) = VFPU_RCX4[15 .. 0] @ VFPU_RCX0[15 .. 0];
+  let d0 : bits(32) = VFPU_RCX5[15 .. 0] @ VFPU_RCX1[15 .. 0];
+  let e : bits(32) = VFPU_RCX7[15 .. 0] @ VFPU_RCX3[15 .. 0];
+  let p : bits(32) = VFPU_RCX6[15 .. 0] @ VFPU_RCX2[15 .. 0];
+  let a1 : bits(32) = (a *_u 0x00010DCD)[31 .. 0] + 1;
+  let d1 : bits(32) = d0 ^ (d0 << 13);
+  let d2 : bits(32) = d1 ^ (d1 >> 17);
+  let d : bits(32) = d2 ^ (d2 << 5);
+  let e1 : bits(32) = (e << 1) + p + c;
+  let e64 : bits(64) = zero_extend(e);
+  let p64 : bits(64) = zero_extend(p);
+  let c64 : bits(64) = zero_extend(c);
+  let k : bits(64) = ((e64 >> 1) + p64 + c64) >> 32;
+  VFPU_RCX0 = 0x000 @ k[3 .. 0] @ a1[15 .. 0];
+  VFPU_RCX1 = 0x000 @ k[7 .. 4] @ d[15 .. 0];
+  VFPU_RCX2 = 0x000 @ k[11 .. 8] @ e[15 .. 0];
+  VFPU_RCX3 = 0x000 @ k[15 .. 12] @ e1[15 .. 0];
+  VFPU_RCX4 = 0x000 @ k[19 .. 16] @ a1[31 .. 16];
+  VFPU_RCX5 = 0x000 @ k[23 .. 20] @ d[31 .. 16];
+  VFPU_RCX6 = 0x000 @ k[27 .. 24] @ e[31 .. 16];
+  VFPU_RCX7 = 0x000 @ k[31 .. 28] @ e1[31 .. 16];
+  a1 + d + e1
+}
+
+/** (kind, register, size): kind 0 VRNDS seeds from the single register
+   vs, word i taking the seed's nibble i over its low half (RCX0 to RCX3)
+   or high half (RCX4 to RCX7); kinds 1 to 3 draw one value per lane, as
+   it is (VRNDI) or as the mantissa of a float in 1..2 (VRNDF1) or 2..4
+   (VRNDF2), the first draw to the last lane under the D prefix and the
+   others down to lane 0 without it */
+union clause ast = AL_VRnd : (bits(2), bits(7), bits(2))
+function clause decode (0b110100 @ 0b00 @ 0x20 @ 0b0 @ vs : bits(7) @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b00, vs, 0b00))
+function clause decode (0b110100 @ 0b00 @ 0x21 @ 0b0 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b01, vd, 0b0 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x21 @ 0b0 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b01, vd, 0b0 @ 0b1))
+function clause decode (0b110100 @ 0b00 @ 0x21 @ 0b1 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b01, vd, 0b1 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x21 @ 0b1 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b01, vd, 0b1 @ 0b1))
+function clause decode (0b110100 @ 0b00 @ 0x22 @ 0b0 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b10, vd, 0b0 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x22 @ 0b0 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b10, vd, 0b0 @ 0b1))
+function clause decode (0b110100 @ 0b00 @ 0x22 @ 0b1 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b10, vd, 0b1 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x22 @ 0b1 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b10, vd, 0b1 @ 0b1))
+function clause decode (0b110100 @ 0b00 @ 0x23 @ 0b0 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b11, vd, 0b0 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x23 @ 0b0 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b11, vd, 0b0 @ 0b1))
+function clause decode (0b110100 @ 0b00 @ 0x23 @ 0b1 @ 0b0000000 @ 0b0 @ vd : bits(7)) = Some(AL_VRnd(0b11, vd, 0b1 @ 0b0))
+function clause decode (0b110100 @ 0b00 @ 0x23 @ 0b1 @ 0b0000000 @ 0b1 @ vd : bits(7)) = Some(AL_VRnd(0b11, vd, 0b1 @ 0b1))
+function clause execute (AL_VRnd(k, v, sz)) = {
+  MIPS_Cop2Usable();
+  if k == 0b00 then {
+    let s = vfl(vr_read(v, 1), 0);
+    VFPU_RCX0 = 0x000 @ s[3 .. 0] @ s[15 .. 0];
+    VFPU_RCX1 = 0x000 @ s[7 .. 4] @ s[15 .. 0];
+    VFPU_RCX2 = 0x000 @ s[11 .. 8] @ s[15 .. 0];
+    VFPU_RCX3 = 0x000 @ s[15 .. 12] @ s[15 .. 0];
+    VFPU_RCX4 = 0x000 @ s[19 .. 16] @ s[31 .. 16];
+    VFPU_RCX5 = 0x000 @ s[23 .. 20] @ s[31 .. 16];
+    VFPU_RCX6 = 0x000 @ s[27 .. 24] @ s[31 .. 16];
+    VFPU_RCX7 = 0x000 @ s[31 .. 28] @ s[31 .. 16]
+  } else {
+    let n = unsigned(sz) + 1;
+    let pd = VFPU_PFXD;
+    foreach (i from 0 to n - 1) {
+      let r = vt_rnd();
+      let x : bits(32) =
+        if k == 0b01 then r
+        else if k == 0b10 then 0x3F800000 | (r & 0x007FFFFF)
+        else 0x40000000 | (r & 0x007FFFFF);
+      let l = vr_lane(v, n, n - 1 - i);
+      if i != 0 then wVR(l, x) else if pd[8] == bitzero then wVR(l, vp_sat(pd[1 .. 0], x))
+    }
+  };
+  vp_done()
 }
 
 /** ---- packing: the 8-bit and 16-bit integers, the half (VF2H cuts toward

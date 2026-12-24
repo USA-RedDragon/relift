@@ -90,6 +90,7 @@ pub fn field(r: Reg) -> String {
         202 => "vpfx_t".into(),
         203 => "vpfx_d".into(),
         204 => "vfpu_cc".into(),
+        i @ 205..=212 => format!("vfpu_rcx[{}]", i - 205),
         _ => "?".into(),
     }
 }

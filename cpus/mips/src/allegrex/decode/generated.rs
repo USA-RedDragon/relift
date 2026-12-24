@@ -7,6 +7,32 @@
 /// A Allegrex encoding: a decode clause of sail-cheri-mips or the overlay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// `VRNDS.S`.
+    VrndsS,
+    /// `VRNDI.S`.
+    VrndiS,
+    /// `VRNDI.P`.
+    VrndiP,
+    /// `VRNDI.T`.
+    VrndiT,
+    /// `VRNDI.Q`.
+    VrndiQ,
+    /// `VRNDF1.S`.
+    Vrndf1S,
+    /// `VRNDF1.P`.
+    Vrndf1P,
+    /// `VRNDF1.T`.
+    Vrndf1T,
+    /// `VRNDF1.Q`.
+    Vrndf1Q,
+    /// `VRNDF2.S`.
+    Vrndf2S,
+    /// `VRNDF2.P`.
+    Vrndf2P,
+    /// `VRNDF2.T`.
+    Vrndf2T,
+    /// `VRNDF2.Q`.
+    Vrndf2Q,
     /// `VRCP.S`.
     VrcpS,
     /// `VRCP.P`.
@@ -621,6 +647,19 @@ pub enum Encoding {
 
 /// The mnemonic of every encoding, in `Encoding` order.
 pub(crate) const NAMES: &[&str] = &[
+    "VRNDS.S",
+    "VRNDI.S",
+    "VRNDI.P",
+    "VRNDI.T",
+    "VRNDI.Q",
+    "VRNDF1.S",
+    "VRNDF1.P",
+    "VRNDF1.T",
+    "VRNDF1.Q",
+    "VRNDF2.S",
+    "VRNDF2.P",
+    "VRNDF2.T",
+    "VRNDF2.Q",
     "VRCP.S",
     "VRCP.P",
     "VRCP.T",
@@ -931,6 +970,19 @@ pub(crate) const NAMES: &[&str] = &[
 /// Every encoding with its fixed bits and template class, in the
 /// model's decode order.
 pub(crate) static FORMS: &[(Encoding, u32, u32, &str)] = &[
+    (Encoding::VrndsS, 0xffff8080, 0xd0200000, "cop2"),
+    (Encoding::VrndiS, 0xffffff80, 0xd0210000, "cop2"),
+    (Encoding::VrndiP, 0xffffff80, 0xd0210080, "cop2"),
+    (Encoding::VrndiT, 0xffffff80, 0xd0218000, "cop2"),
+    (Encoding::VrndiQ, 0xffffff80, 0xd0218080, "cop2"),
+    (Encoding::Vrndf1S, 0xffffff80, 0xd0220000, "cop2"),
+    (Encoding::Vrndf1P, 0xffffff80, 0xd0220080, "cop2"),
+    (Encoding::Vrndf1T, 0xffffff80, 0xd0228000, "cop2"),
+    (Encoding::Vrndf1Q, 0xffffff80, 0xd0228080, "cop2"),
+    (Encoding::Vrndf2S, 0xffffff80, 0xd0230000, "cop2"),
+    (Encoding::Vrndf2P, 0xffffff80, 0xd0230080, "cop2"),
+    (Encoding::Vrndf2T, 0xffffff80, 0xd0238000, "cop2"),
+    (Encoding::Vrndf2Q, 0xffffff80, 0xd0238080, "cop2"),
     (Encoding::VrcpS, 0xffff8080, 0xd0100000, "cop2"),
     (Encoding::VrcpP, 0xffff8080, 0xd0100080, "cop2"),
     (Encoding::VrcpT, 0xffff8080, 0xd0108000, "cop2"),

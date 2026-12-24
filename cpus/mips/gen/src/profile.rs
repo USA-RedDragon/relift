@@ -691,4 +691,12 @@ const ALLEGREX_MNEMONICS: Mnemonics = &[
         "cop2",
     ),
     ("AL_VRot", &["VROT.P", "VROT.T", "VROT.Q"], "cop2"),
+    (
+        "AL_VRnd",
+        &[
+            "VRNDS.S", "VRNDI.S", "VRNDI.P", "VRNDI.T", "VRNDI.Q", "VRNDF1.S", "VRNDF1.P",
+            "VRNDF1.T", "VRNDF1.Q", "VRNDF2.S", "VRNDF2.P", "VRNDF2.T", "VRNDF2.Q",
+        ],
+        "cop2",
+    ),
 ];

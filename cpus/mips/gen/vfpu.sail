@@ -36,8 +36,9 @@
  * 0. Loads, stores, moves, MFVC, MTVC and the VSYNC group leave them.
  *
  * The transcendentals, the conversions and packing, the matrix
- * operations and VROT are part B, gen/vfpu-b.sail; VRND has no clause and
- * decodes as reserved.
+ * operations, VROT and VRND are part B, gen/vfpu-b.sail. VRND's state is
+ * VFPU_RCX0 to VFPU_RCX7 (control registers 136 to 143): 20 bits each,
+ * read as 0x3F800000 or them.
  */
 
 val rVR : bits(7) -> bits(32)
@@ -48,6 +49,14 @@ register VFPU_PFXS : bits(32)
 register VFPU_PFXT : bits(32)
 register VFPU_PFXD : bits(32)
 register VFPU_CC : bits(32)
+register VFPU_RCX0 : bits(32)
+register VFPU_RCX1 : bits(32)
+register VFPU_RCX2 : bits(32)
+register VFPU_RCX3 : bits(32)
+register VFPU_RCX4 : bits(32)
+register VFPU_RCX5 : bits(32)
+register VFPU_RCX6 : bits(32)
+register VFPU_RCX7 : bits(32)
 
 /** ---- lanes: lane i of a vector is bits 32i+31..32i */
 val vfl : (bits(128), int) -> bits(32)
@@ -324,6 +333,14 @@ function vc_read (c) =
   else if c == 0b0000001 then VFPU_PFXT ^ 0x000000E4
   else if c == 0b0000010 then VFPU_PFXD
   else if c == 0b0000011 then VFPU_CC
+  else if c == 0b0001000 then 0x3F800000 | VFPU_RCX0
+  else if c == 0b0001001 then 0x3F800000 | VFPU_RCX1
+  else if c == 0b0001010 then 0x3F800000 | VFPU_RCX2
+  else if c == 0b0001011 then 0x3F800000 | VFPU_RCX3
+  else if c == 0b0001100 then 0x3F800000 | VFPU_RCX4
+  else if c == 0b0001101 then 0x3F800000 | VFPU_RCX5
+  else if c == 0b0001110 then 0x3F800000 | VFPU_RCX6
+  else if c == 0b0001111 then 0x3F800000 | VFPU_RCX7
   else 0x00000000
 
 val vc_write : (bits(7), bits(32)) -> unit
@@ -332,6 +349,14 @@ function vc_write (c, v) =
   else if c == 0b0000001 then VFPU_PFXT = (v & 0x000FFFFF) ^ 0x000000E4
   else if c == 0b0000010 then VFPU_PFXD = v & 0x00000FFF
   else if c == 0b0000011 then VFPU_CC = v & 0x0000003F
+  else if c == 0b0001000 then VFPU_RCX0 = v & 0x000FFFFF
+  else if c == 0b0001001 then VFPU_RCX1 = v & 0x000FFFFF
+  else if c == 0b0001010 then VFPU_RCX2 = v & 0x000FFFFF
+  else if c == 0b0001011 then VFPU_RCX3 = v & 0x000FFFFF
+  else if c == 0b0001100 then VFPU_RCX4 = v & 0x000FFFFF
+  else if c == 0b0001101 then VFPU_RCX5 = v & 0x000FFFFF
+  else if c == 0b0001110 then VFPU_RCX6 = v & 0x000FFFFF
+  else if c == 0b0001111 then VFPU_RCX7 = v & 0x000FFFFF
 
 union clause ast = AL_VMove : (bits(2), regno, bits(7))
 function clause decode (0b010010 @ 0b00011 @ rt : regno @ 0x00 @ 0b0 @ v : bits(7)) = Some(AL_VMove(0b00, rt, v))

@@ -236,7 +236,15 @@
     X(VFPU_PFXS, vpfx_s, 32) \
     X(VFPU_PFXT, vpfx_t, 32) \
     X(VFPU_PFXD, vpfx_d, 32) \
-    X(VFPU_CC, vfpu_cc, 32)
+    X(VFPU_CC, vfpu_cc, 32) \
+    X(VFPU_RCX0, vfpu_rcx[0], 32) \
+    X(VFPU_RCX1, vfpu_rcx[1], 32) \
+    X(VFPU_RCX2, vfpu_rcx[2], 32) \
+    X(VFPU_RCX3, vfpu_rcx[3], 32) \
+    X(VFPU_RCX4, vfpu_rcx[4], 32) \
+    X(VFPU_RCX5, vfpu_rcx[5], 32) \
+    X(VFPU_RCX6, vfpu_rcx[6], 32) \
+    X(VFPU_RCX7, vfpu_rcx[7], 32)
 
 /** @brief The guard codes of relift-cpu-mips (cpus/mips/src/common/rt.rs): EXC + ExcCode, plus IN_DELAY in a delay slot. */
 enum {
@@ -246,7 +254,7 @@ enum {
 
 /**
  * @brief Guest thread context. The fields from r to ll_addr and from f to
- * vfpu_cc are relift-cpu-mips's register slots (RL_ALLEGREX_SLOTS); r[0]
+ * vfpu_rcx are relift-cpu-mips's register slots (RL_ALLEGREX_SLOTS); r[0]
  * stays 0. The other fields belong to the runtime: lifted code reads only
  * pc, time and the frame stack.
  */
@@ -293,6 +301,8 @@ struct rl_ctx {
     uint32_t vpfx_s, vpfx_t, vpfx_d;
     /** @brief The VFPU condition codes. */
     uint32_t vfpu_cc;
+    /** @brief The VFPU random generator's state (RCX0 to RCX7, control registers 136 to 143), low 20 bits each. */
+    uint32_t vfpu_rcx[8];
     /** @brief Return addresses of the open host frames of lifted calls, innermost last. */
     uint64_t shadow[RL_ALLEGREX_SHADOW];
 };

@@ -126,16 +126,62 @@ fn every_part_b_word_decodes_and_lifts() {
 }
 
 #[test]
-fn vrnd_vsbn_and_vwbn_stay_reserved() {
-    for w in [
-        0xd020_0000u32,
-        0xd021_8080,
-        0xd022_8080,
-        0x6140_2000,
-        0xd305_2000,
-    ] {
+fn vsbn_and_vwbn_stay_reserved() {
+    for w in [0x6140_2000u32, 0xd305_2000] {
         assert_eq!(lift::lift(PC, w, 0).err(), Some(LiftError::Reserved(w)));
     }
+}
+
+fn rcx(e: &Psp) -> Vec<u32> {
+    (0..8)
+        .map(|i| e.st.regs[regs::vfpu_rcx(i).index()] as u32)
+        .collect()
+}
+
+#[test]
+fn vrnds_spreads_the_seed_over_the_state() {
+    let mut e = Psp::new();
+    e.setv(16, 0x1234_5678);
+    e.run(0xd020_0400);
+    assert_eq!(
+        rcx(&e),
+        [
+            0x8_5678, 0x7_5678, 0x6_5678, 0x5_5678, 0x4_1234, 0x3_1234, 0x2_1234, 0x1_1234
+        ]
+    );
+}
+
+#[test]
+fn vrndi_draws_the_consoles_sequence() {
+    let mut e = Psp::new();
+    e.setv(16, 0x1234_5678);
+    e.run(0xd020_0400);
+    e.run(0xd021_0000);
+    assert_eq!(e.v(0), 0x632f_0a9e);
+    assert_eq!(
+        rcx(&e),
+        [
+            0x0_5619, 0x0_5aa5, 0x0_5678, 0x0_59e0, 0x0_92c5, 0x0_8798, 0x0_1234, 0x0_48d1
+        ]
+    );
+    e.run(0xd021_0000);
+    assert_eq!(e.v(0), 0x9cb0_65e1);
+}
+
+#[test]
+fn vrnd_lanes_take_the_draws_last_lane_first_and_floats_their_mantissas() {
+    let mut e = Psp::new();
+    e.setv(16, 1);
+    e.run(0xd020_0400);
+    e.run(0xd021_8080);
+    assert_eq!(e.q(0), [0x4068_a3e1, 0x6125_e0a7, 0x2061_8a01, 0x0005_2df3]);
+    let mut e = Psp::new();
+    e.setv(16, 1);
+    e.run(0xd020_0400);
+    e.run(0xd022_0000);
+    assert_eq!(e.v(0), 0x3f85_2df3);
+    e.run(0xd023_0000);
+    assert_eq!(e.v(0), 0x4061_8a01);
 }
 
 #[test]

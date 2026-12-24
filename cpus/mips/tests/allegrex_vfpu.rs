@@ -193,9 +193,8 @@ fn every_part_a_word_decodes_and_lifts() {
 }
 
 #[test]
-fn the_vrnd_words_are_reserved() {
-    let part_b = [0xd020_0000u32, 0xd021_8080, 0xd022_8080, 0xd023_8080];
-    for w in part_b {
+fn a_vrnd_draw_with_a_vs_field_is_reserved() {
+    for w in [0xd021_8180u32, 0xd022_0100, 0xd023_8100] {
         assert_eq!(lift::lift(PC, w, NOP).err(), Some(LiftError::Reserved(w)));
     }
 }

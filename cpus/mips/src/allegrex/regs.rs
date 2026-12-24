@@ -3,7 +3,8 @@
 //! written), then `HI` and `LO`, the COP0 registers the overlay keeps, the LL/SC link
 //! (`CP0LLBit`, `CP0LLAddr`), the FPU registers `f0` to `f31` and `FCR31`, the VFPU registers `v0` to `v127`
 //! (slot matrix * 16 + column * 4 + row) and the VFPU control registers
-//! `VFPU_PFXS`, `VFPU_PFXT`, `VFPU_PFXD` and `VFPU_CC`. The model's registers are 64
+//! `VFPU_PFXS`, `VFPU_PFXT`, `VFPU_PFXD` and `VFPU_CC`, then the random
+//! generator's state `VFPU_RCX0` to `VFPU_RCX7`. The model's registers are 64
 //! bits; `St` sign-extends a read of a general register, HI or LO and keeps
 //! the low word of a write. The PC is not a slot: a block's exit gives it.
 
@@ -13,7 +14,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
     RegDecl { name, width }
 }
 
-static DECLS: [RegDecl; 205] = [
+static DECLS: [RegDecl; 213] = [
     decl("r0", Width::W32),
     decl("r1", Width::W32),
     decl("r2", Width::W32),
@@ -219,6 +220,14 @@ static DECLS: [RegDecl; 205] = [
     decl("VFPU_PFXT", Width::W32),
     decl("VFPU_PFXD", Width::W32),
     decl("VFPU_CC", Width::W32),
+    decl("VFPU_RCX0", Width::W32),
+    decl("VFPU_RCX1", Width::W32),
+    decl("VFPU_RCX2", Width::W32),
+    decl("VFPU_RCX3", Width::W32),
+    decl("VFPU_RCX4", Width::W32),
+    decl("VFPU_RCX5", Width::W32),
+    decl("VFPU_RCX6", Width::W32),
+    decl("VFPU_RCX7", Width::W32),
 ];
 
 /// The register file.
@@ -281,3 +290,10 @@ pub const VFPU_PFXT: Reg = Reg(202);
 pub const VFPU_PFXD: Reg = Reg(203);
 /// The condition code (131).
 pub const VFPU_CC: Reg = Reg(204);
+
+/// The random generator's state word `n` (0 to 7, control register 136 + n):
+/// its low 20 bits.
+pub fn vfpu_rcx(n: u8) -> Reg {
+    assert!(n < 8, "no RCX register {n}");
+    Reg(205 + u16::from(n))
+}
