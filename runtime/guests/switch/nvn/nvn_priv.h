@@ -641,10 +641,20 @@ bool nvn_texture_record(uint64_t tex, const nvn_tex_desc *d, const uint8_t *buil
  */
 int nvn_builder_storage_class(rl_ctx *c, const uint8_t *mem, uint64_t builder, uint64_t *cls);
 /**
+ * @brief Bytes of an NVNtextureView the layer keeps: the 0x28 the NVN headers declare. Drivers differ in how much of
+ * it they use: SDK 16.2's NVN1 driver and NVN2 read 16 bytes, SDK 11.4.3's NVN1 driver reads 0x24 (a flags byte at
+ * 0, levels as bytes at 1 and 2, layers as halfwords at 4 and 6, the format at 8, the swizzle as four words at 0xc,
+ * the depth/stencil mode at 0x1c, the target at 0x20; its getters at sdk 0x475930 to 0x4759e0).
+ */
+#define NVN_VIEW_BYTES 0x28u
+/** @brief A kept view: NVN_VIEW_BYTES bytes, then whether there is one. */
+#define NVN_VIEW_KEPT (NVN_VIEW_BYTES + 1u)
+
+/**
  * @brief Texture id's registration: the texture's guest address (0 when the id is free), whether it was
  * registered as an image, and a copy of its view's bytes (has_view false for none).
  */
-uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool *image);
+uint64_t nvn_tex_registered(uint32_t id, uint8_t view[NVN_VIEW_BYTES], bool *has_view, bool *image);
 /** @brief Select the replay queue's descriptor namespaces, invalidating cached handle resolutions on change. */
 void nvn_texset_select_pools(uint64_t texture_pool, uint64_t sampler_pool);
 /** @brief Copy a sampler builder into the pool and slot in x0 and x1. */
@@ -1936,8 +1946,11 @@ typedef struct nvn_dlss_seen {
  */
 bool nvn_dlss_continues(nvn_dlss_seen *seen, uint64_t net, const uint32_t sizes[4]);
 
-/** @brief Bytes of an NVNtextureView. */
-#define NVN_VIEW_BYTES 16u
+/**
+ * @brief Copies the NVNtextureView at guest address view into out: NVN_VIEW_BYTES bytes, the ones past the first 16 as
+ * zeros where the guest cannot read them (a driver with 16-byte views never reads them).
+ */
+void nvn_view_take(const uint8_t *mem, uint64_t view, uint8_t out[NVN_VIEW_BYTES]);
 
 /** @brief What an NVNtextureView changes about its texture; a field the view leaves alone has its has_ flag false. */
 typedef struct nvn_view {
@@ -1948,7 +1961,9 @@ typedef struct nvn_view {
 
 /**
  * @brief Reads the NVNtextureView whose bytes are view (a copy) through the SDK driver's getters, as a call from
- * the proc running on c. Returns RL_OK, or RL_PENDING, which the caller must return at once.
+ * the proc running on c. Returns RL_OK, or RL_PENDING, which the caller must return at once. The getters' outputs lie
+ * below the copy, never in the view a getter reads: placed right after 16 copied bytes, SDK 11.4.3's GetSwizzle read
+ * G, B and A from the R it had just written, and every view's swizzle came back as its R four times.
  */
 int nvn_view_read(rl_ctx *c, const uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out);
 /** @brief Bytes of an NVNtextureView that hold its swizzle (NVN1: one NVNtextureSwizzle per byte, R, G, B, A). */

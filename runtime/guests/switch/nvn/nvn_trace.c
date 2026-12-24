@@ -69,7 +69,7 @@ typedef struct tex_entry {
     vimg *v;
     uint32_t id, slot, kind, dim, sampler;
     bool image;
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     char pre[40], post[40];
     int64_t nonfinite;
 } tex_entry;
@@ -263,7 +263,7 @@ void nvn_trace_image_read(const char *key, uint32_t pc, uint32_t handle, uint32_
 {
     if (!tr.out && !nvn_trace_ring_on)
         return;
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     bool has_view = false, image = false;
     uint64_t tex = nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
     out("{\"kind\":\"image read\",\"frame\":%llu,\"after\":%llu,\"program\":\"%.8s\",\"pc\":\"0x%04x\","
@@ -887,7 +887,7 @@ void nvn_trace_begin(replay *r, const char *kind)
 }
 
 void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
-                       const uint8_t view[17], uint32_t sampler)
+                       const uint8_t view[NVN_VIEW_KEPT], uint32_t sampler)
 {
     if (tr.skip || !v)
         return;
@@ -905,7 +905,7 @@ void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t 
     e->dim = dim;
     e->sampler = sampler;
     e->image = image;
-    memcpy(e->view, view, 17);
+    memcpy(e->view, view, NVN_VIEW_KEPT);
     e->nonfinite = -1;
     if (!nvn_trace_ring_on && !tr.nonfinite)
         dump_image(r, v, !image && !is_target(v), e->pre);
@@ -1082,7 +1082,7 @@ void nvn_trace_end(replay *r, const nvn_trace_cmd *c)
                 i ? "," : "", e->id, e->slot, (int)e->image, (const void *)v, (unsigned long long)v->storage,
                 v->d.format, (int)v->format, v->d.width, v->d.height, v->d.depth, v->d.levels, v->d.target, e->kind,
                 e->dim, v->d.swizzle[0], v->d.swizzle[1], v->d.swizzle[2], v->d.swizzle[3]);
-        hex(e->view, 17);
+        hex(e->view, NVN_VIEW_KEPT);
         out("\"");
         json_file("pre", e->pre);
         json_file("post", e->post);

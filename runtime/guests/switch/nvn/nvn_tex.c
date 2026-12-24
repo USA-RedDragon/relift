@@ -525,12 +525,23 @@ void nvn_view_settle_target(uint32_t generation, const uint8_t view[NVN_VIEW_BYT
         v->has_swizzle = false;
 }
 
+void nvn_view_take(const uint8_t *mem, uint64_t view, uint8_t out[NVN_VIEW_BYTES])
+{
+    memcpy(out, mem + view, 16);
+    uint64_t rest = view + 16;
+    bool same_page = ((view + 15) >> 12) == ((view + NVN_VIEW_BYTES - 1) >> 12);
+    if (same_page || nvn_guest_access(nvn_guest(mem), rest, NVN_VIEW_BYTES - 16, RL_VM_R))
+        memcpy(out + 16, mem + rest, NVN_VIEW_BYTES - 16);
+    else
+        memset(out + 16, 0, NVN_VIEW_BYTES - 16);
+}
+
 int nvn_view_read(rl_ctx *c, const uint8_t *mem, const uint8_t view[NVN_VIEW_BYTES], nvn_view *out)
 {
     memset(out, 0, sizeof *out);
     nvn_vk_count_guest_call("nvn_view_read x6");
-    uint64_t sp = c->sp, base = (sp - 64) & ~15ull;
-    uint64_t v = base, o = base + NVN_VIEW_BYTES;
+    uint64_t sp = c->sp, base = (sp - 16 - NVN_VIEW_BYTES - 16) & ~15ull;
+    uint64_t o = base, v = base + 16;
     nvn_copy(nvn_guest(mem), v, view, NVN_VIEW_BYTES);
     c->sp = base;
     static const char *const getters[] = { "nvnTextureViewGetLevels",  "nvnTextureViewGetLayers",
@@ -1038,7 +1049,7 @@ typedef struct descriptor_table {
         bool present;
         uint8_t bytes[128];
     } *sampler;
-    uint8_t (*view)[17];
+    uint8_t (*view)[NVN_VIEW_KEPT];
     bool *image;
     nvn_tex_desc *desc;
     bool *has_desc;
@@ -1102,7 +1113,7 @@ static bool tex_room(descriptor_table *table, uint32_t id)
     uint64_t *t = grow(table->tex, sizeof *t, table->ntex, cap);
     if (t)
         table->tex = t;
-    uint8_t (*v)[17] = grow(table->view, sizeof *v, table->ntex, cap);
+    uint8_t (*v)[NVN_VIEW_KEPT] = grow(table->view, sizeof *v, table->ntex, cap);
     if (v)
         table->view = v;
     bool *im = grow(table->image, sizeof *im, table->ntex, cap);
@@ -1262,7 +1273,7 @@ typedef struct reg_job {
     uint32_t id;
     bool image, has_snap;
     uint64_t pool, tex;
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     nvn_tex_desc snap;
 } reg_job;
 
@@ -1421,9 +1432,9 @@ static uint64_t register_texture(rl_ctx *c, const uint8_t *mem, bool image)
     /* the console's register copies the texture's descriptor into the pool entry: a later finalize or initialize of
      * the NVNtexture leaves what the id samples alone */
     j.has_snap = nvn_texture_desc(c->x[2], &j.snap);
-    j.view[16] = c->x[3] != 0;
+    j.view[NVN_VIEW_BYTES] = c->x[3] != 0;
     if (c->x[3])
-        memcpy(j.view, mem + c->x[3], 16);
+        nvn_view_take(mem, c->x[3], j.view);
     bool posted = false;
     if (reg_queued_on() && !nvn_async_on_worker() && nvn_async_pending() && nvn_render_thread_on() && nvn_async_enabled()) {
         reg_job *q = malloc(sizeof *q);
@@ -1451,15 +1462,15 @@ static uint64_t register_texture(rl_ctx *c, const uint8_t *mem, bool image)
     return nvn_ret(c);
 }
 
-uint64_t nvn_tex_registered(uint32_t id, uint8_t view[16], bool *has_view, bool *image)
+uint64_t nvn_tex_registered(uint32_t id, uint8_t view[NVN_VIEW_BYTES], bool *has_view, bool *image)
 {
     nvn_lookups[3]++;
     pthread_mutex_lock(&reg_lock);
     descriptor_table *table = table_for(false, selected[0], false);
     uint64_t t = table && id < table->ntex ? table->tex[id] : 0;
     if (t) {
-        memcpy(view, table->view[id], 16);
-        *has_view = table->view[id][16] != 0;
+        memcpy(view, table->view[id], NVN_VIEW_BYTES);
+        *has_view = table->view[id][NVN_VIEW_BYTES] != 0;
         *image = table->image[id];
     }
     pthread_mutex_unlock(&reg_lock);

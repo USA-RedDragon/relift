@@ -72,7 +72,7 @@ typedef struct dtex {
     int32_t vk_format;
     uint64_t bytes;
     bool image;
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     /** @brief The sampler id bound with it (UINT32_MAX: none) and that sampler as the host made it. */
     uint32_t sampler;
     bool has_sampler;
@@ -403,7 +403,7 @@ static void size_texture(dtex *t)
 void nvn_diff_dispatch_reset(void) { df.npend = 0; }
 
 void nvn_diff_texture(const vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
-                      uint32_t level, uint32_t layer, const uint8_t view[17], uint32_t sampler)
+                      uint32_t level, uint32_t layer, const uint8_t view[NVN_VIEW_KEPT], uint32_t sampler)
 {
     if (!df.on || !v)
         return;
@@ -417,7 +417,7 @@ void nvn_diff_texture(const vimg *v, uint32_t id, uint32_t slot, uint32_t kind, 
     *t = (dtex){ .v = v, .storage = v->storage, .id = id, .slot = slot, .kind = kind, .dim = dim, .level = level,
                  .layer = layer, .format = v->d.format, .target = v->d.target, .vk_format = (int32_t)v->format,
                  .image = image };
-    memcpy(t->view, view, 17);
+    memcpy(t->view, view, NVN_VIEW_KEPT);
     t->sampler = sampler;
     t->has_sampler = sampler != UINT32_MAX && nvn_texset_sampler_info(sampler, &t->si);
     size_texture(t);
@@ -641,7 +641,7 @@ static void json_tex(FILE *f, const dtex *t, int64_t pre, int64_t post)
             t->id, t->slot, t->kind, t->dim, (int)t->image, (unsigned long long)t->storage, t->format, t->vk_format,
             t->w, t->h, t->d, t->levels, t->layers, t->target, t->level, t->layer, t->copy_levels,
             (unsigned long long)t->bytes);
-    for (uint32_t i = 0; i < 17; i++)
+    for (uint32_t i = 0; i < NVN_VIEW_KEPT; i++)
         fprintf(f, "%02x", t->view[i]);
     fprintf(f, "\",\"pre_span\":%lld,\"post_span\":%lld", (long long)pre, (long long)post);
     if (t->has_sampler) {

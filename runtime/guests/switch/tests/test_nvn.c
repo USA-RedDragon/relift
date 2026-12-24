@@ -2042,7 +2042,7 @@ TEST(nvn_command_buffer_records_and_submits)
 
 TEST(nvn_recording_keeps_ordered_snapshots_with_sparse_pointer_commands)
 {
-    enum { DRAW_COUNT = 31, CB = 0x800, DATA = 8, SNAP_BYTES = 104 };
+    enum { DRAW_COUNT = 31, CB = 0x800, DATA = 8, SNAP_BYTES = 128 };
     rl_ctx c = { 0 };
     uint8_t mem[DATA + SNAP_BYTES];
     uint8_t expected[SNAP_BYTES];
@@ -2058,9 +2058,9 @@ TEST(nvn_recording_keeps_ordered_snapshots_with_sparse_pointer_commands)
         { UINT32_MAX, { 9, 8, 7, 6 }, { 9, 8, 7, 6 } },
         { NVN_CMD_SET_BLEND_COLOR, { DATA, 8, 7, 6 }, { NVN_SNAP, 8, 7, 6 } },
         { NVN_CMD_CLEAR_TEXTURE,
-          { 9, DATA + 16, DATA + 32, DATA + 56 },
-          { 9, NVN_SNAP | 16, NVN_SNAP | 32, NVN_SNAP | 56 } },
-        { NVN_CMD_SET_VIEWPORTS, { 1, 2, DATA + 72, 6 }, { 1, 2, NVN_SNAP | 72, 6 } },
+          { 9, DATA + 16, DATA + 56, DATA + 80 },
+          { 9, NVN_SNAP | 16, NVN_SNAP | 56, NVN_SNAP | 80 } },
+        { NVN_CMD_SET_VIEWPORTS, { 1, 2, DATA + 96, 6 }, { 1, 2, NVN_SNAP | 96, 6 } },
         { NVN_CMD_SET_VIEWPORTS, { 1, 0, DATA, 6 }, { 1, 0, NVN_SNAP | SNAP_BYTES, 6 } },
     };
 

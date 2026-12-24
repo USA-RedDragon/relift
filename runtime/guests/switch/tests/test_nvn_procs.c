@@ -709,7 +709,7 @@ TEST(nvn_queued_registrations_own_the_sampler_bytes_and_texture_view)
 
 typedef struct reg_observation {
     uint64_t address;
-    uint8_t view[16];
+    uint8_t view[NVN_VIEW_BYTES];
     bool has_view, image;
 } reg_observation;
 

@@ -489,7 +489,7 @@ TEST(nvn_texset_descriptor_pools_select_colliding_ids_independently_per_queue)
                 select_pool(&c, mem, i, NVN_CMD_SET_TEXTURE_POOL, 0x100 + t);
             else
                 select_pool(&c, mem, i, NVN_CMD_SET_SAMPLER_POOL, 0x200 + sm);
-            uint8_t view[16], builder[128];
+            uint8_t view[NVN_VIEW_BYTES], builder[128];
             bool has_view, image;
             CHECK_EQ(nvn_tex_registered(300, view, &has_view, &image), 0x500 + t);
             CHECK(nvn_sampler_registered(7, builder));

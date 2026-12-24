@@ -1238,7 +1238,7 @@ void nvn_trace_present(replay *r);
 void nvn_trace_begin(replay *r, const char *kind);
 /** @brief A texture or image the command being traced binds, saved as it is before the command. */
 void nvn_trace_texture(replay *r, vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
-                       const uint8_t view[17], uint32_t sampler);
+                       const uint8_t view[NVN_VIEW_KEPT], uint32_t sampler);
 /** @brief The GPU trace report's line limit and PC window from the environment (nvn_draw.c). */
 void trace_window(uint32_t *lines, uint32_t *from, uint32_t *to);
 /** @brief Replays one command of a set onto r, as the scheduler does (tests replay single commands with it). */
@@ -1344,7 +1344,7 @@ bool nvn_diff_on(void);
 void nvn_diff_dispatch_reset(void);
 /** @brief A texture or storage image (image) the next dispatch binds, at its bound level and layer. */
 void nvn_diff_texture(const vimg *v, uint32_t id, uint32_t slot, uint32_t kind, uint32_t dim, bool image,
-                      uint32_t level, uint32_t layer, const uint8_t view[17], uint32_t sampler);
+                      uint32_t level, uint32_t layer, const uint8_t view[NVN_VIEW_KEPT], uint32_t sampler);
 /** @brief A sampler id's host sampler as made: its create info (pNext dropped) and reduction mode. */
 typedef struct nvn_sampler_info {
     VkSamplerCreateInfo ci;
@@ -2520,6 +2520,11 @@ VkImageView nvn_vk_rate_attachment(replay *r, vimg *v, const uint8_t lut[16]);
  * failure.
  */
 VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv);
+/**
+ * @brief The components of a host view of a texture described by d seen through nv (NULL for none): the view's
+ * swizzle when it sets one, else the texture's. Returns the guest format the view reads the texture as.
+ */
+uint32_t nvn_vk_view_components(const nvn_tex_desc *d, const nvn_view *nv, VkComponentSwizzle out[4]);
 /** @brief The most views an image keeps (vimg.kept); a view past them is made for the caller, as before. */
 #define NVN_VK_KEPT_MAX 64u
 /**

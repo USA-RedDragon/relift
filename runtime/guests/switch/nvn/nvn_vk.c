@@ -12649,6 +12649,14 @@ static void nvn_vk_view_swizzle(uint32_t format, const uint32_t swz[4], VkCompon
     }
 }
 
+uint32_t nvn_vk_view_components(const nvn_tex_desc *d, const nvn_view *nv, VkComponentSwizzle out[4])
+{
+    const uint32_t *swz = nv && nv->has_swizzle ? nv->swizzle : d->swizzle;
+    uint32_t guest_format = nv && nv->has_format ? nv->format : d->format;
+    nvn_vk_view_swizzle(guest_format, swz, out);
+    return guest_format;
+}
+
 static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool *own);
 
 VkImageView nvn_vk_view(vimg *v, VkImageViewType t, const nvn_view *nv) { return view_of(v, t, nv, NULL); }
@@ -12684,10 +12692,8 @@ static VkImageView view_of(vimg *v, VkImageViewType t, const nvn_view *nv, bool 
         rr.layerCount = 1;
     else if (t == VK_IMAGE_VIEW_TYPE_CUBE)
         rr.layerCount = 6;
-    const uint32_t *swz = nv && nv->has_swizzle ? nv->swizzle : v->d.swizzle;
     VkComponentSwizzle sw[4];
-    uint32_t guest_format = nv && nv->has_format ? nv->format : v->d.format;
-    nvn_vk_view_swizzle(guest_format, swz, sw);
+    uint32_t guest_format = nvn_vk_view_components(&v->d, nv, sw);
     VkFormat f = v->format;
     if (guest_format != v->d.format) {
         VkImageAspectFlags a;

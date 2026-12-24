@@ -378,22 +378,23 @@ typedef struct nvn_snap_rule {
     uint8_t reg;
     /** @brief The register holding the element count, or 0xff for one element. */
     uint8_t count_reg;
-    /** @brief Bytes per element. */
+    /** @brief Bytes per element; 0 for one NVNtextureView (snap_view). */
     uint16_t elem;
 } nvn_snap_rule;
 
 #define ONE 0xffu
+#define VIEW 0u
 static const nvn_snap_rule snap_rules[] = {
     { NVN_CMD_CLEAR_COLOR, 2, ONE, 16 },
     { NVN_CMD_CLEAR_COLORI, 2, ONE, 16 },
     { NVN_CMD_CLEAR_COLORUI, 2, ONE, 16 },
-    { NVN_CMD_CLEAR_TEXTURE, 2, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_CLEAR_TEXTURE, 2, ONE, VIEW },
     { NVN_CMD_CLEAR_TEXTURE, 3, ONE, sizeof(nvn_region) },
     { NVN_CMD_CLEAR_TEXTURE, 4, ONE, 16 },
-    { NVN_CMD_CLEAR_TEXTUREI, 2, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_CLEAR_TEXTUREI, 2, ONE, VIEW },
     { NVN_CMD_CLEAR_TEXTUREI, 3, ONE, sizeof(nvn_region) },
     { NVN_CMD_CLEAR_TEXTUREI, 4, ONE, 16 },
-    { NVN_CMD_CLEAR_TEXTUREUI, 2, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_CLEAR_TEXTUREUI, 2, ONE, VIEW },
     { NVN_CMD_CLEAR_TEXTUREUI, 3, ONE, sizeof(nvn_region) },
     { NVN_CMD_CLEAR_TEXTUREUI, 4, ONE, 16 },
     { NVN_CMD_CALL_COMMANDS, 2, 1, 8 },
@@ -421,7 +422,7 @@ static const nvn_snap_rule snap_rules[] = {
     { NVN_CMD_SHADING_RATE_IMAGE_PALETTE, 3, 2, 4 },
     { NVN_CMD_SET_RENDER_TARGETS, 2, 1, 8 },
     { NVN_CMD_SET_RENDER_TARGETS, 3, 1, 8 },
-    { NVN_CMD_SET_RENDER_TARGETS, 5, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_SET_RENDER_TARGETS, 5, ONE, VIEW },
     { NVN_CMD_BIND_BLEND_STATE, 1, ONE, 8 },
     { NVN_CMD_BIND_COLOR_STATE, 1, ONE, 4 },
     { NVN_CMD_BIND_CHANNEL_MASK_STATE, 1, ONE, 4 },
@@ -430,21 +431,22 @@ static const nvn_snap_rule snap_rules[] = {
     { NVN_CMD_BIND_POLYGON_STATE, 1, ONE, 4 },
     { NVN_CMD_BIND_VERTEX_ATTRIB_STATE, 2, 1, 4 },
     { NVN_CMD_BIND_VERTEX_STREAM_STATE, 2, 1, 8 },
-    { NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW, 2, ONE, NVN_VIEW_BYTES },
-    { NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW, 4, ONE, NVN_VIEW_BYTES },
-    { NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW, 2, ONE, NVN_VIEW_BYTES },
-    { NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW, 4, ONE, NVN_VIEW_BYTES },
-    { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 2, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW, 2, ONE, VIEW },
+    { NVN_CMD_DOWNSAMPLE_TEXTURE_VIEW, 4, ONE, VIEW },
+    { NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW, 2, ONE, VIEW },
+    { NVN_CMD_TILED_DOWNSAMPLE_TEXTURE_VIEW, 4, ONE, VIEW },
+    { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 2, ONE, VIEW },
     { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 3, ONE, sizeof(nvn_region) },
-    { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 5, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 5, ONE, VIEW },
     { NVN_CMD_COPY_TEXTURE_TO_TEXTURE, 6, ONE, sizeof(nvn_region) },
-    { NVN_CMD_COPY_BUFFER_TO_TEXTURE, 3, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_COPY_BUFFER_TO_TEXTURE, 3, ONE, VIEW },
     { NVN_CMD_COPY_BUFFER_TO_TEXTURE, 4, ONE, sizeof(nvn_region) },
-    { NVN_CMD_COPY_TEXTURE_TO_BUFFER, 2, ONE, NVN_VIEW_BYTES },
+    { NVN_CMD_COPY_TEXTURE_TO_BUFFER, 2, ONE, VIEW },
     { NVN_CMD_COPY_TEXTURE_TO_BUFFER, 3, ONE, sizeof(nvn_region) },
     { NVN_CMD_EVALUATE_DLSS, 2, ONE, NVN_DLSS_PARAMS_BYTES },
     { NVN_CMD_CUDA_LAUNCH, 3, 4, 1 },
 };
+#undef VIEW
 #undef ONE
 
 static bool snap_data(nvn_cmdbuf *b, const uint8_t *data, uint64_t n, uint64_t *out)
@@ -1076,6 +1078,16 @@ static bool snap_arg(nvn_cmdbuf *b, const uint8_t *mem, const nvn_cmdset *owned,
     return snap_data(b, size ? owned->bytes + offset : NULL, size, out);
 }
 
+/** @brief snap_arg of one NVNtextureView: from the guest, its bytes as nvn_view_take reads them. */
+static bool snap_view(nvn_cmdbuf *b, const uint8_t *mem, const nvn_cmdset *owned, uint64_t value, uint64_t *out)
+{
+    if (owned || !value)
+        return snap_arg(b, mem, owned, value, NVN_VIEW_BYTES, out);
+    uint8_t view[NVN_VIEW_BYTES];
+    nvn_view_take(mem, value, view);
+    return snap_data(b, view, sizeof view, out);
+}
+
 static int append_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, nvn_cmd packet, const nvn_cmdset *owned)
 {
     uint32_t op = packet.op;
@@ -1114,9 +1126,12 @@ static int append_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, nvn_cmd 
         if (r->op != op)
             continue;
         uint64_t count = r->count_reg == 0xffu ? 1 : (uint64_t)(uint32_t)packet.x[r->count_reg];
-        if (!snap_arg(b, mem, owned, packet.x[r->reg], count * r->elem, &packet.x[r->reg]))
+        uint64_t elem = r->elem ? r->elem : NVN_VIEW_BYTES;
+        bool kept = r->elem ? snap_arg(b, mem, owned, packet.x[r->reg], count * elem, &packet.x[r->reg])
+                            : snap_view(b, mem, owned, packet.x[r->reg], &packet.x[r->reg]);
+        if (!kept)
             return rl_guest_fatal(c, "nvn", "%s: cannot keep %llu bytes of argument %u", nvn_cmd_name(op),
-                                  (unsigned long long)(count * r->elem), r->reg);
+                                  (unsigned long long)(count * elem), r->reg);
     }
     uint64_t list = 0;
     uint32_t views = 0;
@@ -1132,7 +1147,7 @@ static int append_command(rl_ctx *c, const uint8_t *mem, nvn_cmdbuf *b, nvn_cmd 
             uint64_t at = (list & ~NVN_SNAP) + (op == NVN_CMD_SET_RENDER_TARGETS ? 8u * i : nvn_dlss_texture_offsets[i] + 8u);
             uint64_t view, saved;
             memcpy(&view, b->bytes + at, sizeof view);
-            if (!snap_arg(b, mem, owned, view, NVN_VIEW_BYTES, &saved))
+            if (!snap_view(b, mem, owned, view, &saved))
                 return rl_guest_fatal(c, "nvn", "%s: cannot keep texture view %u", nvn_cmd_name(op), i);
             memcpy(b->bytes + at, &saved, sizeof saved);
         }

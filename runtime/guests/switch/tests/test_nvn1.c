@@ -5,6 +5,7 @@
  * and the NVN1 program format.
  */
 #include "nvn/nvn_priv.h"
+#include "nvn/nvn_vk.h"
 #include "tc.h"
 
 #define RET 0x7000000ull
@@ -401,6 +402,236 @@ TEST(nvn1_a_view_that_names_r_four_times_asks_for_it)
     CHECK(v.has_swizzle);
     for (int i = 0; i < 4; i++)
         CHECK(v.swizzle[i] == 2);
+}
+
+/** @brief Bytes of an NVNtextureView as the NVN headers declare it. */
+#define HEADER_VIEW_BYTES 0x28u
+
+/**
+ * @brief The texture view getters of SDK 11.4.3's NVN1 driver (sdk 0x475930 to 0x4759e0), as synthetic guest code:
+ * a flags byte at 0 whose bits say which fields are set, levels as bytes at 1 and 2, layers as halfwords at 4 and 6,
+ * the format at 8, the swizzle as four words at 0xc, the depth/stencil mode at 0x1c and the target at 0x20. Each
+ * getter returns its flag; GetSwizzle loads and stores one component after the other, as the driver does.
+ */
+static uint64_t sdk11_levels(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    rl_st32(mem, c->x[1], mem[v + 1]);
+    rl_st32(mem, c->x[2], mem[v + 2]);
+    c->x[0] = mem[v] & 1;
+    return c->x[30];
+}
+
+static uint64_t sdk11_layers(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    rl_st32(mem, c->x[1], rl_ld16(mem, v + 4));
+    rl_st32(mem, c->x[2], rl_ld16(mem, v + 6));
+    c->x[0] = mem[v] >> 1 & 1;
+    return c->x[30];
+}
+
+static uint64_t sdk11_format(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    rl_st32(mem, c->x[1], rl_ld32(mem, v + 8));
+    c->x[0] = mem[v] >> 2 & 1;
+    return c->x[30];
+}
+
+static uint64_t sdk11_swizzle(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    for (unsigned i = 0; i < 4; i++)
+        rl_st32(mem, c->x[1 + i], rl_ld32(mem, v + 0xc + 4 * i));
+    c->x[0] = mem[v] >> 3 & 1;
+    return c->x[30];
+}
+
+static uint64_t sdk11_ds_mode(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    rl_st32(mem, c->x[1], rl_ld32(mem, v + 0x1c));
+    c->x[0] = mem[v] >> 4 & 1;
+    return c->x[30];
+}
+
+static uint64_t sdk11_target(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    rl_st32(mem, c->x[1], rl_ld32(mem, v + 0x20));
+    c->x[0] = mem[v] >> 5 & 1;
+    return c->x[30];
+}
+
+/**
+ * @brief The swizzle getter of a driver whose views are 16 bytes with one swizzle byte per component at 12 (the
+ * SDK 16.2 driver nvn_view_settle_target describes): R, R, R, R for zero bytes, and always reported.
+ */
+static uint64_t sdk16_swizzle(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = c->x[0];
+    for (unsigned i = 0; i < 4; i++)
+        rl_st32(mem, c->x[1 + i], mem[v + 12 + i] ? mem[v + 12 + i] : 2u);
+    c->x[0] = 1;
+    return c->x[30];
+}
+
+static uint64_t view_getter_unset(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    c->x[0] = 0;
+    return c->x[30];
+}
+
+static bool sdk16_views;
+
+static uint64_t view_getter_loader(rl_ctx *c, uint8_t *mem)
+{
+    static const char *const names[] = { "nvnTextureViewGetLevels",           "nvnTextureViewGetLayers",
+                                         "nvnTextureViewGetFormat",           "nvnTextureViewGetSwizzle",
+                                         "nvnTextureViewGetDepthStencilMode", "nvnTextureViewGetTarget" };
+    const char *name = (const char *)(mem + c->x[0]);
+    c->x[0] = 0;
+    for (uint32_t i = 0; i < 6; i++)
+        if (!strcmp(name, names[i]))
+            c->x[0] = t_code(sdk16_views ? (i == 3 ? 8 : 7) : 1 + i);
+    return c->x[30];
+}
+
+/** @brief Reads the view bytes (HEADER_VIEW_BYTES of them) through the synthetic driver getters into nv. */
+static void read_view_through(bool sdk16, const uint8_t *bytes, nvn_view *nv)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000);
+    rl_nvn_set_driver(&nvn1);
+    uint64_t addrs[] = { t_code(0), t_code(1), t_code(2), t_code(3), t_code(4),
+                         t_code(5), t_code(6), t_code(7), t_code(8) };
+    rl_fn fns[] = { view_getter_loader, sdk11_levels,  sdk11_layers,      sdk11_format, sdk11_swizzle,
+                    sdk11_ds_mode,      sdk11_target, view_getter_unset, sdk16_swizzle };
+    t_guest_fns(addrs, fns, 9);
+    const rl_switch_hook *hook = rl_nvn_switch_hook();
+    uint64_t code_free = 0x9000000ull;
+    CHECK_EQ(hook->start(hook->user, &code_free), 0);
+    rl_dispatch_view(c);
+    hook->defined(hook->user, "nvnBootstrapLoaderInternal", t_code(0));
+    sdk16_views = sdk16;
+    c->sp = heap + 0x100000;
+    memset(t_mem() + heap + 0x100000 - 0x200, 0x5a, 0x200);
+    CHECK_EQ(nvn_view_read(c, t_mem(), bytes, nv), RL_OK);
+    CHECK_EQ(c->sp, heap + 0x100000);
+    hook->defined(hook->user, "nvnBootstrapLoaderInternal", 0);
+    rl_nvn_set_driver(NULL);
+}
+
+/** @brief The host components of a BC4 texture (its own swizzle R, G, B, A) seen through nv. */
+static void bc4_components(const nvn_view *nv, VkComponentSwizzle out[4])
+{
+    nvn_tex_desc d = { .target = 1, .format = 73, .width = 1024, .height = 1024, .depth = 1, .levels = 1,
+                       .swizzle = { 2, 3, 4, 5 } };
+    CHECK_EQ(nvn_vk_view_components(&d, nv, out), 73);
+}
+
+/** @brief A font atlas view of SDK 11.4.3 (BC4, one level, one layer, 2D): ONE, ONE, ONE, R, coverage in alpha. */
+TEST(nvn1_sdk11_view_swizzle_reaches_the_host_view)
+{
+    uint8_t bytes[HEADER_VIEW_BYTES] = { 0x3f, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x49, 0x00, 0x00, 0x00,
+                                      0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+                                      0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00 };
+    nvn_view nv;
+    read_view_through(false, bytes, &nv);
+    CHECK(nv.has_levels && nv.base_level == 0 && nv.num_levels == 1);
+    CHECK(nv.has_layers && nv.min_layer == 0 && nv.num_layers == 1);
+    CHECK(nv.has_format && nv.format == 73);
+    CHECK(nv.has_swizzle);
+    CHECK_EQ(nv.swizzle[0], 1);
+    CHECK_EQ(nv.swizzle[1], 1);
+    CHECK_EQ(nv.swizzle[2], 1);
+    CHECK_EQ(nv.swizzle[3], 2);
+    CHECK(nv.has_ds_mode && nv.ds_mode == 0);
+    CHECK(nv.has_target && nv.target == 1);
+    VkComponentSwizzle sw[4];
+    bc4_components(&nv, sw);
+    CHECK_EQ(sw[0], VK_COMPONENT_SWIZZLE_ONE);
+    CHECK_EQ(sw[1], VK_COMPONENT_SWIZZLE_ONE);
+    CHECK_EQ(sw[2], VK_COMPONENT_SWIZZLE_ONE);
+    CHECK_EQ(sw[3], VK_COMPONENT_SWIZZLE_R);
+}
+
+TEST(nvn1_sdk11_view_that_names_r_four_times_asks_for_it)
+{
+    uint8_t bytes[HEADER_VIEW_BYTES] = { 0x08, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0, 2 };
+    nvn_view nv;
+    read_view_through(false, bytes, &nv);
+    CHECK(nv.has_swizzle);
+    VkComponentSwizzle sw[4];
+    bc4_components(&nv, sw);
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(sw[i], VK_COMPONENT_SWIZZLE_R);
+    CHECK(!nv.has_format && !nv.has_target);
+}
+
+/** @brief A view with only its format set; its swizzle words hold what the game never cleared. */
+TEST(nvn1_sdk11_view_without_a_swizzle_takes_the_textures)
+{
+    uint8_t bytes[HEADER_VIEW_BYTES] = { 0x04, 0, 0, 0, 0, 0, 0, 0, 0x49, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    nvn_view nv;
+    read_view_through(false, bytes, &nv);
+    CHECK(nv.has_format && !nv.has_swizzle && !nv.has_target);
+    VkComponentSwizzle sw[4];
+    bc4_components(&nv, sw);
+    CHECK_EQ(sw[0], VK_COMPONENT_SWIZZLE_R);
+    CHECK_EQ(sw[1], VK_COMPONENT_SWIZZLE_G);
+    CHECK_EQ(sw[2], VK_COMPONENT_SWIZZLE_B);
+    CHECK_EQ(sw[3], VK_COMPONENT_SWIZZLE_A);
+}
+
+/** @brief Pokemon Scarlet's particle mask view, through a driver with 16-byte views: it names R four times. */
+TEST(nvn1_sdk16_view_that_names_r_four_times_asks_for_it)
+{
+    uint8_t rrrr[HEADER_VIEW_BYTES] = { 0x00, 0x00, 0x01, 0x00, 0x00, 0x08, 0x01, 0x3f,
+                                     0x49, 0x00, 0x00, 0x00, 0x02, 0x02, 0x02, 0x02 };
+    nvn_view nv;
+    read_view_through(true, rrrr, &nv);
+    CHECK(nv.has_swizzle);
+    VkComponentSwizzle sw[4];
+    bc4_components(&nv, sw);
+    for (int i = 0; i < 4; i++)
+        CHECK_EQ(sw[i], VK_COMPONENT_SWIZZLE_R);
+}
+
+/** @brief A view of a driver with 16-byte views whose swizzle bytes are zero asks for no swizzle. */
+TEST(nvn1_sdk16_view_without_a_swizzle_takes_the_textures)
+{
+    uint8_t none[HEADER_VIEW_BYTES] = { 0 };
+    nvn_view nv;
+    read_view_through(true, none, &nv);
+    CHECK(!nv.has_swizzle);
+    VkComponentSwizzle sw[4];
+    bc4_components(&nv, sw);
+    CHECK_EQ(sw[0], VK_COMPONENT_SWIZZLE_R);
+    CHECK_EQ(sw[1], VK_COMPONENT_SWIZZLE_G);
+    CHECK_EQ(sw[2], VK_COMPONENT_SWIZZLE_B);
+    CHECK_EQ(sw[3], VK_COMPONENT_SWIZZLE_A);
+}
+
+TEST(nvn1_registered_views_keep_all_their_bytes)
+{
+    rl_ctx *c = t_boot(NULL);
+    uint64_t heap = t_heap(c, 0x200000), texpool = heap + 0x1800, view = heap + 0x1900, tex = heap + 0x800;
+    rl_nvn_set_driver(&nvn1);
+    nvn_tex_desc d = { .target = 1, .format = 73, .width = 64, .height = 64, .depth = 1, .levels = 1 };
+    CHECK(nvn_texture_record(tex, &d, NULL));
+    nvn_texset_select_pools(texpool, heap + 0x1a00);
+    for (unsigned i = 0; i < HEADER_VIEW_BYTES; i++)
+        t_mem()[view + i] = (uint8_t)(0x40 + i);
+    CHECK_EQ(call(c, nvnh_nvnTexturePoolRegisterTexture, texpool, 7, tex, view), RET);
+    uint8_t got[HEADER_VIEW_BYTES] = { 0 };
+    bool has_view = false, image = true;
+    CHECK_EQ(nvn_tex_registered(7, got, &has_view, &image), tex);
+    CHECK(has_view && !image);
+    CHECK(!memcmp(got, t_mem() + view, HEADER_VIEW_BYTES));
+    rl_nvn_set_driver(NULL);
 }
 
 TEST(nvn1_programs_follow_pushes_and_conditional_ends)

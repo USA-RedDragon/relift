@@ -162,7 +162,7 @@ static struct {
     uint64_t last_was;
     /** @brief The kind of each texture id's bound view (its format's sampled type). */
     uint32_t *tex_kind;
-    uint8_t (*tex_view)[17];
+    uint8_t (*tex_view)[NVN_VIEW_KEPT];
     VkImageView (*tex_views)[DIMS];
     /** @brief The storage views written for each image id, by binding (32 onwards). */
     VkImageView (*img_views)[IMAGE_KINDS * 8u];
@@ -1935,7 +1935,7 @@ static int bind_unwritten(replay *r, uint32_t id, uint32_t sid, uint32_t *kind, 
  */
 typedef struct id_ok {
     uint64_t gen, tex;
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     bool image, resident;
 } id_ok;
 
@@ -1952,7 +1952,7 @@ static uint64_t id_gens(void)
     return nvn_valid_key();
 }
 
-static bool id_cached(uint32_t id, uint64_t vg, uint64_t *tex, uint8_t view[17], bool *has_view, bool *image,
+static bool id_cached(uint32_t id, uint64_t vg, uint64_t *tex, uint8_t view[NVN_VIEW_KEPT], bool *has_view, bool *image,
                       bool need_resident)
 {
     if (!vg || id >= nids_ok)
@@ -1961,14 +1961,14 @@ static bool id_cached(uint32_t id, uint64_t vg, uint64_t *tex, uint8_t view[17],
     if (e->gen != vg || !e->tex || (need_resident && !e->resident))
         return false;
     *tex = e->tex;
-    memcpy(view, e->view, 16);
-    view[16] = e->view[16];
-    *has_view = e->view[16] != 0;
+    memcpy(view, e->view, NVN_VIEW_BYTES);
+    view[NVN_VIEW_BYTES] = e->view[NVN_VIEW_BYTES];
+    *has_view = e->view[NVN_VIEW_BYTES] != 0;
     *image = e->image;
     return true;
 }
 
-static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[17], bool has_view, bool image,
+static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[NVN_VIEW_KEPT], bool has_view, bool image,
                     bool resident)
 {
     if (!vg)
@@ -1986,8 +1986,8 @@ static void id_note(uint32_t id, uint64_t vg, uint64_t tex, const uint8_t view[1
     bool same = e->gen == vg && e->tex == tex;
     e->gen = vg;
     e->tex = tex;
-    memcpy(e->view, view, 16);
-    e->view[16] = has_view;
+    memcpy(e->view, view, NVN_VIEW_BYTES);
+    e->view[NVN_VIEW_BYTES] = has_view;
     e->image = image;
     e->resident = resident || (same && e->resident);
 }
@@ -2103,7 +2103,7 @@ bool nvn_texset_image_moved(replay *r, vimg *v)
         if (!slot_settle_at(r, sl, "nvn_texset.c: image moved to device memory"))
             return false;
         nvn_view nv;
-        bool has_view = t.tex_view[sl][16] != 0;
+        bool has_view = t.tex_view[sl][NVN_VIEW_BYTES] != 0;
         if (has_view && nvn_view_read(r->c, r->mem, t.tex_view[sl], &nv) != RL_OK)
             return false;
         uint32_t dim = dim_of(has_view && nv.has_target ? nv.target : v->d.target);
@@ -2141,7 +2141,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     t.last_null = false;
     if (__builtin_expect(sd.nlate != 0, 0) && !t.syncing)
         sweep_late_bind(id);
-    uint8_t view[17] = { 0 };
+    uint8_t view[NVN_VIEW_KEPT] = { 0 };
     bool has_view = false, image = false;
     uint64_t vg = id_gens();
     uint64_t tex = 0;
@@ -2172,7 +2172,7 @@ static int bind_texture_slot(replay *r, uint32_t handle, uint32_t *kind, uint32_
     bool ring = sl == UINT32_MAX || (sl >= t.ring_lo && t.ring_n && sl < t.ring_lo + t.ring_n && t.ring_owner[sl] == id + 1);
     uint64_t was_used = sl == UINT32_MAX ? 0 : t.tex_epoch[sl];
     t.last_was = was_used;
-    view[16] = has_view;
+    view[NVN_VIEW_BYTES] = has_view;
     nvn_tex_desc snap;
     int snap_mode = nvn_tex_snapshot_on();
     bool by_snap = snap_mode && nvn_tex_registered_desc(id, &snap);
@@ -2285,24 +2285,24 @@ static int bind_texture(replay *r, uint32_t handle, uint32_t *kind, uint32_t *di
 {
     int rc = bind_texture_slot(r, handle, kind, dim, slot, with_sampler, as_image);
     if (rc == RL_OK && nvn_diff_on()) {
-        uint8_t view[17] = { 0 };
+        uint8_t view[NVN_VIEW_KEPT] = { 0 };
         bool has_view = false, image = false;
         nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
-        view[16] = has_view;
+        view[NVN_VIEW_BYTES] = has_view;
         nvn_diff_texture(t.tex_img[*slot], handle & 0xfffffu, *slot, *kind, *dim, image || as_image,
                          t.tex_level[*slot], t.tex_layer[*slot], view, with_sampler ? handle >> 20 : UINT32_MAX);
     }
     if (rc == RL_OK && nvn_scene_capturing) {
-        uint8_t view[17] = { 0 };
+        uint8_t view[NVN_VIEW_KEPT] = { 0 };
         bool has_view = false, image = false;
         nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
         nvn_scene_note_texture(t.tex_img[*slot], image || as_image);
     }
     if (rc == RL_OK && nvn_trace_active) {
-        uint8_t view[17] = { 0 };
+        uint8_t view[NVN_VIEW_KEPT] = { 0 };
         bool has_view = false, image = false;
         nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image);
-        view[16] = has_view;
+        view[NVN_VIEW_BYTES] = has_view;
         image |= as_image;
         nvn_trace_texture(r, t.tex_img[*slot], handle & 0xfffffu, *slot, *kind, *dim, image, view,
                           with_sampler ? handle >> 20 : UINT32_MAX);
@@ -2706,7 +2706,7 @@ int nvn_texset_separate_texture(replay *r, uint32_t handle, uint32_t *slot)
         return log_fail(r, "a texture bind a range's log cannot take");
     if (__builtin_expect(group_on, 0))
         return nvn_vk_stop(r, "the replay thread bound a texture while a group of ranges was being prepared");
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     bool has_view = false, image = false;
     if (!nvn_tex_registered(handle & 0xfffffu, view, &has_view, &image)) {
         *slot = UINT32_MAX;
@@ -2782,7 +2782,7 @@ static int stale_slot(replay *r, uint32_t id)
  */
 static int refresh_synced(replay *r, uint32_t id)
 {
-    uint8_t view[17];
+    uint8_t view[NVN_VIEW_KEPT];
     bool has_view, image;
     uint64_t vg = id_gens(), tex = 0;
     if (!id_cached(id, vg, &tex, view, &has_view, &image, false)) {
@@ -3068,7 +3068,7 @@ static int sync_registered_body(replay *r, const uint32_t *named, uint32_t nname
             }
             if (sd.nlate)
                 sweep_late_taken(ids[i]);
-            uint8_t view[17];
+            uint8_t view[NVN_VIEW_KEPT];
             bool has_view, image;
             uint64_t tex = nvn_tex_registered(ids[i], view, &has_view, &image);
             if (!tex || !pool_live(ids[i], tex)) {
@@ -3483,7 +3483,7 @@ static int bind_words(replay *r, const uint8_t *bytes, uint32_t size, uint32_t o
         uint32_t handle;
         memcpy(&handle, bytes + o, 4);
         uint32_t id = handle & 0xfffffu;
-        uint8_t view[17];
+        uint8_t view[NVN_VIEW_KEPT];
         bool has_view, image;
         uint64_t vg = id_gens(), tex = 0;
         bool cached = id < t.slots.pinned && id_cached(id, vg, &tex, view, &has_view, &image, true);
