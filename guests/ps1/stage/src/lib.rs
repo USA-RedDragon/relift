@@ -31,6 +31,7 @@ pub const STAGE: Stage = Stage {
     learned_file: None,
     rom_len: None,
     system_data: None,
+    program_check: None,
 };
 
 const BOOT: &str = "boot.exe";

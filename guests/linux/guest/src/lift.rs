@@ -1413,3 +1413,56 @@ mod tests {
 #[cfg(test)]
 #[path = "lift_round_tests.rs"]
 mod round_tests;
+
+/// Shows program discovery on `ui`: each module's passes in one row, then
+/// the final count, then the lift begun in each of the module `rows`;
+/// `work` runs the discovery with the observer it is given. A new
+/// continuation may restart discovery for any module, so only the final
+/// layouts have a program-wide count; earlier counts are per pass.
+pub fn discover_elf<W: std::io::Write + Send, R>(
+    ui: &mut relift_progress::Reporter<W>,
+    rows: &[usize],
+    work: impl FnOnce(&mut dyn FnMut(Progress)) -> R,
+) -> R {
+    use Progress::{Analyze, Cached, Discovered};
+    use relift_analyze::Progress::{Found, Lifted};
+    use relift_progress::{Discovery, Line, noun};
+
+    let row = ui.row("ELF");
+    let pass = |i: usize, round: usize| format!("module {}, pass {}", i + 1, round + 1);
+    relift_progress::discover_events(
+        ui,
+        row,
+        "discover",
+        "",
+        |mut send| work(&mut send),
+        |ui, event| match event {
+            Analyze(i, round, Found { entries, explored }) => {
+                Discovery::new(entries as u64, "entries")
+                    .note(format!("{explored} explored, {}", pass(i, round)))
+                    .render(ui, row)
+            }
+            Analyze(i, round, Lifted { done, .. }) => {
+                Discovery::new(done as u64, "functions outlined")
+                    .note(pass(i, round))
+                    .render(ui, row)
+            }
+            Cached(i, round, functions) => Discovery::new(functions as u64, "cached functions")
+                .note(pass(i, round))
+                .render(ui, row),
+            Discovered { functions, cached } => {
+                let mut summary = noun(functions as u64, "function");
+                if cached != 0 {
+                    summary.push_str(&format!(
+                        ", {cached} of {} cached",
+                        noun(rows.len() as u64, "module")
+                    ));
+                }
+                ui.done(row, Line::new().text(summary));
+                for &module in rows {
+                    ui.begin(module, "lift");
+                }
+            }
+        },
+    )
+}

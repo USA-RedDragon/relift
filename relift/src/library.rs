@@ -473,7 +473,7 @@ fn build(
     let work = dir.join(if wasi { "c" } else { "obj" });
     fs::create_dir_all(&work)?;
     let manifest = toml::to_string(&api)?;
-    let hash = crate::linux::sha_hex(manifest.as_bytes());
+    let hash = relift_stage::sha256_hex(manifest.as_bytes());
     let image: [u8; 32] = Sha256::new()
         .chain_update(b"embed-a64-v1")
         .chain_update(&manifest)
@@ -493,7 +493,7 @@ fn build(
         Input::Elf(placed) => {
             let arch = relift_linux::cpu::Arch::of(placed.object.machine)
                 .ok_or("unsupported ELF machine")?;
-            let results = crate::linux::discover_elf(ui, &[], |on| {
+            let results = lift::discover_elf(ui, &[], |on| {
                 lift::lift_program_progress(
                     std::slice::from_ref(&**placed),
                     (arch, relift_linux::cpu::GuestCpu::CortexA57),
@@ -678,7 +678,7 @@ fn build(
                 let result = trust::verify(&img.file, &roots);
                 row["trusted"] = result.is_ok().into();
                 if let Ok((start, end, metadata, _)) = &result {
-                    let digest = crate::linux::sha_hex(&img.file);
+                    let digest = relift_stage::sha256_hex(&img.file);
                     index.push_str(&format!(
                         "{{{start}ull,{end}ull,{},\"{digest}\",{metadata}}},",
                         img.file.len()
@@ -745,7 +745,7 @@ fn build(
         #[cfg(unix)]
         let compiler = if compiler.to_str().is_none() {
             use std::os::unix::{ffi::OsStrExt, fs::symlink};
-            let id = crate::linux::sha_hex(compiler.as_os_str().as_bytes());
+            let id = relift_stage::sha256_hex(compiler.as_os_str().as_bytes());
             let alias = work.join(format!("compiler-{id}"));
             match symlink(&compiler, &alias) {
                 Ok(()) => (),

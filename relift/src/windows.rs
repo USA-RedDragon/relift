@@ -765,7 +765,7 @@ mod tests {
         exe[0x94] = 240;
         exe[0x98..0x9a].copy_from_slice(&0x20bu16.to_le_bytes());
         exe[0xd4..0xd8].copy_from_slice(&512u32.to_le_bytes());
-        let sha = crate::linux::sha_hex(&exe);
+        let sha = relift_stage::sha256_hex(&exe);
         let mut bytes = Vec::new();
         for name in ["app.exe", "lib.dll"] {
             bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
@@ -773,7 +773,7 @@ mod tests {
             bytes.extend_from_slice(&(exe.len() as u64).to_le_bytes());
             bytes.extend_from_slice(&exe);
         }
-        let import = crate::linux::sha_hex(&bytes);
+        let import = relift_stage::sha256_hex(&bytes);
         let g: toml::Table = format!(
             "program_sha256='{}'\nimport_sha256='{import}'",
             sha.to_uppercase()

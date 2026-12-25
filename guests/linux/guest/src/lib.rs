@@ -13,3 +13,17 @@ pub mod lift;
 pub mod program;
 pub mod sysroot;
 pub mod thunks;
+
+/// The guest address space a Linux program for `machine` reserves at start,
+/// at the least: for A64, 36 bits when the host refuses 39
+/// (`runtime/guests/linux/start.c`). An i386 guest's is its 4 GiB and an
+/// x86-64 guest's the same 36-bit fallback; a 32-bit PowerPC guest's its
+/// 4 GiB and a 64-bit one's the 36-bit fallback.
+#[must_use]
+pub fn reservation(machine: relift_objfile::Machine) -> u64 {
+    use relift_objfile::Machine;
+    match machine {
+        Machine::X86 | Machine::Ppc | Machine::Arm => 1 << 32,
+        Machine::Aarch64 | Machine::X86_64 | Machine::Ppc64 | Machine::Other(_) => 1 << 36,
+    }
+}

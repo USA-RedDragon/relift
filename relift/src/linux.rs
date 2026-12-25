@@ -20,9 +20,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use relift_linux::lift;
 use relift_linux::program::{self, Input, Role};
 use relift_linux::sysroot::{self, Sysroot};
+use relift_linux::{lift, reservation};
 use relift_objfile::{Machine, elf};
 
 use relift_progress::{Line, Paint, duration, noun};
@@ -212,19 +212,6 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
     }
 }
 
-/// The guest address space a Linux program for `machine` reserves at start,
-/// at the least: for A64, 36 bits when the host refuses 39
-/// (`runtime/guests/linux/start.c`). An i386 guest's is its 4 GiB and an
-/// x86-64 guest's the same 36-bit fallback; a 32-bit PowerPC guest's its
-/// 4 GiB and a 64-bit one's the 36-bit fallback.
-#[must_use]
-pub fn reservation(machine: Machine) -> u64 {
-    match machine {
-        Machine::X86 | Machine::Ppc | Machine::Arm => 1 << 32,
-        Machine::Aarch64 | Machine::X86_64 | Machine::Ppc64 | Machine::Other(_) => 1 << 36,
-    }
-}
-
 /// Whether `path` is an aarch64, i386, x86-64 or 32-bit PowerPC ELF
 /// executable or shared object.
 #[must_use]
@@ -292,13 +279,6 @@ fn read_guest_path(value: &toml::Value) -> Result<Vec<u8>, BoxError> {
             .collect(),
         _ => Err("guest path must be a string or byte array".into()),
     }
-}
-
-pub(crate) fn sha_hex(bytes: &[u8]) -> String {
-    relift_switch_formats::sha256(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 
 /// `relift import` of the executable at `path` into the project in the
@@ -424,14 +404,14 @@ pub fn import(
             "\n[[module]]\nrole = \"{role}\"\nname = {}\nfile = {}\nsha256 = \"{}\"\npaths = [{}]\n",
             quote(&name),
             quote(&file),
-            sha_hex(bytes),
+            relift_stage::sha256_hex(bytes),
             paths.join(", ")
         ));
         count += 1;
         size += bytes.len();
     }
     relift_cache::write_if_changed(&out.join(MODULES_FILE), manifest.as_bytes())?;
-    let sha = sha_hex(&bytes);
+    let sha = relift_stage::sha256_hex(&bytes);
     let title = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -492,48 +472,6 @@ pub(crate) struct Project {
     pub(crate) cpu: relift_linux::cpu::GuestCpu,
 }
 
-/// Check bound executable inputs before CPU selection creates a cache directory.
-///
-/// # Errors
-/// Returns the project reader's error for an absent or mismatched input.
-pub fn preflight_original() -> Result<(), BoxError> {
-    let originals = crate::cli::originals();
-    if originals.is_empty() {
-        return Ok(());
-    }
-    match crate::guests::of_project()?.map(|g| g.key) {
-        Some("linux") => project().map(drop),
-        _ if !originals.contains_key("game.program") => Ok(()),
-        Some("macos") => crate::macos::preflight_original(),
-        _ => Err("game.program requires a Linux or macOS project".into()),
-    }
-}
-
-pub(crate) fn read_program(
-    g: &toml::Table,
-    original: Option<&Path>,
-    dir: Option<&Path>,
-) -> Result<Vec<u8>, BoxError> {
-    let path = match original {
-        Some(p) if p.is_absolute() => p.to_path_buf(),
-        Some(_) => return Err("game.program binding must be absolute".into()),
-        None => dir
-            .ok_or("relift.toml has no game.import_dir")?
-            .join(PROGRAM_FILE),
-    };
-    let bytes =
-        std::fs::read(&path).map_err(|e| format!("game.program {}: {e}", path.display()))?;
-    if let Some(pin) = g.get("program_sha256") {
-        let expected = pin
-            .as_str()
-            .ok_or("game.program_sha256 must be a SHA-256 string")?;
-        if !expected.eq_ignore_ascii_case(&sha_hex(&bytes)) {
-            return Err(format!("{} does not match game.program_sha256", path.display()).into());
-        }
-    }
-    Ok(bytes)
-}
-
 pub(crate) fn project() -> Result<Project, BoxError> {
     let g = project_table().ok_or("relift.toml has no [game]")?;
     load_project(&g, crate::cli::originals())
@@ -555,7 +493,7 @@ fn load_project(
         .get("game.import_dir")
         .cloned()
         .or_else(|| s("import_dir").map(PathBuf::from));
-    let bytes = read_program(g, original, dir.as_deref())?;
+    let bytes = relift_stage::read_program(g, original, dir.as_deref(), PROGRAM_FILE)?;
     // A selected directory supplies its own program when none was picked separately.
     let dynamic = if !originals.is_empty() {
         let object = elf::parse(&bytes).map_err(|e| format!("game.program: {e}"))?;
@@ -642,7 +580,7 @@ fn load_project(
             let bytes = std::fs::read(&file)
                 .map_err(|e| format!("{}: {e}; run relift import again", file.display()))?;
             let want = field("sha256")?;
-            if sha_hex(&bytes) != want {
+            if relift_stage::sha256_hex(&bytes) != want {
                 return Err(format!(
                     "{} changed since the import; run relift import again",
                     file.display()
@@ -1073,103 +1011,6 @@ fn module_name(p: &program::Placed) -> String {
     name
 }
 
-pub(crate) fn discover_elf<W: std::io::Write + Send, R>(
-    ui: &mut relift_progress::Reporter<W>,
-    rows: &[usize],
-    work: impl FnOnce(&mut dyn FnMut(lift::Progress)) -> R,
-) -> R {
-    use crate::ui::Discovery;
-    use lift::Progress::{Analyze, Cached, Discovered};
-    use relift_analyze::Progress::{Found, Lifted};
-
-    // A new continuation may restart discovery for any module. Only the
-    // final layouts have a program-wide count; earlier counts are per pass.
-    let row = ui.row("ELF");
-    let pass = |i: usize, round: usize| format!("module {}, pass {}", i + 1, round + 1);
-    crate::ui::discover_events(
-        ui,
-        row,
-        "discover",
-        "",
-        |mut send| work(&mut send),
-        |ui, event| match event {
-            Analyze(i, round, Found { entries, explored }) => {
-                Discovery::new(entries as u64, "entries")
-                    .note(format!("{explored} explored, {}", pass(i, round)))
-                    .render(ui, row)
-            }
-            Analyze(i, round, Lifted { done, .. }) => {
-                Discovery::new(done as u64, "functions outlined")
-                    .note(pass(i, round))
-                    .render(ui, row)
-            }
-            Cached(i, round, functions) => Discovery::new(functions as u64, "cached functions")
-                .note(pass(i, round))
-                .render(ui, row),
-            Discovered { functions, cached } => {
-                let mut summary = noun(functions as u64, "function");
-                if cached != 0 {
-                    summary.push_str(&format!(
-                        ", {cached} of {} cached",
-                        noun(rows.len() as u64, "module")
-                    ));
-                }
-                ui.done(row, Line::new().text(summary));
-                for &module in rows {
-                    ui.begin(module, "lift");
-                }
-            }
-        },
-    )
-}
-
-#[test]
-fn linux_discovery_reports_each_pass_then_only_the_final_layout() {
-    use relift_progress::{ManualClock, Mode, Reporter, Verbosity};
-    let clock = ManualClock::new();
-    let mut ui = Reporter::new(
-        Vec::new(),
-        Box::new(clock.clone()),
-        Mode::Plain,
-        false,
-        120,
-        Verbosity::Normal,
-    );
-    let rows = [ui.row("main"), ui.row("lib")];
-    discover_elf(&mut ui, &rows, |on| {
-        clock.advance(std::time::Duration::from_secs(5));
-        on(lift::Progress::Analyze(
-            0,
-            0,
-            relift_analyze::Progress::Found {
-                entries: 19,
-                explored: 8,
-            },
-        ));
-        clock.advance(std::time::Duration::from_secs(5));
-        on(lift::Progress::Cached(1, 1, 3));
-        on(lift::Progress::Discovered {
-            functions: 23,
-            cached: 1,
-        });
-    });
-    ui.done(rows[0], Line::new().text("emitted"));
-    let log = std::str::from_utf8(ui.sink()).unwrap();
-    for msg in [
-        "discovering code",
-        "19 entries",
-        "8 explored",
-        "module 2, pass 2",
-        "3 cached functions",
-        "23 functions",
-        "1 of 2 modules cached",
-        "emitted",
-    ] {
-        assert!(log.contains(msg), "{msg} missing: {log}");
-    }
-    assert!(!log.contains('%'));
-}
-
 /// What a build made.
 pub struct Built {
     /// The program.
@@ -1307,7 +1148,7 @@ pub fn build(
         }),
     };
     relift_proc::memlog::phase("load");
-    let results = discover_elf(ui, &rows, |on| {
+    let results = lift::discover_elf(ui, &rows, |on| {
         lift::lift_program_taking_progress(
             &mut program.modules,
             (program.arch, p.cpu),
@@ -1616,7 +1457,7 @@ mod original_tests {
         relift_cache::write_if_changed(&dir.join(MODULES_DIR).join("ld"), &elf).unwrap();
         let modules = format!(
             "exec_path='/bin/demo'\n[[module]]\nname='ld'\nfile='ld'\nrole='interpreter'\npaths=['/lib/ld']\nsha256='{}'",
-            sha_hex(&elf)
+            relift_stage::sha256_hex(&elf)
         );
         relift_cache::write_if_changed(&dir.join(MODULES_FILE), modules.as_bytes()).unwrap();
         let game = "import_dir='obsolete'\nprogram='/bin/demo'"
@@ -1678,7 +1519,10 @@ mod original_tests {
         relift_cache::write_if_changed(&dir.join(MODULES_FILE), b"[[module]]\nrole='data'")
             .unwrap();
         let mut game: toml::Table = "program='/usr/bin/example'".parse().unwrap();
-        game.insert("program_sha256".into(), sha_hex(&elf).to_uppercase().into());
+        game.insert(
+            "program_sha256".into(),
+            relift_stage::sha256_hex(&elf).to_uppercase().into(),
+        );
         let originals = [("game.program".into(), path)].into();
         let p = load_project(&game, &originals).unwrap();
         assert_eq!(p.inputs[0].bytes, elf);
@@ -1687,7 +1531,10 @@ mod original_tests {
         assert_eq!(p.exec_path, b"/usr/bin/example");
         assert_eq!(p.inputs.len(), 1);
         assert!(p.data.is_empty());
-        game.insert("program_sha256".into(), sha_hex(b"stale").into());
+        game.insert(
+            "program_sha256".into(),
+            relift_stage::sha256_hex(b"stale").into(),
+        );
         let error = load_project(&game, &originals).err().unwrap();
         assert!(error.to_string().contains("game.program_sha256"));
         assert_eq!(std::fs::read(dir.join(PROGRAM_FILE)).unwrap(), b"stale");

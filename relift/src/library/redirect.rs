@@ -28,7 +28,7 @@ pub(super) fn resolve(
         return Ok(out);
     }
     let lock = Lock::parse(&fs::read_to_string(LOCK)?)?;
-    let digest = crate::linux::sha_hex(bytes);
+    let digest = relift_stage::sha256_hex(bytes);
     let base = match input {
         super::Input::Pe(images) => images[0].base(),
         super::Input::Elf(p) => p.object.bias,
@@ -62,7 +62,7 @@ pub(super) fn resolve(
                     }
                 })
                 .ok_or_else(|| format!("{at}: incomplete entry fingerprint"))?;
-            let sha = crate::linux::sha_hex(window);
+            let sha = relift_stage::sha256_hex(window);
             let mut sites = lock
                 .sites
                 .iter()

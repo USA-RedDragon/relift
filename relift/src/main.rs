@@ -93,7 +93,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    if let Err(e) = relift::linux::preflight_original() {
+    if let Err(e) = relift::guests::preflight_program(&settings) {
         eprintln!("relift: {e}");
         return ExitCode::FAILURE;
     }

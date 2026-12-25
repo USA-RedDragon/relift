@@ -997,10 +997,7 @@ mod tests {
             profile: ps[0].clone(),
         };
         assert!(b.for_reservation(37 << 30).is_err());
-        assert!(
-            b.for_reservation(crate::linux::reservation(relift_objfile::Machine::Aarch64))
-                .is_err()
-        );
+        assert!(b.for_reservation(1 << 36).is_err());
         assert!(b.for_reservation(DEFAULT_RESERVATION).is_ok());
         assert!(b.for_reservation(0).is_ok());
     }

@@ -58,6 +58,7 @@ pub const STAGE: Stage = Stage {
     learned_file: None,
     rom_len: None,
     system_data: None,
+    program_check: None,
 };
 
 /// The ROM's file name in the import directory.

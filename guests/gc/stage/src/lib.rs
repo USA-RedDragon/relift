@@ -31,6 +31,7 @@ pub const STAGE: Stage = Stage {
     learned_file: None,
     rom_len: None,
     system_data: Some(|tk, p, data, ui| import_with_system_data(tk, p, Some(data), ui)),
+    program_check: None,
 };
 
 const INCLUDE: &[&str] = &[

@@ -43,6 +43,55 @@ pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// The SHA-256 of `bytes` in lowercase hex.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&sha256(bytes))
+}
+
+/// The program of a project's `[game]` table `g`: the bound `original`, or
+/// the file `name` of the import directory `dir`, checked against
+/// `game.program_sha256`.
+///
+/// # Errors
+///
+/// The binding is not absolute, there is no import directory, the file
+/// cannot be read, or it does not match its pin.
+pub fn read_program(
+    g: &toml::Table,
+    original: Option<&Path>,
+    dir: Option<&Path>,
+    name: &str,
+) -> Result<Vec<u8>, BoxError> {
+    let path = match original {
+        Some(p) if p.is_absolute() => p.to_path_buf(),
+        Some(_) => return Err("game.program binding must be absolute".into()),
+        None => dir.ok_or("relift.toml has no game.import_dir")?.join(name),
+    };
+    let bytes =
+        std::fs::read(&path).map_err(|e| format!("game.program {}: {e}", path.display()))?;
+    if let Some(pin) = g.get("program_sha256") {
+        let expected = pin
+            .as_str()
+            .ok_or("game.program_sha256 must be a SHA-256 string")?;
+        if !expected.eq_ignore_ascii_case(&sha256_hex(&bytes)) {
+            return Err(format!("{} does not match game.program_sha256", path.display()).into());
+        }
+    }
+    Ok(bytes)
+}
+
+/// How a guest checks a program bound with `--original game.program`
+/// before anything is cached: whether it checks every binding (or only a
+/// bound `game.program`), and the check.
+#[derive(Clone, Copy)]
+pub struct ProgramCheck {
+    /// Whether the check runs for any binding, not only `game.program`.
+    pub any_original: bool,
+    /// The check.
+    pub check: CheckFn,
+}
+
 /// The text of a header field, up to its first NUL, trimmed.
 #[must_use]
 pub fn header_text(b: &[u8]) -> String {
@@ -765,6 +814,9 @@ pub struct Stage {
     /// The verified size of the cartridge `rom+` hook offsets must stay
     /// below, for a guest whose hooks name ROM offsets.
     pub rom_len: Option<RomLenFn>,
+    /// Checks a program bound with `--original game.program`, for a guest
+    /// that takes one.
+    pub program_check: Option<ProgramCheck>,
     /// Imports `path` with system data from a folder (`--system-data`,
     /// `--replace-system-data`), for a guest that takes it.
     pub system_data: Option<SystemDataFn>,

@@ -303,7 +303,7 @@ fn load_project(
         .get("game.import_dir")
         .cloned()
         .or_else(|| s("import_dir").map(PathBuf::from));
-    let bytes = crate::linux::read_program(g, original, dir.as_deref())?;
+    let bytes = relift_stage::read_program(g, original, dir.as_deref(), PROGRAM_FILE)?;
     let dir = dir.ok_or("macOS needs game.import_dir for dyld, feature flags and macos.toml")?;
     let dyld = std::fs::read(dir.join(DYLD_FILE)).map_err(|e| {
         format!(
@@ -353,7 +353,7 @@ fn load_project(
     })
 }
 
-pub(crate) fn preflight_original() -> Result<(), BoxError> {
+pub(crate) fn preflight_original(_: &Settings) -> Result<(), BoxError> {
     let p = project()?;
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let m = macho::parse_macho(&thin).map_err(|e| format!("game.program: {e}"))?;

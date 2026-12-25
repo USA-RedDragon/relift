@@ -3734,6 +3734,7 @@ dependencies = [
  "relift-liftcache",
  "relift-objfile",
  "relift-proc",
+ "relift-progress",
 ]
 
 [[package]]

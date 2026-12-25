@@ -29,7 +29,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
     }
     let files = Mutex::new(Vec::new());
     let row = ui.row(&main.name);
-    let units = crate::linux::discover_elf(ui, &[row], |on| {
+    let units = lift::discover_elf(ui, &[row], |on| {
         lift::lift_program_progress(
             std::slice::from_ref(main),
             (program.arch, project.cpu),

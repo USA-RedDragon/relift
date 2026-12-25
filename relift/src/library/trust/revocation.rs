@@ -120,7 +120,7 @@ fn check(
             if !allowed(url, hosts) {
                 continue;
             }
-            let path = cache.join(format!("{}.crl", crate::linux::sha_hex(url.as_bytes())));
+            let path = cache.join(format!("{}.crl", relift_stage::sha256_hex(url.as_bytes())));
             if let Ok(bytes) = fs::read(&path)
                 && let Ok(v) = current(&bytes, url, cert, issuer, now)
             {
@@ -173,7 +173,7 @@ pub(in crate::library) fn refresh(project: &Project, dir: &Path, offline: bool) 
     let mut out = String::new();
     for file in std::iter::once(&project.root).chain(&project.peers) {
         let bytes = fs::read(file)?;
-        let hash = crate::linux::sha_hex(&bytes);
+        let hash = relift_stage::sha256_hex(&bytes);
         let Ok((_, _, _, chain)) = verify(&bytes, &roots) else {
             writeln!(out, "{hash} 0 {OFFLINE:08x} {now} 0")?;
             continue;

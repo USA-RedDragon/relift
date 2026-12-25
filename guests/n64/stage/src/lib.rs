@@ -63,6 +63,7 @@ pub const STAGE: Stage = Stage {
     learned_file: None,
     rom_len: None,
     system_data: None,
+    program_check: None,
 };
 
 /// The parallel-rdp pipeline variants of a project, as a run records them

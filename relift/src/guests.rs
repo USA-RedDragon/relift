@@ -67,6 +67,9 @@ pub enum Ops {
         check_original: Option<CheckFn>,
         /// Builds the `wasm32-wasip1` program, for a guest that has one.
         build_wasi: Option<WasiFn>,
+        /// Checks a program bound with `--original`: whether for any
+        /// binding, and the check.
+        program_check: Option<(bool, CheckFn)>,
     },
 }
 
@@ -250,6 +253,20 @@ impl Guest {
         }
     }
 
+    /// The guest's check of a bound program: whether it runs for any
+    /// binding, and the check.
+    #[must_use]
+    pub fn program_check(&self) -> Option<(bool, ProgramRun)> {
+        match &self.ops {
+            Ops::Stage(s) => s
+                .program_check
+                .map(|p| (p.any_original, ProgramRun::Stage(s, p.check))),
+            Ops::Cli { program_check, .. } => {
+                program_check.map(|(any, check)| (any, ProgramRun::Cli(check)))
+            }
+        }
+    }
+
     /// Whether the guest's import takes `--system-data`.
     #[must_use]
     pub fn takes_system_data(&self) -> bool {
@@ -340,6 +357,57 @@ pub fn rom_len(key: &str, settings: &Settings) -> Result<Option<u64>, BoxError> 
     }
 }
 
+/// Checks a program bound with `--original` for the project in the working
+/// directory before anything is cached: the guest's check for any binding
+/// when it takes one so, else its check of a bound `game.program`.
+///
+/// # Errors
+///
+/// The bound program does not fit the project, or the project's guest
+/// takes no program.
+pub fn preflight_program(settings: &Settings) -> Result<(), BoxError> {
+    let originals = crate::cli::originals();
+    if originals.is_empty() {
+        return Ok(());
+    }
+    let check = of_project()?.and_then(Guest::program_check);
+    if let Some((true, _)) = check {
+        return check.map_or(Ok(()), |(_, run)| run.run(settings));
+    }
+    if !originals.contains_key("game.program") {
+        return Ok(());
+    }
+    match check {
+        Some((_, run)) => run.run(settings),
+        None => Err("game.program requires a Linux or macOS project".into()),
+    }
+}
+
+/// A guest's check of a bound program.
+#[derive(Clone, Copy)]
+pub enum ProgramRun {
+    /// The guest's stage's check.
+    Stage(&'static relift_stage::Stage, relift_stage::CheckFn),
+    /// The command's own check for the guest.
+    Cli(CheckFn),
+}
+
+impl ProgramRun {
+    /// Runs the check.
+    ///
+    /// # Errors
+    ///
+    /// As the guest's check.
+    pub fn run(self, settings: &Settings) -> Result<(), BoxError> {
+        match self {
+            ProgramRun::Stage(s, check) => {
+                check(&mut crate::toolkit::Session::new(s.key, settings, None))
+            }
+            ProgramRun::Cli(check) => check(settings),
+        }
+    }
+}
+
 /// Every guest besides the Switch, in the order an import asks them
 /// whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
@@ -364,6 +432,7 @@ pub const GUESTS: &[Guest] = &[
             run: crate::ps3::run,
             check_original: None,
             build_wasi: None,
+            program_check: None,
         },
     },
     Guest {
@@ -405,6 +474,7 @@ pub const GUESTS: &[Guest] = &[
             run: crate::linux::run,
             check_original: None,
             build_wasi: None,
+            program_check: Some((true, |_| crate::linux::project().map(drop))),
         },
     },
     Guest {
@@ -434,6 +504,7 @@ pub const GUESTS: &[Guest] = &[
             run: crate::macos::run,
             check_original: None,
             build_wasi: None,
+            program_check: Some((false, crate::macos::preflight_original)),
         },
     },
     Guest::stage(&relift_n64_stage::STAGE),
@@ -460,6 +531,7 @@ pub const GUESTS: &[Guest] = &[
             run: crate::windows::run,
             check_original: None,
             build_wasi: None,
+            program_check: None,
         },
     },
 ];
