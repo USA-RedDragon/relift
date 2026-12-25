@@ -20,6 +20,20 @@ pub(crate) fn kept(name: &str) -> bool {
     !name.starts_with('.') && !matches!(name, "tests" | "devtests" | "build" | "__pycache__")
 }
 
+pub(crate) fn notice_named(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "license",
+        "licence",
+        "notice",
+        "copying",
+        "copyright",
+        "patents",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+}
+
 pub(crate) fn native_source(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
@@ -33,7 +47,10 @@ pub(crate) fn native_source(path: &Path) -> bool {
 )]
 fn runtime_file(path: &Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str());
-    native_source(path)
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(notice_named)
+        || native_source(path)
         || matches!(
             ext,
             Some(
@@ -340,20 +357,6 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
-    fn notice_named(name: &str) -> bool {
-        let lower = name.to_ascii_lowercase();
-        [
-            "license",
-            "licence",
-            "notice",
-            "copying",
-            "copyright",
-            "patents",
-        ]
-        .iter()
-        .any(|word| lower.contains(word))
-    }
-
     fn tree_files(root: &Path, rel: &str, out: &mut Vec<String>) {
         let mut entries: Vec<_> = std::fs::read_dir(root.join(rel))
             .unwrap()
@@ -375,7 +378,7 @@ mod tests {
         }
     }
 
-    fn dropped_notices(root: &Path, listed: &str, manifest: &str) -> Vec<String> {
+    fn dropped_notices(root: &Path, manifest: &str) -> Vec<String> {
         let mut referenced = std::collections::BTreeSet::new();
         let spec: serde_json::Value = serde_json::from_str(manifest).unwrap();
         for component in spec["components"].as_array().unwrap() {
@@ -393,21 +396,13 @@ mod tests {
         }
         let mut all = Vec::new();
         tree_files(root, "runtime", &mut all);
-        let members: Vec<&str> = listed.lines().collect();
         let mut dropped = Vec::new();
         for path in all {
             let rel = path.strip_prefix("runtime/").unwrap();
             let file = rel.rsplit('/').next().unwrap();
             let third_party_readme = rel.starts_with("third_party/") && file.starts_with("README");
             let required = notice_named(file) || third_party_readme || referenced.contains(&path);
-            let rel_path = Path::new(rel);
-            let ext = rel_path.extension().and_then(|e| e.to_str());
-            let by_extension = native_source(rel_path)
-                || matches!(
-                    ext,
-                    Some("txt" | "md" | "json" | "toml" | "html" | "py" | "sh" | "rs")
-                );
-            if required && !by_extension && !members.contains(&rel) {
+            if required && !runtime_file(Path::new(rel)) {
                 dropped.push(path);
             }
         }
@@ -431,40 +426,47 @@ mod tests {
         let root = repo_root();
         let manifest =
             std::fs::read_to_string(root.join("relift/licenses/runtime-notices.json")).unwrap();
-        let listed = std::fs::read_to_string(root.join("runtime/source-members.txt")).unwrap();
-        let dropped = dropped_notices(&root, &listed, &manifest);
+        let dropped = dropped_notices(&root, &manifest);
         assert!(dropped.is_empty(), "the pack drops notices: {dropped:?}");
-        assert_eq!(listed, include_str!("../../runtime/source-members.txt"));
     }
 
     #[test]
-    fn the_notice_check_flags_an_emptied_list_and_a_missing_entry() {
-        let root = repo_root();
-        let manifest =
-            std::fs::read_to_string(root.join("relift/licenses/runtime-notices.json")).unwrap();
-        let listed = std::fs::read_to_string(root.join("runtime/source-members.txt")).unwrap();
-        let emptied = dropped_notices(&root, "", &manifest);
-        assert!(
-            emptied
-                .iter()
-                .any(|p| p == "runtime/third_party/zstd/LICENSE")
-        );
-        let without_cas: String = listed
-            .lines()
-            .filter(|l| !l.starts_with("third_party/cas/"))
-            .map(|l| format!("{l}\n"))
-            .collect();
-        let dropped = dropped_notices(&root, &without_cas, &manifest);
+    fn a_notice_named_file_is_packed_without_a_member_entry() {
+        for name in [
+            "NOTICE",
+            "NOTICE-mame",
+            "LICENSE",
+            "COPYING",
+            "LICENSE-extra",
+        ] {
+            assert!(
+                runtime_file(Path::new(&format!("guests/new/{name}"))),
+                "{name}"
+            );
+        }
+        assert!(!runtime_file(Path::new("guests/new/ATTRIBUTION")));
+    }
+
+    #[test]
+    fn the_notice_check_flags_an_unpacked_and_a_missing_entry() {
+        let d = scratch("notice-check");
+        std::fs::create_dir_all(d.join("runtime/guests/new")).unwrap();
+        relift_cache::write_if_changed(&d.join("runtime/guests/new/ATTRIBUTION"), b"a").unwrap();
+        let manifest = r#"{"components": [
+            {"name": "a", "notice": "runtime/guests/new/ATTRIBUTION"},
+            {"name": "b", "notice": "runtime/guests/ghost/NOTICE"}]}"#;
+        let dropped = dropped_notices(&d, manifest);
         assert!(
             dropped
                 .iter()
-                .any(|p| p == "runtime/third_party/cas/LICENSE")
+                .any(|p| p == "runtime/guests/new/ATTRIBUTION")
         );
         assert!(
             dropped
                 .iter()
-                .any(|p| p == "runtime/third_party/cas/NOTICE")
+                .any(|p| p.starts_with("runtime/guests/ghost/NOTICE ("))
         );
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]
