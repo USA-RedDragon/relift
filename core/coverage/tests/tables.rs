@@ -82,7 +82,7 @@ fn each_section_fills_by_its_own_measured_share() {
             }
         }
     }
-    assert_eq!(census.len(), 22, "control: census rows were not all read");
+    assert_eq!(census.len(), 28, "control: census rows were not all read");
     let mut seen = std::collections::BTreeSet::new();
     for (id, list) in &areas {
         let svg = std::fs::read_to_string(root.join(format!("assets/coverage/{id}.svg"))).unwrap();
@@ -420,4 +420,138 @@ fn code_that_maps_to_no_area_or_to_an_unmeasured_one_fails() {
     );
     assert!(all.contains("counts nothing implemented"), "{all}");
     assert!(!all.contains("runtime/guests/demo:"), "{all}");
+}
+
+const REQUIRED: &str = "# title: t\n# source: s\n# scope: c\nclass\tarea\tkinds\nconsole\tCPU instructions\tcpu\nconsole\tGraphics\tgpu\nconsole\tAudio\taudio\nos\tCPU instructions\tcpu\nos\tKernel calls\tos\nos\tOS libraries\tos\n";
+
+const AREAS_HEAD: &str = "# title: t\n# source: s\n# scope: c\narea\tkind\ttable\tgroups\n";
+
+fn required_case(
+    name: &str,
+    header: &str,
+    rows: &str,
+) -> (
+    Scratch,
+    Vec<relift_coverage::instructions::Area>,
+    Vec<String>,
+) {
+    let s = Scratch::new(name);
+    write(&s.0, "docs/coverage/required.tsv", REQUIRED);
+    write(&s.0, "docs/coverage/demo/calls.tsv", SPEC);
+    write(&s.0, "cpus/z80/census.tsv", "# c\nz80\t3\t4\n");
+    write(
+        &s.0,
+        "docs/coverage/demo/areas.tsv",
+        &format!("{header}{AREAS_HEAD}{rows}"),
+    );
+    let (guests, _) = relift_coverage::load(&s.0);
+    let sources = Sources::from_texts(&s.0, &[]);
+    let report = derive_all(&guests, &sources);
+    let (areas, mut problems) = relift_coverage::areas::from_tables(&s.0, &report, "demo");
+    problems.extend(relift_coverage::areas::required_problems(&s.0, "demo"));
+    (s, areas, problems)
+}
+
+#[test]
+fn a_guest_lacking_a_required_area_fails() {
+    let (_s, _, problems) = required_case(
+        "relift-required-missing",
+        "# class: console\n# cpus: Z80\n",
+        "Graphics\tgpu\tcalls\t*\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\n",
+    );
+    let all = problems.join("\n");
+    assert!(all.contains("lacks the required area Audio"), "{all}");
+    assert_eq!(problems.len(), 1, "{all}");
+}
+
+#[test]
+fn an_unmeasured_area_is_listed_and_counts_zero() {
+    let (_s, areas, problems) = required_case(
+        "relift-required-zero",
+        "# class: console\n# cpus: Z80\n",
+        "Graphics\tgpu\tcalls\t*\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nAudio: PSG\taudio\t-\t-\n",
+    );
+    assert!(problems.is_empty(), "{problems:#?}");
+    let got: Vec<(&str, usize, usize)> = areas
+        .iter()
+        .map(|a| (a.name.as_str(), a.have, a.total))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Graphics", 0, 4),
+            ("Z80 opcodes", 3, 4),
+            ("Audio: PSG", 0, 0)
+        ]
+    );
+    assert_eq!(areas[1].kind, relift_coverage::instructions::Kind::Cpu);
+    assert_eq!(relift_coverage::guests::overall(&areas), "25%");
+}
+
+#[test]
+fn an_na_area_needs_a_reason_and_leaves_the_bar() {
+    let rows = "Graphics\tgpu\tcalls\t*\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nAudio\taudio\tn/a\t";
+    let (_s, _, problems) = required_case(
+        "relift-required-na-bare",
+        "# class: console\n# cpus: Z80\n",
+        &format!("{rows}\n"),
+    );
+    let all = problems.join("\n");
+    assert!(all.contains("n/a needs a reason"), "{all}");
+    let (_s, areas, problems) = required_case(
+        "relift-required-na",
+        "# class: console\n# cpus: Z80\n",
+        &format!("{rows}the console has no sound hardware\n"),
+    );
+    assert!(problems.is_empty(), "{problems:#?}");
+    assert!(areas.iter().all(|a| a.name != "Audio"), "{areas:?}");
+}
+
+#[test]
+fn every_named_cpu_needs_its_own_area() {
+    let (_s, _, problems) = required_case(
+        "relift-required-cpu",
+        "# class: console\n# cpus: Z80|SH-4\n",
+        "Graphics\tgpu\tcalls\t*\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nAudio\taudio\t-\t-\n",
+    );
+    let all = problems.join("\n");
+    assert!(all.contains("no CPU area for SH-4"), "{all}");
+    assert_eq!(problems.len(), 1, "{all}");
+}
+
+#[test]
+fn an_area_of_a_shared_kind_names_the_required_area_it_fills() {
+    let (_s, _, problems) = required_case(
+        "relift-required-ambiguous",
+        "# class: os\n# cpus: Z80\n",
+        "Calls\tos\tcalls\t*\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nLibraries\tos\t-\t-\tOS libraries\n",
+    );
+    let all = problems.join("\n");
+    assert!(
+        all.contains("Calls fits more than one required area"),
+        "{all}"
+    );
+    let (_s, _, problems) = required_case(
+        "relift-required-named",
+        "# class: os\n# cpus: Z80\n",
+        "Calls\tos\tcalls\t*\tKernel calls\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nLibraries\tos\t-\t-\tOS libraries\n",
+    );
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn a_guest_without_a_class_or_with_an_unknown_fill_fails() {
+    let (_s, _, problems) = required_case("relift-required-class", "", "Graphics\tgpu\tcalls\t*\n");
+    let all = problems.join("\n");
+    assert!(all.contains("no # class: line"), "{all}");
+    let (_s, _, problems) = required_case(
+        "relift-required-fill",
+        "# class: console\n# cpus: Z80\n",
+        "Graphics\tgpu\tcalls\t*\tGPU\nZ80 opcodes\tcpu\tcensus:cpus/z80/census.tsv\tz80\nAudio\taudio\t-\t-\n",
+    );
+    let all = problems.join("\n");
+    assert!(
+        all.contains("fills GPU, which console does not require"),
+        "{all}"
+    );
 }

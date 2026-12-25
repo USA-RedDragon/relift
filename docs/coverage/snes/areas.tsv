@@ -1,0 +1,20 @@
+# title: which area of the meter each group of each table of snes feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 65C816|SPC700
+area	kind	table	groups
+65C816 instructions	cpu	-	-
+SPC700 instructions	cpu	-	-
+Graphics: PPU	gpu	modes	ppu
+Audio: SPC700 and S-DSP	audio	modes	apu
+Input	input	modes	controllers
+Cartridge: header and mappers	formats	modes	cart
+Hardware: CPU, DMA and HDMA	hardware	modes	*
+Graphics: PPU	gpu	registers	ppu
+Audio: SPC700 and S-DSP	audio	registers	apu
+Input	input	registers	cpu.joypad
+Registers	registers	registers	*
+Audio: SPC700 and S-DSP	audio	apu	*
+Hardware: cartridge coprocessors	hardware	coprocessors	*
+System software	os	n/a	the SNES has no BIOS; the cartridge is the only code

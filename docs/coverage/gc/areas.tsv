@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of gc feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Gekko
 area	kind	table	groups
 Graphics: GX, BP, XF, TEV, texture	gpu	modes	BP registers|XF|GX|Texture formats|CP registers|TEV|Pixel engine|EFB
 CPU: paired singles and extras	cpu	modes	Gekko
@@ -14,3 +16,4 @@ Audio: DSP and AI	audio	registers	DSP|AI|ARAM
 Input: SI controllers	input	registers	SI serial
 Wii IOS and IPC	os	registers	IOS|IPC
 Registers: Hollywood, MI, PI, EXI, DI	registers	registers	*
+Gekko/Broadway instructions	cpu	census:cpus/ppc/census.tsv	gekko

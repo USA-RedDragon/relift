@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of channelf feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: F8
 area	kind	table	groups
 Cartridge image	formats	formats	*
+F8 (3850) instructions	cpu	census:cpus/f8/census.tsv	Base
+Graphics: video RAM and display	gpu	-	-
+Audio: tone generator	audio	-	-
+Input: hand controllers and console buttons	input	-	-
+Hardware: ports and 3853 SMI	registers	-	-
+BIOS calls	os	-	-

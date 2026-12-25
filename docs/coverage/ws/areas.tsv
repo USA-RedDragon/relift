@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of ws feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: V30MZ
 area	kind	table	groups
 Cartridge image	formats	formats	*
+V30MZ instructions	cpu	-	-
+Graphics: display controller	gpu	-	-
+Audio: sound channels	audio	-	-
+Input: keypad	input	-	-
+Hardware: I/O ports, DMA and timers	registers	-	-
+System software	os	n/a	the WonderSwan boot ROM only shows the logo and starts the cartridge; games make no BIOS calls

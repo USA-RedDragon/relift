@@ -1,7 +1,8 @@
 //! Every one of the 65536 instruction words decodes to one SH-2 encoding
 //! or is illegal, and the legal words are those of the 142 instruction
 //! codes of the SH-1/SH-2 Programming Manual's Appendix A: 53752 legal,
-//! 11784 illegal.
+//! 11784 illegal. The census of `census.tsv` is written by
+//! `RELIFT_BLESS=1 cargo test --test census`.
 
 use relift_cpu_sh::{Variant, decode, encodings, has_template};
 
@@ -24,3 +25,19 @@ fn every_word_decodes_to_at_most_one_row() {
 /// The legal SH-2 words: the sum over the manual's 142 codes of 2 to the
 /// number of operand bits.
 const LEGAL: u32 = 53752;
+
+#[test]
+fn the_census_is_current() {
+    let mut out = "# title: SuperH encodings of the Sail model of the SH-2 (SH7604), and how many have a template; the SH-4 overlay adds none yet\n# profile\tlifting\tdefined\n".to_string();
+    let rows: Vec<_> = encodings(Variant::Sh2).collect();
+    let have = rows
+        .iter()
+        .filter(|r| has_template(Variant::Sh2, r.0))
+        .count();
+    out.push_str(&format!("sh2\t{have}\t{}\n", rows.len()));
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/census.tsv");
+    if std::env::var_os("RELIFT_BLESS").is_some() {
+        relift_cache::write_if_changed(std::path::Path::new(path), out.as_bytes()).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(path).unwrap_or_default(), out);
+}

@@ -1,5 +1,15 @@
 # title: which area of the meter each group of each table of jaguar feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000|Tom|Jerry
 area	kind	table	groups
 Cartridge image	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Tom GPU RISC instructions	cpu	-	-
+Jerry DSP RISC instructions	cpu	-	-
+Graphics: Tom object processor and blitter	gpu	-	-
+Audio: Jerry	audio	-	-
+Input	input	-	-
+Hardware and registers	registers	-	-
+System software	os	n/a	the Jaguar boot ROM only checks the cartridge; games make no BIOS calls

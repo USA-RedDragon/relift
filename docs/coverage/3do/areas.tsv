@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of 3do feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: ARM60
 area	kind	table	groups
 Disc and program formats	formats	formats	*
+ARM60 (ARMv3) instructions	cpu	census:cpus/arm32/census.tsv	armv3
+Portfolio OS calls	os	-	-
+Graphics: CEL engine and display	gpu	-	-
+Audio: DSP	audio	-	-
+Input: control port	input	-	-
+Hardware: Madam and Clio	hardware	-	-

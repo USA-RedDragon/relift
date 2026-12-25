@@ -1,0 +1,15 @@
+# title: which area of the meter each group of each table of xbox360 feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Xenon
+area	kind	table	groups
+Xenon instructions	cpu	census:cpus/ppc/census.tsv	xenon
+Audio: XAudio, XMA and devices	audio	kernel	XAudio|XMA
+Input: XInput	input	kernel	XInputd
+Kernel exports	os	kernel	*
+XAM library	os	xam	*
+Graphics: Xenos	gpu	gpu	*
+Audio: XAudio, XMA and devices	audio	devices	audio
+Hardware: devices and registers	registers	devices	*
+Program formats: XEX, STFS and XISO	formats	-	-

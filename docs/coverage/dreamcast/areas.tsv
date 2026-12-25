@@ -1,0 +1,19 @@
+# title: which area of the meter each group of each table of dreamcast feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: SH-4|ARM7
+area	kind	table	groups
+SH-4 instructions	cpu	-	-
+ARM7 instructions (AICA)	cpu	-	-
+CPU: SH-4 system and FPU	cpu	modes	sh4.
+Graphics: PowerVR2 and Holly	gpu	modes	pvr.
+Audio: AICA	audio	modes	aica
+Input: Maple bus	input	modes	maple.
+Disc formats: GD-ROM	formats	modes	gdrom.disc
+Hardware: GD-ROM, DMA and interrupts	hardware	modes	*
+Graphics: PowerVR2 and Holly	gpu	registers	pvr.
+Audio: AICA	audio	registers	aica.
+Input: Maple bus	input	registers	holly.sb.maple
+Registers: SH-4, Holly and G1/G2	registers	registers	*
+BIOS calls	os	-	-

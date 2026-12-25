@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of ps1 feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: R3000A
 area	kind	table	groups
 CPU: COP0, exceptions, GTE	cpu	modes	COP0|CPU|exception|GTE
 Graphics: GPU	gpu	modes	GPU|GP0|GP1|MDEC
@@ -12,3 +14,5 @@ Audio: SPU	audio	registers	SPU
 Graphics: GPU	gpu	registers	GPU|MDEC
 Input: pads and memory cards	input	registers	peripheral SIO0
 Registers: CD-ROM, DMA, timers	registers	registers	*
+R3000A and GTE instructions	cpu	census:cpus/mips/census.tsv	r3000a
+Disc and program formats: ISO, CUE and PS-X EXE	formats	-	-

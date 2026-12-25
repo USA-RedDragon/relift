@@ -8,6 +8,8 @@ Each guest has a folder here that holds the guest's full surface, taken from its
 docs/coverage/<guest>/<table>.tsv   one spec table (syscalls, services, registers, modes...): made once from the spec
 docs/coverage/<guest>/notes.tsv     the only hand-kept status: partial and n/a entries, with the reason
 docs/coverage/<guest>/suites.tsv    the public conformance suites for the guest
+docs/coverage/<guest>/areas.tsv     every area of the platform: the class, the CPUs and where each area's share comes from
+docs/coverage/required.tsv          the areas each class of guest must list
 guests/<guest>/STATE.md             the guest's one line of state for the README
 docs/coverage/planned.tsv           the planned guests with no folder on this branch: guest, name, cpu, state, branch (a branch holding code for it, or empty)
 ```
@@ -115,12 +117,22 @@ suite	source	license	status	runs	results	note
 
 ## The meter
 
-A guest's bar is one bar for the whole platform, split into equal-width sections, one per measured area, each filling by its own measured share (no weighting) and tinted by the kind of area (CPU, GPU, audio, input, OS calls and services, hardware modes, registers and devices, formats and loaders; one legend sits under the README table). The share of the bar that is filled, the plain mean of the area shares (sections are equal width, so it matches what the eye sees), is printed to the right of the bar as a whole percent, rounded half up, `<1%` when above 0 and under half a percent, `0%` for a guest with nothing measured; the image title and the aria label lead with it. The README shows only the bar and that number: each section has a `<title>` naming the area and its share, the image title lists them all, the image links to the guest's `docs/coverage/<guest>/` folder, and the docs site inlines the SVGs so the section titles show on hover.
+A guest's bar is one bar for the whole platform, split into equal-width sections, one per area the platform has, each filling by its own measured share, an unmeasured area as 0 (no weighting), and tinted by the kind of area (CPU, GPU, audio, input, OS calls and services, hardware modes, registers and devices, formats and loaders; one legend sits under the README table). The share of the bar that is filled, the plain mean of the area shares (sections are equal width, so it matches what the eye sees), is printed to the right of the bar as a whole percent, rounded half up, `<1%` when above 0 and under half a percent, `0%` for a guest with nothing measured; the image title and the aria label lead with it. The README shows only the bar and that number: each section has a `<title>` naming the area and its share, the image title lists them all, the image links to the guest's `docs/coverage/<guest>/` folder, and the docs site inlines the SVGs so the section titles show on hover.
 
-An area is one of:
+Every guest lists all the areas of its platform in `docs/coverage/<guest>/areas.tsv` (columns `area`, `kind`, `table`, `groups` and an optional `fills`), so a bar can never look better than the platform's state by leaving its hard parts out. An area is one of:
 
-- spec entries grouped by `docs/coverage/<guest>/areas.tsv` (columns `area`, `kind`, `table`, `groups`: the first rule whose `|`-separated group prefixes, or `*`, take an entry's group wins; the share is the entries relift handles of those that apply). A group no rule takes, and a rule that matches nothing, fail `relift-coverage check`. A guest with no `areas.tsv` gets one area per table;
-- a CPU instruction set: the forms that lift of the forms the generated model defines, from `cpus/<cpu>/census.tsv` (the CPU crate's `census` test writes it with `RELIFT_BLESS=1`), x86 from `cpus/x86/gen/missing*.txt`, WebAssembly operators from `guests/wasm/guest/census.tsv`;
-- a shader set: Maxwell forms with a translation, out of those forms plus each distinct operand variant the lowering refuses (every refusal reason in `gpus/sm53/src/lower`), from `gpus/sm53/LOWERING.md` and the sources; R700 entries from `gpus/r700/census.tsv`.
+- spec entries of a table: `table` is the table's name and `groups` its `|`-separated group prefixes, or `*`; the first rule that takes an entry's group wins, and the share is the entries relift handles of those that apply. A group no rule takes, and a rule that matches nothing, fail `relift-coverage check`;
+- a CPU instruction set or a GPU's shader forms, shared by every guest with that chip: `census:<path>` with the profile in `groups` reads the forms that lift of the forms the generated model defines from a census file (`cpus/<cpu>/census.tsv`, which the CPU crate's `census` test writes with `RELIFT_BLESS=1`, `gpus/pica/census.tsv`, `gpus/r700/census.tsv`, `guests/wasm/guest/census.tsv`), `x86:<path>` with `groups` `-` reads x86 from `cpus/x86/gen/missing*.txt`, and `maxwell` reads the Maxwell forms with a translation, out of those forms plus each distinct operand variant the lowering refuses (every refusal reason in `gpus/sm53/src/lower`);
+- an area nothing measures yet: `table` and `groups` `-`. It is drawn as an empty section and counts 0% in the bar and in the overall share;
+- an area the platform does not have: `table` `n/a` and the one-line reason in `groups` (a console with no BIOS calls, a WASI guest with no graphics). It is left out of the bar.
+
+Two header lines name what the guest must list. `# class:` is `console` (a hardware console or handheld) or `os` (an operating system guest: ios, android, macos, linux, windows, wasm, palm, wince, ngage, ps4, ps5), and `docs/coverage/required.tsv` names the areas each class needs, with the kinds that fill each:
+
+| Class | Required areas |
+|---|---|
+| `console` | CPU instructions (one area per CPU), system software (BIOS calls, kernel or HLE), graphics, audio, input, hardware and registers, media and cartridge formats |
+| `os` | CPU instructions (one area per ISA), kernel calls, OS libraries and frameworks, graphics API, audio, input, binary formats |
+
+An area fills the required area whose kinds include its kind; when two required areas share a kind (an `os` guest's kernel calls and libraries), the area names the one it fills in the `fills` column. `# cpus:` lists the platform's CPUs, `|`-separated, and each needs a `cpu` area whose name contains it. `relift-coverage check` fails on a guest with no `areas.tsv`, no class, a required area no row fills, a CPU with no area, an `n/a` with no reason and an area of a table whose entries all read n/a (list it with `-` instead).
 
 `docs/coverage/components.tsv` names, for every directory of `runtime/guests`, `cpus` and `gpus`, the area of each guest that measures it (or `-` with a reason for tooling). `relift-coverage check` fails on a directory with no row, on an area that does not exist, on an area with nothing to measure and on an area of code that counts nothing implemented. `relift-coverage areas` lists every guest's areas and shares.

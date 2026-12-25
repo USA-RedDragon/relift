@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of sms feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Z80
 area	kind	table	groups
 Graphics: VDP	gpu	modes	VDP|TMS9918A
 Audio: PSG and FM	audio	modes	sound
@@ -12,3 +14,5 @@ Cartridge and mappers	formats	registers	Sega mapper|Korean|Codemasters|mapper
 Input	input	registers	peripherals|peripheral ports
 Registers: ports and memory	registers	registers	*
 Cartridge and mappers	formats	header	*
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
+System software	os	n/a	the Master System BIOS only boots the cartridge; games make no BIOS calls

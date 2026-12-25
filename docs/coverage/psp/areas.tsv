@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of psp feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Allegrex
 area	kind	table	groups
 Firmware imports (HLE)	os	imports	*
+Allegrex instructions	cpu	census:cpus/mips/census.tsv	allegrex
+Graphics: GE	gpu	-	-
+Audio	audio	-	-
+Input	input	-	-
+Hardware and registers	registers	-	-
+Program formats: PBP, PRX and ISO	formats	-	-

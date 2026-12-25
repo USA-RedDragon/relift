@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of odyssey2 feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 8048
 area	kind	table	groups
 Cartridge image	formats	formats	*
+8048 (MCS-48) instructions	cpu	census:cpus/mcs48/census.tsv	Base
+Graphics: Intel 8244 VDC	gpu	-	-
+Audio: 8244 sound	audio	-	-
+Input: joysticks and keyboard	input	-	-
+Hardware: ports and registers	registers	-	-
+BIOS calls	os	-	-

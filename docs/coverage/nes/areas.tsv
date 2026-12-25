@@ -1,0 +1,18 @@
+# title: which area of the meter each group of each table of nes feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 2A03
+area	kind	table	groups
+2A03 (6502) instructions	cpu	census:cpus/mos6502/census.tsv	nmos
+CPU: 2A03 core and unofficial opcodes	cpu	modes	CPU (2A03|CPU unofficial
+Graphics: PPU	gpu	modes	PPU
+Audio: APU and expansion audio	audio	modes	APU|Expansion audio
+Input	input	modes	Input
+Cartridge: mappers and formats	formats	modes	Systems and formats
+Hardware: memory map, DMA and timing	hardware	modes	*
+Graphics: PPU	gpu	registers	PPU
+Audio: APU and expansion audio	audio	registers	FDS audio|2A03 Triangle|2A03 Pulse|2A03 Noise|2A03 DMC
+Registers	registers	registers	*
+Cartridge: mappers and formats	formats	mappers	*
+BIOS calls: Famicom Disk System	os	-	-

@@ -1,17 +1,29 @@
 # title: which area of the meter each group of each table of linux feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: A64|ARMv7|PowerPC|x86|MIPS32|MIPS64|RV32|RV64
 area	kind	table	groups
-arm64 syscalls	os	syscalls-arm64	*
-i386 syscalls	os	syscalls-i386	*
-x86-64 syscalls	os	syscalls-x86_64	*
-Arm EABI syscalls	os	syscalls-arm	*
-MIPS o32 syscalls	os	syscalls-mips-o32	*
-MIPS n32 syscalls	os	syscalls-mips-n32	*
-MIPS n64 syscalls	os	syscalls-mips-n64	*
-RISC-V rv32 syscalls	os	syscalls-riscv32	*
-RISC-V rv64 syscalls	os	syscalls-riscv64	*
+arm64 syscalls	os	syscalls-arm64	*	Kernel calls
+i386 syscalls	os	syscalls-i386	*	Kernel calls
+x86-64 syscalls	os	syscalls-x86_64	*	Kernel calls
+Arm EABI syscalls	os	syscalls-arm	*	Kernel calls
+MIPS o32 syscalls	os	syscalls-mips-o32	*	Kernel calls
+MIPS n32 syscalls	os	syscalls-mips-n32	*	Kernel calls
+MIPS n64 syscalls	os	syscalls-mips-n64	*	Kernel calls
+RISC-V rv32 syscalls	os	syscalls-riscv32	*	Kernel calls
+RISC-V rv64 syscalls	os	syscalls-riscv64	*	Kernel calls
 MIPS32 Release 2 instructions	cpu	isa-mips32r2	*
 MIPS64 Release 2 instructions	cpu	isa-mips64r2	*
 RV32GC instructions	cpu	isa-rv32gc	*
 RV64GC instructions	cpu	isa-rv64gc	*
+A64 encodings (Cortex-A57)	cpu	census:cpus/arm64/census.tsv	cortex-a57
+ARMv7 and Thumb-2 instructions	cpu	-	-
+PowerPC 750 instructions	cpu	census:cpus/ppc/census.tsv	gekko
+x86 opcodes	cpu	x86:cpus/x86/gen/missing.txt	-
+x86-64 opcodes	cpu	x86:cpus/x86/gen/missing64.txt	-
+Libraries: libc, SDL and OpenGL thunks	os	-	-	OS libraries and frameworks
+Graphics API: OpenGL and Vulkan	gpu	-	-
+Audio: ALSA, PulseAudio and SDL	audio	-	-
+Input: evdev and SDL	input	-	-
+Binary formats: ELF	formats	-	-

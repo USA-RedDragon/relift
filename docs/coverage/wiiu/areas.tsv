@@ -1,8 +1,15 @@
 # title: which area of the meter each group of each table of wiiu feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Broadway
 area	kind	table	groups
 Loader and formats	formats	formats	*
 Cafe OS	os	os	*
 Cafe OS exports	os	exports	*
 Graphics: Latte registers	gpu	registers	*
+Broadway instructions	cpu	census:cpus/ppc/census.tsv	broadway
+R700 shader instructions	gpu	census:gpus/r700/census.tsv	r700
+Audio	audio	-	-
+Input	input	-	-
+Hardware: Latte devices, DMA and timers	hardware	-	-

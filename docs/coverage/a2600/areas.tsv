@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of a2600 feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 6507
 area	kind	table	groups
 Cartridge image	formats	formats	*
+6507 instructions	cpu	census:cpus/mos6502/census.tsv	nmos
+Graphics: TIA video	gpu	-	-
+Audio: TIA sound	audio	-	-
+Input: joysticks and paddles	input	-	-
+Hardware: RIOT timers and I/O	hardware	-	-
+System software	os	n/a	the Atari 2600 has no BIOS; the cartridge is the only code

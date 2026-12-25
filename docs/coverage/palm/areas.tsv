@@ -1,9 +1,17 @@
 # title: which area of the meter each group of each table of palm feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: M68000
 area	kind	table	groups
 Database files	formats	formats	*
 Database files	formats	attributes	*
 App resources	formats	resources	*
 Bitmaps and fonts	formats	bitmaps	*
 Bitmaps and fonts	formats	fonts	*
+M68000 instructions (DragonBall)	cpu	census:cpus/m68k/census.tsv	m68000
+Kernel calls: system traps	os	-	-	Kernel calls
+Palm OS libraries: managers and shared libraries	os	-	-	OS libraries and frameworks
+Graphics API: Window and Bitmap managers	gpu	-	-
+Audio: Sound Manager	audio	-	-
+Input: pen, keys and Graffiti	input	-	-

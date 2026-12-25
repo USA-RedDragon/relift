@@ -1,9 +1,10 @@
-//! The areas of a guest's meter drawn from its spec tables. A guest's
-//! `areas.tsv` says which area each group of each table belongs to, so
-//! a table that mixes a GPU, devices and audio is split into the areas of the
-//! platform, and `components.tsv` says which area measures each piece of
-//! code. A group no area claims, an area no row feeds, and a component with
-//! code that reads nothing are problems.
+//! The areas of a guest's meter. A guest's `areas.tsv` lists every area
+//! of the platform: the groups of its spec tables that feed each area, the
+//! CPU and shader censuses it shares with other guests, the areas nothing
+//! measures yet (counted as 0%) and the ones that do not apply, with the
+//! reason. `required.tsv` says which areas each class of guest must have,
+//! so no bar can look better than the platform's state by leaving its hard
+//! parts out. `components.tsv` says which area measures each piece of code.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -19,57 +20,153 @@ pub fn rules_path(guest: &str) -> String {
 /// The file mapping every piece of code to an area.
 pub const COMPONENTS: &str = "docs/coverage/components.tsv";
 
+/// The file naming the areas every class of guest must list.
+pub const REQUIRED: &str = "docs/coverage/required.tsv";
+
+enum Source {
+    Table { table: String, groups: Vec<String> },
+    Census { path: String, profile: String },
+    X86 { path: String },
+    Maxwell,
+    Unmeasured,
+    NotApplicable,
+}
+
 struct Rule {
     area: String,
     kind: Kind,
-    table: String,
-    groups: Vec<String>,
+    source: Source,
+    fills: Option<String>,
 }
 
 impl Rule {
     fn takes(&self, table: &str, group: &str) -> bool {
-        self.table == table && self.groups.iter().any(|g| g == "*" || group.starts_with(g))
+        match &self.source {
+            Source::Table { table: t, groups } => {
+                t == table && groups.iter().any(|g| g == "*" || group.starts_with(g))
+            }
+            _ => false,
+        }
     }
+}
+
+struct Spec {
+    class: Option<String>,
+    cpus: Vec<String>,
+    rules: Vec<Rule>,
 }
 
 fn kind_of(name: &str) -> Option<Kind> {
     Kind::ALL.into_iter().find(|k| k.key() == name)
 }
 
-fn rules(root: &Path, guest: &str) -> Result<Vec<Rule>, String> {
+fn source(at: &str, table: &str, groups: &str) -> Result<Source, String> {
+    if table == "-" {
+        return if groups == "-" {
+            Ok(Source::Unmeasured)
+        } else {
+            Err(format!("{at}: an unmeasured area has groups -"))
+        };
+    }
+    if table == "n/a" {
+        return if groups.trim().is_empty() {
+            Err(format!("{at}: n/a needs a reason in the groups column"))
+        } else {
+            Ok(Source::NotApplicable)
+        };
+    }
+    if let Some(path) = table.strip_prefix("census:") {
+        return Ok(Source::Census {
+            path: path.to_string(),
+            profile: groups.to_string(),
+        });
+    }
+    if let Some(path) = table.strip_prefix("x86:") {
+        return Ok(Source::X86 {
+            path: path.to_string(),
+        });
+    }
+    if table == "maxwell" {
+        return Ok(Source::Maxwell);
+    }
+    if let Some(g) = groups.split('|').find(|g| g.is_empty() || g.trim() != *g) {
+        return Err(format!(
+            "{at}: group pattern {g:?} is empty or has leading or trailing whitespace"
+        ));
+    }
+    Ok(Source::Table {
+        table: table.to_string(),
+        groups: groups.split('|').map(str::to_string).collect(),
+    })
+}
+
+fn spec(root: &Path, guest: &str) -> Result<Option<Spec>, String> {
     let path = rules_path(guest);
     let Ok(text) = std::fs::read_to_string(root.join(&path)) else {
-        return Ok(Vec::new());
+        return Ok(None);
     };
-    let mut out = Vec::new();
+    let mut out = Spec {
+        class: None,
+        cpus: Vec::new(),
+        rules: Vec::new(),
+    };
     for (i, line) in text.lines().enumerate() {
+        let at = format!("{path}:{}", i + 1);
+        if let Some(class) = line.strip_prefix("# class:") {
+            out.class = Some(class.trim().to_string());
+            continue;
+        }
+        if let Some(cpus) = line.strip_prefix("# cpus:") {
+            out.cpus = cpus
+                .split('|')
+                .map(str::trim)
+                .filter(|c| !c.is_empty())
+                .map(str::to_string)
+                .collect();
+            continue;
+        }
         if line.starts_with('#') || line.trim().is_empty() || line.starts_with("area\t") {
             continue;
         }
         let f: Vec<&str> = line.split('\t').collect();
-        let [area, kind, table, groups] = f.as_slice() else {
-            return Err(format!("{path}:{}: want area, kind, table, groups", i + 1));
+        let (area, kind, table, groups, fills) = match f.as_slice() {
+            [a, k, t, g] => (a, k, t, g, None),
+            [a, k, t, g, r] if !r.is_empty() => (a, k, t, g, Some(r.to_string())),
+            _ => {
+                return Err(format!(
+                    "{at}: want area, kind, table, groups and an optional fills"
+                ));
+            }
         };
         let Some(kind) = kind_of(kind) else {
-            return Err(format!("{path}:{}: unknown kind {kind:?}", i + 1));
+            return Err(format!("{at}: unknown kind {kind:?}"));
         };
-        if let Some(g) = groups.split('|').find(|g| g.is_empty() || g.trim() != *g) {
-            return Err(format!(
-                "{path}:{}: group pattern {g:?} is empty or has leading or trailing whitespace",
-                i + 1
-            ));
-        }
-        out.push(Rule {
+        out.rules.push(Rule {
             area: area.to_string(),
             kind,
-            table: table.to_string(),
-            groups: groups.split('|').map(str::to_string).collect(),
+            source: source(&at, table, groups)?,
+            fills,
         });
     }
-    Ok(out)
+    Ok(Some(out))
 }
 
-/// The areas of `guest` from its tables, plus the problems with its rules.
+fn rules(root: &Path, guest: &str) -> Result<Vec<Rule>, String> {
+    Ok(spec(root, guest)?.map(|s| s.rules).unwrap_or_default())
+}
+
+fn measured(root: &Path, r: &Rule) -> Option<Result<(usize, usize), String>> {
+    Some(match &r.source {
+        Source::Census { path, profile } => crate::instructions::census_at(root, path, profile),
+        Source::X86 { path } => crate::instructions::x86(root, path),
+        Source::Maxwell => crate::instructions::maxwell(root),
+        _ => return None,
+    })
+}
+
+/// The areas of `guest` in the order its `areas.tsv` lists them, the n/a
+/// ones left out, plus the problems with its rules. An area nothing
+/// measures yet has a total of 0, so it counts 0% in the bar.
 pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>, Vec<String>) {
     let tables: &[Derived<'_>] = report.guest(guest).map_or(&[], |(_, t)| t);
     let rules = match rules(root, guest) {
@@ -77,23 +174,7 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
         Err(e) => return (Vec::new(), vec![e]),
     };
     let mut problems = Vec::new();
-    if rules.is_empty() {
-        let areas = tables
-            .iter()
-            .filter_map(|t| {
-                let c = t.counts();
-                (c.applicable() > 0).then(|| Area {
-                    kind: Kind::of_table(&t.table.name),
-                    name: format!("{} table", t.table.name),
-                    have: c.implemented,
-                    total: c.applicable(),
-                })
-            })
-            .collect();
-        return (areas, problems);
-    }
     let mut sums: BTreeMap<usize, (usize, usize)> = BTreeMap::new();
-    let mut order: Vec<usize> = Vec::new();
     for t in tables {
         for row in &t.rows {
             let Some(i) = rules
@@ -108,10 +189,7 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
                 ));
                 continue;
             };
-            let e = sums.entry(i).or_insert_with(|| {
-                order.push(i);
-                (0, 0)
-            });
+            let e = sums.entry(i).or_insert((0, 0));
             match row.status {
                 crate::Status::NotApplicable => {}
                 crate::Status::Implemented => {
@@ -126,20 +204,30 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
     problems.dedup();
     let mut merged: Vec<Area> = Vec::new();
     for (i, r) in rules.iter().enumerate() {
-        if !sums.contains_key(&i) {
-            problems.push(format!(
-                "{}: the rule for {} ({} {}) matches no entry",
-                rules_path(guest),
-                r.area,
-                r.table,
-                r.groups.join("|")
-            ));
-        }
-    }
-    order.sort();
-    for i in order {
-        let (have, total) = sums[&i];
-        let r = &rules[i];
+        let (have, total) = match &r.source {
+            Source::NotApplicable => continue,
+            Source::Unmeasured => (0, 0),
+            Source::Table { table, groups } => match sums.get(&i) {
+                Some(&s) => s,
+                None => {
+                    problems.push(format!(
+                        "{}: the rule for {} ({table} {}) matches no entry",
+                        rules_path(guest),
+                        r.area,
+                        groups.join("|")
+                    ));
+                    continue;
+                }
+            },
+            _ => match measured(root, r) {
+                Some(Ok(s)) => s,
+                Some(Err(e)) => {
+                    problems.push(format!("{}: {}: {e}", rules_path(guest), r.area));
+                    (0, 0)
+                }
+                None => (0, 0),
+            },
+        };
         match merged.iter_mut().find(|a| a.name == r.area) {
             Some(a) => {
                 a.have += have;
@@ -153,7 +241,136 @@ pub fn from_tables(root: &Path, report: &Report<'_>, guest: &str) -> (Vec<Area>,
             }),
         }
     }
+    for a in &merged {
+        let declared = rules
+            .iter()
+            .any(|r| r.area == a.name && matches!(r.source, Source::Unmeasured));
+        if a.total == 0 && !declared {
+            problems.push(format!(
+                "{}: area {} has no measurement; list it with table - to count it 0%",
+                rules_path(guest),
+                a.name
+            ));
+        }
+    }
     (merged, problems)
+}
+
+struct Required {
+    class: String,
+    area: String,
+    kinds: Vec<Kind>,
+}
+
+fn required(root: &Path) -> Result<Vec<Required>, String> {
+    let text =
+        std::fs::read_to_string(root.join(REQUIRED)).map_err(|e| format!("{REQUIRED}: {e}"))?;
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.starts_with('#') || line.trim().is_empty() || line.starts_with("class\t") {
+            continue;
+        }
+        let f: Vec<&str> = line.split('\t').collect();
+        let [class, area, kinds] = f.as_slice() else {
+            return Err(format!("{REQUIRED}:{}: want class, area, kinds", i + 1));
+        };
+        let mut list = Vec::new();
+        for k in kinds.split('|') {
+            list.push(
+                kind_of(k).ok_or_else(|| format!("{REQUIRED}:{}: unknown kind {k:?}", i + 1))?,
+            );
+        }
+        out.push(Required {
+            class: class.to_string(),
+            area: area.to_string(),
+            kinds: list,
+        });
+    }
+    Ok(out)
+}
+
+/// The required areas `guest` lacks: each area `required.tsv` names for
+/// the guest's class needs a row that fills it, measured, unmeasured (`-`,
+/// counted 0%) or n/a with a reason, and every CPU the `# cpus:` line
+/// names needs a CPU area that names it.
+pub fn required_problems(root: &Path, guest: &str) -> Vec<String> {
+    let path = rules_path(guest);
+    let spec = match spec(root, guest) {
+        Ok(Some(s)) => s,
+        Ok(None) => return vec![format!("{path}: missing; every guest lists its areas")],
+        Err(e) => return vec![e],
+    };
+    let all = match required(root) {
+        Ok(r) => r,
+        Err(e) => return vec![e],
+    };
+    let Some(class) = spec.class else {
+        return vec![format!(
+            "{path}: no # class: line naming the guest's class in {REQUIRED}"
+        )];
+    };
+    let wanted: Vec<&Required> = all.iter().filter(|r| r.class == class).collect();
+    if wanted.is_empty() {
+        return vec![format!("{path}: class {class} is not in {REQUIRED}")];
+    }
+    let mut problems = Vec::new();
+    let mut filled: Vec<&str> = Vec::new();
+    for r in &spec.rules {
+        match &r.fills {
+            Some(name) => match wanted.iter().find(|w| w.area == *name) {
+                Some(w) if w.kinds.contains(&r.kind) => filled.push(&w.area),
+                Some(_) => problems.push(format!(
+                    "{path}: {} is of kind {} but fills {name}, which wants another kind",
+                    r.area,
+                    r.kind.key()
+                )),
+                None => problems.push(format!(
+                    "{path}: {} fills {name}, which {class} does not require",
+                    r.area
+                )),
+            },
+            None => {
+                let fits: Vec<&&Required> = wanted
+                    .iter()
+                    .filter(|w| w.kinds.contains(&r.kind))
+                    .collect();
+                match fits.as_slice() {
+                    [] => {}
+                    [w] => filled.push(&w.area),
+                    _ => problems.push(format!(
+                        "{path}: {} fits more than one required area ({}); name one in the fifth column",
+                        r.area,
+                        fits.iter().map(|w| w.area.as_str()).collect::<Vec<_>>().join(", ")
+                    )),
+                }
+            }
+        }
+    }
+    for w in &wanted {
+        if !filled.contains(&w.area.as_str()) {
+            problems.push(format!(
+                "{path}: lacks the required area {}; list it, with table - when nothing measures it yet (it counts 0%) or n/a and the reason",
+                w.area
+            ));
+        }
+    }
+    if spec.cpus.is_empty() {
+        problems.push(format!(
+            "{path}: no # cpus: line naming the platform's CPUs"
+        ));
+    }
+    for cpu in &spec.cpus {
+        let named = spec
+            .rules
+            .iter()
+            .any(|r| r.kind == Kind::Cpu && r.area.to_lowercase().contains(&cpu.to_lowercase()));
+        if !named {
+            problems.push(format!(
+                "{path}: no CPU area for {cpu}; each CPU has an area that names it"
+            ));
+        }
+    }
+    problems
 }
 
 /// The files that handle an implemented entry of each area of `guest`,

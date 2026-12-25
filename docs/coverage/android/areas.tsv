@@ -1,6 +1,15 @@
 # title: which area of the meter each group of each table of android feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: A64|Dalvik
 area	kind	table	groups
 DEX files	formats	dex	*
 Native ABIs	formats	abis	*
+A64 encodings (Cortex-A57)	cpu	census:cpus/arm64/census.tsv	cortex-a57
+Dalvik bytecode	cpu	-	-
+Kernel calls: Linux syscalls through Bionic	os	-	-	Kernel calls
+Android framework and NDK libraries	os	-	-	OS libraries and frameworks
+Graphics API: Vulkan and OpenGL ES	gpu	-	-
+Audio: AAudio and OpenSL ES	audio	-	-
+Input: touch and game controllers	input	-	-

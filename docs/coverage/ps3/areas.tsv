@@ -1,9 +1,16 @@
 # title: which area of the meter each group of each table of ps3 feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Cell PPE|Cell SPU
 area	kind	table	groups
 Graphics: RSX	gpu	modules	rsx
 CPU: SPU and PPU	cpu	modules	spu.isa|spu.core|ppu.cpu
 Hardware: SPU channels and MFC	hardware	modules	spu.mfc|spu.channels
 Libraries and loader	os	modules	*
 LV2 syscalls	os	syscalls	*
+Cell PPE instructions	cpu	census:cpus/ppc/census.tsv	cell-ppe
+Cell SPU instructions	cpu	census:cpus/spu/census.tsv	spu
+Audio	audio	-	-
+Input	input	-	-
+Program formats: SELF, SPRX and PKG	formats	-	-

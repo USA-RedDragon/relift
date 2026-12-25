@@ -1,0 +1,18 @@
+# title: the areas every guest must list in its areas.tsv, by class of guest
+# source: relift's coverage rule: a bar is the plain mean of every area the platform has, and an area relift cannot measure yet counts 0%, so no bar looks better than the platform's state
+# scope: class console is a hardware console or handheld, class os an operating system guest (ios, android, macos, linux, windows, wasm, palm, wince, ngage, ps4, ps5); a guest names its class on a "# class:" line of its areas.tsv and its CPUs on a "# cpus:" line, and each CPU needs a CPU area that names it
+class	area	kinds
+console	CPU instructions	cpu
+console	System software: BIOS calls, kernel or HLE	os
+console	Graphics	gpu
+console	Audio	audio
+console	Input	input
+console	Hardware and registers	hardware|registers
+console	Media and cartridge formats	formats
+os	CPU instructions	cpu
+os	Kernel calls	os
+os	OS libraries and frameworks	os
+os	Graphics API	gpu
+os	Audio	audio
+os	Input	input
+os	Binary formats	formats

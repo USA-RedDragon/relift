@@ -1,9 +1,15 @@
 # title: which area of the meter each group of each table of switch feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Cortex-A57
 area	kind	table	groups
 Graphics: nvdrv and vi	gpu	ipc	nvdrv|vi:u
 Audio	audio	ipc	audren|audout|audin|audrec|auddmg|audsmx|hwopus
 Input: hid and controllers	input	ipc	hid|irs|nfp|nfc|btm
 Services (IPC)	os	ipc	*
 Kernel calls (SVC)	os	svc	*
+A64 encodings (Cortex-A57)	cpu	census:cpus/arm64/census.tsv	cortex-a57
+Maxwell shader forms and operand variants	gpu	maxwell	-
+Hardware and registers	registers	n/a	games reach the hardware only through kernel calls and services, which the system software areas count
+Program formats: NSO, NRO, NCA and XCI	formats	-	-

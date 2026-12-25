@@ -9,6 +9,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="summary" code=false -->
 | Guest | Table | Entries | Implemented | Partial | Missing | n/a | Implemented of applicable |
 |---|---|---:|---:|---:|---:|---:|---:|
+| 3do | formats | 56 | 49 | 3 | 2 | 2 | 90% |
+| **3do** | all | **56** | **49** | **3** | **2** | **2** | **90%** |
 | 3ds | gpu | 871 | 348 | 0 | 523 | 0 | 39% |
 | 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
@@ -23,6 +25,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | android | abis | 4 | 2 | 0 | 2 | 0 | 50% |
 | android | dex | 21 | 15 | 1 | 5 | 0 | 71% |
 | **android** | all | **25** | **17** | **1** | **7** | **0** | **68%** |
+| channelf | formats | 6 | 6 | 0 | 0 | 0 | 100% |
+| **channelf** | all | **6** | **6** | **0** | **0** | **0** | **100%** |
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
@@ -87,6 +91,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ngp | sound | 20 | 12 | 0 | 8 | 0 | 60% |
 | ngp | video | 37 | 36 | 0 | 1 | 0 | 97% |
 | **ngp** | all | **74** | **64** | **0** | **10** | **0** | **86%** |
+| odyssey2 | formats | 5 | 5 | 0 | 0 | 0 | 100% |
+| **odyssey2** | all | **5** | **5** | **0** | **0** | **0** | **100%** |
 | palm | attributes | 18 | 18 | 0 | 0 | 0 | 100% |
 | palm | bitmaps | 54 | 48 | 6 | 0 | 0 | 88% |
 | palm | fonts | 25 | 24 | 1 | 0 | 0 | 96% |
@@ -101,9 +107,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps2 | modes | 374 | 79 | 40 | 253 | 2 | 21% |
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
-| ps3 | modules | 236 | 21 | 27 | 188 | 0 | 8% |
+| ps3 | modules | 236 | 28 | 27 | 181 | 0 | 11% |
 | ps3 | syscalls | 1023 | 81 | 3 | 550 | 389 | 12% |
-| **ps3** | all | **1259** | **102** | **30** | **738** | **389** | **11%** |
+| **ps3** | all | **1259** | **109** | **30** | **731** | **389** | **12%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
@@ -128,6 +134,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | snes | modes | 110 | 0 | 0 | 110 | 0 | 0% |
 | snes | registers | 208 | 0 | 0 | 208 | 0 | 0% |
 | **snes** | all | **740** | **0** | **0** | **740** | **0** | **0%** |
+| supervision | formats | 4 | 4 | 0 | 0 | 0 | 100% |
+| **supervision** | all | **4** | **4** | **0** | **0** | **0** | **100%** |
 | switch | ipc | 2677 | 907 | 188 | 1582 | 0 | 33% |
 | switch | svc | 131 | 50 | 5 | 72 | 4 | 39% |
 | **switch** | all | **2808** | **957** | **193** | **1654** | **4** | **34%** |
@@ -160,7 +168,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **41412** | **6642** | **685** | **33019** | **1066** | **16%** |
+| **all** | all | **44589** | **6812** | **692** | **35947** | **1138** | **15%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -237,7 +245,6 @@ How to read the numbers per guest:
 | gc | Wii homebrew tests (wii-examples) | missing | unclear (per example) | Build with devkitPPC; IOS-dependent examples run only after a Hollywood and IPC layer exists. | Wiimote, network, USB, SD and IPC behavior; start only after the GameCube core runs. |
 | gc | Gekko instruction tests (own set) | missing | n/a | Run the same ELF on the oracle emulator and on lifted code, compare register dumps; no harness. | Integer, FP rounding and estimates, paired singles, quantization, cache, SPR access. |
 | genesis | VDPFIFOTesting | missing | unclear | self-judging: run headless until the result screen and read the per-test pass flags (122 tests) from VRAM; reference is the ROM's own expectations measured on a Mega Drive | VDP ports, FIFO, read buffer, DMA, status bits, H/V counter, interrupts |
-| intv | 22 | 21 | 1 | 0 | 0 / 0 / 0 |  |
 | genesis | r57shell smd_emu_tests | missing | MIT | frame hashes of each result screen against an oracle emulator; the BCD and opcode size tests print their own verdict | 68000 BCD and opcode sizes, VDP behaviors, 6-button pad response, Team Player and 4-Way Play reading |
 | genesis | 240p Test Suite (Mega Drive) | missing | GPL-3.0-only | frame hashes of each pattern against an oracle emulator; no self-check | H32/H40, interlace, scroll, sprites, sound tests |
 | genesis | SingleStepTests m68000 | missing | MIT | per-instruction JSON cases run on the lifted instruction bodies like scripts/ci/z80-sst.sh; expected state is the cases' own (MAME microcoded core) | 68000 registers, flags, memory and bus cycles per instruction; needs a 68000 CPU crate |
@@ -406,17 +413,20 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="plan" code=false -->
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
+| 3do | 54 | 49 | 3 | 2 | 0 / 0 / 0 | formats AIF header: 2 |
 | 3ds | 2272 | 535 | 13 | 1724 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
 | a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
 | a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
 | android | 25 | 17 | 1 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
+| channelf | 6 | 6 | 0 | 0 | 0 / 0 / 0 |  |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
 | esp32 | 52 | 49 | 1 | 2 | 0 / 0 / 0 | formats App description: 2 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
 | gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |
 | genesis | 555 | 412 | 13 | 130 | 0 / 0 / 6 | modes Kabuto hardware notes: 28, modes Hardware issues: 21, modes Cartridge slot: 10 |
+| intv | 22 | 21 | 1 | 0 | 0 / 0 / 0 |  |
 | ios | 2 | 2 | 0 | 0 | 0 / 0 / 0 |  |
 | jaguar | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | linux | 4057 | 408 | 8 | 3641 | 1 / 0 / 4 | syscalls-arm file system: 179, syscalls-mips-o32 file system: 175, syscalls-mips-n32 file system: 166 |
@@ -427,11 +437,12 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
+| odyssey2 | 5 | 5 | 0 | 0 | 0 / 0 / 0 |  |
 | palm | 160 | 148 | 11 | 1 | 0 / 0 / 0 | formats Web clipping: 1 |
 | pce | 5 | 0 | 0 | 5 | 0 / 0 / 0 | formats Formats: 5 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 102 | 30 | 738 | 3 / 0 / 3 | modules ppu.libraries: 128, syscalls dbg: 64, syscalls fs: 42 |
+| ps3 | 870 | 109 | 30 | 731 | 3 / 0 / 3 | modules ppu.libraries: 128, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
@@ -439,6 +450,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | segacd | 223 | 204 | 9 | 10 | 0 / 0 / 3 | commands CDD status code: 3, modes CD drive and audio: 2, registers Sub-code: 2 |
 | sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
+| supervision | 4 | 4 | 0 | 0 | 0 / 0 / 0 |  |
 | switch | 2804 | 957 | 193 | 1654 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
 | vita | 7020 | 14 | 0 | 7006 | 0 / 0 / 0 | imports SceLibstdcxx: 521, imports SceLibc: 352, imports SceLibKernel: 300 |
 | wasm | 60 | 55 | 5 | 0 | 0 / 3 / 0 |  |
@@ -1635,9 +1647,9 @@ Status read from: 6 `coverage:` marks.
 
 PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes. Source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07. Scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
 
-Status read from: 23 `coverage:` marks.
+Status read from: 25 `coverage:` marks.
 
-236 entries: 21 implemented, 27 partial, 188 missing, 0 n/a.
+236 entries: 28 implemented, 27 partial, 181 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1651,8 +1663,8 @@ Status read from: 23 `coverage:` marks.
 | rsx.nv309e | 1 | 0 | 0 | 1 | 0 |
 | rsx.nv406e | 1 | 1 | 0 | 0 | 0 |
 | rsx.nv406e-and-fifo | 1 | 1 | 0 | 0 | 0 |
-| rsx.nv4097 | 15 | 1 | 2 | 12 | 0 |
-| rsx.translation | 2 | 1 | 0 | 1 | 0 |
+| rsx.nv4097 | 15 | 7 | 2 | 6 | 0 |
+| rsx.translation | 2 | 2 | 0 | 0 | 0 |
 | spu.channels | 26 | 0 | 10 | 16 | 0 |
 | spu.core | 8 | 2 | 6 | 0 | 0 |
 | spu.isa | 12 | 12 | 0 | 0 | 0 |

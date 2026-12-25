@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of xbox feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: x86
+area	kind	table	groups
+x86 opcodes	cpu	x86:cpus/x86/gen/missing.txt	-
+Kernel exports	os	kernel	*
+Graphics: NV2A	gpu	gpu	*
+Audio: APU and AC97	audio	devices	apu.|aci.
+Input: controllers	input	devices	usb.xid
+Hardware: devices and registers	registers	devices	*
+Program formats: XBE and XISO	formats	-	-

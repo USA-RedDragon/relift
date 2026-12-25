@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of intv feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: CP1610
 area	kind	table	groups
 Cartridge image	formats	formats	*
+CP1610 instructions	cpu	-	-
+Graphics: STIC	gpu	-	-
+Audio: AY-3-8914 PSG	audio	-	-
+Input: hand controllers	input	-	-
+Hardware and registers	registers	-	-
+Executive ROM calls	os	-	-

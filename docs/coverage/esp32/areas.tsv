@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of esp32 feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Xtensa LX6
 area	kind	table	groups
 Firmware images	formats	formats	*
+Xtensa LX6 instructions	cpu	-	-
+ROM and ESP-IDF calls	os	-	-
+Graphics	gpu	n/a	the ESP32 has no graphics hardware; displays hang off SPI or I2C peripherals
+Audio: I2S	audio	-	-
+Input: GPIO and touch	input	-	-
+Hardware: peripherals and registers	registers	-	-

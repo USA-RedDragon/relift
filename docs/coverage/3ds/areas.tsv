@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of 3ds feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: ARMv6K
 area	kind	table	groups
 Kernel: SVCs	os	svc	*
 Services: input	input	ipc	hid:|ir:
@@ -9,3 +11,6 @@ Services: audio	audio	ipc	dsp::|csnd:|mic:
 Services: system, files and network	os	ipc	*
 Graphics: GPU registers	gpu	gpu	*
 Registers: I/O blocks	registers	registers	*
+ARMv6K instructions	cpu	census:cpus/arm32/census.tsv	armv6k
+PICA200 shader operations	gpu	census:gpus/pica/census.tsv	pica
+Program formats: 3DSX, NCCH, CIA	formats	-	-

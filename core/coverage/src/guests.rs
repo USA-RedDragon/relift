@@ -351,27 +351,25 @@ struct GuestRow {
     state: String,
 }
 
-/// A guest's measured areas: those its `areas.tsv` draws from its tables,
-/// then `extra`.
-fn areas_of(root: &Path, report: &Report<'_>, guest: &str, extra: Vec<Area>) -> Vec<Area> {
+/// A guest's areas, in the order of the kinds of the legend.
+fn areas_of(root: &Path, report: &Report<'_>, guest: &str) -> Vec<Area> {
     let (mut out, _) = crate::areas::from_tables(root, report, guest);
-    out.extend(extra);
     out.sort_by_key(|a| a.kind);
     out
 }
 
 /// Every problem with the areas: rules that fit no entry, entries no rule
-/// takes, areas nothing measures and code that maps to no area.
+/// takes, areas nothing measures that are not listed as unmeasured, a
+/// required area a guest lacks and code that maps to no area.
 pub fn area_problems(
     root: &Path,
     sources: &Sources,
     report: &Report<'_>,
 ) -> Result<Vec<String>, String> {
-    let mut problems = unmeasured(root, sources, report)?;
-    for g in folders(root) {
-        if shown(&g) {
-            problems.extend(crate::areas::from_tables(root, report, &g).1);
-        }
+    let mut problems = Vec::new();
+    for (g, _) in &report.guests {
+        problems.extend(crate::areas::from_tables(root, report, &g.name).1);
+        problems.extend(crate::areas::required_problems(root, &g.name));
     }
     let list = areas(root, sources, report)?;
     let mut evidence = std::collections::BTreeMap::new();
@@ -382,23 +380,6 @@ pub fn area_problems(
     }
     problems.extend(crate::areas::component_problems(root, &list, &evidence));
     Ok(problems)
-}
-
-/// The areas of the shown guests that nothing measures: (guest, area).
-pub fn unmeasured(
-    root: &Path,
-    sources: &Sources,
-    report: &Report<'_>,
-) -> Result<Vec<String>, String> {
-    Ok(areas(root, sources, report)?
-        .into_iter()
-        .flat_map(|(id, areas)| {
-            areas
-                .into_iter()
-                .filter(|a| a.total == 0)
-                .map(move |a| format!("{id}: area {} has no measurement", a.name))
-        })
-        .collect())
 }
 
 fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<GuestRow>, String> {
@@ -449,7 +430,7 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<Guest
         };
         out.push(GuestRow {
             id: g.clone(),
-            areas: areas_of(root, report, &g, crate::instructions::guest(root, &g)?),
+            areas: areas_of(root, report, &g),
             guest: format!("{title} (`{g}`)"),
             cpu,
             suites,
@@ -459,7 +440,7 @@ fn rows(root: &Path, sources: &Sources, report: &Report<'_>) -> Result<Vec<Guest
     for p in planned(root).unwrap_or_default() {
         out.push(GuestRow {
             id: p.guest.clone(),
-            areas: areas_of(root, report, &p.guest, Vec::new()),
+            areas: areas_of(root, report, &p.guest),
             guest: if p.branch.is_empty() {
                 format!("{} (`{}`, planned)", p.name, p.guest)
             } else {

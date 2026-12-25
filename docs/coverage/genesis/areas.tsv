@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of genesis feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000|Z80
 area	kind	table	groups
 Graphics: VDP	gpu	modes	VDP|Sprite table|Shadow and highlight|Layer priority|Screen resolution|DMA|Interrupts
 Audio: YM2612 and PSG	audio	modes	PSG
@@ -12,3 +14,6 @@ Cartridge and mappers	formats	registers	cartridge registers
 Input	input	registers	I/O
 Registers: memory map	registers	registers	*
 Audio: YM2612 and PSG	audio	sound	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
+System software	os	n/a	the Mega Drive has no BIOS calls; TMSS only checks the header and shows the licence screen

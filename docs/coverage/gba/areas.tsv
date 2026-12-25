@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of gba feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: ARMv4T
 area	kind	table	groups
 Graphics: LCD	gpu	modes	LCD
 Audio: sound	audio	modes	Sound
@@ -12,3 +14,4 @@ Audio: sound	audio	registers	Sound
 Cartridge and backup	formats	registers	Cartridge
 Input	input	registers	Keypad
 Registers	registers	registers	*
+ARMv4T instructions	cpu	census:cpus/arm32/census.tsv	armv4t

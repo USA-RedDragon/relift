@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of xboxseries feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Zen 2
+area	kind	table	groups
+x86-64 opcodes (Zen 2)	cpu	x86:cpus/x86/gen/missing64.txt	-
+x86-64 extensions (Zen 2)	cpu	isa	x86-64.
+RDNA 2 shader instructions	gpu	isa	rdna2.
+System software	os	-	-
+Audio	audio	-	-
+Input	input	-	-
+Hardware and registers	registers	-	-
+Program formats	formats	-	-

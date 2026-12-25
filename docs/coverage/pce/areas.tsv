@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of pce feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: HuC6280
 area	kind	table	groups
 Cartridge image	formats	formats	*
+HuC6280 instructions	cpu	census:cpus/mos6502/census.tsv	huc6280
+Graphics: HuC6270 VDC and HuC6260 VCE	gpu	-	-
+Audio: PSG	audio	-	-
+Input	input	-	-
+Hardware and registers	registers	-	-
+BIOS calls: CD-ROM System Card	os	-	-

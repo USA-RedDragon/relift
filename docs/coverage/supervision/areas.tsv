@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of supervision feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 65SC02
 area	kind	table	groups
 Cartridge image	formats	formats	*
+65SC02 instructions	cpu	census:cpus/mos6502/census.tsv	65sc02
+Graphics: LCD controller	gpu	-	-
+Audio: sound channels	audio	-	-
+Input: buttons	input	-	-
+Hardware: timers, DMA and registers	registers	-	-
+System software	os	n/a	the Supervision has no BIOS; the cartridge is the only code

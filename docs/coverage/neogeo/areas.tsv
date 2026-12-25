@@ -1,6 +1,14 @@
 # title: which area of the meter each group of each table of neogeo feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000|Z80
 area	kind	table	groups
 Audio: YM2610	audio	sound	*
 Disc formats	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
+Graphics: LSPC video	gpu	-	-
+BIOS calls	os	-	-
+Input	input	-	-
+Hardware and registers	registers	-	-

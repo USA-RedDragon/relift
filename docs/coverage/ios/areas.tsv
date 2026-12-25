@@ -1,5 +1,13 @@
 # title: which area of the meter each group of each table of ios feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: A64
 area	kind	table	groups
-App platforms	os	platforms	*
+App platforms	formats	platforms	*
+A64 encodings (Apple M2)	cpu	census:cpus/arm64/census.tsv	apple-m2
+Kernel calls: BSD syscalls and Mach traps	os	-	-	Kernel calls
+Frameworks: UIKit, Foundation and others	os	-	-	OS libraries and frameworks
+Graphics API: Metal and OpenGL ES	gpu	-	-
+Audio: AVFoundation and Core Audio	audio	-	-
+Input: touch and game controllers	input	-	-

@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of segacd feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Main M68000|Sub M68000|Z80
 area	kind	table	groups
 Graphics: ASIC	gpu	modes	Graphics ASIC
 Graphics: ASIC	gpu	registers	Graphics ASIC|Font conversion
@@ -11,3 +13,9 @@ CD drive and controller	hardware	registers	CDD|LC8951 CDC|Sub-code
 CD drive and controller	hardware	commands	*
 Hardware: Word RAM, interrupts, timer	hardware	modes	*
 Registers: gate array	registers	registers	*
+Main M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Sub M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
+BIOS calls	os	-	-
+Input	input	-	-
+Disc formats: ISO, CUE and BIN	formats	-	-

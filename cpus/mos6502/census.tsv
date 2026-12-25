@@ -1,0 +1,7 @@
+# title: 6502 family opcodes of the Sail model per template set (all 256 opcode bytes of each, the undocumented, JAM and CMOS NOP ones included), and how many have a template
+# profile	lifting	defined
+nmos	256	256
+65sc02	256	256
+rockwell	256	256
+wdc	256	256
+huc6280	0	256

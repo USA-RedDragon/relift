@@ -1,6 +1,8 @@
 # title: which area of the meter each group of each table of gb feeds
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: SM83
 area	kind	table	groups
 Graphics: PPU and CGB	gpu	modes	ppu|cgb
 Audio: APU	audio	modes	apu
@@ -13,3 +15,5 @@ Cartridge: mappers and header	formats	registers	MBC|HuC|MMM01|M161|EMS|Wisdom|No
 Input	input	registers	Joypad
 Registers and memory map	registers	registers	*
 Cartridge: mappers and header	formats	header	*
+SM83 opcodes	cpu	census:cpus/sm83/census.tsv	sm83
+System software	os	n/a	the Game Boy has no BIOS calls; the boot ROM only checks the logo and hands over to the cartridge

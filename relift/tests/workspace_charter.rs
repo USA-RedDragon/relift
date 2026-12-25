@@ -655,14 +655,14 @@ const CHARTERS: &[Charter] = &[
         member: "relift-cpu-mos6502",
         why: "the 6502 (NMOS) decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
-        dev: &["serde_json"],
+        dev: &["relift-cache", "serde_json"],
         build: NONE,
     },
     Charter {
         member: "relift-cpu-sh",
         why: "the SuperH (SH-2) decoder, lifter and frontend over the decode table and templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
