@@ -187,6 +187,7 @@ ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
 TRS80_INC := $(CORE_INC) -Iguests/trs80 -Ichips/floppy -Ichips/wd
 SAMCOUPE_INC := $(CORE_INC) -Iguests/samcoupe -Ichips/saa1099 -Ichips/floppy -Ichips/wd
+ENTERPRISE_INC := $(CORE_INC) -Iguests/enterprise -Ichips/floppy -Ichips/wd
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 VECTREX_INC := $(CORE_INC) -Iguests/vectrex -Ichips/via6522 -Ithird_party/emu2149
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
@@ -249,6 +250,7 @@ ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 TICALC_SRCS := $(wildcard guests/ticalc/*.c)
 TRS80_SRCS := $(wildcard guests/trs80/*.c)
 SAMCOUPE_SRCS := $(wildcard guests/samcoupe/*.c chips/saa1099/*.c)
+ENTERPRISE_SRCS := $(wildcard guests/enterprise/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 VECTREX_SRCS := $(wildcard guests/vectrex/*.c) third_party/emu2149/emu2149.c
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
@@ -285,6 +287,7 @@ ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
 TRS80_HDRS := $(CORE_HDRS) $(wildcard guests/trs80/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
 SAMCOUPE_HDRS := $(CORE_HDRS) $(wildcard guests/samcoupe/*.h chips/saa1099/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
+ENTERPRISE_HDRS := $(CORE_HDRS) $(wildcard guests/enterprise/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 VECTREX_HDRS := $(CORE_HDRS) $(wildcard guests/vectrex/*.h chips/via6522/*.h third_party/emu2149/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
@@ -423,6 +426,7 @@ ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 TICALC_TEST_SRCS := $(wildcard guests/ticalc/tests/*.c)
 TRS80_TEST_SRCS := $(wildcard guests/trs80/tests/*.c)
 SAMCOUPE_TEST_SRCS := $(wildcard guests/samcoupe/tests/*.c)
+ENTERPRISE_TEST_SRCS := $(wildcard guests/enterprise/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 VECTREX_TEST_SRCS := $(wildcard guests/vectrex/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
@@ -513,6 +517,7 @@ ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
 TICALC_OBJS := $(call obj,$(TICALC_SRCS))
 TRS80_OBJS := $(call obj,$(TRS80_SRCS))
 SAMCOUPE_OBJS := $(call obj,$(SAMCOUPE_SRCS))
+ENTERPRISE_OBJS := $(call obj,$(ENTERPRISE_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 VECTREX_OBJS := $(call obj,$(VECTREX_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
@@ -628,6 +633,7 @@ ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
 TICALC_TEST_OBJS := $(call obj,$(TICALC_TEST_SRCS))
 TRS80_TEST_OBJS := $(call obj,$(TRS80_TEST_SRCS))
 SAMCOUPE_TEST_OBJS := $(call obj,$(SAMCOUPE_TEST_SRCS))
+ENTERPRISE_TEST_OBJS := $(call obj,$(ENTERPRISE_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 VECTREX_TEST_OBJS := $(call obj,$(VECTREX_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
@@ -680,6 +686,7 @@ ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
 TICALC_LIB := $(BUILD)/librelift_ticalc.a
 TRS80_LIB := $(BUILD)/librelift_trs80.a
 SAMCOUPE_LIB := $(BUILD)/librelift_samcoupe.a
+ENTERPRISE_LIB := $(BUILD)/librelift_enterprise.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 VECTREX_LIB := $(BUILD)/librelift_vectrex.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
@@ -753,6 +760,7 @@ ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
 TICALC_TESTS := $(BUILD)/ticalc_tests
 TRS80_TESTS := $(BUILD)/trs80_tests
 SAMCOUPE_TESTS := $(BUILD)/samcoupe_tests
+ENTERPRISE_TESTS := $(BUILD)/enterprise_tests
 CHANNELF_TESTS := $(BUILD)/channelf_tests
 VECTREX_TESTS := $(BUILD)/vectrex_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
@@ -830,6 +838,7 @@ TESTS += $(ODYSSEY2_TESTS)
 TESTS += $(TICALC_TESTS)
 TESTS += $(TRS80_TESTS)
 TESTS += $(SAMCOUPE_TESTS)
+TESTS += $(ENTERPRISE_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(VECTREX_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
@@ -893,6 +902,7 @@ all: $(ODYSSEY2_LIB)
 all: $(TICALC_LIB)
 all: $(TRS80_LIB)
 all: $(SAMCOUPE_LIB)
+all: $(ENTERPRISE_LIB)
 all: $(CHANNELF_LIB)
 all: $(VECTREX_LIB)
 all: $(ATARI_CHIPS_LIB)
@@ -926,6 +936,7 @@ libs: $(ODYSSEY2_LIB)
 libs: $(TICALC_LIB)
 libs: $(TRS80_LIB)
 libs: $(SAMCOUPE_LIB)
+libs: $(ENTERPRISE_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(VECTREX_LIB)
 libs: $(ATARI_CHIPS_LIB)
@@ -1043,6 +1054,9 @@ $(TRS80_OBJS): $(BUILD)/obj/%.o: %.c $(TRS80_HDRS)
 $(SAMCOUPE_OBJS): $(BUILD)/obj/%.o: %.c $(SAMCOUPE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SAMCOUPE_INC) $(CFLAGS) -c $< -o $@
+$(ENTERPRISE_OBJS): $(BUILD)/obj/%.o: %.c $(ENTERPRISE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ENTERPRISE_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(CFLAGS) -c $< -o $@
@@ -1147,6 +1161,9 @@ $(TRS80_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TRS80_HDRS) $(RUNNER_HDRS)
 $(SAMCOUPE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SAMCOUPE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SAMCOUPE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(ENTERPRISE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ENTERPRISE_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ENTERPRISE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1569,6 +1586,7 @@ $(ORBIS_LIB): $(ORBIS_OBJS)
 $(ODYSSEY2_LIB): $(ODYSSEY2_OBJS)
 $(TICALC_LIB): $(TICALC_OBJS)
 $(SAMCOUPE_LIB): $(SAMCOUPE_OBJS)
+$(ENTERPRISE_LIB): $(ENTERPRISE_OBJS)
 $(TRS80_LIB): $(TRS80_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1710,6 +1728,7 @@ $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJ
 $(TICALC_TESTS): $(TICALC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TICALC_OBJS)
 $(TRS80_TESTS): $(TRS80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TRS80_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_OBJS) $(FLOPPY_CHIPS_OBJS)
+$(ENTERPRISE_TESTS): $(ENTERPRISE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ENTERPRISE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(VECTREX_TESTS): $(VECTREX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
@@ -1978,6 +1997,7 @@ TEST_RUN += $(ODYSSEY2_TESTS)
 TEST_RUN += $(TICALC_TESTS)
 TEST_RUN += $(TRS80_TESTS)
 TEST_RUN += $(SAMCOUPE_TESTS)
+TEST_RUN += $(ENTERPRISE_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(VECTREX_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
@@ -2035,6 +2055,9 @@ test-trs80: $(TRS80_TESTS)
 .PHONY: test-samcoupe
 test-samcoupe: $(SAMCOUPE_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(SAMCOUPE_TESTS))"
+.PHONY: test-enterprise
+test-enterprise: $(ENTERPRISE_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(ENTERPRISE_TESTS))"
 .PHONY: test-channelf
 test-channelf: $(CHANNELF_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CHANNELF_TESTS))"

@@ -396,6 +396,11 @@ runtime/guests/samcoupe	samcoupe	Graphics: ASIC video
 runtime/guests/samcoupe	samcoupe	Hardware: CPU timing and interrupts	
 runtime/guests/samcoupe	samcoupe	Hardware: memory, disk and I/O	
 runtime/guests/samcoupe	samcoupe	Input	
+runtime/guests/enterprise	enterprise	Audio: Dave	
+runtime/guests/enterprise	enterprise	Graphics: Nick	
+runtime/guests/enterprise	enterprise	Hardware: CPU timing and interrupts	
+runtime/guests/enterprise	enterprise	Hardware: memory, disk and I/O	
+runtime/guests/enterprise	enterprise	Input	
 runtime/guests/saturn	-		Saturn machine skeleton (memory map, SMPC, SCU, dual SH-2, HLE boot); the Saturn guest has no areas yet, so no meter measures it
 runtime/guests/segacd	segacd	Audio: PCM chip	
 runtime/guests/segacd	segacd	CD drive and controller	
