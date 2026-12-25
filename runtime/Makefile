@@ -177,6 +177,7 @@ MCS48_INC := $(CORE_INC) -Icpus/mcs48/include -Icpus/mcs48
 F8_INC := $(CORE_INC) -Icpus/f8/include -Icpus/f8
 M6809_INC := $(CORE_INC) -Icpus/m6809/include -Icpus/m6809
 W65C816_INC := $(CORE_INC) -Icpus/w65c816/include -Icpus/w65c816
+CP1610_INC := $(CORE_INC) -Icpus/cp1610/include -Icpus/cp1610
 V810_INC := $(CORE_INC) -Icpus/v810/include -Icpus/v810
 VB_INC := $(V810_INC) -Iguests/vb -Iguests/vb/include
 S1C88_INC := $(CORE_INC) -Icpus/s1c88/include -Icpus/s1c88
@@ -250,6 +251,7 @@ MCS48_SRCS := $(wildcard cpus/mcs48/*.c)
 F8_SRCS := $(wildcard cpus/f8/*.c)
 M6809_SRCS := $(wildcard cpus/m6809/*.c)
 W65C816_SRCS := $(wildcard cpus/w65c816/*.c)
+CP1610_SRCS := $(wildcard cpus/cp1610/*.c)
 V810_SRCS := $(wildcard cpus/v810/*.c)
 VB_SRCS := $(wildcard guests/vb/*.c)
 S1C88_SRCS := $(wildcard cpus/s1c88/*.c)
@@ -297,6 +299,7 @@ MCS48_HDRS := $(CORE_HDRS) $(wildcard cpus/mcs48/include/relift/mcs48/*.h cpus/m
 F8_HDRS := $(CORE_HDRS) $(wildcard cpus/f8/include/relift/f8/*.h cpus/f8/*.h)
 M6809_HDRS := $(CORE_HDRS) $(wildcard cpus/m6809/include/relift/m6809/*.h cpus/m6809/*.h)
 W65C816_HDRS := $(CORE_HDRS) $(wildcard cpus/w65c816/include/relift/w65c816/*.h cpus/w65c816/*.h)
+CP1610_HDRS := $(CORE_HDRS) $(wildcard cpus/cp1610/include/relift/cp1610/*.h cpus/cp1610/*.h)
 V810_HDRS := $(CORE_HDRS) $(wildcard cpus/v810/include/relift/v810/*.h cpus/v810/*.h)
 VB_HDRS := $(V810_HDRS) $(wildcard guests/vb/*.h guests/vb/include/relift/vb/*.h)
 S1C88_HDRS := $(CORE_HDRS) $(wildcard cpus/s1c88/include/relift/s1c88/*.h cpus/s1c88/*.h)
@@ -447,6 +450,7 @@ MCS48_TEST_SRCS := $(wildcard cpus/mcs48/tests/*.c)
 F8_TEST_SRCS := $(wildcard cpus/f8/tests/*.c)
 M6809_TEST_SRCS := $(wildcard cpus/m6809/tests/*.c)
 W65C816_TEST_SRCS := $(wildcard cpus/w65c816/tests/*.c)
+CP1610_TEST_SRCS := $(wildcard cpus/cp1610/tests/*.c)
 V810_TEST_SRCS := $(wildcard cpus/v810/tests/*.c)
 VB_TEST_SRCS := $(wildcard guests/vb/tests/*.c)
 S1C88_TEST_SRCS := $(wildcard cpus/s1c88/tests/*.c)
@@ -548,6 +552,7 @@ MCS48_OBJS := $(call obj,$(MCS48_SRCS))
 F8_OBJS := $(call obj,$(F8_SRCS))
 M6809_OBJS := $(call obj,$(M6809_SRCS))
 W65C816_OBJS := $(call obj,$(W65C816_SRCS))
+CP1610_OBJS := $(call obj,$(CP1610_SRCS))
 V810_OBJS := $(call obj,$(V810_SRCS))
 VB_OBJS := $(call obj,$(VB_SRCS))
 S1C88_OBJS := $(call obj,$(S1C88_SRCS))
@@ -675,6 +680,7 @@ MCS48_TEST_OBJS := $(call obj,$(MCS48_TEST_SRCS))
 F8_TEST_OBJS := $(call obj,$(F8_TEST_SRCS))
 M6809_TEST_OBJS := $(call obj,$(M6809_TEST_SRCS))
 W65C816_TEST_OBJS := $(call obj,$(W65C816_TEST_SRCS))
+CP1610_TEST_OBJS := $(call obj,$(CP1610_TEST_SRCS))
 V810_TEST_OBJS := $(call obj,$(V810_TEST_SRCS))
 VB_TEST_OBJS := $(call obj,$(VB_TEST_SRCS))
 S1C88_TEST_OBJS := $(call obj,$(S1C88_TEST_SRCS))
@@ -739,6 +745,7 @@ MCS48_LIB := $(BUILD)/librelift_mcs48.a
 F8_LIB := $(BUILD)/librelift_f8.a
 M6809_LIB := $(BUILD)/librelift_m6809.a
 W65C816_LIB := $(BUILD)/librelift_w65c816.a
+CP1610_LIB := $(BUILD)/librelift_cp1610.a
 V810_LIB := $(BUILD)/librelift_v810.a
 VB_LIB := $(BUILD)/librelift_vb.a
 S1C88_LIB := $(BUILD)/librelift_s1c88.a
@@ -820,6 +827,7 @@ MCS48_TESTS := $(BUILD)/mcs48_tests
 F8_TESTS := $(BUILD)/f8_tests
 M6809_TESTS := $(BUILD)/m6809_tests
 W65C816_TESTS := $(BUILD)/w65c816_tests
+CP1610_TESTS := $(BUILD)/cp1610_tests
 V810_TESTS := $(BUILD)/v810_tests
 VB_TESTS := $(BUILD)/vb_tests
 S1C88_TESTS := $(BUILD)/s1c88_tests
@@ -911,6 +919,7 @@ TESTS += $(MCS48_TESTS)
 TESTS += $(F8_TESTS)
 TESTS += $(M6809_TESTS)
 TESTS += $(W65C816_TESTS)
+TESTS += $(CP1610_TESTS)
 TESTS += $(V810_TESTS) $(VB_TESTS)
 TESTS += $(S1C88_TESTS)
 TESTS += $(SH_TESTS)
@@ -985,6 +994,7 @@ all: $(MCS48_LIB)
 all: $(F8_LIB)
 all: $(M6809_LIB)
 all: $(W65C816_LIB)
+all: $(CP1610_LIB)
 all: $(V810_LIB) $(VB_LIB)
 all: $(S1C88_LIB)
 all: $(SH_LIB)
@@ -1029,6 +1039,7 @@ libs: $(MCS48_LIB)
 libs: $(F8_LIB)
 libs: $(M6809_LIB)
 libs: $(W65C816_LIB)
+libs: $(CP1610_LIB)
 libs: $(V810_LIB) $(VB_LIB)
 libs: $(S1C88_LIB)
 libs: $(SH_LIB)
@@ -1135,6 +1146,9 @@ $(M6809_OBJS): $(BUILD)/obj/%.o: %.c $(M6809_HDRS)
 $(W65C816_OBJS): $(BUILD)/obj/%.o: %.c $(W65C816_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(W65C816_INC) $(CFLAGS) -c $< -o $@
+$(CP1610_OBJS): $(BUILD)/obj/%.o: %.c $(CP1610_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CP1610_INC) $(CFLAGS) -c $< -o $@
 $(V810_OBJS): $(BUILD)/obj/%.o: %.c $(V810_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(V810_INC) $(CFLAGS) -c $< -o $@
@@ -1270,6 +1284,9 @@ $(M6809_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(M6809_HDRS) $(RUNNER_HDRS)
 $(W65C816_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(W65C816_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(W65C816_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(CP1610_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CP1610_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CP1610_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(V810_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(V810_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(V810_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1742,6 +1759,9 @@ $(M6809_LIB): $(M6809_OBJS)
 $(W65C816_LIB): $(W65C816_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(CP1610_LIB): $(CP1610_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(V810_LIB): $(V810_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1920,6 +1940,7 @@ $(MCS48_TESTS): $(MCS48_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS)
 $(F8_TESTS): $(F8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS)
 $(M6809_TESTS): $(M6809_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M6809_OBJS)
 $(W65C816_TESTS): $(W65C816_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(W65C816_OBJS)
+$(CP1610_TESTS): $(CP1610_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CP1610_OBJS)
 $(V810_TESTS): $(V810_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(V810_OBJS)
 $(VB_TESTS): $(VB_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(V810_OBJS) $(VB_OBJS)
 $(S1C88_TESTS): $(S1C88_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(S1C88_OBJS)
@@ -2202,6 +2223,7 @@ TEST_RUN += $(MCS48_TESTS)
 TEST_RUN += $(F8_TESTS)
 TEST_RUN += $(M6809_TESTS)
 TEST_RUN += $(W65C816_TESTS)
+TEST_RUN += $(CP1610_TESTS)
 TEST_RUN += $(V810_TESTS) $(VB_TESTS)
 TEST_RUN += $(S1C88_TESTS)
 TEST_RUN += $(SH_TESTS)

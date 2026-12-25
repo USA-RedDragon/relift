@@ -26,6 +26,14 @@ cargo test -p relift-cpu-cp1610
 scripts/ci/cp1610-sst.sh
 ```
 
+The per-CPU runtime layer is `runtime/cpus/cp1610`: the context of
+`relift/cp1610/abi.h` (one field per register slot, memory one word per
+address), the INTRM acceptance, HLT, the pins, reset and the word bus device.
+`relift/tests/cp1610_emit.rs` runs every template as emitted C against the IR
+interpreter:
+
+    cargo test -p relift --test cp1610_emit -- --nocapture
+
 ## Reuse
 
 No Sail model of the CP1610 exists (searched 2026-12-25). The model is our

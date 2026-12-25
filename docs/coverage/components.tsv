@@ -309,6 +309,7 @@ runtime/cpus/arm32	linux	ARMv6K instructions
 runtime/cpus/arm64	linux	A64 encodings (Cortex-A57)	
 runtime/cpus/arm64	macos	A64 encodings (Apple M2)	
 runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)	
+runtime/cpus/cp1610	-		the General Instrument CP1610 CPU layer, not yet used by a guest; it moves to the Intellivision guest's CPU area when it lands
 runtime/cpus/f8	-		the Fairchild F8 (3850) CPU layer, not yet used by a guest; it moves to the Channel F guest's CPU area when it lands
 runtime/cpus/jobj	-		the Java object model shared by the Dalvik and JVM CPU layers, not yet used by a guest; it moves to android's Dalvik bytecode and java's JVM bytecode areas when they count lifted code
 runtime/cpus/jvm	java	JVM bytecode	wraps cpus/jvm

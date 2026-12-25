@@ -2012,6 +2012,7 @@ dependencies = [
  "relift-channelf-stage",
  "relift-cpu-arm32-analyze",
  "relift-cpu-arm64",
+ "relift-cpu-cp1610",
  "relift-cpu-f8",
  "relift-cpu-m6809",
  "relift-cpu-m68k",

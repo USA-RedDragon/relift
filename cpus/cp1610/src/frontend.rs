@@ -1,6 +1,6 @@
 //! The CP1610 [`Frontend`]: lifting through [`crate::lift`]. Each register
 //! slot is a field of the context with the slot's name; the context layout
-//! belongs to the per-CPU runtime (`runtime/cpus/cp1610`, stage 4).
+//! belongs to the per-CPU runtime (`runtime/cpus/cp1610`, `relift/cp1610/abi.h`).
 //!
 //! Addresses are word addresses; the bytes the frontend gets hold one
 //! little-endian 16-bit word per address.
