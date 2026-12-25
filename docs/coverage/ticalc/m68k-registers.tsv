@@ -1,6 +1,6 @@
 # title: TI-89, 92 Plus and Voyage 200 68k I/O ports at 0x600000
-# source: WikiTI, 68k:Ports (Category:68k:Ports:By Address and :By Name), https://wikiti.brandonw.net/index.php/Category:68k:Ports, retrieved 2026-12-24; facts only
-# scope: Every port page the 68k category lists. The category has no page for the keypad, the timers, the LCD control or the 0x700000 ASIC block, so those are not rows: they are unmeasured, not absent, and are added when a public page names them.
+# source: WikiTI, 68k:Ports (Category:68k:Ports:By Address and :By Name), https://wikiti.brandonw.net/index.php/Category:68k:Ports, retrieved 2026-12-24; J89hw.txt (Eilert, updated by Armand and Lievin for TiEmu), http://tict.ticalc.org/docs/J89hw.txt, retrieved 2026-12-25 (the rows of ports without a WikiTI page); facts only
+# scope: Every port page the WikiTI category lists, and the ports of the I/O blocks 0x600000 and 0x700000 that J89hw.txt documents and WikiTI has no page for (the timers, the keypad, the LCD control and the hardware 2+ block). The hardware 3 block at 0x710000 is not documented in either source and has no rows.
 id	name	group
 0x600000	Battery voltage / 92 LCD contrast	System
 0x600001	Stack overflow protection / RAM size	System
@@ -13,3 +13,17 @@ id	name	group
 0x600010	HW1 LCD address	LCD
 0x600012	LCD logical height	LCD
 0x600013	LCD logical width	LCD
+0x600015	Timer control / LCD DMA enable	System
+0x600017	Programmable timer counter	System
+0x600018	Battery trigger level / keyboard column mask	Keypad
+0x60001A	ON key status / acknowledge	Keypad
+0x60001B	Keyboard rows / acknowledge	Keypad
+0x60001C	LCD row sync rate	LCD
+0x60001D	LCD contrast / power	LCD
+0x700000	RAM execution protection (700000 to 70000F)	System
+0x700011	Link speed	Link
+0x700012	Flash execution protection	System
+0x700014	Real-time clock	System
+0x700017	HW2+ LCD display memory snoop range	LCD
+0x70001D	HW2+ frame sync / battery checker / screen enable	LCD
+0x70001F	Protection-locked options / contrast bits / clock enable	System

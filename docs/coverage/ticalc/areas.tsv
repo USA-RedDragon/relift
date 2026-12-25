@@ -15,6 +15,7 @@ Graphics: LCD	gpu	ce-registers	LCD
 Graphics: LCD	gpu	m68k-registers	LCD
 Input: keypad	input	ports	Keypad
 Input: keypad	input	ce-registers	Keypad
+Input: keypad	input	m68k-registers	Keypad
 Hardware: link port and USB	hardware	ports	Link|USB
 Hardware: link port and USB	hardware	ce-registers	Link|USB
 Hardware: link port and USB	hardware	m68k-registers	Link
