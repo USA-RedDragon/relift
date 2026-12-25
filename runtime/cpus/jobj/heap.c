@@ -144,8 +144,10 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
     jobj_g.illegal_access_exc = find_or_null("java/lang/IllegalAccessException");
     jobj_g.illegal_argument = find_or_null("java/lang/IllegalArgumentException");
     jobj_declare_settings();
-    jobj_g.det = rl_setting_enum("jobj.sched") == 1;
-    jobj_g.epoch_ms = (uint64_t)rl_setting_int("jobj.epoch_ms");
+    jobj_g.det = cfg->sched == RL_J_SCHED_DETERMINISTIC ||
+                 (cfg->sched == RL_J_SCHED_SETTING && rl_setting_enum("jobj.sched") == 1);
+    jobj_g.epoch_ms = cfg->epoch_set ? (uint64_t)(cfg->epoch_ms < 0 ? 0 : cfg->epoch_ms)
+                                     : (uint64_t)rl_setting_int("jobj.epoch_ms");
     rl_j_env *e = &jobj_g.main_env;
     e->priv = &jobj_g.main_priv;
     jobj_g.main_priv.handle = 1;

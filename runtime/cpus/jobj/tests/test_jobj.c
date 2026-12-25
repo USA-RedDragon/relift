@@ -2648,6 +2648,48 @@ TEST(jobj_det_interleave_repeats)
     CHECK_EQ(rl_j_thread_count(), 1);
 }
 
+static rl_j_env *boot_cfg(uint32_t sched, bool epoch_set, int64_t epoch, const char *setting)
+{
+    make_prog();
+    if (rl_core_init(&test_guest, &test_cpu) != 0)
+        return NULL;
+    jobj_declare_settings();
+    if (rl_settings_set("jobj.sched", setting) != RL_SETTING_OK || rl_settings_set("jobj.epoch_ms", "7") != RL_SETTING_OK)
+        return NULL;
+    rl_j_config c = config(1u << 20);
+    c.sched = sched;
+    c.epoch_set = epoch_set;
+    c.epoch_ms = epoch;
+    return rl_j_init(&prog, &c) == 0 ? rl_j_main_env() : NULL;
+}
+
+TEST(jobj_config_deterministic_wins_over_the_setting)
+{
+    CHECK(boot_cfg(RL_J_SCHED_DETERMINISTIC, true, 9000, "free") != NULL);
+    CHECK(jobj_g.det);
+    CHECK_EQ(rl_j_time_ms(), 9000);
+}
+
+TEST(jobj_config_free_wins_over_the_setting)
+{
+    CHECK(boot_cfg(RL_J_SCHED_FREE, false, 0, "deterministic") != NULL);
+    CHECK(!jobj_g.det);
+}
+
+TEST(jobj_config_zero_takes_the_settings)
+{
+    CHECK(boot_cfg(RL_J_SCHED_SETTING, false, 0, "deterministic") != NULL);
+    CHECK(jobj_g.det);
+    CHECK_EQ(rl_j_time_ms(), 7);
+}
+
+TEST(jobj_config_epoch_wins_over_the_setting)
+{
+    CHECK(boot_cfg(RL_J_SCHED_SETTING, true, 0, "deterministic") != NULL);
+    CHECK(jobj_g.det);
+    CHECK_EQ(rl_j_time_ms(), 0);
+}
+
 static volatile int spin_flag;
 
 static bool spin_until_flag(rl_j_env *e, long limit)

@@ -286,6 +286,19 @@ typedef void rl_j_stack_walker(rl_j_env *e, void (*each)(void *user, const rl_j_
  */
 typedef void rl_j_root_scanner(rl_j_env *e, void (*mark)(rl_j_ref r));
 
+/** @brief How Java threads are scheduled (rl_j_config.sched). */
+enum rl_j_sched {
+    /** @brief Take the jobj.sched setting (free unless the user chose deterministic). */
+    RL_J_SCHED_SETTING = 0,
+    /** @brief Java threads run on host threads. */
+    RL_J_SCHED_FREE = 1,
+    /**
+     * @brief Every Java thread is a fiber of the host thread that called rl_j_init, with a virtual clock, so a run
+     * with the same input repeats exactly.
+     */
+    RL_J_SCHED_DETERMINISTIC = 2,
+};
+
 /** @brief Startup configuration. */
 typedef struct rl_j_config {
     /** @brief Heap limit in bytes (Runtime.totalMemory); Java ME profiles set 200 KiB to 4 MiB. */
@@ -298,6 +311,14 @@ typedef struct rl_j_config {
     rl_j_uncaught_fn *uncaught;
     rl_j_stack_walker *walker;
     rl_j_root_scanner *scanner;
+    /** @brief enum rl_j_sched: an explicit mode wins over the jobj.sched setting; 0 takes the setting. */
+    uint32_t sched;
+    /**
+     * @brief With epoch_set, the deterministic clock's start in milliseconds since 1970, winning over the
+     * jobj.epoch_ms setting; without it the setting applies.
+     */
+    bool epoch_set;
+    int64_t epoch_ms;
 } rl_j_config;
 
 /**
