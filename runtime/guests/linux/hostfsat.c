@@ -111,6 +111,17 @@ int64_t hfa_listmount(const void *req, uint64_t *ids, size_t nr, uint32_t flags)
     return r < 0 ? fail() : r;
 }
 
+int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags)
+{
+    long r = syscall(SYS_fanotify_init, flags, event_f_flags);
+    return r < 0 ? fail() : r;
+}
+
+int64_t hfa_fanotify_mark(int fd, uint32_t flags, uint64_t mask, int dirfd, const char *path)
+{
+    return syscall(SYS_fanotify_mark, fd, flags, mask, dirfd < 0 ? AT_FDCWD : dirfd, path) < 0 ? fail() : 0;
+}
+
 #else
 
 #if defined(__APPLE__)
@@ -159,6 +170,23 @@ int64_t hfa_fileattr(bool set, int fd, const char *path, bool nofollow, hfa_attr
 #endif
 
 int64_t hfa_open_path(int dir, const char *path, bool nofollow) { return hio_open(dir, path, L_O_RDONLY | (nofollow ? L_O_NOFOLLOW : 0), 0); }
+
+int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags)
+{
+    (void)flags;
+    (void)event_f_flags;
+    return -L_ENOSYS;
+}
+
+int64_t hfa_fanotify_mark(int fd, uint32_t flags, uint64_t mask, int dirfd, const char *path)
+{
+    (void)fd;
+    (void)flags;
+    (void)mask;
+    (void)dirfd;
+    (void)path;
+    return -L_ENOSYS;
+}
 
 int64_t hfa_mnt_id(int fd, const char *path, bool follow, bool unique, uint64_t *id)
 {

@@ -80,7 +80,7 @@ static uint32_t str(uint32_t a, const char *s)
     return a;
 }
 
-static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4)
+static int64_t sys6(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5)
 {
     rl_x86_regs r;
     rl_x86_regs_get(c, &r);
@@ -90,12 +90,14 @@ static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2
     r.edx = a2;
     r.esi = a3;
     r.edi = a4;
-    r.ebp = 0;
+    r.ebp = a5;
     rl_x86_regs_set(c, &r);
     int rc = rl_int80(c, rl_mem_base());
     rl_x86_regs_get(c, &r);
     return rc == RL_PENDING ? INT64_MIN : r.eax >= 0xfffff000u ? (int64_t)(int32_t)r.eax : (int64_t)r.eax;
 }
+
+static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4) { return sys6(c, nr, a0, a1, a2, a3, a4, 0); }
 
 #define S0(c, nr) sys(c, nr, 0, 0, 0, 0, 0)
 #define S1(c, nr, a) sys(c, nr, (uint32_t)(a), 0, 0, 0, 0)
@@ -535,4 +537,24 @@ TEST(i386_newer_at_calls_sign_extend_the_dirfd)
     CHECK_EQ(S3(c, I386_open_by_handle_at, 999, M + 0x200, 0), -L_EBADF);
     CHECK_EQ(S4(c, I386_removexattrat, 0xffffff9cu, str(M, "f"), 2, str(M + 0x20, "user.a")), -L_EINVAL);
     CHECK_EQ(S4(c, I386_statmount, M + 0x400, M + 0x500, 0x1000, 1), -L_EINVAL);
+}
+
+TEST(i386_fanotify_mark_takes_its_mask_in_two_words)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(S1(c, I386_userfaultfd, 0), -L_ENOSYS);
+    CHECK_EQ(S2(c, I386_io_uring_setup, 4, M), -L_EPERM);
+    memcpy(at(M), "0123456789", 10);
+    uint32_t iov[4] = { M + 0x40, 4, M + 3, 4 };
+    memcpy(at(M + 0x100), iov, 16);
+    int64_t me = S0(c, I386_getpid);
+    CHECK_EQ(sys6(c, I386_process_vm_readv, (uint32_t)me, M + 0x100, 1, M + 0x108, 1, 0), 4);
+    CHECK(memcmp(at(M + 0x40), "3456", 4) == 0);
+    int64_t g = S2(c, I386_fanotify_init, 0x200 | 0x400 | 0x800 | 0x2, 0);
+    if (g < 0)
+        return;
+    CHECK_EQ(sys6(c, I386_fanotify_mark, (uint32_t)g, 1, 0x100, 0, 0xffffff9cu, str(M + 0x200, ".")), 0);
+    CHECK_EQ(sys6(c, I386_fanotify_mark, (uint32_t)g, 1, 0, 0, 0xffffff9cu, str(M + 0x200, ".")), -L_EINVAL);
 }

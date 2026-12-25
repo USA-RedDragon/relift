@@ -1549,4 +1549,137 @@ TEST(listmount_and_statmount_read_the_mounts)
     memcpy(at(M), req, 32);
     CHECK_EQ(S4(c, NR_statmount, M, M + 0x800, 0x700, 0), -L_EINVAL);
 }
+TEST(fanotify_groups_and_marks_follow_the_host_kernel)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    drop_caps(c);
+    const uint32_t NOTIF = 0, FID_NAME = 0x200 | 0x400 | 0x800, NB = 0x2, CX = 0x1;
+    CHECK_EQ(S2(c, NR_fanotify_init, NOTIF, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_fanotify_init, 0x4 | FID_NAME, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_fanotify_init, 0x10 | FID_NAME, 0), -L_EPERM);
+    int64_t host = -L_ENOSYS;
+#if defined(__linux__)
+    long hr = syscall(SYS_fanotify_init, FID_NAME | NB | CX, O_RDONLY);
+    host = hr >= 0 ? 0 : -(int64_t)lx_errno(errno);
+    if (hr >= 0)
+        close((int)hr);
+#endif
+    int64_t g = S2(c, NR_fanotify_init, FID_NAME | NB | CX, 0);
+    if (host < 0) {
+        CHECK_EQ(g, host);
+        CHECK_EQ(S2(c, NR_fanotify_init, FID_NAME, 0x40000000), -L_EINVAL);
+        return;
+    }
+    CHECK(g >= 3);
+    CHECK_EQ(S4(c, NR_fcntl, g, L_F_GETFD, 0, 0), 1);
+    CHECK(S4(c, NR_fcntl, g, L_F_GETFL, 0, 0) & L_O_NONBLOCK);
+    CHECK_EQ(S2(c, NR_fanotify_init, FID_NAME, 0x40000000), -L_EINVAL);
+    const uint64_t DOT = str(M, "."), NOFILE = str(M + 0x20, "nofile"), F = str(M + 0x40, "f");
+    const uint64_t CREATE = 0x100, ONDIR = 0x40000000;
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1, CREATE | ONDIR, (uint64_t)-100, DOT), 0);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1 | 0x10, CREATE, (uint64_t)-100, DOT), -L_EPERM);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1 | 0x100, CREATE, (uint64_t)-100, DOT), -L_EPERM);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 0x80000000u, CREATE, (uint64_t)-100, DOT), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1, CREATE, (uint64_t)-100, NOFILE), -L_ENOENT);
+    int64_t f = gopen(c, "f", L_O_RDONLY);
+    CHECK_EQ(sys(c, NR_fanotify_mark, f, 1, CREATE, (uint64_t)-100, DOT), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fanotify_mark, 999, 1, CREATE, (uint64_t)-100, DOT), -L_EBADF);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1, 0, (uint64_t)-100, DOT), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 1 | 2, CREATE, (uint64_t)-100, DOT), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fanotify_mark, g, 2, CREATE, (uint64_t)-100, F), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_read, g, M + 0x400, 4096, 0, 0), -L_EAGAIN);
+    CHECK(gopen(c, "g", L_O_CREAT | L_O_RDWR) >= 3);
+    int64_t n = sys(c, NR_read, g, M + 0x400, 4096, 0, 0);
+    CHECK(n >= 24);
+    uint32_t len;
+    uint64_t mask;
+    int32_t efd;
+    memcpy(&len, at(M + 0x400), 4);
+    memcpy(&mask, at(M + 0x408), 8);
+    memcpy(&efd, at(M + 0x410), 4);
+    CHECK_EQ(len, n);
+    CHECK_EQ(mask, CREATE);
+    CHECK_EQ(efd, -1);
+    CHECK_EQ(sys(c, NR_write, g, M + 0x400, 8, 0, 0), -L_EINVAL);
+}
+
+TEST(process_vm_calls_copy_within_the_process_and_refuse_others)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t me = S0(c, NR_getpid);
+    memcpy(at(M), "0123456789abcdef", 16);
+    memset(at(M + 0x40), 0, 16);
+    put_iov(M + 0x100, M + 0x40, 8, 0, 0);
+    put_iov(M + 0x120, M + 2, 8, 0, 0);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1, M + 0x120, 1, 0), 8);
+    CHECK(memcmp(at(M + 0x40), "23456789", 8) == 0);
+    put_iov(M + 0x140, M + 0x40, 16, 0, 0);
+    put_iov(M + 0x160, M, 4, 8, 4);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x140, 1, M + 0x160, 2, 0), 4);
+    put_iov(M + 0x180, 8, 4, 0, 0);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x140, 1, M + 0x180, 1, 0), -L_EFAULT);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x180, 1, M + 0x120, 1, 0), -L_EFAULT);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1, M + 0x120, 1, 1), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, 999999, M + 0x100, 1, M + 0x120, 1, 0), -L_ESRCH);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 1025, M + 0x120, 1, 0), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, M + 0x100, 0, M + 0x120, 1, 0), 0);
+    CHECK_EQ(sys6(c, NR_process_vm_readv, me, 8, 1, M + 0x120, 1, 0), -L_EFAULT);
+#if !defined(_WIN32)
+    int64_t other = sys6(c, NR_process_vm_readv, getppid(), M + 0x100, 1, M + 0x120, 1, 0);
+    CHECK_EQ(other, -L_EPERM);
+#endif
+    memcpy(at(M + 0x200), "WXYZ", 4);
+    put_iov(M + 0x1a0, M + 0x200, 4, 0, 0);
+    put_iov(M + 0x1c0, M + 0x40, 4, 0, 0);
+    CHECK_EQ(sys6(c, NR_process_vm_writev, me, M + 0x1a0, 1, M + 0x1c0, 1, 0), 4);
+    CHECK(memcmp(at(M + 0x40), "WXYZ", 4) == 0);
+}
+
+TEST(calls_relift_cannot_honor_get_the_kernels_own_refusal)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    CHECK_EQ(S1(c, NR_userfaultfd, 0), -L_ENOSYS);
+    CHECK_EQ(S1(c, NR_userfaultfd, 1), -L_ENOSYS);
+    CHECK_EQ(S1(c, NR_memfd_secret, 0), -L_ENOSYS);
+    CHECK_EQ(S1(c, NR_memfd_secret, 1), -L_ENOSYS);
+    CHECK_EQ(sys(c, NR_kexec_file_load, (uint64_t)-1, (uint64_t)-1, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_io_uring_setup, 4, M), -L_EPERM);
+    CHECK_EQ(S2(c, NR_io_uring_setup, 0, 8), -L_EPERM);
+    int64_t f = gopen(c, "f", L_O_RDONLY);
+    CHECK_EQ(sys6(c, NR_io_uring_enter, 999, 0, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys6(c, NR_io_uring_enter, f, 0, 0, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(sys6(c, NR_io_uring_enter, (uint64_t)-1, 0, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys6(c, NR_io_uring_enter, f, 0, 0, 0x100, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_io_uring_register, 999, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_io_uring_register, f, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_io_uring_register, (uint64_t)-1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_io_uring_register, f, 99, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_landlock_create_ruleset, 0, 0, 1, 0), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_landlock_create_ruleset, M, 24, 0, 0), -L_ENOTSUP);
+    uint8_t attr[136];
+    memset(attr, 0, sizeof attr);
+    uint32_t type = 1, size = sizeof attr;
+    memcpy(attr, &type, 4);
+    memcpy(attr + 4, &size, 4);
+    memcpy(at(M + 0x100), attr, sizeof attr);
+    CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0x100), -L_EINVAL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, (uint64_t)-1, (uint64_t)-1, (uint64_t)-1, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_perf_event_open, 8, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_EFAULT);
+    size = 1;
+    memcpy(at(M + 0x104), &size, 4);
+    CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_E2BIG);
+    drop_caps(c);
+    CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_EACCES);
+}
 #endif

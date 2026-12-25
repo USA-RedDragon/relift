@@ -24,6 +24,18 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_fanotify_init = 262,
+    NR_fanotify_mark = 263,
+    NR_process_vm_readv = 270,
+    NR_process_vm_writev = 271,
+    NR_userfaultfd = 282,
+    NR_memfd_secret = 447,
+    NR_perf_event_open = 241,
+    NR_kexec_file_load = 294,
+    NR_io_uring_setup = 425,
+    NR_io_uring_enter = 426,
+    NR_io_uring_register = 427,
+    NR_landlock_create_ruleset = 444,
     NR_name_to_handle_at = 264,
     NR_open_by_handle_at = 265,
     NR_open_tree = 428,
@@ -85,6 +97,18 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_fanotify_init = 300,
+    X64_fanotify_mark = 301,
+    X64_process_vm_readv = 310,
+    X64_process_vm_writev = 311,
+    X64_userfaultfd = 323,
+    X64_memfd_secret = 447,
+    X64_perf_event_open = 298,
+    X64_kexec_file_load = 320,
+    X64_io_uring_setup = 425,
+    X64_io_uring_enter = 426,
+    X64_io_uring_register = 427,
+    X64_landlock_create_ruleset = 444,
     X64_name_to_handle_at = 303,
     X64_open_by_handle_at = 304,
     X64_open_tree = 428,
@@ -186,6 +210,17 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_fanotify_init = 338,
+    I386_fanotify_mark = 339,
+    I386_process_vm_readv = 347,
+    I386_process_vm_writev = 348,
+    I386_userfaultfd = 374,
+    I386_memfd_secret = 447,
+    I386_perf_event_open = 336,
+    I386_io_uring_setup = 425,
+    I386_io_uring_enter = 426,
+    I386_io_uring_register = 427,
+    I386_landlock_create_ruleset = 444,
     I386_name_to_handle_at = 341,
     I386_open_by_handle_at = 342,
     I386_open_tree = 428,
@@ -337,6 +372,12 @@ void lx_pipe_made(int r, int w);
  * delivered before -EINTR returns, as rt_sigsuspend does it.
  */
 int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+
+/** @brief The handler of a call of sys_fsmisc.c (fanotify, process_vm, userfaultfd, memfd_secret, perf_event_open, kexec_file_load, io_uring, landlock) by its neutral id, or NULL. */
+lx_sys_fn *lx_sys_fsmisc_call(uint32_t nr);
+
+/** @brief Turns the host event descriptors in n bytes of fanotify events at b into guest descriptors, in place. */
+void lx_fanotify_events(uint8_t *b, uint64_t n);
 
 /** @brief The handler of a newer *at file call of sys_fsat.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fsat_call(uint32_t nr);

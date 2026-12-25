@@ -544,3 +544,22 @@ TEST(x64_newer_at_calls_reach_the_shared_handlers)
     CHECK_EQ(S4(c, X64_statmount, M + 0x300, M + 0x400, 0x1000, 1), -L_EINVAL);
     CHECK_EQ(S4(c, X64_listmount, M + 0x300, M + 0x400, 8, 4), -L_EINVAL);
 }
+
+TEST(x64_last_file_system_calls_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(S1(c, X64_userfaultfd, 0), -L_ENOSYS);
+    CHECK_EQ(S1(c, X64_memfd_secret, 0), -L_ENOSYS);
+    CHECK_EQ(S2(c, X64_io_uring_setup, 4, M), -L_EPERM);
+    CHECK_EQ(sys(c, X64_io_uring_enter, 999, 0, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(S4(c, X64_io_uring_register, 999, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(S3(c, X64_landlock_create_ruleset, 0, 0, 1), -L_ENOTSUP);
+    CHECK_EQ(sys(c, X64_kexec_file_load, (uint64_t)-1, (uint64_t)-1, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, X64_perf_event_open, M, 0, (uint64_t)-1, (uint64_t)-1, 0x100, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_process_vm_readv, S0(c, X64_getpid), M, 1, M, 1, 1), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_process_vm_writev, 999999, M, 0, M, 0, 0), 0);
+    CHECK_EQ(S2(c, X64_fanotify_init, 0x4 | 0x200, 0), -L_EPERM);
+    CHECK_EQ(sys(c, X64_fanotify_mark, 999, 0x80000000u, 0x100, (uint64_t)-100, str(M, "."), 0) < 0, 1);
+}

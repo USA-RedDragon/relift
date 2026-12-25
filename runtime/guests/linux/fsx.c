@@ -465,7 +465,19 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_removexattrat:
     case NR_open_tree_attr:
     case NR_file_getattr:
-    case NR_file_setattr: return lx_sys_fs_call(nr);
+    case NR_file_setattr:
+    case NR_fanotify_init:
+    case NR_fanotify_mark:
+    case NR_process_vm_readv:
+    case NR_process_vm_writev:
+    case NR_userfaultfd:
+    case NR_memfd_secret:
+    case NR_perf_event_open:
+    case NR_kexec_file_load:
+    case NR_io_uring_setup:
+    case NR_io_uring_enter:
+    case NR_io_uring_register:
+    case NR_landlock_create_ruleset: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

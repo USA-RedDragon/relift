@@ -67,6 +67,10 @@ typedef struct lx_fd {
 #define LX_RECORDS_PIDFD 4
 /** @brief It is a path descriptor (O_PATH) of open_tree or open_by_handle_at (sys_fsat.c): read and write are EBADF. */
 #define LX_RECORDS_OPATH 5
+/** @brief It is a fanotify group made with CAP_SYS_ADMIN (sys_fsmisc.c): event descriptors in what it reads become guest descriptors. */
+#define LX_RECORDS_FANOTIFY 6
+/** @brief It is a fanotify group made without CAP_SYS_ADMIN: inode marks only. */
+#define LX_RECORDS_FANOTIFY_UNPRIV 7
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

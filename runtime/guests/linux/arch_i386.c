@@ -1324,6 +1324,17 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_pidfd_open: id = NR_pidfd_open; break;
     case I386_pidfd_getfd: id = NR_pidfd_getfd; break;
     case I386_pivot_root: id = NR_pivot_root; break;
+    case I386_fanotify_init: id = NR_fanotify_init; break;
+    case I386_fanotify_mark: id = NR_fanotify_mark; break;
+    case I386_process_vm_readv: id = NR_process_vm_readv; break;
+    case I386_process_vm_writev: id = NR_process_vm_writev; break;
+    case I386_userfaultfd: id = NR_userfaultfd; break;
+    case I386_memfd_secret: id = NR_memfd_secret; break;
+    case I386_perf_event_open: id = NR_perf_event_open; break;
+    case I386_io_uring_setup: id = NR_io_uring_setup; break;
+    case I386_io_uring_enter: id = NR_io_uring_enter; break;
+    case I386_io_uring_register: id = NR_io_uring_register; break;
+    case I386_landlock_create_ruleset: id = NR_landlock_create_ruleset; break;
     case I386_name_to_handle_at: id = NR_name_to_handle_at; break;
     case I386_open_by_handle_at: id = NR_open_by_handle_at; break;
     case I386_open_tree: id = NR_open_tree; break;

@@ -82,6 +82,13 @@ syscalls-arm64	partial	428 467	a path descriptor (O_PATH): the host's own on Lin
 syscalls-arm64	partial	264 265	handles stay valid for the life of the process (relift keeps no file system index, so a handle from another run is ESTALE); the handle type is relift's own
 syscalls-arm64	partial	457 458	on Linux and Android the host's mount namespace is read, as /proc/self/mountinfo shows it; elsewhere one mount, the guest root
 syscalls-arm64	partial	468 469	macOS maps immutable, append-only and nodump to its file flags and keeps no other attribute (other changes EOPNOTSUPP); Windows keeps none (all zero, changes EOPNOTSUPP)
+syscalls-arm64	partial	262 263	the host's fanotify on Linux and Android (ENOSYS elsewhere, as a kernel without it); permission classes (FAN_CLASS_CONTENT, PRE_CONTENT) and FAN_REPORT_PIDFD are EPERM for every caller, so a guest never holds up or reaches host processes; mount and file system marks are EPERM when the guest has its own root
+syscalls-arm64	partial	270 271	copies within the calling process only; another process's memory lives in its own runtime, so it is EPERM, as the kernel answers when ptrace access is denied
+syscalls-arm64	partial	282 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
+syscalls-arm64	partial	241	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
+syscalls-arm64	partial	294	EPERM for every caller: loading a kernel is the host's
+syscalls-arm64	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-arm64	partial	444	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules
 syscalls-x86_64	partial	321	real eBPF cannot run under relift: the kernel's generic checks (E2BIG, EFAULT, EINVAL for an unknown command), then EPERM, as a kernel with unprivileged BPF disabled answers every caller
 syscalls-x86_64	partial	272	a guest root gets a UTS namespace of its own; new mount, pid, network, IPC, cgroup, time and user namespaces are EPERM, and unsharing the descriptor table or working directory in a process with several threads is reported
 syscalls-x86_64	partial	308	joins only the namespaces the program is in (EPERM for another's, EINVAL for its own user namespace, as the kernel); namespace files exist on Linux and Android hosts only
@@ -90,6 +97,13 @@ syscalls-x86_64	partial	428 467	a path descriptor (O_PATH): the host's own on Li
 syscalls-x86_64	partial	303 304	handles stay valid for the life of the process (relift keeps no file system index, so a handle from another run is ESTALE); the handle type is relift's own
 syscalls-x86_64	partial	457 458	on Linux and Android the host's mount namespace is read, as /proc/self/mountinfo shows it; elsewhere one mount, the guest root
 syscalls-x86_64	partial	468 469	macOS maps immutable, append-only and nodump to its file flags and keeps no other attribute (other changes EOPNOTSUPP); Windows keeps none (all zero, changes EOPNOTSUPP)
+syscalls-x86_64	partial	300 301	the host's fanotify on Linux and Android (ENOSYS elsewhere, as a kernel without it); permission classes (FAN_CLASS_CONTENT, PRE_CONTENT) and FAN_REPORT_PIDFD are EPERM for every caller, so a guest never holds up or reaches host processes; mount and file system marks are EPERM when the guest has its own root
+syscalls-x86_64	partial	310 311	copies within the calling process only; another process's memory lives in its own runtime, so it is EPERM, as the kernel answers when ptrace access is denied
+syscalls-x86_64	partial	323 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
+syscalls-x86_64	partial	298	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
+syscalls-x86_64	partial	320	EPERM for every caller: loading a kernel is the host's
+syscalls-x86_64	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-x86_64	partial	444	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules
 syscalls-i386	partial	357	real eBPF cannot run under relift: the kernel's generic checks (E2BIG, EFAULT, EINVAL for an unknown command), then EPERM, as a kernel with unprivileged BPF disabled answers every caller
 syscalls-i386	partial	310	a guest root gets a UTS namespace of its own; new mount, pid, network, IPC, cgroup, time and user namespaces are EPERM, and unsharing the descriptor table or working directory in a process with several threads is reported
 syscalls-i386	partial	346	joins only the namespaces the program is in (EPERM for another's, EINVAL for its own user namespace, as the kernel); namespace files exist on Linux and Android hosts only
@@ -98,3 +112,9 @@ syscalls-i386	partial	428 467	a path descriptor (O_PATH): the host's own on Linu
 syscalls-i386	partial	341 342	handles stay valid for the life of the process (relift keeps no file system index, so a handle from another run is ESTALE); the handle type is relift's own
 syscalls-i386	partial	457 458	on Linux and Android the host's mount namespace is read, as /proc/self/mountinfo shows it; elsewhere one mount, the guest root
 syscalls-i386	partial	468 469	macOS maps immutable, append-only and nodump to its file flags and keeps no other attribute (other changes EOPNOTSUPP); Windows keeps none (all zero, changes EOPNOTSUPP)
+syscalls-i386	partial	338 339	the host's fanotify on Linux and Android (ENOSYS elsewhere, as a kernel without it); permission classes (FAN_CLASS_CONTENT, PRE_CONTENT) and FAN_REPORT_PIDFD are EPERM for every caller, so a guest never holds up or reaches host processes; mount and file system marks are EPERM when the guest has its own root
+syscalls-i386	partial	347 348	copies within the calling process only; another process's memory lives in its own runtime, so it is EPERM, as the kernel answers when ptrace access is denied
+syscalls-i386	partial	374 447	answered as a kernel without the facility (ENOSYS): relift cannot hand faults on guest memory to a guest handler, nor take guest pages out of the host's direct map
+syscalls-i386	partial	336	answered as a kernel with kernel.perf_event_paranoid=3 and no PMU for the event: EACCES without CAP_PERFMON, else the attribute checks then ENOENT; relift has no guest performance counters
+syscalls-i386	partial	425 426 427	answered as a kernel with kernel.io_uring_disabled=2: io_uring_setup is EPERM, so no ring exists and io_uring_enter and io_uring_register give the kernel's EBADF, EOPNOTSUPP and EINVAL
+syscalls-i386	partial	444	answered as a kernel that did not enable Landlock at boot (EOPNOTSUPP): relift does not enforce Landlock rules

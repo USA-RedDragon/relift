@@ -1068,6 +1068,8 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (w < 0)
         return w;
     int64_t r = hio_read(h, mem + a[1], n);
+    if (r > 0 && lx_io_fd((int)a[0])->records == LX_RECORDS_FANOTIFY)
+        lx_fanotify_events(mem + a[1], (uint64_t)r);
     if (r > 0)
         records_order(lx_io_fd((int)a[0])->records, mem + a[1], (uint64_t)r);
     return r;

@@ -44,4 +44,10 @@ int64_t hfa_statmount(const void *req, void *buf, size_t size, uint32_t flags);
 /** @brief listmount(2) on the host with the request req into ids (nr of them): the count or -errno; -ENOSYS on a host without it. */
 int64_t hfa_listmount(const void *req, uint64_t *ids, size_t nr, uint32_t flags);
 
+/** @brief fanotify_init(2) on the host for a group the caller has already checked: the host descriptor or -errno; -ENOSYS on a host without fanotify, as a kernel built without it. */
+int64_t hfa_fanotify_init(uint32_t flags, uint32_t event_f_flags);
+
+/** @brief fanotify_mark(2) on the host group fd for the absolute host path (NULL: host descriptor dirfd itself, or the working directory when dirfd is negative): 0 or -errno; -ENOSYS on a host without fanotify. */
+int64_t hfa_fanotify_mark(int fd, uint32_t flags, uint64_t mask, int dirfd, const char *path);
+
 #endif
