@@ -188,6 +188,22 @@ fn the_n64_has_one_controller_with_a_stick_and_c_buttons() {
 }
 
 #[test]
+fn the_ps3_has_seven_dualshock_3_ports_with_the_keyboard_on_the_first() {
+    let s = native_ports("ps3").unwrap();
+    assert_eq!(s.ports().len(), 7);
+    for p in s.ports() {
+        assert_eq!(p.controls.len(), 20, "{}", p.id);
+    }
+    let b = Bindings::defaults(&s);
+    assert_eq!(b.get("p1", "cross").unwrap().len(), 2);
+    assert_eq!(b.get("p2", "cross").unwrap().len(), 1);
+    assert_eq!(
+        b.get("p1", "l2").unwrap()[0].to_string(),
+        "gamepad:left_trigger"
+    );
+}
+
+#[test]
 fn generated_c_files_are_current() {
     check_file(
         "n64/ports_gen.c",
@@ -219,6 +235,10 @@ fn generated_c_files_are_current() {
     check_file(
         "3ds/ports_gen.c",
         native_c_file("3ds", "rl_3ds_ports").unwrap(),
+    );
+    check_file(
+        "ps3/ports_gen.c",
+        native_c_file("ps3", "rl_ps3_ports").unwrap(),
     );
     let mut sms = String::new();
     for (platform, symbol) in [

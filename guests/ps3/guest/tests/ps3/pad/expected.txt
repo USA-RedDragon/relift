@@ -1,0 +1,25 @@
+init 0 again 80121103
+info max 7 connected 1
+port 0 status 1 ids 054c:0268
+port 1 status 0
+info2 port 0 status 1 capability 17 type 0 setting 0
+capability rc 0 info 17
+port 1 data rc 80121107 bad port rc 80121102
+press mode set 0 reads 1
+extra rc 0 len 20 type 0 word1 007a
+buttons at start 0000 0000
+unchanged len 0
+buttons cross
+cross pressure 255 len 20
+buttons none
+buttons l2
+l2 pressure 191 cross 0
+left stick up
+buttons none
+left stick centre
+buttons square
+buttons none
+buttons start
+buttons none
+button changes 8 started 1
+reads with data at least changes 1 end 0

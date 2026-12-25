@@ -505,10 +505,55 @@ const CTR_PAD: &[Row] = &[
     ("cstick_y", X, "C-stick vertical", "gamepad:right_y"),
 ];
 
+const T: ControlKind = ControlKind::Trigger;
+
+const DS3_PAD: &[Row] = &[
+    ("cross", B, "Cross", "gamepad:south,key:k"),
+    ("circle", B, "Circle", "gamepad:east,key:l"),
+    ("square", B, "Square", "gamepad:west,key:j"),
+    ("triangle", B, "Triangle", "gamepad:north,key:i"),
+    ("l1", B, "L1", "gamepad:left_shoulder,key:q"),
+    ("r1", B, "R1", "gamepad:right_shoulder,key:e"),
+    ("l2", T, "L2", "gamepad:left_trigger,key:z"),
+    ("r2", T, "R2", "gamepad:right_trigger,key:c"),
+    ("l3", B, "L3", "gamepad:left_stick,key:left_shift"),
+    ("r3", B, "R3", "gamepad:right_stick,key:right_shift"),
+    ("start", B, "Start", "gamepad:start,key:enter"),
+    ("select", B, "Select", "gamepad:back,key:backspace"),
+    ("up", B, "D-pad up", "gamepad:dpad_up,key:up"),
+    ("down", B, "D-pad down", "gamepad:dpad_down,key:down"),
+    ("left", B, "D-pad left", "gamepad:dpad_left,key:left"),
+    ("right", B, "D-pad right", "gamepad:dpad_right,key:right"),
+    (
+        "lstick_x",
+        X,
+        "Left stick horizontal",
+        "gamepad:left_x,key:d+,key:a-",
+    ),
+    (
+        "lstick_y",
+        X,
+        "Left stick vertical",
+        "gamepad:left_y,key:w+,key:s-",
+    ),
+    (
+        "rstick_x",
+        X,
+        "Right stick horizontal",
+        "gamepad:right_x,mouse:look_x",
+    ),
+    (
+        "rstick_y",
+        X,
+        "Right stick vertical",
+        "gamepad:right_y,mouse:look_y",
+    ),
+];
+
 /// The platform's native ports. Platforms: `switch` (eight players, each a
 /// Pro Controller, plus touch), `gb`, `gbc`, `gba` (one pad), `nds` (one
 /// pad plus touch), `3ds` (one pad with the Circle Pad, the C-stick and ZL
-/// and ZR of the New 3DS, plus touch), `n64` (one controller), and `sms`, `gg`, `sg1000`, `cv` and `msx1`
+/// and ZR of the New 3DS, plus touch), `n64` (one controller), `ps3` (seven DualShock 3 ports, the keyboard and mouse on the first), and `sms`, `gg`, `sg1000`, `cv` and `msx1`
 /// (one pad with the console's own buttons: Pause and Reset on a Master
 /// System, Start on a Game Gear, Pause on an SG-1000; the ColecoVision
 /// controller has a stick, two fire buttons and a twelve-key keypad), and
@@ -555,6 +600,16 @@ pub fn native_ports(platform: &str) -> Result<PortSet, Error> {
             Port::new("p1", "Nintendo 64 controller", controls(&[N64_PAD], true))
                 .labeled("Player 1"),
         ],
+        "ps3" => (1..=7u8)
+            .map(|n| {
+                Port::new(
+                    &format!("p{n}"),
+                    "DualShock 3",
+                    controls(&[DS3_PAD], n == 1),
+                )
+                .labeled(&format!("Player {n}"))
+            })
+            .collect(),
         other => {
             return Err(Error::BadDeclaration {
                 source: "native ports".to_string(),

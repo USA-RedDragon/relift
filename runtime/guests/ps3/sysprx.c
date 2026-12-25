@@ -7,10 +7,12 @@
  * them. A call through a stub reaches the import's code address, which no
  * lifted code covers: the PowerPC layer's miss hook answers addresses in
  * the window only, with the import's implementation here by FNID (cellGcmSys
- * and the video-out functions of cellSysutil in gcm.c), and an FNID with
+ * and the video-out functions of cellSysutil in gcm.c, cellPad of sys_io in
+ * pad.c, the system event callbacks of cellSysutil in sysutil.c), and an FNID with
  * none stops the program with its library and FNID. The RSX callback's code
  * address (rsx.h) is answered the same way.
  */
+#include "pad.h"
 #include "ps3.h"
 #include "ppc.h"
 #include "rsx.h"
@@ -212,6 +214,10 @@ static uint64_t call_import(rl_ctx *c, uint8_t *mem)
             fn = g_table[i].fn;
     if (im && !fn)
         fn = rl_ps3_gcm_import(im->library, im->nid, NULL);
+    if (im && !fn)
+        fn = rl_ps3_pad_import(im->library, im->nid, NULL);
+    if (im && !fn)
+        fn = rl_ps3_sysutil_import(im->library, im->nid, NULL);
     if (!im && c->pc == RL_PS3_RSX_CALLBACK_CODE)
         fn = rl_ps3_rsx_callback;
     if (!fn)

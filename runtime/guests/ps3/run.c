@@ -5,6 +5,7 @@
  * the SPU local store mirrors, the lifted units, and the call of the entry
  * descriptor's code with its TOC in r2 until the process exits.
  */
+#include "pad.h"
 #include "ps3.h"
 #include "ppc.h"
 #include "rsx.h"
@@ -142,6 +143,8 @@ static int start(const rl_unit *ppu, const rl_unit *const *spu, const uint8_t *e
     uint32_t desc = 0;
     rl_ps3_memory_reset();
     rl_ps3_rsx_reset();
+    rl_ps3_pad_reset();
+    rl_ps3_sysutil_reset();
     if (!rl_ps3_load(elf, len, &lo, &hi, &desc) || !rl_ps3_map(STACK_BASE, STACK_SIZE + TLS_SIZE) ||
         !rl_ps3_map(RL_PS3_SPU_LS_BASE, (uint64_t)RL_PS3_SPU_MAX * RL_PS3_SPU_LS_STRIDE))
         return 64 + 3;

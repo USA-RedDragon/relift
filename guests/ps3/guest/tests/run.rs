@@ -5,7 +5,8 @@
 //! putllc on the SPUs and lwarx and stwcx. on the PPU) and our own threads
 //! program (PPU threads and the LV2 wait objects), and our own rsx_clear
 //! (the GCM command buffer through the RSX puller: clears and flips whose
-//! presented frames are read back exactly). The file each writes
+//! presented frames are read back exactly), and our own pad program (cellPad
+//! read once a frame, driven by an input script). The file each writes
 //! under `/dev_hdd0` must equal its expected text. Nothing is interpreted:
 //! code discovery missed stops the run with a named report, which fails the
 //! test.
@@ -18,6 +19,7 @@ const PPU_ELF: &[u8] = include_bytes!("ps3/hello_spu_simd.elf");
 const SYNC_ELF: &[u8] = include_bytes!("ps3/spu_sync/spu_sync.elf");
 const THREADS_ELF: &[u8] = include_bytes!("ps3/threads/threads.elf");
 const RSX_CLEAR_ELF: &[u8] = include_bytes!("ps3/rsx_clear/rsx_clear.elf");
+const PAD_ELF: &[u8] = include_bytes!("ps3/pad/pad.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -183,12 +185,18 @@ fn build(name: &str, elf_bytes: &[u8]) -> (PathBuf, PathBuf) {
 
 /// Runs the harness bin on elf in the fresh run directory root.
 fn run_in(bin: &Path, elf: &Path, root: PathBuf) -> Run {
+    run_with(bin, elf, root, &[])
+}
+
+/// As [`run_in`] with extra environment variables.
+fn run_with(bin: &Path, elf: &Path, root: PathBuf, env: &[(&str, &str)]) -> Run {
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("dev_hdd0/tmp")).expect("makes the run dir");
     let mut child = relift_proc::command(bin)
         .arg(elf)
         .arg(&root)
         .env("RELIFT_AUDIO", "null")
+        .envs(env.iter().copied())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -306,6 +314,34 @@ fn ppu_threads_and_lv2_sync_give_the_same_totals_on_every_run() {
         let _ = std::fs::remove_dir_all(&r.dir);
     }
 }
+/// The input script the pad program reads: cross, then L2 three quarters with the left stick up, square, and Start
+/// pressed and released, which ends it. Steps are 20 vsyncs apart, so the program, reading once a frame, sees each.
+const PAD_SCRIPT: &str =
+    "30+20:p1.cross,70+20:p1.l2=0.75,70+20:p1.lstick_y=1,110+20:p1.square,150+20:p1.start";
+
+#[test]
+fn the_pad_program_logs_the_input_scripts_button_changes() {
+    let (bin, elf) = build("pad", PAD_ELF);
+    let r = run_with(
+        &bin,
+        &elf,
+        elf.with_file_name("root"),
+        &[("RELIFT_INPUT_SCRIPT", PAD_SCRIPT)],
+    );
+    let got = std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/pad.txt")).unwrap_or_else(|e| {
+        panic!(
+            "no output file ({e}); status {:?}; stderr:\n{}",
+            r.status, r.stderr
+        )
+    });
+    assert!(
+        got == include_str!("ps3/pad/expected.txt"),
+        "the file differs; stderr:\n{}\n{got}",
+        r.stderr
+    );
+    assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
+}
+
 /// The colours rsx_clear clears its three frames to, as the presenter gets them (RGB).
 const RSX_CLEAR_COLOURS: [[u8; 3]; 3] =
     [[0xFF, 0x00, 0x00], [0x00, 0xFF, 0x00], [0x20, 0x40, 0xC0]];
