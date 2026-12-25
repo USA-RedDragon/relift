@@ -46,10 +46,20 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **ios** | all | **12** | **2** | **0** | **0** | **10** | **100%** |
 | jaguar | formats | 6 | 0 | 0 | 6 | 0 | 0% |
 | **jaguar** | all | **6** | **0** | **0** | **6** | **0** | **0%** |
+| linux | isa-mips32r2 | 169 | 0 | 0 | 169 | 0 | 0% |
+| linux | isa-mips64r2 | 212 | 0 | 0 | 212 | 0 | 0% |
+| linux | isa-rv32gc | 147 | 0 | 0 | 147 | 0 | 0% |
+| linux | isa-rv64gc | 193 | 0 | 0 | 193 | 0 | 0% |
+| linux | syscalls-arm | 428 | 0 | 0 | 423 | 5 | 0% |
 | linux | syscalls-arm64 | 324 | 138 | 4 | 180 | 2 | 42% |
 | linux | syscalls-i386 | 459 | 142 | 2 | 294 | 21 | 32% |
+| linux | syscalls-mips-n32 | 397 | 0 | 0 | 384 | 13 | 0% |
+| linux | syscalls-mips-n64 | 372 | 0 | 0 | 359 | 13 | 0% |
+| linux | syscalls-mips-o32 | 443 | 0 | 0 | 408 | 35 | 0% |
+| linux | syscalls-riscv32 | 316 | 0 | 0 | 314 | 2 | 0% |
+| linux | syscalls-riscv64 | 326 | 0 | 0 | 324 | 2 | 0% |
 | linux | syscalls-x86_64 | 382 | 128 | 2 | 234 | 18 | 35% |
-| **linux** | all | **1165** | **408** | **8** | **708** | **41** | **36%** |
+| **linux** | all | **4168** | **408** | **8** | **3641** | **111** | **10%** |
 | lynx | formats | 4 | 0 | 0 | 4 | 0 | 0% |
 | **lynx** | all | **4** | **0** | **0** | **4** | **0** | **0%** |
 | macos | bsd-syscalls | 558 | 49 | 19 | 386 | 104 | 10% |
@@ -404,7 +414,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | genesis | 555 | 412 | 13 | 130 | 0 / 0 / 6 | modes Kabuto hardware notes: 28, modes Hardware issues: 21, modes Cartridge slot: 10 |
 | ios | 2 | 2 | 0 | 0 | 0 / 0 / 0 |  |
 | jaguar | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
-| linux | 1124 | 408 | 8 | 708 | 1 / 0 / 4 | syscalls-i386 file system: 130, syscalls-x86_64 file system: 107, syscalls-i386 process: 87 |
+| linux | 4057 | 408 | 8 | 3641 | 1 / 0 / 4 | syscalls-arm file system: 179, syscalls-mips-o32 file system: 175, syscalls-mips-n32 file system: 166 |
 | lynx | 4 | 0 | 0 | 4 | 0 / 0 / 0 | formats Formats: 4 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
 | n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
@@ -634,6 +644,122 @@ Status read from: 50 `coverage:` marks.
 ### Linux
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest linux" code=false -->
+#### linux `isa-mips32r2`
+
+MIPS32 Release 2 user-mode instructions (what the MIPS o32 Linux guest lifts), by the manual's instruction tables. Source: MIPS Architecture For Programmers Volume II-A: The MIPS32 Instruction Set, MD00086 revision 5.04 (2013-12-11), section 3.2 tables 3.1 to 3.17, https://s3-eu-west-1.amazonaws.com/downloads-mips/documents/MD00086-2B-MIPS32BIS-AFP-05.04.pdf, sha256 9a5038e58ef695253bc3eddf971e9db2f89f348c70b5ad9eaf28377c40e81c92. Scope: Every mnemonic of the CPU and FPU tables (3.1 to 3.17) that Release 2 user code can run, the 64-bit FPU (FR=1) and paired-single forms included; a .fmt mnemonic stands for each of its formats. Left out: the Release 3.03 EVA forms, the Release 2.6 PAUSE, JALX (microMIPS and MIPS16e only), the coprocessor 2 tables (no COP2 on a Linux user CPU), the privileged and EJTAG tables (the kernel's). Status is read from relift's code: a mark in the CPU profile that lifts the mnemonic.
+
+Status read from: none.
+
+169 entries: 0 implemented, 0 partial, 169 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CPU Arithmetic Instructions | 23 | 0 | 0 | 23 | 0 |
+| CPU Branch and Jump Instructions | 16 | 0 | 0 | 16 | 0 |
+| CPU Insert/Extract Instructions | 3 | 0 | 0 | 3 | 0 |
+| CPU Instruction Control Instructions | 3 | 0 | 0 | 3 | 0 |
+| CPU Load, Store, and Memory Control Instructions | 17 | 0 | 0 | 17 | 0 |
+| CPU Logical Instructions | 8 | 0 | 0 | 8 | 0 |
+| CPU Move Instructions | 9 | 0 | 0 | 9 | 0 |
+| CPU Shift Instructions | 8 | 0 | 0 | 8 | 0 |
+| CPU Trap Instructions | 14 | 0 | 0 | 14 | 0 |
+| FPU Arithmetic Instructions | 13 | 0 | 0 | 13 | 0 |
+| FPU Branch Instructions | 2 | 0 | 0 | 2 | 0 |
+| FPU Compare Instructions | 1 | 0 | 0 | 1 | 0 |
+| FPU Convert Instructions | 20 | 0 | 0 | 20 | 0 |
+| FPU Load, Store, and Memory Control Instructions | 11 | 0 | 0 | 11 | 0 |
+| FPU Move Instructions | 11 | 0 | 0 | 11 | 0 |
+| Obsolete CPU Branch Instructions | 8 | 0 | 0 | 8 | 0 |
+| Obsolete FPU Branch Instructions | 2 | 0 | 0 | 2 | 0 |
+
+#### linux `isa-mips64r2`
+
+MIPS64 Release 2 user-mode instructions (what the MIPS n32 and n64 Linux guests lift), by the manual's instruction tables. Source: MIPS Architecture For Programmers Volume II-A: The MIPS64 Instruction Set, MD00087 revision 5.04 (2013-12-11), section 3.2 tables 3.1 to 3.17, https://s3-eu-west-1.amazonaws.com/downloads-mips/documents/MD00087-2B-MIPS64BIS-AFP-05.04.pdf, sha256 a20b00c06530e9f03e045963ddd304d0e850d0be33882061ae55b7d77eb8e3c3. Scope: Every mnemonic of the CPU and FPU tables (3.1 to 3.17) that Release 2 user code can run, the 64-bit FPU (FR=1) and paired-single forms included; a .fmt mnemonic stands for each of its formats. Left out: the Release 3.03 EVA forms, the Release 2.6 PAUSE, JALX (microMIPS and MIPS16e only), the coprocessor 2 tables (no COP2 on a Linux user CPU), the privileged and EJTAG tables (the kernel's). Status is read from relift's code: a mark in the CPU profile that lifts the mnemonic.
+
+Status read from: none.
+
+212 entries: 0 implemented, 0 partial, 212 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CPU Arithmetic Instructions | 35 | 0 | 0 | 35 | 0 |
+| CPU Branch and Jump Instructions | 16 | 0 | 0 | 16 | 0 |
+| CPU Insert/Extract Instructions | 11 | 0 | 0 | 11 | 0 |
+| CPU Instruction Control Instructions | 3 | 0 | 0 | 3 | 0 |
+| CPU Load, Store, and Memory Control Instructions | 26 | 0 | 0 | 26 | 0 |
+| CPU Logical Instructions | 8 | 0 | 0 | 8 | 0 |
+| CPU Move Instructions | 9 | 0 | 0 | 9 | 0 |
+| CPU Shift Instructions | 20 | 0 | 0 | 20 | 0 |
+| CPU Trap Instructions | 14 | 0 | 0 | 14 | 0 |
+| FPU Arithmetic Instructions | 13 | 0 | 0 | 13 | 0 |
+| FPU Branch Instructions | 2 | 0 | 0 | 2 | 0 |
+| FPU Compare Instructions | 1 | 0 | 0 | 1 | 0 |
+| FPU Convert Instructions | 20 | 0 | 0 | 20 | 0 |
+| FPU Load, Store, and Memory Control Instructions | 11 | 0 | 0 | 11 | 0 |
+| FPU Move Instructions | 13 | 0 | 0 | 13 | 0 |
+| Obsolete CPU Branch Instructions | 8 | 0 | 0 | 8 | 0 |
+| Obsolete FPU Branch Instructions | 2 | 0 | 0 | 2 | 0 |
+
+#### linux `isa-rv32gc`
+
+RV32GC instructions (RV32IMAFDC with Zicsr and Zifencei), what the riscv32 Linux guest lifts. Source: riscv/riscv-opcodes (BSD-3-Clause), https://github.com/riscv/riscv-opcodes/tree/a97ddb2afb310d34f681ef0e41845a4130b5decb/extensions, commit a97ddb2afb310d34f681ef0e41845a4130b5decb, the files rv_i, rv32_i, rv_m, rv_a, rv_f, rv_d, rv_c, rv32_c, rv32_c_f, rv_c_d, rv_zicsr, rv_zifencei. Scope: Every instruction (not pseudo-instruction) of the extensions G and C give an RV32 user program. Left out: the privileged instructions (MRET, SRET, WFI, SFENCE.VMA: the kernel's), and extensions past GC (B, V, Zfa, Zicond and the rest), which a program built for rv32gc does not use. Status is read from relift's code: a mark in cpus/riscv for each instruction it lifts.
+
+Status read from: none.
+
+147 entries: 0 implemented, 0 partial, 147 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| A | 11 | 0 | 0 | 11 | 0 |
+| C | 24 | 0 | 0 | 24 | 0 |
+| C with D | 4 | 0 | 0 | 4 | 0 |
+| C with F | 4 | 0 | 0 | 4 | 0 |
+| D | 26 | 0 | 0 | 26 | 0 |
+| F | 26 | 0 | 0 | 26 | 0 |
+| I base | 37 | 0 | 0 | 37 | 0 |
+| M | 8 | 0 | 0 | 8 | 0 |
+| Zicsr | 6 | 0 | 0 | 6 | 0 |
+| Zifencei | 1 | 0 | 0 | 1 | 0 |
+
+#### linux `isa-rv64gc`
+
+RV64GC instructions (RV64IMAFDC with Zicsr and Zifencei), what the riscv64 Linux guest lifts. Source: riscv/riscv-opcodes (BSD-3-Clause), https://github.com/riscv/riscv-opcodes/tree/a97ddb2afb310d34f681ef0e41845a4130b5decb/extensions, commit a97ddb2afb310d34f681ef0e41845a4130b5decb, the files rv_i, rv64_i, rv_m, rv64_m, rv_a, rv64_a, rv_f, rv64_f, rv_d, rv64_d, rv_c, rv64_c, rv_c_d, rv_zicsr, rv_zifencei. Scope: Every instruction (not pseudo-instruction) of the extensions G and C give an RV64 user program. Left out: the privileged instructions (MRET, SRET, WFI, SFENCE.VMA: the kernel's), and extensions past GC (B, V, Zfa, Zicond and the rest), which a program built for rv64gc does not use. Status is read from relift's code: a mark in cpus/riscv for each instruction it lifts.
+
+Status read from: none.
+
+193 entries: 0 implemented, 0 partial, 193 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| A | 22 | 0 | 0 | 22 | 0 |
+| C | 33 | 0 | 0 | 33 | 0 |
+| C with D | 4 | 0 | 0 | 4 | 0 |
+| D | 32 | 0 | 0 | 32 | 0 |
+| F | 30 | 0 | 0 | 30 | 0 |
+| I base | 52 | 0 | 0 | 52 | 0 |
+| M | 13 | 0 | 0 | 13 | 0 |
+| Zicsr | 6 | 0 | 0 | 6 | 0 |
+| Zifencei | 1 | 0 | 0 | 1 | 0 |
+
+#### linux `syscalls-arm`
+
+Linux system calls of the 32-bit Arm EABI (armel and armhf). Source: Linux kernel arch/arm/tools/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/arm/tools/syscall.tbl (abis common and eabi), and the private calls of arch/arm/include/uapi/asm/unistd.h (https://github.com/torvalds/linux/blob/v6.18/arch/arm/include/uapi/asm/unistd.h), tag v6.18. Scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+
+Status read from: none.
+
+428 entries: 0 implemented, 0 partial, 423 missing, 5 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 182 | 0 | 0 | 179 | 3 |
+| ipc | 21 | 0 | 0 | 21 | 0 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 31 | 0 | 0 | 31 | 0 |
+| net | 21 | 0 | 0 | 21 | 0 |
+| process | 117 | 0 | 0 | 115 | 2 |
+| signals | 21 | 0 | 0 | 21 | 0 |
+| time | 32 | 0 | 0 | 32 | 0 |
+
 #### linux `syscalls-arm64`
 
 Linux system calls of the arm64 ABI (the generic table). Source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/scripts/syscall.tbl (abis common, 64, renameat, rlimit and memfd_secret, as arch/arm64/kernel/Makefile.syscalls selects them), tag v6.18. Scope: Every number the generic table gives the arm64 native ABI. The 32-bit compat entries (abis 32, time32, stat64) are left out: relift does not run AArch32 programs. Status is read from the handler tables in runtime/guests/linux (the arm64 numbers are the neutral ids every architecture maps to). The ni_syscall numbers are n/a.
@@ -671,6 +797,101 @@ Status read from: the dispatch table in `runtime/guests/linux/arch_i386.c`.
 | process | 134 | 32 | 2 | 87 | 13 |
 | signals | 21 | 13 | 0 | 8 | 0 |
 | time | 37 | 18 | 0 | 18 | 1 |
+
+#### linux `syscalls-mips-n32`
+
+Linux system calls of the MIPS n32 ABI (64-bit MIPS, 32-bit pointers, both endians). Source: Linux kernel arch/mips/kernel/syscalls/syscall_n32.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/mips/kernel/syscalls/syscall_n32.tbl, tag v6.18 (numbers as user space sees them: the table plus the ABI offset 6000, arch/mips/kernel/syscalls/Makefile). Scope: Every number the n32 table lists (6000 and up). Status is read from the n32 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+
+Status read from: none.
+
+397 entries: 0 implemented, 0 partial, 384 missing, 13 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 171 | 0 | 0 | 166 | 5 |
+| ipc | 23 | 0 | 0 | 21 | 2 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 33 | 0 | 0 | 33 | 0 |
+| net | 19 | 0 | 0 | 19 | 0 |
+| process | 98 | 0 | 0 | 93 | 5 |
+| signals | 15 | 0 | 0 | 15 | 0 |
+| time | 35 | 0 | 0 | 34 | 1 |
+
+#### linux `syscalls-mips-n64`
+
+Linux system calls of the MIPS n64 ABI (64-bit MIPS, both endians). Source: Linux kernel arch/mips/kernel/syscalls/syscall_n64.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/mips/kernel/syscalls/syscall_n64.tbl, tag v6.18 (numbers as user space sees them: the table plus the ABI offset 5000, arch/mips/kernel/syscalls/Makefile). Scope: Every number the n64 table lists (5000 and up). Status is read from the n64 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+
+Status read from: none.
+
+372 entries: 0 implemented, 0 partial, 359 missing, 13 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 164 | 0 | 0 | 159 | 5 |
+| ipc | 20 | 0 | 0 | 18 | 2 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 32 | 0 | 0 | 32 | 0 |
+| net | 18 | 0 | 0 | 18 | 0 |
+| process | 96 | 0 | 0 | 91 | 5 |
+| signals | 14 | 0 | 0 | 14 | 0 |
+| time | 25 | 0 | 0 | 24 | 1 |
+
+#### linux `syscalls-mips-o32`
+
+Linux system calls of the MIPS o32 ABI (32-bit MIPS, both endians). Source: Linux kernel arch/mips/kernel/syscalls/syscall_o32.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/mips/kernel/syscalls/syscall_o32.tbl, tag v6.18 (numbers as user space sees them: the table plus the ABI offset 4000, arch/mips/kernel/syscalls/Makefile). Scope: Every number the o32 table lists (4000 and up). Status is read from the o32 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented (sys_ni_syscall, reserved and unused slots) are n/a.
+
+Status read from: none.
+
+443 entries: 0 implemented, 0 partial, 408 missing, 35 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 180 | 0 | 0 | 175 | 5 |
+| ipc | 22 | 0 | 0 | 20 | 2 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 34 | 0 | 0 | 34 | 0 |
+| net | 22 | 0 | 0 | 22 | 0 |
+| process | 123 | 0 | 0 | 98 | 25 |
+| signals | 21 | 0 | 0 | 20 | 1 |
+| time | 38 | 0 | 0 | 36 | 2 |
+
+#### linux `syscalls-riscv32`
+
+Linux system calls of the RISC-V 32-bit ABI (ilp32, the generic table). Source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/scripts/syscall.tbl (abis common, 32, riscv and memfd_secret, as arch/riscv/kernel/Makefile.syscalls selects them), tag v6.18. Scope: Every number the generic table gives rv32. The time32 entries are left out: the kernel does not build them for rv32, which has 64-bit time only. Status is read from the rv32 map in runtime/guests/linux/arch_riscv.c and the shared handlers behind it. The ni_syscall numbers are n/a.
+
+Status read from: none.
+
+316 entries: 0 implemented, 0 partial, 314 missing, 2 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 130 | 0 | 0 | 128 | 2 |
+| ipc | 18 | 0 | 0 | 18 | 0 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 32 | 0 | 0 | 32 | 0 |
+| net | 18 | 0 | 0 | 18 | 0 |
+| process | 85 | 0 | 0 | 85 | 0 |
+| signals | 13 | 0 | 0 | 13 | 0 |
+| time | 17 | 0 | 0 | 17 | 0 |
+
+#### linux `syscalls-riscv64`
+
+Linux system calls of the RISC-V 64-bit ABI (lp64, the generic table). Source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/scripts/syscall.tbl (abis common, 64, riscv, rlimit and memfd_secret, as arch/riscv/kernel/Makefile.syscalls selects them), tag v6.18. Scope: Every number the generic table gives rv64. Status is read from the rv64 map in runtime/guests/linux/arch_riscv.c and the shared handlers behind it. The ni_syscall numbers are n/a.
+
+Status read from: none.
+
+326 entries: 0 implemented, 0 partial, 324 missing, 2 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| file system | 133 | 0 | 0 | 131 | 2 |
+| ipc | 18 | 0 | 0 | 18 | 0 |
+| keys | 3 | 0 | 0 | 3 | 0 |
+| memory | 32 | 0 | 0 | 32 | 0 |
+| net | 18 | 0 | 0 | 18 | 0 |
+| process | 88 | 0 | 0 | 88 | 0 |
+| signals | 13 | 0 | 0 | 13 | 0 |
+| time | 21 | 0 | 0 | 21 | 0 |
 
 #### linux `syscalls-x86_64`
 
