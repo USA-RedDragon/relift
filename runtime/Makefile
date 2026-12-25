@@ -181,6 +181,7 @@ A2600_INC := $(CORE_INC) -Iguests/a2600
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari
+FLOPPY_CHIPS_INC := $(CORE_INC) -Ichips/floppy -Ichips/wd
 SEGACD_INC := $(CORE_INC) -Iguests/segacd
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
@@ -223,6 +224,7 @@ A2600_SRCS := $(wildcard guests/a2600/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
+FLOPPY_CHIPS_SRCS := $(wildcard chips/floppy/*.c chips/wd/*.c)
 SEGACD_SRCS := $(wildcard guests/segacd/*.c)
 X86_SRCS := $(wildcard cpus/x86/*.c)
 X64_SRCS := $(wildcard cpus/x64/*.c)
@@ -240,6 +242,7 @@ A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h)
+FLOPPY_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/floppy/*.h chips/wd/*.h)
 SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
@@ -356,6 +359,7 @@ A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
+FLOPPY_CHIPS_TEST_SRCS := $(wildcard chips/floppy/tests/*.c chips/wd/tests/*.c)
 SEGACD_TEST_SRCS := $(wildcard guests/segacd/tests/*.c)
 X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
 X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
@@ -426,6 +430,7 @@ A2600_OBJS := $(call obj,$(A2600_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
+FLOPPY_CHIPS_OBJS := $(call obj,$(FLOPPY_CHIPS_SRCS))
 SEGACD_OBJS := $(call obj,$(SEGACD_SRCS))
 X86_OBJS := $(call obj,$(X86_SRCS))
 X64_OBJS := $(call obj,$(X64_SRCS))
@@ -521,6 +526,7 @@ A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
+FLOPPY_CHIPS_TEST_OBJS := $(call obj,$(FLOPPY_CHIPS_TEST_SRCS))
 SEGACD_TEST_OBJS := $(call obj,$(SEGACD_TEST_SRCS))
 X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
 X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
@@ -553,6 +559,7 @@ A2600_LIB := $(BUILD)/librelift_a2600.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
+FLOPPY_CHIPS_LIB := $(BUILD)/librelift_chips_floppy.a
 SEGACD_LIB := $(BUILD)/librelift_segacd.a
 X86_LIB := $(BUILD)/librelift_x86.a
 X64_LIB := $(BUILD)/librelift_x64.a
@@ -606,6 +613,7 @@ A2600_TESTS := $(BUILD)/a2600_tests
 CHANNELF_TESTS := $(BUILD)/channelf_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
+FLOPPY_CHIPS_TESTS := $(BUILD)/floppy_chips_tests
 SEGACD_TESTS := $(BUILD)/segacd_tests
 X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
@@ -664,6 +672,7 @@ TESTS += $(A2600_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
+TESTS += $(FLOPPY_CHIPS_TESTS)
 TESTS += $(SEGACD_TESTS)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
@@ -708,6 +717,7 @@ all: $(A2600_LIB)
 all: $(CHANNELF_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
+all: $(FLOPPY_CHIPS_LIB)
 all: $(SEGACD_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
@@ -722,6 +732,7 @@ libs: $(A2600_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
+libs: $(FLOPPY_CHIPS_LIB)
 libs: $(SEGACD_LIB)
 portable: $(PORTABLE)
 
@@ -795,6 +806,9 @@ $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 $(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(CFLAGS) -c $< -o $@
+$(FLOPPY_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -838,6 +852,9 @@ $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(FLOPPY_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1207,6 +1224,7 @@ $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(CHANNELF_LIB): $(CHANNELF_OBJS)
+$(FLOPPY_CHIPS_LIB): $(FLOPPY_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(ATARI_CHIPS_LIB): $(ATARI_CHIPS_OBJS)
@@ -1311,6 +1329,7 @@ $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(cal
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
+$(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
 $(A8_TESTS): $(A8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A8_OBJS) $(ATARI_CHIPS_OBJS)
 $(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS)
@@ -1562,6 +1581,7 @@ TEST_RUN += $(A2600_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
+TEST_RUN += $(FLOPPY_CHIPS_TESTS)
 TEST_RUN += $(SEGACD_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
@@ -1586,6 +1606,9 @@ test-a2600: $(A2600_TESTS)
 .PHONY: test-channelf
 test-channelf: $(CHANNELF_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CHANNELF_TESTS))"
+.PHONY: test-floppy-chips
+test-floppy-chips: $(FLOPPY_CHIPS_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(FLOPPY_CHIPS_TESTS))"
 .PHONY: test-atari-chips
 test-atari-chips: $(ATARI_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(ATARI_CHIPS_TESTS))"
