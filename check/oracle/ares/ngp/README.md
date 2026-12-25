@@ -51,9 +51,10 @@ uses or ships the BIOS, so the oracle departs from a stock ares run:
 
 So the comparison starts at the first instruction of the cartridge, with
 both sides in the same state, and checks the machine, the video chip, the
-TLCS-900/H code and discovery, not the BIOS. Calls the BIOS in C leaves out
-(VECT_SYSFONTSET loads no glyphs, link calls report no link) do the same on
-both sides.
+TLCS-900/H code and discovery, not the BIOS. VECT_SYSFONTSET draws relift's
+own system font (`runtime/guests/ngp/run/sysfont.c`, built into the oracle)
+in the colour codes of RA3, as `bios.c` does; calls the BIOS in C leaves out
+(link calls report no link) do the same on both sides.
 
 ## Build
 

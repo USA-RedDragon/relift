@@ -8,6 +8,10 @@
 #include <vector>
 #include <unistd.h>
 
+extern "C" {
+#include "sysfont.h"
+}
+
 namespace N = ares::NeoGeoPocket;
 using ares::TLCS900H;
 
@@ -236,7 +240,18 @@ void syscall(unsigned n) {
   case 0x04:
     if(reg8(R_XBC, 0) < 7) setLevel(reg8(R_XBC, 0), reg8(R_XBC, 1));
     break;
-  case 0x05: break;
+  case 0x05: {
+    unsigned arg = reg8(R_XWA, 0), bg = (arg >> 4) & 3u, fg = arg & 3u;
+    for(unsigned ch = 0; ch < 256; ch++)
+      for(unsigned y = 0; y < 8; y++) {
+        unsigned bits = rl_ngp_sysfont[ch][y], word = 0;
+        for(unsigned x = 0; x < 8; x++) word |= ((bits >> (7 - x)) & 1u ? fg : bg) << (14 - 2 * x);
+        uint32_t at = 0xa000u + 16u * ch + 2u * y;
+        poke(at, (uint8_t)word);
+        poke(at + 1, (uint8_t)(word >> 8));
+      }
+    break;
+  }
   case 0x06: {
     uint32_t count = (reg32(R_XBC) & 0xffff) * 256u, src = reg32(R_XHL) & 0xffffff, dst = reg32(R_XDE) & 0x1fffff;
     if(!flashChip(reg8(R_XWA, 0), &f) || dst + count > f->rom.size()) { setRA3(0xff); break; }

@@ -38,5 +38,7 @@ target_compile_definitions(aresngp PUBLIC ${COMMON_DEFS})
 target_compile_options(aresngp PUBLIC ${COMMON_FLAGS})
 target_link_libraries(aresngp PUBLIC libco sljit pthread dl)
 
-add_executable(ngp-oracle main.cpp $<TARGET_OBJECTS:nallobj>)
+set(SYSFONT ${CMAKE_CURRENT_SOURCE_DIR}/../../../../runtime/guests/ngp/run)
+add_executable(ngp-oracle main.cpp ${SYSFONT}/sysfont.c $<TARGET_OBJECTS:nallobj>)
+target_include_directories(ngp-oracle PRIVATE ${SYSFONT})
 target_link_libraries(ngp-oracle PRIVATE aresngp z)
