@@ -51,7 +51,8 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
         nr = (uint32_t)c->r[RL_X64_RDI];
         skip = 1;
     }
-    if (!call_args(c, a, skip, skip)) {
+    unsigned past = (nr == 303 || nr == 312) ? 1 : (nr == 304 || nr == 305) ? 2 : 0;
+    if (!call_args(c, a, skip, skip + past)) {
         c->r[RL_X64_RAX] = 14;
         c->cf = 1;
         return RL_OK;

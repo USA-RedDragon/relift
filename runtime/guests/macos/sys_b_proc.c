@@ -181,13 +181,16 @@ static int markcancel(uint32_t port)
         t = mac_bthread_self();
     if (!t)
         return E_SRCH;
+    bool abort = false;
     bt_lock(&g_lock);
     if (!(t->flags & (D_UT_CANCEL | D_UT_CANCELED))) {
         t->flags |= D_UT_CANCEL | D_UT_NO_SIGMASK;
         if (!(t->flags & (D_UT_NOTCANCELPT | D_UT_CANCELDISABLE)))
-            t->abort_pending = true;
+            abort = t->abort_pending = true;
     }
     bt_unlock(&g_lock);
+    if (abort)
+        mac_psynch_abort(t->object);
     return 0;
 }
 

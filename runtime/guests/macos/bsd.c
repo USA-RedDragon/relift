@@ -926,6 +926,21 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 516:
     case 544:
         return mac_sys_b_ulock(nr, a, r);
+    case 297:
+    case 298:
+    case 299:
+    case 300:
+    case 301:
+    case 302:
+    case 303:
+    case 304:
+    case 305:
+    case 306:
+    case 307:
+    case 308:
+    case 309:
+    case 312:
+        return mac_sys_b_psynch(nr, a, r);
     /* coverage: macos/bsd-syscalls 194 */
     case 194: {
         uint64_t lim[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };

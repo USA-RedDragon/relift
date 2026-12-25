@@ -162,6 +162,14 @@ int mac_sys_b_ulock(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief How many threads wait on the ulock at addr (tests). */
 uint32_t mac_ulock_waiters(uint64_t addr);
 
+/** @brief The psynch mutex, condition variable and reader/writer lock calls 297 to 309 and 312 (sys_b_psynch.c): 78
+ * for a number it does not take. */
+int mac_sys_b_psynch(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
+/** @brief Ends the psynch condition wait of the thread whose Mach thread object is object with EINTR, as xnu's safe
+ * abort of a thread marked for cancellation does (sys_b_psynch.c). */
+void mac_psynch_abort(uint64_t object);
+
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);
 

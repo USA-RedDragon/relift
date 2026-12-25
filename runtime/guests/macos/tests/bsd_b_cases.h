@@ -41,6 +41,9 @@ typedef struct bt_env {
     /** @brief Whether the kernel takes a ULF_DEADLINE deadline in its own ticks: false for an x86_64 oracle run
      * under Rosetta on Apple silicon, which never returns from a deadline already past. */
     bool native_deadline;
+    /** @brief The call with eight arguments (psynch takes up to eight; past six they come from the user stack on
+     * x86_64): the result when it succeeds, the negated Darwin errno when it fails. */
+    int64_t (*sys8)(uint32_t nr, const uint64_t a[8]);
 } bt_env;
 
 enum {
@@ -589,6 +592,780 @@ static inline void bt_ulock_contention(bt_env *e)
         e->get(&left, word, 4);
         BT_EQ(e, left, 0);
     }
+}
+
+enum {
+    BT_EINTR = 4,
+    BT_EBUSY = 16,
+    BT_PS_INC = 0x100,
+    BT_PS_K = 0x1,
+    BT_PS_E = 0x2,
+    BT_PS_W = 0x4,
+    BT_PS_UB = 0x40,
+    BT_PS_MB = 0x40,
+    BT_PS_IB = 0x80,
+    BT_PS_SS = 0x1,
+    BT_PS_SI = 0x2,
+    BT_PS_SWSV = 0x4,
+    BT_PS_CC = 0x1,
+    BT_PS_CP = 0x2,
+    BT_PS_FAIRSHARE = 0x40,
+    BT_PS_FIRSTFIT = 0x80,
+    BT_PS_PRIVATE = 0x20,
+    BT_PS_NOTIFY = 0x1000,
+    BT_PS_MUTEX = 0x2000,
+    BT_PS_ECVCLEARED = 0x100,
+    BT_PS_ECVPREPOST = 0x200,
+};
+
+#define BT_PS_CMASK 0xffffff00u
+
+static inline int64_t bt_ps(bt_env *e, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4,
+                            uint64_t a5, uint64_t a6, uint64_t a7)
+{
+    const uint64_t a[8] = { a0, a1, a2, a3, a4, a5, a6, a7 };
+    return e->sys8(nr, a);
+}
+
+static inline uint64_t bt_ps_pack(uint32_t lo, uint32_t hi) { return (uint64_t)hi << 32 | lo; }
+
+static inline bool bt_ps_higher(uint32_t x, uint32_t y)
+{
+    x &= BT_PS_CMASK;
+    y &= BT_PS_CMASK;
+    return x > y ? x - y < BT_PS_CMASK / 2 : y - x > BT_PS_CMASK / 2;
+}
+
+static inline bool bt_ps_lower(uint32_t x, uint32_t y) { return bt_ps_higher(y, x); }
+
+static inline uint32_t bt_ps_diff(uint32_t x, uint32_t y)
+{
+    x &= BT_PS_CMASK;
+    y &= BT_PS_CMASK;
+    return x == y ? 0 : x > y ? x - y : (BT_PS_CMASK - y) + x + BT_PS_INC;
+}
+
+/**
+ * @brief The psynch calls on one thread, each answer xnu's: psynch_rw_longrdlock (297) and psynch_rw_yieldwrlock (298)
+ * ESRCH, psynch_rw_downgrade (299) and psynch_rw_upgrade (300) 0, psynch_rw_unlock2 (309) ENOTSUP; psynch_cvwait (305)
+ * EINVAL for S at or past L, ETIMEDOUT with ECVCLEARED (0x100) when its timeout leaves L equal to S, a prepost of
+ * psynch_cvsignal (304) or psynch_cvbroad (303) consumed with its updatebits, PBIT/CBIT in the signal's return,
+ * ESRCH for a thread port that names no thread, EBUSY for a broadcast of more threads than a task has (2048);
+ * psynch_cvclrprepost (312) for a condition and for a first-fit mutex prepost; psynch_mutexdrop (302) prepost taken
+ * by psynch_mutexwait (301) in both policies; EINVAL for a condition call on an address a mutex prepost holds; and
+ * the reader/writer grants of psynch_rw_unlock (308) preposts, a reader overlap (MBIT) and a stale unlock.
+ */
+static inline void bt_psynch_single(bt_env *e)
+{
+    uint64_t x = e->mem(16);
+    BT_EQ(e, bt_ps(e, 297, x, BT_PS_INC, 0, 0, 0, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, bt_ps(e, 298, x, BT_PS_INC, 0, 0, 0, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, bt_ps(e, 299, x, BT_PS_INC, 0, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 300, x, BT_PS_INC, 0, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 309, x, BT_PS_INC, 0, 0, 0, 0, 0, 0), -BT_ENOTSUP);
+    BT_EQ(e, bt_ps(e, 309, 0, 0, 0, 0, 0, 0, 0, 0), -BT_ENOTSUP);
+
+    uint64_t cv1 = e->mem(16);
+    BT_EQ(e, bt_ps(e, 305, cv1, bt_ps_pack(0x100, 0x100), 0, 0, 0, 0, 0, 1000000), -BT_EINVAL);
+    BT_EQ(e, bt_ps(e, 305, cv1, bt_ps_pack(0x100, 0x200), 0, 0, 0, 0, 0, 1000000), -BT_EINVAL);
+    BT_EQ(e, bt_ps(e, 305, cv1, 0x100, 0, 0, 0, 0, 0, 1000000), -(BT_ETIMEDOUT | BT_PS_ECVCLEARED));
+    BT_EQ(e, bt_ps(e, 305, cv1, 0x200, 0, 0, 0, 0, 0, 1000000), -BT_ETIMEDOUT);
+
+    uint64_t cv2 = e->mem(16);
+    BT_EQ(e, bt_ps(e, 304, cv2, bt_ps_pack(0x100, 0x100), 0, 0, 0, 0, 0, 0), BT_PS_CC);
+    BT_EQ(e, bt_ps(e, 304, cv2, 0x200, 0x100, 0, 0, 0, 0, 0), BT_PS_CP);
+    BT_EQ(e, bt_ps(e, 304, cv2, 0x200, 0x100, 0x1234, 0, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, bt_ps(e, 304, cv2, 0x200, 0x300, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_ps(e, 305, cv2, 0x200, 0x100, 0, 0, 0, 0, 0), BT_PS_INC);
+    BT_EQ(e, bt_ps(e, 303, cv2, 0x300, bt_ps_pack(0x200, 0x100), 0, 0, 0, 0, 0), BT_PS_CP);
+    BT_EQ(e, bt_ps(e, 305, cv2, 0x200, 0x100, 0, 0, 0, 0, 0), BT_PS_INC | BT_PS_CP);
+    BT_EQ(e, bt_ps(e, 312, cv2, 0x300, 0x100, 0x100, 0, 0x300, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 303, cv2, 0, 2049u << 8, 0, 0, 0, 0, 0), -BT_EBUSY);
+    BT_EQ(e, bt_ps(e, 303, cv2, 0, 2048u << 8, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_ps(e, 304, cv2, 0x200, 0x100, e->self_port(), 0, 0, 0, 0), BT_PS_CP);
+    BT_EQ(e, bt_ps(e, 312, cv2, 0x200, 0x100, 0, 0, 0x200, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 304, cv2, bt_ps_pack(0x100, 0x100), 0, 0, 0, 0, 0, 0), BT_PS_CC);
+
+    uint64_t m1 = e->mem(16), m2 = e->mem(16);
+    BT_EQ(e, bt_ps(e, 302, m1, 0x200, 0x100, 0, BT_PS_FIRSTFIT, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 301, m1, 0x203, 0x100, 0, BT_PS_FIRSTFIT, 0, 0, 0), 0x203);
+    BT_EQ(e, bt_ps(e, 302, m2, 0x200, 0x100, 0, BT_PS_FAIRSHARE, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 301, m2, 0x203, 0x100, 0, BT_PS_FAIRSHARE, 0, 0, 0), 0x203);
+    BT_EQ(e, bt_ps(e, 302, m1, 0x200, 0x100, 0, BT_PS_FIRSTFIT, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 304, m1, 0x200, 0x100, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_ps(e, 312, m1, 0x200, 0, 0, 0, 0, BT_PS_MUTEX | BT_PS_FIRSTFIT, 0), 0);
+    BT_EQ(e, bt_ps(e, 304, m1, bt_ps_pack(0x100, 0x100), 0, 0, 0, 0, 0, 0), BT_PS_CC);
+
+    uint64_t r1 = e->mem(16), r2 = e->mem(16);
+    BT_EQ(e, bt_ps(e, 308, r1, 0x200, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0), 0x200);
+    BT_EQ(e, bt_ps(e, 306, r1, 0x200, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0), BT_PS_INC);
+    BT_EQ(e, bt_ps(e, 306, r1, 0x300, 0x100, 0x200, BT_PS_PRIVATE, 0, 0, 0), BT_PS_INC | BT_PS_MB);
+    BT_EQ(e, bt_ps(e, 308, r1, 0x400, 0, 0x300, BT_PS_PRIVATE, 0, 0, 0), 0);
+    BT_EQ(e, bt_ps(e, 308, r2, 0x205, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0), 0x205);
+    BT_EQ(e, bt_ps(e, 307, r2, 0x205, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0), BT_PS_INC | BT_PS_K | BT_PS_E);
+}
+
+typedef struct bt_pw {
+    bt_env *e;
+    uint64_t obj;
+    uint32_t port;
+    int64_t rc[3];
+    volatile int arrived;
+} bt_pw;
+
+static inline void bt_pw_cvwait(void *p)
+{
+    bt_pw *w = p;
+    w->rc[0] = w->e->sys(332, w->e->self_port(), 0, 0, 0, 0, 0);
+    w->rc[1] = bt_ps(w->e, 305, w->obj, 0x100, 0, 0, 0, 0, 0, 0);
+    w->rc[2] = w->e->sys(333, 0, 0, 0, 0, 0, 0);
+}
+
+static inline void bt_pw_cvsleep(void *p)
+{
+    bt_pw *w = p;
+    __atomic_store_n(&w->port, w->e->self_port(), __ATOMIC_SEQ_CST);
+    __atomic_store_n(&w->arrived, 1, __ATOMIC_SEQ_CST);
+    w->rc[1] = bt_ps(w->e, 305, w->obj, 0x100, 0, 0, 0, 0, 0, 0);
+    w->rc[2] = w->e->sys(333, 0, 0, 0, 0, 0, 0);
+}
+
+static inline void bt_pw_mutexwait(void *p)
+{
+    bt_pw *w = p;
+    w->rc[0] = w->e->sys(332, w->e->self_port(), 0, 0, 0, 0, 0);
+    __atomic_store_n(&w->arrived, 1, __ATOMIC_SEQ_CST);
+    w->rc[1] = bt_ps(w->e, 301, w->obj, 0x103, 0, 0, BT_PS_FIRSTFIT, 0, 0, 0);
+    w->rc[2] = w->e->sys(333, 0, 0, 0, 0, 0, 0);
+}
+
+static inline void bt_pw_rdlock(void *p)
+{
+    bt_pw *w = p;
+    w->rc[0] = w->e->sys(332, w->e->self_port(), 0, 0, 0, 0, 0);
+    __atomic_store_n(&w->arrived, 1, __ATOMIC_SEQ_CST);
+    w->rc[1] = bt_ps(w->e, 306, w->obj, 0x200, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0);
+    w->rc[2] = w->e->sys(333, 0, 0, 0, 0, 0, 0);
+}
+
+/**
+ * @brief Cancellation (__pthread_markcancel, 332) of a thread that waits in psynch: a condition wait ends with EINTR
+ * (here with ECVCLEARED, as its own L equals S after it leaves), whether the thread marked itself before it blocked
+ * or another thread marked it while it slept; a mutex wait and a reader wait are not interrupted and end with the grant of the drop or unlock that
+ * follows, whichever of the two reached the kernel first. */
+static inline void bt_psynch_cancel(bt_env *e)
+{
+    bt_pw w = { .e = e, .obj = e->mem(16) };
+    int h = e->spawn(bt_pw_cvwait, &w);
+    BT_EXPECT(e, h >= 0);
+    e->join(h);
+    BT_EQ(e, w.rc[0], 0);
+    BT_EQ(e, w.rc[1], -(BT_EINTR | BT_PS_ECVCLEARED));
+    BT_EQ(e, w.rc[2], 0);
+
+    bt_pw s = { .e = e, .obj = e->mem(16) };
+    h = e->spawn(bt_pw_cvsleep, &s);
+    while (!__atomic_load_n(&s.arrived, __ATOMIC_SEQ_CST))
+        e->nap();
+    for (int i = 0; i < 5; i++)
+        e->nap();
+    BT_EQ(e, e->sys(332, __atomic_load_n(&s.port, __ATOMIC_SEQ_CST), 0, 0, 0, 0, 0), 0);
+    e->join(h);
+    BT_EQ(e, s.rc[1], -(BT_EINTR | BT_PS_ECVCLEARED));
+    BT_EQ(e, s.rc[2], 0);
+
+    bt_pw m = { .e = e, .obj = e->mem(16) };
+    h = e->spawn(bt_pw_mutexwait, &m);
+    while (!__atomic_load_n(&m.arrived, __ATOMIC_SEQ_CST))
+        e->nap();
+    for (int i = 0; i < 5; i++)
+        e->nap();
+    BT_EQ(e, bt_ps(e, 302, m.obj, 0x100, 0x100, 0, BT_PS_FIRSTFIT, 0, 0, 0), 0);
+    e->join(h);
+    BT_EQ(e, m.rc[0], 0);
+    BT_EQ(e, m.rc[1], 0x103);
+    BT_EQ(e, m.rc[2], 0);
+
+    bt_pw r = { .e = e, .obj = e->mem(16) };
+    h = e->spawn(bt_pw_rdlock, &r);
+    while (!__atomic_load_n(&r.arrived, __ATOMIC_SEQ_CST))
+        e->nap();
+    for (int i = 0; i < 5; i++)
+        e->nap();
+    int64_t u = bt_ps(e, 308, r.obj, 0x200, 0x100, 0x100, BT_PS_PRIVATE, 0, 0, 0);
+    BT_EXPECT(e, u == BT_PS_INC || u == 0x200);
+    e->join(h);
+    BT_EQ(e, r.rc[0], 0);
+    BT_EQ(e, r.rc[1], BT_PS_INC);
+    BT_EQ(e, r.rc[2], 0);
+}
+
+static inline void bt_pm_lock(bt_env *e, uint64_t at, uint32_t flags, int *bad)
+{
+    uint64_t *seq = e->ptr(at);
+    bool ff = flags == BT_PS_FIRSTFIT;
+    uint64_t old = __atomic_load_n(seq, __ATOMIC_RELAXED), nw;
+    bool got;
+    do {
+        uint32_t l = (uint32_t)old;
+        got = !(l & BT_PS_E);
+        if (ff)
+            l = got ? l | BT_PS_E : l + BT_PS_INC;
+        else
+            l = (l + BT_PS_INC) | BT_PS_E | BT_PS_K;
+        nw = bt_ps_pack(l, (uint32_t)(old >> 32));
+    } while (!__atomic_compare_exchange_n(seq, &old, nw, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    while (!got) {
+        int64_t rc;
+        do
+            rc = bt_ps(e, 301, at, (uint32_t)nw, (uint32_t)(nw >> 32), 0, flags, 0, 0, 0);
+        while (rc == -BT_EINTR);
+        if (rc < 0) {
+            (*bad)++;
+            return;
+        }
+        old = __atomic_load_n(seq, __ATOMIC_RELAXED);
+        if (!ff) {
+            for (;;) {
+                uint32_t l = (uint32_t)old;
+                if ((l & (BT_PS_K | BT_PS_E)) == (BT_PS_K | BT_PS_E))
+                    break;
+                nw = bt_ps_pack(l | BT_PS_K | BT_PS_E, (uint32_t)(old >> 32));
+                if (__atomic_compare_exchange_n(seq, &old, nw, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+                    break;
+            }
+            return;
+        }
+        do {
+            uint32_t l = (uint32_t)old;
+            got = !(l & BT_PS_E);
+            l = got ? l | BT_PS_E : l + BT_PS_INC;
+            nw = bt_ps_pack(l, (uint32_t)(old >> 32));
+        } while (!__atomic_compare_exchange_n(seq, &old, nw, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    }
+}
+
+/** @brief Releases the mutex at at; the words it stored in out when the release needs the kernel (NOTIFY). */
+static inline bool bt_pm_release(bt_env *e, uint64_t at, uint32_t flags, uint64_t *out, int *bad)
+{
+    uint64_t *seq = e->ptr(at);
+    bool ff = flags == BT_PS_FIRSTFIT, notify;
+    uint64_t old = __atomic_load_n(seq, __ATOMIC_RELAXED), nw;
+    do {
+        uint32_t l = (uint32_t)old, u = (uint32_t)(old >> 32);
+        notify = false;
+        if (ff) {
+            notify = bt_ps_diff(l, u) > 0;
+            l &= ~(uint32_t)BT_PS_E;
+            if (notify)
+                u += BT_PS_INC;
+        } else {
+            if (bt_ps_diff(l, u) == 0) {
+                (*bad)++;
+                return false;
+            }
+            u += BT_PS_INC;
+            if ((l & BT_PS_CMASK) == (u & BT_PS_CMASK))
+                l &= ~(uint32_t)(BT_PS_K | BT_PS_E);
+            else
+                notify = true;
+        }
+        nw = bt_ps_pack(l, u);
+    } while (!__atomic_compare_exchange_n(seq, &old, nw, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED));
+    *out = nw;
+    return notify;
+}
+
+static inline void bt_pm_unlock(bt_env *e, uint64_t at, uint32_t flags, int *bad)
+{
+    uint64_t nw;
+    if (bt_pm_release(e, at, flags, &nw, bad)) {
+        int64_t rc = bt_ps(e, 302, at, (uint32_t)nw, (uint32_t)(nw >> 32), 0, flags, 0, 0, 0);
+        if (rc < 0 && rc != -BT_EINTR)
+            (*bad)++;
+    }
+}
+
+typedef struct bt_pt {
+    bt_env *e;
+    uint64_t m, c1, c2, rw;
+    uint32_t flags;
+    int iters;
+    int bad;
+    int id;
+    struct bt_pshared *sh;
+} bt_pt;
+
+typedef struct bt_pshared {
+    volatile uint64_t counter;
+    int buf[4];
+    int count, head, produced, taken, total;
+    uint64_t sum;
+    volatile uint32_t gen;
+    volatile int arrived;
+    volatile int writer, readers;
+    volatile uint64_t a, b;
+} bt_pshared;
+
+static inline void bt_pm_worker(void *p)
+{
+    bt_pt *t = p;
+    for (int i = 0; i < t->iters; i++) {
+        bt_pm_lock(t->e, t->m, t->flags, &t->bad);
+        uint64_t x = t->sh->counter;
+        t->sh->counter = x + 1;
+        bt_pm_unlock(t->e, t->m, t->flags, &t->bad);
+    }
+}
+
+/**
+ * @brief Mutual exclusion under contention with libpthread's psynch mutex protocol on the raw calls (L and U words,
+ * E/K bits, psynch_mutexwait and psynch_mutexdrop), first-fit and fair-share: four threads each take the mutex 20000
+ * times around an increment of a shared counter. A lost grant hangs (the runner's alarm); a broken exclusion loses
+ * an increment; the words end unlocked with as many unlocks as locks. */
+static inline void bt_psynch_mutex(bt_env *e)
+{
+    for (int kind = 0; kind < 2; kind++) {
+        enum { N = 4, ITERS = 20000 };
+        bt_pshared sh = { 0 };
+        uint64_t m = e->mem(16);
+        bt_pt t[N];
+        int h[N];
+        for (int i = 0; i < N; i++) {
+            t[i] = (bt_pt){ .e = e, .m = m, .flags = kind ? BT_PS_FAIRSHARE : BT_PS_FIRSTFIT, .iters = ITERS, .sh = &sh };
+            h[i] = e->spawn(bt_pm_worker, &t[i]);
+            BT_EXPECT(e, h[i] >= 0);
+        }
+        int bad = 0;
+        for (int i = 0; i < N; i++) {
+            e->join(h[i]);
+            bad += t[i].bad;
+        }
+        BT_EQ(e, bad, 0);
+        BT_EQ(e, sh.counter, (uint64_t)N * ITERS);
+        uint32_t w[2];
+        e->get(w, m, 8);
+        BT_EQ(e, w[0] & (BT_PS_E | BT_PS_K), 0);
+        BT_EQ(e, bt_ps_diff(w[0], w[1]), 0);
+    }
+}
+
+static inline void bt_pc_update(bt_env *e, uint64_t cv, int err, uint32_t upd)
+{
+    if (err) {
+        upd = BT_PS_INC;
+        if (err & BT_PS_ECVCLEARED)
+            upd |= BT_PS_CC;
+        if (err & BT_PS_ECVPREPOST)
+            upd |= BT_PS_CP;
+    }
+    uint64_t *ls = e->ptr(cv);
+    uint32_t *up = e->ptr(cv + 8);
+    uint64_t old = __atomic_load_n(ls, __ATOMIC_SEQ_CST), nw;
+    uint32_t l, u, ns;
+    bool clear;
+    do {
+        l = (uint32_t)old;
+        uint32_t s = (uint32_t)(old >> 32);
+        u = __atomic_load_n(up, __ATOMIC_SEQ_CST);
+        ns = 0;
+        clear = false;
+        if (bt_ps_diff(l, s) == 0 && !(upd & BT_PS_CP)) {
+            nw = old;
+        } else {
+            ns = (s & BT_PS_CMASK) + (upd & BT_PS_CMASK);
+            ns |= (s & (BT_PS_CC | BT_PS_CP)) | (upd & (BT_PS_CC | BT_PS_CP));
+            if ((ns & BT_PS_CMASK) == (l & BT_PS_CMASK) && (ns & (BT_PS_CC | BT_PS_CP)) == (BT_PS_CC | BT_PS_CP)) {
+                ns &= ~(uint32_t)BT_PS_CP;
+                clear = true;
+            }
+            nw = bt_ps_pack(l, ns);
+        }
+    } while (!__atomic_compare_exchange_n(ls, &old, nw, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+    if (clear)
+        bt_ps(e, 312, cv, l, u, ns, 0, l, 0, 0);
+}
+
+/** @brief pthread_cond_timedwait_relative_np's psynch path on the raw calls (nsec 0: no timeout): ETIMEDOUT or 0. */
+static inline int bt_pc_wait(bt_env *e, uint64_t cv, uint64_t mx, uint32_t nsec, int *bad)
+{
+    uint64_t *ls = e->ptr(cv);
+    uint32_t *up = e->ptr(cv + 8);
+    uint64_t old = __atomic_load_n(ls, __ATOMIC_SEQ_CST), nw;
+    uint32_t savebits, ulval, nlval, u;
+    do {
+        u = __atomic_load_n(up, __ATOMIC_SEQ_CST);
+        uint32_t l = (uint32_t)old, s = (uint32_t)(old >> 32);
+        savebits = s & (BT_PS_CC | BT_PS_CP);
+        ulval = s & BT_PS_CMASK;
+        nlval = l + BT_PS_INC;
+        nw = bt_ps_pack(nlval, ulval);
+    } while (!__atomic_compare_exchange_n(ls, &old, nw, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+    uint64_t mseq = 0;
+    bool notify = bt_pm_release(e, mx, BT_PS_FIRSTFIT, &mseq, bad);
+    uint64_t cvlsgen = bt_ps_pack(nlval, ulval | savebits);
+    int64_t rc = bt_ps(e, 305, cv, cvlsgen, u, notify ? mx : 0, notify ? mseq : 0,
+                       BT_PS_FIRSTFIT | (notify ? BT_PS_NOTIFY : 0), 0, nsec);
+    int res = 0;
+    if (rc < 0) {
+        int err = (int)-rc;
+        if ((err & 0xff) == BT_ETIMEDOUT)
+            res = BT_ETIMEDOUT;
+        else if ((err & 0xff) != BT_EINTR)
+            (*bad)++;
+        bt_pc_update(e, cv, err, 0);
+    } else if (rc != 0) {
+        bt_pc_update(e, cv, 0, (uint32_t)rc);
+    }
+    bt_pm_lock(e, mx, BT_PS_FIRSTFIT, bad);
+    return res;
+}
+
+/** @brief pthread_cond_signal and pthread_cond_broadcast's psynch path on the raw calls. */
+static inline void bt_pc_signal(bt_env *e, uint64_t cv, bool all, int *bad)
+{
+    uint64_t *ls = e->ptr(cv);
+    uint32_t *up = e->ptr(cv + 8);
+    uint32_t l, s, u, ulval, diffgen;
+    int uretry = 0;
+    bool ureset = false;
+    for (;;) {
+        uint64_t old = __atomic_load_n(ls, __ATOMIC_SEQ_CST);
+        l = (uint32_t)old;
+        s = (uint32_t)(old >> 32);
+        u = __atomic_load_n(up, __ATOMIC_SEQ_CST);
+        diffgen = 0;
+        if ((l & BT_PS_CMASK) == (s & BT_PS_CMASK) || (l & BT_PS_CMASK) == (u & BT_PS_CMASK)) {
+            if (__atomic_compare_exchange_n(ls, &old, old, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+                return;
+            continue;
+        }
+        if (bt_ps_higher(s, l)) {
+            e->nap();
+            continue;
+        }
+        if (bt_ps_higher(u, l)) {
+            if (++uretry > 8192) {
+                if (ureset) {
+                    (*bad)++;
+                    return;
+                }
+                uint32_t want = u;
+                if (__atomic_compare_exchange_n(up, &want, s & BT_PS_CMASK, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)) {
+                    ureset = true;
+                    uretry = 0;
+                }
+            }
+            e->nap();
+            continue;
+        }
+        ulval = bt_ps_lower(u, s) ? s & BT_PS_CMASK : u & BT_PS_CMASK;
+        if (all) {
+            diffgen = bt_ps_diff(l, ulval);
+            ulval = l & BT_PS_CMASK;
+        } else {
+            ulval += BT_PS_INC;
+        }
+        uint32_t want = u;
+        if (__atomic_compare_exchange_n(up, &want, ulval, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+            break;
+    }
+    uint64_t cvlsgen = bt_ps_pack(l, s);
+    int64_t rc = all ? bt_ps(e, 303, cv, cvlsgen, bt_ps_pack(diffgen, u), 0, 0, 0, 0, 0)
+                     : bt_ps(e, 304, cv, cvlsgen, u, 0, 0, 0, 0, 0);
+    if (rc < 0)
+        (*bad)++;
+    else if (rc != 0)
+        bt_pc_update(e, cv, 0, (uint32_t)rc);
+}
+
+static inline void bt_pc_producer(void *p)
+{
+    bt_pt *t = p;
+    bt_pshared *sh = t->sh;
+    for (int i = 0; i < t->iters; i++) {
+        bt_pm_lock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+        while (sh->count == 4)
+            bt_pc_wait(t->e, t->c1, t->m, 0, &t->bad);
+        sh->buf[(sh->head + sh->count) % 4] = t->id * 100000 + i;
+        sh->count++;
+        sh->produced++;
+        bt_pc_signal(t->e, t->c2, false, &t->bad);
+        bt_pm_unlock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+    }
+}
+
+static inline void bt_pc_consumer(void *p)
+{
+    bt_pt *t = p;
+    bt_pshared *sh = t->sh;
+    for (;;) {
+        bt_pm_lock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+        while (sh->count == 0 && sh->taken < sh->total)
+            bt_pc_wait(t->e, t->c2, t->m, (sh->taken & 1) ? 200000 : 0, &t->bad);
+        if (sh->taken == sh->total) {
+            bt_pm_unlock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+            return;
+        }
+        sh->sum += (uint64_t)sh->buf[sh->head];
+        sh->head = (sh->head + 1) % 4;
+        sh->count--;
+        sh->taken++;
+        if (sh->taken == sh->total)
+            bt_pc_signal(t->e, t->c2, true, &t->bad);
+        bt_pc_signal(t->e, t->c1, false, &t->bad);
+        bt_pm_unlock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+    }
+}
+
+static inline void bt_pc_gate(void *p)
+{
+    bt_pt *t = p;
+    bt_pshared *sh = t->sh;
+    for (int round = 0; round < t->iters; round++) {
+        bt_pm_lock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+        uint32_t my = sh->gen;
+        __atomic_add_fetch(&sh->arrived, 1, __ATOMIC_SEQ_CST);
+        while (sh->gen == my)
+            bt_pc_wait(t->e, t->c1, t->m, 0, &t->bad);
+        bt_pm_unlock(t->e, t->m, BT_PS_FIRSTFIT, &t->bad);
+    }
+}
+
+/**
+ * @brief Condition variables under contention with libpthread's psynch condition protocol on the raw calls (L, S
+ * and U words, psynch_cvwait dropping a first-fit mutex, psynch_cvsignal, psynch_cvbroad, psynch_cvclrprepost when
+ * L meets S with both bits): a bounded buffer of four with two producers of 3000 items each and two consumers (half
+ * their waits with a 200 us timeout), every item consumed once; then four threads that wait 200 times at a gate that
+ * a broadcast opens. A lost wake hangs (the runner's alarm). */
+static inline void bt_psynch_cond(bt_env *e)
+{
+    enum { P = 2, C = 2, ITEMS = 3000 };
+    bt_pshared sh = { .total = P * ITEMS };
+    uint64_t m = e->mem(16), c1 = e->mem(16), c2 = e->mem(16);
+    bt_pt t[P + C];
+    int h[P + C];
+    for (int i = 0; i < P + C; i++) {
+        t[i] = (bt_pt){ .e = e, .m = m, .c1 = c1, .c2 = c2, .iters = ITEMS, .sh = &sh, .id = i };
+        h[i] = e->spawn(i < P ? bt_pc_producer : bt_pc_consumer, &t[i]);
+        BT_EXPECT(e, h[i] >= 0);
+    }
+    int bad = 0;
+    for (int i = 0; i < P + C; i++) {
+        e->join(h[i]);
+        bad += t[i].bad;
+    }
+    BT_EQ(e, bad, 0);
+    BT_EQ(e, sh.taken, P * ITEMS);
+    uint64_t want = 0;
+    for (int p = 0; p < P; p++)
+        for (int i = 0; i < ITEMS; i++)
+            want += (uint64_t)(p * 100000 + i);
+    BT_EQ(e, sh.sum, want);
+
+    enum { G = 4, ROUNDS = 200 };
+    bt_pshared gs = { 0 };
+    uint64_t gm = e->mem(16), gc = e->mem(16);
+    bt_pt g[G];
+    int gh[G];
+    for (int i = 0; i < G; i++) {
+        g[i] = (bt_pt){ .e = e, .m = gm, .c1 = gc, .iters = ROUNDS, .sh = &gs };
+        gh[i] = e->spawn(bt_pc_gate, &g[i]);
+        BT_EXPECT(e, gh[i] >= 0);
+    }
+    int mbad = 0;
+    for (int round = 1; round <= ROUNDS; round++) {
+        while (__atomic_load_n(&gs.arrived, __ATOMIC_SEQ_CST) < G * round)
+            e->nap();
+        bt_pm_lock(e, gm, BT_PS_FIRSTFIT, &mbad);
+        gs.gen++;
+        bt_pc_signal(e, gc, true, &mbad);
+        bt_pm_unlock(e, gm, BT_PS_FIRSTFIT, &mbad);
+    }
+    for (int i = 0; i < G; i++) {
+        e->join(gh[i]);
+        mbad += g[i].bad;
+    }
+    BT_EQ(e, mbad, 0);
+}
+
+static inline uint32_t bt_pr_modbits(uint32_t l, uint32_t upd, uint32_t save)
+{
+    uint32_t lv = l & 0xff, uv = upd & 0xff;
+    uint32_t nl = (lv | uv) & ~(uint32_t)BT_PS_MB;
+    if (!(uv & BT_PS_K) && !(lv & BT_PS_W))
+        nl &= ~(uint32_t)BT_PS_K;
+    if ((save & BT_PS_SWSV) && !(nl & BT_PS_W) && !(nl & BT_PS_E))
+        nl |= BT_PS_W | BT_PS_K;
+    return (l & BT_PS_CMASK) | nl;
+}
+
+static inline void bt_pr_update(bt_env *e, uint64_t rw, uint32_t upd)
+{
+    bool overlap = (upd & BT_PS_MB) != 0;
+    uint64_t *ls = e->ptr(rw);
+    uint64_t old = __atomic_load_n(ls, __ATOMIC_RELAXED), nw;
+    do {
+        uint32_t l = (uint32_t)old, s = (uint32_t)(old >> 32);
+        nw = old;
+        if (overlap || (s & BT_PS_SI)) {
+            uint32_t save = s & BT_PS_SWSV;
+            l = bt_pr_modbits(l, upd, save);
+            s += upd & BT_PS_CMASK;
+            if (!overlap)
+                s &= BT_PS_CMASK;
+            s &= ~(uint32_t)BT_PS_SWSV;
+            nw = bt_ps_pack(l, s);
+        }
+    } while (!__atomic_compare_exchange_n(ls, &old, nw, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+}
+
+static inline void bt_pr_lock(bt_env *e, uint64_t rw, bool rd, int *bad)
+{
+    uint64_t *ls = e->ptr(rw);
+    uint32_t *up = e->ptr(rw + 8);
+    uint64_t old = __atomic_load_n(ls, __ATOMIC_RELAXED), nw;
+    uint32_t u;
+    bool got;
+    do {
+        u = __atomic_load_n(up, __ATOMIC_RELAXED);
+        uint32_t l = (uint32_t)old, s = (uint32_t)(old >> 32);
+        got = rd ? !(l & (BT_PS_W | BT_PS_K)) : (l & BT_PS_UB) != 0;
+        if (got) {
+            if (rd)
+                l &= ~(uint32_t)BT_PS_UB;
+            else
+                l = (l & BT_PS_CMASK) | BT_PS_IB | BT_PS_K | BT_PS_E;
+            l += BT_PS_INC;
+            s += BT_PS_INC;
+        } else {
+            if (rd)
+                l &= ~(uint32_t)BT_PS_UB;
+            else
+                l |= BT_PS_K | BT_PS_W;
+            l += BT_PS_INC;
+            if (s & BT_PS_SS)
+                s = (s & (0xffu & ~(uint32_t)BT_PS_SS)) | ((uint32_t)old & BT_PS_CMASK);
+        }
+        nw = bt_ps_pack(l, s);
+    } while (!__atomic_compare_exchange_n(ls, &old, nw, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED));
+    if (got)
+        return;
+    int64_t rc;
+    do
+        rc = bt_ps(e, rd ? 306 : 307, rw, (uint32_t)nw, u, (uint32_t)(nw >> 32), BT_PS_PRIVATE, 0, 0, 0);
+    while (rc == -BT_EINTR);
+    if (rc < 0) {
+        (*bad)++;
+        return;
+    }
+    bt_pr_update(e, rw, (uint32_t)rc);
+}
+
+static inline void bt_pr_unlock(bt_env *e, uint64_t rw, int *bad)
+{
+    uint64_t *ls = e->ptr(rw);
+    uint32_t *up = e->ptr(rw + 8);
+    uint64_t old = __atomic_load_n(ls, __ATOMIC_RELAXED), nw;
+    uint32_t u = __atomic_load_n(up, __ATOMIC_RELAXED);
+    if ((uint32_t)old & BT_PS_UB) {
+        (*bad)++;
+        return;
+    }
+    bool stored = false, drop;
+    for (;;) {
+        uint32_t l = (uint32_t)old, s = (uint32_t)(old >> 32);
+        uint32_t nu = stored ? u : u + BT_PS_INC, lc = l & BT_PS_CMASK, nl = l, ns = s;
+        drop = false;
+        if (nu == lc) {
+            nl = lc | BT_PS_IB | BT_PS_UB;
+            ns = lc | BT_PS_SS;
+        } else if ((l & (BT_PS_E | BT_PS_W | BT_PS_K)) && nu == (s & BT_PS_CMASK)) {
+            drop = true;
+            nl = lc | BT_PS_K;
+            ns = s | BT_PS_SI;
+            if (l & BT_PS_W)
+                ns |= BT_PS_SWSV;
+        }
+        nw = bt_ps_pack(nl, ns);
+        if (!stored) {
+            uint32_t want = u;
+            if (!__atomic_compare_exchange_n(up, &want, nu, false, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) {
+                u = want;
+                old = __atomic_load_n(ls, __ATOMIC_RELAXED);
+                continue;
+            }
+            stored = true;
+            u = nu;
+        }
+        if (__atomic_compare_exchange_n(ls, &old, nw, false, __ATOMIC_RELAXED, __ATOMIC_RELAXED))
+            break;
+    }
+    if (drop) {
+        int64_t rc;
+        do
+            rc = bt_ps(e, 308, rw, (uint32_t)old, u, (uint32_t)(nw >> 32), BT_PS_PRIVATE, 0, 0, 0);
+        while (rc == -BT_EINTR);
+        if (rc < 0)
+            (*bad)++;
+    }
+}
+
+static inline void bt_pr_worker(void *p)
+{
+    bt_pt *t = p;
+    bt_pshared *sh = t->sh;
+    for (int i = 0; i < t->iters; i++) {
+        bool write = (i + t->id) % 4 == 0;
+        bt_pr_lock(t->e, t->rw, !write, &t->bad);
+        if (write) {
+            if (__atomic_load_n(&sh->readers, __ATOMIC_SEQ_CST) || __atomic_exchange_n(&sh->writer, 1, __ATOMIC_SEQ_CST))
+                t->bad++;
+            sh->a++;
+            sh->b++;
+            __atomic_store_n(&sh->writer, 0, __ATOMIC_SEQ_CST);
+        } else {
+            __atomic_add_fetch(&sh->readers, 1, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&sh->writer, __ATOMIC_SEQ_CST) || sh->a != sh->b)
+                t->bad++;
+            __atomic_sub_fetch(&sh->readers, 1, __ATOMIC_SEQ_CST);
+        }
+        bt_pr_unlock(t->e, t->rw, &t->bad);
+    }
+}
+
+/**
+ * @brief Reader/writer exclusion under contention with libpthread's psynch rwlock protocol on the raw calls (L, S
+ * and U words, U/K/E/W/I bits, psynch_rw_rdlock, psynch_rw_wrlock, psynch_rw_unlock and the updatebits it grants,
+ * overlapping readers included): four threads take the lock 8000 times each, every fourth time to write; no reader
+ * sees a writer or a half-made update, no writer sees anyone else inside, every write counts, and the lock ends
+ * unlocked. */
+static inline void bt_psynch_rwlock(bt_env *e)
+{
+    enum { N = 4, ITERS = 8000 };
+    bt_pshared sh = { 0 };
+    uint64_t rw = e->mem(16);
+    uint32_t init[3] = { BT_PS_IB | BT_PS_UB, BT_PS_SS, 0 };
+    e->put(rw, init, sizeof init);
+    bt_pt t[N];
+    int h[N];
+    for (int i = 0; i < N; i++) {
+        t[i] = (bt_pt){ .e = e, .rw = rw, .iters = ITERS, .sh = &sh, .id = i };
+        h[i] = e->spawn(bt_pr_worker, &t[i]);
+        BT_EXPECT(e, h[i] >= 0);
+    }
+    int bad = 0;
+    for (int i = 0; i < N; i++) {
+        e->join(h[i]);
+        bad += t[i].bad;
+    }
+    BT_EQ(e, bad, 0);
+    BT_EQ(e, sh.a, (uint64_t)N * ITERS / 4);
+    BT_EQ(e, sh.b, sh.a);
+    uint32_t w[3];
+    e->get(w, rw, sizeof w);
+    BT_EQ(e, w[0] & BT_PS_UB, BT_PS_UB);
+    BT_EQ(e, w[0] & BT_PS_CMASK, w[2]);
 }
 
 #endif

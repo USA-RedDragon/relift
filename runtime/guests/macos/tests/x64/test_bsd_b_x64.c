@@ -49,6 +49,20 @@ static int64_t trap_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint
     return c->cf ? -(int64_t)c->r[RL_X64_RAX] : (int64_t)c->r[RL_X64_RAX];
 }
 
+static _Thread_local uint64_t bt_stack;
+
+static int64_t trap_sys8(uint32_t nr, const uint64_t a[8])
+{
+    rl_ctx *c = bt_ctx;
+    if (!bt_stack)
+        bt_stack = __atomic_fetch_add(&bt_next, 64, __ATOMIC_SEQ_CST);
+    rl_vm_kernel_write(&mac.vm, bt_stack + 8, &a[6], 16);
+    c->r[RL_X64_RSP] = bt_stack;
+    int64_t rc = trap_sys(nr, a[0], a[1], a[2], a[3], a[4], a[5]);
+    c->r[RL_X64_RSP] = 0;
+    return rc;
+}
+
 static uint64_t trap_trap(uint32_t nr, uint64_t a0)
 {
     rl_ctx *c = bt_ctx;
@@ -61,9 +75,8 @@ static uint64_t trap_trap(uint32_t nr, uint64_t a0)
 
 static uint64_t trap_mem(uint64_t n)
 {
-    uint64_t at = bt_next;
-    bt_next += (n + 15) & ~15ull;
-    return bt_next > BT_ARENA + BT_ARENA_SIZE ? 0 : at;
+    uint64_t at = __atomic_fetch_add(&bt_next, (n + 15) & ~15ull, __ATOMIC_SEQ_CST);
+    return at + n > BT_ARENA + BT_ARENA_SIZE ? 0 : at;
 }
 
 static void trap_put(uint64_t at, const void *src, uint64_t n) { rl_vm_kernel_write(&mac.vm, at, src, n); }
@@ -88,6 +101,7 @@ static void run(void (*scenario)(bt_env *))
     mac_x64_install();
     CHECK_EQ(rl_vm_set(&mac.vm, BT_ARENA, BT_ARENA_SIZE, RL_VM_RW, 1, RL_VM_FRESH), 0);
     bt_next = BT_ARENA;
+    bt_stack = 0;
     static const rl_macos_program bt_prog = { .name = "bsd-b", .exec_path = "/relift-bsd-b-test-exec" };
     if (!mac.prog)
         mac.prog = &bt_prog;
@@ -97,7 +111,7 @@ static void run(void (*scenario)(bt_env *))
     bt_threads_reset();
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8 };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -112,3 +126,8 @@ TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel_through_syscall) {
 TEST(bsd_b_ulock_checks_and_errors_answer_as_the_mac_kernel_through_syscall) { run(bt_ulock_single); }
 TEST(bsd_b_ulock_wakes_answer_as_the_mac_kernel_through_syscall) { run(bt_ulock_wake); }
 TEST(bsd_b_ulock_locks_exclude_under_contention_through_syscall) { run(bt_ulock_contention); }
+TEST(bsd_b_psynch_checks_and_grants_answer_as_the_mac_kernel_through_syscall) { run(bt_psynch_single); }
+TEST(bsd_b_psynch_cancel_ends_only_condition_waits_through_syscall) { run(bt_psynch_cancel); }
+TEST(bsd_b_psynch_mutexes_exclude_under_contention_through_syscall) { run(bt_psynch_mutex); }
+TEST(bsd_b_psynch_conditions_lose_no_wake_under_contention_through_syscall) { run(bt_psynch_cond); }
+TEST(bsd_b_psynch_rwlocks_exclude_under_contention_through_syscall) { run(bt_psynch_rwlock); }

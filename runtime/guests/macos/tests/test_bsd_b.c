@@ -37,6 +37,14 @@ static int64_t layer_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uin
     return err ? -(int64_t)err : (int64_t)r[0];
 }
 
+static int64_t layer_sys8(uint32_t nr, const uint64_t a[8])
+{
+    uint64_t r[2] = { 0, 0 };
+    int pend = 0;
+    int err = mac_bsd(NULL, NULL, nr, a, r, &pend);
+    return err ? -(int64_t)err : (int64_t)r[0];
+}
+
 static uint64_t layer_trap(uint32_t nr, uint64_t a0)
 {
     const uint64_t a[8] = { a0, 0, 0, 0, 0, 0, 0, 0 };
@@ -84,7 +92,7 @@ static void run(void (*scenario)(bt_env *))
     CHECK(layer_space());
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-XXXXXX"));
-    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true };
+    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, layer_sys8 };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -97,4 +105,9 @@ TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel) { run(bt_proc); }
 TEST(bsd_b_ulock_checks_and_errors_answer_as_the_mac_kernel) { run(bt_ulock_single); }
 TEST(bsd_b_ulock_wakes_answer_as_the_mac_kernel) { run(bt_ulock_wake); }
 TEST(bsd_b_ulock_locks_exclude_under_contention) { run(bt_ulock_contention); }
+TEST(bsd_b_psynch_checks_and_grants_answer_as_the_mac_kernel) { run(bt_psynch_single); }
+TEST(bsd_b_psynch_cancel_ends_only_condition_waits) { run(bt_psynch_cancel); }
+TEST(bsd_b_psynch_mutexes_exclude_under_contention) { run(bt_psynch_mutex); }
+TEST(bsd_b_psynch_conditions_lose_no_wake_under_contention) { run(bt_psynch_cond); }
+TEST(bsd_b_psynch_rwlocks_exclude_under_contention) { run(bt_psynch_rwlock); }
 #endif

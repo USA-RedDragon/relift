@@ -35,6 +35,31 @@ static int64_t raw(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t 
 #endif
 }
 
+static int64_t raw8(uint32_t nr, const uint64_t a[8])
+{
+#if defined(__aarch64__)
+    register uint64_t x0 __asm__("x0") = a[0], x1 __asm__("x1") = a[1], x2 __asm__("x2") = a[2], x3 __asm__("x3") = a[3];
+    register uint64_t x4 __asm__("x4") = a[4], x5 __asm__("x5") = a[5], x6 __asm__("x6") = a[6], x7 __asm__("x7") = a[7];
+    register uint64_t x16 __asm__("x16") = nr;
+    uint64_t carry;
+    __asm__ volatile("svc #0x80\n\tcset %1, cs"
+                     : "+r"(x0), "=r"(carry), "+r"(x1)
+                     : "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6), "r"(x7), "r"(x16)
+                     : "memory", "cc");
+    return carry ? -(int64_t)x0 : (int64_t)x0;
+#else
+    uint64_t rax = 0x2000000u | nr, rdx = a[2], s6 = a[6], s7 = a[7];
+    uint8_t carry;
+    register uint64_t r10 __asm__("r10") = a[3], r8 __asm__("r8") = a[4], r9 __asm__("r9") = a[5];
+    __asm__ volatile("sub $256, %%rsp\n\tmov %[s6], 8(%%rsp)\n\tmov %[s7], 16(%%rsp)\n\tsyscall\n\tsetc %1\n\t"
+                     "add $256, %%rsp"
+                     : "+a"(rax), "=r"(carry), "+d"(rdx)
+                     : "D"(a[0]), "S"(a[1]), "r"(r10), "r"(r8), "r"(r9), [s6] "r"(s6), [s7] "r"(s7)
+                     : "rcx", "r11", "memory", "cc");
+    return carry ? -(int64_t)rax : (int64_t)rax;
+#endif
+}
+
 static uint64_t trap(uint32_t nr, uint64_t a0)
 {
 #if defined(__aarch64__)
@@ -98,17 +123,26 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8 };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
     bt_ulock_single(&e);
+    bt_psynch_single(&e);
     int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
     for (int i = 0; i < rounds && !e.failures; i++) {
         g_nthreads = 0;
         bt_ulock_wake(&e);
         g_nthreads = 0;
         bt_ulock_contention(&e);
+        g_nthreads = 0;
+        bt_psynch_cancel(&e);
+        g_nthreads = 0;
+        bt_psynch_mutex(&e);
+        g_nthreads = 0;
+        bt_psynch_cond(&e);
+        g_nthreads = 0;
+        bt_psynch_rwlock(&e);
     }
     rmdir(dir);
     printf("%s: %d failure(s)\n", e.failures ? "FAIL" : "ok", e.failures);
