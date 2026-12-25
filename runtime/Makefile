@@ -171,6 +171,7 @@ SM83_INC := $(CORE_INC) -Icpus/sm83/include -Icpus/sm83
 Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 TLCS900H_INC := $(CORE_INC) -Icpus/tlcs900h/include -Icpus/tlcs900h
 M68K_INC := $(CORE_INC) -Icpus/m68k/include -Icpus/m68k
+JOBJ_INC := $(CORE_INC) -Icpus/jobj/include -Icpus/jobj
 MCS48_INC := $(CORE_INC) -Icpus/mcs48/include -Icpus/mcs48
 F8_INC := $(CORE_INC) -Icpus/f8/include -Icpus/f8
 V810_INC := $(CORE_INC) -Icpus/v810/include -Icpus/v810
@@ -227,6 +228,7 @@ SM83_SRCS := $(wildcard cpus/sm83/*.c)
 Z80_SRCS := $(wildcard cpus/z80/*.c)
 TLCS900H_SRCS := $(wildcard cpus/tlcs900h/*.c)
 M68K_SRCS := $(wildcard cpus/m68k/*.c)
+JOBJ_SRCS := $(wildcard cpus/jobj/*.c)
 MCS48_SRCS := $(wildcard cpus/mcs48/*.c)
 F8_SRCS := $(wildcard cpus/f8/*.c)
 V810_SRCS := $(wildcard cpus/v810/*.c)
@@ -257,6 +259,7 @@ SM83_HDRS := $(CORE_HDRS) $(wildcard cpus/sm83/include/relift/sm83/*.h cpus/sm83
 Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h)
 TLCS900H_HDRS := $(CORE_HDRS) $(wildcard cpus/tlcs900h/include/relift/tlcs900h/*.h cpus/tlcs900h/*.h)
 M68K_HDRS := $(CORE_HDRS) $(wildcard cpus/m68k/include/relift/m68k/*.h cpus/m68k/*.h)
+JOBJ_HDRS := $(CORE_HDRS) $(wildcard cpus/jobj/include/relift/*.h cpus/jobj/*.h)
 MCS48_HDRS := $(CORE_HDRS) $(wildcard cpus/mcs48/include/relift/mcs48/*.h cpus/mcs48/*.h)
 F8_HDRS := $(CORE_HDRS) $(wildcard cpus/f8/include/relift/f8/*.h cpus/f8/*.h)
 V810_HDRS := $(CORE_HDRS) $(wildcard cpus/v810/include/relift/v810/*.h cpus/v810/*.h)
@@ -388,6 +391,7 @@ SM83_TEST_SRCS := $(wildcard cpus/sm83/tests/*.c)
 Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
 TLCS900H_TEST_SRCS := $(wildcard cpus/tlcs900h/tests/*.c)
 M68K_TEST_SRCS := $(wildcard cpus/m68k/tests/*.c)
+JOBJ_TEST_SRCS := $(wildcard cpus/jobj/tests/*.c)
 MCS48_TEST_SRCS := $(wildcard cpus/mcs48/tests/*.c)
 F8_TEST_SRCS := $(wildcard cpus/f8/tests/*.c)
 V810_TEST_SRCS := $(wildcard cpus/v810/tests/*.c)
@@ -472,6 +476,7 @@ SM83_OBJS := $(call obj,$(SM83_SRCS))
 Z80_OBJS := $(call obj,$(Z80_SRCS))
 TLCS900H_OBJS := $(call obj,$(TLCS900H_SRCS))
 M68K_OBJS := $(call obj,$(M68K_SRCS))
+JOBJ_OBJS := $(call obj,$(JOBJ_SRCS))
 MCS48_OBJS := $(call obj,$(MCS48_SRCS))
 F8_OBJS := $(call obj,$(F8_SRCS))
 V810_OBJS := $(call obj,$(V810_SRCS))
@@ -580,6 +585,7 @@ SM83_TEST_OBJS := $(call obj,$(SM83_TEST_SRCS))
 Z80_TEST_OBJS := $(call obj,$(Z80_TEST_SRCS))
 TLCS900H_TEST_OBJS := $(call obj,$(TLCS900H_TEST_SRCS))
 M68K_TEST_OBJS := $(call obj,$(M68K_TEST_SRCS))
+JOBJ_TEST_OBJS := $(call obj,$(JOBJ_TEST_SRCS))
 MCS48_TEST_OBJS := $(call obj,$(MCS48_TEST_SRCS))
 F8_TEST_OBJS := $(call obj,$(F8_TEST_SRCS))
 V810_TEST_OBJS := $(call obj,$(V810_TEST_SRCS))
@@ -627,6 +633,7 @@ SM83_LIB := $(BUILD)/librelift_sm83.a
 Z80_LIB := $(BUILD)/librelift_z80.a
 TLCS900H_LIB := $(BUILD)/librelift_tlcs900h.a
 M68K_LIB := $(BUILD)/librelift_m68k.a
+JOBJ_LIB := $(BUILD)/librelift_jobj.a
 MCS48_LIB := $(BUILD)/librelift_mcs48.a
 F8_LIB := $(BUILD)/librelift_f8.a
 V810_LIB := $(BUILD)/librelift_v810.a
@@ -692,6 +699,7 @@ SM83_TESTS := $(BUILD)/sm83_tests
 Z80_TESTS := $(BUILD)/z80_tests
 TLCS900H_TESTS := $(BUILD)/tlcs900h_tests
 M68K_TESTS := $(BUILD)/m68k_tests
+JOBJ_TESTS := $(BUILD)/jobj_tests
 MCS48_TESTS := $(BUILD)/mcs48_tests
 F8_TESTS := $(BUILD)/f8_tests
 V810_TESTS := $(BUILD)/v810_tests
@@ -766,6 +774,7 @@ TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(
 TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
+TESTS += $(JOBJ_TESTS)
 TESTS += $(MCS48_TESTS)
 TESTS += $(F8_TESTS)
 TESTS += $(V810_TESTS) $(VB_TESTS)
@@ -823,6 +832,7 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
+all: $(JOBJ_LIB)
 all: $(MCS48_LIB)
 all: $(F8_LIB)
 all: $(V810_LIB) $(VB_LIB)
@@ -850,6 +860,7 @@ all: $(SEGACD_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
+libs: $(JOBJ_LIB)
 libs: $(MCS48_LIB)
 libs: $(F8_LIB)
 libs: $(V810_LIB) $(VB_LIB)
@@ -875,6 +886,9 @@ libs: $(VIA_CHIPS_LIB)
 libs: $(VIC2_CHIPS_LIB)
 libs: $(SEGACD_LIB)
 portable: $(PORTABLE)
+
+.PHONY: jobj_tests
+jobj_tests: $(JOBJ_TESTS)
 
 .PHONY: cross-gb cross-gba cross-sms cross-n64 cross-nds cross-3ds cross-tests-gb cross-tests-gba cross-tests-sms cross-tests-n64 cross-tests-nds cross-tests-3ds
 cross-gb: $(CORE_LIB) $(SM83_LIB) $(GB_LIB) $(GBX_LIB)
@@ -922,6 +936,9 @@ $(TLCS900H_OBJS): $(BUILD)/obj/%.o: %.c $(TLCS900H_HDRS)
 $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(M68K_INC) $(CFLAGS) -c $< -o $@
+$(JOBJ_OBJS): $(BUILD)/obj/%.o: %.c $(JOBJ_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(JOBJ_INC) $(CFLAGS) -c $< -o $@
 $(MCS48_OBJS): $(BUILD)/obj/%.o: %.c $(MCS48_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MCS48_INC) $(CFLAGS) -c $< -o $@
@@ -1008,6 +1025,9 @@ $(TLCS900H_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TLCS900H_HDRS) $(RUNNER_HDRS)
 $(M68K_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(M68K_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(JOBJ_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(JOBJ_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(JOBJ_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(MCS48_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MCS48_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MCS48_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1424,6 +1444,9 @@ $(TLCS900H_LIB): $(TLCS900H_OBJS)
 $(M68K_LIB): $(M68K_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(JOBJ_LIB): $(JOBJ_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(MCS48_LIB): $(MCS48_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1570,6 +1593,7 @@ $(SM83_TESTS): $(SM83_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS)
 $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 $(TLCS900H_TESTS): $(TLCS900H_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TLCS900H_OBJS)
 $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
+$(JOBJ_TESTS): $(JOBJ_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(JOBJ_OBJS)
 $(MCS48_TESTS): $(MCS48_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS)
 $(F8_TESTS): $(F8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS)
 $(V810_TESTS): $(V810_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(V810_OBJS)
@@ -1835,6 +1859,7 @@ TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TES
 TEST_RUN += $(TLCS900H_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
+TEST_RUN += $(JOBJ_TESTS)
 TEST_RUN += $(MCS48_TESTS)
 TEST_RUN += $(F8_TESTS)
 TEST_RUN += $(V810_TESTS) $(VB_TESTS)
