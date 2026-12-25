@@ -20,6 +20,7 @@
 
 enum {
     SFD_MAX = 64,
+    SFD_ENDS = 16,
     SFD_CLOEXEC_ = 02000000,
     SFD_NONBLOCK_ = 04000,
     SSI_BYTES = 128,
@@ -35,7 +36,14 @@ typedef struct sfd {
     bool used;
     uint64_t dev, ino;
     int r, w;
+    /** @brief Every host descriptor of the read end the guest holds (r and its dups), for hosts where fstat cannot tell a pipe's identity (Windows). */
+    int ends[SFD_ENDS];
+    int nends;
     uint64_t mask;
+    /** @brief The host pipe takes no O_NONBLOCK (Windows): the signalfd keeps it in nonblock itself. */
+    bool emul;
+    /** @brief O_NONBLOCK when emul: reads of this signalfd never wait. */
+    bool nonblock;
 } sfd;
 
 static sfd sfds[SFD_MAX];
@@ -45,8 +53,17 @@ static lx_mutex sfd_lock = LX_MUTEX_INIT;
 /** @brief The signalfd whose pipe host descriptor h is an end of, or NULL. Under sfd_lock. */
 static sfd *find(int h)
 {
+    for (int i = 0; i < SFD_MAX; i++) {
+        if (!sfds[i].used)
+            continue;
+        if (sfds[i].r == h || sfds[i].w == h)
+            return &sfds[i];
+        for (int k = 0; k < sfds[i].nends; k++)
+            if (sfds[i].ends[k] == h)
+                return &sfds[i];
+    }
     l_stat st;
-    if (hio_fstat(h, &st) < 0)
+    if (hio_fstat(h, &st) < 0 || (!st.st_dev && !st.st_ino))
         return NULL;
     for (int i = 0; i < SFD_MAX; i++)
         if (sfds[i].used && sfds[i].dev == st.st_dev && sfds[i].ino == st.st_ino)
@@ -65,6 +82,12 @@ static void level(sfd *s)
         hio_write(s->w, &one, 1);
     } else if (!pending && has) {
         uint8_t drain[16];
+        if (s->emul) {
+            while (hio_poll(s->r, L_POLLIN, 0) & L_POLLIN)
+                if (hio_read(s->r, drain, 1) <= 0)
+                    break;
+            return;
+        }
         int64_t fl = hio_get_status_flags(s->r);
         if (fl >= 0 && !(fl & L_O_NONBLOCK))
             hio_set_nonblock(s->r, true);
@@ -88,6 +111,17 @@ void lx_signalfd_sync(void)
     lx_mutex_unlock(&sfd_lock);
 }
 
+void lx_signalfd_dup(int from, int to)
+{
+    if (!lx_signalfd_active())
+        return;
+    lx_mutex_lock(&sfd_lock);
+    sfd *s = find(from);
+    if (s && from != s->w && s->nends < SFD_ENDS)
+        s->ends[s->nends++] = to;
+    lx_mutex_unlock(&sfd_lock);
+}
+
 void lx_signalfd_drop(int h)
 {
     if (!lx_signalfd_active())
@@ -95,7 +129,14 @@ void lx_signalfd_drop(int h)
     lx_mutex_lock(&sfd_lock);
     sfd *s = find(h);
     if (s) {
-        int others = 0;
+        for (int k = 0; k < s->nends; k++)
+            if (s->ends[k] == h) {
+                s->ends[k] = s->ends[--s->nends];
+                break;
+            }
+        if (s->r == h && s->nends)
+            s->r = s->ends[0];
+        int others = s->nends;
         for (int fd = 0; fd < LX_MAX_FDS; fd++) {
             int o = lx.fds[fd].host;
             if (o >= 0 && o != h && o != s->w) {
@@ -176,11 +217,12 @@ int64_t lx_signalfd_read(int fd, int h, uint64_t buf, uint64_t n)
     lx_mutex_lock(&sfd_lock);
     sfd *s = find(h);
     uint64_t mask = s ? s->mask : 0;
+    bool emulated = s && s->emul && s->nonblock;
     lx_mutex_unlock(&sfd_lock);
     if (!s)
         return -L_EINVAL;
     int64_t fl = hio_get_status_flags(h);
-    bool nonblock = fl >= 0 && (fl & L_O_NONBLOCK);
+    bool nonblock = emulated || (fl >= 0 && (fl & L_O_NONBLOCK));
     uint64_t done = 0;
     for (;;) {
         uint8_t info[L_SIGINFO_BYTES];
@@ -236,8 +278,9 @@ static int64_t sys_signalfd4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc < 0)
         return rc;
     hio_set_nonblock(p[1], true);
-    if (flags & SFD_NONBLOCK_)
-        hio_set_nonblock(p[0], true);
+    bool emul = hio_set_nonblock(p[0], true) < 0;
+    if (!emul && !(flags & SFD_NONBLOCK_))
+        hio_set_nonblock(p[0], false);
     l_stat st;
     if ((rc = hio_fstat(p[0], &st)) < 0) {
         hio_close(p[0]);
@@ -250,7 +293,7 @@ static int64_t sys_signalfd4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (!sfds[i].used)
             s = &sfds[i];
     if (s) {
-        *s = (sfd){ .used = true, .dev = st.st_dev, .ino = st.st_ino, .r = p[0], .w = p[1], .mask = mask };
+        *s = (sfd){ .used = true, .dev = st.st_dev, .ino = st.st_ino, .r = p[0], .w = p[1], .mask = mask, .emul = emul, .nonblock = (flags & SFD_NONBLOCK_) != 0, .ends = { p[0] }, .nends = 1 };
         __atomic_add_fetch(&sfd_count, 1, __ATOMIC_ACQ_REL);
     }
     lx_mutex_unlock(&sfd_lock);
@@ -275,6 +318,20 @@ static int64_t sys_signalfd4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     level(s);
     lx_mutex_unlock(&sfd_lock);
     return g;
+}
+
+int lx_signalfd_nonblock(int h, int set)
+{
+    lx_mutex_lock(&sfd_lock);
+    sfd *s = find(h);
+    int r = -1;
+    if (s && h != s->w && s->emul) {
+        if (set >= 0)
+            s->nonblock = set != 0;
+        r = s->nonblock;
+    }
+    lx_mutex_unlock(&sfd_lock);
+    return r;
 }
 
 lx_sys_fn *lx_sys_signalfd_call(uint32_t nr) { return nr == NR_signalfd4 ? sys_signalfd4 : NULL; }

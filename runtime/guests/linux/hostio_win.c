@@ -24,6 +24,7 @@
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
+#include <tlhelp32.h>
 
 #define PATH_MAX_W 32768
 
@@ -765,7 +766,32 @@ int64_t hio_cputime_ns(void)
 
 int32_t hio_pid(void) { return (int32_t)GetCurrentProcessId(); }
 
-int32_t hio_ppid(void) { return 1; }
+int32_t hio_ppid(void)
+{
+    DWORD me = GetCurrentProcessId(), parent = 0;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE)
+        return 1;
+    PROCESSENTRY32 e = { .dwSize = sizeof e };
+    for (BOOL ok = Process32First(snap, &e); ok; ok = Process32Next(snap, &e))
+        if (e.th32ProcessID == me) {
+            parent = e.th32ParentProcessID;
+            break;
+        }
+    CloseHandle(snap);
+    if (!parent)
+        return 1;
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, parent);
+    if (!p)
+        return GetLastError() == ERROR_ACCESS_DENIED ? (int32_t)parent : 1;
+    FILETIME pc, pe, pk, pu, mc, me_e, mk, mu;
+    bool older = GetProcessTimes(p, &pc, &pe, &pk, &pu) && GetProcessTimes(GetCurrentProcess(), &mc, &me_e, &mk, &mu) &&
+                 CompareFileTime(&pc, &mc) <= 0;
+    DWORD code = 0;
+    bool live = GetExitCodeProcess(p, &code) && code == STILL_ACTIVE;
+    CloseHandle(p);
+    return older && live ? (int32_t)parent : 1;
+}
 
 uint32_t hio_uid(void) { return 1000; }
 

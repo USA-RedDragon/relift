@@ -535,6 +535,11 @@ TEST(fork_and_vfork_give_the_child_zero_and_wait4_reports_its_status)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
+#if defined(_WIN32)
+    CHECK_EQ(sys(c, X64_fork, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    t_skip("a Windows host has no fork: relift runs the program as one process, so fork and clone3 without CLONE_THREAD are ENOSYS there");
+    return;
+#endif
     int64_t pid = sys(c, X64_fork, 0, 0, 0, 0, 0, 0);
     if (pid == 0)
         _Exit(5);
@@ -554,6 +559,11 @@ TEST(pause_waits_for_a_signal_and_is_interrupted_by_the_signal)
 {
     rl_ctx *c = boot();
     CHECK(c != NULL);
+#if defined(_WIN32)
+    CHECK_EQ(sys(c, X64_fork, 0, 0, 0, 0, 0, 0), -L_ENOSYS);
+    t_skip("a Windows host has no fork: relift runs the program as one process, so fork and clone3 without CLONE_THREAD are ENOSYS there");
+    return;
+#endif
     int64_t pid = sys(c, X64_fork, 0, 0, 0, 0, 0, 0);
     if (pid == 0) {
         for (int i = 0; i < 5000 && !lx_signal_ready(); i++)

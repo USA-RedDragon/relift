@@ -109,6 +109,8 @@ int64_t lx_dup_cloexec(int fd)
     lx_mutex_unlock(&lx_big);
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
+    else if (g >= 0 && records == LX_RECORDS_SIGNALFD)
+        lx_signalfd_dup(h, (int)n);
     return g;
 }
 
@@ -1774,6 +1776,8 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             lx.fds[g].records = records;
         if (g >= 0 && records == LX_RECORDS_PIDFD)
             lx_pidfd_dup(h, (int)n);
+        else if (g >= 0 && records == LX_RECORDS_SIGNALFD)
+            lx_signalfd_dup(h, (int)n);
         return g;
     }
     case L_F_GETFD:
@@ -1785,9 +1789,15 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (lx.fds[fd].records == LX_RECORDS_OPATH)
             return L_O_PATH;
         int64_t f = hio_get_status_flags(h);
+        if (f >= 0 && lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1)
+            f |= L_O_NONBLOCK;
         return f < 0 ? f : (f | L_O_LARGEFILE);
     }
     case L_F_SETFL:
+        if (lx.fds[fd].records == LX_RECORDS_SIGNALFD && lx_signalfd_nonblock(h, -1) == 1) {
+            lx_signalfd_nonblock(h, ((uint32_t)a[2] & L_O_NONBLOCK) != 0);
+            return hio_set_status_flags(h, (uint32_t)a[2] & ~(uint32_t)L_O_NONBLOCK);
+        }
         return hio_set_status_flags(h, (uint32_t)a[2]);
     case 5:
     case 6:
@@ -1821,6 +1831,8 @@ static int64_t sys_dup(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[g].records = records;
     if (g >= 0 && records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
+    else if (g >= 0 && records == LX_RECORDS_SIGNALFD)
+        lx_signalfd_dup(h, (int)n);
     return g;
 }
 
@@ -1845,6 +1857,8 @@ static int64_t sys_dup3(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     lx.fds[to] = (lx_fd){ .host = (int)n, .cloexec = (a[2] & L_O_CLOEXEC) != 0, .records = records };
     if (records == LX_RECORDS_PIDFD)
         lx_pidfd_dup(h, (int)n);
+    else if (records == LX_RECORDS_SIGNALFD)
+        lx_signalfd_dup(h, (int)n);
     return to;
 }
 

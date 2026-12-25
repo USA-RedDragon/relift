@@ -417,6 +417,14 @@ bool lx_signalfd_active(void);
 
 /** @brief Brings every signalfd's readiness up to date for the calling thread; waits call it before each look. */
 void lx_signalfd_sync(void);
+/**
+ * @brief The O_NONBLOCK a signalfd keeps itself where the host pipe cannot
+ * take it (Windows): 1 or 0 for such a signalfd's read end h, -1 for any
+ * other descriptor. set 0 or 1 changes it (F_SETFL), -1 only reads it.
+ */
+int lx_signalfd_nonblock(int h, int set);
+/** @brief Host descriptor to is a dup of signalfd read end from (dup, dup3, F_DUPFD): it reads the same signalfd. */
+void lx_signalfd_dup(int from, int to);
 
 /** @brief Before host descriptor h of a guest descriptor closes (under lx_big): frees its signalfd when no other guest descriptor holds that pipe. */
 void lx_signalfd_drop(int h);

@@ -194,6 +194,11 @@ TEST(clone3_forks_and_gives_the_parent_a_close_on_exec_pidfd_of_its_child)
 {
     rl_ctx *c = c3_boot();
     CHECK(c != NULL);
+#if defined(_WIN32)
+    CHECK_EQ(c3(c, base(), 64), -L_ENOSYS);
+    t_skip("a Windows host has no fork: relift runs the program as one process, so fork and clone3 without CLONE_THREAD are ENOSYS there");
+    return;
+#endif
     memset(rl_mem_base() + BIG, 0, 256);
     ca a = base();
     memcpy(rl_mem_base() + BIG, &a, sizeof a);
@@ -235,6 +240,11 @@ TEST(clone3_clear_sighand_resets_the_childs_handlers_and_keeps_what_is_ignored)
 {
     rl_ctx *c = c3_boot();
     CHECK(c != NULL);
+#if defined(_WIN32)
+    CHECK_EQ(c3(c, base(), 88), -L_ENOSYS);
+    t_skip("a Windows host has no fork: relift runs the program as one process, so fork and clone3 without CLONE_THREAD are ENOSYS there");
+    return;
+#endif
     lx.sig[L_SIGUSR1] = (lx_sigaction){ .handler = L_SIG_IGN };
     lx.sig[L_SIGUSR2] = (lx_sigaction){ .handler = 0x400000, .flags = 0x4, .mask = 0x10 };
     ca a = base();
