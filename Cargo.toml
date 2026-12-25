@@ -97,6 +97,7 @@ relift-samcoupe-formats = { path = "guests/samcoupe/formats" }
 relift-enterprise-formats = { path = "guests/enterprise/formats" }
 relift-jaguar-formats = { path = "guests/jaguar/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
+relift-pokemini-formats = { path = "guests/pokemini/formats" }
 relift-emit = { path = "core/emit" }
 relift-emit-check = { path = "core/emit-check" }
 relift-guest = { path = "core/guest" }

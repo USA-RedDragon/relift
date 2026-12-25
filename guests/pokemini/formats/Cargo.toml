@@ -1,0 +1,18 @@
+[package]
+name = "relift-pokemini-formats"
+description = "Pokémon Mini cartridge format: the header at $2100 (marker, reset and interrupt vectors, maker string, game code, title), image size and mirroring, the bus map; synthetic images; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

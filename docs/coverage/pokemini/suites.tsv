@@ -1,0 +1,4 @@
+# title: Pokémon Mini conformance suites
+# source: none public found (searched 2026-12-25); per-instruction cases are generated from MAME's minx core (BSD-3-Clause) by the CPU stage
+# scope: No public Pokémon Mini test ROM suite or per-instruction set is known; none is listed until one is fetched and checked.
+suite	source	license	status	runs	results	note

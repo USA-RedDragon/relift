@@ -168,6 +168,8 @@ guests/palm/formats	palm	Bitmaps and fonts
 guests/palm/tools	-		command line tool over the formats crate
 guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/pce/tools	-		command line tool over the formats crate
+guests/pokemini/formats	pokemini	Cartridge image	
+guests/pokemini/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
 guests/ps1/stage	-		the relift command's import, build and run of the guest, no platform part

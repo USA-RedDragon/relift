@@ -3346,6 +3346,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pokemini-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-pokemini-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-pokemini-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-proc"
 version = "0.0.0"
 dependencies = [

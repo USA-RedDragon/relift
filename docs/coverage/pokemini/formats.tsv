@@ -1,0 +1,18 @@
+# title: Pokémon Mini cartridge image: header fields at $2100, the bus map that places the image and its size
+# source: pokemon-mini.net, Cartridge, https://www.pokemon-mini.net/documentation/cartridge/ (retrieved 2026-12-25; facts only); bus map from MAME src/mame/nintendo/pokemini.cpp (BSD-3-Clause, commit 6065dea60b64442a9a64076c61c2093893e6d400)
+# scope: Every header field, the four bus regions and the image size rule. The EEPROM save format and the BIOS are not tabled: no code reads them yet.
+id	name	group
+header.marker	Marker at $2100 (MN or PM, 2 bytes)	Header
+header.reset	Reset slot at $2102 (6 bytes of code)	Header
+header.vectors	Interrupt slots $2108 to $21A3 (26 slots of 6 bytes)	Header
+header.maker	NINTENDO at $21A4 (8 bytes)	Header
+header.code	Game code at $21AC (4 bytes)	Header
+header.title	Title at $21B0 (12 bytes, zero padded)	Header
+header.tag	2P at $21BC (2 bytes)	Header
+header.reserved	Reserved $21BE to $21CF, zero	Header
+map.bios	BIOS ROM $000000 to $000FFF	Address map
+map.ram	RAM $001000 to $001FFF	Address map
+map.io	I/O registers $002000 to $0020FF	Address map
+map.cart	Cartridge $002100 to $1FFFFF, file offset = address	Address map
+map.mirror	Images under 2 MiB repeat every power of two at or above their size	Address map
+size.max	At most 2 MiB (21 address bits)	Image size
