@@ -1,3 +1,3 @@
 # Fairchild Channel F
 
-The cartridge image format is read and described by a reader with synthetic tests and an info tool; there is no CPU model, runtime or guest yet, so nothing runs.
+A cartridge image and the user's BIOS (relift ships none) import, build and run through the relift CLI: discovery over the BIOS and cartridge as one 64 KiB space, the F8 lifted to C, and the runtime's run layer with the window, tones, hand controllers and console buttons. A synthetic cartridge with a stand-in BIOS of our own runs headless end to end with every instruction lifted (relift/tests/e2e_channelf.rs); a transfer discovery did not find stops with the stop report. Not yet checked against real cartridges or hardware; the multicart's bank switching and code in cartridge RAM are discovery misses. The tone decay constant is an estimate, unverified (README.md).

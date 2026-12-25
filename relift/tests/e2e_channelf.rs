@@ -1,0 +1,130 @@
+//! End to end for the Channel F guest: a synthetic cartridge assembled
+//! here (it sets the colour, column and row latches, strobes one pixel into
+//! video RAM and then loops on a read of the right hand controller) with a
+//! synthetic stand-in BIOS of our own (`JMP 0x0802`, not a console BIOS)
+//! imported and built through the `relift` CLI with discovery alone, then
+//! run headless for four frames; every instruction is lifted, nothing is
+//! unresolved and the picture's hash is pinned. A second cartridge jumps
+//! into the RAM at 0x2800, where no code was found, and stops with the
+//! shared stop report. Skipped with a note when clang is not on `PATH`.
+
+mod tiny;
+
+/// Our stand-in for the PSU ROMs: `JMP 0x0802` at the reset vector.
+fn bios() -> Vec<u8> {
+    let mut b = vec![0xFFu8; 0x800];
+    b[..3].copy_from_slice(&[0x29, 0x08, 0x02]);
+    b
+}
+
+fn cart(code: &[u8]) -> Vec<u8> {
+    let mut rom = vec![0x55, 0x2B];
+    rom.extend_from_slice(code);
+    rom.resize(0x800, 0xFF);
+    rom
+}
+
+/// `LI 0xC0; OUTS 1; LI 0x10; OUTS 4; LI 0x08; OUTS 5; LI 0x60; OUTS 0;
+/// LI 0x00; OUTS 0`, then `INS 1; BR -2`.
+fn program() -> Vec<u8> {
+    cart(&[
+        0x20, 0xC0, 0xB1, 0x20, 0x10, 0xB4, 0x20, 0x08, 0xB5, 0x20, 0x60, 0xB0, 0x20, 0x00, 0xB0,
+        0xA1, 0x90, 0xFE,
+    ])
+}
+
+/// `JMP 0x2800`: into cartridge RAM, which holds nothing the build found.
+fn stray() -> Vec<u8> {
+    cart(&[0x29, 0x28, 0x00])
+}
+
+/// The picture's hash after four frames.
+const HASH: &str = "af89e1ce8e933c53";
+
+fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, String) {
+    let root = tiny::scratch(name);
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("cart.chf");
+    relift_cache::write_if_changed(&image, rom).expect("the image is writable");
+    let bios_path = root.join("stand-in-bios.bin");
+    relift_cache::write_if_changed(&bios_path, &bios()).expect("the BIOS is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let manifest = project.join("relift.toml");
+    let mut toml = std::fs::read_to_string(&manifest).expect("relift.toml");
+    assert!(toml.contains("guest = \"channelf\""), "{toml}");
+    toml.push_str(&format!(
+        "bios = {}\n",
+        toml_string(&bios_path.display().to_string())
+    ));
+    relift_cache::write_if_changed(&manifest, toml.as_bytes()).expect("relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{stderr}");
+    let host = root.join("cache/projects/sample/build/host");
+    (root, host, stderr)
+}
+
+fn toml_string(s: &str) -> String {
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[test]
+fn the_synthetic_cartridge_builds_through_the_cli_and_runs_headless() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (root, host, stderr) = build("e2e-channelf", &program());
+    assert!(stderr.contains("0 not lifted"), "{stderr}");
+    assert!(stderr.contains("0 unresolved"), "{stderr}");
+    let unresolved = std::fs::read_to_string(host.join("unresolved.txt")).expect("unresolved.txt");
+    assert!(unresolved.is_empty(), "{unresolved}");
+    let unlifted = std::fs::read_to_string(host.join("unlifted.txt")).expect("unlifted.txt");
+    assert!(unlifted.is_empty(), "{unlifted}");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        stdout.trim_end(),
+        format!("frames 4 hash {HASH}"),
+        "{stdout}"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_jump_to_code_discovery_did_not_find_stops_with_the_report() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (root, host, _) = build("e2e-channelf-stray", &stray());
+    let unresolved = std::fs::read_to_string(host.join("unresolved.txt")).expect("unresolved.txt");
+    assert!(unresolved.contains("0802"), "{unresolved}");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(stderr.contains("missed code"), "{stderr}");
+    assert!(stderr.contains("0x2800"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
