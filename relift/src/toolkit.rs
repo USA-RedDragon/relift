@@ -23,6 +23,9 @@ pub struct Session<'a> {
     target: Option<cross::Target>,
     cross: Option<cross::Build>,
     wasi: bool,
+    command_name: Option<String>,
+    command: std::cell::RefCell<Option<crate::layers::CommandTarget>>,
+    command_program: Option<(String, &'static str)>,
 }
 
 impl<'a> Session<'a> {
@@ -36,6 +39,9 @@ impl<'a> Session<'a> {
             target,
             cross: None,
             wasi: false,
+            command_name: None,
+            command: std::cell::RefCell::new(None),
+            command_program: None,
         }
     }
 }
@@ -118,6 +124,9 @@ impl Toolkit for Session<'_> {
     }
 
     fn program(&self) -> String {
+        if let Some((program, _)) = &self.command_program {
+            return program.clone();
+        }
         match &self.cross {
             Some(c) => c.program(&crate::progname::stem()),
             None => crate::progname::program(),
@@ -267,6 +276,37 @@ impl Toolkit for Session<'_> {
         self.wasi
     }
 
+    fn command_name(&self) -> Result<Option<String>, BoxError> {
+        if let Some(name) = &self.command_name {
+            return Ok(Some(name.clone()));
+        }
+        match &self.target {
+            Some(cross::Target::Android(t)) => Ok(Some(t.name.to_string())),
+            Some(cross::Target::Ios(_)) => Err("no iOS command launcher".into()),
+            None => Ok(None),
+        }
+    }
+
+    fn prepare_command(&mut self) -> Result<(), BoxError> {
+        if let Some(name) = self.command_name()? {
+            let target = crate::layers::CommandTarget::find(self.settings, &name)?;
+            self.command_program = Some((target.program.clone(), target.os));
+            *self.command.get_mut() = Some(target);
+        }
+        Ok(())
+    }
+
+    fn notices_beside(&self, exe: &Path, screenfx_llvm: bool) -> Result<(), BoxError> {
+        let os = self
+            .command_program
+            .as_ref()
+            .map_or(std::env::consts::OS, |(_, os)| os);
+        if os == "windows" {
+            crate::runtime_notices::beside(exe, screenfx_llvm)?;
+        }
+        Ok(())
+    }
+
     fn originals_bound(&self) -> bool {
         !crate::cli::originals().is_empty()
     }
@@ -343,6 +383,7 @@ impl Toolkit for Session<'_> {
     ) -> Result<bool, BoxError> {
         let layers = crate::layers::Layers {
             dirs: layers.dirs,
+            source_manifest: layers.source_manifest,
             files: layers.files,
             mirror: layers.mirror,
             lifted_inc: layers.lifted_inc,
@@ -357,6 +398,9 @@ impl Toolkit for Session<'_> {
             release_compiler: layers.release_compiler,
             cross_vk: layers.cross_vk,
             cxx: layers.cxx,
+            game_backends: layers.game_backends,
+            windows_system_libs: layers.windows_system_libs,
+            command: self.command.borrow_mut().take(),
             lifted_defines: layers.lifted_defines,
             rt_defines: layers.rt_defines,
             file_opt: layers.file_opt,
@@ -437,6 +481,31 @@ pub fn build_wasi(
     let mut session = Session::new(stage.key, settings, None);
     session.wasi = true;
     (stage.build)(&mut session, mods, release, ui).map(drop)
+}
+
+/// Builds the standalone command target `name`'s program with `stage`.
+///
+/// # Errors
+///
+/// As the stage's build.
+pub fn build_command(
+    stage: &Stage,
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    name: &str,
+    ui: &mut Ui,
+) -> Result<Built, BoxError> {
+    let mut session = Session::new(stage.key, settings, None);
+    session.command_name = Some(name.to_string());
+    let built = (stage.build)(&mut session, mods, release, ui)?;
+    Ok(Built {
+        exe: built.exe,
+        source: built.source,
+        title: built.title,
+        cross: None,
+        screenfx_llvm: built.screenfx_llvm,
+    })
 }
 
 /// Builds and runs the dev program with `stage`; its exit code.

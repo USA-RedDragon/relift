@@ -129,6 +129,76 @@ pub(crate) struct CommandTarget {
     pub(crate) program: String,
 }
 
+impl CommandTarget {
+    /// The standalone command target `name`: an Android ABI through the
+    /// NDK, or Windows or macOS through zig.
+    ///
+    /// # Errors
+    ///
+    /// The target is unknown or its tools are missing.
+    pub(crate) fn find(settings: &Settings, name: &str) -> Result<Self, BoxError> {
+        let stem = crate::progname::stem();
+        let (compiler, os, libs, program) = if let Some(t) = crate::android::target(name) {
+            let ndk = crate::android::Ndk::find_command(settings, t)?;
+            let mut compiler = ndk.compiler(settings, t)?;
+            compiler.args.push(
+                if t.abi == "x86_64" {
+                    "-march=x86-64"
+                } else {
+                    "-mcpu=generic"
+                }
+                .into(),
+            );
+            (
+                compiler,
+                "android",
+                vec!["-lm", "-ldl", "-Wl,-z,max-page-size=16384"],
+                stem,
+            )
+        } else {
+            let (triple, os, libs, program) = match name {
+                "windows-x64" | "windows-arm64" => (
+                    if name == "windows-x64" {
+                        "x86_64-windows-gnu"
+                    } else {
+                        "aarch64-windows-gnu"
+                    },
+                    "windows",
+                    vec!["-lpthread", "-lws2_32", "-luserenv"],
+                    format!("{stem}.exe"),
+                ),
+                "macos-arm64" => ("aarch64-macos", "macos", vec!["-lm"], stem),
+                _ => return Err(format!("unsupported WebAssembly command target {name}").into()),
+            };
+            let zig = crate::build::tool(&settings.toolchain.zig, "zig")
+                .ok_or("cross commands require zig")?;
+            (
+                crate::build::Compiler::plain(vec![
+                    relift_build::compiler_path(&zig)?,
+                    "cc".into(),
+                    "-target".into(),
+                    triple.into(),
+                    if name == "windows-x64" {
+                        "-mcpu=x86_64"
+                    } else {
+                        "-mcpu=generic"
+                    }
+                    .into(),
+                ]),
+                os,
+                libs,
+                program,
+            )
+        };
+        Ok(Self {
+            compiler,
+            os,
+            libs: libs.into_iter().map(String::from).collect(),
+            program,
+        })
+    }
+}
+
 impl Layers {
     /// The layers of a guest that names nothing but its directories.
     pub(crate) const BASE: Layers = Layers {

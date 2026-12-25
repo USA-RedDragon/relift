@@ -17,6 +17,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Never,
     sysroot: false,
+    commands: false,
     companion: false,
     is_input: is_disc,
     import: |tk, p, _, ui| import(tk, p, ui),
@@ -234,8 +235,7 @@ pub fn build(
         return Err("GameCube supports native host builds without mods only".into());
     }
     let (name, out) = tk.project_out()?;
-    let game = tk.merged(Path::new("relift.toml"))?;
-    let import = tk.import_dir_of(game.get("game").and_then(toml::Value::as_table))?;
+    let import = tk.project_import_dir()?;
     let disc = relift_stage::canonical(import.join("disc.iso"))?;
     let dol = std::fs::read(import.join("main.dol"))?;
     let loader = std::fs::read(import.join("apploader.img"))?;

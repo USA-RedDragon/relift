@@ -279,68 +279,6 @@ pub(crate) fn build(
     build_command(settings, mods, release, name, ui)
 }
 
-fn command(settings: &Settings, name: &str) -> Result<crate::layers::CommandTarget, BoxError> {
-    let stem = crate::progname::stem();
-    let (compiler, os, libs, program) = if let Some(t) = crate::android::target(name) {
-        let ndk = crate::android::Ndk::find_command(settings, t)?;
-        let mut compiler = ndk.compiler(settings, t)?;
-        compiler.args.push(
-            if t.abi == "x86_64" {
-                "-march=x86-64"
-            } else {
-                "-mcpu=generic"
-            }
-            .into(),
-        );
-        (
-            compiler,
-            "android",
-            vec!["-lm", "-ldl", "-Wl,-z,max-page-size=16384"],
-            stem,
-        )
-    } else {
-        let (triple, os, libs, program) = match name {
-            "windows-x64" | "windows-arm64" => (
-                if name == "windows-x64" {
-                    "x86_64-windows-gnu"
-                } else {
-                    "aarch64-windows-gnu"
-                },
-                "windows",
-                vec!["-lpthread", "-lws2_32", "-luserenv"],
-                format!("{stem}.exe"),
-            ),
-            "macos-arm64" => ("aarch64-macos", "macos", vec!["-lm"], stem),
-            _ => return Err(format!("unsupported WebAssembly command target {name}").into()),
-        };
-        let zig = crate::build::tool(&settings.toolchain.zig, "zig")
-            .ok_or("cross commands require zig")?;
-        (
-            crate::build::Compiler::plain(vec![
-                relift_build::compiler_path(&zig)?,
-                "cc".into(),
-                "-target".into(),
-                triple.into(),
-                if name == "windows-x64" {
-                    "-mcpu=x86_64"
-                } else {
-                    "-mcpu=generic"
-                }
-                .into(),
-            ]),
-            os,
-            libs,
-            program,
-        )
-    };
-    Ok(crate::layers::CommandTarget {
-        compiler,
-        os,
-        libs: libs.into_iter().map(String::from).collect(),
-        program,
-    })
-}
-
 pub(crate) fn build_command(
     settings: &Settings,
     mods: &[PathBuf],
@@ -352,7 +290,9 @@ pub(crate) fn build_command(
         return Err("WebAssembly does not support mods".into());
     }
     let (title, mut out) = crate::build::project_out(settings)?;
-    let target = name.map(|n| command(settings, n)).transpose()?;
+    let target = name
+        .map(|n| crate::layers::CommandTarget::find(settings, n))
+        .transpose()?;
     if let Some(n) = name {
         out.set_file_name(n);
     }

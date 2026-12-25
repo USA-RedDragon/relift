@@ -49,6 +49,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Cross,
     sysroot: false,
+    commands: false,
     companion: true,
     is_input,
     import: |tk, p, (disk, _), ui| import(tk, p, disk, ui),

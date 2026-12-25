@@ -222,6 +222,34 @@ impl Guest {
         }
     }
 
+    /// Whether `relift build --target` names a standalone command target
+    /// for this guest.
+    #[must_use]
+    pub fn builds_commands(&self) -> bool {
+        matches!(&self.ops, Ops::Stage(s) if s.commands)
+    }
+
+    /// Builds the standalone command target `name`'s program.
+    ///
+    /// # Errors
+    ///
+    /// The guest builds no commands, or as the guest's build.
+    pub fn build_command(
+        &self,
+        settings: &Settings,
+        mods: &[PathBuf],
+        release: bool,
+        name: &str,
+        ui: &mut Ui,
+    ) -> Result<Built, BoxError> {
+        match &self.ops {
+            Ops::Stage(s) if s.commands => {
+                crate::toolkit::build_command(s, settings, mods, release, name, ui)
+            }
+            _ => Err(format!("no command builds for {}", self.label).into()),
+        }
+    }
+
     /// Whether the guest's import takes `--system-data`.
     #[must_use]
     pub fn takes_system_data(&self) -> bool {

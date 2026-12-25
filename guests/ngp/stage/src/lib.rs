@@ -28,6 +28,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Always,
     sysroot: false,
+    commands: false,
     companion: false,
     is_input: is_rom,
     import: |tk, p, _, ui| import(tk, p, ui),

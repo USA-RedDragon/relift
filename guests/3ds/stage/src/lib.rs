@@ -24,6 +24,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Never,
     sysroot: false,
+    commands: false,
     companion: false,
     is_input,
     import: |tk, p, _, ui| import(tk, p, ui),

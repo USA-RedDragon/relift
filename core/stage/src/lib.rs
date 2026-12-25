@@ -104,6 +104,9 @@ pub struct Built {
 pub struct Layers {
     /// The runtime directories the program compiles.
     pub dirs: &'static [&'static str],
+    /// Runtime files the program compiles, one per line, before
+    /// [`Layers::files`].
+    pub source_manifest: &'static str,
     /// Runtime files the program compiles beside its directories.
     pub files: &'static [&'static str],
     /// The runtime directories copied into the cache before the build, so
@@ -137,6 +140,10 @@ pub struct Layers {
     pub cross_vk: bool,
     /// Whether the program links C++ code, and so the C++ library.
     pub cxx: bool,
+    /// Whether the guest uses the game window and audio backends.
+    pub game_backends: bool,
+    /// The Windows system libraries the program links beside the runtime's.
+    pub windows_system_libs: &'static [&'static str],
     /// Defines of lifted files, by whether the build is a release one.
     pub lifted_defines: fn(bool) -> Vec<String>,
     /// Defines of runtime and program files, by whether the build is a
@@ -163,6 +170,7 @@ impl Layers {
     /// The layers of a guest that names nothing but its directories.
     pub const BASE: Layers = Layers {
         dirs: &[],
+        source_manifest: "",
         files: &[],
         mirror: &[],
         lifted_inc: &[],
@@ -176,6 +184,8 @@ impl Layers {
         release_compiler: true,
         cross_vk: false,
         cxx: false,
+        game_backends: true,
+        windows_system_libs: &[],
         lifted_defines: no_defines,
         rt_defines: no_defines,
         file_opt: guest_opt,
@@ -348,6 +358,17 @@ pub trait Toolkit {
     ///
     /// The settings name no usable directory.
     fn import_dir_of(&self, game: Option<&toml::Table>) -> Result<PathBuf, BoxError>;
+
+    /// The import directory of the project in the working directory.
+    ///
+    /// # Errors
+    ///
+    /// `relift.toml` cannot be read, or the settings name no usable
+    /// directory.
+    fn project_import_dir(&self) -> Result<PathBuf, BoxError> {
+        let game = self.merged(Path::new("relift.toml"))?;
+        self.import_dir_of(game.get("game").and_then(toml::Value::as_table))
+    }
 
     /// `dir` as `relift.toml` names it: relative to the cache root when it
     /// is below it.
@@ -557,6 +578,32 @@ pub trait Toolkit {
     /// Whether the build is the `wasm32-wasip1` program.
     fn wasi(&self) -> bool;
 
+    /// The standalone command target the build is for, when it is one: the
+    /// one named for this invocation, or an Android cross target's name.
+    ///
+    /// # Errors
+    ///
+    /// The cross target has no standalone command launcher.
+    fn command_name(&self) -> Result<Option<String>, BoxError>;
+
+    /// Finds the compiler and libraries of the standalone command target,
+    /// when the build is for one; [`Toolkit::compile`] and
+    /// [`Toolkit::program`] then build and name its program.
+    ///
+    /// # Errors
+    ///
+    /// The target is unknown or its tools are missing.
+    fn prepare_command(&mut self) -> Result<(), BoxError>;
+
+    /// Writes the runtime's license notices beside the program `exe`, when
+    /// it is a Windows program, with those of the LLVM screen effects when
+    /// it links them.
+    ///
+    /// # Errors
+    ///
+    /// The notices cannot be written.
+    fn notices_beside(&self, exe: &Path, screenfx_llvm: bool) -> Result<(), BoxError>;
+
     /// Whether any original is bound with `--original` for this invocation.
     fn originals_bound(&self) -> bool;
 
@@ -682,6 +729,9 @@ pub struct Stage {
     pub package: Package,
     /// Whether the import takes `--sysroot`.
     pub sysroot: bool,
+    /// Whether `relift build --target` names a standalone command target
+    /// (a host's command line program) rather than a cross target.
+    pub commands: bool,
     /// Whether the import takes a companion medium (`--disk`), which comes
     /// in the sysroot slot.
     pub companion: bool,
