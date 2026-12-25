@@ -179,6 +179,12 @@ pub struct Layers {
     /// Whether cold copies are placed beyond the small-model runtime on
     /// x86-64 ELF.
     pub far_cold: bool,
+    /// Whether the layers include the A64 header, which needs 16-byte
+    /// compare-and-swap on an x86-64 host.
+    pub cx16: bool,
+    /// Whether the lifted files of one directory (but `unit.c`) compile once
+    /// into an object kept by content in the shared cache.
+    pub share_lifted: bool,
     /// The name of the runtime object's cache.
     pub cache: &'static str,
     /// Whether a release build uses the release compiler (or the host's C
@@ -229,6 +235,8 @@ impl Layers {
         lifted_extra_flags: &[],
         omit_release_line_tables: false,
         far_cold: false,
+        cx16: false,
+        share_lifted: false,
         cache: "",
         release_compiler: true,
         cross_vk: false,

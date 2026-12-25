@@ -406,8 +406,8 @@ impl Toolkit for Session<'_> {
             file_opt: layers.file_opt,
             runtime_extra: layers.runtime_extra,
             extra_inc: extra_inc.map(Path::to_path_buf),
-            cx16: false,
-            share_lifted: false,
+            cx16: layers.cx16,
+            share_lifted: layers.share_lifted,
             ..crate::layers::Layers::BASE
         };
         crate::layers::compile_layers(
