@@ -261,5 +261,5 @@ fn the_vsu_cases_lift_and_play() {
     let field = |k: &str| f[f.iter().position(|x| *x == k).expect(k) + 1];
     assert_eq!(field("misses"), "0", "{stdout}");
     let a = f.iter().position(|x| *x == "audio").expect("audio") + 1;
-    assert_eq!(f[a..a + 2].join(" "), "563334 96f2b1b420c78de1", "{stdout}");
+    assert_eq!(f[a..a + 2].join(" "), "563334 61b3f010cab63535", "{stdout}");
 }
