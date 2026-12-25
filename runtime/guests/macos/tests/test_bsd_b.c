@@ -3,7 +3,7 @@
  * @brief bsd_b_cases.h's scenarios through relift's layer (mac_bsd with guest memory in the layer's space): the same
  * assertions tests/oracle/bsd_b_oracle.c checks against the Mac's kernel.
  */
-#include "bsd_b_cases.h"
+#include "bsd_b_threads.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
 #include "runner.h"
@@ -67,6 +67,7 @@ static bool layer_space(void)
     if (rl_vm_set(&mac.vm, BT_ARENA, BT_ARENA_SIZE, RL_VM_RW, 1, RL_VM_FRESH) != 0)
         return false;
     bt_next = BT_ARENA;
+    bt_threads_reset();
     mac_ipc_reset();
     mac_bthread_reset();
     static const rl_macos_program bt_prog = { .name = "bsd-b", .exec_path = "/relift-bsd-b-test-exec" };
@@ -83,7 +84,7 @@ static void run(void (*scenario)(bt_env *))
     CHECK(layer_space());
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-XXXXXX"));
-    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap };
+    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -93,4 +94,7 @@ static void run(void (*scenario)(bt_env *))
 TEST(bsd_b_at_calls_answer_as_the_mac_kernel) { run(bt_at_calls); }
 TEST(bsd_b_at_lookup_flags_answer_as_the_mac_kernel) { run(bt_at_flags); }
 TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel) { run(bt_proc); }
+TEST(bsd_b_ulock_checks_and_errors_answer_as_the_mac_kernel) { run(bt_ulock_single); }
+TEST(bsd_b_ulock_wakes_answer_as_the_mac_kernel) { run(bt_ulock_wake); }
+TEST(bsd_b_ulock_locks_exclude_under_contention) { run(bt_ulock_contention); }
 #endif

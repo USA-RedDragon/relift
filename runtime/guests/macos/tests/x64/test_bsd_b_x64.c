@@ -3,7 +3,9 @@
  * @brief bsd_b_cases.h's scenarios through the x86_64 layer's `syscall` (class 2, arguments in RDI, RSI, RDX, R10, R8,
  * R9, the errno in RAX with the carry set): the same assertions tests/oracle/bsd_b_oracle.c checks on the Mac.
  */
-#include "../bsd_b_cases.h"
+static _Thread_local struct rl_ctx *bt_tls_ctx;
+#define BT_THREAD_ENTER(rt) (bt_tls_ctx = (rt)->ctx)
+#include "../bsd_b_threads.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
 #include "runner.h"
@@ -27,7 +29,8 @@ static const rl_guest_desc bt_guest = {
     .tick_hz = 1000000000,
 };
 
-static rl_ctx *bt_ctx;
+static rl_ctx *bt_main_ctx;
+#define bt_ctx (bt_tls_ctx ? bt_tls_ctx : bt_main_ctx)
 static uint64_t bt_next;
 
 static int64_t trap_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
@@ -90,10 +93,11 @@ static void run(void (*scenario)(bt_env *))
         mac.prog = &bt_prog;
     struct rl_thread *t = rl_thread_alloc();
     CHECK(t != NULL);
-    bt_ctx = t->ctx;
+    bt_main_ctx = t->ctx;
+    bt_threads_reset();
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -105,3 +109,6 @@ static void run(void (*scenario)(bt_env *))
 TEST(bsd_b_at_calls_answer_as_the_mac_kernel_through_syscall) { run(bt_at_calls); }
 TEST(bsd_b_at_lookup_flags_answer_as_the_mac_kernel_through_syscall) { run(bt_at_flags); }
 TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel_through_syscall) { run(bt_proc); }
+TEST(bsd_b_ulock_checks_and_errors_answer_as_the_mac_kernel_through_syscall) { run(bt_ulock_single); }
+TEST(bsd_b_ulock_wakes_answer_as_the_mac_kernel_through_syscall) { run(bt_ulock_wake); }
+TEST(bsd_b_ulock_locks_exclude_under_contention_through_syscall) { run(bt_ulock_contention); }

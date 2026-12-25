@@ -921,11 +921,11 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         return mac_signal_call(c, nr, a, r);
     /* coverage: macos/bsd-syscalls 366 */
     case 366:
-    /* coverage: macos/bsd-syscalls 515 */
-    case 515:
-    /* coverage: macos/bsd-syscalls 516 */
-    case 516:
         return 0;
+    case 515:
+    case 516:
+    case 544:
+        return mac_sys_b_ulock(nr, a, r);
     /* coverage: macos/bsd-syscalls 194 */
     case 194: {
         uint64_t lim[2] = { 0x7fffffffffffffffull, 0x7fffffffffffffffull };

@@ -6,8 +6,15 @@
  */
 #include "../bsd_b_cases.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
+
+#if defined(__aarch64__)
+#define BT_NATIVE_DEADLINE true
+#else
+#define BT_NATIVE_DEADLINE false
+#endif
 
 static int64_t raw(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
 {
@@ -41,6 +48,39 @@ static uint64_t trap(uint32_t nr, uint64_t a0)
 #endif
 }
 
+typedef struct start {
+    void (*fn)(void *);
+    void *arg;
+} start;
+
+static pthread_t g_threads[64];
+static int g_nthreads;
+
+static void *run(void *p)
+{
+    start s = *(start *)p;
+    free(p);
+    s.fn(s.arg);
+    return NULL;
+}
+
+static int spawn(void (*fn)(void *), void *arg)
+{
+    start *s = malloc(sizeof *s);
+    s->fn = fn;
+    s->arg = arg;
+    int h = g_nthreads++;
+    return pthread_create(&g_threads[h], NULL, run, s) == 0 ? h : -1;
+}
+
+static void join(int h) { pthread_join(g_threads[h], NULL); }
+
+static uint32_t self_port(void) { return (uint32_t)trap(27, 0); }
+
+static void *ptr(uint64_t at) { return (void *)(uintptr_t)at; }
+
+static void nap(void) { usleep(1000); }
+
 static uint64_t mem(uint64_t n)
 {
     void *p = calloc(1, (size_t)n + 16);
@@ -58,10 +98,18 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
+    bt_ulock_single(&e);
+    int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
+    for (int i = 0; i < rounds && !e.failures; i++) {
+        g_nthreads = 0;
+        bt_ulock_wake(&e);
+        g_nthreads = 0;
+        bt_ulock_contention(&e);
+    }
     rmdir(dir);
     printf("%s: %d failure(s)\n", e.failures ? "FAIL" : "ok", e.failures);
     return e.failures != 0;

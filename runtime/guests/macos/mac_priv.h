@@ -135,6 +135,7 @@ typedef struct mac_bthread {
     uint32_t flags;
     uint32_t uid;
     uint32_t gid;
+    uint32_t port;
     uint64_t object;
 } mac_bthread;
 
@@ -154,6 +155,12 @@ void mac_bthread_reset(void);
 /** @brief Identity, cancellation, memory level, thread time and clock discipline calls (sys_b_proc.c): 78 for a
  * number it does not take. */
 int mac_sys_b_proc(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
+/** @brief ulock_wait, ulock_wait2 and ulock_wake (sys_b_ulock.c): 78 for a number it does not take. */
+int mac_sys_b_ulock(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
+/** @brief How many threads wait on the ulock at addr (tests). */
+uint32_t mac_ulock_waiters(uint64_t addr);
 
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);
