@@ -354,3 +354,138 @@ pub fn raw_flat(cylinders: usize) -> Vec<u8> {
 pub fn at_flat(cylinders: usize) -> Vec<u8> {
     pattern(cylinders * 16 * 63 * 512, 19)
 }
+
+/// One sector of a synthetic DSK track: the ID field, ST1, ST2 and the
+/// stored bytes.
+#[derive(Debug, Clone)]
+pub struct DskSector {
+    /// C, H, R, N.
+    pub chrn: [u8; 4],
+    /// FDC status 1.
+    pub st1: u8,
+    /// FDC status 2.
+    pub st2: u8,
+    /// Stored bytes.
+    pub data: Vec<u8>,
+}
+
+impl DskSector {
+    /// A sector of the nominal size of `n` holding the pattern of `seed`.
+    #[must_use]
+    pub fn new(c: u8, h: u8, r: u8, n: u8, seed: u8) -> Self {
+        Self {
+            chrn: [c, h, r, n],
+            st1: 0,
+            st2: 0,
+            data: pattern(128usize << n, seed),
+        }
+    }
+}
+
+fn dsk_track(cyl: u8, side: u8, size_code: u8, sectors: &[DskSector], extended: bool) -> Vec<u8> {
+    let mut tib = [0u8; 256];
+    tib[..12].copy_from_slice(b"Track-Info\r\n");
+    tib[0x10] = cyl;
+    tib[0x11] = side;
+    tib[0x12] = 1;
+    tib[0x13] = 2;
+    tib[0x14] = size_code;
+    tib[0x15] = sectors.len() as u8;
+    tib[0x16] = 0x52;
+    tib[0x17] = 0xE5;
+    for (i, s) in sectors.iter().enumerate() {
+        let e = &mut tib[0x18 + i * 8..0x20 + i * 8];
+        e[..4].copy_from_slice(&s.chrn);
+        e[4] = s.st1;
+        e[5] = s.st2;
+        if extended {
+            e[6..8].copy_from_slice(&(s.data.len() as u16).to_le_bytes());
+        }
+    }
+    let mut out = tib.to_vec();
+    for s in sectors {
+        out.extend_from_slice(&s.data);
+    }
+    out.resize(out.len().div_ceil(256) * 256, 0);
+    out
+}
+
+/// A standard CPCEMU DSK image: `tracks` tracks of one side, each with nine
+/// 512-byte sectors numbered from `first_id` (0xC1 data, 0x41 system, 0x01
+/// +3).
+#[must_use]
+pub fn dsk(tracks: u8, first_id: u8) -> Vec<u8> {
+    let mut header = [0u8; 256];
+    header[..34].copy_from_slice(b"MV - CPCEMU Disk-File\r\nDisk-Info\r\n");
+    header[0x22..0x2E].copy_from_slice(b"relift synth");
+    header[0x30] = tracks;
+    header[0x31] = 1;
+    let blocks: Vec<Vec<u8>> = (0..tracks)
+        .map(|t| {
+            let sectors: Vec<DskSector> = (0..9)
+                .map(|i| DskSector::new(t, 0, first_id + i, 2, t.wrapping_mul(9).wrapping_add(i)))
+                .collect();
+            dsk_track(t, 0, 2, &sectors, false)
+        })
+        .collect();
+    header[0x32..0x34].copy_from_slice(&(blocks[0].len() as u16).to_le_bytes());
+    let mut out = header.to_vec();
+    for b in blocks {
+        out.extend_from_slice(&b);
+    }
+    out
+}
+
+/// An Extended DSK image of `sides` sides from slots given in file order;
+/// `None` is an unformatted slot (track size 0) and an empty list a
+/// formatted blank track.
+#[must_use]
+pub fn edsk(sides: u8, slots: &[Option<Vec<DskSector>>]) -> Vec<u8> {
+    let mut header = [0u8; 256];
+    header[..34].copy_from_slice(b"EXTENDED CPC DSK File\r\nDisk-Info\r\n");
+    header[0x22..0x2E].copy_from_slice(b"relift synth");
+    header[0x30] = (slots.len() / usize::from(sides)) as u8;
+    header[0x31] = sides;
+    let mut body = Vec::new();
+    for (i, slot) in slots.iter().enumerate() {
+        if let Some(sectors) = slot {
+            let cyl = (i / usize::from(sides)) as u8;
+            let side = (i % usize::from(sides)) as u8;
+            let n = sectors.first().map_or(2, |s| s.chrn[3]);
+            let block = dsk_track(cyl, side, n, sectors, true);
+            header[0x34 + i] = (block.len() / 256) as u8;
+            body.extend_from_slice(&block);
+        }
+    }
+    let mut out = header.to_vec();
+    out.extend_from_slice(&body);
+    out
+}
+
+/// An Extended DSK image that uses what copy protections rely on: a track
+/// with a repeated ID, an ID of another track, a weak sector stored as three
+/// copies, a data CRC error, a deleted sector, a sector whose stored length
+/// differs from N, a formatted blank track and an unformatted slot.
+#[must_use]
+pub fn edsk_protected() -> Vec<u8> {
+    let plain: Vec<DskSector> = (0..9)
+        .map(|i| DskSector::new(0, 0, 0xC1 + i, 2, i))
+        .collect();
+    let mut weak = DskSector::new(1, 0, 0xC2, 2, 40);
+    weak.st1 = 0x20;
+    weak.st2 = 0x20;
+    weak.data = [pattern(512, 41), pattern(512, 42), pattern(512, 43)].concat();
+    let mut deleted = DskSector::new(1, 0, 0xC3, 2, 44);
+    deleted.st2 = 0x40;
+    let mut short = DskSector::new(1, 0, 0xC4, 6, 45);
+    short.data = pattern(6144, 45);
+    let odd = vec![
+        DskSector::new(1, 0, 0xC1, 2, 30),
+        DskSector::new(1, 0, 0xC1, 2, 31),
+        DskSector::new(39, 1, 0xC5, 2, 32),
+        weak,
+        deleted,
+        short,
+    ];
+    edsk(1, &[Some(plain), Some(odd), Some(Vec::new()), None])
+}

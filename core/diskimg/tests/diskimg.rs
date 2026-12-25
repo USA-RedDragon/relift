@@ -445,3 +445,138 @@ fn garbage_never_panics() {
         parse_everything(&vec![0xFFu8; len]);
     }
 }
+
+#[test]
+fn dsk_and_edsk_round_trip() {
+    use relift_diskimg::edsk::{self, Edsk};
+    for bytes in [
+        synth::dsk(40, 0xC1),
+        synth::dsk(40, 0x41),
+        synth::dsk(40, 0x01),
+        synth::edsk_protected(),
+    ] {
+        assert!(edsk::has_magic(&bytes));
+        let disk = Edsk::from_bytes(&bytes).unwrap();
+        assert_eq!(disk.to_bytes(), bytes);
+        assert!(disk.reemit_error().is_none());
+    }
+}
+
+#[test]
+fn dsk_sector_model() {
+    use relift_diskimg::edsk::Edsk;
+    let disk = Edsk::from_bytes(&synth::dsk(40, 0x41)).unwrap();
+    assert!(!disk.extended);
+    assert_eq!((disk.tracks_per_side, disk.sides), (40, 1));
+    assert_eq!(disk.creator(), "relift synth");
+    let t = disk.track(3, 0).unwrap();
+    assert_eq!(
+        (t.track_number(), t.size_code(), t.gap3(), t.filler()),
+        (Some(3), Some(2), Some(0x52), Some(0xE5))
+    );
+    assert_eq!(t.sectors.len(), 9);
+    assert_eq!(
+        (t.sectors[0].c, t.sectors[0].r, t.sectors[0].n),
+        (3, 0x41, 2)
+    );
+    assert_eq!(t.sectors[4].data, synth::pattern(512, 31));
+    assert!(disk.track(40, 0).is_none());
+    assert!(disk.track(0, 1).is_none());
+}
+
+#[test]
+fn edsk_keeps_protection_details() {
+    use relift_diskimg::edsk::Edsk;
+    let disk = Edsk::from_bytes(&synth::edsk_protected()).unwrap();
+    assert!(disk.extended);
+    let t = disk.track(1, 0).unwrap();
+    let ids: Vec<(u8, u8, u8)> = t.sectors.iter().map(|s| (s.c, s.h, s.r)).collect();
+    assert_eq!(
+        ids,
+        [
+            (1, 0, 0xC1),
+            (1, 0, 0xC1),
+            (39, 1, 0xC5),
+            (1, 0, 0xC2),
+            (1, 0, 0xC3),
+            (1, 0, 0xC4)
+        ]
+    );
+    assert_eq!(t.sectors[1].data, synth::pattern(512, 31));
+    let weak = &t.sectors[3];
+    assert_eq!(weak.copies(), 3);
+    assert_eq!(weak.copy(2).unwrap(), synth::pattern(512, 43).as_slice());
+    assert!(weak.copy(3).is_none());
+    assert!(weak.data_crc_error() && !weak.id_crc_error());
+    assert!(t.sectors[4].deleted());
+    let short = &t.sectors[5];
+    assert_eq!(
+        (short.nominal_size(), short.data.len(), short.copies()),
+        (8192, 6144, 1)
+    );
+    let blank = disk.track(2, 0).unwrap();
+    assert!(blank.is_blank());
+    let unformatted = disk.track(3, 0).unwrap();
+    assert!(unformatted.header.is_none() && !unformatted.is_blank());
+}
+
+#[test]
+fn edsk_writes_changes_back() {
+    use relift_diskimg::edsk::Edsk;
+    let mut disk = Edsk::from_bytes(&synth::edsk_protected()).unwrap();
+    let t = &mut disk.tracks[0];
+    t.sectors[0].data = synth::pattern(512, 99);
+    t.sectors.push(relift_diskimg::edsk::EdskSector {
+        c: 0,
+        h: 0,
+        r: 0xCA,
+        n: 3,
+        st1: 0,
+        st2: 0,
+        length_field: 0,
+        data: synth::pattern(1024, 98),
+    });
+    assert!(disk.reemit_error().is_none());
+    let again = Edsk::from_bytes(&disk.to_bytes()).unwrap();
+    assert_eq!(again.tracks[0].sectors.len(), 10);
+    assert_eq!(again.tracks[0].sectors[0].data, synth::pattern(512, 99));
+    assert_eq!(again.tracks[0].sectors[9].data, synth::pattern(1024, 98));
+    assert_eq!(again.tracks[1], disk.tracks[1]);
+    let mut standard = Edsk::from_bytes(&synth::dsk(2, 0xC1)).unwrap();
+    standard.tracks[1].sectors[0].data.push(0);
+    assert!(standard.reemit_error().is_some());
+}
+
+#[test]
+fn malformed_dsk_is_an_error() {
+    use relift_diskimg::edsk::{Edsk, EdskError};
+    assert_eq!(Edsk::from_bytes(b"MV - CPC"), Err(EdskError::TooSmall));
+    let mut bytes = synth::dsk(2, 0xC1);
+    assert!(Edsk::from_bytes(&bytes[..bytes.len() - 1]).is_err());
+    bytes[0x31] = 3;
+    assert!(matches!(
+        Edsk::from_bytes(&bytes),
+        Err(EdskError::BadGeometry { .. })
+    ));
+    let mut e = synth::edsk_protected();
+    e[256 + 0x15] = 30;
+    assert!(matches!(
+        Edsk::from_bytes(&e),
+        Err(EdskError::TooManySectors { .. })
+    ));
+    let mut e = synth::edsk_protected();
+    e[256] = b'X';
+    assert!(matches!(
+        Edsk::from_bytes(&e),
+        Err(EdskError::BadTrackSignature { .. })
+    ));
+    let full = synth::edsk_protected();
+    for cut in (0..full.len()).step_by(97) {
+        let _ = Edsk::from_bytes(&full[..cut]);
+    }
+    for i in (0..512).step_by(3) {
+        let mut m = full.clone();
+        m[i] ^= 0xA5;
+        let _ = Edsk::from_bytes(&m).map(|d| d.to_bytes());
+    }
+}
