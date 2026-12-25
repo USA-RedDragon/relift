@@ -137,7 +137,7 @@ typedef struct vm_private_page {
 
 enum { VM_SHM_MAP_FAILED = -1, VM_SHM_ROLLBACK_FAILED = -2 };
 
-static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+static int os_map_section(rl_vm *vm, uint64_t addr, uint64_t size, HANDLE section, uint64_t base, DWORD view_prot)
 {
     uint8_t *start = vm->base + addr;
     SIZE_T page = vm->host_page;
@@ -174,8 +174,8 @@ static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
         } else if (m.State != MEM_RESERVE || !isolate_placeholder(p, page, &m)) {
             goto finish;
         }
-        if (!vm_map3(s->handle, GetCurrentProcess(), p, mapped, page, MEM_REPLACE_PLACEHOLDER,
-                     PAGE_READWRITE, NULL, 0))
+        if (!vm_map3(section, GetCurrentProcess(), p, base + mapped, page, MEM_REPLACE_PLACEHOLDER,
+                     view_prot, NULL, 0))
             goto finish;
         mapped += page;
         if (!VirtualProtect(p, page, PAGE_NOACCESS, &old))
@@ -200,5 +200,30 @@ finish:
         }
         free(copy);
     }
+    return rc;
+}
+
+static int os_map_shm(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s)
+{
+    return os_map_section(vm, addr, size, (HANDLE)s->handle, 0, PAGE_READWRITE);
+}
+
+static int os_map_file(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)
+{
+    HANDLE file = (HANDLE)_get_osfhandle(fd);
+    if (file == INVALID_HANDLE_VALUE)
+        return -1;
+    DWORD create = shared ? PAGE_READWRITE : PAGE_WRITECOPY;
+    DWORD view = shared ? PAGE_READWRITE : PAGE_WRITECOPY;
+    HANDLE section = CreateFileMappingW(file, NULL, create, 0, 0, NULL);
+    if (!section) {
+        create = PAGE_READONLY;
+        view = PAGE_READONLY;
+        section = CreateFileMappingW(file, NULL, create, 0, 0, NULL);
+    }
+    if (!section)
+        return -1;
+    int rc = os_map_section(vm, addr, size, section, off, view);
+    CloseHandle(section);
     return rc;
 }

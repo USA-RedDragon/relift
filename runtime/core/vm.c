@@ -21,6 +21,7 @@
 
 #if defined(_WIN32)
 #include <relift/finish.h>
+#include <io.h>
 #include <windows.h>
 
 #define PROT_NONE 0
@@ -1175,13 +1176,22 @@ static int vm_map_shm_c(rl_vm *vm, uint64_t addr, uint64_t size, const rl_shm *s
 #if defined(_WIN32)
 static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)
 {
-    (void)vm;
-    (void)addr;
-    (void)size;
-    (void)fd;
-    (void)off;
-    (void)shared;
-    return -1;
+    if (!size || ((addr | size | off) & (vm->host_page - 1)) || !c_contains(vm, addr, size))
+        return -1;
+    const rl_vm_change_hook *h = change_begin(vm, addr, size, RL_VM_DISCARD);
+    vm_lock(vm);
+    int rc = os_map_file(vm, addr, size, fd, off, shared);
+    if (!rc)
+        note_change(vm, addr, size);
+    vm_unlock(vm);
+    change_end(h);
+    if (rc == VM_SHM_ROLLBACK_FAILED) {
+        rl_log(RL_LOG_ERROR, "vm", "cannot restore guest mapping after file remap at 0x%llx (%llu bytes)",
+               (unsigned long long)addr, (unsigned long long)size);
+        rl_stop("vm", "cannot restore guest mapping after file remap at 0x%llx (%llu bytes)", (unsigned long long)addr,
+                (unsigned long long)size);
+    }
+    return rc ? -1 : 0;
 }
 #else
 static int vm_map_file_c(rl_vm *vm, uint64_t addr, uint64_t size, int fd, uint64_t off, bool shared)
