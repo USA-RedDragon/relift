@@ -489,3 +489,196 @@ pub fn edsk_protected() -> Vec<u8> {
     ];
     edsk(1, &[Some(plain), Some(odd), Some(Vec::new()), None])
 }
+
+/// A `.st` image of `cylinders` x `heads` x `sectors` 512-byte sectors whose
+/// boot sector's parameter block gives that layout.
+#[must_use]
+pub fn st(cylinders: u8, heads: u8, sectors: u8) -> Vec<u8> {
+    let total = usize::from(cylinders) * usize::from(heads) * usize::from(sectors);
+    let mut out = pattern(total * 512, 0x57);
+    let boot = &mut out[..512];
+    boot[0] = 0x60;
+    boot[1] = 0x38;
+    boot[11..13].copy_from_slice(&512u16.to_le_bytes());
+    boot[13] = 2;
+    boot[14..16].copy_from_slice(&1u16.to_le_bytes());
+    boot[16] = 2;
+    boot[17..19].copy_from_slice(&112u16.to_le_bytes());
+    boot[19..21].copy_from_slice(&(total as u16).to_le_bytes());
+    boot[21] = 0xF9;
+    boot[22..24].copy_from_slice(&5u16.to_le_bytes());
+    boot[24..26].copy_from_slice(&u16::from(sectors).to_le_bytes());
+    boot[26..28].copy_from_slice(&u16::from(heads).to_le_bytes());
+    out
+}
+
+/// An `.msa` image of `st` bytes laid out as `heads` x `sectors` from
+/// cylinder `first` to `last`, with every other track stored packed (runs of
+/// filler) and the rest stored as they are.
+#[must_use]
+pub fn msa(heads: u16, sectors: u16, first: u16, last: u16) -> Vec<u8> {
+    let mut out = Vec::new();
+    for w in [0x0E0Fu16, sectors, heads - 1, first, last] {
+        out.extend_from_slice(&w.to_be_bytes());
+    }
+    let track = usize::from(sectors) * 512;
+    let mut n = 0u8;
+    for _ in first..=last {
+        for _ in 0..heads {
+            let body = if n.is_multiple_of(2) {
+                let mut b = vec![0xE5, 0xE5, 0x00, 0x01, 0xE5, 0x00];
+                b.extend_from_slice(&((track - 2) as u16).to_be_bytes());
+                b.push(0x12);
+                b
+            } else {
+                pattern(track, n)
+            };
+            out.extend_from_slice(&(body.len() as u16).to_be_bytes());
+            out.extend_from_slice(&body);
+            n = n.wrapping_add(1);
+        }
+    }
+    out
+}
+
+/// One sector of a synthetic `.stx` track.
+#[derive(Debug, Clone)]
+pub struct StxSynthSector {
+    /// The ID bytes C, H, R, N.
+    pub chrn: [u8; 4],
+    /// The WD1772 status byte as Pasti stores it.
+    pub status: u8,
+    /// The ID position in bits from the index.
+    pub position: u16,
+    /// The read time in 1/16384 of nominal.
+    pub read_time: u16,
+    /// The data (empty for record not found).
+    pub data: Vec<u8>,
+    /// The fuzzy mask.
+    pub fuzzy: Option<Vec<u8>>,
+}
+
+/// One track record of a synthetic `.stx` image.
+#[derive(Debug, Clone)]
+pub struct StxSynthTrack {
+    /// Cylinder.
+    pub cylinder: u8,
+    /// Head.
+    pub head: u8,
+    /// Sectors with descriptors; `None` for a plain track of `plain` sectors.
+    pub sectors: Option<Vec<StxSynthSector>>,
+    /// The sectors of a plain track.
+    pub plain: Vec<Vec<u8>>,
+    /// A raw Read Track image and an optional sync offset.
+    pub raw: Option<(Vec<u8>, Option<u16>)>,
+    /// Bytes after the sector data: a revision 2 timing record.
+    pub tail: Vec<u8>,
+}
+
+/// An `.stx` image of `tracks`.
+#[must_use]
+pub fn stx(tracks: &[StxSynthTrack]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RSY\0");
+    out.extend_from_slice(&3u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&[0, 0]);
+    out.push(tracks.len() as u8);
+    out.push(2);
+    out.extend_from_slice(&[0; 4]);
+    for t in tracks {
+        let mut descriptors = Vec::new();
+        let mut fuzzy = Vec::new();
+        let mut area = Vec::new();
+        let mut flags = 0u16;
+        let count;
+        if let Some(sectors) = &t.sectors {
+            flags |= 0x0001;
+            count = sectors.len();
+            if let Some((bytes, sync)) = &t.raw {
+                flags |= 0x0040;
+                if let Some(s) = sync {
+                    flags |= 0x0080;
+                    area.extend_from_slice(&s.to_le_bytes());
+                }
+                area.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+                area.extend_from_slice(bytes);
+            }
+            for s in sectors {
+                let off = area.len() as u32;
+                area.extend_from_slice(&s.data);
+                if let Some(m) = &s.fuzzy {
+                    fuzzy.extend_from_slice(m);
+                }
+                descriptors.extend_from_slice(&off.to_le_bytes());
+                descriptors.extend_from_slice(&s.position.to_le_bytes());
+                descriptors.extend_from_slice(&s.read_time.to_le_bytes());
+                descriptors.extend_from_slice(&s.chrn);
+                descriptors.extend_from_slice(&[0xAB, 0xCD, s.status, 0]);
+            }
+        } else {
+            count = t.plain.len();
+            for s in &t.plain {
+                area.extend_from_slice(s);
+            }
+        }
+        area.extend_from_slice(&t.tail);
+        let size = 16 + descriptors.len() + fuzzy.len() + area.len();
+        out.extend_from_slice(&(size as u32).to_le_bytes());
+        out.extend_from_slice(&(fuzzy.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(count as u16).to_le_bytes());
+        out.extend_from_slice(&flags.to_le_bytes());
+        out.extend_from_slice(&6250u16.to_le_bytes());
+        out.push(t.cylinder | t.head << 7);
+        out.push(0);
+        out.extend(descriptors);
+        out.extend(fuzzy);
+        out.extend(area);
+    }
+    out
+}
+
+/// A two-track `.stx` image: a plain track 0 and a protected track 1 with an
+/// ID of another track, a CRC error, a missing data field, a fuzzy sector, a
+/// 1024-byte sector, a timed sector with its revision 2 timing record, a
+/// deleted sector and a raw Read Track image with a sync offset.
+#[must_use]
+pub fn stx_protected() -> Vec<u8> {
+    let sector = |r: u8, status: u8, data: Vec<u8>, fuzzy: Option<Vec<u8>>| StxSynthSector {
+        chrn: [1, 0, r, if data.len() == 1024 { 3 } else { 2 }],
+        status,
+        position: 300 + u16::from(r) * 5000,
+        read_time: 0,
+        data,
+        fuzzy,
+    };
+    let mut protected = vec![
+        sector(1, 0, pattern(512, 1), None),
+        sector(2, 0x08, pattern(512, 2), None),
+        sector(3, 0x10, Vec::new(), None),
+        sector(4, 0x80, pattern(512, 4), Some(vec![0xFF; 512])),
+        sector(5, 0, pattern(1024, 5), None),
+        sector(6, 0x01, pattern(512, 6), None),
+        sector(7, 0x20, pattern(512, 7), None),
+    ];
+    protected[0].chrn[0] = 40;
+    protected[5].read_time = 16_000;
+    stx(&[
+        StxSynthTrack {
+            cylinder: 0,
+            head: 0,
+            sectors: None,
+            plain: (1..=9).map(|i| pattern(512, i)).collect(),
+            raw: None,
+            tail: Vec::new(),
+        },
+        StxSynthTrack {
+            cylinder: 1,
+            head: 0,
+            sectors: Some(protected),
+            plain: Vec::new(),
+            raw: Some((pattern(6250, 9), Some(12))),
+            tail: [&[0x05, 0x00, 0x44, 0x00][..], &pattern(64, 0x66)].concat(),
+        },
+    ])
+}

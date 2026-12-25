@@ -7,7 +7,9 @@ use crate::dim::DimError;
 use crate::fdi::FdiError;
 use crate::hdm::HdmError;
 use crate::img::ImgError;
+use crate::msa::MsaError;
 use crate::nfd::NfdError;
+use crate::st::StError;
 use crate::two_d::TwoDError;
 use crate::xdf::XdfError;
 
@@ -35,6 +37,12 @@ pub enum FloppyError {
     Edsk(crate::edsk::EdskError),
     /// The image does not fit the runtime's track model.
     Tracks(crate::tracks::TracksError),
+    /// Atari ST raw sector format parsing error.
+    St(StError),
+    /// Atari ST MSA format parsing error.
+    Msa(MsaError),
+    /// Atari ST Pasti STX format parsing error.
+    Stx(crate::stx::StxError),
     /// The bytes and the extension hint match no supported floppy format.
     UnrecognizedFormat,
 }
@@ -52,6 +60,9 @@ impl fmt::Display for FloppyError {
             FloppyError::Fdi(err) => write!(f, "{err}"),
             FloppyError::Edsk(err) => write!(f, "{err}"),
             FloppyError::Tracks(err) => write!(f, "{err}"),
+            FloppyError::St(err) => write!(f, "{err}"),
+            FloppyError::Msa(err) => write!(f, "{err}"),
+            FloppyError::Stx(err) => write!(f, "{err}"),
             FloppyError::UnrecognizedFormat => write!(f, "unrecognized floppy image format"),
         }
     }

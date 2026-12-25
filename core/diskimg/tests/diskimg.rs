@@ -19,6 +19,11 @@ fn floppy_samples() -> Vec<(&'static str, FloppyFormat, Vec<u8>)> {
         ("dim", FloppyFormat::Dim, synth::dim(0, &[0, 1, 5])),
         ("nfd", FloppyFormat::NfdR0, synth::nfd_r0()),
         ("nfd", FloppyFormat::NfdR1, synth::nfd_r1()),
+        ("st", FloppyFormat::St, synth::st(80, 2, 9)),
+        ("st", FloppyFormat::St, synth::st(82, 1, 10)),
+        ("msa", FloppyFormat::Msa, synth::msa(2, 9, 0, 79)),
+        ("msa", FloppyFormat::Msa, synth::msa(1, 10, 2, 5)),
+        ("stx", FloppyFormat::Stx, synth::stx_protected()),
     ];
     for len in synth::IMG_SIZES {
         v.push(("img", FloppyFormat::Img, synth::img(len)));
@@ -373,6 +378,9 @@ fn parse_everything(bytes: &[u8]) {
         FloppyFormat::Xdf,
         FloppyFormat::Img,
         FloppyFormat::Fdi,
+        FloppyFormat::St,
+        FloppyFormat::Msa,
+        FloppyFormat::Stx,
     ] {
         if let Ok(image) = FloppyImage::parse_as(format, bytes) {
             let _ = image.to_bytes();

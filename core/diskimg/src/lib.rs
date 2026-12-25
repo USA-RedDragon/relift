@@ -1,7 +1,8 @@
 //! Floppy and hard disk image formats, read into one track and sector model
 //! for every guest that boots from a disk: D88 and D77, FDI, HDM, NFD r0 and
 //! r1, 2D, DIM, XDF and raw IMG floppies, CPCEMU DSK and Extended DSK
-//! ([`edsk`], own code), and HDI, NHD, THD and raw flat hard disks. A floppy
+//! ([`edsk`], own code), the Atari ST's ST, MSA and Pasti STX ([`st`], [`msa`],
+//! [`stx`], own code), and HDI, NHD, THD and raw flat hard disks. A floppy
 //! parses into tracks of sectors with the C/H/R/N ID, density, deleted mark
 //! and status of every sector, and what other formats record beyond that
 //! ([`d88::SectorExtra`], [`d88::TrackExtra`]); a hard disk parses into a
@@ -31,9 +32,12 @@ pub mod hdi;
 pub mod hdm;
 pub mod image;
 pub mod img;
+pub mod msa;
 pub mod nfd;
 pub mod nhd;
 pub mod raw;
+pub mod st;
+pub mod stx;
 pub mod synth;
 pub mod thd;
 pub mod tracks;
@@ -50,5 +54,7 @@ pub use floppy::{
 };
 pub use geometry::FloppyGeometry;
 pub use image::{Image, ImageError, ImageKind, detect_image, load_image};
+pub use msa::MsaExtra;
 pub use nfd::{NfdExtra, NfdRevision};
+pub use stx::{Stx, StxError, StxSector, StxTrack};
 pub use tracks::{Tracks, TracksError};

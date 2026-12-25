@@ -7,7 +7,7 @@ use crate::d88::{self, D88Disk};
 use crate::edsk::{self, Edsk, EdskSector};
 use crate::error::FloppyError;
 use crate::tracks::Tracks;
-use crate::{dim, fdi, hdm, img, nfd, two_d, xdf};
+use crate::{dim, fdi, hdm, img, msa, nfd, st, stx, two_d, xdf};
 
 use crate::nfd::{NfdExtra, NfdRevision};
 
@@ -38,6 +38,12 @@ pub enum FloppyFormat {
     /// CPCEMU DSK or Extended DSK (.dsk), the Amstrad CPC and ZX Spectrum +3
     /// format.
     Dsk,
+    /// Headerless raw Atari ST sector format (.st), laid out by the boot sector.
+    St,
+    /// Atari ST Magic Shadow Archiver format (.msa), run-length packed tracks.
+    Msa,
+    /// Atari ST Pasti format (.stx), what the WD1772 returned per track.
+    Stx,
 }
 
 impl FloppyFormat {
@@ -50,12 +56,15 @@ impl FloppyFormat {
             | FloppyFormat::TwoD
             | FloppyFormat::Img
             | FloppyFormat::Dim
-            | FloppyFormat::Fdi => true,
+            | FloppyFormat::Fdi
+            | FloppyFormat::St
+            | FloppyFormat::Msa => true,
             FloppyFormat::D88
             | FloppyFormat::D77
             | FloppyFormat::NfdR0
             | FloppyFormat::NfdR1
-            | FloppyFormat::Dsk => false,
+            | FloppyFormat::Dsk
+            | FloppyFormat::Stx => false,
         }
     }
 
@@ -73,6 +82,9 @@ impl FloppyFormat {
             FloppyFormat::Img => "IMG",
             FloppyFormat::Fdi => "FDI",
             FloppyFormat::Dsk => "DSK",
+            FloppyFormat::St => "ST",
+            FloppyFormat::Msa => "MSA",
+            FloppyFormat::Stx => "STX",
         }
     }
 }
@@ -90,6 +102,11 @@ pub enum FormatExtra {
     /// The DSK or Extended DSK container as read: its headers, padding and
     /// unformatted slots, which the sector model does not hold.
     Edsk(Box<Edsk>),
+    /// MSA header and the stored body of every track.
+    Msa(Box<msa::MsaExtra>),
+    /// The STX container as read: headers, descriptors, raw WD1772 status,
+    /// per-block timing and every byte the sector model does not hold.
+    Stx(Box<stx::Stx>),
 }
 
 /// A parsed floppy disk image.
@@ -217,6 +234,53 @@ impl FloppyImage {
         })
     }
 
+    /// Parses an Atari ST `.st` image from raw bytes.
+    pub fn from_st_bytes(data: &[u8]) -> Result<Self, FloppyError> {
+        let disk = st::from_bytes(data).map_err(FloppyError::St)?;
+        Ok(Self {
+            disk,
+            format: FloppyFormat::St,
+            extra: None,
+        })
+    }
+
+    /// Parses an Atari ST `.msa` image from raw bytes.
+    pub fn from_msa_bytes(data: &[u8]) -> Result<Self, FloppyError> {
+        let (disk, extra) = msa::from_bytes(data).map_err(FloppyError::Msa)?;
+        Ok(Self {
+            disk,
+            format: FloppyFormat::Msa,
+            extra: Some(FormatExtra::Msa(Box::new(extra))),
+        })
+    }
+
+    /// Parses an Atari ST Pasti `.stx` image into the sector model, keeping
+    /// the container for the write-back.
+    pub fn from_stx_bytes(data: &[u8]) -> Result<Self, FloppyError> {
+        let container = stx::Stx::from_bytes(data).map_err(FloppyError::Stx)?;
+        Ok(Self {
+            disk: container.to_disk(),
+            format: FloppyFormat::Stx,
+            extra: Some(FormatExtra::Stx(Box::new(container))),
+        })
+    }
+
+    /// The STX container as read, when this is an STX image.
+    pub fn stx(&self) -> Option<&stx::Stx> {
+        match &self.extra {
+            Some(FormatExtra::Stx(c)) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// Returns the MSA metadata, when this is an MSA image.
+    pub fn msa_extra(&self) -> Option<&msa::MsaExtra> {
+        match &self.extra {
+            Some(FormatExtra::Msa(extra)) => Some(extra),
+            _ => None,
+        }
+    }
+
     /// Parses `data` as `format`.
     pub fn parse_as(format: FloppyFormat, data: &[u8]) -> Result<Self, FloppyError> {
         match format {
@@ -230,6 +294,9 @@ impl FloppyImage {
             FloppyFormat::Img => Self::from_img_bytes(data),
             FloppyFormat::Fdi => Self::from_fdi_bytes(data),
             FloppyFormat::Dsk => Self::from_dsk_bytes(data),
+            FloppyFormat::St => Self::from_st_bytes(data),
+            FloppyFormat::Msa => Self::from_msa_bytes(data),
+            FloppyFormat::Stx => Self::from_stx_bytes(data),
         }
     }
 
@@ -331,6 +398,12 @@ impl FloppyImage {
             FloppyFormat::Img => img::to_bytes(&self.disk),
             FloppyFormat::Fdi => fdi::to_bytes(&self.disk, self.fdi_header()),
             FloppyFormat::Dsk => self.dsk().map_or_else(Vec::new, |e| e.to_bytes()),
+            FloppyFormat::St => st::to_bytes(&self.disk),
+            FloppyFormat::Msa => msa::to_bytes(&self.disk, self.msa_extra()),
+            FloppyFormat::Stx => self
+                .stx()
+                .and_then(|c| c.with_disk(&self.disk).ok())
+                .map_or_else(Vec::new, |c| c.to_bytes()),
         }
     }
 
@@ -370,6 +443,18 @@ impl FloppyImage {
                 Some(e) => e.reemit_error(),
                 None => Some("a DSK image has a sector on a slot its container leaves unformatted"),
             },
+            FloppyFormat::St => fits(
+                st::is_representable(&self.disk),
+                "ST cannot represent the current track layout",
+            ),
+            FloppyFormat::Msa => fits(
+                msa::is_representable(&self.disk, self.msa_extra()),
+                "MSA cannot represent the current track layout",
+            ),
+            FloppyFormat::Stx => match self.stx() {
+                Some(c) => c.with_disk(&self.disk).err(),
+                None => Some("an STX image has no container"),
+            },
         }
     }
 
@@ -394,7 +479,7 @@ impl FloppyImage {
 /// The file extensions of the floppy disk images in lowercase without the dot.
 pub const FLOPPY_EXTENSIONS: &[&str] = &[
     "d88", "d98", "88d", "98d", "d77", "d68", "hdm", "tfd", "nfd", "fdi", "2d", "dim", "xdf",
-    "2hd", "img", "ima", "dsk",
+    "2hd", "img", "ima", "dsk", "st", "msa", "stx",
 ];
 
 fn format_of_extension(extension: &str) -> Option<FloppyFormat> {
@@ -409,6 +494,9 @@ fn format_of_extension(extension: &str) -> Option<FloppyFormat> {
         "xdf" | "2hd" => Some(FloppyFormat::Xdf),
         "img" | "ima" => Some(FloppyFormat::Img),
         "dsk" => Some(FloppyFormat::Dsk),
+        "st" => Some(FloppyFormat::St),
+        "msa" => Some(FloppyFormat::Msa),
+        "stx" => Some(FloppyFormat::Stx),
         _ => None,
     }
 }
@@ -418,8 +506,9 @@ fn format_of_extension(extension: &str) -> Option<FloppyFormat> {
 ///
 /// A known extension decides between formats of the same size (`.2d` and
 /// `.img` at 327,680 bytes, `.hdm` and `.xdf` at 1,261,568 bytes), and a
-/// container signature (NFD, DIM) always wins over the extension. Without a
-/// known extension the bytes decide: an NFD or DIM signature, a consistent D88
+/// container signature (NFD, DIM, DSK, STX, an MSA image that parses)
+/// always wins over the extension. Without a known extension the bytes
+/// decide: an NFD or DIM signature, a consistent D88
 /// header, a consistent FDI header, then the exact size of a raw layout; a
 /// 327,680-byte image reads as 2D and a 1,261,568-byte image as HDM.
 pub fn detect_floppy_format(
@@ -437,6 +526,12 @@ pub fn detect_floppy_format(
     }
     if edsk::has_magic(data) {
         return Ok(FloppyFormat::Dsk);
+    }
+    if msa::has_magic(data) && msa::from_bytes(data).is_ok() {
+        return Ok(FloppyFormat::Msa);
+    }
+    if stx::has_magic(data) {
+        return Ok(FloppyFormat::Stx);
     }
     let hint = extension
         .map(str::to_ascii_lowercase)
