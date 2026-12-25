@@ -18,17 +18,10 @@ const MAX_PATCHED_ROM_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) fn patched(
     mut data: Vec<u8>,
     mods: &[std::path::PathBuf],
-    gba: bool,
+    identity: relift_stage::RomIdentity,
     ui: &mut crate::ui::Ui,
     strict: bool,
 ) -> Result<(Vec<u8>, Option<RomHack>, relift_info::Mods), BoxError> {
-    let identity = |rom: &[u8]| {
-        if gba {
-            Ok(crate::identity::from_gba(rom)?.0)
-        } else {
-            gb_identity(rom)
-        }
-    };
     let mut section = relift_info::Mods::default();
     let mut last = None;
     for m in mods {

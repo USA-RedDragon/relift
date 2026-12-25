@@ -22,6 +22,9 @@ pub const STAGE: Stage = Stage {
     build,
     run,
     check_original: None,
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
 };
 
 const BOOT: &str = "boot.exe";

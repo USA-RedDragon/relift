@@ -13,6 +13,7 @@ use crate::settings::Settings;
 use crate::ui::Ui;
 
 pub use relift_stage::Package;
+use relift_stage::{RomPatches, RootModule, WasiRuntime};
 
 /// Builds a guest's project: the settings, the mods, whether the build is
 /// a release one, the cross target and the screen.
@@ -31,6 +32,10 @@ pub type RunFn = fn(&Settings, &[String], &mut Ui) -> Result<i32, BoxError>;
 /// Checks an original bound with `--original` before anything is cached.
 pub type CheckFn = fn(&Settings) -> Result<(), BoxError>;
 
+/// Builds a guest's `wasm32-wasip1` program: the settings, the mods,
+/// whether the build is a release one, and the screen.
+pub type WasiFn = fn(&Settings, &[PathBuf], bool, &mut Ui) -> Result<(), BoxError>;
+
 /// How the command reaches a guest: through its stage crate, or through a
 /// module of the command that has not moved to one yet.
 pub enum Ops {
@@ -48,6 +53,8 @@ pub enum Ops {
         run: RunFn,
         /// Checks a bound original, for a guest that takes one.
         check_original: Option<CheckFn>,
+        /// Builds the `wasm32-wasip1` program, for a guest that has one.
+        build_wasi: Option<WasiFn>,
     },
 }
 
@@ -69,6 +76,11 @@ pub struct Guest {
     /// Adds a stop report's missed target as a root of the project, when
     /// the guest reads roots (`relift report --hint add`).
     pub report_root: Option<crate::report::ReportRoot>,
+    /// The module a stop report's target becomes a hint of, for a guest
+    /// whose roots are module hints.
+    pub root_module: Option<&'static RootModule>,
+    /// How the guest takes ROM patches, for a guest that does.
+    pub rom_patches: Option<&'static RomPatches>,
     /// How the command reaches the guest.
     pub ops: Ops,
 }
@@ -85,6 +97,8 @@ impl Guest {
             package: stage.package,
             sysroot: stage.sysroot,
             report_root: None,
+            root_module: stage.root_module.as_ref(),
+            rom_patches: stage.rom_patches.as_ref(),
             ops: Ops::Stage(stage),
         }
     }
@@ -148,6 +162,50 @@ impl Guest {
         }
     }
 
+    /// The runtime of the guest's `wasm32-wasip1` program, when its stage
+    /// builds one.
+    #[must_use]
+    pub fn wasi_runtime(&self) -> Option<&'static WasiRuntime<'static>> {
+        match &self.ops {
+            Ops::Stage(s) => s.wasi,
+            Ops::Cli { .. } => None,
+        }
+    }
+
+    /// Whether the guest builds a `wasm32-wasip1` program.
+    #[must_use]
+    pub fn has_wasi(&self) -> bool {
+        match &self.ops {
+            Ops::Stage(s) => s.wasi.is_some(),
+            Ops::Cli { build_wasi, .. } => build_wasi.is_some(),
+        }
+    }
+
+    /// Builds the guest's `wasm32-wasip1` program with the mods given, as
+    /// a release build or not.
+    ///
+    /// # Errors
+    ///
+    /// The guest builds none, or as the guest's build.
+    pub fn build_wasi(
+        &self,
+        settings: &Settings,
+        mods: &[PathBuf],
+        release: bool,
+        ui: &mut Ui,
+    ) -> Result<(), BoxError> {
+        match &self.ops {
+            Ops::Stage(s) if s.wasi.is_some() => {
+                crate::toolkit::build_wasi(s, settings, mods, release, ui)
+            }
+            Ops::Cli {
+                build_wasi: Some(build),
+                ..
+            } => build(settings, mods, release, ui),
+            _ => Err(format!("no wasm32-wasip1 build for {}", self.label).into()),
+        }
+    }
+
     /// Checks an original bound with `--original`.
     ///
     /// # Errors
@@ -176,12 +234,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::gc::is_disc,
             import: |s, p, _, ui| crate::gc::import(s, p, ui),
             build: crate::gc::build,
             run: crate::gc::run,
             check_original: None,
+            build_wasi: None,
         },
     },
     Guest {
@@ -192,12 +253,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::wasm::is_module,
             import: |s, p, _, ui| crate::wasm::import(s, p, ui),
             build: crate::wasm::build,
             run: crate::wasm::run,
             check_original: None,
+            build_wasi: None,
         },
     },
     Guest::stage(&relift_ps1_stage::STAGE),
@@ -209,12 +273,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::ps3::is_input,
             import: |s, p, _, ui| crate::ps3::import(s, p, ui),
             build: crate::ps3::build,
             run: crate::ps3::run,
             check_original: None,
+            build_wasi: None,
         },
     },
     Guest {
@@ -225,12 +292,18 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Always,
         sysroot: false,
         report_root: Some(crate::report::gb_root),
+        root_module: None,
+        rom_patches: Some(&RomPatches {
+            file: "rom.gb",
+            identity: crate::mods::rom::gb_identity,
+        }),
         ops: Ops::Cli {
             is_input: crate::gb::is_rom,
             import: |s, p, _, ui| crate::gb::import(s, p, ui),
             build: crate::gb::build,
             run: |s, _, ui| crate::gb::run(s, ui),
             check_original: Some(crate::gb::check_original),
+            build_wasi: Some(crate::gb::build_wasi),
         },
     },
     Guest {
@@ -247,12 +320,15 @@ pub const GUESTS: &[Guest] = &[
         },
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::nds::is_rom,
             import: |s, p, _, ui| crate::nds::import(s, p, ui),
             build: crate::nds::build,
             run: |s, _, ui| crate::nds::run(s, ui),
             check_original: Some(|_| crate::nds::check_original()),
+            build_wasi: Some(crate::nds::build_wasi),
         },
     },
     Guest {
@@ -263,12 +339,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::ctr::is_input,
             import: |s, p, _, ui| crate::ctr::import(s, p, ui),
             build: crate::ctr::build,
             run: |s, _, ui| crate::ctr::run(s, ui),
             check_original: Some(|_| crate::ctr::check_original()),
+            build_wasi: None,
         },
     },
     Guest {
@@ -279,12 +358,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Always,
         sysroot: false,
         report_root: Some(crate::report::gba_root),
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::gba::is_rom,
             import: |s, p, _, ui| crate::gba::import(s, p, ui),
             build: crate::gba::build,
             run: |s, _, ui| crate::gba::run(s, ui),
             check_original: Some(|_| crate::gba::check_original()),
+            build_wasi: Some(crate::gba::build_wasi),
         },
     },
     Guest {
@@ -295,6 +377,8 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Always,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::sms::is_rom,
             import: |s, p, _, ui| crate::sms::import(s, p, ui),
@@ -306,6 +390,7 @@ pub const GUESTS: &[Guest] = &[
             },
             run: |s, _, ui| crate::sms::run(s, ui),
             check_original: Some(|_| crate::sms::check_original()),
+            build_wasi: None,
         },
     },
     Guest::stage(&relift_ngp_stage::STAGE),
@@ -317,6 +402,8 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: true,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::linux::is_executable,
             import: |s, p, (root, extra), ui| crate::linux::import(s, p, root, extra, ui),
@@ -332,6 +419,7 @@ pub const GUESTS: &[Guest] = &[
             },
             run: crate::linux::run,
             check_original: None,
+            build_wasi: None,
         },
     },
     Guest {
@@ -342,6 +430,8 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: true,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::macos::is_executable,
             import: |s, p, (root, _), ui| crate::macos::import(s, p, root, ui),
@@ -357,6 +447,7 @@ pub const GUESTS: &[Guest] = &[
             },
             run: crate::macos::run,
             check_original: None,
+            build_wasi: None,
         },
     },
     Guest {
@@ -367,12 +458,15 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Cross,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::n64::is_rom,
             import: |s, p, _, ui| crate::n64::import(s, p, ui),
             build: crate::n64::build,
             run: |s, _, ui| crate::n64::run(s, ui),
             check_original: Some(|_| crate::n64::check_original()),
+            build_wasi: Some(crate::n64::build_wasi),
         },
     },
     Guest {
@@ -383,6 +477,8 @@ pub const GUESTS: &[Guest] = &[
         package: Package::Never,
         sysroot: false,
         report_root: None,
+        root_module: None,
+        rom_patches: None,
         ops: Ops::Cli {
             is_input: crate::windows::is_input,
             import: |s, p, _, ui| crate::windows::import(s, p, ui),
@@ -394,6 +490,7 @@ pub const GUESTS: &[Guest] = &[
             },
             run: crate::windows::run,
             check_original: None,
+            build_wasi: None,
         },
     },
 ];

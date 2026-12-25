@@ -8,13 +8,19 @@
 //! target, the self-description and the compile of the runtime layers), so
 //! a stage sees no setting and no module of the command.
 
+mod mods;
+mod wasi;
+
 use std::io::Stderr;
 use std::path::{Path, PathBuf};
 
 pub use relift_guest::Entry;
-use relift_info::{Icon, Info, Setting};
+use relift_info::{Icon, Identity, Info, Save, Setting};
 use relift_input::PortSet;
 use relift_progress::Reporter;
+
+pub use mods::{HookCpu, HookMods, RomIdentity, RomPatches, RootModule};
+pub use wasi::{WasiHost, WasiRuntime, stopped_at_c};
 
 /// The error every stage operation returns.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -26,6 +32,37 @@ pub type Ui = Reporter<Stderr>;
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The text of a header field, up to its first NUL, trimmed.
+#[must_use]
+pub fn header_text(b: &[u8]) -> String {
+    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
+    String::from_utf8_lossy(&b[..end]).trim().to_string()
+}
+
+/// The self-description `info` of a handheld cartridge build: the
+/// cartridge's identity and save (`hack`'s identity for a patched image),
+/// named `name`, with the `settings` section, the input of `ports` and the
+/// `mods` section.
+#[must_use]
+pub fn handheld_document(
+    mut info: Info,
+    name: &str,
+    (id, save): (Identity, Save),
+    settings: relift_info::Settings,
+    ports: &PortSet,
+    mods: relift_info::Mods,
+    hack: Option<&Identity>,
+) -> Info {
+    info.identity = hack.map_or(id, Clone::clone);
+    info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
+    info.identity.default_language = info.identity.first_language();
+    info.save = save;
+    info.mods = mods;
+    info.settings = settings;
+    info.input = relift_input::input_section(ports);
+    info
 }
 
 /// When a release build of a guest is packaged.
@@ -282,6 +319,69 @@ pub trait Toolkit {
         icon: Option<&Icon>,
     ) -> std::io::Result<Option<PathBuf>>;
 
+    /// The handheld settings section of the game's `settings`: the runtime
+    /// settings a cartridge program reads, then the game's.
+    fn settings_section(&self, game: Vec<Setting>) -> relift_info::Settings;
+
+    /// The hint list of `relift.toml`: module name and offset, in order.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or the list does not parse.
+    fn hints(&self) -> Result<Vec<(String, u64)>, BoxError>;
+
+    /// The project's bundled hook mods for `cpu`, over the code `modules`.
+    ///
+    /// # Errors
+    ///
+    /// A mod cannot be read or does not fit `cpu`.
+    fn hook_mods(&self, cpu: HookCpu, modules: &[&str]) -> Result<Box<dyn HookMods>, BoxError>;
+
+    /// `rom` with the patches `mods` applied in order, the patched image's
+    /// identity (by `identity`) when there was one, and the code half of the
+    /// `mods` section.
+    ///
+    /// # Errors
+    ///
+    /// A patch cannot be read or does not apply.
+    fn patch_rom(
+        &self,
+        rom: Vec<u8>,
+        mods: &[PathBuf],
+        identity: RomIdentity,
+        ui: &mut Ui,
+    ) -> Result<(Vec<u8>, Option<Identity>, relift_info::Mods), BoxError>;
+
+    /// Whether the build is the `wasm32-wasip1` program.
+    fn wasi(&self) -> bool;
+
+    /// The C that names the save of a `wasm32-wasip1` program of `guest`
+    /// built from `rom`.
+    fn wasi_save_marker(&self, guest: &str, rom: &[u8]) -> String;
+
+    /// Writes the C of the game's `settings` for a `wasm32-wasip1`
+    /// program into `dir`; its path.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written.
+    fn wasi_settings(&self, dir: &Path, settings: &[Setting]) -> Result<PathBuf, BoxError>;
+
+    /// Compiles and links the `wasm32-wasip1` program of `files` (the
+    /// build directory, the lifted files and the program files) with
+    /// `runtime` on `host`; the module, or `None` when this host cannot run
+    /// a C compiler.
+    ///
+    /// # Errors
+    ///
+    /// A tool is missing, or a compile or the link fails.
+    fn compile_wasi(
+        &self,
+        files: (&Path, &[PathBuf], &[PathBuf]),
+        host: WasiHost,
+        runtime: &WasiRuntime<'_>,
+    ) -> Result<Option<PathBuf>, BoxError>;
+
     /// The C of the game's `settings` and the developer's `defaults`.
     fn settings_c(&self, settings: &[Setting], defaults: &[(String, String)]) -> String;
 
@@ -345,4 +445,12 @@ pub struct Stage {
     /// Checks an original bound with `--original`, for a guest that takes
     /// one.
     pub check_original: Option<CheckFn>,
+    /// The runtime of the guest's `wasm32-wasip1` program, for a guest that
+    /// builds one.
+    pub wasi: Option<&'static WasiRuntime<'static>>,
+    /// The module a stop report's target becomes a hint of, for a guest
+    /// that reads hints.
+    pub root_module: Option<RootModule>,
+    /// How the guest takes ROM patches, for a guest that does.
+    pub rom_patches: Option<RomPatches>,
 }

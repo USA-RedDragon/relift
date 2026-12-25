@@ -3445,19 +3445,16 @@ pub fn run_build(
 ) -> Result<(), BoxError> {
     let guest = crate::guests::of_project()?;
     if targets == ["wasm32-wasip1"] {
-        if (dev || !mods.is_empty())
-            && !matches!(guest.map(|g| g.key), Some("gb" | "gba" | "nds" | "n64"))
-        {
+        if (dev || !mods.is_empty()) && !guest.is_some_and(crate::guests::Guest::has_wasi) {
             return Err("--dev and --mods require a cartridge project for wasm32-wasip1".into());
         }
         match guest.map(|g| g.key) {
             None if !Path::new("relift.toml").exists() && Path::new("input.wasm").is_file() => {
                 crate::wasm_command::build(settings, ui)?;
             }
-            Some("gb") => crate::gb::build_wasi(settings, mods, !dev, ui)?,
-            Some("gba") => crate::gba::build_wasi(settings, mods, !dev, ui)?,
-            Some("nds") => crate::nds::build_wasi(settings, mods, !dev, ui)?,
-            Some("n64") => crate::n64::build_wasi(settings, mods, !dev, ui)?,
+            Some(_) if let Some(g) = guest.filter(|g| g.has_wasi()) => {
+                g.build_wasi(settings, mods, !dev, ui)?;
+            }
             Some("linux") => crate::wasm_linux::build(settings, ui)?,
             _ => return Err(
                 "wasm32-wasip1 needs a Game Boy, Game Boy Advance, Nintendo DS or Nintendo 64 project, a static x86_64 Linux project or input.wasm"
@@ -3467,7 +3464,7 @@ pub fn run_build(
         // The native CLI leaves a linked module here. The WASI CLI emits C
         // for a separate linker; keep the same notices available to it.
         crate::runtime_notices::stage_dir(Path::new("licenses"))?;
-        if matches!(guest.map(|g| g.key), Some("gb" | "gba" | "nds" | "n64")) {
+        if guest.is_some_and(crate::guests::Guest::has_wasi) {
             web::stage_viewer(Path::new("."))?;
         }
         return Ok(());

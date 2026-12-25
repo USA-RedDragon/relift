@@ -3661,6 +3661,7 @@ dependencies = [
 name = "relift-stage"
 version = "0.0.0"
 dependencies = [
+ "relift-emit",
  "relift-guest",
  "relift-info",
  "relift-input",

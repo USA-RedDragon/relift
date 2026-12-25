@@ -11,6 +11,7 @@ publish.workspace = true
 band = "2"
 
 [dependencies]
+relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-info = { workspace = true }
 relift-input = { workspace = true }

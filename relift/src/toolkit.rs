@@ -4,9 +4,12 @@
 
 use std::path::{Path, PathBuf};
 
-use relift_info::{Icon, Info, Setting};
+use relift_info::{Icon, Identity, Info, Setting};
 use relift_input::PortSet;
-use relift_stage::{BoxError, Cartridge, Entry, Layers, Stage, Toolkit, Ui};
+use relift_stage::{
+    BoxError, Cartridge, Entry, HookCpu, HookMods, Layers, RomIdentity, Stage, Toolkit, Ui,
+    WasiHost, WasiRuntime,
+};
 
 use crate::cross;
 use crate::gb::Built;
@@ -18,6 +21,7 @@ pub struct Session<'a> {
     settings: &'a Settings,
     target: Option<cross::Target>,
     cross: Option<cross::Build>,
+    wasi: bool,
 }
 
 impl<'a> Session<'a> {
@@ -29,6 +33,7 @@ impl<'a> Session<'a> {
             settings,
             target,
             cross: None,
+            wasi: false,
         }
     }
 }
@@ -159,6 +164,79 @@ impl Toolkit for Session<'_> {
         crate::winres::write(dir, title, icon)
     }
 
+    fn settings_section(&self, game: Vec<Setting>) -> relift_info::Settings {
+        crate::game_settings::section(game)
+    }
+
+    fn hints(&self) -> Result<Vec<(String, u64)>, BoxError> {
+        Ok(crate::hints::read(Path::new(crate::projectfile::FILE))?
+            .into_iter()
+            .map(|h| (h.module, h.offset))
+            .collect())
+    }
+
+    fn hook_mods(&self, cpu: HookCpu, modules: &[&str]) -> Result<Box<dyn HookMods>, BoxError> {
+        use crate::mods::cpus;
+        let cpu = match cpu {
+            HookCpu::A64 => cpus::A64,
+            HookCpu::Arm32 => cpus::ARM32,
+            HookCpu::Sm83 => cpus::SM83,
+            HookCpu::Z80 => cpus::Z80,
+            HookCpu::Mips => cpus::MIPS,
+            HookCpu::Rsp => cpus::RSP,
+        };
+        Ok(Box::new(crate::mods::guest::read_project(cpu, modules)?))
+    }
+
+    fn patch_rom(
+        &self,
+        rom: Vec<u8>,
+        mods: &[PathBuf],
+        identity: RomIdentity,
+        ui: &mut Ui,
+    ) -> Result<(Vec<u8>, Option<Identity>, relift_info::Mods), BoxError> {
+        let (rom, hack, section) = crate::mods::rom::patched(rom, mods, identity, ui, false)?;
+        Ok((rom, hack.map(|h| h.identity), section))
+    }
+
+    fn wasi(&self) -> bool {
+        self.wasi
+    }
+
+    fn wasi_save_marker(&self, guest: &str, rom: &[u8]) -> String {
+        crate::wasm_c::save_marker(guest, rom)
+    }
+
+    fn wasi_settings(&self, dir: &Path, settings: &[Setting]) -> Result<PathBuf, BoxError> {
+        crate::wasm_c::write_settings(dir, settings)
+    }
+
+    fn compile_wasi(
+        &self,
+        (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
+        host: WasiHost,
+        runtime: &WasiRuntime<'_>,
+    ) -> Result<Option<PathBuf>, BoxError> {
+        if !crate::wasm_c::can_compile() {
+            return Ok(None);
+        }
+        let root = crate::build::runtime_dir(self.settings)?;
+        let exe = std::env::current_dir()?.join("program.wasm");
+        let built = crate::wasm_c::compile(
+            self.settings,
+            &root,
+            &crate::wasm_c::Program {
+                host,
+                out,
+                exe: &exe,
+                lifted,
+                prog,
+                runtime,
+            },
+        )?;
+        Ok(built.then_some(exe))
+    }
+
     fn settings_c(&self, settings: &[Setting], defaults: &[(String, String)]) -> String {
         crate::game_settings::generate_c(settings) + &crate::game_settings::defaults_c(defaults)
     }
@@ -230,6 +308,23 @@ pub fn build(
         cross: session.cross,
         screenfx_llvm: built.screenfx_llvm,
     })
+}
+
+/// Builds the `wasm32-wasip1` program with `stage`.
+///
+/// # Errors
+///
+/// As the stage's build.
+pub fn build_wasi(
+    stage: &Stage,
+    settings: &Settings,
+    mods: &[PathBuf],
+    release: bool,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    let mut session = Session::new(settings, None);
+    session.wasi = true;
+    (stage.build)(&mut session, mods, release, ui).map(drop)
 }
 
 /// Builds and runs the dev program with `stage`; its exit code.

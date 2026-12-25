@@ -106,22 +106,22 @@ pub fn run(
 ) -> Result<(), BoxError> {
     let rows = match guest {
         "switch" => switch(settings, source, paths)?,
-        "gb" | "gba" => {
-            let gba = guest == "gba";
+        other => {
+            let Some(rom) = crate::guests::by_key(other).and_then(|g| g.rom_patches) else {
+                return Err(format!("User mods are not supported for {guest}").into());
+            };
             let path = match source {
                 Some(path) => path.to_owned(),
-                None => {
-                    crate::build::import_dir(settings)?.join(if gba { "rom.gba" } else { "rom.gb" })
-                }
+                None => crate::build::import_dir(settings)?.join(rom.file),
             };
-            let (_, _, section) = super::rom::patched(std::fs::read(path)?, paths, gba, ui, true)?;
+            let (_, _, section) =
+                super::rom::patched(std::fs::read(path)?, paths, rom.identity, ui, true)?;
             section
                 .code
                 .into_iter()
                 .map(|m| json!({"name": m.name, "code": true, "data": false, "hash": m.hash}))
                 .collect()
         }
-        _ => return Err(format!("User mods are not supported for {guest}").into()),
     };
     println!("{}", serde_json::to_string(&rows)?);
     Ok(())

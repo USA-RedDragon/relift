@@ -38,6 +38,9 @@ pub const STAGE: Stage = Stage {
     },
     run: |tk, _, ui| run(tk, ui),
     check_original: Some(|tk| check_original(tk)),
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
 };
 
 /// The image's file name in the import directory.

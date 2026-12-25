@@ -342,7 +342,16 @@ fn build_for(
         .map(|t| cross::Build::prepare(settings, t, &name, 0))
         .transpose()?;
     let marker = wasi.then(|| wasi_save_marker(relift_switch_formats::sha256(&p.rom)));
-    let (rom, hack, mods_section) = crate::mods::rom::patched(p.rom, mods, false, ui, false)?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(
+        p.rom,
+        mods,
+        crate::guests::of_project()?
+            .and_then(|g| g.rom_patches)
+            .ok_or("the project's guest takes no ROM patches")?
+            .identity,
+        ui,
+        false,
+    )?;
     let out = match &cross {
         Some(c) => host_out.with_file_name(c.name()),
         None => host_out,
@@ -616,7 +625,6 @@ fn build_for(
     let mut doc = crate::info::handheld_document(
         &name,
         &rom,
-        false,
         game_settings.clone(),
         &ports,
         mods_section.clone(),
@@ -630,7 +638,6 @@ fn build_for(
         crate::info::handheld_document(
             &name,
             &fixed,
-            false,
             game_settings.clone(),
             &ports,
             mods_section,

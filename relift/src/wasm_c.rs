@@ -29,28 +29,7 @@ pub(crate) fn console_sources(runtime: &Path) -> impl Iterator<Item = PathBuf> {
         .map(|source| runtime.join(source))
 }
 
-pub(crate) enum Host {
-    /// Single stack with shared settings, menu, input and audio services.
-    Console,
-    /// Ordered CPU fibers with full core services and launcher stack switching.
-    Jspi,
-}
-
-pub(crate) struct RuntimePlan<'a> {
-    pub include: &'a [&'a str],
-    pub sources: &'a [&'a str],
-    pub globs: &'a [&'a str],
-}
-
-impl RuntimePlan<'_> {
-    pub(crate) fn files(&self, runtime: &Path) -> Result<Vec<PathBuf>, BoxError> {
-        let mut files: Vec<_> = self.sources.iter().map(|src| runtime.join(src)).collect();
-        for pattern in self.globs {
-            files.extend(expand(runtime, pattern)?);
-        }
-        Ok(files)
-    }
-}
+pub(crate) use relift_stage::{WasiHost as Host, WasiRuntime as RuntimePlan};
 
 pub(crate) fn browser_shared(runtime: &Path) -> impl Iterator<Item = PathBuf> {
     console_sources(runtime).chain(
@@ -77,39 +56,13 @@ pub(crate) struct Program<'a> {
     pub runtime: &'a RuntimePlan<'a>,
 }
 
-fn expand(runtime: &Path, pattern: &str) -> Result<Vec<PathBuf>, BoxError> {
-    let (dir, name) = pattern
-        .rsplit_once('/')
-        .ok_or("a source pattern has a directory")?;
-    let (head, tail) = name
-        .split_once('*')
-        .ok_or("a source pattern has one star")?;
-    let mut files: Vec<PathBuf> = std::fs::read_dir(runtime.join(dir))?
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| {
-            p.file_name()
-                .and_then(|n| n.to_str())
-                .is_some_and(|n| n.starts_with(head) && n.ends_with(tail))
-        })
-        .collect();
-    files.sort();
-    Ok(files)
-}
-
 /// Whether this build of relift can start a C compiler. WebAssembly cannot
 /// start processes: there relift stops once the C is written and says so.
 pub(crate) fn can_compile() -> bool {
     !cfg!(target_os = "wasi")
 }
 
-/// The line a build prints where it stopped with the C written.
-pub(crate) fn stopped_at_c(out: &Path) -> String {
-    format!(
-        "C written to {}; compile it with zig cc on a host that can run one",
-        out.join("c").display()
-    )
-}
+pub(crate) use relift_stage::stopped_at_c;
 
 /// Compiles and links the program; `false` when this host cannot run a C
 /// compiler and nothing was built.

@@ -359,6 +359,46 @@ impl GuestMods {
     }
 }
 
+impl relift_stage::HookMods for GuestMods {
+    fn is_empty(&self) -> bool {
+        GuestMods::is_empty(self)
+    }
+
+    fn hooks_of(
+        &self,
+        entry: u64,
+        insts: &[(u64, bool)],
+        addr: &dyn Fn(&str, u64) -> Option<u64>,
+    ) -> BTreeMap<u64, Vec<relift_emit::Hook>> {
+        GuestMods::hooks_of(self, entry, insts, addr)
+    }
+
+    fn check_placed(&self) -> Result<(), BoxError> {
+        GuestMods::check_placed(self)
+    }
+
+    fn settings(&self) -> Vec<relift_info::Setting> {
+        GuestMods::settings(self)
+    }
+
+    fn check_settings(&self, settings: &[relift_info::Setting]) -> Result<(), BoxError> {
+        GuestMods::check_settings(self, settings)
+    }
+
+    fn write_program_units(
+        &self,
+        dir: &Path,
+        bases: &[(String, u64)],
+        write_marks: bool,
+    ) -> Result<Vec<PathBuf>, BoxError> {
+        GuestMods::write_program_units(self, dir, bases, write_marks)
+    }
+
+    fn bundled_keys(&self) -> Vec<String> {
+        GuestMods::bundled_keys(self)
+    }
+}
+
 /// [`GuestMods::read`] of the `relift.toml` in the working directory.
 ///
 /// # Errors

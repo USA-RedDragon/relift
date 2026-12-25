@@ -794,12 +794,10 @@ pub fn add_hint(
         });
     let rooted = match r.guest() {
         Some("switch") => switch_root(r, &target, project, learned)?,
-        other => match other
-            .and_then(crate::guests::by_key)
-            .and_then(|g| g.report_root)
-        {
-            Some(root) => root(r, &target, project, learned)?,
-            None => {
+        other => match other.and_then(crate::guests::by_key) {
+            Some(g) if let Some(root) = g.report_root => root(r, &target, project, learned)?,
+            Some(g) if let Some(m) = g.root_module => module_root(m, &target, project)?,
+            _ => {
                 return Ok(format!(
                     "the {} build reads no root hints yet; lift 0x{:x} by hand",
                     other.unwrap_or("?"),
@@ -865,6 +863,18 @@ pub(crate) fn gba_root(
             "0x{:x} is not in the cartridge ROM; code in RAM is lifted from its copy, so no hint is added",
             target.addr
         )));
+    };
+    hint(project, Hint { module, offset }).map(Ok)
+}
+
+/// A report's target as a hint, when it is in the guest's root module `m`.
+fn module_root(
+    m: &relift_stage::RootModule,
+    target: &Place,
+    project: &Path,
+) -> Result<Rooted, BoxError> {
+    let Some((module, offset)) = target.module.clone().filter(|(name, _)| name == m.module) else {
+        return Ok(Err(format!("0x{:x} {}", target.addr, m.outside)));
     };
     hint(project, Hint { module, offset }).map(Ok)
 }

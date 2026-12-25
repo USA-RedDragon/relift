@@ -176,7 +176,13 @@ fn build_for(
     let (rom, project_title, source) = project_rom()?;
     let save_marker = wasi.then(|| crate::wasm_c::save_marker("gba", &rom));
     let rom_path = source.to_string_lossy();
-    let (rom, hack, mods_section) = crate::mods::rom::patched(rom, mods, true, ui, false)?;
+    let (rom, hack, mods_section) = crate::mods::rom::patched(
+        rom,
+        mods,
+        |r| Ok(crate::identity::from_gba(r)?.0),
+        ui,
+        false,
+    )?;
     let (name, host_out) = crate::build::project_out(settings)?;
     let host_out = if wasi {
         host_out.with_file_name("wasm32-wasip1")
