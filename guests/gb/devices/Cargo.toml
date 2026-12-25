@@ -34,10 +34,6 @@ required-features = ["interpreter"]
 name = "ext_abi"
 required-features = ["interpreter"]
 
-[[example]]
-name = "corpus_case"
-required-features = ["interpreter"]
-
 [dependencies]
 rustyboi-core = { git = "https://github.com/USA-RedDragon/rustyboi", rev = "f4e9822618e9f40785cd8545a66b45b1d22cfc20", default-features = false }
 flate2 = "=1.1.11"
