@@ -288,6 +288,13 @@ bool rl_ports_valid_script(const char *text)
     return true;
 }
 
+/** @brief Clears a followed file's end-of-file state so a later read sees bytes appended since; Windows needs the seek too. */
+static void resume_read(FILE *f)
+{
+    clearerr(f);
+    fseek(f, 0, SEEK_CUR);
+}
+
 static void stop_follow_locked(void)
 {
     if (g_follow)
@@ -429,7 +436,7 @@ static void read_follow_locked(void)
     }
     if (stop)
         return;
-    clearerr(g_follow);
+    resume_read(g_follow);
     step st;
     if (!appended && g_npending && !g_pending_bad && parse_step(g_pending, g_npending, &st)) {
         add_pending_locked();
@@ -657,7 +664,7 @@ static void follow_settings(void)
         if (rl_settings_set(g_set_line, eq + 1) == RL_SETTING_OK)
             rl_log(RL_LOG_INFO, "settings", "settings file: %s applied", g_set_line);
     }
-    clearerr(g_set_follow);
+    resume_read(g_set_follow);
     pthread_mutex_unlock(&g_set_lock);
 }
 
