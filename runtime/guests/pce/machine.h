@@ -5,7 +5,8 @@
  * guests/pce formats crate's Card::bank_for lays them out, the SF2 mapper's
  * window register at $001FF0-$001FF3), work RAM in banks $F8-$FB (8 KiB
  * mirrored, or 32 KiB on the SuperGrafx), and the I/O bank $FF: VDC
- * $0000, VCE $0400, PSG $0800, timer $0C00, joypad $1000, interrupt
+ * $0000 (on the SuperGrafx the HuC6202 page: VDC 0, VPC, VDC 1, see
+ * vpc.h), VCE $0400, PSG $0800, timer $0C00, joypad $1000, interrupt
  * controller $1400, CD $1800 (absent: open bus). Every access takes the
  * master clock it happens at and catches the devices up first.
  *
@@ -22,9 +23,13 @@
 #include "hucio.h"
 #include "psg.h"
 #include "video.h"
+#include "vpc.h"
 
 /** @brief The HuCard mapper. */
 typedef enum pce_mapper { PCE_MAPPER_PLAIN, PCE_MAPPER_SF2 } pce_mapper;
+
+/** @brief The console model (the guests/pce formats crate's System). */
+typedef enum pce_system { PCE_SYSTEM_PCE, PCE_SYSTEM_SUPERGRAFX } pce_system;
 
 /** @brief The console: cartridge, RAM and devices. */
 typedef struct pce_machine {
@@ -32,6 +37,7 @@ typedef struct pce_machine {
     /** @brief ROM size in 8 KiB banks. */
     size_t rom_banks;
     pce_mapper mapper;
+    pce_system system;
     uint8_t sf2_window;
     /** @brief Work RAM; ram_size is 0x2000, or 0x8000 on the SuperGrafx. */
     uint8_t ram[0x8000];
@@ -44,13 +50,19 @@ typedef struct pce_machine {
     /** @brief CPU cycles the last access stalled (VDC and VCE penalty cycles). */
     uint32_t stall;
     pce_vdc vdc0;
+    /** @brief The SuperGrafx's second VDC and the VPC; idle on a PC Engine. */
+    pce_vdc vdc1;
+    pce_vpc vpc;
     pce_video video;
     pce_psg psg;
     pce_timer timer;
     pce_pad pad;
 } pce_machine;
 
-/** @brief Powers the machine on with rom (banks 8 KiB banks) on mapper and audio at rate. */
+/** @brief Powers system on with rom (banks 8 KiB banks) on mapper and audio at rate. */
+void pce_machine_power(pce_machine *m, const uint8_t *rom, size_t banks, pce_mapper mapper, pce_system system,
+                       uint32_t rate);
+/** @brief pce_machine_power for a PC Engine. */
 void pce_machine_reset(pce_machine *m, const uint8_t *rom, size_t banks, pce_mapper mapper, uint32_t rate);
 /** @brief The ROM bank that CPU bank logical ($00-$7F) shows. */
 size_t pce_rom_bank(const pce_machine *m, uint8_t logical);

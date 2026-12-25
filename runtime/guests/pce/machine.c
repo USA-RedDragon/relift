@@ -13,17 +13,28 @@
 
 #include <string.h>
 
-void pce_machine_reset(pce_machine *m, const uint8_t *rom, size_t banks, pce_mapper mapper, uint32_t rate)
+void pce_machine_power(pce_machine *m, const uint8_t *rom, size_t banks, pce_mapper mapper, pce_system system,
+                       uint32_t rate)
 {
     memset(m, 0, sizeof *m);
     m->rom = rom;
     m->rom_banks = banks;
     m->mapper = mapper;
-    m->ram_size = 0x2000;
+    m->system = system;
+    m->ram_size = system == PCE_SYSTEM_SUPERGRAFX ? 0x8000 : 0x2000;
     pce_video_reset(&m->video, &m->vdc0);
+    if (system == PCE_SYSTEM_SUPERGRAFX) {
+        pce_vpc_reset(&m->vpc, &m->vdc0, &m->vdc1);
+        pce_video_attach_second(&m->video, &m->vdc1, pce_vpc_mix, &m->vpc);
+    }
     pce_psg_reset(&m->psg, rate);
     pce_timer_reset(&m->timer);
     pce_pad_reset(&m->pad, 0);
+}
+
+void pce_machine_reset(pce_machine *m, const uint8_t *rom, size_t banks, pce_mapper mapper, uint32_t rate)
+{
+    pce_machine_power(m, rom, banks, mapper, PCE_SYSTEM_PCE, rate);
 }
 
 size_t pce_rom_bank(const pce_machine *m, uint8_t logical)
@@ -56,12 +67,21 @@ static uint8_t rom_read(const pce_machine *m, uint8_t bank, uint32_t off)
     return m->rom[b * 0x2000u + off];
 }
 
-static uint8_t vdc_access(pce_machine *m, uint64_t now)
+static int supergrafx(const pce_machine *m) { return m->system == PCE_SYSTEM_SUPERGRAFX; }
+
+static void vdc_access(pce_machine *m, uint64_t now, const pce_vdc *v)
 {
     pce_video_run(&m->video, now);
-    if (!pce_vdc_burst(&m->vdc0))
+    if (!pce_vdc_burst(v))
         m->stall += 1;
-    return 0;
+}
+
+static const pce_vdc *page_vdc(const pce_machine *m, uint32_t off)
+{
+    if (!supergrafx(m))
+        return &m->vdc0;
+    const pce_vdc *v = pce_vpc_target(&m->vpc, off);
+    return v ? v : &m->vdc0;
 }
 
 uint8_t pce_read(pce_machine *m, uint64_t now, uint32_t addr)
@@ -77,7 +97,9 @@ uint8_t pce_read(pce_machine *m, uint64_t now, uint32_t addr)
         return 0xff;
     switch (off & 0x1c00u) {
     case 0x0000:
-        vdc_access(m, now);
+        vdc_access(m, now, page_vdc(m, off));
+        if (supergrafx(m))
+            return pce_vpc_read(&m->vpc, off);
         return pce_vdc_read(&m->vdc0, (uint8_t)off);
     case 0x0400:
         pce_video_run(&m->video, now);
@@ -123,8 +145,11 @@ void pce_write(pce_machine *m, uint64_t now, uint32_t addr, uint8_t d)
         return;
     switch (off & 0x1c00u) {
     case 0x0000:
-        vdc_access(m, now);
-        pce_vdc_write(&m->vdc0, (uint8_t)off, d);
+        vdc_access(m, now, page_vdc(m, off));
+        if (supergrafx(m))
+            pce_vpc_write(&m->vpc, off, d);
+        else
+            pce_vdc_write(&m->vdc0, (uint8_t)off, d);
         return;
     case 0x0400:
         pce_video_run(&m->video, now);
@@ -161,7 +186,12 @@ void pce_store(pce_machine *m, uint64_t now, uint8_t port, uint8_t d)
 {
     static const uint8_t ports[3] = { 0, 2, 3 };
     m->stall = 0;
-    vdc_access(m, now);
+    if (supergrafx(m)) {
+        vdc_access(m, now, m->vpc.vdc[m->vpc.select & 1]);
+        pce_vpc_store(&m->vpc, ports[port % 3], d);
+        return;
+    }
+    vdc_access(m, now, &m->vdc0);
     pce_vdc_write(&m->vdc0, ports[port % 3], d);
 }
 
