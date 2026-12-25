@@ -157,6 +157,7 @@ typedef struct rl_sid_voice {
     bool gate_in;
     bool gate_a;
     bool gate_b;
+    bool decay_sel;
     rl_sid_motion motion;
     rl_sid_motion requested;
     uint8_t motion_delay;

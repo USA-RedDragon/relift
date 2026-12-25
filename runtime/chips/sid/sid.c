@@ -537,7 +537,7 @@ static bool env_rising_rate(const rl_sid_voice *v)
 /** @brief Selects the rate comparator from R0 and GATE. */
 static void env_refresh_rate(rl_sid_voice *v)
 {
-    uint8_t rate = env_rising_rate(v) ? v->attack : (v->gate_in ? v->decay : v->release);
+    uint8_t rate = env_rising_rate(v) ? v->attack : (v->decay_sel ? v->decay : v->release);
     v->rate_target = (uint16_t)(rate_period[rate] - 1u);
 }
 
@@ -604,9 +604,6 @@ static void envelope_clock(rl_sid_voice *v)
         v->requested = RL_SID_RISING;
         v->motion_delay = 2;
     } else if (fell) {
-        if (v->requested == RL_SID_RISING && v->motion_delay) {
-            v->curve_count = 0;
-        }
         v->requested = RL_SID_FALLING_TO_ZERO;
         v->motion_delay = v->motion == RL_SID_RISING ? 2 : 1;
     }
@@ -954,6 +951,9 @@ static void write_ctrl(rl_sid_voice *v, uint8_t value)
     bool gate = (value & RL_SID_CTRL_GATE) != 0;
     if (gate && !v->gate_in) {
         v->floor_hold = false;
+        v->decay_sel = true;
+    } else if (!gate && v->gate_in && !(v->gate_a && !v->gate_b)) {
+        v->decay_sel = false;
     }
     v->gate_in = gate;
     env_refresh_rate(v);
@@ -994,11 +994,14 @@ void rl_sid_write(rl_sid *s, unsigned reg, uint8_t value)
         case 5:
             v->attack = value >> 4;
             v->decay = value & 15u;
-            env_refresh_rate(v);
+            if (v->gate_in || !v->decay_sel) {
+                env_refresh_rate(v);
+            }
             break;
         default:
             v->sustain = (uint8_t)((value & 0xF0u) | (value >> 4));
             v->release = value & 15u;
+            v->decay_sel = v->gate_in;
             env_refresh_rate(v);
             break;
         }

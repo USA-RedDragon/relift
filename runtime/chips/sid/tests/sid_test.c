@@ -6,7 +6,9 @@
  * sustain and release timing in exact cycles from the rate periods and the
  * exponential divider breakpoints, the ADSR delay bug (a lowered rate waits
  * for the 15-bit counter to wrap), the envelope wrap when the gate toggles
- * before the counter is clocked, the noise LFSR sequence and its test-bit
+ * before the counter is clocked, a one-cycle GATE pulse in release (the
+ * exponential divider count is kept and the decay rate stays selected until
+ * the next sustain/release write), the noise LFSR sequence and its test-bit
  * shift, hard sync and ring modulation on OSC3, pulse duty, silence at volume
  * 0 and after release on the 8580, the 6581's $D418 DC step against the
  * 8580's none, the filter's DC response per mode and model, the sample count
@@ -328,6 +330,81 @@ TEST(sid_envelope_wraps_when_gate_toggles_at_zero)
     wr(RL_SID_V3_CTRL, 0);
     rl_sid_run(sid, sid->cycle + 200);
     CHECK(rl_sid_peek(sid, RL_SID_ENV3) > 0xC0);
+}
+
+static bool run_until_env_phase(uint8_t curve_count, uint16_t rate_phase, uint64_t limit)
+{
+    const rl_sid_voice *v = &sid->voice[2];
+    for (uint64_t n = 0; n < limit; n++) {
+        if (v->curve_count == curve_count && v->rate_phase == rate_phase && !v->rate_matched) {
+            return true;
+        }
+        rl_sid_run(sid, sid->cycle + 1);
+    }
+    return false;
+}
+
+static void env3_change_times(uint64_t *t, int n, uint64_t limit)
+{
+    uint64_t start = sid->cycle;
+    uint8_t last = rl_sid_peek(sid, RL_SID_ENV3);
+    int k = 0;
+    while (k < n && sid->cycle < start + limit) {
+        rl_sid_run(sid, sid->cycle + 1);
+        uint8_t e = rl_sid_peek(sid, RL_SID_ENV3);
+        if (e != last) {
+            CHECK_EQ(e, (uint8_t)(last - 1u));
+            t[k++] = sid->cycle - start;
+            last = e;
+        }
+    }
+    CHECK_EQ(k, n);
+}
+
+static void gate_pulse_one_cycle(void)
+{
+    wr(RL_SID_V3_CTRL, RL_SID_CTRL_GATE);
+    rl_sid_run(sid, sid->cycle + 1);
+    wr(RL_SID_V3_CTRL, 0);
+}
+
+TEST(sid_env3_one_cycle_gate_pulse_in_release)
+{
+    for (int m = 0; m < 2; m++) {
+        uint64_t t[4];
+        begin_model((rl_sid_model)m);
+        settle();
+        voice_on(RL_SID_V3_FREQ_LO, 0, RL_SID_CTRL_GATE, 0x06, 0x46);
+        rl_sid_run(sid, sid->cycle + 120000);
+        CHECK_EQ(rl_sid_peek(sid, RL_SID_ENV3), 0x44);
+        wr(RL_SID_V3_CTRL, 0);
+        CHECK(run_until_env_phase(1, 100, 4000));
+        gate_pulse_one_cycle();
+        env3_change_times(t, 4, 4000);
+        CHECK(t[0] <= 267u - 100u + 4u);
+        CHECK_EQ(t[1] - t[0], 2u * 267u);
+        CHECK_EQ(t[2] - t[1], 2u * 267u);
+        CHECK_EQ(t[3] - t[2], 2u * 267u);
+
+        begin_model((rl_sid_model)m);
+        settle();
+        voice_on(RL_SID_V3_FREQ_LO, 0, RL_SID_CTRL_GATE, 0x13, 0x85);
+        rl_sid_run(sid, sid->cycle + 60000);
+        CHECK_EQ(rl_sid_peek(sid, RL_SID_ENV3), 0x88);
+        wr(RL_SID_V3_CTRL, 0);
+        rl_sid_run(sid, sid->cycle + 2000);
+        CHECK(run_until_env_phase(0, 50, 4000));
+        gate_pulse_one_cycle();
+        env3_change_times(t, 4, 4000);
+        CHECK(t[0] <= 95u - 50u + 4u);
+        CHECK_EQ(t[1] - t[0], 95u);
+        CHECK_EQ(t[2] - t[1], 95u);
+        CHECK_EQ(t[3] - t[2], 95u);
+        wr(RL_SID_V3_SUSREL, 0x85);
+        env3_change_times(t, 3, 4000);
+        CHECK_EQ(t[1] - t[0], 220u);
+        CHECK_EQ(t[2] - t[1], 220u);
+    }
 }
 
 TEST(sid_noise_lfsr_and_test_bit)

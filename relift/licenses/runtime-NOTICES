@@ -4009,8 +4009,14 @@ cRSID remains or was used.
      reset; the 8580's triangle and sawtooth reach OSC3 one cycle after the
      6581's; the sustain comparator holds only while GATE is set; a GATE
      rise that meets a rate counter match during decay or release steps the
-     counter up early; a GATE pulse shorter than the R0 pipeline clears the
-     exponential divider count. No reSIDfp source was read and no output sample or table
+     counter up early; a GATE pulse shorter than the R0 pipeline keeps the
+     exponential divider count, and the decay/release rate select is a latch
+     set by the GATE-on write and cleared by a GATE-off write once the rise
+     has passed the sampling pipeline or by a sustain/release write with
+     GATE clear, so after such a pulse the decay rate stays selected (an
+     attack/decay write does not reselect it) until the next sustain/release
+     write. This replaces Breadbin466's rate select from the live GATE bit.
+     No reSIDfp source was read and no output sample or table
      from it is stored here or in the tests; the analog parameters were not
      fitted to it.
 
