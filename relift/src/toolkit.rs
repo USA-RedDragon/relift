@@ -291,11 +291,12 @@ impl Toolkit for Session<'_> {
         crate::game_settings::generate_c(settings) + &crate::game_settings::defaults_c(defaults)
     }
 
-    fn compile(
+    fn compile_with(
         &self,
         (out, cdir): (&Path, &Path),
         files: (&[PathBuf], &[PathBuf]),
         layers: &Layers,
+        (extra_inc, extra_libs): (Option<&Path>, &[PathBuf]),
         release: bool,
         ui: &mut Ui,
     ) -> Result<bool, BoxError> {
@@ -319,6 +320,7 @@ impl Toolkit for Session<'_> {
             rt_defines: layers.rt_defines,
             file_opt: layers.file_opt,
             runtime_extra: layers.runtime_extra,
+            extra_inc: extra_inc.map(Path::to_path_buf),
             cx16: false,
             share_lifted: false,
             ..crate::layers::Layers::BASE
@@ -328,7 +330,7 @@ impl Toolkit for Session<'_> {
             out,
             cdir,
             files,
-            (&layers, &[]),
+            (&layers, extra_libs),
             (release, self.cross.as_ref()),
             ui,
         )

@@ -601,6 +601,25 @@ pub trait Toolkit {
         layers: &Layers,
         release: bool,
         ui: &mut Ui,
+    ) -> Result<bool, BoxError> {
+        self.compile_with(dirs, files, layers, (None, &[]), release, ui)
+    }
+
+    /// As [`Toolkit::compile`], with `extras` an include folder of the
+    /// program's files and libraries the program links, both built by the
+    /// stage.
+    ///
+    /// # Errors
+    ///
+    /// A tool is missing, or a compile or the link fails.
+    fn compile_with(
+        &self,
+        dirs: (&Path, &Path),
+        files: (&[PathBuf], &[PathBuf]),
+        layers: &Layers,
+        extras: (Option<&Path>, &[PathBuf]),
+        release: bool,
+        ui: &mut Ui,
     ) -> Result<bool, BoxError>;
 }
 
