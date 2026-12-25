@@ -1,3 +1,3 @@
 # Atari ST / STE
 
-Boot sectors, FAT12 volumes and their files, GEMDOS executables, cartridges and TOS ROM headers are read by a reader with synthetic tests and an info tool; there is no runtime or guest yet, so nothing runs.
+Inputs are read (boot sector, FAT12, GEMDOS programs, TOS and cartridge headers; ST, MSA and STX images through the shared disk image crate), 68000 code is discovered statically, and the runtime has the machine's devices (MMU, GLUE timing, MFP, ACIAs with an IKBD protocol emulation, YM2149, DMA and WD1772) with unit tests; there is no Shifter video, guest crate or lifted boot yet, so nothing runs.

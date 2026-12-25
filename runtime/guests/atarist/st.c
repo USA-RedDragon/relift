@@ -41,11 +41,13 @@ uint64_t rl_st_cycle(const rl_st *m, uint64_t ns)
     return ns / NS_PER_S * hz + (ns % NS_PER_S) * hz / NS_PER_S;
 }
 
+/// coverage: atarist/hardware bus.wait
 unsigned rl_st_wait(uint64_t cycle)
 {
     return (unsigned)((4u - (cycle & 3u)) & 3u);
 }
 
+/// coverage: atarist/hardware int.ipl
 static void update_ipl(rl_st *m, uint64_t ns)
 {
     unsigned level = m->mfp_irq ? 6u : m->vbl_pend ? 4u : m->hbl_pend ? 2u : 0u;
@@ -165,6 +167,7 @@ static unsigned mode_index(const rl_st *m)
     return m->cfg.mono ? 2u : (m->sync & 2u) ? 0u : 1u;
 }
 
+/// coverage: atarist/hardware glue.50hz glue.60hz glue.71hz
 static void line_begin(rl_st *m, uint64_t start, uint32_t line)
 {
     rl_st_glue *g = &m->glue;
@@ -228,6 +231,7 @@ static bool glue_peek(const rl_st_glue *g, uint8_t *stage, uint64_t *cycle)
     return false;
 }
 
+/// coverage: atarist/hardware glue.hbl glue.vbl glue.de
 static void glue_event(rl_st *m, uint8_t stage, uint64_t cycle)
 {
     rl_st_glue *g = &m->glue;
@@ -355,6 +359,7 @@ uint64_t rl_st_next_event(rl_st *m, uint64_t ns)
     return t;
 }
 
+/// coverage: atarist/hardware int.autovector
 uint32_t rl_st_iack(rl_st *m, unsigned level, uint64_t ns)
 {
     rl_st_run(m, ns);
@@ -411,6 +416,7 @@ uint8_t *rl_st_ram_ptr(rl_st *m, uint32_t addr)
     return m->phys[1] ? m->ram + m->phys[0] + (addr - l0) % m->phys[1] : NULL;
 }
 
+/// coverage: atarist/hardware mmu.memconfig
 static void set_memconfig(rl_st *m, uint8_t value)
 {
     m->memcfg = value & 0x0Fu;
@@ -481,6 +487,7 @@ static uint16_t palette_mask(const rl_st *m)
     return m->cfg.model == RL_ST_MODEL_STE ? 0x0FFFu : 0x0777u;
 }
 
+/// coverage: atarist/hardware video.base video.counter video.sync ste.video.baselow
 static uint8_t io_video_read(rl_st *m, uint32_t a, uint64_t ns)
 {
     bool ste = m->cfg.model == RL_ST_MODEL_STE;
@@ -568,6 +575,7 @@ static void io_video_write(rl_st *m, uint32_t a, uint8_t v, uint64_t ns)
     }
 }
 
+/// coverage: atarist/hardware acia.kbd acia.midi hdc.acsi
 static rl_st_status io_read8(rl_st *m, uint32_t a, uint64_t ns, uint8_t *v)
 {
     *v = 0xFFu;
@@ -626,6 +634,7 @@ static rl_st_status io_read8(rl_st *m, uint32_t a, uint64_t ns, uint8_t *v)
     return RL_ST_BUS_ERROR;
 }
 
+/// coverage: atarist/hardware ste.dmasound ste.microwire blitter ste.video.lineoffset ste.video.hscroll
 static rl_st_status io_write8(rl_st *m, uint32_t a, uint64_t ns, uint8_t v)
 {
     if (a >= 0xFFFC00u) {
@@ -692,6 +701,7 @@ static bool dma_word_reg(uint32_t a)
     return a >= 0xFF8604u && a < 0xFF8608u;
 }
 
+/// coverage: atarist/hardware bus.supervisor bus.error bus.address
 static rl_st_status read_unit(rl_st *m, uint32_t a, unsigned n, bool super, uint64_t ns, uint32_t *v)
 {
     if (!super && (a < 0x800u || a >= IO_BASE))
@@ -785,6 +795,7 @@ rl_st_status rl_st_write(rl_st *m, uint32_t addr, unsigned size, bool supervisor
                       value & 0xFFFFu);
 }
 
+/// coverage: atarist/hardware mmu.ram
 static bool phys_banks(unsigned kib, uint32_t out[2])
 {
     static const struct {
@@ -810,12 +821,14 @@ static uint8_t bank_code(uint32_t size)
     return size == 0x80000u ? 1u : size == 0x200000u ? 2u : 0u;
 }
 
+/// coverage: atarist/hardware mfp.wiring
 static void apply_gpip(rl_st *m, uint64_t ns)
 {
     for (unsigned p = 0; p < 8; p++)
         rl_mfp_gpio_w(m->mfp, ns, p, (m->gpip_pins >> p) & 1u);
 }
 
+/// coverage: atarist/hardware mfp.clock
 bool rl_st_init(rl_st *m, const rl_st_config *cfg)
 {
     memset(m, 0, sizeof *m);
@@ -905,6 +918,7 @@ void rl_st_reset(rl_st *m, uint64_t ns)
     update_ipl(m, ns);
 }
 
+/// coverage: atarist/hardware rom.tos
 bool rl_st_load_rom(rl_st *m, const uint8_t *data, uint32_t len, uint32_t base)
 {
     if (len == 0 || !data) {
@@ -927,6 +941,7 @@ bool rl_st_load_rom(rl_st *m, const uint8_t *data, uint32_t len, uint32_t base)
     return true;
 }
 
+/// coverage: atarist/hardware rom.cart
 bool rl_st_load_cart(rl_st *m, const uint8_t *data, uint32_t len)
 {
     if (len == 0 || !data) {

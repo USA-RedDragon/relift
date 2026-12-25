@@ -49,6 +49,7 @@ static void flush_read(rl_st *m)
     d->fifo_n = 0;
 }
 
+/// coverage: atarist/hardware dma.fifo
 static void refill(rl_st *m)
 {
     rl_st_dma *d = &m->dma;
@@ -91,6 +92,7 @@ static void service(rl_st *m, uint64_t ns)
     }
 }
 
+/// coverage: atarist/hardware fdc.wd1772
 void rl_st_fdc_run(rl_st *m, uint64_t ns)
 {
     rl_wd_run(m->wd, ns);
@@ -127,6 +129,7 @@ uint16_t rl_st_dma_read16(rl_st *m, uint64_t ns, uint32_t reg)
     return v;
 }
 
+/// coverage: atarist/hardware dma.regs
 void rl_st_dma_write16(rl_st *m, uint64_t ns, uint32_t reg, uint16_t value)
 {
     rl_st_dma *d = &m->dma;
@@ -166,6 +169,7 @@ void rl_st_dma_addr_write(rl_st *m, unsigned idx, uint8_t value)
     d->addr &= RL_ST_ADDR_MASK & ~1u;
 }
 
+/// coverage: atarist/hardware fdc.select
 void rl_st_floppy_select(rl_st *m, uint64_t ns, uint8_t porta)
 {
     unsigned side = (porta & 1u) ? 0u : 1u;

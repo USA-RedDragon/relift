@@ -221,6 +221,7 @@ static int arg_len(uint8_t c)
     }
 }
 
+/// coverage:region atarist/ikbd kind=cases
 static void exec(rl_ikbd *k, uint64_t ns, uint8_t c, const uint8_t *a)
 {
     switch (c) {
@@ -370,6 +371,7 @@ static void exec(rl_ikbd *k, uint64_t ns, uint8_t c, const uint8_t *a)
         break;
     }
 }
+/// coverage:end
 
 static void feed(rl_ikbd *k, uint64_t ns, uint8_t b)
 {
@@ -406,6 +408,7 @@ void rl_ikbd_command_byte(rl_ikbd *k, uint64_t ns, uint8_t byte)
     k->rx_count++;
 }
 
+/// coverage: atarist/hardware ikbd.timing
 void rl_ikbd_run(rl_ikbd *k, uint64_t ns, rl_acia *kbd)
 {
     while (k->rx_count && k->rx[k->rx_head].ready <= ns) {
@@ -444,12 +447,14 @@ uint64_t rl_ikbd_next_event(const rl_ikbd *k, uint64_t ns)
     return t;
 }
 
+/// coverage: atarist/ikbd input.keys
 void rl_ikbd_key(rl_ikbd *k, uint64_t ns, uint8_t scancode, bool down)
 {
     (void)ns;
     put(k, (uint8_t)(down ? (scancode & 0x7Fu) : (scancode | 0x80u)));
 }
 
+/// coverage: atarist/ikbd input.mouse
 void rl_ikbd_mouse_move(rl_ikbd *k, uint64_t ns, int dx, int dy)
 {
     (void)ns;
@@ -480,6 +485,7 @@ void rl_ikbd_mouse_buttons(rl_ikbd *k, uint64_t ns, uint8_t buttons)
     mouse_flush(k);
 }
 
+/// coverage: atarist/ikbd input.joystick
 void rl_ikbd_joystick(rl_ikbd *k, uint64_t ns, unsigned port, uint8_t bits)
 {
     (void)ns;

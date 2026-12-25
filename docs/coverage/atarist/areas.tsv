@@ -6,8 +6,9 @@
 area	kind	table	groups
 Boot, file system and program formats	formats	formats	*
 M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
-Graphics: Shifter video	gpu	-	-
-Audio: YM2149 and STE DMA sound	audio	-	-
-Input: IKBD keyboard, mouse and joysticks	input	-	-
-Hardware: MMU, GLUE, MFP, ACIA, FDC and Blitter	hardware	-	-
-System software: TOS calls (HLE)	os	-	-
+Graphics: Shifter video	gpu	hardware	Graphics
+Audio: YM2149 and STE DMA sound	audio	hardware	Audio
+Input: IKBD keyboard, mouse and joysticks	input	ikbd	*
+Input: IKBD keyboard, mouse and joysticks	input	hardware	Input
+Hardware: MMU, GLUE, MFP, ACIA, FDC and Blitter	hardware	hardware	Memory and bus|Video timing|Interrupts|Serial|Disk|Blitter
+System software: TOS lifted from a user ROM	os	hardware	System software

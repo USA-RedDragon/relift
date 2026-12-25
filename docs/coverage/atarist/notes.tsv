@@ -2,3 +2,8 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+hardware	partial	glue.50hz glue.60hz glue.71hz glue.hbl glue.vbl glue.de video.counter bus.wait	not yet proven against Hatari (unmodified oracle); the figures are the published ones
+hardware	partial	ikbd.timing	bytes leave at once with no command response delay; the delay is not yet measured against Hatari
+hardware	partial	hdc.acsi	a stub: the HDC reads $FF and drops writes; ACSI comes in a later chunk
+hardware	partial	ste.dmasound ste.microwire blitter ste.video.lineoffset ste.video.hscroll	the registers are stored and read back; the hardware behind them comes in later chunks
+ikbd	partial	0x17 0x18 0x19	answered like interrogation; the continuous monitoring and keycode streams are not modelled

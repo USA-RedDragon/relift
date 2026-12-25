@@ -38,6 +38,7 @@ static uint8_t pin_level(const rl_ym *y, unsigned port)
     return (y->mixer & (0x40u << port)) ? y->port[port] : 0xFFu;
 }
 
+/// coverage: atarist/hardware ym.ports
 static void update_pins(rl_ym *y, uint64_t ns)
 {
     for (unsigned p = 0; p < 2; p++) {
@@ -85,6 +86,7 @@ void rl_ym_select(rl_ym *y, uint64_t ns, uint8_t value)
     y->reg = value & 15u;
 }
 
+/// coverage: atarist/hardware ym.regs
 void rl_ym_write(rl_ym *y, uint64_t ns, uint8_t value)
 {
     rl_ym_catch_up(y, ns);

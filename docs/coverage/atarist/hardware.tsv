@@ -1,0 +1,50 @@
+# title: Atari ST and STE hardware: memory and bus, video timing, Shifter, interrupts, serial, disk, sound, Blitter, input ports and system software
+# source: Atari ST and STE hardware documentation (Atari ST/STE developer notes, MC68901, MC6850, WD1772 and YM2149 data sheets) and MAME's BSD-3 Atari ST driver as facts, retrieved 2026-12-25
+# scope: Every part of the machine a program can reach, as relift's runtime layer models it. The 68000 is its own area (the m68k census). IKBD commands are their own table.
+id	name	group
+mmu.memconfig	MMU bank configuration register ($FF8001)	Memory and bus
+mmu.ram	512 KiB to 4 MiB of RAM in two banks	Memory and bus
+bus.supervisor	Supervisor-only I/O and the first 2 KiB: bus error in user mode	Memory and bus
+bus.error	Bus error on unmapped addresses	Memory and bus
+bus.address	Address error on odd word and long accesses	Memory and bus
+bus.wait	68000 accesses rounded to 4-cycle MMU slots	Memory and bus
+rom.tos	TOS ROM at $FC0000 (192 KiB) or $E00000 (256 KiB), the user's image	Memory and bus
+rom.cart	Cartridge port at $FA0000	Memory and bus
+glue.50hz	GLUE timing at 50 Hz: 512 cycles a line, 313 lines	Video timing
+glue.60hz	GLUE timing at 60 Hz: 508 cycles a line, 263 lines	Video timing
+glue.71hz	GLUE timing at 71 Hz (monochrome): 224 cycles a line, 501 lines	Video timing
+glue.hbl	HBL interrupt position (IPL 2)	Video timing
+glue.vbl	VBL interrupt position (IPL 4)	Video timing
+glue.de	Display enable to MFP timer B event input	Video timing
+video.base	Video base address registers ($FF8201, $FF8203)	Video timing
+video.counter	Video address counter ($FF8205 to $FF8209)	Video timing
+video.sync	Sync mode register ($FF820A)	Video timing
+ste.video.baselow	STE video base low byte ($FF820D)	Video timing
+ste.video.lineoffset	STE line offset ($FF820F)	Video timing
+ste.video.hscroll	STE horizontal fine scroll ($FF8264, $FF8265)	Video timing
+shifter.res	Shifter resolution register ($FF8260)	Graphics
+shifter.low	Low resolution: 320x200, 16 colours, 4 bitplanes	Graphics
+shifter.med	Medium resolution: 640x200, 4 colours, 2 bitplanes	Graphics
+shifter.high	High resolution: 640x400 monochrome	Graphics
+shifter.palette	16-entry palette, 9-bit colour ($FF8240 to $FF825E)	Graphics
+ste.palette	STE 12-bit palette	Graphics
+shifter.borders	Border removal and mid-line resolution and sync changes	Graphics
+int.ipl	Interrupt priority: HBL at 2, VBL at 4, MFP at 6	Interrupts
+int.autovector	HBL and VBL autovectors, MFP vectored acknowledge	Interrupts
+mfp.wiring	MFP GPIP: printer busy, ACIA IRQ, FDC and HDC INTRQ, monochrome detect	Interrupts
+mfp.clock	MFP timers at 2.4576 MHz	Interrupts
+acia.kbd	Keyboard ACIA at $FFFC00	Serial
+acia.midi	MIDI ACIA at $FFFC04	Serial
+ikbd.timing	IKBD byte timing (7812.5 baud) and command response delay	Serial
+dma.regs	DMA address, count and mode registers ($FF8604 to $FF860D)	Disk
+dma.fifo	DMA 16-byte FIFO	Disk
+fdc.wd1772	WD1772 floppy controller at 8 MHz through the DMA chip	Disk
+fdc.select	Drive and side select from YM2149 port A	Disk
+hdc.acsi	ACSI hard disk interface through the DMA chip	Disk
+ym.regs	YM2149 sound registers at $FF8800 and $FF8802	Audio
+ym.ports	YM2149 I/O ports A and B	Audio
+ste.dmasound	STE DMA sound, 8-bit stereo ($FF8900 to $FF8921)	Audio
+ste.microwire	STE Microwire and LMC1992 mixer ($FF8922, $FF8924)	Audio
+blitter	Blitter (Mega ST, STE) at $FF8A00	Blitter
+ste.joypads	STE enhanced joystick ports	Input
+os.tos	TOS lifted from the user's ROM or a user-supplied EmuTOS image	System software

@@ -1,0 +1,46 @@
+# title: Atari ST IKBD (HD6301 keyboard controller) protocol: commands, status inquiries and the host input it reports
+# source: Atari ST and STE hardware documentation (Atari ST/STE developer notes, MC68901, MC6850, WD1772 and YM2149 data sheets) and MAME's BSD-3 Atari ST driver as facts, retrieved 2026-12-25
+# scope: The documented command set of the IKBD; relift implements it as high-level emulation, never with Atari's controller ROM.
+id	name	group
+0x80	Reset	Commands
+0x07	Set mouse button action	Commands
+0x08	Set relative mouse position reporting	Commands
+0x09	Set absolute mouse positioning	Commands
+0x0A	Set mouse keycode mode	Commands
+0x0B	Set mouse threshold	Commands
+0x0C	Set mouse scale	Commands
+0x0D	Interrogate mouse position	Commands
+0x0E	Load mouse position	Commands
+0x0F	Set Y=0 at bottom	Commands
+0x10	Set Y=0 at top	Commands
+0x11	Resume	Commands
+0x12	Disable mouse	Commands
+0x13	Pause output	Commands
+0x14	Set joystick event reporting	Commands
+0x15	Set joystick interrogation mode	Commands
+0x16	Joystick interrogate	Commands
+0x17	Set joystick monitoring	Commands
+0x18	Set fire button monitoring	Commands
+0x19	Set joystick keycode mode	Commands
+0x1A	Disable joysticks	Commands
+0x1B	Time-of-day clock set	Commands
+0x1C	Interrogate time-of-day clock	Commands
+0x20	Memory load	Commands
+0x21	Memory read	Commands
+0x22	Controller execute	Commands
+0x87	Inquire mouse button action	Status inquiries
+0x88	Inquire mouse mode (relative)	Status inquiries
+0x89	Inquire mouse mode (absolute)	Status inquiries
+0x8A	Inquire mouse mode (keycode)	Status inquiries
+0x8B	Inquire mouse threshold	Status inquiries
+0x8C	Inquire mouse scale	Status inquiries
+0x8F	Inquire mouse vertical coordinates (bottom)	Status inquiries
+0x90	Inquire mouse vertical coordinates (top)	Status inquiries
+0x92	Inquire mouse enable	Status inquiries
+0x94	Inquire joystick mode (event)	Status inquiries
+0x95	Inquire joystick mode (interrogation)	Status inquiries
+0x99	Inquire joystick mode (keycode)	Status inquiries
+0x9A	Inquire joystick enable	Status inquiries
+input.keys	Key make and break codes	Host input
+input.mouse	Mouse movement and buttons	Host input
+input.joystick	Joysticks 0 and 1	Host input
