@@ -71,19 +71,29 @@ pub enum UnitId {
     Static(Cpu),
     /// An overlay of a processor, by its id.
     Overlay(Cpu, u32),
+    /// The ARM9i or ARM7i binary of a DSi image, loaded at its own address
+    /// when the console runs in DSi mode. It is analyzed as an overlay is.
+    Twl(Cpu),
 }
 
 impl UnitId {
+    /// Whether the unit is code loaded next to the static binary: an
+    /// overlay or a DSi binary.
+    #[must_use]
+    pub fn loaded(self) -> bool {
+        matches!(self, UnitId::Overlay(..) | UnitId::Twl(_))
+    }
+
     /// The processor.
     #[must_use]
     pub fn cpu(self) -> Cpu {
         match self {
-            UnitId::Static(c) | UnitId::Overlay(c, _) => c,
+            UnitId::Static(c) | UnitId::Overlay(c, _) | UnitId::Twl(c) => c,
         }
     }
 
-    /// A short name: `static` (ARM9), `arm7`, `ov<id>` (ARM9) or
-    /// `arm7-ov<id>`.
+    /// A short name: `static` (ARM9), `arm7`, `ov<id>` (ARM9),
+    /// `arm7-ov<id>`, `arm9i` or `arm7i`.
     #[must_use]
     pub fn name(self) -> String {
         match self {
@@ -91,6 +101,8 @@ impl UnitId {
             UnitId::Static(Cpu::Arm7) => "arm7".to_owned(),
             UnitId::Overlay(Cpu::Arm9, id) => format!("ov{id}"),
             UnitId::Overlay(Cpu::Arm7, id) => format!("arm7-ov{id}"),
+            UnitId::Twl(Cpu::Arm9) => "arm9i".to_owned(),
+            UnitId::Twl(Cpu::Arm7) => "arm7i".to_owned(),
         }
     }
 }
@@ -298,7 +310,7 @@ impl Platform for Nds<'_> {
 pub type Error = relift_nds_formats::Error;
 
 impl Program {
-    /// The units of `rom`: both static binaries with their autoload
+    /// The units of `rom` of a DS run: both static binaries with their autoload
     /// blocks and every overlay of either processor that holds bytes.
     ///
     /// # Errors
@@ -306,6 +318,16 @@ impl Program {
     /// A static binary or an overlay lies outside the image or does not
     /// decompress.
     pub fn read(rom: &Rom<'_>) -> Result<Program, Error> {
+        Program::read_for(rom, false)
+    }
+
+    /// [`Program::read`], and with `twl` the ARM9i and ARM7i binaries of a
+    /// DSi image as units too: the console runs them in DSi mode only.
+    ///
+    /// # Errors
+    ///
+    /// As [`Program::read`], or a DSi binary lies outside the image.
+    pub fn read_for(rom: &Rom<'_>, twl: bool) -> Result<Program, Error> {
         let mut processors = Vec::new();
         let mut units = Vec::new();
         for cpu in [Cpu::Arm9, Cpu::Arm7] {
@@ -343,6 +365,19 @@ impl Program {
                 });
             }
         }
+        if twl {
+            for cpu in [Cpu::Arm9, Cpu::Arm7] {
+                if let Some((base, bytes)) = rom.twl_binary(cpu)? {
+                    units.push(Unit {
+                        id: UnitId::Twl(cpu),
+                        base,
+                        bytes: bytes.to_vec(),
+                        sha256: Some(sha256(bytes)),
+                        roots: Vec::new(),
+                    });
+                }
+            }
+        }
         Ok(Program { processors, units })
     }
 
@@ -360,11 +395,11 @@ impl Program {
             .units
             .iter()
             .enumerate()
-            .filter(|(j, o)| *j != i && matches!(o.id, UnitId::Overlay(c, _) if c == p.cpu));
+            .filter(|(j, o)| *j != i && o.id.loaded() && o.id.cpu() == p.cpu);
         let external = others.map(|(_, o)| o.range()).collect();
         let owns = match u.id {
             UnitId::Static(_) => None,
-            UnitId::Overlay(..) => {
+            UnitId::Overlay(..) | UnitId::Twl(_) => {
                 segments.push((u.base, u.bytes.as_slice()));
                 Some(u.range())
             }
@@ -400,9 +435,10 @@ impl Program {
             }
             let mut grown = Vec::new();
             for (i, u) in self.units.iter().enumerate() {
-                let UnitId::Overlay(cpu, _) = u.id else {
+                if !u.id.loaded() {
                     continue;
-                };
+                }
+                let cpu = u.id.cpu();
                 let calls = done
                     .iter()
                     .enumerate()
@@ -443,7 +479,7 @@ impl Program {
         let u = &self.units[i];
         let cpu = u.id.cpu();
         let code: Vec<(u32, &[u8])> = match u.id {
-            UnitId::Overlay(..) => vec![(u.base, u.bytes.as_slice())],
+            UnitId::Overlay(..) | UnitId::Twl(_) => vec![(u.base, u.bytes.as_slice())],
             UnitId::Static(_) => self
                 .processor(cpu)
                 .into_iter()
@@ -492,7 +528,7 @@ impl Program {
             .units
             .iter()
             .enumerate()
-            .filter(|&(j, o)| j != i && o.id.cpu() == cpu && matches!(o.id, UnitId::Overlay(..)))
+            .filter(|&(j, o)| j != i && o.id.cpu() == cpu && o.id.loaded())
             .map(|(_, o)| o.bytes.as_slice());
         let statics = self
             .processor(cpu)
@@ -517,7 +553,7 @@ impl Program {
         let own = self
             .units
             .iter()
-            .filter(|u| u.id == id && matches!(id, UnitId::Overlay(..)))
+            .filter(|u| u.id == id && id.loaded())
             .map(|u| (u.base, u.bytes.as_slice()));
         let segments = self
             .processor(id.cpu())?

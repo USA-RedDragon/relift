@@ -358,7 +358,7 @@ pub fn lift_with_hooks(
         };
         let statics: Images<'_> = p.segments.iter().map(|(b, d)| (*b, d.as_slice())).collect();
         let mut images = statics.clone();
-        if let UnitId::Overlay(..) = r.id {
+        if r.id.loaded() {
             let u = &units.units[ui];
             images.push((u.base, u.bytes.as_slice()));
         }
@@ -372,13 +372,14 @@ pub fn lift_with_hooks(
                 .any(|(b, d)| entry.addr.wrapping_sub(*b) < d.len() as u32);
             let (lo, hi) = r.range;
             let owner = match (r.id, entry.copy) {
-                (UnitId::Static(_), _) | (UnitId::Overlay(..), Some(_)) => ui,
-                (UnitId::Overlay(..), None) if (lo..hi).contains(&entry.addr) => ui,
-                (UnitId::Overlay(..), None) if in_static => match static_unit {
+                (UnitId::Static(_), _) => ui,
+                (_, Some(_)) => ui,
+                (_, None) if (lo..hi).contains(&entry.addr) => ui,
+                (_, None) if in_static => match static_unit {
                     Some(s) => s,
                     None => continue,
                 },
-                (UnitId::Overlay(..), None) => continue,
+                (_, None) => continue,
             };
             let Some(bytes) = head(&images, &r.report, *entry) else {
                 continue;
@@ -621,7 +622,7 @@ pub fn lift_with_hooks(
                 // prove overlay identity. Leave its hooks unplaced rather
                 // than letting dispatch order decide which mod runs.
                 let mut ambiguous = BTreeSet::new();
-                if matches!(p.id, UnitId::Overlay(..)) {
+                if p.id.loaded() {
                     for check in &checks {
                         let at = check.at & !1;
                         let start = check.offset as usize;

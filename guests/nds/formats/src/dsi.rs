@@ -8,6 +8,26 @@ use crate::header::Table;
 /// Length of the extended header block.
 pub const DSI_HEADER_LEN: usize = 0x1000;
 
+const ENTROPY_SAMPLE: usize = 0x4000;
+const ENTROPY_MIN: usize = 0x400;
+const ENTROPY_RANDOM: f64 = 7.5;
+
+fn entropy(bytes: &[u8]) -> f64 {
+    let mut count = [0u32; 256];
+    for b in bytes {
+        count[*b as usize] += 1;
+    }
+    let n = bytes.len() as f64;
+    count
+        .iter()
+        .filter(|c| **c != 0)
+        .map(|c| {
+            let p = f64::from(*c) / n;
+            -p * p.log2()
+        })
+        .sum()
+}
+
 /// Where one of the DSi binaries sits in the image and in memory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DsiBinary {
@@ -169,6 +189,26 @@ impl DsiHeader {
     #[must_use]
     pub fn dsi_exclusive(&self) -> bool {
         self.unit_code & 3 == 3
+    }
+
+    /// Whether the modcrypt areas of `rom` hold encrypted bytes: the header
+    /// sets the modcrypt flag and an area of at least 1 KiB has the byte
+    /// entropy of random data, which code, tables and zero fill never do.
+    /// relift reads decrypted images only; a caller refuses an image for
+    /// which this is true.
+    ///
+    /// coverage: nds/dsi cartridge.modcrypt.decrypt
+    #[must_use]
+    pub fn looks_encrypted(&self, rom: &[u8]) -> bool {
+        self.modcrypted()
+            && [self.modcrypt1, self.modcrypt2].iter().any(|t| {
+                let start = t.offset as usize;
+                let len = (t.size as usize).min(ENTROPY_SAMPLE);
+                rom.get(start..start.saturating_add(len))
+                    .is_some_and(|area| {
+                        area.len() >= ENTROPY_MIN && entropy(area) >= ENTROPY_RANDOM
+                    })
+            })
     }
 
     /// Decode the DSi fields of `rom`. `Ok(None)` when the unit code at

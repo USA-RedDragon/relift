@@ -564,3 +564,86 @@ fn absent_dsi_binaries_have_a_zero_offset_and_the_image_still_parses() {
     assert_eq!(d.arm9i.size, 0);
     assert!(Rom::parse(&rom).is_ok());
 }
+
+#[test]
+fn the_twl_binaries_are_read_from_their_header_slots() {
+    let spec = synth::DsiSpec::default();
+    let rom = dsi_rom(spec.clone());
+    let parsed = Rom::parse(&rom).unwrap();
+    assert_eq!(
+        parsed.twl_binary(Cpu::Arm9).unwrap(),
+        Some((spec.arm9i_ram, spec.arm9i.as_slice()))
+    );
+    assert_eq!(
+        parsed.twl_binary(Cpu::Arm7).unwrap(),
+        Some((spec.arm7i_ram, spec.arm7i.as_slice()))
+    );
+    let ds = synth::rom(&Spec::default());
+    assert_eq!(
+        Rom::parse(&ds).unwrap().twl_binary(Cpu::Arm9).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn a_twl_binary_outside_the_image_is_an_error() {
+    let mut rom = dsi_rom(synth::DsiSpec::default());
+    rom[0x1CC..0x1D0].copy_from_slice(&0x0100_0000u32.to_le_bytes());
+    let parsed = Rom::parse(&rom).unwrap();
+    assert!(parsed.twl_binary(Cpu::Arm9).is_err());
+}
+
+fn noise(len: usize) -> Vec<u8> {
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    (0..len)
+        .map(|_| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x >> 24) as u8
+        })
+        .collect()
+}
+
+#[test]
+fn a_modcrypted_image_with_random_looking_areas_is_encrypted() {
+    let rom = dsi_rom(synth::DsiSpec {
+        flags: 3,
+        arm9i: noise(0x1000),
+        modcrypt1_size: 0x1000,
+        ..synth::DsiSpec::default()
+    });
+    let d = DsiHeader::parse(&rom).unwrap().unwrap();
+    assert!(d.modcrypted() && d.looks_encrypted(&rom));
+}
+
+#[test]
+fn a_modcrypt_flag_over_plain_code_or_without_the_flag_is_not_encrypted() {
+    let plain = synth::DsiSpec {
+        arm9i: vec![0; 0x1000],
+        modcrypt1_size: 0x1000,
+        ..synth::DsiSpec::default()
+    };
+    let rom = dsi_rom(synth::DsiSpec {
+        flags: 3,
+        ..plain.clone()
+    });
+    assert!(
+        !DsiHeader::parse(&rom)
+            .unwrap()
+            .unwrap()
+            .looks_encrypted(&rom)
+    );
+    let rom = dsi_rom(synth::DsiSpec {
+        flags: 1,
+        arm9i: noise(0x1000),
+        modcrypt1_size: 0x1000,
+        ..plain
+    });
+    assert!(
+        !DsiHeader::parse(&rom)
+            .unwrap()
+            .unwrap()
+            .looks_encrypted(&rom)
+    );
+}

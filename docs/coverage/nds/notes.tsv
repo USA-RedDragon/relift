@@ -24,7 +24,7 @@ dsi	n/a	irq.ie.slot2	prototype relic: no 2nd slot
 dsi	n/a	ndma.start.slot2	prototype relic: no 2nd slot
 dsi	n/a	cartridge.slot.second	prototype relic: no 2nd slot
 dsi	n/a	i2c.bptwl.fwupdate	chip firmware updater for the factory, not a program feature
-dsi	n/a	cartridge.modcrypt.decrypt	relift reads decrypted images only: modcrypt is already removed
+dsi	partial	cartridge.modcrypt.decrypt	relift never decrypts: header 01Ch bit 1 marks modcrypt, and decrypted dumps keep that bit (the header is RSA-signed), so a still-encrypted image is told apart by a byte-entropy heuristic over the modcrypt areas (7.5 bits per byte over up to 16 KiB) and refused; the only digests over the plain bytes are the SHA1-HMACs at 300h and 350h, which need console keys relift does not have
 dsi	n/a	cartridge.rsa.whitelist	licensing checks of the console: relift runs the image as given
 dsi	partial	ndma.gcnt.cycles	round robin cycle selection is modeled as a pause of 1<<(n-1) bus cycles after each block, a reading GBATEK does not state; not yet checked against a DSi or an oracle, difference unmeasured
 dsi	partial	ndma.block.timing	block and interval timing are charged to the NDMA but a running block does not stall the CPUs on the bus; not yet checked against a DSi or an oracle, difference unmeasured

@@ -2,6 +2,7 @@
 
 use crate::blz;
 use crate::bytes::slice;
+use crate::dsi::DsiHeader;
 use crate::error::{Error, Result};
 use crate::fs::{self, FatEntry, File};
 use crate::header::Header;
@@ -65,6 +66,46 @@ impl<'a> Rom<'a> {
     /// The binary lies outside the image or does not decode.
     pub fn arm7(&self) -> Result<StaticUnit<'a>> {
         StaticUnit::load(self.bytes, Cpu::Arm7, &self.header.arm7)
+    }
+
+    /// The DSi extended header, `None` for a plain DS image.
+    ///
+    /// # Errors
+    ///
+    /// The unit code marks a DSi image shorter than its header.
+    pub fn dsi(&self) -> Result<Option<DsiHeader>> {
+        DsiHeader::parse(self.bytes)
+    }
+
+    /// The ARM9i or ARM7i binary of a DSi image: where it loads and its
+    /// bytes, as stored (the DSi binaries are neither compressed nor have
+    /// module parameters). `None` when the image has none.
+    ///
+    /// # Errors
+    ///
+    /// The binary lies outside the image, or the unit code marks a DSi image
+    /// shorter than its header.
+    pub fn twl_binary(&self, cpu: Cpu) -> Result<Option<(u32, &'a [u8])>> {
+        let Some(d) = self.dsi()? else {
+            return Ok(None);
+        };
+        let b = match cpu {
+            Cpu::Arm9 => d.arm9i,
+            Cpu::Arm7 => d.arm7i,
+        };
+        if b.rom_offset == 0 || b.size == 0 {
+            return Ok(None);
+        }
+        let bytes = slice(
+            self.bytes,
+            match cpu {
+                Cpu::Arm9 => "ARM9i binary",
+                Cpu::Arm7 => "ARM7i binary",
+            },
+            b.rom_offset.into(),
+            b.size.into(),
+        )?;
+        Ok(Some((b.ram, bytes)))
     }
 
     /// The overlays of `cpu`.

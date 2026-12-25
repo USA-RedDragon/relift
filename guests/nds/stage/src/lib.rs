@@ -146,6 +146,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let h =
         relift_nds_formats::Header::parse(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
+    let dsi = check_console(&rom, None).map_err(|e| format!("{}: {e}", path.display()))?;
     let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
@@ -153,7 +154,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let source = relift_stage::canonical(path)?;
     let sha = relift_nds_formats::checksum::hex(&relift_nds_formats::checksum::sha256(&rom));
     let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"nds\"\ntitle = {}\ngame_code = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n\n# The run: ticks of the 67 MHz ARM9 clock after which the program stops\n# with a report (0: never), and ARM9 words it prints at the end.\n[nds]\nmax_ticks = 0\npeek = []\n",
+        "# The project file, written by relift import.\n\n[game]\nguest = \"nds\"\ntitle = {}\ngame_code = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n\n# The run: ticks of the 67 MHz ARM9 clock after which the program stops\n# with a report (0: never), and ARM9 words it prints at the end. A DSi image\n# boots in DSi mode; console = \"ds\" boots a DSi-enhanced one as a DS.\n[nds]\nmax_ticks = 0\npeek = []\n",
         quote(&title),
         quote(&h.game_code),
         h.version,
@@ -163,15 +164,66 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
-        " {} ({}, {} bytes, Nintendo DS), into {}{}, {}",
+        " {} ({}, {} bytes, {}), into {}{}, {}",
         title,
         h.game_code,
         rom.len(),
+        if dsi { "Nintendo DSi" } else { "Nintendo DS" },
         out.display(),
         if wrote { "; wrote relift.toml" } else { "" },
         duration(ui.elapsed())
     )));
     Ok(())
+}
+
+/// Which console a DSi image boots as: `[nds] console`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Console {
+    Ds,
+    Dsi,
+}
+
+/// The `console` option of an `[nds]` table: `ds` or `dsi`, or absent for the
+/// image's own choice.
+fn console_option(nds: Option<&toml::Value>) -> Result<Option<Console>, BoxError> {
+    let Some(v) = nds.and_then(|n| n.get("console")) else {
+        return Ok(None);
+    };
+    match v.as_str() {
+        Some("ds") => Ok(Some(Console::Ds)),
+        Some("dsi") => Ok(Some(Console::Dsi)),
+        _ => Err("nds.console must be \"ds\" or \"dsi\"".into()),
+    }
+}
+
+/// Whether the build lifts the DSi binaries of `rom` as units (the image is
+/// a DSi one and `console` is not `ds`), after the checks a build makes: the
+/// modcrypt areas hold plain bytes (relift reads decrypted images only) and
+/// `console` names a console the image runs on. A DSi-exclusive image does
+/// not run as a DS and a DS image does not run as a DSi.
+fn check_console(rom: &[u8], console: Option<Console>) -> Result<bool, BoxError> {
+    let Some(dsi) = relift_nds_formats::DsiHeader::parse(rom).map_err(|e| format!("image: {e}"))?
+    else {
+        return match console {
+            Some(Console::Dsi) => {
+                Err("nds.console = \"dsi\", but the image is a DS cartridge (unit code 0)".into())
+            }
+            _ => Ok(false),
+        };
+    };
+    if dsi.looks_encrypted(rom) {
+        return Err(
+            "the image is modcrypted (header flag 0x1C bit 1) and its DSi binaries are encrypted; relift reads decrypted images only, so decrypt the image first"
+                .into(),
+        );
+    }
+    if dsi.dsi_exclusive() && console == Some(Console::Ds) {
+        return Err(
+            "nds.console = \"ds\", but the image is DSi-exclusive (unit code 3) and does not run in DS mode"
+                .into(),
+        );
+    }
+    Ok(console != Some(Console::Ds))
 }
 
 /// The project: the image, its title and the run options of `[nds]`.
@@ -181,6 +233,7 @@ struct Project {
     title: String,
     args: Vec<String>,
     slot1: Vec<PathBuf>,
+    dsi: bool,
 }
 
 /// The project supplies one native Slot-1 initializer, possibly split over
@@ -224,12 +277,15 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
     let input = tk.cartridge(g, ROM_FILE, None)?;
+    let console = console_option(t.get("nds"))?;
+    let dsi = check_console(&input.bytes, console)?;
     Ok(Project {
         image_id: tk.verify(&input, &input.bytes)?,
         rom: input.bytes,
         title: s("title").unwrap_or_default(),
         args: run_args(t.get("nds")),
         slot1: slot1_sources(t.get("nds"), Path::new("."))?,
+        dsi,
     })
 }
 
@@ -239,6 +295,9 @@ fn run_args(nds: Option<&toml::Value>) -> Vec<String> {
     let Some(nds) = nds else {
         return args;
     };
+    if let Some(c) = nds.get("console").and_then(toml::Value::as_str) {
+        args.extend(["--console".to_string(), c.to_string()]);
+    }
     if let Some(n) = nds.get("max_ticks").and_then(toml::Value::as_integer)
         && n > 0
     {
@@ -325,7 +384,8 @@ pub fn build(
         )
     ));
     let row = ui.row("units");
-    let units = relift_nds_analyze::Program::read(&parsed).map_err(|e| format!("units: {e}"))?;
+    let units =
+        relift_nds_analyze::Program::read_for(&parsed, p.dsi).map_err(|e| format!("units: {e}"))?;
     let unit_count = units.units.len() as u64;
     let jobs = tk.jobs();
     let mut runs = 0;
@@ -637,6 +697,79 @@ mod tests {
             let t: toml::Table = format!("[nds.slot1]\nsources = {sources}").parse().unwrap();
             assert!(slot1_sources(t.get("nds"), root).is_err(), "{sources}");
         }
+    }
+
+    fn dsi_rom(spec: relift_nds_formats::synth::DsiSpec) -> Vec<u8> {
+        relift_nds_formats::synth::rom(&relift_nds_formats::synth::Spec {
+            dsi: Some(spec),
+            ..Default::default()
+        })
+    }
+
+    #[test]
+    fn the_console_option_is_ds_dsi_or_absent() {
+        let parse = |s: &str| -> toml::Table { s.parse().unwrap() };
+        assert_eq!(console_option(parse("[nds]").get("nds")).unwrap(), None);
+        let ds = parse("[nds]\nconsole = 'ds'");
+        assert_eq!(console_option(ds.get("nds")).unwrap(), Some(Console::Ds));
+        let dsi = parse("[nds]\nconsole = 'dsi'");
+        assert_eq!(console_option(dsi.get("nds")).unwrap(), Some(Console::Dsi));
+        for bad in ["'auto'", "1"] {
+            let t = parse(&format!("[nds]\nconsole = {bad}"));
+            assert!(console_option(t.get("nds")).is_err(), "{bad}");
+        }
+        assert_eq!(run_args(ds.get("nds")), ["--console", "ds"]);
+    }
+
+    #[test]
+    fn a_ds_image_is_not_a_dsi_one_and_cannot_be_forced_to_boot_as_one() {
+        let rom = relift_nds_formats::synth::rom(&Default::default());
+        assert!(!check_console(&rom, None).unwrap());
+        assert!(!check_console(&rom, Some(Console::Ds)).unwrap());
+        assert!(check_console(&rom, Some(Console::Dsi)).is_err());
+    }
+
+    #[test]
+    fn an_enhanced_image_boots_as_either_console() {
+        let rom = dsi_rom(Default::default());
+        assert!(check_console(&rom, None).unwrap());
+        assert!(!check_console(&rom, Some(Console::Ds)).unwrap());
+        assert!(check_console(&rom, Some(Console::Dsi)).unwrap());
+    }
+
+    #[test]
+    fn an_exclusive_image_refuses_ds_mode_and_says_why() {
+        let rom = dsi_rom(relift_nds_formats::synth::DsiSpec {
+            unit_code: 3,
+            ..Default::default()
+        });
+        assert!(check_console(&rom, None).unwrap());
+        assert!(check_console(&rom, Some(Console::Dsi)).unwrap());
+        let e = check_console(&rom, Some(Console::Ds))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("DSi-exclusive") && e.contains("DS mode"), "{e}");
+    }
+
+    #[test]
+    fn an_image_with_encrypted_dsi_binaries_is_refused() {
+        let mut x = 1u64;
+        let noise: Vec<u8> = (0..0x1000)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                (x >> 24) as u8
+            })
+            .collect();
+        let rom = dsi_rom(relift_nds_formats::synth::DsiSpec {
+            flags: 3,
+            arm9i: noise,
+            modcrypt1_size: 0x1000,
+            ..Default::default()
+        });
+        let e = check_console(&rom, None).unwrap_err().to_string();
+        assert!(e.contains("modcrypted") && e.contains("decrypted"), "{e}");
     }
 
     #[test]

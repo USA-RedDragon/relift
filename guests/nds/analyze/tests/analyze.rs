@@ -473,3 +473,65 @@ fn a_leaf_function_after_a_return_that_a_table_names_is_found() {
         OVERLAY + 0x304
     ));
 }
+
+fn dsi_cartridge() -> Vec<u8> {
+    let mut code = Vec::new();
+    code.extend(words(&[A_PUSH_R4_LR, A_MOV_R0_1, A_POP_R4_PC]));
+    code.resize(0x100, 0);
+    synth::rom(&Spec {
+        arm9: StaticSpec {
+            entry: ENTRY,
+            code_len: 0x1000,
+            ..StaticSpec::default()
+        },
+        dsi: Some(synth::DsiSpec {
+            arm9i: code,
+            arm9i_ram: 0x0240_0000,
+            arm7i: Vec::new(),
+            ..synth::DsiSpec::default()
+        }),
+        ..Spec::default()
+    })
+}
+
+#[test]
+fn the_dsi_binaries_are_units_only_when_asked_for() {
+    let rom = dsi_cartridge();
+    let parsed = Rom::parse(&rom).expect("parses");
+    let ds = Program::read(&parsed).expect("reads");
+    assert!(ds.units.iter().all(|u| !matches!(u.id, UnitId::Twl(_))));
+    let dsi = Program::read_for(&parsed, true).expect("reads");
+    let twl: Vec<_> = dsi
+        .units
+        .iter()
+        .filter(|u| matches!(u.id, UnitId::Twl(_)))
+        .collect();
+    assert_eq!(twl.len(), 1);
+    assert_eq!(twl[0].id, UnitId::Twl(Cpu::Arm9));
+    assert_eq!(twl[0].id.name(), "arm9i");
+    assert_eq!(twl[0].base, 0x0240_0000);
+    assert_eq!(twl[0].bytes.len(), 0x100);
+}
+
+#[test]
+fn a_call_into_a_dsi_binary_is_found_as_its_own_unit() {
+    let mut rom = dsi_cartridge();
+    let at = Rom::parse(&rom).expect("parses").header.arm9.rom_offset as usize + 0x400;
+    let code = words(&[A_PUSH_R4_LR, a_bl(ENTRY + 4, 0x0240_0000), A_POP_R4_PC]);
+    rom[at..at + code.len()].copy_from_slice(&code);
+    synth::fix_crcs(&mut rom);
+    let parsed = Rom::parse(&rom).expect("parses");
+    let units = Program::read_for(&parsed, true).expect("reads");
+    let reports = units.analyze(1, &|_| {});
+    let twl = reports
+        .iter()
+        .find(|r| r.id == UnitId::Twl(Cpu::Arm9))
+        .expect("report");
+    assert!(
+        twl.report
+            .functions
+            .contains_key(&Loc::rom(0x0240_0000, false)),
+        "{:?}",
+        twl.report.functions.keys().collect::<Vec<_>>()
+    );
+}
