@@ -13,6 +13,8 @@ fetch "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT_VERSIO
 
 scripts/ci/script-modes-test.sh
 scripts/ci/script-modes.sh
+python3 -I scripts/ci/test_conflict_markers.py
+python3 -I scripts/ci/conflict_markers.py
 
 scripts/ci/all-stops.sh
 scripts/ci/workflow-pins-test.sh
