@@ -101,7 +101,7 @@ static int64_t sys_epoll_create1(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     if ((uint32_t)a[0] & ~(uint32_t)EPOLL_CLOEXEC)
         return -L_EINVAL;
-    return install(hio_epoll_create(), true, LX_RECORDS_BYTES);
+    return install(hio_epoll_create(), ((uint32_t)a[0] & EPOLL_CLOEXEC) != 0, LX_RECORDS_BYTES);
 }
 
 static int64_t sys_epoll_ctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

@@ -1,0 +1,48 @@
+/**
+ * @file hostfs2.h
+ * @brief Host file system operations for the Linux guest's file system calls
+ * beyond hostio.h: device and socket nodes, the working directory of a
+ * descriptor, flushing, space allocation, renames with flags and access
+ * checks of a descriptor. Each returns 0 or a value, or a negated Linux
+ * errno, as the Linux kernel would in the matching situation.
+ */
+#ifndef RL_LINUX_HOSTFS2_H
+#define RL_LINUX_HOSTFS2_H
+
+#include "hostio.h"
+
+#include <stdint.h>
+
+/**
+ * @brief Makes a character or block device node or a unix socket node at
+ * path under dir (HIO_CWD or a host directory descriptor); mode holds the
+ * Linux S_IF type and the permission bits after the umask.
+ */
+int64_t hio_mknod(int dir, const char *path, uint32_t mode, uint32_t major, uint32_t minor);
+
+/** @brief Makes the directory host descriptor fd the working directory. */
+int64_t hio_fchdir(int fd);
+
+/** @brief Writes every file's changed data to its storage, as sync(2). */
+void hio_sync(void);
+
+/** @brief Writes the changed data of the file system holding host descriptor fd, as syncfs(2). */
+int64_t hio_syncfs(int fd);
+
+/** @brief sync_file_range(2) on host descriptor fd after the caller's checks: flags are the Linux SYNC_FILE_RANGE_ bits. */
+int64_t hio_sync_range(int fd, int64_t off, int64_t n, uint32_t flags);
+
+/**
+ * @brief fallocate(2) on the regular file host descriptor fd after the
+ * caller's checks of the arguments and the descriptor: mode holds the Linux
+ * FALLOC_FL_ bits.
+ */
+int64_t hio_fallocate(int fd, uint32_t mode, int64_t off, int64_t len);
+
+/** @brief renameat2(2) with flags RENAME_NOREPLACE (1), RENAME_EXCHANGE (2) or RENAME_WHITEOUT (4), the flags already checked. */
+int64_t hio_rename2(int od, const char *op, int nd, const char *np, uint32_t flags);
+
+/** @brief Whether the file of host descriptor fd allows access mode (R_OK 4, W_OK 2, X_OK 1) to the process, as faccessat2 with AT_EMPTY_PATH. */
+int64_t hio_access_fd(int fd, uint32_t mode);
+
+#endif

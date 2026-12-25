@@ -9,6 +9,7 @@
 #include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
+#include "sys_fs.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -383,6 +384,15 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_fchmodat2: return sys_fchmodat2;
     case NR_flock: return sys_flock;
     case NR_memfd_create: return sys_memfd_create;
+    case NR_truncate:
+    case NR_fchdir:
+    case NR_chroot:
+    case NR_sync:
+    case NR_syncfs:
+    case NR_sync_file_range:
+    case NR_fallocate:
+    case NR_renameat2:
+    case NR_faccessat2: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

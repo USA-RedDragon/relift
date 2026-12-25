@@ -11,6 +11,7 @@
 #include "arch.h"
 #include "gorder.h"
 #include "compat.h"
+#include "sys_fs.h"
 #include "vdso_x64.h"
 #include "x64.h"
 
@@ -688,6 +689,89 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_inotify_rm_watch: id = NR_inotify_rm_watch; break;
     case X64_accept4: id = NR_accept4; break;
     case X64_inotify_init1: id = NR_inotify_init1; break;
+    case X64_sendfile: id = NR_sendfile; break;
+    case X64_fchmod: id = NR_fchmod; break;
+    case X64_fchown: id = NR_fchown; break;
+    case X64_statfs: id = NR_statfs; break;
+    case X64_fstatfs: id = NR_fstatfs; break;
+    case X64_setxattr: id = NR_setxattr; break;
+    case X64_lsetxattr: id = NR_lsetxattr; break;
+    case X64_fsetxattr: id = NR_fsetxattr; break;
+    case X64_getxattr: id = NR_getxattr; break;
+    case X64_lgetxattr: id = NR_lgetxattr; break;
+    case X64_fgetxattr: id = NR_fgetxattr; break;
+    case X64_listxattr: id = NR_listxattr; break;
+    case X64_llistxattr: id = NR_llistxattr; break;
+    case X64_flistxattr: id = NR_flistxattr; break;
+    case X64_removexattr: id = NR_removexattr; break;
+    case X64_lremovexattr: id = NR_lremovexattr; break;
+    case X64_fremovexattr: id = NR_fremovexattr; break;
+    case X64_mknodat: id = NR_mknodat; break;
+    case X64_fchownat: id = NR_fchownat; break;
+    case X64_linkat: id = NR_linkat; break;
+    case X64_symlinkat: id = NR_symlinkat; break;
+    case X64_memfd_create: id = NR_memfd_create; break;
+    case X64_close_range: id = NR_close_range; break;
+    case X64_fchmodat2: id = NR_fchmodat2; break;
+    case X64_creat:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = L_O_CREAT | L_O_WRONLY | L_O_TRUNC;
+        b[3] = a[1];
+        break;
+    case X64_link:
+        id = NR_linkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        b[4] = 0;
+        break;
+    case X64_symlink:
+        id = NR_symlinkat;
+        b[1] = cwd;
+        b[2] = a[1];
+        break;
+    case X64_chown:
+    case X64_lchown:
+        id = NR_fchownat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        b[4] = nr == X64_lchown ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case X64_mknod:
+        id = NR_mknodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case X64_epoll_create:
+        if ((int32_t)a[0] <= 0)
+            return -L_EINVAL;
+        id = NR_epoll_create1;
+        b[0] = 0;
+        break;
+    case X64_inotify_init:
+        id = NR_inotify_init1;
+        b[0] = 0;
+        break;
+    case X64_truncate: id = NR_truncate; break;
+    case X64_fchdir: id = NR_fchdir; break;
+    case X64_chroot: id = NR_chroot; break;
+    case X64_sync: id = NR_sync; break;
+    case X64_sync_file_range: id = NR_sync_file_range; break;
+    case X64_fallocate: id = NR_fallocate; break;
+    case X64_syncfs: id = NR_syncfs; break;
+    case X64_renameat2: id = NR_renameat2; break;
+    case X64_faccessat2: id = NR_faccessat2; break;
+    case X64_eventfd:
+        id = NR_eventfd2;
+        b[1] = 0;
+        break;
     default: break;
     }
     /* coverage:end */

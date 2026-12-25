@@ -11,6 +11,7 @@
 #include "arch.h"
 #include "gorder.h"
 #include "compat.h"
+#include "sys_fs.h"
 #include "vdso_i386.h"
 #include "x86.h"
 
@@ -547,6 +548,9 @@ static uint32_t open_flags_back(uint32_t f)
 
 static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 
+/** @brief A 16-bit user or group id widened as the kernel's low2highuid does: 0xffff stays "no change". */
+static uint64_t uid16(uint64_t v) { return (uint16_t)v == 0xffff ? (uint64_t)(uint32_t)-1 : (uint16_t)v; }
+
 /** @brief Words socketcall(2) reads from its argument block for each call, indexed by the call number (0 when unsupported). */
 static const uint8_t socketcall_args[] = {
     [I386_SYS_SOCKET] = 3,      [I386_SYS_BIND] = 3,        [I386_SYS_CONNECT] = 3,   [I386_SYS_LISTEN] = 2,
@@ -926,6 +930,140 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_timerfd_gettime64: id = NR_timerfd_gettime; break;
     case I386_set_thread_area: return sys_set_thread_area(c, a[0]);
     case I386_get_thread_area: return sys_get_thread_area(c, a[0]);
+    case I386_creat:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = L_O_CREAT | L_O_WRONLY | L_O_TRUNC;
+        b[3] = a[1];
+        break;
+    case I386_link:
+        id = NR_linkat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = cwd;
+        b[3] = a[1];
+        b[4] = 0;
+        break;
+    case I386_symlink:
+        id = NR_symlinkat;
+        b[1] = cwd;
+        b[2] = a[1];
+        break;
+    case I386_mknod:
+        id = NR_mknodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case I386_chown:
+    case I386_lchown:
+    case I386_chown32:
+    case I386_lchown32:
+        id = NR_fchownat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = nr == I386_chown || nr == I386_lchown ? uid16(a[1]) : a[1];
+        b[3] = nr == I386_chown || nr == I386_lchown ? uid16(a[2]) : a[2];
+        b[4] = nr == I386_lchown || nr == I386_lchown32 ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case I386_fchown:
+        id = NR_fchown;
+        b[1] = uid16(a[1]);
+        b[2] = uid16(a[2]);
+        break;
+    case I386_fchown32: id = NR_fchown; break;
+    case I386_fchmod: id = NR_fchmod; break;
+    case I386_setxattr: id = NR_setxattr; break;
+    case I386_lsetxattr: id = NR_lsetxattr; break;
+    case I386_fsetxattr: id = NR_fsetxattr; break;
+    case I386_getxattr: id = NR_getxattr; break;
+    case I386_lgetxattr: id = NR_lgetxattr; break;
+    case I386_fgetxattr: id = NR_fgetxattr; break;
+    case I386_listxattr: id = NR_listxattr; break;
+    case I386_llistxattr: id = NR_llistxattr; break;
+    case I386_flistxattr: id = NR_flistxattr; break;
+    case I386_removexattr: id = NR_removexattr; break;
+    case I386_lremovexattr: id = NR_lremovexattr; break;
+    case I386_fremovexattr: id = NR_fremovexattr; break;
+    case I386_memfd_create: id = NR_memfd_create; break;
+    case I386_close_range: id = NR_close_range; break;
+    case I386_inotify_init1: id = NR_inotify_init1; break;
+    case I386_inotify_add_watch: id = NR_inotify_add_watch; break;
+    case I386_inotify_rm_watch: id = NR_inotify_rm_watch; break;
+    case I386_mknodat:
+        id = NR_mknodat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_fchownat:
+        id = NR_fchownat;
+        b[0] = sx(a[0]);
+        break;
+    case I386_linkat:
+        id = NR_linkat;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case I386_symlinkat:
+        id = NR_symlinkat;
+        b[1] = sx(a[1]);
+        break;
+    case I386_fchmodat2:
+        id = NR_fchmodat2;
+        b[0] = sx(a[0]);
+        break;
+    case I386_epoll_create:
+        if ((int32_t)a[0] <= 0)
+            return -L_EINVAL;
+        id = NR_epoll_create1;
+        b[0] = 0;
+        break;
+    case I386_inotify_init:
+        id = NR_inotify_init1;
+        b[0] = 0;
+        break;
+    case I386_truncate:
+        id = NR_truncate;
+        b[1] = sx(a[1]);
+        break;
+    case I386_ftruncate:
+        id = NR_ftruncate;
+        b[1] = sx(a[1]);
+        break;
+    case I386_truncate64:
+        id = NR_truncate;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        break;
+    case I386_fchdir: id = NR_fchdir; break;
+    case I386_chroot: id = NR_chroot; break;
+    case I386_sync: id = NR_sync; break;
+    case I386_syncfs: id = NR_syncfs; break;
+    case I386_sync_file_range:
+        id = NR_sync_file_range;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        b[2] = (a[4] << 32) | (a[3] & 0xffffffffu);
+        b[3] = a[5];
+        break;
+    case I386_fallocate:
+        id = NR_fallocate;
+        b[2] = (a[3] << 32) | (a[2] & 0xffffffffu);
+        b[3] = (a[5] << 32) | (a[4] & 0xffffffffu);
+        break;
+    case I386_renameat2:
+        id = NR_renameat2;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case I386_faccessat2:
+        id = NR_faccessat2;
+        b[0] = sx(a[0]);
+        break;
+    case I386_eventfd:
+        id = NR_eventfd2;
+        b[1] = 0;
+        break;
+    case I386_sendfile64: id = NR_sendfile; break;
     default: break;
     }
     /* coverage:end */

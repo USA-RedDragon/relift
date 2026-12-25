@@ -1538,7 +1538,13 @@ TEST(a_guest_root_holds_the_programs_paths_and_the_kernel_views_stay_the_hosts)
     l_stat st;
     memcpy(&st, cstr(buf), sizeof st);
     CHECK_EQ(st.st_mode & L_S_IFMT, L_S_IFIFO);
-    CHECK_EQ(sys(c, NR_mknodat, (uint64_t)(int64_t)L_AT_FDCWD, at + 0x200, 0020000 | 0600, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mknodat, (uint64_t)(int64_t)L_AT_FDCWD, at + 0x200, 0020000 | 0600, 0, 0, 0), -L_EEXIST);
+    CHECK_EQ(sys(c, NR_mknodat, (uint64_t)(int64_t)L_AT_FDCWD, at + 0x200, L_S_IFDIR | 0600, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mknodat, (uint64_t)(int64_t)L_AT_FDCWD, at + 0x200, 0110000 | 0600, 0, 0, 0), -L_EINVAL);
+    if (getuid() != 0) {
+        put_str(at + 0x300, "/usr/lib/null");
+        CHECK_EQ(sys(c, NR_mknodat, (uint64_t)(int64_t)L_AT_FDCWD, at + 0x300, L_S_IFCHR | 0600, 0x103, 0, 0), -L_EPERM);
+    }
     CHECK_EQ(sys(c, NR_statfs, at, buf, 0, 0, 0, 0), 0);
     l_statfs sf;
     memcpy(&sf, cstr(buf), sizeof sf);

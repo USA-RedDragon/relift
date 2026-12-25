@@ -3,6 +3,7 @@
  * @brief Files and descriptors: the guest's descriptor table over the
  * host's descriptors and the system calls that use it.
  */
+#include "hostfs2.h"
 #include "hostio.h"
 #include "alsa.h"
 #include "arch.h"
@@ -1604,11 +1605,16 @@ static int64_t sys_linkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc < 0 ? rc : hio_link(od, ho, nd, hn, (a[4] & 0x400) != 0);
 }
 
-/** @brief mknodat(2): named pipes and plain files; devices need privileges the guest does not have. */
+/** @brief mknodat(2): the type check comes first (a directory EPERM, an unknown type EINVAL), then named pipes, plain files, and device and socket nodes through the host. */
 static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
+    uint32_t type = (uint32_t)a[2] & L_S_IFMT;
+    if (type == L_S_IFDIR)
+        return -L_EPERM;
+    if (type != 0 && type != L_S_IFREG && type != L_S_IFIFO && type != L_S_IFCHR && type != L_S_IFBLK && type != L_S_IFSOCK)
+        return -L_EINVAL;
     char path[PATH_CAP], hp[PATH_CAP];
     int64_t rc = path_arg(a[1], path);
     int dir;
@@ -1628,8 +1634,10 @@ static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         int64_t h = hio_open(dir, hp, L_O_CREAT | L_O_EXCL | L_O_WRONLY, perm);
         return h < 0 ? h : hio_close((int)h);
     }
-    default:
-        return -L_EPERM;
+    default: {
+        uint32_t dev = (uint32_t)a[3];
+        return hio_mknod(dir, hp, (mode & L_S_IFMT) | perm, (dev & 0xfff00) >> 8, (dev & 0xff) | ((dev >> 12) & 0xfff00));
+    }
     }
 }
 

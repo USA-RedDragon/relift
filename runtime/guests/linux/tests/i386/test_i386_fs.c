@@ -1,0 +1,264 @@
+/**
+ * @file test_i386_fs.c
+ * @brief The Linux layer's file system calls as an i386 guest reaches them:
+ * the i386 numbers of creat, link, symlink, mknod, the 16-bit and 32-bit
+ * ownership calls, the extended attribute calls, sendfile64 with its 64-bit
+ * offset, the *at calls with a 32-bit directory descriptor and the old forms
+ * of epoll_create, inotify_init and eventfd. Each result is the one the
+ * Linux kernel gives an i386 program in the same situation (recorded with a
+ * native i386 program on a Linux host).
+ */
+#include "abi_i386.h"
+#include "arch.h"
+#include "linux_priv.h"
+#include "sys_fs.h"
+#include "runner.h"
+#include "x86.h"
+
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum { IMG = 0x08048000, VDSO = 0x0804c000, M = 0x08049000 };
+
+static const rl_linux_segment segments[] = {
+    { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
+    { IMG + L_PAGE, 2 * L_PAGE, L_PAGE, L_PAGE, RL_LINUX_RW },
+};
+static uint8_t image[2 * L_PAGE];
+static const uint8_t image_id[32] = { 0 };
+static const rl_linux_module modules[] = {
+    {
+        .name = "prog",
+        .role = RL_LINUX_MAIN,
+        .file = image,
+        .file_size = sizeof image,
+        .segments = segments,
+        .segment_count = 2,
+        .base = IMG,
+        .span = 3 * L_PAGE,
+        .entry = IMG + 0x100,
+        .phdr = IMG + 0x34,
+        .phent = 32,
+        .phnum = 3,
+    },
+};
+static rl_linux_program prog = {
+    .name = "prog",
+    .exec_path = "/bin/prog",
+    .modules = modules,
+    .module_count = 1,
+    .code_lo = IMG,
+    .code_hi = VDSO + 2 * L_PAGE,
+    .stack_size = 0x800000,
+    .hwcap = 0x178bfbff,
+    .image_id = image_id,
+    .vdso_base = VDSO,
+};
+
+static char *g_args[] = { "prog" };
+
+static rl_ctx *boot(t_scoped_dir *dir)
+{
+    if (!t_scoped_dir_make(dir, "relift-i386fs-XXXXXX") || chdir(dir->path) != 0)
+        return NULL;
+    rl_x86_set_trampoline(1);
+    memset(image, 0, sizeof image);
+    rl_ctx *c = NULL;
+    if (lx_start(&prog, 1, g_args, &c) != 0)
+        return NULL;
+    return c;
+}
+
+static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
+
+static uint32_t str(uint32_t a, const char *s)
+{
+    memcpy(at(a), s, strlen(s) + 1);
+    return a;
+}
+
+static int64_t sys(rl_ctx *c, uint32_t nr, uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4)
+{
+    rl_x86_regs r;
+    rl_x86_regs_get(c, &r);
+    r.eax = nr;
+    r.ebx = a0;
+    r.ecx = a1;
+    r.edx = a2;
+    r.esi = a3;
+    r.edi = a4;
+    r.ebp = 0;
+    rl_x86_regs_set(c, &r);
+    int rc = rl_int80(c, rl_mem_base());
+    rl_x86_regs_get(c, &r);
+    return rc == RL_PENDING ? INT64_MIN : r.eax >= 0xfffff000u ? (int64_t)(int32_t)r.eax : (int64_t)r.eax;
+}
+
+#define S0(c, nr) sys(c, nr, 0, 0, 0, 0, 0)
+#define S1(c, nr, a) sys(c, nr, (uint32_t)(a), 0, 0, 0, 0)
+#define S2(c, nr, a, b) sys(c, nr, (uint32_t)(a), (uint32_t)(b), 0, 0, 0)
+#define S3(c, nr, a, b, d) sys(c, nr, (uint32_t)(a), (uint32_t)(b), (uint32_t)(d), 0, 0)
+#define S4(c, nr, a, b, d, e) sys(c, nr, (uint32_t)(a), (uint32_t)(b), (uint32_t)(d), (uint32_t)(e), 0)
+#define S5(c, nr, a, b, d, e, f) sys(c, nr, (uint32_t)(a), (uint32_t)(b), (uint32_t)(d), (uint32_t)(e), (uint32_t)(f))
+
+static const uint32_t CWD = (uint32_t)L_AT_FDCWD;
+
+TEST(i386_path_calls_without_a_directory_argument)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = S2(c, I386_creat, str(M, "f"), 0600);
+    CHECK(fd >= 3);
+    CHECK_EQ(S2(c, I386_link, M, str(M + 0x40, "g")), 0);
+    CHECK_EQ(S2(c, I386_link, M, M + 0x40), -L_EEXIST);
+    CHECK_EQ(S2(c, I386_symlink, M, str(M + 0x40, "s")), 0);
+    CHECK_EQ(S3(c, I386_mknod, str(M + 0x80, "p"), L_S_IFIFO | 0600, 0), 0);
+    CHECK_EQ(S3(c, I386_mknod, M + 0x80, L_S_IFIFO | 0600, 0), -L_EEXIST);
+    CHECK_EQ(S5(c, I386_linkat, (uint32_t)-5, M, CWD, str(M + 0x40, "h"), 0), -L_EBADF);
+    CHECK_EQ(S5(c, I386_linkat, CWD, M, CWD, M + 0x40, 0), 0);
+    CHECK_EQ(S4(c, I386_mknodat, 99, str(M + 0x80, "q"), L_S_IFIFO | 0600, 0), -L_EBADF);
+    CHECK_EQ(S4(c, I386_mknodat, CWD, M + 0x80, L_S_IFIFO | 0600, 0), 0);
+    CHECK_EQ(S3(c, I386_symlinkat, M, CWD, str(M + 0x40, "s2")), 0);
+    struct stat hs;
+    CHECK_EQ(stat("h", &hs), 0);
+    CHECK_EQ(hs.st_nlink, 3);
+    CHECK_EQ(stat("q", &hs), 0);
+    CHECK(S_ISFIFO(hs.st_mode));
+}
+
+TEST(i386_ownership_calls_take_16_bit_and_32_bit_ids)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = S2(c, I386_creat, str(M, "f"), 0600);
+    CHECK(fd >= 3);
+    CHECK_EQ(S3(c, I386_chown, M, 0xffff, 0xffff), 0);
+    CHECK_EQ(S3(c, I386_lchown, M, 0xffff, 0xffff), 0);
+    CHECK_EQ(S3(c, I386_chown32, M, 0xffffffffu, 0xffffffffu), 0);
+    CHECK_EQ(S3(c, I386_lchown32, M, 0xffffffffu, 0xffffffffu), 0);
+    CHECK_EQ(S3(c, I386_fchown, fd, 0xffff, 0xffff), 0);
+    CHECK_EQ(S3(c, I386_fchown32, 99, 0xffffffffu, 0xffffffffu), -L_EBADF);
+    CHECK_EQ(S3(c, I386_fchown, fd, getuid() & 0xffff, 0xffff), 0);
+    if (getuid() != 0) {
+        CHECK_EQ(S3(c, I386_chown, M, 0, 0), -L_EPERM);
+        CHECK_EQ(S3(c, I386_chown32, M, 0, 0), -L_EPERM);
+    }
+    CHECK_EQ(S5(c, I386_fchownat, CWD, M, 0xffffffffu, 0xffffffffu, 0), 0);
+    CHECK_EQ(S2(c, I386_fchmod, fd, 0640), 0);
+    CHECK_EQ(S4(c, I386_fchmodat2, CWD, M, 0600, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, I386_fchmodat2, CWD, M, 0604, 0), 0);
+    struct stat hs;
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK_EQ(hs.st_mode & 0777, 0604);
+}
+
+TEST(i386_sendfile64_takes_a_64_bit_offset)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0600, 0, 0);
+    CHECK(fd >= 3);
+    CHECK_EQ(S3(c, I386_write, fd, str(M + 0x40, "abcdef"), 6), 6);
+    CHECK_EQ(S1(c, I386_pipe, M + 0x80), 0);
+    uint32_t pp[2];
+    memcpy(pp, at(M + 0x80), 8);
+    uint64_t off = 2;
+    memcpy(at(M + 0x90), &off, 8);
+    CHECK_EQ(S4(c, I386_sendfile64, pp[1], fd, M + 0x90, 10), 4);
+    memcpy(&off, at(M + 0x90), 8);
+    CHECK_EQ(off, 6);
+    CHECK_EQ(S3(c, I386_read, pp[0], M + 0x100, 16), 4);
+    CHECK(memcmp(at(M + 0x100), "cdef", 4) == 0);
+}
+
+TEST(i386_extended_attributes_and_the_old_descriptor_calls)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = S2(c, I386_creat, str(M, "f"), 0600);
+    CHECK(fd >= 3);
+    str(M + 0x40, "user.relift");
+    str(M + 0x80, "nofile");
+    CHECK_EQ(S4(c, I386_getxattr, M + 0x80, M + 0x40, M + 0x100, 10), -L_ENOENT);
+    CHECK_EQ(S4(c, I386_lgetxattr, M + 0x80, M + 0x40, M + 0x100, 10), -L_ENOENT);
+    CHECK_EQ(S4(c, I386_fgetxattr, 99, M + 0x40, M + 0x100, 10), -L_EBADF);
+    CHECK_EQ(S3(c, I386_listxattr, M + 0x80, M + 0x100, 10), -L_ENOENT);
+    CHECK_EQ(S3(c, I386_llistxattr, M + 0x80, M + 0x100, 10), -L_ENOENT);
+    CHECK_EQ(S3(c, I386_flistxattr, 99, M + 0x100, 10), -L_EBADF);
+    CHECK_EQ(S2(c, I386_removexattr, M + 0x80, M + 0x40), -L_ENOENT);
+    CHECK_EQ(S2(c, I386_lremovexattr, M + 0x80, M + 0x40), -L_ENOENT);
+    CHECK_EQ(S2(c, I386_fremovexattr, 99, M + 0x40), -L_EBADF);
+    CHECK_EQ(S5(c, I386_setxattr, M + 0x80, M + 0x40, str(M + 0xc0, "v"), 1, 0), -L_ENOENT);
+    CHECK_EQ(S5(c, I386_lsetxattr, M + 0x80, M + 0x40, M + 0xc0, 1, 0), -L_ENOENT);
+    CHECK_EQ(S5(c, I386_fsetxattr, 99, M + 0x40, M + 0xc0, 1, 0), -L_EBADF);
+    int64_t sr = S5(c, I386_fsetxattr, fd, M + 0x40, M + 0xc0, 1, 0);
+    if (sr == 0) {
+        CHECK_EQ(S4(c, I386_getxattr, M, M + 0x40, M + 0x100, 10), 1);
+        CHECK(S3(c, I386_listxattr, M, M + 0x200, 256) >= 12);
+        CHECK_EQ(S2(c, I386_removexattr, M, M + 0x40), 0);
+    } else {
+        CHECK_EQ(sr, -L_ENOTSUP);
+    }
+    CHECK_EQ(S1(c, I386_epoll_create, 0), -L_EINVAL);
+    int64_t ep = S1(c, I386_epoll_create, 1);
+    CHECK(ep >= 3);
+    CHECK_EQ(S3(c, I386_fcntl64, ep, L_F_GETFD, 0), 0);
+    int64_t e = S1(c, I386_eventfd, 5);
+    int64_t in = S0(c, I386_inotify_init);
+    int64_t in1 = S1(c, I386_inotify_init1, 0x1234);
+#if defined(__linux__)
+    CHECK(e >= 3);
+    CHECK_EQ(S3(c, I386_read, e, M + 0x300, 8), 8);
+    CHECK_EQ(at(M + 0x300)[0], 5);
+    CHECK(in >= 3);
+    CHECK_EQ(in1, -L_EINVAL);
+    CHECK(S3(c, I386_inotify_add_watch, in, str(M + 0x400, "."), 0x100) >= 1);
+    CHECK_EQ(S2(c, I386_inotify_rm_watch, in, 999), -L_EINVAL);
+#else
+    CHECK_EQ(e, -L_ENOSYS);
+    CHECK_EQ(in, -L_ENOSYS);
+    (void)in1;
+#endif
+    int64_t mf = S2(c, I386_memfd_create, str(M + 0x500, "m"), 0);
+    CHECK(mf >= 3);
+    CHECK_EQ(S3(c, I386_close_range, mf, mf, 0), 0);
+    CHECK_EQ(S3(c, I386_close_range, 5, 4, 0), -L_EINVAL);
+}
+
+TEST(i386_truncate_sync_file_range_and_fallocate_take_split_64_bit_values)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t fd = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK(fd >= 3);
+    struct stat hs;
+    CHECK_EQ(S2(c, I386_truncate, M, 7), 0);
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK_EQ(hs.st_size, 7);
+    CHECK_EQ(S2(c, I386_truncate, M, 0xffffffffu), -L_EINVAL);
+    CHECK_EQ(S2(c, I386_ftruncate, fd, 0xffffffffu), -L_EINVAL);
+    CHECK_EQ(S3(c, I386_truncate64, M, 0, 1), 0);
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK_EQ(hs.st_size, 1ll << 32);
+    CHECK_EQ(S3(c, I386_truncate64, M, 5, 0), 0);
+    CHECK_EQ(sys(c, I386_sync_file_range, fd, 0, 0, 10, 0), 0);
+    CHECK_EQ(sys(c, I386_sync_file_range, fd, 0, 0x80000000u, 10, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, I386_fallocate, fd, 0, 0, 0, 100), 0);
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK_EQ(hs.st_size, 100);
+    CHECK_EQ(sys(c, I386_fallocate, fd, 0, 0, 0x80000000u, 10), -L_EINVAL);
+    CHECK_EQ(S0(c, I386_sync), 0);
+    CHECK_EQ(S1(c, I386_syncfs, fd), 0);
+    CHECK_EQ(S1(c, I386_fchdir, fd), -L_ENOTDIR);
+    CHECK_EQ(S1(c, I386_chroot, M), -L_ENOTDIR);
+    CHECK_EQ(sys(c, I386_renameat2, CWD, M, CWD, str(M + 0x40, "g"), 1), 0);
+    CHECK_EQ(S4(c, I386_faccessat2, CWD, M + 0x40, 4, 0), 0);
+    CHECK_EQ(S4(c, I386_faccessat2, (uint32_t)-5, M + 0x40, 4, 0), -L_EBADF);
+}

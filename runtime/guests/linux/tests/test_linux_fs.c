@@ -1,0 +1,314 @@
+/**
+ * @file test_linux_fs.c
+ * @brief The file system calls of sys_fs.c as an arm64 guest reaches them
+ * through `svc #0`: truncate, fchdir, chroot, sync, syncfs,
+ * sync_file_range, fallocate, renameat2 and faccessat2, each with the
+ * results and errors the Linux kernel gives in the same situation
+ * (recorded with a native program on a Linux host).
+ */
+#include "arm64.h"
+#include "linux_priv.h"
+#include "runner.h"
+#include "sys_fs.h"
+
+#include <stdlib.h>
+#include <string.h>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+enum { IMG = 0x400000, M = 0x401000 };
+
+static const rl_linux_segment segments[] = {
+    { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
+    { IMG + L_PAGE, 2 * L_PAGE, L_PAGE, L_PAGE, RL_LINUX_RW },
+};
+static uint8_t image[2 * L_PAGE];
+static const uint8_t image_id[32] = { 0 };
+static const rl_linux_module modules[] = {
+    {
+        .name = "prog",
+        .role = RL_LINUX_MAIN,
+        .file = image,
+        .file_size = sizeof image,
+        .segments = segments,
+        .segment_count = 2,
+        .base = IMG,
+        .span = 3 * L_PAGE,
+        .entry = IMG + 0x100,
+        .phdr = IMG + 0x40,
+        .phent = 56,
+        .phnum = 3,
+    },
+};
+static rl_linux_program prog = {
+    .name = "prog",
+    .exec_path = "/bin/prog",
+    .modules = modules,
+    .module_count = 1,
+    .code_lo = IMG,
+    .code_hi = IMG + 3 * L_PAGE,
+    .stack_size = 0x800000,
+    .hwcap = 0xfb,
+    .image_id = image_id,
+};
+
+static char *g_args[] = { "prog" };
+
+static rl_ctx *boot(t_scoped_dir *dir)
+{
+    if (!t_scoped_dir_make(dir, "relift-fs-XXXXXX") || chdir(dir->path) != 0)
+        return NULL;
+    memset(image, 0, sizeof image);
+    rl_ctx *c = NULL;
+    if (lx_start(&prog, 1, g_args, &c) != 0)
+        return NULL;
+    return c;
+}
+
+static uint8_t *at(uint64_t a) { return rl_mem_base() + a; }
+
+static uint64_t str(uint64_t a, const char *s)
+{
+    memcpy(at(a), s, strlen(s) + 1);
+    return a;
+}
+
+static int64_t sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4)
+{
+    c->x[0] = a0;
+    c->x[1] = a1;
+    c->x[2] = a2;
+    c->x[3] = a3;
+    c->x[4] = a4;
+    c->x[5] = 0;
+    c->x[8] = nr;
+    int rc = rl_svc(c, rl_mem_base(), 0);
+    return rc == RL_PENDING ? INT64_MIN : (int64_t)c->x[0];
+}
+
+#define S0(c, nr) sys(c, nr, 0, 0, 0, 0, 0)
+#define S1(c, nr, a) sys(c, nr, (uint64_t)(a), 0, 0, 0, 0)
+#define S2(c, nr, a, b) sys(c, nr, (uint64_t)(a), (uint64_t)(b), 0, 0, 0)
+#define S4(c, nr, a, b, d, e) sys(c, nr, (uint64_t)(a), (uint64_t)(b), (uint64_t)(d), (uint64_t)(e), 0)
+#define S5(c, nr, a, b, d, e, f) sys(c, nr, (uint64_t)(a), (uint64_t)(b), (uint64_t)(d), (uint64_t)(e), (uint64_t)(f))
+
+static const uint64_t CWD = (uint64_t)(int64_t)L_AT_FDCWD;
+
+static int64_t fsize(const char *p)
+{
+    struct stat st;
+    return stat(p, &st) == 0 ? (int64_t)st.st_size : -1;
+}
+
+static int64_t gopen(rl_ctx *c, const char *path, uint32_t flags)
+{
+    return S4(c, NR_openat, CWD, str(M + 0xf00, path), flags, 0644);
+}
+
+static void fixture(void)
+{
+    int f = open("f", O_CREAT | O_RDWR, 0644);
+    if (f >= 0) {
+        if (write(f, "0123456789", 10) != 10)
+            abort();
+        close(f);
+    }
+    mkdir("dd", 0755);
+    if (symlink("f", "s") != 0 || symlink("nofile", "dangle") != 0)
+        abort();
+}
+
+TEST(truncate_follows_links_and_refuses_directories_and_negative_sizes)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    CHECK_EQ(S2(c, NR_truncate, str(M, "f"), 4), 0);
+    CHECK_EQ(fsize("f"), 4);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "s"), 20), 0);
+    CHECK_EQ(fsize("f"), 20);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "f"), -1), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "dd"), 0), -L_EISDIR);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "nofile"), 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "dangle"), 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_truncate, str(M, "f/x"), 0), -L_ENOTDIR);
+    int64_t ro = gopen(c, "f", L_O_RDONLY);
+    CHECK_EQ(S2(c, NR_ftruncate, ro, 0), -L_EINVAL);
+}
+
+TEST(fchdir_takes_directories_and_chroot_needs_a_privilege_the_guest_lacks)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR);
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK(f >= 3 && dd >= 3);
+    CHECK_EQ(S1(c, NR_fchdir, 999), -L_EBADF);
+    CHECK_EQ(S1(c, NR_fchdir, f), -L_ENOTDIR);
+    CHECK_EQ(S1(c, NR_fchdir, dd), 0);
+    char cwd[PATH_MAX];
+    CHECK(getcwd(cwd, sizeof cwd) != NULL);
+    CHECK(strcmp(strrchr(cwd, '/'), "/dd") == 0);
+    CHECK_EQ(chdir(".."), 0);
+    CHECK_EQ(S1(c, NR_chroot, str(M, "nofile")), -L_ENOENT);
+    CHECK_EQ(S1(c, NR_chroot, str(M, "f")), -L_ENOTDIR);
+    if (getuid() != 0)
+        CHECK_EQ(S1(c, NR_chroot, str(M, "dd")), -L_EPERM);
+}
+
+TEST(sync_syncfs_and_sync_file_range_check_their_arguments)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), ro = gopen(c, "f", L_O_RDONLY);
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK_EQ(S0(c, NR_sync), 0);
+    CHECK_EQ(S1(c, NR_syncfs, f), 0);
+    CHECK_EQ(S1(c, NR_syncfs, 999), -L_EBADF);
+    CHECK_EQ(S2(c, NR_pipe2, M, 0), 0);
+    int32_t pp[2];
+    memcpy(pp, at(M), 8);
+    CHECK_EQ(S1(c, NR_syncfs, pp[0]), 0);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, 0, 10, 7), 0);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, 0, 10, 8), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, -1, 10, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, 0, -1, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, INT64_MAX, 10, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_sync_file_range, pp[0], 0, 10, 1), -L_ESPIPE);
+    CHECK_EQ(S4(c, NR_sync_file_range, dd, 0, 10, 1), 0);
+    CHECK_EQ(S4(c, NR_sync_file_range, 999, 0, 10, 1), -L_EBADF);
+    CHECK_EQ(S4(c, NR_sync_file_range, ro, 0, 10, 1), 0);
+    CHECK_EQ(S4(c, NR_sync_file_range, f, 0, 0, 0), 0);
+}
+
+TEST(fallocate_allocates_punches_and_zeroes_with_the_kernels_errors)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), ro = gopen(c, "f", L_O_RDONLY);
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK_EQ(S2(c, NR_pipe2, M, 0), 0);
+    int32_t pp[2];
+    memcpy(pp, at(M), 8);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0, 0, 100), 0);
+    CHECK_EQ(fsize("f"), 100);
+    CHECK_EQ(S4(c, NR_fallocate, f, 1, 0, 200), 0);
+    CHECK_EQ(fsize("f"), 100);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0, -1, 10), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0x100, 0, 10), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_fallocate, f, 2, 0, 10), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_fallocate, ro, 0, 0, 10), -L_EBADF);
+    CHECK_EQ(S4(c, NR_fallocate, pp[1], 0, 0, 10), -L_ESPIPE);
+    CHECK_EQ(S4(c, NR_fallocate, dd, 0, 0, 10), -L_EBADF);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    int64_t gs = lx_fd_install(s, false);
+    CHECK_EQ(S4(c, NR_fallocate, gs, 0, 0, 10), -L_ENODEV);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0, 0x7ffffffffffff000ll, 0x2000), -L_EFBIG);
+    CHECK_EQ(S4(c, NR_fallocate, 999, 0, 0, 10), -L_EBADF);
+    CHECK_EQ(S4(c, NR_fallocate, f, 9, 0, 4096), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0x13, 0, 10), -L_ENOTSUP);
+    CHECK_EQ(S4(c, NR_fallocate, f, 0x80 | 1, 0, 10), -L_ENOTSUP);
+    CHECK_EQ(sys(c, NR_pwrite64, f, str(M + 0x100, "ABCDEFGHIJ"), 10, 0, 0), 10);
+    CHECK_EQ(S4(c, NR_fallocate, f, 3, 2, 3), 0);
+    CHECK_EQ(sys(c, NR_pread64, f, M + 0x200, 10, 0, 0), 10);
+    CHECK(memcmp(at(M + 0x200), "AB\0\0\0FGHIJ", 10) == 0);
+    CHECK_EQ(fsize("f"), 100);
+    int64_t zr = S4(c, NR_fallocate, f, 0x10, 90, 20);
+    if (zr == -L_ENOTSUP) {
+        t_note("the scratch file system has no zero range; the host kernel's EOPNOTSUPP passes through");
+    } else {
+        CHECK_EQ(zr, 0);
+        CHECK_EQ(fsize("f"), 110);
+        CHECK_EQ(S4(c, NR_fallocate, f, 0x11, 200, 20), 0);
+        CHECK_EQ(fsize("f"), 110);
+    }
+    int64_t un = S4(c, NR_fallocate, f, 0x40, 0, 10);
+    CHECK(un == 0 || un == -L_ENOTSUP);
+}
+
+TEST(renameat2_honors_noreplace_exchange_and_whiteout)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    str(M, "f");
+    str(M + 0x40, "g");
+    str(M + 0x80, "h");
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0x40, 8), -L_EINVAL);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0x40, 3), -L_EINVAL);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0x40, 6), -L_EINVAL);
+    close(open("g", O_CREAT | O_WRONLY, 0644));
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0x40, 1), -L_EEXIST);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M + 0x40, CWD, M + 0x80, 1), 0);
+    CHECK_EQ(fsize("g"), -1);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0x80, 2), 0);
+    CHECK_EQ(fsize("f"), 0);
+    CHECK_EQ(fsize("h"), 10);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, str(M + 0xc0, "nofile"), 2), -L_ENOENT);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, str(M + 0xc0, "dd"), 2), 0);
+    struct stat st;
+    CHECK_EQ(stat("f", &st), 0);
+    CHECK(S_ISDIR(st.st_mode));
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M, CWD, M + 0xc0, 2), 0);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, str(M + 0x100, "nofile"), CWD, M + 0x40, 0), -L_ENOENT);
+    CHECK_EQ(S5(c, NR_renameat2, 999, M + 0x80, CWD, M + 0x40, 0), -L_EBADF);
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M + 0x80, CWD, M + 0x40, 0), 0);
+    CHECK_EQ(fsize("g"), 10);
+#if defined(__linux__)
+    if (getuid() != 0) {
+        int64_t r = S5(c, NR_renameat2, CWD, M + 0x40, CWD, str(M + 0x140, "w"), 4);
+        if (r == 0) {
+            CHECK_EQ(lstat("g", &st), 0);
+            CHECK(S_ISCHR(st.st_mode) && st.st_rdev == 0);
+            CHECK_EQ(fsize("w"), 10);
+        } else {
+            CHECK(r == -L_EPERM || r == -L_EINVAL);
+        }
+    }
+#else
+    CHECK_EQ(S5(c, NR_renameat2, CWD, M + 0x40, CWD, str(M + 0x140, "w"), 4), -L_EINVAL);
+#endif
+}
+
+TEST(faccessat2_takes_eaccess_nofollow_and_empty_path)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    str(M, "f");
+    str(M + 0x40, "dangle");
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 0, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 8, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 6, 0), 0);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 6, 0x200), 0);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M + 0x40, 0, 0), -L_ENOENT);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M + 0x40, 0, 0x100), 0);
+    CHECK_EQ(chmod("f", 0400), 0);
+    if (getuid() != 0)
+        CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 2, 0), -L_EACCES);
+    CHECK_EQ(S4(c, NR_faccessat2, CWD, M, 1, 0), -L_EACCES);
+    int64_t wf = gopen(c, "f", L_O_RDONLY);
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    str(M + 0x80, "");
+    CHECK_EQ(S4(c, NR_faccessat2, wf, M + 0x80, 4, 0x1000), 0);
+    if (getuid() != 0)
+        CHECK_EQ(S4(c, NR_faccessat2, wf, M + 0x80, 2, 0x1000), -L_EACCES);
+    CHECK_EQ(S4(c, NR_faccessat2, wf, M + 0x80, 4, 0), -L_ENOENT);
+    CHECK_EQ(S4(c, NR_faccessat2, 999, M + 0x80, 4, 0x1000), -L_EBADF);
+    CHECK_EQ(S4(c, NR_faccessat2, dd, str(M + 0xc0, "nofile"), 0, 0), -L_ENOENT);
+    CHECK_EQ(S4(c, NR_faccessat2, wf, str(M + 0xc0, "x"), 0, 0), -L_ENOTDIR);
+}
+#endif

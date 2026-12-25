@@ -1,0 +1,228 @@
+/**
+ * @file hostfs2_posix.c
+ * @brief hostfs2.h on a POSIX host. Linux and Android hosts run each call
+ * as the host kernel's own (mknodat, fchdir, sync, syncfs, sync_file_range,
+ * fallocate, renameat2, faccessat2), so the answers are the kernel's. Other
+ * hosts make a socket node by binding a unix socket to the path and devices
+ * with mknod; flush with fsync and sync; allocate space with F_PREALLOCATE
+ * where the host has it and write zeros for a punched hole or a zeroed
+ * range; swap and no-replace renames with renameatx_np on Apple hosts.
+ */
+#include "hostfs2.h"
+
+#if !defined(_WIN32)
+
+#include "abi.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <sys/un.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <sys/sysmacros.h>
+#endif
+
+int lx_errno(int e);
+
+static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
+
+static int dirfd_of(int dir) { return dir == HIO_CWD ? AT_FDCWD : dir; }
+
+enum { FL_KEEP = 1, FL_PUNCH = 2, FL_ZERO = 0x10, SFR_WAIT_BEFORE = 1, SFR_WRITE = 2, SFR_WAIT_AFTER = 4 };
+
+int64_t hio_fchdir(int fd) { return fchdir(fd) < 0 ? fail() : 0; }
+
+void hio_sync(void) { sync(); }
+
+#if defined(__linux__)
+
+int64_t hio_mknod(int dir, const char *path, uint32_t mode, uint32_t major, uint32_t minor)
+{
+    return mknodat(dirfd_of(dir), path, (mode_t)mode, makedev(major, minor)) < 0 ? fail() : 0;
+}
+
+int64_t hio_syncfs(int fd) { return syncfs(fd) < 0 ? fail() : 0; }
+
+int64_t hio_sync_range(int fd, int64_t off, int64_t n, uint32_t flags)
+{
+    return sync_file_range(fd, (off_t)off, (off_t)n, flags) < 0 ? fail() : 0;
+}
+
+int64_t hio_fallocate(int fd, uint32_t mode, int64_t off, int64_t len)
+{
+    return fallocate(fd, (int)mode, (off_t)off, (off_t)len) < 0 ? fail() : 0;
+}
+
+int64_t hio_rename2(int od, const char *op, int nd, const char *np, uint32_t flags)
+{
+    return syscall(SYS_renameat2, dirfd_of(od), op, dirfd_of(nd), np, flags) < 0 ? fail() : 0;
+}
+
+int64_t hio_access_fd(int fd, uint32_t mode) { return syscall(439, fd, "", (int)mode, 0x1000) < 0 ? fail() : 0; }
+
+#else
+
+/** @brief The path a dir-relative path names, for calls without an at form: 0 or -errno. */
+static int64_t full_path(int dir, const char *path, char *out, size_t cap)
+{
+    if (dir == HIO_CWD || path[0] == '/') {
+        if (strlen(path) >= cap)
+            return -L_ENAMETOOLONG;
+        strcpy(out, path);
+        return 0;
+    }
+#if defined(F_GETPATH)
+    char base[PATH_MAX];
+    if (fcntl(dir, F_GETPATH, base) < 0)
+        return fail();
+    if ((size_t)snprintf(out, cap, "%s/%s", base, path) >= cap)
+        return -L_ENAMETOOLONG;
+    return 0;
+#else
+    return -L_ENOTSUP;
+#endif
+}
+
+int64_t hio_mknod(int dir, const char *path, uint32_t mode, uint32_t major, uint32_t minor)
+{
+    char p[PATH_MAX];
+    int64_t rc = full_path(dir, path, p, sizeof p);
+    if (rc < 0)
+        return rc;
+    struct stat st;
+    if (lstat(p, &st) == 0)
+        return -L_EEXIST;
+    if ((mode & L_S_IFMT) != L_S_IFSOCK)
+        return mknod(p, (mode_t)mode, makedev(major, minor)) < 0 ? fail() : 0;
+    struct sockaddr_un sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sun_family = AF_UNIX;
+    if (strlen(p) >= sizeof sa.sun_path)
+        return -L_ENAMETOOLONG;
+    strcpy(sa.sun_path, p);
+    int s = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (s < 0)
+        return fail();
+    if (bind(s, (struct sockaddr *)&sa, sizeof sa) < 0) {
+        rc = errno == EADDRINUSE ? -L_EEXIST : fail();
+        close(s);
+        return rc;
+    }
+    close(s);
+    return chmod(p, (mode_t)(mode & 07777)) < 0 ? fail() : 0;
+}
+
+int64_t hio_syncfs(int fd)
+{
+    (void)fd;
+    sync();
+    return 0;
+}
+
+int64_t hio_sync_range(int fd, int64_t off, int64_t n, uint32_t flags)
+{
+    (void)off;
+    (void)n;
+    if (!(flags & (SFR_WRITE | SFR_WAIT_AFTER)))
+        return 0;
+    if (fsync(fd) < 0 && errno != EBADF && errno != EINVAL)
+        return fail();
+    return 0;
+}
+
+/** @brief Writes zeros over [off, end) of fd: 0 or -errno. */
+static int64_t write_zeros(int fd, int64_t off, int64_t end)
+{
+    static const char zeros[65536];
+    while (off < end) {
+        size_t n = end - off < (int64_t)sizeof zeros ? (size_t)(end - off) : sizeof zeros;
+        ssize_t w = pwrite(fd, zeros, n, (off_t)off);
+        if (w < 0)
+            return fail();
+        off += w;
+    }
+    return 0;
+}
+
+int64_t hio_fallocate(int fd, uint32_t mode, int64_t off, int64_t len)
+{
+    struct stat st;
+    if (fstat(fd, &st) < 0)
+        return fail();
+    int64_t end = off + len, size = (int64_t)st.st_size;
+    switch (mode & ~(uint32_t)FL_KEEP) {
+    case 0: {
+#if defined(F_PREALLOCATE)
+        if (end > size) {
+            fstore_t fs = { F_ALLOCATECONTIG, F_PEOFPOSMODE, 0, (off_t)(end - size), 0 };
+            if (fcntl(fd, F_PREALLOCATE, &fs) < 0) {
+                fs.fst_flags = F_ALLOCATEALL;
+                if (fcntl(fd, F_PREALLOCATE, &fs) < 0)
+                    return fail();
+            }
+        }
+#endif
+        if (!(mode & FL_KEEP) && end > size && ftruncate(fd, (off_t)end) < 0)
+            return fail();
+        return 0;
+    }
+    case FL_PUNCH:
+        return write_zeros(fd, off, end < size ? end : size);
+    case FL_ZERO: {
+        int64_t rc = write_zeros(fd, off, end < size ? end : size);
+        if (rc == 0 && !(mode & FL_KEEP) && end > size && ftruncate(fd, (off_t)end) < 0)
+            rc = fail();
+        return rc;
+    }
+    default:
+        return -L_ENOTSUP;
+    }
+}
+
+int64_t hio_rename2(int od, const char *op, int nd, const char *np, uint32_t flags)
+{
+    struct stat st;
+    if (fstatat(dirfd_of(od), op, &st, AT_SYMLINK_NOFOLLOW) < 0)
+        return fail();
+    if (flags & 4)
+        return -L_EINVAL;
+#if defined(__APPLE__)
+    unsigned how = (flags & 1) ? RENAME_EXCL : (flags & 2) ? RENAME_SWAP : 0;
+    return renameatx_np(dirfd_of(od), op, dirfd_of(nd), np, how) < 0 ? fail() : 0;
+#else
+    if (flags & 2)
+        return -L_EINVAL;
+    if (fstatat(dirfd_of(nd), np, &st, AT_SYMLINK_NOFOLLOW) == 0)
+        return -L_EEXIST;
+    return renameat(dirfd_of(od), op, dirfd_of(nd), np) < 0 ? fail() : 0;
+#endif
+}
+
+int64_t hio_access_fd(int fd, uint32_t mode)
+{
+#if defined(F_GETPATH)
+    char p[PATH_MAX];
+    if (fcntl(fd, F_GETPATH, p) < 0)
+        return fail();
+    return access(p, (int)mode) < 0 ? fail() : 0;
+#else
+    struct stat st;
+    if (fstat(fd, &st) < 0)
+        return fail();
+    unsigned bits = st.st_uid == getuid() ? (st.st_mode >> 6) & 7 : st.st_gid == getgid() ? (st.st_mode >> 3) & 7 : st.st_mode & 7;
+    if (getuid() == 0)
+        bits |= 6 | ((st.st_mode & 0111) || S_ISDIR(st.st_mode) ? 1 : 0);
+    return (mode & ~bits) ? -L_EACCES : 0;
+#endif
+}
+
+#endif
+
+#endif
