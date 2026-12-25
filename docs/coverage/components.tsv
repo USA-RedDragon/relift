@@ -27,6 +27,7 @@ cpus/ppc	wiiu	Broadway instructions
 cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
 cpus/rsp	n64	RSP instructions	
 cpus/rtcode	-		the runtime-code CPU used by tests and the interpreter, not a guest CPU
+cpus/sh	-		the SuperH frontend (SH-2 of the SH7604), not yet used by a guest; it moves to the Saturn and 32X guests' CPU areas when they land
 cpus/sm83	gb	Hardware: CPU, timers, DMA, serial, SGB	
 cpus/sm83	gb	SM83 opcodes	
 cpus/spu	ps3	CPU: SPU and PPU	
