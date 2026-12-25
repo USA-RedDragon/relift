@@ -104,6 +104,19 @@ static int64_t g_ptracer;
 static uint64_t g_cookie_next = 1;
 static lx_mutex g_prctl_lock = LX_MUTEX_INIT;
 
+void lx_prctl_start(void)
+{
+    g_dumpable = 1;
+    g_no_new_privs = 0;
+    g_subreaper = 0;
+    g_thp_disable = 0;
+    g_memory_merge = 0;
+    g_mdwe = 0;
+    g_restore_ids = 0;
+    g_futex_slots = 0;
+    g_ptracer = 0;
+}
+
 uint32_t lx_mdwe(void) { return __atomic_load_n(&g_mdwe, __ATOMIC_ACQUIRE); }
 
 bool lx_timer_restore_ids(void) { return __atomic_load_n(&g_restore_ids, __ATOMIC_ACQUIRE) != 0; }

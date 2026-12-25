@@ -273,6 +273,8 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 return -L_EACCES;
         }
     }
+    if ((lx_mdwe() & 1) && (prot & L_PROT_EXEC) && (prot & L_PROT_WRITE))
+        return -L_EACCES;
     uint64_t at;
     if (flags & (L_MAP_FIXED | L_MAP_FIXED_NOREPLACE)) {
         if ((addr & (L_PAGE - 1)) != 0 || !fixed_ok(addr, size))
@@ -399,12 +401,28 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_ENOMEM;
     if (lx_vma_check_sealed(addr, size) < 0)
         return -L_EPERM;
+    int64_t rc = 0;
+    if ((lx_mdwe() & 1) && (prot & L_PROT_EXEC)) {
+        uint64_t ok = addr;
+        while (ok < addr + size) {
+            rl_vm_block b = rl_vm_query(&lx.vm, ok);
+            if ((prot & L_PROT_WRITE) || !(b.perm & RL_VM_X))
+                break;
+            ok = b.addr + b.size < addr + size ? b.addr + b.size : addr + size;
+        }
+        if (ok < addr + size) {
+            rc = -L_EACCES;
+            size = ok - addr;
+            if (!size)
+                return rc;
+        }
+    }
     if (rl_vm_set(&lx.vm, addr, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0)
         return -L_ENOMEM;
     lx_code_protect(addr, size, prot);
     lx_arch_set_guarded(addr, size, bti != 0);
     lx_vma_protected(addr, size, vm_perm(prot));
-    return 0;
+    return rc;
 }
 
 /** @brief Moves the pages of [old, old + osz) to a new range at of nsz bytes (nsz >= osz), unmapping the old range unless keep. */

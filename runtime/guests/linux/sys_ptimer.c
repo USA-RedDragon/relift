@@ -17,6 +17,7 @@
 #include "gorder.h"
 #include "hostmisc.h"
 #include "lxmisc.h"
+#include "sys_proc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -31,6 +32,8 @@ enum { LX_SI_TIMER = -2 };
 
 typedef struct ptimer {
     bool used;
+    /** @brief The timer's id, 0 to INT_MAX: the next free one, or the one PR_TIMER_CREATE_RESTORE_IDS asked for. */
+    int32_t id;
     int32_t clock;
     /** @brief The clock the expiry counts: the timer's, or CLOCK_MONOTONIC for a relative CLOCK_REALTIME expiry. */
     int32_t base;
@@ -81,7 +84,17 @@ static int64_t base_now(int32_t base, int64_t *ns)
 
 static bool is_cpu(int32_t base) { return base == L_CLOCK_PROCESS_CPUTIME_ID || base == L_CLOCK_THREAD_CPUTIME_ID || base < 0; }
 
-static ptimer *find(int32_t id) { return id >= 0 && (uint32_t)id < g_count && g_timers[id].used ? &g_timers[id] : NULL; }
+static ptimer *find(int32_t id)
+{
+    if (id < 0)
+        return NULL;
+    if ((uint32_t)id < g_count && g_timers[id].used && g_timers[id].id == id)
+        return &g_timers[id];
+    for (uint32_t i = 0; i < g_count; i++)
+        if (g_timers[i].used && g_timers[i].id == id)
+            return &g_timers[i];
+    return NULL;
+}
 
 /** @brief Whether the timer's signal still waits for its thread or the process; under g_lock. */
 static bool still_queued(const ptimer *t)
@@ -169,7 +182,7 @@ int64_t lx_ptimer_run(void)
             } else {
                 t->overrun = missed;
             }
-            post(t, (int32_t)i);
+            post(t, t->id);
         }
         if (!t->armed)
             continue;
@@ -244,29 +257,45 @@ static int64_t sys_timer_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     bool given = a[1] != 0;
     if (given && !get_sigevent(a[1], &value, &signo, &notify, &tid))
         return -L_EFAULT;
+    int32_t req = -1;
+    if (lx_timer_restore_ids()) {
+        uint32_t want;
+        if (!lx_get_u32(a[2], &want))
+            return -L_EFAULT;
+        if (want > 0x7fffffffu)
+            return -L_EINVAL;
+        req = (int32_t)want;
+    }
+    bool bad_event = false;
     if (given) {
         switch (notify) {
-        case LX_SIGEV_SIGNAL | LX_SIGEV_THREAD_ID:
-            if (!own_thread(tid))
-                return -L_EINVAL;
-            if (signo <= 0 || signo > L_NSIG)
-                return -L_EINVAL;
-            break;
+        case LX_SIGEV_SIGNAL | LX_SIGEV_THREAD_ID: bad_event = !own_thread(tid) || signo <= 0 || signo > L_NSIG; break;
         case LX_SIGEV_SIGNAL:
-        case LX_SIGEV_THREAD:
-            if (signo <= 0 || signo > L_NSIG)
-                return -L_EINVAL;
-            break;
+        case LX_SIGEV_THREAD: bad_event = signo <= 0 || signo > L_NSIG; break;
         case LX_SIGEV_NONE: break;
-        default: return -L_EINVAL;
+        default: bad_event = true;
         }
     }
     lx_mutex_lock(&g_lock);
     int32_t id = -1;
-    for (uint32_t i = g_next; i < g_count && id < 0; i++)
+    if (req >= 0) {
+        if (find(req)) {
+            lx_mutex_unlock(&g_lock);
+            return -L_EBUSY;
+        }
+        id = req;
+    } else {
+        for (uint32_t n = 0; n <= MAX_TIMERS && id < 0; n++, g_next = (g_next + 1) & 0x7fffffffu)
+            if (!find((int32_t)g_next))
+                id = (int32_t)g_next;
+    }
+    int32_t slot = -1;
+    if (id >= 0 && (uint32_t)id < g_count && !g_timers[id].used)
+        slot = id;
+    for (uint32_t i = 0; i < g_count && slot < 0; i++)
         if (!g_timers[i].used)
-            id = (int32_t)i;
-    if (id < 0 && g_count < MAX_TIMERS) {
+            slot = (int32_t)i;
+    if (id >= 0 && slot < 0 && g_count < MAX_TIMERS) {
         uint32_t cap = g_count ? g_count * 2 : 16;
         if (cap > MAX_TIMERS)
             cap = MAX_TIMERS;
@@ -274,31 +303,33 @@ static int64_t sys_timer_create(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (grown) {
             memset(grown + g_count, 0, (cap - g_count) * sizeof *grown);
             g_timers = grown;
-            id = (int32_t)(g_next > g_count ? g_next : g_count);
+            slot = (uint32_t)id >= g_count && (uint32_t)id < cap ? id : (int32_t)g_count;
             g_count = cap;
         }
     }
-    for (uint32_t i = 0; i < g_count && id < 0; i++)
-        if (!g_timers[i].used)
-            id = (int32_t)i;
-    if (id < 0) {
+    if (id < 0 || slot < 0) {
         lx_mutex_unlock(&g_lock);
         return -L_EAGAIN;
     }
-    ptimer *t = &g_timers[id];
+    g_next = ((uint32_t)id + 1) & 0x7fffffffu;
+    if (bad_event) {
+        lx_mutex_unlock(&g_lock);
+        return -L_EINVAL;
+    }
+    ptimer *t = &g_timers[slot];
     memset(t, 0, sizeof *t);
     t->used = true;
+    t->id = id;
     t->clock = clock;
     t->base = clock;
     t->notify = given ? notify : LX_SIGEV_SIGNAL;
     t->signo = signo;
     t->tid = tid;
     t->value = given ? value : (uint64_t)(uint32_t)id;
-    g_next = (uint32_t)id + 1;
     lx_mutex_unlock(&g_lock);
     if (!lx_put_u32(a[2], (uint32_t)id)) {
         lx_mutex_lock(&g_lock);
-        g_timers[id].used = false;
+        g_timers[slot].used = false;
         lx_mutex_unlock(&g_lock);
         return -L_EFAULT;
     }

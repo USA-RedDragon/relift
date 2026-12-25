@@ -26,6 +26,7 @@ void lx_proc_init(void)
     lx.pid = hio_pid();
     lx.next_tid = lx.pid + 1;
     lx_px_init();
+    lx_prctl_start();
 }
 
 static int64_t sys_exit_group(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

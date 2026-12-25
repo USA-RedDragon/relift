@@ -289,6 +289,8 @@ lx_px_fn *lx_prctl_call(uint32_t nr);
 int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6]);
 /** @brief A new thread's prctl state: its timer slack default is its parent's slack, and it has no parent-death signal. */
 void lx_prctl_clone(lx_px *child);
+/** @brief A new process's per-process prctl state (lx_start). */
+void lx_prctl_start(void);
 /** @brief In a forked child: PR_SET_MDWE without NO_INHERIT and the parent-death signal reset as the kernel resets them. */
 void lx_prctl_fork_child(void);
 /** @brief PR_SET_MDWE's bits: PR_MDWE_REFUSE_EXEC_GAIN 1, PR_MDWE_NO_INHERIT 2. mmap and mprotect refuse a mapping that becomes executable and writable, or newly executable, while bit 0 is set. */

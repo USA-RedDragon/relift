@@ -449,3 +449,31 @@ TEST(process_madvise_and_mrelease_follow_the_pidfd_to_this_process_a_child_or_no
     CHECK_EQ(sys(c, NR_process_mrelease, (uint64_t)kfd, 0, 0, 0, 0, 0), -L_ESRCH);
 }
 #endif
+
+TEST(prctl_mdwe_refuses_memory_that_would_gain_exec_and_cannot_be_undone)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int tramp = rl_arm64_trampoline();
+    rl_arm64_set_trampoline(1);
+    int64_t rw = sys(c, NR_mmap, 0, 3 * P, L_PROT_READ | L_PROT_WRITE, ANON, ~0ull, 0);
+    int64_t rx = sys(c, NR_mmap, 0, P, L_PROT_READ | L_PROT_EXEC, ANON, ~0ull, 0);
+    CHECK(rw > 0 && rx > 0);
+    CHECK_EQ(sys(c, NR_prctl, 65, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, 65, 0, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_prctl, 65, 3, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_prctl, 65, 1, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, 66, 0, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_mmap, 0, P, L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC, ANON, ~0ull, 0), -L_EACCES);
+    int64_t rx2 = sys(c, NR_mmap, 0, P, L_PROT_READ | L_PROT_EXEC, ANON, ~0ull, 0);
+    CHECK(rx2 > 0);
+    CHECK_EQ(sys(c, NR_mmap, 0, 0, L_PROT_WRITE | L_PROT_EXEC, ANON, ~0ull, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rw, P, L_PROT_READ | L_PROT_EXEC, 0, 0, 0), -L_EACCES);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rx, P, L_PROT_READ | L_PROT_EXEC, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rx, P, L_PROT_READ | L_PROT_WRITE | L_PROT_EXEC, 0, 0, 0), -L_EACCES);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rx, P, L_PROT_READ, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rx, P, L_PROT_READ | L_PROT_EXEC, 0, 0, 0), -L_EACCES);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rw, P, L_PROT_READ, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_mprotect, (uint64_t)rw, 0, L_PROT_EXEC, 0, 0, 0), 0);
+    rl_arm64_set_trampoline(tramp);
+}

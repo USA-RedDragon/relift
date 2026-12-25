@@ -558,3 +558,48 @@ TEST(a_default_timer_sends_sigalrm_with_its_id_as_value_and_a_cpu_timer_fires_on
     CHECK_EQ(sys(c, NR_timer_delete, (uint64_t)cpu, 0, 0, 0, 0, 0), 0);
     lx_cur()->blocked &= ~((1ull << (L_SIGALRM - 1)) | (1ull << (L_SIGUSR2 - 1)));
 }
+
+static void wr32(uint64_t a, uint32_t v) { rl_vm_kernel_write(&lx.vm, a, &v, 4); }
+
+TEST(timer_create_takes_the_id_it_is_given_after_pr_timer_create_restore_ids)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t id = 0x401700, ev = 0x401600;
+    wr32(id, 77);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), 0);
+    CHECK_EQ(rd32(id), 0);
+    CHECK_EQ(sys(c, NR_prctl, 77, 1, 0, 0, 0, 0), 0);
+    wr32(id, 100);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), 0);
+    CHECK_EQ(rd32(id), 100);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), -L_EBUSY);
+    wr32(id, 0xffffffffu);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), -L_EINVAL);
+    wr32(id, 0x7fffffffu);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), 0);
+    CHECK_EQ(rd32(id), 0x7fffffffu);
+    wr32(id, 5000000);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), 0);
+    CHECK_EQ(rd32(id), 5000000u);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, 16, 0, 0, 0), -L_EFAULT);
+    uint32_t bad[16] = { 0 };
+    bad[3] = 99;
+    rl_vm_kernel_write(&lx.vm, ev, bad, sizeof bad);
+    wr32(id, 100);
+    CHECK_EQ(sys(c, NR_timer_create, 1, ev, id, 0, 0, 0), -L_EBUSY);
+    wr32(id, 101);
+    CHECK_EQ(sys(c, NR_timer_create, 1, ev, id, 0, 0, 0), -L_EINVAL);
+    wr32(id, 102);
+    CHECK_EQ(sys(c, NR_timer_create, 99, 0, id, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_timer_gettime, 5000000, 0x401800, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_delete, 5000000, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_delete, 5000000, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, 77, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_create, 1, 0, id, 0, 0, 0), 0);
+    CHECK_EQ(rd32(id), 102u);
+    CHECK_EQ(sys(c, NR_timer_delete, 0x7fffffff, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_delete, 100, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_delete, 102, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_timer_delete, 0, 0, 0, 0, 0, 0), 0);
+}
