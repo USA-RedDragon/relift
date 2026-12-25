@@ -2,7 +2,9 @@
 //! test --test census`: every one of the 65536 first halfwords of each
 //! variant is a 16-bit instruction, the first half of a 32-bit one, a
 //! format VII first half (whose sub-opcode in the second half decides), or
-//! illegal; and every decode row of each variant has a template.
+//! illegal; and every decode row of each variant has a template. Its
+//! profile row (`nvc`, the Virtual Boy's CPU: decode rows with a template, decode rows)
+//! are what the coverage meter's `census:` areas read.
 
 use relift_cpu_v810::{Variant, decode, encodings, has_template};
 
@@ -56,6 +58,13 @@ fn the_census_is_current() {
         let rows = encodings(v).count();
         out.push_str(&format!("{v:?}\t{s}\t{l}\t{e}\t{n}\t{i}\t{rows}\n"));
     }
+    out.push_str("# profile\tlifting\tdefined\n");
+    let rows: Vec<_> = encodings(Variant::Nvc).collect();
+    let lifting = rows
+        .iter()
+        .filter(|(e, ..)| has_template(Variant::Nvc, *e))
+        .count();
+    out.push_str(&format!("nvc\t{lifting}\t{}\n", rows.len()));
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/census.tsv");
     if std::env::var_os("RELIFT_BLESS").is_some() {
         relift_cache::write_if_changed(std::path::Path::new(path), out.as_bytes()).unwrap();

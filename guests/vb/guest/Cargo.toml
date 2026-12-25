@@ -1,0 +1,30 @@
+[package]
+name = "relift-vb"
+description = "Virtual Boy guest: the V810 (NVC) frontend under the console's address map, the lifted units of a cartridge (the code discovery found and the entry blocks) and the program file that runs them headless on runtime/guests/vb"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-v810 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-vb-analyze = { workspace = true }
+
+[dev-dependencies]
+relift-build = { workspace = true }
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+relift-vb-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

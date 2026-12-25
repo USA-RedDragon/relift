@@ -1,0 +1,128 @@
+/**
+ * @file vb_test.c
+ * @brief The Virtual Boy machine without lifted code: the ROM fills its
+ * window and the CPU's view above 0x07FFFFFF folds onto it, work RAM and VIP
+ * memory mirrors, the CHR windows, the timer's period, reload and level 1
+ * request with ZCLR, the stand-in frame schedule's VIP flags and level 4
+ * request, HALT woken by the timer, the shadow stack of the sync point and a
+ * stop that ends a HALT. Synthetic images only.
+ */
+#include "vbrun.h"
+#include "runner.h"
+
+#include <relift/vb/run.h>
+
+#include <stdlib.h>
+
+static uint8_t rom[0x400];
+
+static int boot(rl_vb *h)
+{
+    for (size_t i = 0; i < sizeof rom; i++)
+        rom[i] = (uint8_t)(i * 7u);
+    if (rl_core_init(rl_vb_guest(), rl_v810_cpu()) != 0)
+        return -1;
+    rl_units_reset();
+    if (rl_vb_init(h, rom, sizeof rom) != 0)
+        return -1;
+    rl_vb_shadow_reset();
+    h->ctx->psw = 0;
+    rl_thread_bind(h->thread);
+    rl_sched_run(h->cpu);
+    return 0;
+}
+
+TEST(vb_the_rom_and_ram_mirrors_fold_onto_the_window)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(h.mem[VB_ROM + 0x400u + 5u], rom[5]);
+    CHECK_EQ(h.mem[VB_ROM + VB_ROM_WINDOW - 1u], rom[0x3FF]);
+    CHECK_EQ(rl_vb_read(&h, 0xFFFFFFF0u, 1, 0), rom[0x3F0]);
+    CHECK_EQ(rl_vb_read(&h, 0x0F000004u, 4, 0), rl_ld32(rom, 4));
+    rl_vb_write(&h, 0x05012344u, 4, 0x11223344u, 0);
+    CHECK_EQ(rl_ld32(h.mem, VB_WRAM + 0x2344u), 0x11223344u);
+    CHECK_EQ(rl_vb_read(&h, 0xFD002344u, 2, 0), 0x3344u);
+    rl_vb_write(&h, 0x07000000u, 1, 0xAA, 0);
+    CHECK_EQ(h.mem[VB_ROM], rom[0]);
+    rl_vb_write(&h, 0x0007A010u, 2, 0xBEEF, 0);
+    CHECK_EQ(rl_ld16(h.mem, 0x0E010u), 0xBEEFu);
+    CHECK_EQ(rl_vb_read(&h, 0x0005F844u, 2, 0), 2u);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_timer_counts_reloads_and_requests_level_1)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    rl_vb_write(&h, VB_HW + VB_HW_TLR, 1, 9, 0);
+    rl_vb_write(&h, VB_HW + VB_HW_THR, 1, 0, 0);
+    rl_vb_write(&h, VB_HW + VB_HW_TCR, 1, VB_TCR_ENABLE | VB_TCR_INT, 0);
+    CHECK_EQ(rl_vb_read(&h, VB_HW + VB_HW_TLR, 1, 0), 9u);
+    CHECK_EQ(rl_vb_read(&h, VB_HW + VB_HW_TLR, 1, 4 * VB_TIMER_SLOW), 5u);
+    CHECK_EQ(rl_vb_level(&h), -1);
+    rl_v810_halt(h.ctx, h.mem);
+    CHECK_EQ(h.ctx->halted, RL_V810_RUNNING);
+    CHECK_EQ(rl_sched_now(h.cpu), 9u * VB_TIMER_SLOW);
+    CHECK_EQ(rl_vb_level(&h), VB_LEVEL_TIMER);
+    CHECK_EQ(h.timer_zeros, 1u);
+    CHECK(rl_vb_read(&h, VB_HW + VB_HW_TCR, 1, rl_sched_now(h.cpu)) & VB_TCR_ZSTAT);
+    rl_vb_write(&h, VB_HW + VB_HW_TCR, 1, VB_TCR_ENABLE | VB_TCR_INT | VB_TCR_ZCLR, rl_sched_now(h.cpu));
+    CHECK_EQ(rl_vb_level(&h), -1);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_frame_schedule_raises_the_vip_flags_in_order)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(h.frames, 1u);
+    uint16_t pnd = (uint16_t)rl_vb_read(&h, VB_VIP_REGS + VB_VIP_INTPND, 2, 0);
+    CHECK_EQ(pnd & (VB_VIP_FRAMESTART | VB_VIP_GAMESTART), VB_VIP_FRAMESTART | VB_VIP_GAMESTART);
+    rl_vb_write(&h, VB_VIP_REGS + VB_VIP_INTCLR, 2, 0xFFFF, 0);
+    rl_vb_write(&h, VB_VIP_REGS + VB_VIP_XPCTRL, 2, 0x0002, 0);
+    rl_vb_write(&h, VB_VIP_REGS + VB_VIP_INTENB, 2, VB_VIP_XPEND, 0);
+    CHECK_EQ(rl_vb_level(&h), -1);
+    rl_v810_halt(h.ctx, h.mem);
+    CHECK_EQ(rl_sched_now(h.cpu), VB_FRAME_CYCLES + VB_XP_CYCLES);
+    CHECK_EQ(rl_vb_level(&h), VB_LEVEL_VIP);
+    pnd = (uint16_t)rl_vb_read(&h, VB_VIP_REGS + VB_VIP_INTPND, 2, 0);
+    CHECK(pnd & VB_VIP_LFBEND);
+    CHECK(pnd & VB_VIP_XPEND);
+    CHECK(!(rl_vb_read(&h, VB_VIP_REGS + VB_VIP_XPSTTS, 2, 0) & 0x0004u));
+    CHECK_EQ(h.frames, 2u);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_sync_point_keeps_a_shadow_stack_of_calls)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    rl_ctx *c = h.ctx;
+    c->time.budget = 1000;
+    CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000200u, RL_VB_SYNC_CALL, 0x07000104u), RL_OK);
+    CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000104u, RL_VB_SYNC_RETURN, 0), RL_OK);
+    CHECK_EQ(rl_vb_stats_get()->return_redirects, 0u);
+    CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000200u, RL_VB_SYNC_CALL, 0x07000104u), RL_OK);
+    CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000300u, RL_VB_SYNC_RETURN, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_REDIRECT);
+    CHECK_EQ(c->pend.pc, 0x07000300u);
+    CHECK_EQ(rl_vb_stats_get()->return_redirects, 1u);
+    rl_vb_free(&h);
+}
+
+TEST(vb_a_stop_ends_a_halt_and_the_run)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    rl_ctx *c = h.ctx;
+    c->psw = RL_V810_PSW_ID;
+    h.stop_frames = 3;
+    rl_v810_halt(c, h.mem);
+    CHECK_EQ(c->halted, RL_V810_RUNNING);
+    CHECK(h.stop);
+    CHECK_EQ(h.frames, 3u);
+    CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000002u, RL_VB_SYNC_JUMP, 0), RL_PENDING);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    rl_vb_free(&h);
+}

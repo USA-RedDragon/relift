@@ -1,0 +1,208 @@
+//! The synthetic homebrew image (`relift_vb_formats::synth::homebrew`)
+//! discovered from its vectors, lifted ahead of time into the cartridge and
+//! entry units, emitted as C and linked with the runtime's core, the V810
+//! layer and the Virtual Boy machine, then run headless: the timer handler
+//! counted its interrupts in work RAM, the main loop saw the count, the
+//! VIP's FRAMESTART flag and a wake from HALT, and the jump table picked
+//! its case, with no instruction left unlifted and no dispatch miss. A
+//! second image jumps to an address discovery reported and stops with the
+//! shared stop report. Skipped with a note when neither clang nor zig is on
+//! `PATH`. The C compiles in a pool of at most four compiler processes.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use relift_vb::program;
+use relift_vb_analyze::{Config, analyze};
+use relift_vb_formats::asm::Asm;
+use relift_vb_formats::synth::{self, Spec};
+
+const LEN: usize = 0x1_0000;
+const POOL: usize = 4;
+
+fn compiler() -> Option<(PathBuf, Vec<String>)> {
+    if let Some(c) = relift_build::find_tool("clang") {
+        return Some((c, Vec::new()));
+    }
+    relift_build::find_tool("zig").map(|z| (z, vec!["cc".to_string()]))
+}
+
+fn run_cc(cc: &(PathBuf, Vec<String>), args: &[String]) {
+    let out = relift_proc::command(&cc.0)
+        .args(&cc.1)
+        .args(args)
+        .output()
+        .expect("the C compiler runs");
+    assert!(
+        out.status.success(),
+        "{} {}:\n{}",
+        cc.0.display(),
+        args.join(" "),
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn c_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).expect("lists the dir") {
+        let p = e.expect("entry").path();
+        if matches!(p.extension().and_then(|e| e.to_str()), Some("c" | "S")) {
+            out.push(p);
+        }
+    }
+}
+
+/// Discovers, lifts and builds `rom`; returns the program and the
+/// unresolved report, or `None` when no compiler is found.
+fn build(name: &str, rom: &[u8]) -> Option<(PathBuf, String, usize)> {
+    let cc = compiler()?;
+    let report = analyze(rom, Config::default());
+    let code: BTreeMap<u32, u8> = report.instructions.clone();
+    let l = program::lift(rom, &code, [3; 32]);
+    assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
+    let mut undefined = 0;
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut sources = Vec::new();
+    for u in l.units() {
+        undefined += u.output.undefined;
+        for f in &u.output.files {
+            let p = dir.join(&u.dir).join(&f.name);
+            std::fs::create_dir_all(p.parent().expect("a parent")).expect("mkdir");
+            relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writes");
+            if f.name.ends_with(".c") {
+                sources.push(p);
+            }
+        }
+    }
+    for (n, t) in [
+        ("rom.c", program::rom_c(rom)),
+        ("program.c", program::program_c("synth", &l)),
+    ] {
+        let p = dir.join(n);
+        relift_cache::write_if_changed(&p, t.as_bytes()).expect("writes");
+        sources.push(p);
+    }
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../runtime");
+    c_files(&rt.join("core"), &mut sources);
+    c_files(&rt.join("cpus/v810"), &mut sources);
+    c_files(&rt.join("guests/vb"), &mut sources);
+    let mut flags: Vec<String> = vec![
+        "-std=gnu11".into(),
+        "-O1".into(),
+        "-w".into(),
+        "-D_GNU_SOURCE".into(),
+        "-DRL_BUILDING_RUNTIME".into(),
+    ];
+    for i in [
+        "core/include",
+        "core",
+        "cpus/v810/include",
+        "cpus/v810",
+        "guests/vb",
+        "guests/vb/include",
+    ] {
+        flags.push(format!("-I{}", rt.join(i).display()));
+    }
+    if cfg!(target_arch = "x86_64") {
+        flags.push("-mcx16".into());
+    }
+    if cc.0.ends_with("zig") {
+        flags.push("-fno-sanitize=undefined".into());
+    }
+    let objs: Vec<PathBuf> = (0..sources.len())
+        .map(|i| dir.join(format!("o{i}.o")))
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..POOL {
+            s.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(src) = sources.get(i) else { break };
+                    let mut a = flags.clone();
+                    a.extend([
+                        "-c".into(),
+                        src.display().to_string(),
+                        "-o".into(),
+                        objs[i].display().to_string(),
+                    ]);
+                    run_cc(&cc, &a);
+                }
+            });
+        }
+    });
+    let exe = dir.join("prog");
+    let mut a: Vec<String> = objs.iter().map(|o| o.display().to_string()).collect();
+    a.extend([
+        "-lm".into(),
+        "-lpthread".into(),
+        "-o".into(),
+        exe.display().to_string(),
+    ]);
+    run_cc(&cc, &a);
+    Some((exe, report.unresolved_text(), undefined))
+}
+
+fn run(exe: &Path, frames: &str) -> std::process::Output {
+    relift_proc::command(exe)
+        .args(["--headless", "--frames", frames])
+        .env("RELIFT_REPORT_DIR", exe.parent().expect("dir"))
+        .output()
+        .expect("the program runs")
+}
+
+#[test]
+fn the_homebrew_image_lifts_ahead_of_time_and_runs_headless() {
+    let rom = synth::homebrew(LEN);
+    let Some((exe, unresolved, undefined)) = build("vb-homebrew", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert!(unresolved.is_empty(), "{unresolved}");
+    assert_eq!(undefined, 0, "every instruction is expressed");
+    let out = run(&exe, "3");
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!("[vb-run] {}", stdout.trim_end());
+    let f: Vec<&str> = stdout.split_whitespace().collect();
+    let field = |k: &str| f[f.iter().position(|x| *x == k).expect(k) + 1];
+    assert_eq!(field("frames"), "3", "{stdout}");
+    assert_eq!(field("misses"), "0", "{stdout}");
+    let w = f.iter().position(|x| *x == "wram").expect("wram") + 1;
+    let word = |i: usize| u32::from_str_radix(f[w + i], 16).expect("hex");
+    let count = word(0);
+    let timer: u32 = field("timer").parse().expect("a count");
+    assert_eq!(count, timer, "the handler counted every timer interrupt");
+    assert!(count >= 6, "{stdout}");
+    assert_eq!(word(1), 5, "the main loop saw the count reach 5");
+    assert_eq!(word(2), 0x5A, "FRAMESTART was seen");
+    assert!(word(3) >= 6, "a timer interrupt ended the HALT");
+    assert_eq!(word(4), 0x12, "the pad reads 2 (bit 1 of SDLR is set)");
+    let _ = std::fs::remove_dir_all(exe.parent().expect("dir"));
+}
+
+#[test]
+fn a_jump_discovery_reported_stops_with_the_stop_report() {
+    let mut rom = synth::rom(&Spec {
+        len: LEN,
+        ..Spec::default()
+    });
+    let mut a = Asm::new(0xFFFF_FFF0);
+    a.li(0x0500_0100, 10).jmp(10);
+    a.place(&mut rom);
+    let Some((exe, unresolved, _)) = build("vb-stray", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert!(unresolved.contains("Ram"), "{unresolved}");
+    let out = run(&exe, "3");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(70), "{stderr}");
+    assert!(stderr.contains("missed code"), "{stderr}");
+    assert!(stderr.contains("guest 0x05000100 (work RAM"), "{stderr}");
+    let _ = std::fs::remove_dir_all(exe.parent().expect("dir"));
+}

@@ -1,0 +1,24 @@
+[package]
+name = "relift-vb-analyze"
+description = "Virtual Boy code discovery over the lifted V810 (NVC) IR: value sets of registers and the bytes a path stored, from the reset vector and every vector slot through calls, branches, the ROM mirror and jump tables read with a bounded index; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-v810 = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-vb-formats = { workspace = true }
+
+[lints]
+workspace = true

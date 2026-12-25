@@ -2,3 +2,5 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+hardware	partial	hw.sdlr hw.sdhr hw.scr	the game pad reads its signature bit with no buttons held; no input is wired and the hardware read and its interrupt are not modelled
+hardware	partial	hw.wcr	the wait states are stored and read back but change no timing

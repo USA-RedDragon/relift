@@ -55,7 +55,7 @@ cpus/sm83	gb	SM83 opcodes
 cpus/spu	ps3	CPU: SPU and PPU	
 cpus/spu	ps3	Cell SPU instructions	
 cpus/tlcs900h	ngp	TLCS-900/H opcodes	
-cpus/v810	-		the NEC V810 frontend, not yet used by a guest; it moves to the Virtual Boy and PC-FX guests' CPU areas when they land
+cpus/v810	vb	V810 instructions	
 cpus/x86	linux	x86 opcodes	
 cpus/x86	macos	x86-64 opcodes	
 cpus/x86	windows	x86-64 opcodes	
@@ -220,7 +220,9 @@ guests/switch/formats	-		Switch formats reader: the Switch reference lists servi
 guests/switch/guest	switch	A64 encodings (Cortex-A57)	
 guests/switch/shaders	-		shader scanner tool: finds programs in packages, the GPU area counts the translator
 guests/switch/tools	-		command line tools over the formats crate
+guests/vb/analyze	-		function discovery tool for lifting, no platform part
 guests/vb/formats	vb	Cartridge image	
+guests/vb/guest	vb	V810 instructions	
 guests/vb/tools	-		command line tool over the formats crate
 guests/trs80/formats	trs80	Files: CMD, cassette and disk images	
 guests/trs80/tools	-		command line tool over the formats crate
@@ -274,6 +276,7 @@ runtime/cpus/sh	saturn	Slave SH-2 instructions
 runtime/cpus/sm83	gb	SM83 opcodes	
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
+runtime/cpus/v810	vb	V810 instructions	
 runtime/cpus/wasm	wasm	WASI calls	
 runtime/cpus/wasm	wasm	WebAssembly operators	
 runtime/cpus/x64	macos	x86-64 opcodes	
@@ -376,6 +379,7 @@ runtime/guests/switch	switch	Graphics: nvdrv and vi
 runtime/guests/switch	switch	Input: hid and controllers	
 runtime/guests/switch	switch	Kernel calls (SVC)	
 runtime/guests/switch	switch	Services (IPC)	
+runtime/guests/vb	vb	Hardware: timer, link port, wait control	
 runtime/guests/ticalc	ticalc	Graphics: LCD	
 runtime/guests/ticalc	ticalc	Input: keypad	
 runtime/guests/ticalc	ticalc	Hardware: link port and USB	

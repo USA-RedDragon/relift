@@ -9,6 +9,7 @@
 //! Source: Planet Virtual Boy's technical documentation (the Sacred Tech
 //! Scroll) and the NEC V810 user's manual, facts only.
 
+pub mod asm;
 pub mod error;
 pub mod header;
 pub mod synth;

@@ -269,3 +269,4 @@ relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.
 guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.title header.reserved header.maker header.game_code header.version vector.fe00 vector.fe10 vector.fe20 vector.fe30 vector.fe40 vector.ff60 vector.ff80 vector.ff90 vector.ffa0 vector.ffb0 vector.ffc0 vector.ffd0 vector.fff0
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
 guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date
+runtime/guests/vb/vb.c	coverage	vb/hardware	hw.sdlr hw.sdhr hw.scr hw.tlr hw.thr hw.tcr int.timer hw.wcr

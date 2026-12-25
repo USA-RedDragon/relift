@@ -4230,6 +4230,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-vb"
+version = "0.0.0"
+dependencies = [
+ "relift-build",
+ "relift-cache",
+ "relift-cpu-v810",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "relift-vb-analyze",
+ "relift-vb-formats",
+]
+
+[[package]]
+name = "relift-vb-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-v810",
+ "relift-ir",
+ "relift-vb-formats",
+]
+
+[[package]]
 name = "relift-vb-formats"
 version = "0.0.0"
 dependencies = [

@@ -1,3 +1,3 @@
 # Virtual Boy
 
-Cartridge images are read (size, mirroring, header, vector table) with synthetic tests and an info tool; the V810 CPU model, runtime and guest are not here yet, so nothing runs.
+Cartridge images are read (size, mirroring, header, vector table) with synthetic tests and an info tool. Discovery (`guests/vb/analyze`) follows the reset vector and every vector slot through calls, branches, the ROM mirror and jump tables bounded by a compare, and reports any other computed transfer. The guest (`guests/vb/guest`) lifts what it found ahead of time with the V810 (NVC) frontend; the runtime (`runtime/cpus/v810`, `runtime/guests/vb`) runs it headless with the timer, the game pad register, wait control and the VIP's interrupt and status registers on a stand-in 50 Hz frame schedule. A synthetic homebrew image runs with zero interpreted instructions. The VIP draws nothing, the VSU is silent, there is no window, saves or `relift build` stage yet.

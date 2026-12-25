@@ -1,0 +1,18 @@
+# title: Virtual Boy hardware control registers at 0x02000000: link port, game pad, timer, wait control
+# source: Planet Virtual Boy, Sacred Tech Scroll (hardware control registers section), https://www.planetvb.com/content/downloads/documents/stsvb.html (retrieved 2026-12-25; facts only)
+# scope: Every register of the hardware control page (byte registers 4 bytes apart) and the interrupt each source raises. The VIP and VSU registers are not here: their areas are unmeasured until they draw and sound.
+id	name	group
+hw.ccr	CCR 0x02000000: link port control	Link port
+hw.ccsr	CCSR 0x02000004: link port control (COMCNT signal)	Link port
+hw.cdtr	CDTR 0x02000008: link port transmit data	Link port
+hw.cdrr	CDRR 0x0200000C: link port receive data	Link port
+hw.sdlr	SDLR 0x02000010: game pad data, low byte	Game pad
+hw.sdhr	SDHR 0x02000014: game pad data, high byte	Game pad
+hw.scr	SCR 0x02000028: game pad control (latch, hardware read, interrupt)	Game pad
+hw.tlr	TLR 0x02000018: timer reload and counter, low byte	Timer
+hw.thr	THR 0x0200001C: timer reload and counter, high byte	Timer
+hw.tcr	TCR 0x02000020: timer enable, zero status and clear, interrupt enable, 20 us or 100 us period	Timer
+int.timer	Timer interrupt at level 1 while the zero status and the interrupt enable are set	Timer
+int.pad	Game pad interrupt at level 0	Game pad
+int.link	Link port interrupt at level 3	Link port
+hw.wcr	WCR 0x02000024: cartridge ROM and expansion wait states	Wait control
