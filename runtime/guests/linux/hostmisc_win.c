@@ -8,7 +8,9 @@
 #include "hostmisc.h"
 #include "linux_priv.h"
 
+#include <fcntl.h>
 #include <io.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -287,5 +289,152 @@ int64_t hmx_cachestat(int fd, uint64_t off, uint64_t len, uint64_t page, uint64_
     }
     CloseHandle(map);
     return r;
+}
+/** @brief path (UTF-8) as a wide string; false when it does not fit. */
+static bool wide(const char *path, wchar_t *w, int cap) { return MultiByteToWideChar(CP_UTF8, 0, path, -1, w, cap) > 0; }
+
+int64_t hmx_ipc_dir(char *out, size_t cap)
+{
+    const char *d = getenv("RELIFT_IPC_DIR");
+    int n;
+    if (d && *d) {
+        n = snprintf(out, cap, "%s", d);
+    } else {
+        wchar_t t[MAX_PATH + 1];
+        char base[4 * MAX_PATH];
+        DWORD len = GetTempPathW(MAX_PATH + 1, t);
+        if (!len || len > MAX_PATH || !WideCharToMultiByte(CP_UTF8, 0, t, -1, base, (int)sizeof base, NULL, NULL))
+            return -L_ENOENT;
+        n = snprintf(out, cap, "%srelift-ipc-%u", base, (unsigned)hio_uid());
+    }
+    if (n < 0 || (size_t)n >= cap)
+        return -L_ENAMETOOLONG;
+    wchar_t w[32768];
+    if (!wide(out, w, 32768))
+        return -L_ENAMETOOLONG;
+    if (!CreateDirectoryW(w, NULL) && GetLastError() != ERROR_ALREADY_EXISTS)
+        return -L_EACCES;
+    return 0;
+}
+
+int64_t hmx_ns_map(const char *path, size_t size, int *fd, void **base)
+{
+    wchar_t w[32768];
+    if (!wide(path, w, 32768))
+        return -L_ENAMETOOLONG;
+    HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return -L_EACCES;
+    LARGE_INTEGER cur;
+    if (!GetFileSizeEx(h, &cur) || (uint64_t)cur.QuadPart < size) {
+        LARGE_INTEGER want;
+        want.QuadPart = (LONGLONG)size;
+        if (!SetFilePointerEx(h, want, NULL, FILE_BEGIN) || !SetEndOfFile(h)) {
+            CloseHandle(h);
+            return -L_ENOSPC;
+        }
+    }
+    HANDLE map = CreateFileMappingW(h, NULL, PAGE_READWRITE, (DWORD)((uint64_t)size >> 32), (DWORD)size, NULL);
+    void *v = map ? MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, size) : NULL;
+    if (map)
+        CloseHandle(map);
+    if (!v) {
+        CloseHandle(h);
+        return -L_ENOMEM;
+    }
+    int f = _open_osfhandle((intptr_t)h, _O_BINARY);
+    if (f < 0) {
+        UnmapViewOfFile(v);
+        CloseHandle(h);
+        return -L_EMFILE;
+    }
+    *fd = f;
+    *base = v;
+    return 0;
+}
+
+void hmx_ns_lock(int fd, bool on)
+{
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    OVERLAPPED o;
+    memset(&o, 0, sizeof o);
+    if (on)
+        LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &o);
+    else
+        UnlockFileEx(h, 0, 1, 0, &o);
+}
+
+void hmx_ns_wait(uint32_t *addr, uint32_t val, int64_t ns)
+{
+    if (ns > 0 && __atomic_load_n(addr, __ATOMIC_ACQUIRE) == val)
+        Sleep(1);
+}
+
+void hmx_ns_wake(uint32_t *addr) { (void)addr; }
+
+int64_t hmx_shm_map(uint64_t addr, uint64_t size, int fd)
+{
+    HANDLE h = (HANDLE)_get_osfhandle(fd);
+    HANDLE map = CreateFileMappingW(h, NULL, PAGE_READWRITE, (DWORD)(size >> 32), (DWORD)size, NULL);
+    if (!map)
+        return -1;
+    rl_shm s;
+    memset(&s, 0, sizeof s);
+    s.fd = -1;
+    s.handle = map;
+    s.size = size;
+    int r = rl_vm_map_shm(&lx.vm, addr, size, &s);
+    CloseHandle(map);
+    return r == 0 ? 0 : -1;
+}
+
+int64_t hmx_mq_obj_make(const char *path)
+{
+    wchar_t w[32768];
+    if (!wide(path, w, 32768))
+        return -L_ENAMETOOLONG;
+    HANDLE h = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_EXISTS ? -L_EEXIST : -L_EACCES;
+    CloseHandle(h);
+    return 0;
+}
+
+int64_t hmx_mq_obj_open(const char *path, bool nonblock)
+{
+    (void)nonblock;
+    wchar_t w[32768];
+    if (!wide(path, w, 32768))
+        return -L_ENAMETOOLONG;
+    HANDLE h = CreateFileW(w, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING,
+                           FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h == INVALID_HANDLE_VALUE)
+        return -L_ENOENT;
+    int f = _open_osfhandle((intptr_t)h, _O_BINARY);
+    if (f < 0) {
+        CloseHandle(h);
+        return -L_EMFILE;
+    }
+    return f;
+}
+
+void hmx_mq_obj_level(const char *path, int level)
+{
+    (void)path;
+    (void)level;
+}
+
+bool hmx_mq_obj_alive(const char *path)
+{
+    wchar_t w[32768];
+    if (!wide(path, w, 32768))
+        return false;
+    HANDLE h = CreateFileW(w, GENERIC_READ, 0, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (h != INVALID_HANDLE_VALUE) {
+        CloseHandle(h);
+        return false;
+    }
+    return GetLastError() == ERROR_SHARING_VIOLATION;
 }
 #endif

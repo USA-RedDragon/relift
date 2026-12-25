@@ -357,6 +357,7 @@ static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     envp[ne++] = state;
     envp[ne] = NULL;
     lx_robust_exit_all();
+    lx_ipc_exec();
     stop_helper();
     rc = hio_exec(g_self, argv, envp, (const int (*)[2])keep, n);
     start_helper();

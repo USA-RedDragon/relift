@@ -12,6 +12,11 @@
 #include "x86.h"
 
 #include <string.h>
+#ifndef _WIN32
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 enum { IMG = 0x08048000, VDSO = 0x0804c000 };
 
@@ -229,3 +234,156 @@ TEST(i386_mmsg_calls_take_32_bit_entries_and_both_timespecs_and_socketcall_forms
     memcpy(at(m + 0x20), bad, 8);
     CHECK_EQ(sys(c, I386_recvmmsg, (uint32_t)sv[1], m + 0x100, 1, 0, m + 0x20, 0), -L_EINVAL);
 }
+
+#ifndef _WIN32
+/** @brief Points RELIFT_IPC_DIR at a new directory for the test's IPC namespace; its path in dir. */
+static bool ipc_dir(char *dir, size_t cap)
+{
+    const char *t = getenv("TMPDIR");
+    snprintf(dir, cap, "%s/rlipc-XXXXXX", t && *t ? t : ".");
+    if (!mkdtemp(dir))
+        return false;
+    setenv("RELIFT_IPC_DIR", dir, 1);
+    return true;
+}
+
+/** @brief Removes the namespace directory and the files in it. */
+static void ipc_dir_drop(const char *dir)
+{
+    char cmd[600];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        rmdir(dir);
+}
+
+static uint32_t u32at(uint32_t a)
+{
+    uint32_t v;
+    memcpy(&v, at(a), 4);
+    return v;
+}
+
+static uint32_t u16at(uint32_t a)
+{
+    uint16_t v;
+    memcpy(&v, at(a), 2);
+    return v;
+}
+
+TEST(i386_ipc_multiplexer_serves_every_call_with_old_and_ipc64_layouts)
+{
+    char dir[512];
+    CHECK(ipc_dir(dir, sizeof dir));
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint32_t m = (uint32_t)sys(c, I386_mmap2, 0, 0x10000, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, ~0u, 0);
+    CHECK_EQ(sys(c, I386_ipc, 99, 0, 0, 0, 0, 0), -L_ENOSYS);
+    int64_t q = sys(c, I386_ipc, 13, 0, 0600, 0, 0, 0);
+    CHECK(q >= 0);
+    uint32_t t = 3;
+    memcpy(at(m), &t, 4);
+    memcpy(at(m + 4), "hey", 3);
+    CHECK_EQ(sys(c, I386_ipc, 11, (uint32_t)q, 3, 0, m, 0), 0);
+    CHECK_EQ(sys(c, I386_ipc, 12, (uint32_t)q, 64, 04000, 0, 0), -L_EINVAL);
+    uint32_t k[2] = { m + 0x100, 0 };
+    memcpy(at(m + 0x80), k, 8);
+    CHECK_EQ(sys(c, I386_ipc, 12, (uint32_t)q, 64, 04000, m + 0x80, 0), 3);
+    CHECK_EQ(u32at(m + 0x100), 3);
+    CHECK_EQ(sys(c, I386_ipc, 11, (uint32_t)q, 3, 0, m, 0), 0);
+    CHECK_EQ(sys(c, I386_ipc, 12 | (1u << 16), (uint32_t)q, 64, 04000, m + 0x100, 3), 3);
+    CHECK_EQ(sys(c, I386_ipc, 12 | (1u << 16), (uint32_t)q, ~0u, 04000, m + 0x100, 3), -L_EINVAL);
+    CHECK_EQ(sys(c, I386_ipc, 11, (uint32_t)q, 3, 0, m, 0), 0);
+    memset(at(m + 0x200), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 14, (uint32_t)q, 2, 0, m + 0x200, 0), 0);
+    CHECK_EQ(u16at(m + 0x200 + 12), 0600);
+    CHECK_EQ(u16at(m + 0x200 + 44), 3);
+    CHECK_EQ(u16at(m + 0x200 + 46), 1);
+    CHECK_EQ(u16at(m + 0x200 + 48), 16384);
+    CHECK_EQ(u16at(m + 0x200 + 50), (uint32_t)hio_pid() & 0xffff);
+    CHECK_EQ(u32at(m + 0x200 + 36), 0);
+    memset(at(m + 0x200), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 14, (uint32_t)q, 2 | 0x100, 0, m + 0x200, 0), 0);
+    CHECK_EQ(u16at(m + 0x200 + 20), 0600);
+    CHECK_EQ(u32at(m + 0x200 + 60), 3);
+    CHECK_EQ(u32at(m + 0x200 + 64), 1);
+    CHECK_EQ(u32at(m + 0x200 + 68), 16384);
+    CHECK_EQ(sys(c, I386_msgctl, (uint32_t)q, 2, m + 0x200, 0, 0, 0), 0);
+    CHECK_EQ(u32at(m + 0x200 + 64), 1);
+    CHECK_EQ(sys(c, I386_msgctl, (uint32_t)q, 2 | 0x100, m + 0x200, 0, 0, 0), q);
+    CHECK_EQ(sys(c, I386_msgsnd, (uint32_t)q, m, 3, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_msgrcv, (uint32_t)q, m + 0x100, 64, 3, 04000, 0), 3);
+    CHECK_EQ(sys(c, I386_ipc, 14, (uint32_t)q, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_msgget, 0, 0600, 0, 0, 0, 0) >= 0, 1);
+    int64_t s = sys(c, I386_ipc, 2, 0, 2, 0600, 0, 0);
+    CHECK(s >= 0);
+    uint32_t arg = 9;
+    memcpy(at(m + 0x300), &arg, 4);
+    CHECK_EQ(sys(c, I386_ipc, 3, (uint32_t)s, 0, 16, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, I386_ipc, 3, (uint32_t)s, 0, 16, m + 0x300, 0), 0);
+    CHECK_EQ(sys(c, I386_ipc, 3, (uint32_t)s, 0, 12, m + 0x300, 0), 9);
+    uint16_t sb[3] = { 0, (uint16_t)-1, 0 };
+    memcpy(at(m + 0x340), sb, 6);
+    CHECK_EQ(sys(c, I386_ipc, 1, (uint32_t)s, 1, 0, m + 0x340, 0), 0);
+    int32_t t32[2] = { 0, 1000000 };
+    memcpy(at(m + 0x380), t32, 8);
+    sb[1] = (uint16_t)-9;
+    memcpy(at(m + 0x340), sb, 6);
+    CHECK_EQ(sys(c, I386_ipc, 4, (uint32_t)s, 1, 0, m + 0x340, m + 0x380), -L_EAGAIN);
+    int64_t t64[2] = { 0, 1000000 };
+    memcpy(at(m + 0x3a0), t64, 16);
+    CHECK_EQ(sys(c, I386_semtimedop_time64, (uint32_t)s, m + 0x340, 1, m + 0x3a0, 0, 0), -L_EAGAIN);
+    uint32_t pst = m + 0x400;
+    memcpy(at(m + 0x3c0), &pst, 4);
+    memset(at(m + 0x400), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 3, (uint32_t)s, 0, 2, m + 0x3c0, 0), 0);
+    CHECK_EQ(u16at(m + 0x400 + 40), 2);
+    memset(at(m + 0x400), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 3, (uint32_t)s, 0, 2 | 0x100, m + 0x3c0, 0), 0);
+    CHECK_EQ(u32at(m + 0x400 + 52), 2);
+    CHECK_EQ(sys(c, I386_semctl, (uint32_t)s, 0, 2 | 0x100, m + 0x400, 0, 0), s);
+    CHECK_EQ(sys(c, I386_semctl, (uint32_t)s, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_semget, 0, 1, 0600, 0, 0, 0) >= 0, 1);
+    int64_t h = sys(c, I386_ipc, 23, 0, 4096, 0600, 0, 0);
+    CHECK(h >= 0);
+    CHECK_EQ(sys(c, I386_ipc, 21, (uint32_t)h, 0, m + 0x500, 0, 0), 0);
+    uint32_t raddr = u32at(m + 0x500);
+    CHECK(raddr != 0);
+    CHECK_EQ(sys(c, I386_ipc, 21 | (1u << 16), (uint32_t)h, 0, m + 0x500, 0, 0), -L_EINVAL);
+    memset(at(m + 0x600), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 24, (uint32_t)h, 2, 0, m + 0x600, 0), 0);
+    CHECK_EQ(u32at(m + 0x600 + 16), 4096);
+    CHECK_EQ(u16at(m + 0x600 + 36), 1);
+    memset(at(m + 0x600), 0, 128);
+    CHECK_EQ(sys(c, I386_ipc, 24, (uint32_t)h, 2 | 0x100, 0, m + 0x600, 0), 0);
+    CHECK_EQ(u32at(m + 0x600 + 36), 4096);
+    CHECK_EQ(u32at(m + 0x600 + 72), 1);
+    CHECK_EQ(sys(c, I386_shmctl, (uint32_t)h, 2 | 0x100, m + 0x600, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, I386_shmctl, (uint32_t)h, 2, m + 0x600, 0, 0, 0), 0);
+    CHECK_EQ(u32at(m + 0x600 + 72), 1);
+    CHECK(sys(c, I386_ipc, 24, 0, 3, 0, m + 0x700, 0) >= 0);
+    CHECK_EQ(u32at(m + 0x700), 0x7fffffff);
+    CHECK_EQ(u32at(m + 0x710), 0xfeffffffu);
+    CHECK_EQ(sys(c, I386_ipc, 22, 0, 0, 0, raddr, 0), 0);
+    int64_t a = sys(c, I386_shmat, (uint32_t)h, 0, 0, 0, 0, 0);
+    CHECK(a > 0);
+    CHECK_EQ(sys(c, I386_shmdt, (uint32_t)a, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_ipc, 24, (uint32_t)h, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_shmget, 0, 4096, 0600, 0, 0, 0) >= 0, 1);
+    strcpy((char *)at(m + 0x800), "q32");
+    int64_t fd = sys(c, I386_mq_open, m + 0x800, L_O_RDWR | L_O_CREAT, 0600, 0, 0, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, I386_mq_timedsend, (uint32_t)fd, m, 1, 2, 0, 0), 0);
+    memset(at(m + 0x880), 0, 16);
+    CHECK_EQ(sys(c, I386_mq_timedreceive, (uint32_t)fd, m + 0x1000, 8192, m + 0x8c0, m + 0x880, 0), 1);
+    CHECK_EQ(u32at(m + 0x8c0), 2);
+    CHECK_EQ(sys(c, I386_mq_timedreceive, (uint32_t)fd, m + 0x1000, 8192, m + 0x8c0, m + 0x880, 0), -L_ETIMEDOUT);
+    CHECK_EQ(sys(c, I386_mq_timedreceive_time64, (uint32_t)fd, m + 0x1000, 8192, m + 0x8c0, m + 0x880, 0), -L_ETIMEDOUT);
+    CHECK_EQ(sys(c, I386_mq_timedsend_time64, (uint32_t)fd, m, 1, 4, m + 0x880, 0), 0);
+    memset(at(m + 0x900), 0, 32);
+    CHECK_EQ(sys(c, I386_mq_getsetattr, (uint32_t)fd, 0, m + 0x900, 0, 0, 0), 0);
+    CHECK(u32at(m + 0x900) == 0 && u32at(m + 0x904) == 10 && u32at(m + 0x908) == 8192 && u32at(m + 0x90c) == 1);
+    CHECK_EQ(sys(c, I386_mq_notify, (uint32_t)fd, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, I386_mq_unlink, m + 0x800, 0, 0, 0, 0, 0), 0);
+    ipc_dir_drop(dir);
+}
+#endif

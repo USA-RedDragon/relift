@@ -494,4 +494,132 @@ int64_t hmx_cachestat(int fd, uint64_t off, uint64_t len, uint64_t page, uint64_
     munmap(m, span);
     return r;
 }
+
+int64_t hmx_ipc_dir(char *out, size_t cap)
+{
+    const char *d = getenv("RELIFT_IPC_DIR");
+    int n;
+    if (d && *d) {
+        n = snprintf(out, cap, "%s", d);
+    } else {
+        const char *base = NULL;
+#if !defined(__APPLE__)
+        base = getenv("XDG_RUNTIME_DIR");
+#endif
+        if (!base || !*base)
+            base = getenv("TMPDIR");
+        if (!base || !*base)
+#if defined(__ANDROID__)
+            base = "/data/local/tmp";
+#else
+            base = "/tmp";
+#endif
+        n = snprintf(out, cap, "%s/relift-ipc-%u", base, (unsigned)getuid());
+    }
+    if (n < 0 || (size_t)n >= cap)
+        return -L_ENAMETOOLONG;
+    if (mkdir(out, 0700) != 0 && errno != EEXIST)
+        return lx_fail();
+    return 0;
+}
+
+int64_t hmx_ns_map(const char *path, size_t size, int *fd, void **base)
+{
+    int f = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (f < 0)
+        return lx_fail();
+    struct stat st;
+    if (fstat(f, &st) != 0 || ((size_t)st.st_size < size && ftruncate(f, (off_t)size) != 0)) {
+        int64_t r = lx_fail();
+        close(f);
+        return r;
+    }
+    void *m = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED, f, 0);
+    if (m == MAP_FAILED) {
+        int64_t r = lx_fail();
+        close(f);
+        return r;
+    }
+    *fd = f;
+    *base = m;
+    return 0;
+}
+
+void hmx_ns_lock(int fd, bool on)
+{
+    struct flock fl;
+    memset(&fl, 0, sizeof fl);
+    fl.l_type = on ? F_WRLCK : F_UNLCK;
+    fl.l_whence = SEEK_SET;
+    while (fcntl(fd, F_SETLKW, &fl) != 0 && errno == EINTR)
+        ;
+}
+
+void hmx_ns_wait(uint32_t *addr, uint32_t val, int64_t ns)
+{
+    if (ns <= 0)
+        return;
+#if defined(__linux__)
+    struct timespec t = { (time_t)(ns / 1000000000), (long)(ns % 1000000000) };
+    syscall(SYS_futex, addr, 0, val, &t, NULL, 0);
+#else
+    if (__atomic_load_n(addr, __ATOMIC_ACQUIRE) != val)
+        return;
+    if (ns > 1000000)
+        ns = 1000000;
+    struct timespec t = { 0, (long)ns };
+    nanosleep(&t, NULL);
+#endif
+}
+
+void hmx_ns_wake(uint32_t *addr)
+{
+#if defined(__linux__)
+    syscall(SYS_futex, addr, 1, 0x7fffffff, NULL, NULL, 0);
+#else
+    (void)addr;
+#endif
+}
+
+int64_t hmx_shm_map(uint64_t addr, uint64_t size, int fd) { return rl_vm_map_fd(&lx.vm, addr, size, fd, 0) == 0 ? 0 : -1; }
+
+int64_t hmx_mq_obj_make(const char *path) { return mkfifo(path, 0600) == 0 ? 0 : lx_fail(); }
+
+int64_t hmx_mq_obj_open(const char *path, bool nonblock)
+{
+    int f = open(path, O_RDWR | O_CLOEXEC | (nonblock ? O_NONBLOCK : 0));
+    return f < 0 ? lx_fail() : f;
+}
+
+void hmx_mq_obj_level(const char *path, int level)
+{
+    int f = open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (f < 0)
+        return;
+    char b[4096];
+    while (read(f, b, sizeof b) > 0)
+        ;
+    if (level == 1) {
+        b[0] = 1;
+        while (write(f, b, 1) < 0 && errno == EINTR)
+            ;
+    } else if (level == 2) {
+        memset(b, 2, sizeof b);
+        while (write(f, b, sizeof b) > 0)
+            ;
+        while (write(f, b, 1) > 0)
+            ;
+    }
+    close(f);
+}
+
+bool hmx_mq_obj_alive(const char *path)
+{
+    int f = open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC);
+    if (f >= 0) {
+        close(f);
+        return true;
+    }
+    return errno != ENXIO && errno != ENOENT;
+}
 #endif

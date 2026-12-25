@@ -1431,14 +1431,22 @@ static bool anon_private(uint64_t lo, uint64_t hi) { return !any_flag(lo, hi, V_
 
 int64_t lx_vma_check_sealed(uint64_t addr, uint64_t size) { return any_flag(addr, addr + size, V_SEALED) ? -L_EPERM : 0; }
 
-void lx_vma_unmapped(uint64_t addr, uint64_t size)
+/** @brief The range's locks, policies and flags end, without telling the IPC attaches (a move keeps them). */
+static void vma_clear(uint64_t addr, uint64_t size)
 {
     vop op = { .clear = ~0u, .set_file = true, .file = -1, .set_gperm = true, .set_pol = true };
     vapply(addr, addr + size, &op);
 }
 
+void lx_vma_unmapped(uint64_t addr, uint64_t size)
+{
+    lx_ipc_vma_unmapped(addr, size);
+    vma_clear(addr, size);
+}
+
 void lx_vma_mapped(uint64_t addr, uint64_t size, uint32_t kind)
 {
+    lx_ipc_vma_unmapped(addr, size);
     uint32_t set = g_future;
     if (kind & LX_MAP_FILE)
         set |= V_FILE;
@@ -1483,7 +1491,8 @@ void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size)
         parts = g;
         parts[n++] = slice(*s, s->lo > old ? s->lo : old, s->hi < old + size ? s->hi : old + size);
     }
-    lx_vma_unmapped(at, size);
+    lx_ipc_vma_unmapped(at, size);
+    vma_clear(at, size);
     for (size_t i = 0; i < n; i++) {
         vseg p = parts[i];
         uint64_t lo = p.lo - old + at, hi = p.hi - old + at;
@@ -1493,7 +1502,8 @@ void lx_vma_moved(uint64_t old, uint64_t at, uint64_t size)
             host_lock(lo, hi, true);
     }
     free(parts);
-    lx_vma_unmapped(old, size);
+    vma_clear(old, size);
+    lx_ipc_vma_moved(old, at, size);
 }
 
 void lx_vma_file(uint64_t addr, uint64_t size, int host, uint64_t off)
@@ -1653,6 +1663,7 @@ void lx_vma_protected(uint64_t addr, uint64_t size, uint32_t perm)
 
 void lx_mem_fork_child(void)
 {
+    lx_ipc_fork_child();
     g_future = 0;
     __atomic_store_n(&g_mb_reg, 0, __ATOMIC_RELAXED);
     lx_mutex_lock(&lx_big);

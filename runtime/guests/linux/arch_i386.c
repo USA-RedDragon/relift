@@ -832,6 +832,32 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_munlockall: id = NR_munlockall; break;
     case I386_remap_file_pages: id = NR_remap_file_pages; break;
     case I386_mbind: id = NR_mbind; break;
+    case I386_ipc: return lx_i386_ipc(c, mem, a);
+    case I386_semget: id = NR_semget; break;
+    case I386_semctl: id = NR_semctl; break;
+    case I386_shmget: id = NR_shmget; break;
+    case I386_shmctl: id = NR_shmctl; break;
+    case I386_shmat: id = NR_shmat; break;
+    case I386_shmdt: id = NR_shmdt; break;
+    case I386_msgget: id = NR_msgget; break;
+    case I386_msgsnd: id = NR_msgsnd; break;
+    case I386_msgrcv: id = NR_msgrcv; break;
+    case I386_msgctl: id = NR_msgctl; break;
+    case I386_mq_open: id = NR_mq_open; break;
+    case I386_mq_unlink: id = NR_mq_unlink; break;
+    case I386_mq_notify: id = NR_mq_notify; break;
+    case I386_mq_getsetattr: id = NR_mq_getsetattr; break;
+    case I386_mq_timedsend:
+        lx_ts32 = true;
+        id = NR_mq_timedsend;
+        break;
+    case I386_mq_timedreceive:
+        lx_ts32 = true;
+        id = NR_mq_timedreceive;
+        break;
+    case I386_mq_timedsend_time64: id = NR_mq_timedsend; break;
+    case I386_mq_timedreceive_time64: id = NR_mq_timedreceive; break;
+    case I386_semtimedop_time64: id = NR_semtimedop; break;
     case I386_set_mempolicy: id = NR_set_mempolicy; break;
     case I386_get_mempolicy: id = NR_get_mempolicy; break;
     case I386_migrate_pages: id = NR_migrate_pages; break;

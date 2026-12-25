@@ -79,4 +79,31 @@ int64_t hmx_punch(int fd, uint64_t off, uint64_t len);
  */
 int64_t hmx_cachestat(int fd, uint64_t off, uint64_t len, uint64_t page, uint64_t out[5]);
 
+/**
+ * @brief The directory of the IPC namespace, created when missing:
+ * RELIFT_IPC_DIR when set, else relift-ipc-<uid> in the user's runtime
+ * directory (Linux and Android: XDG_RUNTIME_DIR, else TMPDIR, else the
+ * platform's temporary directory; macOS and iOS: TMPDIR; Windows: the user's
+ * temporary directory). 0 or -errno.
+ */
+int64_t hmx_ipc_dir(char *out, size_t cap);
+/** @brief Opens (creating) the namespace file path, makes it at least size bytes and maps it shared: its host descriptor in *fd and the mapping in *base. 0 or -errno. */
+int64_t hmx_ns_map(const char *path, size_t size, int *fd, void **base);
+/** @brief Takes (on) or releases the namespace file's lock, waiting for it: other processes' holds end with them. */
+void hmx_ns_lock(int fd, bool on);
+/** @brief Sleeps while *addr (in the shared namespace) holds val, at most ns nanoseconds (a short slice on hosts without a shared address wait). */
+void hmx_ns_wait(uint32_t *addr, uint32_t val, int64_t ns);
+/** @brief Wakes every process sleeping in hmx_ns_wait on addr. */
+void hmx_ns_wake(uint32_t *addr);
+/** @brief Maps size bytes of host file fd over guest [addr, addr + size) shared with every other mapping of it, inaccessible until rl_vm_set: 0, or -1 (misaligned for the host or a host failure). */
+int64_t hmx_shm_map(uint64_t addr, uint64_t size, int fd);
+/** @brief Makes the host object of a POSIX message queue description at path: a named pipe where the host has them. 0 or -errno. */
+int64_t hmx_mq_obj_make(const char *path);
+/** @brief Opens the description's host object for the guest's descriptor (close-on-exec on the host). The host descriptor or -errno. */
+int64_t hmx_mq_obj_open(const char *path, bool nonblock);
+/** @brief Makes the object poll as the queue does: level 0 writable only (empty), 1 readable and writable, 2 readable only (full). */
+void hmx_mq_obj_level(const char *path, int level);
+/** @brief Whether any process still holds the object open. */
+bool hmx_mq_obj_alive(const char *path);
+
 #endif

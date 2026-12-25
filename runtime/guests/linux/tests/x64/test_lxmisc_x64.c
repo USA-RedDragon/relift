@@ -11,6 +11,11 @@
 #include "x64.h"
 
 #include <string.h>
+#ifndef _WIN32
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#endif
 
 enum { IMG = 0x400000, VDSO = 0x404000 };
 
@@ -163,3 +168,80 @@ TEST(x64_sendmmsg_and_recvmmsg_reach_the_shared_handlers)
     CHECK_EQ(len, 3);
     CHECK_EQ(sys(c, X64_recvmmsg, 999, m + 0x40, 1, 0, 0, 0), -L_EBADF);
 }
+
+#ifndef _WIN32
+/** @brief Points RELIFT_IPC_DIR at a new directory for the test's IPC namespace; its path in dir. */
+static bool ipc_dir(char *dir, size_t cap)
+{
+    const char *t = getenv("TMPDIR");
+    snprintf(dir, cap, "%s/rlipc-XXXXXX", t && *t ? t : ".");
+    if (!mkdtemp(dir))
+        return false;
+    setenv("RELIFT_IPC_DIR", dir, 1);
+    return true;
+}
+
+/** @brief Removes the namespace directory and the files in it. */
+static void ipc_dir_drop(const char *dir)
+{
+    char cmd[600];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", dir);
+    if (system(cmd) != 0)
+        rmdir(dir);
+}
+
+TEST(x64_ipc_calls_reach_the_shared_handlers_with_the_x64_semid64_ds)
+{
+    char dir[512];
+    CHECK(ipc_dir(dir, sizeof dir));
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t m = (uint64_t)sys(c, X64_mmap, 0, 0x10000, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, ~0ull, 0);
+    uint8_t *p = rl_mem_base() + m;
+    int64_t q = sys(c, X64_msgget, 0, 0600, 0, 0, 0, 0);
+    CHECK(q >= 0);
+    int64_t t = 4;
+    memcpy(p, &t, 8);
+    memcpy(p + 8, "abc", 3);
+    CHECK_EQ(sys(c, X64_msgsnd, (uint64_t)q, m, 3, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_msgrcv, (uint64_t)q, m + 0x100, 64, 4, 04000, 0), 3);
+    CHECK_EQ(sys(c, X64_msgrcv, (uint64_t)q, m + 0x100, 64, 0, 04000, 0), -42);
+    CHECK_EQ(sys(c, X64_msgctl, (uint64_t)q, 0, 0, 0, 0, 0), 0);
+    int64_t s = sys(c, X64_semget, 0, 3, 0600, 0, 0, 0);
+    CHECK(s >= 0);
+    CHECK_EQ(sys(c, X64_semctl, (uint64_t)s, 1, 16, 7, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_semctl, (uint64_t)s, 1, 12, 0, 0, 0), 7);
+    CHECK_EQ(sys(c, X64_semctl, (uint64_t)s, 0, 2, m + 0x200, 0, 0), 0);
+    uint64_t nsems;
+    memcpy(&nsems, p + 0x200 + 80, 8);
+    CHECK_EQ(nsems, 3);
+    uint16_t sb[3] = { 1, (uint16_t)-1, 0 };
+    memcpy(p + 0x300, sb, 6);
+    CHECK_EQ(sys(c, X64_semop, (uint64_t)s, m + 0x300, 1, 0, 0, 0), 0);
+    int64_t ts[2] = { 0, 1000000 };
+    memcpy(p + 0x340, ts, 16);
+    sb[1] = (uint16_t)-9;
+    memcpy(p + 0x300, sb, 6);
+    CHECK_EQ(sys(c, X64_semtimedop, (uint64_t)s, m + 0x300, 1, m + 0x340, 0, 0), -L_EAGAIN);
+    CHECK_EQ(sys(c, X64_semctl, (uint64_t)s, 0, 0, 0, 0, 0), 0);
+    int64_t h = sys(c, X64_shmget, 0, 4096, 0600, 0, 0, 0);
+    CHECK(h >= 0);
+    int64_t a = sys(c, X64_shmat, (uint64_t)h, 0, 0, 0, 0, 0);
+    CHECK(a > 0);
+    CHECK_EQ(sys(c, X64_shmctl, (uint64_t)h, 2, m + 0x400, 0, 0, 0), 0);
+    uint64_t nattch;
+    memcpy(&nattch, p + 0x400 + 88, 8);
+    CHECK_EQ(nattch, 1);
+    CHECK_EQ(sys(c, X64_shmdt, (uint64_t)a, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_shmctl, (uint64_t)h, 0, 0, 0, 0, 0), 0);
+    strcpy((char *)p + 0x500, "x64q");
+    int64_t fd = sys(c, X64_mq_open, m + 0x500, L_O_RDWR | L_O_CREAT, 0600, 0, 0, 0);
+    CHECK(fd >= 0);
+    CHECK_EQ(sys(c, X64_mq_timedsend, (uint64_t)fd, m, 2, 6, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_mq_timedreceive, (uint64_t)fd, m + 0x1000, 8192, m + 0x600, 0, 0), 2);
+    CHECK_EQ(sys(c, X64_mq_getsetattr, (uint64_t)fd, 0, m + 0x700, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_mq_notify, (uint64_t)fd, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_mq_unlink, m + 0x500, 0, 0, 0, 0, 0), 0);
+    ipc_dir_drop(dir);
+}
+#endif

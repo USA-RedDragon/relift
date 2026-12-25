@@ -225,10 +225,26 @@ lx_sys_fn *lx_misc_call(uint32_t nr);
 
 /** @brief The time calls of sys_time.c (POSIX timers, clock and time setting, alarm, utime, utimes). */
 lx_sys_fn *lx_time_call(uint32_t nr);
-/** @brief The System V IPC and POSIX message queue calls of sys_ipc.c that take a descriptor (the mq_ calls). */
+/** @brief The System V IPC and POSIX message queue calls that take a descriptor (the mq_ calls of sys_mq.c). */
 lx_sys_fn *lx_ipc_io_call(uint32_t nr);
-/** @brief The other IPC calls of sys_ipc.c. */
+/** @brief The other IPC calls (sys_ipc.c, and mq_open and mq_unlink of sys_mq.c). */
 lx_sys_fn *lx_ipc_call(uint32_t nr);
+/** @brief The System V calls of sys_ipc.c. */
+lx_sys_fn *lx_sysv_call(uint32_t nr);
+/** @brief The POSIX message queue calls of sys_mq.c that take a descriptor. */
+lx_sys_fn *lx_mq_io_call(uint32_t nr);
+/** @brief mq_open and mq_unlink. */
+lx_sys_fn *lx_mq_call(uint32_t nr);
+/** @brief The process ends: its SEM_UNDO adjustments are applied and its shared memory attaches dropped, as exit_sem and exit_shm do. */
+void lx_ipc_exit(void);
+/** @brief Before an execve: the process's shared memory attaches end with its address space (SEM_UNDO stays, as the kernel keeps it). */
+void lx_ipc_exec(void);
+/** @brief In a forked child: the inherited shared memory attaches count for it too; the IPC locks are made new. */
+void lx_ipc_fork_child(void);
+/** @brief Under lx_big: pages of [addr, addr + size) were unmapped or replaced; a shared memory attach with no page left is detached. */
+void lx_ipc_vma_unmapped(uint64_t addr, uint64_t size);
+/** @brief Under lx_big: mremap moved [old, old + size) to at; shared memory attaches in it move too. */
+void lx_ipc_vma_moved(uint64_t old, uint64_t at, uint64_t size);
 /** @brief The socket batch calls of sys_net.c (sendmmsg, recvmmsg). */
 lx_sys_fn *lx_netx_io_call(uint32_t nr);
 /** @brief i386 ipc(2): the System V IPC multiplexer, a[0] the call and version, a[1] to a[5] its arguments. */
