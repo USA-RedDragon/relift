@@ -267,6 +267,7 @@ guests/vectrex/formats	vectrex	Cartridge image
 guests/vectrex/tools	-		command line tool over the formats crate
 guests/symbian/formats	symbian	Drive trees and resources	
 guests/symbian/formats	symbian	E32 images	
+guests/symbian/formats	symbian	Multi-bitmap files	
 guests/symbian/formats	symbian	SIS installers	
 guests/vita/analyze	-		function discovery tool for lifting, no platform part
 guests/vita/formats	vita	Executable relocations	

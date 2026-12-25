@@ -3,3 +3,4 @@
 # scope: The oracles stage 1 uses for the formats crate; no runtime suite exists yet; the first device is the N-Gage
 suite	source	license	status	runs	results	note
 e32image.py agreement	ngagesdk/ngage-toolchain python/ngage/e32image.py, commit 568f9d01 (an oracle script, not shipped)	MIT	partial	guests/symbian/formats/tests/oracle.rs with RELIFT_NGAGE_TOOLCHAIN set; not in CI		every header field, the import blocks and both relocation lists of a synthetic image agree, and the dumper's own checks pass
+png2mbm.py agreement	ngagesdk/ngage-toolchain python/ngage/png2mbm.py, commit 568f9d01 (an oracle script, not shipped)	MIT	partial	guests/symbian/formats/tests/oracle.rs with RELIFT_NGAGE_TOOLCHAIN set; not in CI		a synthetic 37x23 image and its mask, written with 24-bit and byte RLE and uncompressed, decode to the same RGBA pixels

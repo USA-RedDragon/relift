@@ -1,0 +1,27 @@
+# title: EKA1 multi-bitmap file (.mbm): the store, each SEpocBitmapHeader, the display modes, the compressions and the palettes
+# source: ngagesdk/ngage-toolchain python/ngage/png2mbm.py (MIT), https://github.com/ngagesdk/ngage-toolchain, commit 568f9d01d7d521c51d68f5b6dce62ac17045f8f3; Symbian Foundation oss.FCL.sf.os.graphics fbs/fontandbitmapserver/sfbs/{BITBMP,BITCOMP}.CPP, graphicsdeviceinterface/gdi/inc/GDI.INL and graphicsdeviceinterface/colourpalette/src/rgbarray.h (EPL-1.0: facts only), retrieved 2026-12-25
+# scope: Every part of a file-store bitmap file the font and bitmap server reads on EKA1 (Symbian OS 6.0 to 8.0a): the 32-bit modes (EColor16MU, EColor16MA, EColor16MAP) and their RLEs came with later releases and are refused as unsupported modes, so they are left out; a ROM-image bitmap file is recognised by UID1 and refused
+id	name	group
+store.uids	UIDs 0x10000037 (direct file store), 0x10000042 (multi-bitmap file), 0	store
+store.checksum	checked-UID word of the three UIDs	store
+store.trailer	trailer: bitmap count and one file offset per bitmap	store
+store.rom	ROM-image bitmap file (UID1 0x10000041)	store
+header.fields	SEpocBitmapHeader (40 bytes): bitmap size, header size, pixel size, twips size, bits per pixel, colour flag, palette entries, compression	headers
+header.checks	header checks: header size 40, positive size, an EKA1 mode, no palette, a compression that belongs to the mode	headers
+row.stride	rows padded to 32 bits, 24-bit rows to 12 bytes, low pixels first in a byte	headers
+mode.gray2	EGray2: 1 bit per pixel	modes
+mode.gray4	EGray4: 2 bits per pixel	modes
+mode.gray16	EGray16: 4 bits per pixel	modes
+mode.gray256	EGray256: 8 bits per pixel	modes
+mode.color16	EColor16: 4-bit index into the 16-colour palette	modes
+mode.color256	EColor256: 8-bit index into the 256-colour palette	modes
+mode.color4k	EColor4K: 12 bits (xRGB 4444) in 16	modes
+mode.color64k	EColor64K: 16 bits (RGB 565)	modes
+mode.color16m	EColor16M: 24 bits (BGR in file order)	modes
+compression.0	ENoBitmapCompression	compressions
+compression.1	EByteRLECompression (1, 2, 4 and 8 bits per pixel)	compressions
+compression.2	ETwelveBitRLECompression	compressions
+compression.3	ESixteenBitRLECompression	compressions
+compression.4	ETwentyFourBitRLECompression	compressions
+palette.color16	the standard 16-colour palette	palettes
+palette.color256	the standard 256-colour palette (the reference table: a 6x6x6 cube and 40 ramp entries)	palettes

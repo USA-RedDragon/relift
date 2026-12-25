@@ -1,8 +1,10 @@
-//! Prints a summary of an E32 image, a SIS installer or a drive tree:
+//! Prints a summary of an E32 image, a SIS installer, a multi-bitmap file
+//! or a drive tree:
 //! `cargo run -p relift-symbian-formats --example info -- [--json] <path>`.
 
 use relift_symbian_formats::drive::Drive;
 use relift_symbian_formats::e32::E32Image;
+use relift_symbian_formats::mbm::{Mbm, UID_MBM, UID_ROM_MBM, UID_STORE};
 use relift_symbian_formats::report;
 use relift_symbian_formats::sis::{Sis, UID_SIS};
 use std::path::PathBuf;
@@ -23,7 +25,7 @@ fn main() {
         }
     }
     let Some(path) = path else {
-        eprintln!("usage: info [--json] <file.sis | file.app | drive folder>");
+        eprintln!("usage: info [--json] <file.sis | file.app | file.mbm | drive folder>");
         std::process::exit(2);
     };
     if path.is_dir() {
@@ -36,10 +38,20 @@ fn main() {
         return;
     }
     let bytes = std::fs::read(&path).unwrap_or_else(|e| fail(e));
-    let uid3 = bytes
-        .get(8..12)
-        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    if uid3 == Some(UID_SIS) {
+    let uid = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    };
+    let uid1 = uid(0);
+    if uid1 == Some(UID_ROM_MBM) || (uid1 == Some(UID_STORE) && uid(4) == Some(UID_MBM)) {
+        let mbm = Mbm::parse(&bytes).unwrap_or_else(|e| fail(e));
+        if json {
+            print!("{}", report::mbm_json(&mbm));
+        } else {
+            print!("{}", report::mbm_text(&mbm));
+        }
+    } else if uid(8) == Some(UID_SIS) {
         let sis = Sis::parse(&bytes).unwrap_or_else(|e| fail(e));
         if json {
             print!("{}", report::sis_json(&sis));

@@ -1,8 +1,9 @@
-//! Text and JSON summaries of an E32 image, a SIS installer or a drive
-//! tree, for the `info` example and for tests.
+//! Text and JSON summaries of an E32 image, a SIS installer, a
+//! multi-bitmap file or a drive tree, for the `info` example and for tests.
 
 use crate::drive::Drive;
 use crate::e32::{E32Image, ImageKind};
+use crate::mbm::Mbm;
 use crate::sis::{Line, Sis};
 use std::fmt::Write as _;
 
@@ -240,4 +241,56 @@ pub fn drive_json(drive: &Drive) -> String {
         })
         .collect();
     format!("{{\"format\":\"drive\",\"apps\":[{}]}}\n", apps.join(","))
+}
+
+/// A text summary of a multi-bitmap file.
+pub fn mbm_text(mbm: &Mbm) -> String {
+    let mut s = String::new();
+    let _ = writeln!(s, "multi-bitmap file: {} bitmaps", mbm.bitmaps.len());
+    for b in &mbm.bitmaps {
+        let h = &b.header;
+        let state = match b.rgba() {
+            Ok(_) => String::new(),
+            Err(e) => format!(", {e}"),
+        };
+        let _ = writeln!(
+            s,
+            "  {}: {}x{} {:?} {:?} at {:#x} ({}x{} twips){state}",
+            b.index,
+            h.width,
+            h.height,
+            b.mode,
+            b.compression,
+            b.offset,
+            h.twips_width,
+            h.twips_height
+        );
+    }
+    s
+}
+
+/// A JSON summary of a multi-bitmap file.
+pub fn mbm_json(mbm: &Mbm) -> String {
+    let bitmaps: Vec<String> = mbm
+        .bitmaps
+        .iter()
+        .map(|b| {
+            let h = &b.header;
+            format!(
+                "{{\"offset\":{},\"width\":{},\"height\":{},\"bpp\":{},\"color\":{},\"mode\":{},\"compression\":{},\"decodes\":{}}}",
+                b.offset,
+                h.width,
+                h.height,
+                h.bpp,
+                h.color,
+                json_str(&format!("{:?}", b.mode)),
+                json_str(&format!("{:?}", b.compression)),
+                b.rgba().is_ok()
+            )
+        })
+        .collect();
+    format!(
+        "{{\"format\":\"mbm\",\"bitmaps\":[{}]}}\n",
+        bitmaps.join(",")
+    )
 }

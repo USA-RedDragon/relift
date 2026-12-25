@@ -1,8 +1,9 @@
 //! Symbian OS files for the Symbian guest, whose first device is the Nokia
 //! N-Gage (Symbian OS 6.1, Series 60 1.x): E32 executable images of the
 //! EKA1 kernel ([`e32`]), SIS installers of the format before Symbian OS
-//! 9.1 ([`sis`]) and extracted memory card or drive trees ([`drive`]), with
-//! a text and JSON summary of each ([`report`]). EKA2 images and SISX
+//! 9.1 ([`sis`]), multi-bitmap files decoded to RGBA ([`mbm`]) and
+//! extracted memory card or drive trees ([`drive`]), with a text and JSON
+//! summary of each ([`report`]). EKA2 images and SISX
 //! installers are recognised and refused with named errors.
 //!
 //! Every reader works on bytes, checks every offset and size against the
@@ -11,6 +12,7 @@
 
 pub mod drive;
 pub mod e32;
+pub mod mbm;
 pub mod report;
 pub mod sis;
 

@@ -1,6 +1,6 @@
 [package]
 name = "relift-symbian-formats"
-description = "Symbian OS files for the Symbian guest (EKA1, Symbian OS 6.0 to 8.0a; first device the Nokia N-Gage): E32 images with checksums, imports, exports and relocations, SIS installers of the pre-9.1 format with conditions and compressed file data, and extracted drive trees; EKA2 images and SISX installers are refused by name; reads bytes only"
+description = "Symbian OS files for the Symbian guest (EKA1, Symbian OS 6.0 to 8.0a; first device the Nokia N-Gage): E32 images with checksums, imports, exports and relocations, SIS installers of the pre-9.1 format with conditions and compressed file data, multi-bitmap files decoded to RGBA in every EKA1 display mode and compression, and extracted drive trees; EKA2 images and SISX installers are refused by name; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

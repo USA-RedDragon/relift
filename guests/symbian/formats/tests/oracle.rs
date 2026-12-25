@@ -1,10 +1,13 @@
 //! The E32 reader against ngage-toolchain's MIT dumper
 //! (`python/ngage/e32image.py`): both parse the same synthetic image and
-//! must agree field for field, and the dumper's own checks must pass.
-//! Runs only when `RELIFT_NGAGE_TOOLCHAIN` names a checkout of the
+//! must agree field for field, and the dumper's own checks must pass. The
+//! multi-bitmap reader against its MIT writer (`python/ngage/png2mbm.py`):
+//! a synthetic image written compressed and uncompressed must decode to
+//! the same pixels. Runs only when `RELIFT_NGAGE_TOOLCHAIN` names a checkout of the
 //! toolchain; skipped otherwise, so not in CI.
 
 use relift_symbian_formats::e32::{E32Builder, E32Image};
+use relift_symbian_formats::mbm::{Compression, DisplayMode, Mbm};
 use std::path::PathBuf;
 
 const SCRIPT: &str = r#"
@@ -139,4 +142,73 @@ fn the_reader_agrees_with_the_ngage_toolchain_dumper() {
     assert!(v.contains("\"data_relocs\": [[0, 3]]"), "{v}");
     assert!(v.contains("\"problems\": []"), "{v}");
     img.check_iat().expect("iat");
+}
+
+const MBM_SCRIPT: &str = r#"
+import sys
+sys.path.insert(0, sys.argv[1])
+from ngage import png2mbm as M
+w, h = 37, 23
+img = []
+for y in range(h):
+    row = []
+    for x in range(w):
+        a = 0 if (x + y) % 11 == 0 else 255
+        if x < 20:
+            row.append((200, 40, 10, a))
+        else:
+            row.append(((x * 7) & 255, (y * 13) & 255, ((x ^ y) * 5) & 255, a))
+    img.append(row)
+for name, packed in (("packed.mbm", True), ("plain.mbm", False)):
+    bms = [M.encode_bitmap(w, h, 24, M.color_bitmap(w, h, img, 128), packed),
+           M.encode_bitmap(w, h, 8, M.mask_bitmap(w, h, img, 128), packed)]
+    open(name, "wb").write(M.build_mbm(bms))
+"#;
+
+#[test]
+fn the_reader_decodes_what_the_ngage_toolchain_writer_writes() {
+    let Some(root) = std::env::var_os("RELIFT_NGAGE_TOOLCHAIN").map(PathBuf::from) else {
+        eprintln!("RELIFT_NGAGE_TOOLCHAIN is not set: skipped");
+        return;
+    };
+    let root = std::fs::canonicalize(&root).expect("toolchain path");
+    let tmp = std::env::var_os("TMPDIR").map_or_else(std::env::temp_dir, PathBuf::from);
+    let dir = tmp.join(format!("relift-symbian-mbm-oracle-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let out = relift_proc::command("python3")
+        .arg("-I")
+        .arg("-c")
+        .arg(MBM_SCRIPT)
+        .arg(root.join("python"))
+        .current_dir(&dir)
+        .output()
+        .expect("python3 runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let packed = std::fs::read(dir.join("packed.mbm")).expect("packed");
+    let plain = std::fs::read(dir.join("plain.mbm")).expect("plain");
+    std::fs::remove_dir_all(&dir).expect("cleanup");
+    let packed = Mbm::parse(&packed).expect("packed parses");
+    let plain = Mbm::parse(&plain).expect("plain parses");
+    assert_eq!(packed.bitmaps.len(), 2);
+    assert_eq!(packed.bitmaps[0].mode, DisplayMode::Color16M);
+    assert_eq!(packed.bitmaps[0].compression, Compression::TwentyFourBitRle);
+    assert_eq!(packed.bitmaps[1].mode, DisplayMode::Color256);
+    assert_eq!(packed.bitmaps[1].compression, Compression::ByteRle);
+    for (a, b) in packed.bitmaps.iter().zip(&plain.bitmaps) {
+        assert_eq!(b.compression, Compression::None);
+        assert_eq!(a.header.width, 37);
+        assert_eq!(a.header.twips_height, 46);
+        assert_eq!(a.rgba().expect("packed"), b.rgba().expect("plain"));
+    }
+    let colour = plain.bitmaps[0].rgba().expect("colour");
+    assert_eq!(&colour[4..8], &[200, 40, 10, 255]);
+    assert_eq!(&colour[0..4], &[255, 255, 255, 255]);
+    let px = (22 * 37 + 30) * 4;
+    assert_eq!(&colour[px..px + 4], &[210, 30, (8 * 5) as u8, 255]);
+    let mask = plain.bitmaps[1].rgba().expect("mask");
+    assert_eq!(&mask[0..8], &[255, 255, 255, 255, 0, 0, 0, 255]);
 }
