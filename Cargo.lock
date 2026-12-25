@@ -2028,8 +2028,7 @@ dependencies = [
  "relift-gb-stage",
  "relift-gba-formats",
  "relift-gba-stage",
- "relift-gc",
- "relift-gc-formats",
+ "relift-gc-stage",
  "relift-gpu-nv",
  "relift-gpu-pica",
  "relift-gpu-sm86",
@@ -3337,6 +3336,22 @@ version = "0.0.0"
 dependencies = [
  "nod",
  "relift-cache",
+]
+
+[[package]]
+name = "relift-gc-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-gc",
+ "relift-gc-formats",
+ "relift-guest",
+ "relift-liftcache",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "sha2 0.11.3",
+ "toml",
 ]
 
 [[package]]

@@ -159,6 +159,7 @@ guests/gc/formats	gc	Hardware: EXI, DI, VI
 guests/gc/formats	gc	Program formats	
 guests/gc/formats	gc	Program formats	
 guests/gc/guest	gc	Gekko/Broadway instructions	
+guests/gc/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/jaguar/formats	-		Atari Jaguar cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/jaguar/tools	-		command line tool over the formats crate
 guests/ios/formats	ios	App platforms	

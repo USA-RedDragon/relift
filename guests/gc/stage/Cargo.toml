@@ -1,0 +1,29 @@
+[package]
+name = "relift-gc-stage"
+description = "The GameCube and Wii stage of the `relift` command: the import of a disc image or decrypted Wii partition with the Wii DSP coefficient table, the build of the DOL, apploader and modules with the Flipper command processor, and the run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cache = { workspace = true }
+relift-gc = { workspace = true }
+relift-gc-formats = { workspace = true }
+relift-guest = { workspace = true }
+relift-liftcache = { workspace = true }
+relift-proc = { workspace = true }
+relift-progress = { workspace = true }
+relift-stage = { workspace = true }
+sha2 = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

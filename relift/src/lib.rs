@@ -21,7 +21,6 @@ pub mod display_version;
 pub mod elfdeps;
 pub mod game_settings;
 pub mod gamedata;
-pub mod gc;
 pub mod guest_settings;
 pub mod guests;
 pub mod hints;

@@ -5,12 +5,7 @@ use std::path::Path;
 
 use relift_gc_formats::disc;
 use relift_progress::{Line, Paint, duration};
-use sha2::Digest;
-
-use crate::import::{BoxError, import_dir_of, import_dir_value};
-use crate::projectfile::{self, DumpId};
-use crate::settings::Settings;
-use crate::ui::Ui;
+use relift_stage::{BoxError, Toolkit, Ui};
 
 /// Probe by signature rather than the extension shared by other consoles.
 #[must_use]
@@ -73,14 +68,21 @@ fn validated_coefficients(path: &Path) -> Result<Vec<u8>, BoxError> {
 /// # Errors
 /// The disc is unreadable, invalid or mismatched with the project's pin,
 /// or the cache or manifest cannot be written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
-    import_with_system_data(settings, path, None, ui)
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+    import_with_system_data(tk, path, None, ui)
 }
 
-pub(crate) fn import_with_system_data(
-    settings: &Settings,
+/// [`import`] with the Wii DSP coefficient table of the folder `system`
+/// gives (and whether a different table may be replaced).
+///
+/// # Errors
+///
+/// As [`import`], or the table is missing, malformed, or differs from the
+/// imported one without `replace`.
+pub fn import_with_system_data(
+    tk: &mut dyn Toolkit,
     path: &Path,
-    system: Option<crate::import::SystemData<'_>>,
+    system: Option<(&Path, bool)>,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
     let mut source = disc::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -88,29 +90,21 @@ pub(crate) fn import_with_system_data(
     if system.is_some() && !boot.wii {
         return Err("--system-data is only for Wii DSP coefficient tables on this guest".into());
     }
-    let manifest = Path::new(projectfile::FILE);
+    let manifest = Path::new("relift.toml");
     let pin = if manifest.try_exists()? {
-        projectfile::merged(manifest)?
+        tk.merged(manifest)?
     } else {
         toml::Table::new()
     };
-    projectfile::check_pin(
-        &pin,
-        "gc",
-        &DumpId {
-            title_id: &boot.title_id,
-            version: u32::from(boot.version),
-            modules: &[],
-        },
-    )?;
-    let out = import_dir_of(settings, pin.get("game").and_then(toml::Value::as_table))?;
+    tk.check_pin(&pin, "gc", (&boot.title_id, u32::from(boot.version)))?;
+    let out = tk.import_dir_of(pin.get("game").and_then(toml::Value::as_table))?;
     fs::create_dir_all(&out)?;
     let coefficient_path = out.join(COEFFICIENTS);
-    let coefficients = if let Some(system) = system {
-        let bytes = validated_coefficients(&system.directory.join(COEFFICIENTS))?;
+    let coefficients = if let Some((directory, replace)) = system {
+        let bytes = validated_coefficients(&directory.join(COEFFICIENTS))?;
         let lock = relift_cache::lock_file(&out.join("dsp_coef.lock"))?;
         match coefficient_bytes(&coefficient_path) {
-            Ok(old) if old != bytes && !system.replace => {
+            Ok(old) if old != bytes && !replace => {
                 return Err(format!(
                     "{} already contains a different table; use --replace-system-data to replace it",
                     coefficient_path.display()
@@ -130,7 +124,7 @@ pub(crate) fn import_with_system_data(
     relift_cache::write_if_changed(&out.join("apploader.img"), &boot.apploader)?;
     if let Some((bytes, _lock)) = coefficients {
         relift_cache::write_if_changed(&coefficient_path, &bytes)?;
-        let digest = crate::info::hex(&sha2::Sha256::digest(&bytes));
+        let digest = relift_stage::hex(&relift_stage::sha256(&bytes));
         relift_cache::write_if_changed(
             &out.join("dsp_coef.sha256"),
             format!("{digest}  {COEFFICIENTS}\n").as_bytes(),
@@ -147,9 +141,9 @@ pub(crate) fn import_with_system_data(
         toml::Value::String(boot.title.clone()),
         toml::Value::String(boot.title_id),
         boot.version,
-        toml::Value::String(import_dir_value(settings, &out)?),
+        toml::Value::String(tk.import_dir_value(&out)?),
     );
-    let wrote = projectfile::write_stub(manifest, &text)?;
+    let wrote = tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {} ({console}), into {}{}, {}",
         boot.title,

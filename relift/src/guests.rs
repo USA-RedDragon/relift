@@ -315,26 +315,7 @@ pub fn rom_len(key: &str, settings: &Settings) -> Result<Option<u64>, BoxError> 
 /// Every guest besides the Switch, in the order an import asks them
 /// whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
-    Guest {
-        key: "gc",
-        label: "GameCube and Wii",
-        input: "a GameCube disc image or decrypted Wii partition",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: false,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::gc::is_disc,
-            import: |s, p, _, ui| crate::gc::import(s, p, ui),
-            build: crate::gc::build,
-            run: crate::gc::run,
-            check_original: None,
-            build_wasi: None,
-        },
-    },
+    Guest::stage(&relift_gc_stage::STAGE),
     Guest {
         key: "wasm",
         label: "WebAssembly",

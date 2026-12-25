@@ -1,19 +1,36 @@
 //! GameCube disc projects. The host program holds the code images used for
 //! dispatch validation. BS2 and DI read the mounted disc at run time.
 mod import;
-pub(crate) use import::import_with_system_data;
-pub use import::{import, is_disc};
+pub use import::{import, import_with_system_data, is_disc};
 
-use crate::cross;
-use crate::guests::Built;
-use crate::import::{BoxError, cache_root};
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
 use relift_cache::write_if_changed;
-use relift_progress::{Line, Paint, noun};
+use relift_progress::{Discovery, Line, Paint, discover, noun};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "gc",
+    label: "GameCube and Wii",
+    input: "a GameCube disc image or decrypted Wii partition",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    companion: false,
+    is_input: is_disc,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run,
+    check_original: None,
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: Some(|tk, p, data, ui| import_with_system_data(tk, p, Some(data), ui)),
+};
 
 const INCLUDE: &[&str] = &[
     "core/include",
@@ -36,21 +53,19 @@ const LAYERS: Layers = Layers {
     ..Layers::BASE
 };
 
-fn flipper(settings: &Settings, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
+fn flipper(tk: &dyn Toolkit, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
     const NAME: &str = "librelift_gpu_flipperc.a";
     const HINT: &str = "use the launcher to install rustlib-flipper, or build it from a matching source checkout with Cargo";
-    let cache = crate::paths::canonical(cache_root(settings)?)?;
+    let cache = relift_stage::canonical(tk.cache_root()?)?;
     let prebuilt = cache.join("gc-flipper-prebuilt");
-    let input = crate::rustlib::Managed {
-        env: "RELIFT_FLIPPER_COMPONENT",
-        alternate: None,
-        slug: "rustlib-flipper",
-        name: NAME,
-        features: &["std"],
-    };
-    if let Some(lib) = input.library(&prebuilt, None)? {
-        let header = include_bytes!("../../gpus/flipperc/include/rlfl.h");
-        return Ok((lib, crate::rustlib::header(&prebuilt, "rlfl.h", header)?));
+    if let Some(lib) = tk.managed_library(
+        "RELIFT_FLIPPER_COMPONENT",
+        ("rustlib-flipper", NAME),
+        &["std"],
+        &prebuilt,
+    )? {
+        let header = include_bytes!("../../../../gpus/flipperc/include/rlfl.h");
+        return Ok((lib, header_dir(&prebuilt, "rlfl.h", header)?));
     }
     let dir = rt.join("../gpus/flipperc");
     let target = cache.join("gc-flipper");
@@ -64,6 +79,17 @@ fn flipper(settings: &Settings, rt: &Path) -> Result<(PathBuf, PathBuf), BoxErro
         return Err(format!("building Flipper: {}", String::from_utf8_lossy(&out.stderr)).into());
     }
     Ok((target.join("release").join(NAME), dir.join("include")))
+}
+
+/// Writes the header `name` with `bytes` into a folder of `root` named by
+/// its SHA-256; the folder.
+fn header_dir(root: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, BoxError> {
+    let include = root
+        .join("include")
+        .join(relift_stage::hex(&relift_stage::sha256(bytes)));
+    std::fs::create_dir_all(&include)?;
+    write_if_changed(&include.join(name), bytes)?;
+    Ok(include)
 }
 
 fn program(
@@ -90,7 +116,7 @@ fn program(
         app.len(),
         if wii { "RL_GC_WII" } else { "RL_GC_GAMECUBE" }
     ));
-    text.push_str(include_str!("gc/program.c"));
+    text.push_str(include_str!("program.c"));
     let src = cdir.join("program.c");
     write_if_changed(&src, text.as_bytes())?;
     Ok(src)
@@ -133,24 +159,19 @@ fn sources(cdir: &Path, mut key: Sha256) -> Result<(Vec<PathBuf>, [u8; 32]), Box
 /// Callback discovery uses the region in the disc header as well as the
 /// apploader entry, code and trailer. Invalidate before updating either unit.
 fn units(
+    tk: &dyn Toolkit,
     import: &Path,
     cdir: &Path,
-    dol: &[u8],
-    loader: &[u8],
+    (dol, loader): (&[u8], &[u8]),
     modules: &std::collections::BTreeMap<u32, Vec<u8>>,
     ui: &mut Ui,
     row: usize,
 ) -> Result<Vec<PathBuf>, BoxError> {
     let mut hash = Sha256::new();
-    let tool = relift_liftcache::sha256(
-        env!("RELIFT_GUEST_LIFT_HASHES")
-            .split_once('=')
-            .map_or("", |(_, hash)| hash)
-            .as_bytes(),
-    );
+    let tool = relift_liftcache::sha256(tk.lift_hash("gc").unwrap_or_default().as_bytes());
     hash.update(tool);
     let (header, _) =
-        crate::guests::header::<32>(&import.join("disc.iso")).ok_or("missing disc header")?;
+        relift_stage::header::<32>(&import.join("disc.iso")).ok_or("missing disc header")?;
     hash.update(header);
     hash.update(Sha256::digest(dol));
     hash.update(Sha256::digest(loader));
@@ -177,7 +198,7 @@ fn units(
             std::fs::remove_dir_all(&path)?;
         }
     }
-    crate::ui::discover(ui, row, "lift", "on disc", |report| {
+    discover(ui, row, "lift", "on disc", |report| {
         let mut visits = 0;
         relift_gc::disc::emit_with_progress(import, cdir, tool, modules, &mut |name, count| {
             visits += count;
@@ -186,7 +207,7 @@ fn units(
             } else {
                 "entry visits"
             };
-            let event = crate::ui::Discovery::new(visits as u64, unit).note(name.to_owned());
+            let event = Discovery::new(visits as u64, unit).note(name.to_owned());
             report(if visits == 1 {
                 event.milestone()
             } else {
@@ -204,18 +225,18 @@ fn units(
 /// # Errors
 /// An unsupported target or mod, missing import, or a lift or build failure.
 pub fn build(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    if target.is_some() || !mods.is_empty() {
+    if tk.cross_requested() || !mods.is_empty() {
         return Err("GameCube supports native host builds without mods only".into());
     }
-    let (name, out) = crate::build::project_out(settings)?;
-    let import = crate::build::import_dir(settings)?;
-    let disc = crate::paths::canonical(import.join("disc.iso"))?;
+    let (name, out) = tk.project_out()?;
+    let game = tk.merged(Path::new("relift.toml"))?;
+    let import = tk.import_dir_of(game.get("game").and_then(toml::Value::as_table))?;
+    let disc = relift_stage::canonical(import.join("disc.iso"))?;
     let dol = std::fs::read(import.join("main.dol"))?;
     let loader = std::fs::read(import.join("apploader.img"))?;
     let app = loader.get(32..).ok_or("truncated apploader")?;
@@ -227,10 +248,10 @@ pub fn build(
     // The disc's relocatable modules (loose, LZ11 or in RARC archives) are
     // lifted with the DOL and registered for OSLink.
     let modules = relift_gc_formats::disc::modules(&mut std::fs::File::open(&disc)?)?;
-    let (header, _) = crate::guests::header::<32>(&disc).ok_or("missing disc header")?;
+    let (header, _) = relift_stage::header::<32>(&disc).ok_or("missing disc header")?;
     let wii = relift_gc_formats::disc::is_wii(&header);
     let row = ui.row("DOL, apploader and modules");
-    let files = units(&import, &cdir, &dol, &loader, &modules, ui, row)?;
+    let files = units(&*tk, &import, &cdir, (&dol, &loader), &modules, ui, row)?;
     ui.done(
         row,
         Line::new().text(format!(
@@ -240,13 +261,13 @@ pub fn build(
         )),
     );
     let prog = program(&cdir, &disc, &dol, app, wii)?;
-    let project = crate::projectfile::merged(Path::new("relift.toml"))?;
+    let project = tk.merged(Path::new("relift.toml"))?;
     let game = project.get("game").ok_or("missing [game] table")?;
     let title = game
         .get("title")
         .and_then(toml::Value::as_str)
         .unwrap_or(&name);
-    let mut doc = relift_info::Info::new(crate::cli::VERSION);
+    let mut doc = tk.info();
     doc.identity.platform = "gc".into();
     doc.identity.title_id = game
         .get("title_id")
@@ -261,25 +282,18 @@ pub fn build(
     doc.save.kind = "raw".into();
     doc.save.chip = Some("memory-card".into());
     doc.save.location = Some("save".into());
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, true)?;
-    let info = cdir.join(crate::info::C_FILE);
-    write_if_changed(&info, crate::info::c_file(&doc).as_bytes())?;
-    let (lib, include) = flipper(settings, &crate::build::runtime_dir(settings)?)?;
-    let layers = Layers {
-        extra_inc: Some(include),
-        ..LAYERS
-    };
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
+    tk.stamp(&mut doc)?;
+    let info = tk.write_info(&cdir, &doc)?;
+    let (lib, include) = flipper(&*tk, &tk.runtime_dir()?)?;
+    let screenfx_llvm = tk.compile_with(
+        (&out, &cdir),
         (&files, &[prog, info]),
-        (&layers, &[lib]),
-        (release, None),
+        &LAYERS,
+        (Some(&include), &[lib]),
+        release,
         ui,
     )?;
-    let exe = out.join(crate::progname::program());
+    let exe = out.join(tk.program());
     ui.summary(
         &Line::new()
             .paint(Paint::Green, "built")
@@ -289,7 +303,6 @@ pub fn build(
         exe,
         source: disc,
         title: title.to_string(),
-        cross: None,
         screenfx_llvm,
     })
 }
@@ -298,8 +311,8 @@ pub fn build(
 ///
 /// # Errors
 /// The build or the launch failed.
-pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     Ok(relift_proc::command(built.exe)
         .args(args)
         .status()?

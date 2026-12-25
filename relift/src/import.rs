@@ -258,13 +258,13 @@ pub fn run(
         return Err("--sysroot is for a dynamically linked Linux program".into());
     }
     if system_data.as_ref().is_some_and(|data| data.replace)
-        && !guest.is_some_and(|g| g.key == "gc")
+        && !guest.is_some_and(crate::guests::Guest::takes_system_data)
     {
         return Err("--replace-system-data is only for Wii DSP coefficient tables".into());
     }
     if let Some(guest) = guest {
         let what = guest.input;
-        if program.is_some() || (system_data.is_some() && guest.key != "gc") {
+        if program.is_some() || (system_data.is_some() && !guest.takes_system_data()) {
             let has = what
                 .strip_suffix(" ROM")
                 .or_else(|| what.strip_suffix(" image"))
@@ -278,7 +278,7 @@ pub fn run(
             return Err(format!("--update is for Switch dumps; {what} has no updates").into());
         }
         if let Some(data) = system_data {
-            return crate::gc::import_with_system_data(settings, dump, Some(data), ui);
+            return guest.import_system_data(settings, dump, &data, ui);
         }
         return guest.import(settings, dump, (sysroot, extra), ui);
     }

@@ -92,6 +92,7 @@ relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-3ds-stage = { path = "guests/3ds/stage" }
 relift-gb-stage = { path = "guests/gb/stage" }
+relift-gc-stage = { path = "guests/gc/stage" }
 relift-gba-stage = { path = "guests/gba/stage" }
 relift-nds-stage = { path = "guests/nds/stage" }
 relift-n64-stage = { path = "guests/n64/stage" }
