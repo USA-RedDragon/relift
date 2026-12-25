@@ -27,6 +27,8 @@ pub const STAGE: Stage = Stage {
     root_module: None,
     rom_patches: None,
     runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
 };
 
 const BOOT: &str = "boot.exe";

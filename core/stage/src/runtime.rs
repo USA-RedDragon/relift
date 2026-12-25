@@ -2,7 +2,7 @@
 //! code it builds beside the runtime's layers, and the fetching of pinned
 //! archives that code comes from.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use relift_build::Compile;
 
@@ -51,6 +51,26 @@ pub struct RuntimeCtx<'a> {
     /// The fetcher of pinned archives.
     pub fetch: &'a dyn Fetch,
 }
+
+/// What the libraries a guest builds itself are built with: the runtime
+/// root, the cross target's triple, whether the build is a release one, the
+/// cache root and the target triple this relift was built for.
+pub struct LibraryCtx<'a> {
+    /// The runtime root.
+    pub rt: &'a Path,
+    /// The cross target's triple, `None` for this host.
+    pub triple: Option<&'a str>,
+    /// Whether the build is a release one.
+    pub release: bool,
+    /// The cache root.
+    pub cache_root: &'a Path,
+    /// The target triple this relift was built for.
+    pub host_target: &'static str,
+}
+
+/// Builds the libraries a guest's program links; a program older than one
+/// of them is linked again.
+pub type Libraries = fn(&LibraryCtx<'_>) -> Result<Vec<PathBuf>, BoxError>;
 
 /// Lists the compiles a guest adds to the runtime object.
 pub type RuntimeExtra = fn(&RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError>;

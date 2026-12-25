@@ -93,13 +93,7 @@ pub(crate) struct Layers {
     pub(crate) skip: &'static [&'static str],
 }
 
-/// Builds the libraries of [`Layers::libraries`]: the settings, the
-/// runtime root, the cross target's triple and whether the build is a
-/// release one.
-pub(crate) type Libraries =
-    fn(&Settings, &Path, Option<&str>, bool) -> Result<Vec<PathBuf>, BoxError>;
-
-pub(crate) use relift_stage::{RuntimeCtx, RuntimeExtra};
+pub(crate) use relift_stage::{Libraries, RuntimeCtx, RuntimeExtra};
 
 /// The command's fetcher of the pinned archives a guest's runtime builds
 /// from.
@@ -181,22 +175,14 @@ impl Layers {
         cross: bool,
         line_tables: bool,
     ) -> Vec<String> {
-        let opt = self.lifted_opt(release);
-        let line_tables = line_tables && !(release && self.omit_release_line_tables);
-        base.iter()
-            .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
-            .chain(self.lifted_extra_flags.iter().copied().map(String::from))
-            .chain(
-                ["-fno-omit-frame-pointer"]
-                    .into_iter()
-                    .chain((!cross).then_some(if line_tables {
-                        "-gline-tables-only"
-                    } else {
-                        "-g0"
-                    }))
-                    .map(String::from),
-            )
-            .collect()
+        relift_stage::lifted_flags(
+            base,
+            self.lifted_opt(release),
+            (self.lifted_extra_flags, self.omit_release_line_tables),
+            release,
+            cross,
+            line_tables,
+        )
     }
 }
 
@@ -475,7 +461,13 @@ pub(crate) fn compile_layers(
         archived: archived.as_ref(),
     };
     let libraries = match layers.libraries {
-        Some(build) => build(settings, &rt_real, cross.map(cross::Build::triple), release)?,
+        Some(build) => build(&relift_stage::LibraryCtx {
+            rt: &rt_real,
+            triple: cross.map(cross::Build::triple),
+            release,
+            cache_root: &cache_root(settings)?,
+            host_target: env!("RELIFT_TARGET"),
+        })?,
         None => Vec::new(),
     };
     ui.begin(row, "compile");

@@ -21,7 +21,7 @@ use relift_input::PortSet;
 use relift_progress::Reporter;
 
 pub use mods::{HookCpu, HookMods, RomIdentity, RomPatches, RootModule};
-pub use runtime::{Fetch, RuntimeCtx, RuntimeExtra};
+pub use runtime::{Fetch, Libraries, LibraryCtx, RuntimeCtx, RuntimeExtra};
 pub use wasi::{WasiHost, WasiRuntime, stopped_at_c};
 
 /// The error every stage operation returns.
@@ -104,12 +104,26 @@ pub struct Built {
 pub struct Layers {
     /// The runtime directories the program compiles.
     pub dirs: &'static [&'static str],
+    /// Runtime files the program compiles beside its directories.
+    pub files: &'static [&'static str],
+    /// The runtime directories copied into the cache before the build, so
+    /// the runtime object is kept whatever path the runtime has; empty
+    /// compiles the runtime where it is.
+    pub mirror: &'static [&'static str],
     /// The include paths of lifted code.
     pub lifted_inc: &'static [&'static str],
     /// The include paths of the runtime and program files.
     pub rt_inc: &'static [&'static str],
     /// The optimization of lifted code.
     pub lifted_opt: &'static str,
+    /// The optimization of lifted code in a release build, when it is not
+    /// the release default.
+    pub release_lifted_opt: Option<&'static str>,
+    /// Compiler flags of this guest's lifted code.
+    pub lifted_extra_flags: &'static [&'static str],
+    /// Whether release lifted code omits line tables even when the host
+    /// setting is on.
+    pub omit_release_line_tables: bool,
     /// Whether cold copies are placed beyond the small-model runtime on
     /// x86-64 ELF.
     pub far_cold: bool,
@@ -133,6 +147,8 @@ pub struct Layers {
     pub file_opt: fn(&Path, &Path) -> Option<&'static str>,
     /// Compiles the guest adds to the runtime object.
     pub runtime_extra: Option<RuntimeExtra>,
+    /// Libraries the guest builds itself and the program links.
+    pub libraries: Option<Libraries>,
 }
 
 fn no_defines(_: bool) -> Vec<String> {
@@ -147,9 +163,14 @@ impl Layers {
     /// The layers of a guest that names nothing but its directories.
     pub const BASE: Layers = Layers {
         dirs: &[],
+        files: &[],
+        mirror: &[],
         lifted_inc: &[],
         rt_inc: &[],
         lifted_opt: "-O1",
+        release_lifted_opt: None,
+        lifted_extra_flags: &[],
+        omit_release_line_tables: false,
         far_cold: false,
         cache: "",
         release_compiler: true,
@@ -159,7 +180,68 @@ impl Layers {
         rt_defines: no_defines,
         file_opt: guest_opt,
         runtime_extra: None,
+        libraries: None,
     };
+
+    /// The optimization of lifted code in a release build or a dev one.
+    #[must_use]
+    pub fn lifted_opt_for(&self, release: bool) -> &'static str {
+        match self.release_lifted_opt {
+            Some(o) if release => o,
+            _ if release => relift_build::RELEASE_LIFTED_OPT,
+            _ => self.lifted_opt,
+        }
+    }
+
+    /// The flags of lifted code: `base` with its `-O2` replaced by the
+    /// guest's optimization, then the guest's own flags and the debug info
+    /// of a host build.
+    #[must_use]
+    pub fn lifted_flags(
+        &self,
+        base: &[String],
+        release: bool,
+        cross: bool,
+        line_tables: bool,
+    ) -> Vec<String> {
+        lifted_flags(
+            base,
+            self.lifted_opt_for(release),
+            (self.lifted_extra_flags, self.omit_release_line_tables),
+            release,
+            cross,
+            line_tables,
+        )
+    }
+}
+
+/// The flags of lifted code: `base` with its `-O2` replaced by `opt`, then
+/// the guest's `extra` flags, the frame pointer and, for a host build, line
+/// tables when `line_tables` is on and a release build does not omit them.
+#[must_use]
+pub fn lifted_flags(
+    base: &[String],
+    opt: &str,
+    (extra, omit_release_line_tables): (&[&str], bool),
+    release: bool,
+    cross: bool,
+    line_tables: bool,
+) -> Vec<String> {
+    let line_tables = line_tables && !(release && omit_release_line_tables);
+    base.iter()
+        .map(|f| if f == "-O2" { opt.into() } else { f.clone() })
+        .chain(extra.iter().copied().map(String::from))
+        .chain(
+            ["-fno-omit-frame-pointer"]
+                .into_iter()
+                .chain((!cross).then_some(if line_tables {
+                    "-gline-tables-only"
+                } else {
+                    "-g0"
+                }))
+                .map(String::from),
+        )
+        .collect()
 }
 
 /// Whether `key` is a well-formed setting key: lowercase words, digits,
@@ -397,6 +479,13 @@ pub trait Toolkit {
     /// The runtime cannot be found or unpacked.
     fn runtime_dir(&self) -> Result<PathBuf, BoxError>;
 
+    /// The cache root.
+    ///
+    /// # Errors
+    ///
+    /// The settings name no usable cache root.
+    fn cache_root(&self) -> Result<PathBuf, BoxError>;
+
     /// The settings screen's fields of the runtime setting `key`.
     fn runtime_ui(&self, key: &str) -> relift_info::SettingUi;
 
@@ -438,6 +527,34 @@ pub trait Toolkit {
 
     /// Whether the build is the `wasm32-wasip1` program.
     fn wasi(&self) -> bool;
+
+    /// Whether any original is bound with `--original` for this invocation.
+    fn originals_bound(&self) -> bool;
+
+    /// Whether this host can compile and link a `wasm32-wasip1` program.
+    fn wasi_can_compile(&self) -> bool;
+
+    /// zig, the compiler of a `wasm32-wasip1` program, when it is found.
+    fn zig(&self) -> Option<PathBuf>;
+
+    /// The shared console sources of a `wasm32-wasip1` program, below the
+    /// runtime root `runtime`.
+    fn wasi_console_sources(&self, runtime: &Path) -> Vec<PathBuf>;
+
+    /// Links `inputs` and the libraries `extras` with the compiler command
+    /// `cc`, working in `work`, into the module `exe`.
+    ///
+    /// # Errors
+    ///
+    /// The compile or the link fails.
+    fn wasi_link(
+        &self,
+        cc: &mut std::process::Command,
+        work: &Path,
+        inputs: &[PathBuf],
+        extras: &[PathBuf],
+        exe: &Path,
+    ) -> Result<(), BoxError>;
 
     /// The C that names the save of a `wasm32-wasip1` program of `guest`
     /// built from `rom`.
@@ -544,7 +661,19 @@ pub struct Stage {
     /// command's, each with the settings screen's fields the function given
     /// returns for its key.
     pub runtime_settings: Option<RuntimeSettingsFn>,
+    /// The file of the project where a dev program adds the code it ran
+    /// without lifted code, for a guest that learns.
+    pub learned_file: Option<LearnedFileFn>,
+    /// The verified size of the cartridge `rom+` hook offsets must stay
+    /// below, for a guest whose hooks name ROM offsets.
+    pub rom_len: Option<RomLenFn>,
 }
+
+/// The verified size of the project's cartridge.
+pub type RomLenFn = fn(&mut dyn Toolkit) -> Result<u64, BoxError>;
+
+/// The learned file of the project in the working directory.
+pub type LearnedFileFn = fn(&mut dyn Toolkit) -> Result<PathBuf, BoxError>;
 
 /// Lists a guest's runtime settings, with the settings screen's fields of
 /// each key.

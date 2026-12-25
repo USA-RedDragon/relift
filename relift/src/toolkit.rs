@@ -170,6 +170,10 @@ impl Toolkit for Session<'_> {
         crate::build::runtime_dir(self.settings)
     }
 
+    fn cache_root(&self) -> Result<PathBuf, BoxError> {
+        crate::import::cache_root(self.settings)
+    }
+
     fn runtime_ui(&self, key: &str) -> relift_info::SettingUi {
         crate::game_settings::runtime_ui(key)
     }
@@ -222,6 +226,33 @@ impl Toolkit for Session<'_> {
         self.wasi
     }
 
+    fn originals_bound(&self) -> bool {
+        !crate::cli::originals().is_empty()
+    }
+
+    fn wasi_can_compile(&self) -> bool {
+        crate::wasm_c::can_compile()
+    }
+
+    fn zig(&self) -> Option<PathBuf> {
+        crate::build::tool(&self.settings.toolchain.zig, "zig")
+    }
+
+    fn wasi_console_sources(&self, runtime: &Path) -> Vec<PathBuf> {
+        crate::wasm_c::console_sources(runtime).collect()
+    }
+
+    fn wasi_link(
+        &self,
+        cc: &mut std::process::Command,
+        work: &Path,
+        inputs: &[PathBuf],
+        extras: &[PathBuf],
+        exe: &Path,
+    ) -> Result<(), BoxError> {
+        crate::wasm_c::link(cc, work, inputs, extras, exe)
+    }
+
     fn wasi_save_marker(&self, guest: &str, rom: &[u8]) -> String {
         crate::wasm_c::save_marker(guest, rom)
     }
@@ -270,9 +301,15 @@ impl Toolkit for Session<'_> {
     ) -> Result<bool, BoxError> {
         let layers = crate::layers::Layers {
             dirs: layers.dirs,
+            files: layers.files,
+            mirror: layers.mirror,
             lifted_inc: layers.lifted_inc,
             rt_inc: layers.rt_inc,
             lifted_opt: layers.lifted_opt,
+            release_lifted_opt: layers.release_lifted_opt,
+            lifted_extra_flags: layers.lifted_extra_flags,
+            omit_release_line_tables: layers.omit_release_line_tables,
+            libraries: layers.libraries,
             far_cold: layers.far_cold,
             cache: layers.cache,
             release_compiler: layers.release_compiler,

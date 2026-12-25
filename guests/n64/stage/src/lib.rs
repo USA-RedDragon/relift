@@ -54,6 +54,8 @@ pub const STAGE: Stage = Stage {
     root_module: None,
     rom_patches: None,
     runtime_settings: Some(picture::settings),
+    learned_file: None,
+    rom_len: None,
 };
 
 /// The parallel-rdp pipeline variants of a project, as a run records them

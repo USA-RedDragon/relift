@@ -182,19 +182,19 @@ pub fn learned_file(settings: &Settings) -> Result<PathBuf, BoxError> {
 }
 
 /// The cache folder of a device library build.
-fn device_target_dir(settings: &Settings, triple: Option<&str>) -> Result<PathBuf, BoxError> {
-    Ok(cache_root(settings)?.join(match triple {
+fn device_target_dir(cache: &Path, triple: Option<&str>) -> PathBuf {
+    cache.join(match triple {
         Some(t) => format!("gb-devices-{t}"),
         None => "gb-devices".to_string(),
-    }))
+    })
 }
 
-fn device_library_path(settings: &Settings, triple: Option<&str>) -> Result<PathBuf, BoxError> {
-    let dir = device_target_dir(settings, triple)?;
+fn device_library_path(cache: &Path, triple: Option<&str>) -> PathBuf {
+    let dir = device_target_dir(cache, triple);
     let dir = triple.map_or(dir.clone(), |t| dir.join(t));
-    Ok(dir.join("release").join(device_library_name(
+    dir.join("release").join(device_library_name(
         cfg!(all(windows, target_env = "msvc")) && triple.is_none(),
-    )))
+    ))
 }
 
 fn device_library_name(msvc: bool) -> &'static str {
@@ -210,11 +210,12 @@ fn device_library_name(msvc: bool) -> &'static str {
 /// CPU interpreter: a development program runs unlifted code on it, and a
 /// release program runs code written at run time (the runtime decides).
 fn device_library(
-    settings: &Settings,
+    cache: &Path,
+    host_target: &str,
     rt: &Path,
     triple: Option<&str>,
 ) -> Result<PathBuf, BoxError> {
-    let target = triple.unwrap_or(env!("RELIFT_TARGET"));
+    let target = triple.unwrap_or(host_target);
     let prebuilt = rt
         .join("lib")
         .join(target)
@@ -235,8 +236,8 @@ fn device_library(
         )
         .into());
     }
-    let target = device_target_dir(settings, triple)?;
-    let lib = device_library_path(settings, triple)?;
+    let target = device_target_dir(cache, triple);
+    let lib = device_library_path(cache, triple);
     let mut cmd = relift_proc::command("cargo");
     cmd.args([
         "build",
@@ -562,7 +563,12 @@ fn build_for(
     }
     if wasi {
         let runtime = crate::build::runtime_dir(settings)?;
-        let lib = device_library(settings, &runtime, Some("wasm32-wasip1"))?;
+        let lib = device_library(
+            &cache_root(settings)?,
+            env!("RELIFT_TARGET"),
+            &runtime,
+            Some("wasm32-wasip1"),
+        )?;
         let zig = crate::build::tool(&settings.toolchain.zig, "zig")
             .ok_or("wasm32-wasip1 needs zig cc")?;
         let exe = std::env::current_dir()?.join("program.wasm");
@@ -770,13 +776,13 @@ fn lifted_only(release: bool) -> Vec<String> {
         .collect()
 }
 
-fn devices(
-    settings: &Settings,
-    rt: &Path,
-    triple: Option<&str>,
-    _release: bool,
-) -> Result<Vec<PathBuf>, BoxError> {
-    Ok(vec![device_library(settings, rt, triple)?])
+fn devices(ctx: &relift_stage::LibraryCtx<'_>) -> Result<Vec<PathBuf>, BoxError> {
+    Ok(vec![device_library(
+        ctx.cache_root,
+        ctx.host_target,
+        ctx.rt,
+        ctx.triple,
+    )?])
 }
 
 fn compile(
@@ -910,6 +916,8 @@ mod tests {
             .load()
             .unwrap();
         let root = std::env::temp_dir().join(format!("gb-devices-{}", std::process::id()));
+        let cache = cache_root(&settings).unwrap();
+        let host = env!("RELIFT_TARGET");
         let rt = root.join("runtime");
         for triple in [None, Some("aarch64-linux-android")] {
             let target = triple.unwrap_or(env!("RELIFT_TARGET"));
@@ -917,9 +925,9 @@ mod tests {
             std::fs::create_dir_all(&dir).unwrap();
             let lib = dir.join(device_library_name(target.ends_with("-msvc")));
             relift_cache::write_if_changed(&lib, b"!<arch>\n").unwrap();
-            assert_eq!(device_library(&settings, &rt, triple).unwrap(), lib);
+            assert_eq!(device_library(&cache, host, &rt, triple).unwrap(), lib);
         }
-        assert!(device_library(&settings, &rt, Some("wasm32-wasip1")).is_err());
+        assert!(device_library(&cache, host, &rt, Some("wasm32-wasip1")).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -226,7 +226,7 @@ fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
                 "third_party/wgpu-native/ffi/webgpu-headers",
             ],
             rt_defines: |_| vec!["-DRL_WASM_WASI".into(), "-DRL_WASM_GPU".into()],
-            libraries: Some(|_, _, _, _| {
+            libraries: Some(|_| {
                 let lib = std::env::var_os("RELIFT_WGPU_NATIVE").ok_or(
                     "set RELIFT_WGPU_NATIVE to the wgpu-native v29.0.1.1 static library for this target",
                 )?;
