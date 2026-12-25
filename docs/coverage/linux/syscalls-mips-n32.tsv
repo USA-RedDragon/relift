@@ -1,0 +1,401 @@
+# title: Linux system calls of the MIPS n32 ABI (64-bit MIPS, 32-bit pointers, both endians)
+# source: Linux kernel arch/mips/kernel/syscalls/syscall_n32.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/mips/kernel/syscalls/syscall_n32.tbl, tag v6.18 (numbers as user space sees them: the table plus the ABI offset 6000, arch/mips/kernel/syscalls/Makefile)
+# scope: Every number the n32 table lists (6000 and up). Status is read from the n32 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+id	name	group
+6000	read	file system
+6001	write	file system
+6002	open	file system
+6003	close	file system
+6004	stat	file system
+6005	fstat	file system
+6006	lstat	file system
+6007	poll	file system
+6008	lseek	file system
+6009	mmap	memory
+6010	mprotect	memory
+6011	munmap	memory
+6012	brk	memory
+6013	rt_sigaction	signals
+6014	rt_sigprocmask	signals
+6015	ioctl	file system
+6016	pread64	file system
+6017	pwrite64	file system
+6018	readv	file system
+6019	writev	file system
+6020	access	file system
+6021	pipe	file system
+6022	_newselect	file system
+6023	sched_yield	process
+6024	mremap	memory
+6025	msync	memory
+6026	mincore	memory
+6027	madvise	memory
+6028	shmget	ipc
+6029	shmat	ipc
+6030	shmctl	ipc
+6031	dup	file system
+6032	dup2	file system
+6033	pause	signals
+6034	nanosleep	time
+6035	getitimer	time
+6036	setitimer	time
+6037	alarm	time
+6038	getpid	process
+6039	sendfile	file system
+6040	socket	net
+6041	connect	net
+6042	accept	net
+6043	sendto	net
+6044	recvfrom	net
+6045	sendmsg	net
+6046	recvmsg	net
+6047	shutdown	net
+6048	bind	net
+6049	listen	net
+6050	getsockname	net
+6051	getpeername	net
+6052	socketpair	net
+6053	setsockopt	net
+6054	getsockopt	net
+6055	clone	process
+6056	fork	process
+6057	execve	process
+6058	exit	process
+6059	wait4	process
+6060	kill	signals
+6061	uname	process
+6062	semget	ipc
+6063	semop	ipc
+6064	semctl	ipc
+6065	shmdt	ipc
+6066	msgget	ipc
+6067	msgsnd	ipc
+6068	msgrcv	ipc
+6069	msgctl	ipc
+6070	fcntl	file system
+6071	flock	process
+6072	fsync	file system
+6073	fdatasync	file system
+6074	truncate	file system
+6075	ftruncate	file system
+6076	getdents	file system
+6077	getcwd	file system
+6078	chdir	file system
+6079	fchdir	file system
+6080	rename	file system
+6081	mkdir	file system
+6082	rmdir	file system
+6083	creat	file system
+6084	link	file system
+6085	unlink	file system
+6086	symlink	file system
+6087	readlink	file system
+6088	chmod	file system
+6089	fchmod	file system
+6090	chown	file system
+6091	fchown	file system
+6092	lchown	file system
+6093	umask	file system
+6094	gettimeofday	time
+6095	getrlimit	process
+6096	getrusage	process
+6097	sysinfo	process
+6098	times	time
+6099	ptrace	process
+6100	getuid	process
+6101	syslog	process
+6102	getgid	process
+6103	setuid	process
+6104	setgid	process
+6105	geteuid	process
+6106	getegid	process
+6107	setpgid	process
+6108	getppid	process
+6109	getpgrp	process
+6110	setsid	process
+6111	setreuid	process
+6112	setregid	process
+6113	getgroups	process
+6114	setgroups	process
+6115	setresuid	process
+6116	getresuid	process
+6117	setresgid	process
+6118	getresgid	process
+6119	getpgid	process
+6120	setfsuid	file system
+6121	setfsgid	file system
+6122	getsid	process
+6123	capget	process
+6124	capset	process
+6125	rt_sigpending	signals
+6126	rt_sigtimedwait	signals
+6127	rt_sigqueueinfo	signals
+6128	rt_sigsuspend	signals
+6129	sigaltstack	signals
+6130	utime	time
+6131	mknod	file system
+6132	personality	process
+6133	ustat	file system
+6134	statfs	file system
+6135	fstatfs	file system
+6136	sysfs	file system
+6137	getpriority	process
+6138	setpriority	process
+6139	sched_setparam	process
+6140	sched_getparam	process
+6141	sched_setscheduler	process
+6142	sched_getscheduler	process
+6143	sched_get_priority_max	process
+6144	sched_get_priority_min	process
+6145	sched_rr_get_interval	process
+6146	mlock	memory
+6147	munlock	memory
+6148	mlockall	memory
+6149	munlockall	memory
+6150	vhangup	process
+6151	pivot_root	file system
+6152	_sysctl	file system
+6153	prctl	process
+6154	adjtimex	time
+6155	setrlimit	process
+6156	chroot	file system
+6157	sync	file system
+6158	acct	process
+6159	settimeofday	time
+6160	mount	file system
+6161	umount2	file system
+6162	swapon	file system
+6163	swapoff	file system
+6164	reboot	process
+6165	sethostname	process
+6166	setdomainname	process
+6167	create_module	file system
+6168	init_module	process
+6169	delete_module	process
+6170	get_kernel_syms	process
+6171	query_module	process
+6172	quotactl	file system
+6173	nfsservctl	file system
+6174	getpmsg	ipc
+6175	putpmsg	ipc
+6176	afs_syscall	file system
+6177	reserved177	process
+6178	gettid	process
+6179	readahead	memory
+6180	setxattr	file system
+6181	lsetxattr	file system
+6182	fsetxattr	file system
+6183	getxattr	file system
+6184	lgetxattr	file system
+6185	fgetxattr	file system
+6186	listxattr	file system
+6187	llistxattr	file system
+6188	flistxattr	file system
+6189	removexattr	file system
+6190	lremovexattr	file system
+6191	fremovexattr	file system
+6192	tkill	signals
+6193	reserved193	process
+6194	futex	process
+6195	sched_setaffinity	process
+6196	sched_getaffinity	process
+6197	cacheflush	memory
+6198	cachectl	memory
+6199	sysmips	process
+6200	io_setup	file system
+6201	io_destroy	file system
+6202	io_getevents	file system
+6203	io_submit	file system
+6204	io_cancel	file system
+6205	exit_group	process
+6206	lookup_dcookie	file system
+6207	epoll_create	file system
+6208	epoll_ctl	file system
+6209	epoll_wait	file system
+6210	remap_file_pages	memory
+6211	rt_sigreturn	signals
+6212	fcntl64	file system
+6213	set_tid_address	process
+6214	restart_syscall	process
+6215	semtimedop	ipc
+6216	fadvise64	memory
+6217	statfs64	file system
+6218	fstatfs64	file system
+6219	sendfile64	file system
+6220	timer_create	time
+6221	timer_settime	time
+6222	timer_gettime	time
+6223	timer_getoverrun	time
+6224	timer_delete	time
+6225	clock_settime	time
+6226	clock_gettime	time
+6227	clock_getres	time
+6228	clock_nanosleep	time
+6229	tgkill	signals
+6230	utimes	time
+6231	mbind	memory
+6232	get_mempolicy	memory
+6233	set_mempolicy	memory
+6234	mq_open	ipc
+6235	mq_unlink	ipc
+6236	mq_timedsend	ipc
+6237	mq_timedreceive	ipc
+6238	mq_notify	ipc
+6239	mq_getsetattr	ipc
+6240	vserver	process
+6241	waitid	process
+6243	add_key	keys
+6244	request_key	keys
+6245	keyctl	keys
+6246	set_thread_area	file system
+6247	inotify_init	file system
+6248	inotify_add_watch	file system
+6249	inotify_rm_watch	file system
+6250	migrate_pages	memory
+6251	openat	file system
+6252	mkdirat	file system
+6253	mknodat	file system
+6254	fchownat	file system
+6255	futimesat	process
+6256	newfstatat	file system
+6257	unlinkat	file system
+6258	renameat	file system
+6259	linkat	file system
+6260	symlinkat	file system
+6261	readlinkat	file system
+6262	fchmodat	file system
+6263	faccessat	file system
+6264	pselect6	file system
+6265	ppoll	file system
+6266	unshare	process
+6267	splice	file system
+6268	sync_file_range	file system
+6269	tee	file system
+6270	vmsplice	file system
+6271	move_pages	memory
+6272	set_robust_list	process
+6273	get_robust_list	process
+6274	kexec_load	process
+6275	getcpu	process
+6276	epoll_pwait	file system
+6277	ioprio_set	file system
+6278	ioprio_get	file system
+6279	utimensat	time
+6280	signalfd	file system
+6281	timerfd	time
+6282	eventfd	file system
+6283	fallocate	file system
+6284	timerfd_create	time
+6285	timerfd_gettime	time
+6286	timerfd_settime	time
+6287	signalfd4	file system
+6288	eventfd2	file system
+6289	epoll_create1	file system
+6290	dup3	file system
+6291	pipe2	file system
+6292	inotify_init1	file system
+6293	preadv	file system
+6294	pwritev	file system
+6295	rt_tgsigqueueinfo	signals
+6296	perf_event_open	file system
+6297	accept4	net
+6298	recvmmsg	net
+6299	getdents64	file system
+6300	fanotify_init	file system
+6301	fanotify_mark	file system
+6302	prlimit64	process
+6303	name_to_handle_at	file system
+6304	open_by_handle_at	file system
+6305	clock_adjtime	time
+6306	syncfs	file system
+6307	sendmmsg	net
+6308	setns	process
+6309	process_vm_readv	file system
+6310	process_vm_writev	file system
+6311	kcmp	process
+6312	finit_module	process
+6313	sched_setattr	process
+6314	sched_getattr	process
+6315	renameat2	file system
+6316	seccomp	process
+6317	getrandom	process
+6318	memfd_create	file system
+6319	bpf	process
+6320	execveat	process
+6321	userfaultfd	file system
+6322	membarrier	memory
+6323	mlock2	memory
+6324	copy_file_range	file system
+6325	preadv2	file system
+6326	pwritev2	file system
+6327	pkey_mprotect	memory
+6328	pkey_alloc	memory
+6329	pkey_free	memory
+6330	statx	file system
+6331	rseq	process
+6332	io_pgetevents	file system
+6403	clock_gettime64	time
+6404	clock_settime64	time
+6405	clock_adjtime64	time
+6406	clock_getres_time64	time
+6407	clock_nanosleep_time64	time
+6408	timer_gettime64	time
+6409	timer_settime64	time
+6410	timerfd_gettime64	time
+6411	timerfd_settime64	time
+6412	utimensat_time64	time
+6413	pselect6_time64	file system
+6414	ppoll_time64	file system
+6416	io_pgetevents_time64	file system
+6417	recvmmsg_time64	net
+6418	mq_timedsend_time64	ipc
+6419	mq_timedreceive_time64	ipc
+6420	semtimedop_time64	ipc
+6421	rt_sigtimedwait_time64	signals
+6422	futex_time64	process
+6423	sched_rr_get_interval_time64	process
+6424	pidfd_send_signal	signals
+6425	io_uring_setup	file system
+6426	io_uring_enter	file system
+6427	io_uring_register	file system
+6428	open_tree	file system
+6429	move_mount	file system
+6430	fsopen	file system
+6431	fsconfig	file system
+6432	fsmount	file system
+6433	fspick	file system
+6434	pidfd_open	file system
+6435	clone3	process
+6436	close_range	file system
+6437	openat2	file system
+6438	pidfd_getfd	file system
+6439	faccessat2	file system
+6440	process_madvise	memory
+6441	epoll_pwait2	file system
+6442	mount_setattr	file system
+6443	quotactl_fd	file system
+6444	landlock_create_ruleset	file system
+6445	landlock_add_rule	process
+6446	landlock_restrict_self	process
+6448	process_mrelease	memory
+6449	futex_waitv	process
+6450	set_mempolicy_home_node	memory
+6451	cachestat	memory
+6452	fchmodat2	file system
+6453	map_shadow_stack	memory
+6454	futex_wake	process
+6455	futex_wait	process
+6456	futex_requeue	process
+6457	statmount	file system
+6458	listmount	file system
+6459	lsm_get_self_attr	process
+6460	lsm_set_self_attr	process
+6461	lsm_list_modules	process
+6462	mseal	memory
+6463	setxattrat	file system
+6464	getxattrat	file system
+6465	listxattrat	file system
+6466	removexattrat	file system
+6467	open_tree_attr	file system
+6468	file_getattr	file system
+6469	file_setattr	file system

@@ -5,3 +5,13 @@ area	kind	table	groups
 arm64 syscalls	os	syscalls-arm64	*
 i386 syscalls	os	syscalls-i386	*
 x86-64 syscalls	os	syscalls-x86_64	*
+Arm EABI syscalls	os	syscalls-arm	*
+MIPS o32 syscalls	os	syscalls-mips-o32	*
+MIPS n32 syscalls	os	syscalls-mips-n32	*
+MIPS n64 syscalls	os	syscalls-mips-n64	*
+RISC-V rv32 syscalls	os	syscalls-riscv32	*
+RISC-V rv64 syscalls	os	syscalls-riscv64	*
+MIPS32 Release 2 instructions	cpu	isa-mips32r2	*
+MIPS64 Release 2 instructions	cpu	isa-mips64r2	*
+RV32GC instructions	cpu	isa-rv32gc	*
+RV64GC instructions	cpu	isa-rv64gc	*

@@ -1,0 +1,376 @@
+# title: Linux system calls of the MIPS n64 ABI (64-bit MIPS, both endians)
+# source: Linux kernel arch/mips/kernel/syscalls/syscall_n64.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/mips/kernel/syscalls/syscall_n64.tbl, tag v6.18 (numbers as user space sees them: the table plus the ABI offset 5000, arch/mips/kernel/syscalls/Makefile)
+# scope: Every number the n64 table lists (5000 and up). Status is read from the n64 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+id	name	group
+5000	read	file system
+5001	write	file system
+5002	open	file system
+5003	close	file system
+5004	stat	file system
+5005	fstat	file system
+5006	lstat	file system
+5007	poll	file system
+5008	lseek	file system
+5009	mmap	memory
+5010	mprotect	memory
+5011	munmap	memory
+5012	brk	memory
+5013	rt_sigaction	signals
+5014	rt_sigprocmask	signals
+5015	ioctl	file system
+5016	pread64	file system
+5017	pwrite64	file system
+5018	readv	file system
+5019	writev	file system
+5020	access	file system
+5021	pipe	file system
+5022	_newselect	file system
+5023	sched_yield	process
+5024	mremap	memory
+5025	msync	memory
+5026	mincore	memory
+5027	madvise	memory
+5028	shmget	ipc
+5029	shmat	ipc
+5030	shmctl	ipc
+5031	dup	file system
+5032	dup2	file system
+5033	pause	signals
+5034	nanosleep	time
+5035	getitimer	time
+5036	setitimer	time
+5037	alarm	time
+5038	getpid	process
+5039	sendfile	file system
+5040	socket	net
+5041	connect	net
+5042	accept	net
+5043	sendto	net
+5044	recvfrom	net
+5045	sendmsg	net
+5046	recvmsg	net
+5047	shutdown	net
+5048	bind	net
+5049	listen	net
+5050	getsockname	net
+5051	getpeername	net
+5052	socketpair	net
+5053	setsockopt	net
+5054	getsockopt	net
+5055	clone	process
+5056	fork	process
+5057	execve	process
+5058	exit	process
+5059	wait4	process
+5060	kill	signals
+5061	uname	process
+5062	semget	ipc
+5063	semop	ipc
+5064	semctl	ipc
+5065	shmdt	ipc
+5066	msgget	ipc
+5067	msgsnd	ipc
+5068	msgrcv	ipc
+5069	msgctl	ipc
+5070	fcntl	file system
+5071	flock	process
+5072	fsync	file system
+5073	fdatasync	file system
+5074	truncate	file system
+5075	ftruncate	file system
+5076	getdents	file system
+5077	getcwd	file system
+5078	chdir	file system
+5079	fchdir	file system
+5080	rename	file system
+5081	mkdir	file system
+5082	rmdir	file system
+5083	creat	file system
+5084	link	file system
+5085	unlink	file system
+5086	symlink	file system
+5087	readlink	file system
+5088	chmod	file system
+5089	fchmod	file system
+5090	chown	file system
+5091	fchown	file system
+5092	lchown	file system
+5093	umask	file system
+5094	gettimeofday	time
+5095	getrlimit	process
+5096	getrusage	process
+5097	sysinfo	process
+5098	times	time
+5099	ptrace	process
+5100	getuid	process
+5101	syslog	process
+5102	getgid	process
+5103	setuid	process
+5104	setgid	process
+5105	geteuid	process
+5106	getegid	process
+5107	setpgid	process
+5108	getppid	process
+5109	getpgrp	process
+5110	setsid	process
+5111	setreuid	process
+5112	setregid	process
+5113	getgroups	process
+5114	setgroups	process
+5115	setresuid	process
+5116	getresuid	process
+5117	setresgid	process
+5118	getresgid	process
+5119	getpgid	process
+5120	setfsuid	file system
+5121	setfsgid	file system
+5122	getsid	process
+5123	capget	process
+5124	capset	process
+5125	rt_sigpending	signals
+5126	rt_sigtimedwait	signals
+5127	rt_sigqueueinfo	signals
+5128	rt_sigsuspend	signals
+5129	sigaltstack	signals
+5130	utime	time
+5131	mknod	file system
+5132	personality	process
+5133	ustat	file system
+5134	statfs	file system
+5135	fstatfs	file system
+5136	sysfs	file system
+5137	getpriority	process
+5138	setpriority	process
+5139	sched_setparam	process
+5140	sched_getparam	process
+5141	sched_setscheduler	process
+5142	sched_getscheduler	process
+5143	sched_get_priority_max	process
+5144	sched_get_priority_min	process
+5145	sched_rr_get_interval	process
+5146	mlock	memory
+5147	munlock	memory
+5148	mlockall	memory
+5149	munlockall	memory
+5150	vhangup	process
+5151	pivot_root	file system
+5152	_sysctl	file system
+5153	prctl	process
+5154	adjtimex	time
+5155	setrlimit	process
+5156	chroot	file system
+5157	sync	file system
+5158	acct	process
+5159	settimeofday	time
+5160	mount	file system
+5161	umount2	file system
+5162	swapon	file system
+5163	swapoff	file system
+5164	reboot	process
+5165	sethostname	process
+5166	setdomainname	process
+5167	create_module	file system
+5168	init_module	process
+5169	delete_module	process
+5170	get_kernel_syms	process
+5171	query_module	process
+5172	quotactl	file system
+5173	nfsservctl	file system
+5174	getpmsg	ipc
+5175	putpmsg	ipc
+5176	afs_syscall	file system
+5177	reserved177	process
+5178	gettid	process
+5179	readahead	memory
+5180	setxattr	file system
+5181	lsetxattr	file system
+5182	fsetxattr	file system
+5183	getxattr	file system
+5184	lgetxattr	file system
+5185	fgetxattr	file system
+5186	listxattr	file system
+5187	llistxattr	file system
+5188	flistxattr	file system
+5189	removexattr	file system
+5190	lremovexattr	file system
+5191	fremovexattr	file system
+5192	tkill	signals
+5193	reserved193	process
+5194	futex	process
+5195	sched_setaffinity	process
+5196	sched_getaffinity	process
+5197	cacheflush	memory
+5198	cachectl	memory
+5199	sysmips	process
+5200	io_setup	file system
+5201	io_destroy	file system
+5202	io_getevents	file system
+5203	io_submit	file system
+5204	io_cancel	file system
+5205	exit_group	process
+5206	lookup_dcookie	file system
+5207	epoll_create	file system
+5208	epoll_ctl	file system
+5209	epoll_wait	file system
+5210	remap_file_pages	memory
+5211	rt_sigreturn	signals
+5212	set_tid_address	process
+5213	restart_syscall	process
+5214	semtimedop	ipc
+5215	fadvise64	memory
+5216	timer_create	time
+5217	timer_settime	time
+5218	timer_gettime	time
+5219	timer_getoverrun	time
+5220	timer_delete	time
+5221	clock_settime	time
+5222	clock_gettime	time
+5223	clock_getres	time
+5224	clock_nanosleep	time
+5225	tgkill	signals
+5226	utimes	time
+5227	mbind	memory
+5228	get_mempolicy	memory
+5229	set_mempolicy	memory
+5230	mq_open	ipc
+5231	mq_unlink	ipc
+5232	mq_timedsend	ipc
+5233	mq_timedreceive	ipc
+5234	mq_notify	ipc
+5235	mq_getsetattr	ipc
+5236	vserver	process
+5237	waitid	process
+5239	add_key	keys
+5240	request_key	keys
+5241	keyctl	keys
+5242	set_thread_area	file system
+5243	inotify_init	file system
+5244	inotify_add_watch	file system
+5245	inotify_rm_watch	file system
+5246	migrate_pages	memory
+5247	openat	file system
+5248	mkdirat	file system
+5249	mknodat	file system
+5250	fchownat	file system
+5251	futimesat	process
+5252	newfstatat	file system
+5253	unlinkat	file system
+5254	renameat	file system
+5255	linkat	file system
+5256	symlinkat	file system
+5257	readlinkat	file system
+5258	fchmodat	file system
+5259	faccessat	file system
+5260	pselect6	file system
+5261	ppoll	file system
+5262	unshare	process
+5263	splice	file system
+5264	sync_file_range	file system
+5265	tee	file system
+5266	vmsplice	file system
+5267	move_pages	memory
+5268	set_robust_list	process
+5269	get_robust_list	process
+5270	kexec_load	process
+5271	getcpu	process
+5272	epoll_pwait	file system
+5273	ioprio_set	file system
+5274	ioprio_get	file system
+5275	utimensat	time
+5276	signalfd	file system
+5277	timerfd	time
+5278	eventfd	file system
+5279	fallocate	file system
+5280	timerfd_create	time
+5281	timerfd_gettime	time
+5282	timerfd_settime	time
+5283	signalfd4	file system
+5284	eventfd2	file system
+5285	epoll_create1	file system
+5286	dup3	file system
+5287	pipe2	file system
+5288	inotify_init1	file system
+5289	preadv	file system
+5290	pwritev	file system
+5291	rt_tgsigqueueinfo	signals
+5292	perf_event_open	file system
+5293	accept4	net
+5294	recvmmsg	net
+5295	fanotify_init	file system
+5296	fanotify_mark	file system
+5297	prlimit64	process
+5298	name_to_handle_at	file system
+5299	open_by_handle_at	file system
+5300	clock_adjtime	time
+5301	syncfs	file system
+5302	sendmmsg	net
+5303	setns	process
+5304	process_vm_readv	file system
+5305	process_vm_writev	file system
+5306	kcmp	process
+5307	finit_module	process
+5308	getdents64	file system
+5309	sched_setattr	process
+5310	sched_getattr	process
+5311	renameat2	file system
+5312	seccomp	process
+5313	getrandom	process
+5314	memfd_create	file system
+5315	bpf	process
+5316	execveat	process
+5317	userfaultfd	file system
+5318	membarrier	memory
+5319	mlock2	memory
+5320	copy_file_range	file system
+5321	preadv2	file system
+5322	pwritev2	file system
+5323	pkey_mprotect	memory
+5324	pkey_alloc	memory
+5325	pkey_free	memory
+5326	statx	file system
+5327	rseq	process
+5328	io_pgetevents	file system
+5424	pidfd_send_signal	signals
+5425	io_uring_setup	file system
+5426	io_uring_enter	file system
+5427	io_uring_register	file system
+5428	open_tree	file system
+5429	move_mount	file system
+5430	fsopen	file system
+5431	fsconfig	file system
+5432	fsmount	file system
+5433	fspick	file system
+5434	pidfd_open	file system
+5435	clone3	process
+5436	close_range	file system
+5437	openat2	file system
+5438	pidfd_getfd	file system
+5439	faccessat2	file system
+5440	process_madvise	memory
+5441	epoll_pwait2	file system
+5442	mount_setattr	file system
+5443	quotactl_fd	file system
+5444	landlock_create_ruleset	file system
+5445	landlock_add_rule	process
+5446	landlock_restrict_self	process
+5448	process_mrelease	memory
+5449	futex_waitv	process
+5451	cachestat	memory
+5452	fchmodat2	file system
+5453	map_shadow_stack	memory
+5454	futex_wake	process
+5455	futex_wait	process
+5456	futex_requeue	process
+5457	statmount	file system
+5458	listmount	file system
+5459	lsm_get_self_attr	process
+5460	lsm_set_self_attr	process
+5461	lsm_list_modules	process
+5462	mseal	memory
+5463	setxattrat	file system
+5464	getxattrat	file system
+5465	listxattrat	file system
+5466	removexattrat	file system
+5467	open_tree_attr	file system
+5468	file_getattr	file system
+5469	file_setattr	file system

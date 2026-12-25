@@ -1,0 +1,197 @@
+# title: RV64GC instructions (RV64IMAFDC with Zicsr and Zifencei), what the riscv64 Linux guest lifts
+# source: riscv/riscv-opcodes (BSD-3-Clause), https://github.com/riscv/riscv-opcodes/tree/a97ddb2afb310d34f681ef0e41845a4130b5decb/extensions, commit a97ddb2afb310d34f681ef0e41845a4130b5decb, the files rv_i, rv64_i, rv_m, rv64_m, rv_a, rv64_a, rv_f, rv64_f, rv_d, rv64_d, rv_c, rv64_c, rv_c_d, rv_zicsr, rv_zifencei
+# scope: Every instruction (not pseudo-instruction) of the extensions G and C give an RV64 user program. Left out: the privileged instructions (MRET, SRET, WFI, SFENCE.VMA: the kernel's), and extensions past GC (B, V, Zfa, Zicond and the rest), which a program built for rv64gc does not use. Status is read from relift's code: a mark in cpus/riscv for each instruction it lifts.
+id	name	group
+lui	LUI	I base
+auipc	AUIPC	I base
+jal	JAL	I base
+jalr	JALR	I base
+beq	BEQ	I base
+bne	BNE	I base
+blt	BLT	I base
+bge	BGE	I base
+bltu	BLTU	I base
+bgeu	BGEU	I base
+lb	LB	I base
+lh	LH	I base
+lw	LW	I base
+lbu	LBU	I base
+lhu	LHU	I base
+sb	SB	I base
+sh	SH	I base
+sw	SW	I base
+addi	ADDI	I base
+slti	SLTI	I base
+sltiu	SLTIU	I base
+xori	XORI	I base
+ori	ORI	I base
+andi	ANDI	I base
+add	ADD	I base
+sub	SUB	I base
+sll	SLL	I base
+slt	SLT	I base
+sltu	SLTU	I base
+xor	XOR	I base
+srl	SRL	I base
+sra	SRA	I base
+or	OR	I base
+and	AND	I base
+fence	FENCE	I base
+ecall	ECALL	I base
+ebreak	EBREAK	I base
+lwu	LWU	I base
+ld	LD	I base
+sd	SD	I base
+slli	SLLI	I base
+srli	SRLI	I base
+srai	SRAI	I base
+addiw	ADDIW	I base
+slliw	SLLIW	I base
+srliw	SRLIW	I base
+sraiw	SRAIW	I base
+addw	ADDW	I base
+subw	SUBW	I base
+sllw	SLLW	I base
+srlw	SRLW	I base
+sraw	SRAW	I base
+mul	MUL	M
+mulh	MULH	M
+mulhsu	MULHSU	M
+mulhu	MULHU	M
+div	DIV	M
+divu	DIVU	M
+rem	REM	M
+remu	REMU	M
+mulw	MULW	M
+divw	DIVW	M
+divuw	DIVUW	M
+remw	REMW	M
+remuw	REMUW	M
+lr.w	LR.W	A
+sc.w	SC.W	A
+amoswap.w	AMOSWAP.W	A
+amoadd.w	AMOADD.W	A
+amoxor.w	AMOXOR.W	A
+amoand.w	AMOAND.W	A
+amoor.w	AMOOR.W	A
+amomin.w	AMOMIN.W	A
+amomax.w	AMOMAX.W	A
+amominu.w	AMOMINU.W	A
+amomaxu.w	AMOMAXU.W	A
+lr.d	LR.D	A
+sc.d	SC.D	A
+amoswap.d	AMOSWAP.D	A
+amoadd.d	AMOADD.D	A
+amoxor.d	AMOXOR.D	A
+amoand.d	AMOAND.D	A
+amoor.d	AMOOR.D	A
+amomin.d	AMOMIN.D	A
+amomax.d	AMOMAX.D	A
+amominu.d	AMOMINU.D	A
+amomaxu.d	AMOMAXU.D	A
+flw	FLW	F
+fsw	FSW	F
+fmadd.s	FMADD.S	F
+fmsub.s	FMSUB.S	F
+fnmsub.s	FNMSUB.S	F
+fnmadd.s	FNMADD.S	F
+fadd.s	FADD.S	F
+fsub.s	FSUB.S	F
+fmul.s	FMUL.S	F
+fdiv.s	FDIV.S	F
+fsqrt.s	FSQRT.S	F
+fsgnj.s	FSGNJ.S	F
+fsgnjn.s	FSGNJN.S	F
+fsgnjx.s	FSGNJX.S	F
+fmin.s	FMIN.S	F
+fmax.s	FMAX.S	F
+fcvt.w.s	FCVT.W.S	F
+fcvt.wu.s	FCVT.WU.S	F
+fmv.x.w	FMV.X.W	F
+feq.s	FEQ.S	F
+flt.s	FLT.S	F
+fle.s	FLE.S	F
+fclass.s	FCLASS.S	F
+fcvt.s.w	FCVT.S.W	F
+fcvt.s.wu	FCVT.S.WU	F
+fmv.w.x	FMV.W.X	F
+fcvt.l.s	FCVT.L.S	F
+fcvt.lu.s	FCVT.LU.S	F
+fcvt.s.l	FCVT.S.L	F
+fcvt.s.lu	FCVT.S.LU	F
+fld	FLD	D
+fsd	FSD	D
+fmadd.d	FMADD.D	D
+fmsub.d	FMSUB.D	D
+fnmsub.d	FNMSUB.D	D
+fnmadd.d	FNMADD.D	D
+fadd.d	FADD.D	D
+fsub.d	FSUB.D	D
+fmul.d	FMUL.D	D
+fdiv.d	FDIV.D	D
+fsqrt.d	FSQRT.D	D
+fsgnj.d	FSGNJ.D	D
+fsgnjn.d	FSGNJN.D	D
+fsgnjx.d	FSGNJX.D	D
+fmin.d	FMIN.D	D
+fmax.d	FMAX.D	D
+fcvt.s.d	FCVT.S.D	D
+fcvt.d.s	FCVT.D.S	D
+feq.d	FEQ.D	D
+flt.d	FLT.D	D
+fle.d	FLE.D	D
+fclass.d	FCLASS.D	D
+fcvt.w.d	FCVT.W.D	D
+fcvt.wu.d	FCVT.WU.D	D
+fcvt.d.w	FCVT.D.W	D
+fcvt.d.wu	FCVT.D.WU	D
+fcvt.l.d	FCVT.L.D	D
+fcvt.lu.d	FCVT.LU.D	D
+fmv.x.d	FMV.X.D	D
+fcvt.d.l	FCVT.D.L	D
+fcvt.d.lu	FCVT.D.LU	D
+fmv.d.x	FMV.D.X	D
+c.addi4spn	C.ADDI4SPN	C
+c.lw	C.LW	C
+c.sw	C.SW	C
+c.nop	C.NOP	C
+c.addi	C.ADDI	C
+c.li	C.LI	C
+c.addi16sp	C.ADDI16SP	C
+c.lui	C.LUI	C
+c.andi	C.ANDI	C
+c.sub	C.SUB	C
+c.xor	C.XOR	C
+c.or	C.OR	C
+c.and	C.AND	C
+c.j	C.J	C
+c.beqz	C.BEQZ	C
+c.bnez	C.BNEZ	C
+c.lwsp	C.LWSP	C
+c.jr	C.JR	C
+c.mv	C.MV	C
+c.ebreak	C.EBREAK	C
+c.jalr	C.JALR	C
+c.add	C.ADD	C
+c.swsp	C.SWSP	C
+c.ld	C.LD	C
+c.sd	C.SD	C
+c.addiw	C.ADDIW	C
+c.srli	C.SRLI	C
+c.srai	C.SRAI	C
+c.subw	C.SUBW	C
+c.addw	C.ADDW	C
+c.slli	C.SLLI	C
+c.ldsp	C.LDSP	C
+c.sdsp	C.SDSP	C
+c.fld	C.FLD	C with D
+c.fsd	C.FSD	C with D
+c.fldsp	C.FLDSP	C with D
+c.fsdsp	C.FSDSP	C with D
+csrrw	CSRRW	Zicsr
+csrrs	CSRRS	Zicsr
+csrrc	CSRRC	Zicsr
+csrrwi	CSRRWI	Zicsr
+csrrsi	CSRRSI	Zicsr
+csrrci	CSRRCI	Zicsr
+fence.i	FENCE.I	Zifencei

@@ -1,0 +1,216 @@
+# title: MIPS64 Release 2 user-mode instructions (what the MIPS n32 and n64 Linux guests lift), by the manual's instruction tables
+# source: MIPS Architecture For Programmers Volume II-A: The MIPS64 Instruction Set, MD00087 revision 5.04 (2013-12-11), section 3.2 tables 3.1 to 3.17, https://s3-eu-west-1.amazonaws.com/downloads-mips/documents/MD00087-2B-MIPS64BIS-AFP-05.04.pdf, sha256 a20b00c06530e9f03e045963ddd304d0e850d0be33882061ae55b7d77eb8e3c3
+# scope: Every mnemonic of the CPU and FPU tables (3.1 to 3.17) that Release 2 user code can run, the 64-bit FPU (FR=1) and paired-single forms included; a .fmt mnemonic stands for each of its formats. Left out: the Release 3.03 EVA forms, the Release 2.6 PAUSE, JALX (microMIPS and MIPS16e only), the coprocessor 2 tables (no COP2 on a Linux user CPU), the privileged and EJTAG tables (the kernel's). Status is read from relift's code: a mark in the CPU profile that lifts the mnemonic.
+id	name	group
+add	Add Word	CPU Arithmetic Instructions
+addi	Add Immediate Word	CPU Arithmetic Instructions
+addiu	Add Immediate Unsigned Word	CPU Arithmetic Instructions
+addu	Add Unsigned Word	CPU Arithmetic Instructions
+clo	Count Leading Ones in Word	CPU Arithmetic Instructions
+clz	Count Leading Zeros in Word	CPU Arithmetic Instructions
+dadd	Doubleword Add	CPU Arithmetic Instructions
+daddi	Doubleword Add immediate	CPU Arithmetic Instructions
+daddiu	Doubleword Add Immediate Unsigned	CPU Arithmetic Instructions
+daddu	Doubleword Add Unsigned	CPU Arithmetic Instructions
+dclo	Count Leading Ones in Doubleword	CPU Arithmetic Instructions
+dclz	Count Leading Zeros in Doubleword	CPU Arithmetic Instructions
+ddiv	Doubleword Divide	CPU Arithmetic Instructions
+ddivu	Doubleword Divide Unsigned	CPU Arithmetic Instructions
+div	Divide Word	CPU Arithmetic Instructions
+divu	Divide Unsigned Word	CPU Arithmetic Instructions
+dmult	Doubleword Multiply	CPU Arithmetic Instructions
+dmultu	Doubleword Multiply Unsigned	CPU Arithmetic Instructions
+dsub	Doubleword Subtract	CPU Arithmetic Instructions
+dsubu	Doubleword Subtract Unsigned	CPU Arithmetic Instructions
+madd	Multiply and Add Word to Hi, Lo	CPU Arithmetic Instructions
+maddu	Multiply and Add Unsigned Word to Hi, Lo	CPU Arithmetic Instructions
+msub	Multiply and Subtract Word to Hi, Lo	CPU Arithmetic Instructions
+msubu	Multiply and Subtract Unsigned Word to Hi, Lo	CPU Arithmetic Instructions
+mul	Multiply Word to GPR	CPU Arithmetic Instructions
+mult	Multiply Word	CPU Arithmetic Instructions
+multu	Multiply Unsigned Word	CPU Arithmetic Instructions
+seb	Sign-Extend Byte	CPU Arithmetic Instructions
+seh	Sign-Extend Halftword	CPU Arithmetic Instructions
+slt	Set on Less Than	CPU Arithmetic Instructions
+slti	Set on Less Than Immediate	CPU Arithmetic Instructions
+sltiu	Set on Less Than Immediate Unsigned	CPU Arithmetic Instructions
+sltu	Set on Less Than Unsigned	CPU Arithmetic Instructions
+sub	Subtract Word	CPU Arithmetic Instructions
+subu	Subtract Unsigned Word	CPU Arithmetic Instructions
+b	Unconditional Branch	CPU Branch and Jump Instructions
+bal	Branch and Link	CPU Branch and Jump Instructions
+beq	Branch on Equal	CPU Branch and Jump Instructions
+bgez	Branch on Greater Than or Equal to Zero	CPU Branch and Jump Instructions
+bgezal	Branch on Greater Than or Equal to Zero and Link	CPU Branch and Jump Instructions
+bgtz	Branch on Greater Than Zero	CPU Branch and Jump Instructions
+blez	Branch on Less Than or Equal to Zero	CPU Branch and Jump Instructions
+bltz	Branch on Less Than Zero	CPU Branch and Jump Instructions
+bltzal	Branch on Less Than Zero and Link	CPU Branch and Jump Instructions
+bne	Branch on Not Equal	CPU Branch and Jump Instructions
+j	Jump	CPU Branch and Jump Instructions
+jal	Jump and Link	CPU Branch and Jump Instructions
+jalr	Jump and Link Register	CPU Branch and Jump Instructions
+jalr.hb	Jump and Link Register with Hazard Barrier	CPU Branch and Jump Instructions
+jr	Jump Register	CPU Branch and Jump Instructions
+jr.hb	Jump Register with Hazard Barrier	CPU Branch and Jump Instructions
+ehb	Execution Hazard Barrier	CPU Instruction Control Instructions
+nop	No Operation	CPU Instruction Control Instructions
+ssnop	Superscalar No Operation	CPU Instruction Control Instructions
+lb	Load Byte	CPU Load, Store, and Memory Control Instructions
+lbu	Load Byte Unsigned	CPU Load, Store, and Memory Control Instructions
+ld	Load Doubleword	CPU Load, Store, and Memory Control Instructions
+ldl	Load Doubleword LEft	CPU Load, Store, and Memory Control Instructions
+ldr	Load Doubleword Right	CPU Load, Store, and Memory Control Instructions
+lh	Load Halfword	CPU Load, Store, and Memory Control Instructions
+lhu	Load Halfword Unsigned	CPU Load, Store, and Memory Control Instructions
+ll	Load Linked Word	CPU Load, Store, and Memory Control Instructions
+lld	Load Linked Doubleword	CPU Load, Store, and Memory Control Instructions
+lw	Load Word	CPU Load, Store, and Memory Control Instructions
+lwl	Load Word Left	CPU Load, Store, and Memory Control Instructions
+lwr	Load Word Right	CPU Load, Store, and Memory Control Instructions
+lwu	Load Word Unsigned	CPU Load, Store, and Memory Control Instructions
+pref	Prefetch	CPU Load, Store, and Memory Control Instructions
+sb	Store Byte	CPU Load, Store, and Memory Control Instructions
+sc	Store Conditional Word	CPU Load, Store, and Memory Control Instructions
+scd	Store Conditional Doubleword	CPU Load, Store, and Memory Control Instructions
+sd	Store Doubleword	CPU Load, Store, and Memory Control Instructions
+sdl	Store Doubleword LEft	CPU Load, Store, and Memory Control Instructions
+sdr	Store Doubleword Right	CPU Load, Store, and Memory Control Instructions
+sh	Store Halfword	CPU Load, Store, and Memory Control Instructions
+sw	Store Word	CPU Load, Store, and Memory Control Instructions
+swl	Store Word Left	CPU Load, Store, and Memory Control Instructions
+swr	Store Word Right	CPU Load, Store, and Memory Control Instructions
+sync	Synchronize Shared Memory	CPU Load, Store, and Memory Control Instructions
+synci	Synchronize Caches to Make Instruction Writes Effective	CPU Load, Store, and Memory Control Instructions
+and	And	CPU Logical Instructions
+andi	And Immediate	CPU Logical Instructions
+lui	Load Upper Immediate	CPU Logical Instructions
+nor	Not Or	CPU Logical Instructions
+or	Or	CPU Logical Instructions
+ori	Or Immediate	CPU Logical Instructions
+xor	Exclusive Or	CPU Logical Instructions
+xori	Exclusive Or Immediate	CPU Logical Instructions
+dext	Doubleword Extract Bit Field	CPU Insert/Extract Instructions
+dextm	Doubleword Extract Bit Field Middle	CPU Insert/Extract Instructions
+dextu	Doubleword Extract Bit Field Upper	CPU Insert/Extract Instructions
+dins	Doubleword Insert Bit Field	CPU Insert/Extract Instructions
+dinsm	Doubleword Insert Bit Field Middle	CPU Insert/Extract Instructions
+dinsu	Doubleword Insert Bit Field Upper	CPU Insert/Extract Instructions
+dsbh	Doubleword Swap Bytes Within Halfwords	CPU Insert/Extract Instructions
+dshd	Doubleword Swap Halfwords Within Doublewords	CPU Insert/Extract Instructions
+ext	Extract Bit Field	CPU Insert/Extract Instructions
+ins	Insert Bit Field	CPU Insert/Extract Instructions
+wsbh	Word Swap Bytes Within Halfwords	CPU Insert/Extract Instructions
+mfhi	Move From HI Register	CPU Move Instructions
+mflo	Move From LO Register	CPU Move Instructions
+movf	Move Conditional on Floating Point False	CPU Move Instructions
+movn	Move Conditional on Not Zero	CPU Move Instructions
+movt	Move Conditional on Floating Point True	CPU Move Instructions
+movz	Move Conditional on Zero	CPU Move Instructions
+mthi	Move To HI Register	CPU Move Instructions
+mtlo	Move To LO Register	CPU Move Instructions
+rdhwr	Read Hardware Register	CPU Move Instructions
+drotr	Doubleword Rotate Right	CPU Shift Instructions
+drotr32	Doubleword Rotate Right Plus 32	CPU Shift Instructions
+drotrv	Doubleword Rotate Right Variable	CPU Shift Instructions
+dsll	Doubleword Shift Left Logical	CPU Shift Instructions
+dsll32	Doubleword Shift Left Logical Plus 32	CPU Shift Instructions
+dsllv	Doubleword Shift Left Logical Variable	CPU Shift Instructions
+dsra	Doubleword Shift Right Arithmetic	CPU Shift Instructions
+dsra32	Doubleword Shift Right Arithmetic Plus 32	CPU Shift Instructions
+dsrav	Doubleword Shift Right Arithmetic Variable	CPU Shift Instructions
+dsrl	Doubleword Shift Right Logical	CPU Shift Instructions
+dsrl32	Doubleword Shift Right Logical Plus 32	CPU Shift Instructions
+dsrlv	Doubleword Shift Right Logical Variable	CPU Shift Instructions
+rotr	Rotate Word Right	CPU Shift Instructions
+rotrv	Rotate Word Right Variable	CPU Shift Instructions
+sll	Shift Word Left Logical	CPU Shift Instructions
+sllv	Shift Word Left Logical Variable	CPU Shift Instructions
+sra	Shift Word Right Arithmetic	CPU Shift Instructions
+srav	Shift Word Right Arithmetic Variable	CPU Shift Instructions
+srl	Shift Word Right Logical	CPU Shift Instructions
+srlv	Shift Word Right Logical Variable	CPU Shift Instructions
+break	Breakpoint	CPU Trap Instructions
+syscall	System Call	CPU Trap Instructions
+teq	Trap if Equal	CPU Trap Instructions
+teqi	Trap if Equal Immediate	CPU Trap Instructions
+tge	Trap if Greater or Equal	CPU Trap Instructions
+tgei	Trap if Greater of Equal Immediate	CPU Trap Instructions
+tgeiu	Trap if Greater or Equal Immediate Unsigned	CPU Trap Instructions
+tgeu	Trap if Greater or Equal Unsigned	CPU Trap Instructions
+tlt	Trap if Less Than	CPU Trap Instructions
+tlti	Trap if Less Than Immediate	CPU Trap Instructions
+tltiu	Trap if Less Than Immediate Unsigned	CPU Trap Instructions
+tltu	Trap if Less Than Unsigned	CPU Trap Instructions
+tne	Trap if Not Equal	CPU Trap Instructions
+tnei	Trap if Not Equal Immediate	CPU Trap Instructions
+beql	Branch on Equal Likely	Obsolete CPU Branch Instructions
+bgezall	Branch on Greater Than or Equal to Zero and Link Likely	Obsolete CPU Branch Instructions
+bgezl	Branch on Greater Than or Equal to Zero Likely	Obsolete CPU Branch Instructions
+bgtzl	Branch on Greater Than Zero Likely	Obsolete CPU Branch Instructions
+blezl	Branch on Less Than or Equal to Zero Likely	Obsolete CPU Branch Instructions
+bltzall	Branch on Less Than Zero and Link Likely	Obsolete CPU Branch Instructions
+bltzl	Branch on Less Than Zero Likely	Obsolete CPU Branch Instructions
+bnel	Branch on Not Equal Likely	Obsolete CPU Branch Instructions
+abs.fmt	Floating Point Absolute Value	FPU Arithmetic Instructions
+add.fmt	Floating Point Add	FPU Arithmetic Instructions
+div.fmt	Floating Point Divide	FPU Arithmetic Instructions
+madd.fmt	Floating Point Multiply Add	FPU Arithmetic Instructions
+msub.fmt	Floating Point Multiply Subtract	FPU Arithmetic Instructions
+mul.fmt	Floating Point Multiply	FPU Arithmetic Instructions
+neg.fmt	Floating Point Negate	FPU Arithmetic Instructions
+nmadd.fmt	Floating Point Negative Multiply Add	FPU Arithmetic Instructions
+nmsub.fmt	Floating Point Negative Multiply Subtract	FPU Arithmetic Instructions
+recip.fmt	Reciprocal Approximation	FPU Arithmetic Instructions
+rsqrt.fmt	Reciprocal Square Root Approximation	FPU Arithmetic Instructions
+sqrt.fmt	Floating Point Square Root	FPU Arithmetic Instructions
+sub.fmt	Floating Point Subtract	FPU Arithmetic Instructions
+bc1f	Branch on FP False	FPU Branch Instructions
+bc1t	Branch on FP True	FPU Branch Instructions
+c.cond.fmt	Floating Point Compare	FPU Compare Instructions
+alnv.ps	Floating Point Align Variable	FPU Convert Instructions
+ceil.l.fmt	Floating Point Ceiling Convert to Long Fixed Point	FPU Convert Instructions
+ceil.w.fmt	Floating Point Ceiling Convert to Word Fixed Point	FPU Convert Instructions
+cvt.d.fmt	Floating Point Convert to Double Floating Point	FPU Convert Instructions
+cvt.l.fmt	Floating Point Convert to Long Fixed Point	FPU Convert Instructions
+cvt.ps.s	Floating Point Convert Pair to Paired Single	FPU Convert Instructions
+cvt.s.pl	Floating Point Convert Pair Lower to Single Floating Point	FPU Convert Instructions
+cvt.s.pu	Floating Point Convert Pair Upper to Single Floating Point	FPU Convert Instructions
+cvt.s.fmt	Floating Point Convert to Single Floating Point	FPU Convert Instructions
+cvt.w.fmt	Floating Point Convert to Word Fixed Point	FPU Convert Instructions
+floor.l.fmt	Floating Point Floor Convert to Long Fixed Point	FPU Convert Instructions
+floor.w.fmt	Floating Point Floor Convert to Word Fixed Point	FPU Convert Instructions
+pll.ps	Pair Lower Lower	FPU Convert Instructions
+plu.ps	Pair Lower Upper	FPU Convert Instructions
+pul.ps	Pair Upper Lower	FPU Convert Instructions
+puu.ps	Pair Upper Upper	FPU Convert Instructions
+round.l.fmt	Floating Point Round to Long Fixed Point	FPU Convert Instructions
+round.w.fmt	Floating Point Round to Word Fixed Point	FPU Convert Instructions
+trunc.l.fmt	Floating Point Truncate to Long Fixed Point	FPU Convert Instructions
+trunc.w.fmt	Floating Point Truncate to Word Fixed Point	FPU Convert Instructions
+ldc1	Load Doubleword to Floating Point	FPU Load, Store, and Memory Control Instructions
+ldxc1	Load Doubleword Indexed to Floating Point	FPU Load, Store, and Memory Control Instructions
+luxc1	Load Doubleword Indexed Unaligned to Floating Point	FPU Load, Store, and Memory Control Instructions
+lwc1	Load Word to Floating Point	FPU Load, Store, and Memory Control Instructions
+lwxc1	Load Word Indexed to Floating Point	FPU Load, Store, and Memory Control Instructions
+prefx	Prefetch Indexed	FPU Load, Store, and Memory Control Instructions
+sdc1	Store Doubleword from Floating Point	FPU Load, Store, and Memory Control Instructions
+sdxc1	Store Doubleword Indexed from Floating Point	FPU Load, Store, and Memory Control Instructions
+suxc1	Store Doubleword Indexed Unaligned from Floating Point	FPU Load, Store, and Memory Control Instructions
+swc1	Store Word from Floating Point	FPU Load, Store, and Memory Control Instructions
+swxc1	Store Word Indexed from Floating Point	FPU Load, Store, and Memory Control Instructions
+cfc1	Move Control Word from Floating Point	FPU Move Instructions
+ctc1	Move Control Word to Floating Point	FPU Move Instructions
+dmfc1	Doubleword Move from Floating Point	FPU Move Instructions
+dmtc1	Doubleword Move to Floating Point	FPU Move Instructions
+mfc1	Move Word from Floating Point	FPU Move Instructions
+mfhc1	Move Word from High Half of Floating Point Register	FPU Move Instructions
+mov.fmt	Floating Point Move	FPU Move Instructions
+movf.fmt	Floating Point Move Conditional on Floating Point False	FPU Move Instructions
+movn.fmt	Floating Point Move Conditional on Not Zero	FPU Move Instructions
+movt.fmt	Floating Point Move Conditional on Floating Point True	FPU Move Instructions
+movz.fmt	Floating Point Move Conditional on Zero	FPU Move Instructions
+mtc1	Move Word to Floating Point	FPU Move Instructions
+mthc1	Move Word to High Half of Floating Point Register	FPU Move Instructions
+bc1fl	Branch on FP False Likely	Obsolete FPU Branch Instructions
+bc1tl	Branch on FP True Likely	Obsolete FPU Branch Instructions

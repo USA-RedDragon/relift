@@ -14,3 +14,9 @@ syscalls-x86_64	partial	98	fills only the user CPU time; every other field is ze
 syscalls-x86_64	n/a	134 156 174 177 178 180 181 182 183 184 185 205 211 212 214 215 236	the kernel returns ENOSYS for this number at all times
 syscalls-x86_64	partial	273	accepted and ignored (returns 0); the robust list is not walked at thread exit
 syscalls-x86_64	n/a	335	used only by the kernel's uprobe return trampoline
+syscalls-arm	n/a	134 149 169 249 313	the kernel returns ENOSYS for this number at all times
+syscalls-mips-o32	n/a	4017 4018 4028 4031 4032 4035 4044 4048 4053 4056 4058 4059 4082 4084 4098 4101 4109 4110 4112 4113 4123 4127 4130 4134 4137 4150 4153 4187 4189 4208 4209 4221 4247 4277 4318	the kernel returns ENOSYS for this number at all times
+syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 6240 6281	the kernel returns ENOSYS for this number at all times
+syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
+syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
