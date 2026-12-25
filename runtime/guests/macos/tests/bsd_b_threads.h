@@ -10,6 +10,7 @@
 #include "bsd_b_cases.h"
 #include "mac_priv.h"
 #include "mach_ipc.h"
+#include "mach_vm.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -327,14 +328,238 @@ static void bt_thread_contract(bt_env *e)
         bt_pjoin(h);
 }
 
+/** @brief A work item the drivers' workqueue runs, and the queue of them. */
+typedef struct bt_wqitem {
+    void (*fn)(void *);
+    void *arg;
+    int done;
+} bt_wqitem;
+
+enum { BT_WQ_ITEMS = 1024, BT_WQ_LOG = 4096 };
+static bt_wqitem *bt_wq_q[BT_WQ_ITEMS];
+static int bt_wq_tail, bt_wq_head;
+
+/** @brief What one start of a worker got: the six argument registers, sp and the TSD base. */
+typedef struct bt_wqlog {
+    uint64_t r[8];
+} bt_wqlog;
+
+static bt_wqlog bt_wq_log[BT_WQ_LOG];
+static int bt_wq_nlog;
+
+/** @brief Calls the BSD call nr with up to four arguments through the ISA's trap on the calling guest thread's context,
+ * as libpthread's stubs do; the trap's own return (RL_PENDING when the call ends the run). */
+static uint64_t bt_trap_call(rl_ctx *c, uint8_t *mem, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{
+#if defined(RL_MAC_X64)
+    c->r[RL_X64_RDI] = a0;
+    c->r[RL_X64_RSI] = a1;
+    c->r[RL_X64_RDX] = a2;
+    c->r[RL_X64_R10] = a3;
+    c->r[RL_X64_RAX] = 0x2000000u | nr;
+    return (uint64_t)rl_x64_trap(c, mem, RL_X64_TRAP_SYSCALL);
+#else
+    c->x[0] = a0;
+    c->x[1] = a1;
+    c->x[2] = a2;
+    c->x[3] = a3;
+    c->x[16] = nr;
+    return (uint64_t)rl_svc(c, mem, 0x80);
+#endif
+}
+
+/** @brief The registered workqueue start, as libpthread's _pthread_wqthread uses it: logs what it got, ends the thread
+ * for the kevent count -1, else runs queued items until none is left and parks with WQOPS_THREAD_RETURN. */
+static uint64_t bt_wq_start(rl_ctx *c, uint8_t *mem)
+{
+#if defined(RL_MAC_X64)
+    rl_x64_regs x;
+    rl_x64_regs_get(c, &x);
+    const uint64_t got[8] = { x.r[RL_X64_RDI], x.r[RL_X64_RSI], x.r[RL_X64_RDX], x.r[RL_X64_RCX],
+                              x.r[RL_X64_R8],  x.r[RL_X64_R9],  x.r[RL_X64_RSP], x.gs_base };
+#else
+    const uint64_t got[8] = { c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5], c->sp, c->tpidrro_el0 };
+#endif
+    int at = __atomic_fetch_add(&bt_wq_nlog, 1, __ATOMIC_SEQ_CST);
+    if (at < BT_WQ_LOG)
+        memcpy(bt_wq_log[at].r, got, sizeof got);
+    bt_guest_ctx = c;
+    bt_my_port = (uint32_t)got[1];
+    if ((int64_t)got[5] == -1)
+        return bt_trap_call(c, mem, 361, 0, 0, got[1], 0);
+    for (;;) {
+        int h = __atomic_load_n(&bt_wq_head, __ATOMIC_SEQ_CST);
+        if (h >= __atomic_load_n(&bt_wq_tail, __ATOMIC_SEQ_CST))
+            break;
+        if (!__atomic_compare_exchange_n(&bt_wq_head, &h, h + 1, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+            continue;
+        bt_wqitem *it = bt_wq_q[h % BT_WQ_ITEMS];
+        it->fn(it->arg);
+        __atomic_add_fetch(&it->done, 1, __ATOMIC_SEQ_CST);
+    }
+    return bt_trap_call(c, mem, 368, 0x4, 0, 0, 0);
+}
+
+/** @brief Queues it and asks the workqueue for one thread at pp, as libdispatch's dispatch_async does. */
+static int64_t bt_wq_push(bt_env *e, bt_wqitem *it, uint64_t pp)
+{
+    int t = bt_wq_tail;
+    bt_wq_q[t % BT_WQ_ITEMS] = it;
+    __atomic_store_n(&bt_wq_tail, t + 1, __ATOMIC_SEQ_CST);
+    return e->sys(368, 0x20, 0, 1, pp, 0, 0);
+}
+
+static bool bt_wq_wait(const bt_wqitem *it)
+{
+    for (int i = 0; i < 10000 && !__atomic_load_n(&it->done, __ATOMIC_SEQ_CST); i++)
+        bt_nap();
+    return __atomic_load_n(&it->done, __ATOMIC_SEQ_CST) != 0;
+}
+
+static void bt_wq_run(void (*fn)(void *), void *arg)
+{
+    bt_wqitem it = { fn, arg, 0 };
+    bt_pthread_env->sys(367, 0, 0, 0, 0, 0, 0);
+    if (bt_wq_push(bt_pthread_env, &it, 0x8ff) != 0 || !bt_wq_wait(&it))
+        bt_pthread_env->failures++;
+}
+
+static void bt_wq_count(void *p) { __atomic_add_fetch((int *)p, 1, __ATOMIC_SEQ_CST); }
+
+typedef struct bt_wqbar {
+    int arrived;
+    int need;
+    bool late;
+} bt_wqbar;
+
+static void bt_wq_barrier(void *p)
+{
+    bt_wqbar *b = p;
+    __atomic_add_fetch(&b->arrived, 1, __ATOMIC_SEQ_CST);
+    int i = 0;
+    while (__atomic_load_n(&b->arrived, __ATOMIC_SEQ_CST) < b->need && i++ < 5000)
+        bt_nap();
+    if (i > 5000)
+        b->late = true;
+}
+
+/** @brief The stack layout the kext gives a worker: the guard page, 512 KiB of stack, then the pthread. */
+#if defined(RL_MAC_X64)
+#define BT_PTHREAD_T_OFFSET 0
+#else
+#define BT_PTHREAD_T_OFFSET (12 * 1024)
+#endif
+
+/**
+ * @brief The workqueue's contract that only the layer shows: workq_open and workq_kernreturn before registration and
+ * thread requests before workq_open are EINVAL; 300 items queued one request each all run exactly once on workers;
+ * the signals workers may keep blocked add up, per-thread ones refused; 8 items that wait for each other all run at
+ * once on 8 workers; each start has the pthread, the worker's own
+ * thread port, the stack's low end (512 KiB and PTHREAD_T_OFFSET below the pthread), no kevents, the upcall flags (the
+ * request's QoS, NEWSPI, PRIO_QOS, OVERCOMMIT for an overcommit request; TSD_BASE_SET the first time, REUSE after a
+ * park), sp at the pthread and the TSD base at the pthread's TSD; the stack is tagged VM_MEMORY_STACK; a parked worker
+ * past its idle time is started once more with the kevent count -1 at legacy QoS or below, ends, and its stack goes.
+ */
+static void bt_workq_contract(bt_env *e)
+{
+    BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(368, 0x10, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_pthread_register(e, NULL), 0x400011df);
+    BT_EQ(e, e->sys(368, 0x20, 0, 1, 0x8ff, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(368, 0x80, 0, 0x8ff, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(478, 0x4000, 1u << 1, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(478, 0x4000, 1u << 3, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(478, 0x4000, 1u << 19, 0, 0, 0, 0), 0);
+    BT_EQ(e, mac_workq_allowed_sigmask(), (1u << 1) | (1u << 19));
+    bt_wq_head = bt_wq_tail = 0;
+    bt_wq_nlog = 0;
+    enum { N = 300, CONC = 8 };
+    static bt_wqitem items[N];
+    int count = 0;
+    for (int i = 0; i < N; i++) {
+        items[i] = (bt_wqitem){ bt_wq_count, &count, 0 };
+        BT_EQ(e, bt_wq_push(e, &items[i], i % 7 == 0 ? 0x800008ffu : 0x8ff), 0);
+    }
+    for (int i = 0; i < N; i++)
+        BT_EXPECT(e, bt_wq_wait(&items[i]));
+    BT_EQ(e, __atomic_load_n(&count, __ATOMIC_SEQ_CST), N);
+    for (int i = 0; i < N; i++)
+        BT_EQ(e, items[i].done, 1);
+    bt_wqbar bar = { 0, CONC, false };
+    static bt_wqitem conc[CONC];
+    for (int i = 0; i < CONC; i++) {
+        conc[i] = (bt_wqitem){ bt_wq_barrier, &bar, 0 };
+        BT_EQ(e, bt_wq_push(e, &conc[i], 0x8ff), 0);
+    }
+    for (int i = 0; i < CONC; i++)
+        BT_EXPECT(e, bt_wq_wait(&conc[i]));
+    BT_EXPECT(e, !bar.late);
+    BT_EXPECT(e, mac_workq_workers() >= CONC);
+    int nlog = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST);
+    BT_EXPECT(e, nlog > 0 && nlog < BT_WQ_LOG);
+    uint32_t main_port = (uint32_t)e->trap(27, 0);
+    uint32_t ports[64];
+    int nports = 0;
+    bool overcommit = false;
+    for (int i = 0; i < nlog && i < BT_WQ_LOG; i++) {
+        const uint64_t *r = bt_wq_log[i].r;
+        uint32_t flags = (uint32_t)r[4];
+        BT_EQ(e, r[0] - r[2], 512 * 1024 + BT_PTHREAD_T_OFFSET);
+        BT_EQ(e, r[3], 0);
+        BT_EQ(e, r[5], 0);
+        BT_EQ(e, r[6], r[0] & ~15ull);
+        BT_EQ(e, r[7], r[0] + BT_TSD_OFFSET);
+        BT_EQ(e, flags & 0x4fffu, 0x4004u);
+        BT_EQ(e, flags & 0x40000u, 0x40000u);
+        BT_EXPECT(e, (uint32_t)r[1] != 0 && (uint32_t)r[1] != main_port);
+        overcommit |= (flags & 0x10000u) != 0;
+        int k = 0;
+        while (k < nports && ports[k] != (uint32_t)r[1])
+            k++;
+        if (k == nports) {
+            BT_EQ(e, flags & 0x220000u, 0x200000u);
+            if (nports < 64)
+                ports[nports++] = (uint32_t)r[1];
+        } else {
+            BT_EQ(e, flags & 0x220000u, 0x020000u);
+        }
+    }
+    BT_EXPECT(e, overcommit);
+    BT_EXPECT(e, nports >= CONC);
+    uint64_t at = bt_wq_log[0].r[2];
+    mac_vm_info info;
+    memset(&info, 0, sizeof info);
+    BT_EQ(e, mac_vm_region(&at, 0, &info), 0);
+    BT_EQ(e, info.tag, 30);
+    BT_EXPECT(e, !mac_user_span(bt_wq_log[0].r[2] - MAC_PAGE, 8, RL_VM_R));
+    mac_workq_set_idle_ns(20000000);
+    for (int i = 0; i < 5000 && (mac_workq_workers() || mac_thread_b_live()); i++)
+        bt_nap();
+    BT_EQ(e, mac_workq_workers(), 0);
+    BT_EQ(e, mac_thread_b_live(), 0);
+    int ends = 0, total = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST);
+    for (int i = nlog; i < total && i < BT_WQ_LOG; i++) {
+        const uint64_t *r = bt_wq_log[i].r;
+        if ((int64_t)r[5] != -1)
+            continue;
+        ends++;
+        BT_EXPECT(e, ((uint32_t)r[4] & 0xfffu) <= 4);
+        BT_EQ(e, (uint32_t)r[4] & 0x20000u, 0x20000u);
+    }
+    BT_EQ(e, ends, nports);
+    BT_EXPECT(e, !mac_user_span(bt_wq_log[0].r[2], 8, RL_VM_R));
+}
+
 /** @brief Puts the thread starts into the dispatch table as lifted entries (flat, or code windows on x86_64). */
 static int bt_code_register(void)
 {
-    static const rl_fn_entry fns[] = { { BT_THREADSTART, 4, 0, bt_thread_start } };
+    static const rl_fn_entry fns[] = { { BT_THREADSTART, 4, 0, bt_thread_start }, { BT_WQTHREAD, 4, 0, bt_wq_start } };
     static rl_unit u;
     u.abi_version = RL_ABI_VERSION;
     u.ctx_size = sizeof(rl_ctx);
-    u.fn_count = 1;
+    u.fn_count = 2;
     u.fns = fns;
     u.name = "bsd-b-threads";
     const rl_unit *list[] = { &u };

@@ -126,8 +126,10 @@ int mac_host_dir(int64_t dirfd);
 /** @brief The *at calls, lchown, renameatx_np and preadv/pwritev (sys_b_at.c): -1 for a number it does not take. */
 int mac_sys_b_at(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 
-/** @brief A guest thread's BSD state (sys_b_proc.c): its Mach thread object, cancellation flags (xnu's UT_* bits)
- * and override identity. */
+struct mac_worker;
+
+/** @brief A guest thread's BSD state (sys_b_proc.c): its Mach thread object, cancellation flags (xnu's UT_* bits),
+ * override identity, QoS class and, for a workqueue thread, its worker (sys_b_workq.c). */
 typedef struct mac_bthread {
     bool used;
     bool assumed;
@@ -138,6 +140,7 @@ typedef struct mac_bthread {
     uint32_t port;
     uint32_t qos;
     uint64_t object;
+    struct mac_worker *worker;
 } mac_bthread;
 
 /** @brief The calling thread's record, made for the main thread (object 0) on first use. */
@@ -164,16 +167,40 @@ int mac_sys_b_thread(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2],
 /** @brief Forgets the process's registration and threads, as a new process starts (sys_b_thread.c). */
 void mac_thread_b_reset(void);
 
-/** @brief Whether bsdthread_register ran; the workqueue thread start and TSD offset it gave. */
-bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset);
+/** @brief Whether bsdthread_register ran; the workqueue thread start, TSD offset and pthread size it gave. */
+bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset, uint32_t *pthsize);
 
 /** @brief Sets a new thread's context to start at pc with the six arguments a in the ISA's argument registers, stack
  * sp and TSD base tsd (TPIDRRO_EL0 or the GS base). */
 void mac_thread_b_entry(rl_ctx *c, uint64_t pc, const uint64_t a[6], uint64_t sp, uint64_t tsd);
 
-/** @brief Starts runtime thread rt (its context set, its port object and name from mac_thread_adopt, QoS class qos)
- * on a host thread of its own at pc; 0 or the Darwin errno. */
-int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uint64_t pc, uint32_t qos);
+/** @brief Starts runtime thread rt (its context set, its port object and name from mac_thread_adopt, QoS class qos,
+ * the workqueue's worker or NULL) on a host thread of its own at pc; 0 or the Darwin errno. */
+int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uint64_t pc, uint32_t qos,
+                       struct mac_worker *worker);
+
+/** @brief workq_open, workq_kernreturn and bsdthread_ctl (sys_b_workq.c): 78 for a number it does not take; *pend set
+ * when a worker parks (its run ends). */
+int mac_sys_b_workq(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
+
+/** @brief The worker of bt ended its run with WQOPS_THREAD_RETURN: waits for its next request (or its idle end) and
+ * sets its context to enter the workqueue start again at *pc. False when bt is no parking worker. */
+bool mac_workq_park(rl_ctx *c, mac_bthread *bt, uint64_t *pc);
+
+/** @brief The worker of bt has ended: its slot is free for a new one. */
+void mac_workq_gone(mac_bthread *bt);
+
+/** @brief Forgets the workqueue, as a new process has none. */
+void mac_workq_reset(void);
+
+/** @brief How long a parked worker waits for a request before it ends (5 s, as xnu; tests shorten it). */
+void mac_workq_set_idle_ns(int64_t ns);
+
+/** @brief How many workers exist, running or parked (tests). */
+uint32_t mac_workq_workers(void);
+
+/** @brief The signals BSDTHREAD_CTL_WORKQ_ALLOW_SIGMASK let workers keep blocked across a park (tests). */
+uint32_t mac_workq_allowed_sigmask(void);
 
 /** @brief Waits until every thread bsdthread_create or the workqueue started has ended (the main thread returned). */
 int mac_thread_main_wait(void);

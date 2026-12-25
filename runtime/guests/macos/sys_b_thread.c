@@ -93,9 +93,10 @@ void mac_thread_b_reset(void)
     memset(&g_reg, 0, sizeof g_reg);
     g_live = 0;
     mac_lock_drop(&g_lock);
+    mac_workq_reset();
 }
 
-bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset)
+bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset, uint32_t *pthsize)
 {
     mac_lock_take(&g_lock);
     bool r = g_reg.registered;
@@ -103,6 +104,8 @@ bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset)
         *wqthread = g_reg.wqthread;
     if (tsd_offset)
         *tsd_offset = g_reg.tsd_offset;
+    if (pthsize)
+        *pthsize = g_reg.pthsize;
     mac_lock_drop(&g_lock);
     return r;
 }
@@ -237,6 +240,7 @@ static void thread_end(gthread *g, rl_ctx *c, int rc)
     else if (rc != RL_PENDING || rl_common(c)->pend.kind != RL_PEND_EXIT_THREAD)
         rl_process_exit(rl_stop_code(c, "macos", "a thread's start function at 0x%llx returned; on the Mac it never does",
                                      (unsigned long long)g->pc));
+    mac_workq_gone(g->bt);
     mac_bthread_remove(g->bt);
     mac_thread_release(g->object);
     t_cur = NULL;
@@ -262,17 +266,23 @@ static void thread_body(struct rl_thread *rt)
     bool moved = false;
     mac_thread_enter(c, pc);
     int rc = mac_thread_point(c, &pc, &moved);
-    if (rc == RL_OK) {
-        if (!rl_dispatch_find_ctx(c, pc))
+    while (rc == RL_OK) {
+        if (!rl_dispatch_find_ctx(c, pc)) {
             rc = rl_guest_fatal(c, "macos", "a new thread's start at 0x%llx has no lifted code (discovery did not find it)",
                                 (unsigned long long)pc);
-        else
-            rc = run_from(c, pc);
+            break;
+        }
+        rc = run_from(c, pc);
+        if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_THREAD && mac_workq_park(c, g->bt, &pc)) {
+            rl_common(c)->pend.kind = RL_PEND_NONE;
+            rc = RL_OK;
+        }
     }
     thread_end(g, c, rc);
 }
 
-int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uint64_t pc, uint32_t qos)
+int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uint64_t pc, uint32_t qos,
+                       struct mac_worker *worker)
 {
     gthread *g = calloc(1, sizeof *g);
     mac_bthread *bt = mac_bthread_add(object);
@@ -284,6 +294,7 @@ int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uin
     }
     bt->port = port;
     bt->qos = qos;
+    bt->worker = worker;
     g->rt = rt;
     g->bt = bt;
     g->object = object;
@@ -356,7 +367,7 @@ static int do_create(const uint64_t a[8], uint64_t r[2])
             goto out;
         }
     }
-    err = mac_thread_b_start(rt, object, port, rg.threadstart, qos);
+    err = mac_thread_b_start(rt, object, port, rg.threadstart, qos, NULL);
     if (err)
         goto out;
     r[0] = pthread;

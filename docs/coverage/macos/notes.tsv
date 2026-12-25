@@ -15,6 +15,8 @@ bsd-syscalls	partial	194	Gives one fixed answer: unlimited, with the stack limit
 bsd-syscalls	partial	197	Copies a file's bytes in at map time: no shared mapping, no write-back, no alignment or overlap checks.
 bsd-syscalls	partial	336	Only the dyld-images set call and PROC_PIDT_SHORTBSDINFO for the process itself are answered.
 bsd-syscalls	partial	360	A QoS class or scheduling policy in the flags is checked as xnu checks it and the class is kept on the thread's record, but the host thread's priority is not changed.
+bsd-syscalls	partial	367 368	The workqueue runs every thread request on worker threads with xnu's register contract, but has no kqueue: kevent and workloop delivery are never offered (no worker gets WQ_FLAG_THREAD_KEVENT and a kevent return with events is EINVAL), no thread pool limits are enforced (a request makes a worker at once), and WQOPS_SHOULD_NARROW always answers 0.
+bsd-syscalls	partial	478	QoS overrides and SET_SELF are checked and answered as xnu answers them and the class is kept per thread, but no host thread priority changes; a voucher other than none answers ENOENT; QOS_MAX_PARALLELISM gives Mac14,3's core counts.
 bsd-syscalls	partial	427	Only the dyld shared cache's file id is answered; any other id gives ENOENT.
 bsd-syscalls	partial	483	Only the check operation is answered.
 bsd-syscalls	partial	467	On Linux and Android hosts a symbolic link has no mode of its own: changing one (AT_SYMLINK_NOFOLLOW or AT_SYMLINK_NOFOLLOW_ANY on a link) answers EOPNOTSUPP; every other form is the Mac's. On Windows hosts only the owner write bit is kept, and only relative to the working directory or a descriptor the layer opened by path.

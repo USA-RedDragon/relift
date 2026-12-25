@@ -112,7 +112,7 @@ static void run_with(void (*scenario)(bt_env *), int threads)
     bt_threads_reset();
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true, bt_wq_run };
     bt_pthread_env = &e;
     if (threads) {
         CHECK_EQ(bt_code_register(), 0);
@@ -120,6 +120,7 @@ static void run_with(void (*scenario)(bt_env *), int threads)
             CHECK_EQ(bt_pthread_register(&e, NULL), 0x400011df);
     }
     scenario(&e);
+    mac_workq_set_idle_ns(1000000);
     CHECK(bt_threads_gone());
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -143,3 +144,5 @@ TEST(bsd_b_psynch_conditions_lose_no_wake_under_contention_through_syscall) { ru
 TEST(bsd_b_psynch_rwlocks_exclude_under_contention_through_syscall) { run(bt_psynch_rwlock); }
 TEST(bsd_b_thread_register_and_create_keep_the_mac_contract_through_syscall) { run_with(bt_thread_contract, 1); }
 TEST(bsd_b_threads_each_have_their_own_port_and_id_through_syscall) { run_with(bt_thread_create, 2); }
+TEST(bsd_b_workq_and_bsdthread_ctl_answer_as_the_mac_kernel_through_syscall) { run_with(bt_workq_answers, 2); }
+TEST(bsd_b_workq_runs_every_item_on_workers_with_the_mac_contract_through_syscall) { run_with(bt_workq_contract, 1); }

@@ -52,6 +52,9 @@ typedef struct bt_env {
     /** @brief Whether the kernel answers a raw bsdthread_register: false for an x86_64 oracle run under Rosetta, which
      * takes the call itself and crashes the process on a second registration. */
     bool native_threads;
+    /** @brief Runs fn(arg) once on a workqueue worker thread (libdispatch's global queue on the Mac, a
+     * WQOPS_QUEUE_REQTHREADS worker through relift) and waits until it has run. */
+    void (*wq_run)(void (*fn)(void *), void *arg);
 } bt_env;
 
 enum {
@@ -1449,6 +1452,129 @@ static inline void bt_thread_create(bt_env *e)
             BT_EXPECT(e, t[i].tid != t[j].tid);
         }
     }
+}
+
+
+/** @brief What bt_workq_answers' worker part saw. */
+typedef struct bt_wqa {
+    bt_env *e;
+    int64_t r[10];
+} bt_wqa;
+
+static inline void bt_wqa_worker(void *p)
+{
+    bt_wqa *w = p;
+    bt_env *e = w->e;
+    uint32_t self = (uint32_t)e->trap(27, 0);
+    w->r[0] = e->sys(368, 0x200, 0, 0x8ff, 0, 0, 0);
+    w->r[1] = e->sys(368, 0x200, 0, 0, 0, 0, 0);
+    w->r[2] = e->sys(478, 0x200, 0, 0, 0, 0, 0);
+    w->r[3] = e->sys(478, 0x1000, 1, 0, 0, 0, 0);
+    w->r[4] = e->sys(478, 0x400, self, 0x8ff, 0, 0, 0);
+    w->r[5] = e->sys(478, 0x100, 0x8ff, 0, 8, 0, 0);
+    w->r[6] = e->sys(368, 0x40, 0x1000, 1, 0, 0, 0);
+    w->r[7] = e->sys(478, 0x100, 0, 0, 0x10, 0, 0);
+    w->r[8] = e->sys(478, 0x200, 0, 0, 0, 0, 0);
+}
+
+/**
+ * @brief workq_kernreturn and bsdthread_ctl as the Mac answers them (Mac14,3, macOS 26.4.1; the workqueue opened, as
+ * libdispatch opens it): a thread return, narrowing check or dispatch override from a thread that is no worker is
+ * EINVAL or EPERM, the event manager priority takes a QoS with a relative priority of 0 or below or a scheduling
+ * priority, a request for no threads or with no QoS is EINVAL, the commands xnu dropped are ENOTSUP, the parallelism of
+ * each QoS is the Mac's (4 performance and 4 efficiency cores), the signal mask a worker may keep excludes the
+ * per-thread signals, and SET_SELF reports each failing part as xnu orders them. On a worker the same calls succeed,
+ * timeshare is ENOTSUP and a kevent return with events and no kqueue is EINVAL.
+ */
+static inline void bt_workq_answers(bt_env *e)
+{
+    uint32_t self = (uint32_t)e->trap(27, 0);
+    static const struct {
+        uint32_t nr;
+        uint64_t a[4];
+        int64_t want;
+    } c[] = {
+        { 367, { 0 }, 0 },
+        { 368, { 0x4 }, -BT_EINVAL },
+        { 368, { 0x40 }, -BT_EINVAL },
+        { 368, { 0x100 }, -BT_EINVAL },
+        { 368, { 0x200, 0, 0x8ff }, -BT_EINVAL },
+        { 368, { 0x80, 0, 0 }, -BT_EINVAL },
+        { 368, { 0x80, 0, 0x15ff }, 0 },
+        { 368, { 0x80, 0, 0x1500 }, -BT_EINVAL },
+        { 368, { 0x80, 0, 0x200000ff }, 0 },
+        { 368, { 0x999 }, -BT_EINVAL },
+        { 368, { 0x20, 0, 0, 0x8ff }, -BT_EINVAL },
+        { 368, { 0x20, 0, 1, 0 }, -BT_EINVAL },
+        { 368, { 0x20, 0, 0x10000, 0x8ff }, -BT_EINVAL },
+        { 368, { 0x30, 0, 0, 0x8ff }, -BT_EINVAL },
+        { 368, { 0x400, 0, 0 }, -BT_ENOTSUP },
+        { 478, { 0x10 }, -BT_ENOTSUP },
+        { 478, { 0x20 }, -BT_EINVAL },
+        { 478, { 0x401 }, -BT_ENOTSUP },
+        { 478, { 0x402 }, -BT_ENOTSUP },
+        { 478, { 0x9999 }, -BT_EINVAL },
+        { 478, { 0x800, 1 }, 4 },
+        { 478, { 0x800, 2 }, 4 },
+        { 478, { 0x800, 3 }, 8 },
+        { 478, { 0x800, 4 }, 8 },
+        { 478, { 0x800, 6 }, 8 },
+        { 478, { 0x800, 7 }, -BT_EINVAL },
+        { 478, { 0x800, 0 }, -BT_EINVAL },
+        { 478, { 0x800, 4, 1 }, 8 },
+        { 478, { 0x800, 4, 2 }, -BT_EINVAL },
+        { 478, { 0x800, 0, 2 }, 4 },
+        { 478, { 0x800, 4, 4 }, 2 },
+        { 478, { 0x800, 4, 8 }, -BT_EINVAL },
+        { 478, { 0x800, 4, 0, 1 }, -BT_EINVAL },
+        { 478, { 0x1000, 1 }, 0 },
+        { 478, { 0x1000, 1, 1 }, -BT_EINVAL },
+        { 478, { 0x4000, 0 }, 0 },
+        { 478, { 0x4000, 1u << 19 }, 0 },
+        { 478, { 0x4000, 0xffffffffu }, -BT_EINVAL },
+        { 478, { 0x4000, 1u << 3 }, -BT_EINVAL },
+        { 478, { 0x2000, 0 }, -BT_EINVAL },
+        { 478, { 0x2000, 1 }, 0 },
+        { 478, { 0x2000, 2 }, 0 },
+        { 478, { 0x200 }, -BT_EPERM },
+        { 478, { 0x100, 0, 0, 0 }, 0 },
+        { 478, { 0x100, 0x8ff, 0, 1 }, 0 },
+        { 478, { 0x100, 0x15ff, 0, 1 }, 0 },
+        { 478, { 0x100, 0, 0, 1 }, -BT_EINVAL },
+        { 478, { 0x100, 0x8ff, 0, 2 }, 0 },
+        { 478, { 0x100, 0x8ff, 0x1234, 2 }, -BT_ENOENT },
+        { 478, { 0x100, 0, 0x1234, 3 }, -94 },
+        { 478, { 0x100, 0x8ff, 0, 0x10 }, -BT_EINVAL },
+        { 478, { 0x100, 0x8ff, 0, 0x41 }, -BT_EINVAL },
+        { 478, { 0x100, 0x2008ff, 0, 1 }, 0 },
+    };
+    for (unsigned i = 0; i < sizeof c / sizeof *c; i++) {
+        int64_t got = e->sys(c[i].nr, c[i].a[0], c[i].a[1], c[i].a[2], c[i].a[3], 0, 0);
+        if (got != c[i].want) {
+            fprintf(stderr, "%s:%d: case %u (%u 0x%llx 0x%llx 0x%llx 0x%llx) is %lld, want %lld\n", __FILE__, __LINE__, i,
+                    c[i].nr, (unsigned long long)c[i].a[0], (unsigned long long)c[i].a[1],
+                    (unsigned long long)c[i].a[2], (unsigned long long)c[i].a[3], (long long)got, (long long)c[i].want);
+            e->failures++;
+        }
+    }
+    BT_EQ(e, e->sys(478, 0x40, self, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(478, 0x40, self, 0x8ff, 0x1234, 0, 0), 0);
+    BT_EQ(e, e->sys(478, 0x40, 0x9999, 0x8ff, 0x1234, 0, 0), -BT_ESRCH);
+    BT_EQ(e, e->sys(478, 0x80, self, 0x1234, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(478, 0x80, self, 0x1234, 1, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(478, 0x80, 0x9999, 0x1234, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, e->sys(478, 0x400, self, 0x8ff, 0, 0, 0), -BT_EPERM);
+    BT_EQ(e, e->sys(478, 0x400, self, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(478, 0x400, 0x9999, 0x8ff, 0, 0, 0), -BT_ESRCH);
+    bt_wqa w = { .e = e };
+    e->wq_run(bt_wqa_worker, &w);
+    static const int64_t want[9] = { 0, -BT_EINVAL, 0, 0, 0, -BT_ENOTSUP, -BT_EINVAL, -BT_EALREADY, 0 };
+    for (int i = 0; i < 9; i++)
+        if (w.r[i] != want[i]) {
+            fprintf(stderr, "%s:%d: worker call %d is %lld, want %lld\n", __FILE__, __LINE__, i, (long long)w.r[i],
+                    (long long)want[i]);
+            e->failures++;
+        }
 }
 
 #endif

@@ -6,6 +6,7 @@
  */
 #include "../bsd_b_cases.h"
 
+#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -108,6 +109,14 @@ static void *ptr(uint64_t at) { return (void *)(uintptr_t)at; }
 
 static void nap(void) { usleep(1000); }
 
+static void wq_run(void (*fn)(void *), void *arg)
+{
+    dispatch_group_t g = dispatch_group_create();
+    dispatch_group_async_f(g, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), arg, fn);
+    dispatch_group_wait(g, DISPATCH_TIME_FOREVER);
+    dispatch_release(g);
+}
+
 static uint64_t mem(uint64_t n)
 {
     void *p = calloc(1, (size_t)n + 16);
@@ -125,7 +134,7 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
@@ -133,6 +142,7 @@ int main(void)
     bt_psynch_single(&e);
     g_nthreads = 0;
     bt_thread_create(&e);
+    bt_workq_answers(&e);
     int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
     for (int i = 0; i < rounds && !e.failures; i++) {
         g_nthreads = 0;
