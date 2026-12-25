@@ -1799,6 +1799,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-odyssey2-analyze",
+        why: "build-time Odyssey 2 code discovery over the lifted MCS-48 IR: the BIOS and the cartridge windows as one program space with the page P1 or the latch selects and the A11 latch, from the reset and interrupt vectors, calls, returns, JMPP and MOVP through known pages; analysis only",
+        normal: &["relift-cpu-mcs48", "relift-ir", "relift-odyssey2-formats"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ngp-analyze",
         why: "build-time Neo Geo Pocket code discovery over the lifted TLCS-900/H IR: the entry, the user interrupt vectors, BIOS exits, bounded jump tables and code copied to work RAM; analysis only",
         normal: &["relift-cpu-tlcs900h", "relift-ir"],

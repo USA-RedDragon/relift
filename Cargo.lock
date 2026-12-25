@@ -3874,6 +3874,15 @@ name = "relift-objfile"
 version = "0.0.0"
 
 [[package]]
+name = "relift-odyssey2-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-mcs48",
+ "relift-ir",
+ "relift-odyssey2-formats",
+]
+
+[[package]]
 name = "relift-odyssey2-formats"
 version = "0.0.0"
 

@@ -122,6 +122,7 @@ guests/dreamcast/formats	-		disc and boot readers: GDI, CUE, CHD, ISO 9660, IP.B
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
 guests/flash/formats	-		SWF format reader and census: the flash guest has no lifter or runtime yet, so no area measures it
+guests/odyssey2/analyze	-		function discovery tool for lifting, no platform part
 guests/odyssey2/formats	odyssey2	Cartridge image	
 guests/odyssey2/tools	-		command line tool over the formats crate
 guests/channelf/analyze	-		function discovery tool for lifting, no platform part
