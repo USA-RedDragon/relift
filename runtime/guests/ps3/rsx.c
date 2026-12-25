@@ -101,6 +101,8 @@ static struct {
     uint32_t vp_slot;
     uint32_t vp_word;
     uint32_t vp[512 * 4];
+    uint32_t sub[8][0x800 / 4];
+    uint32_t sifc_word;
     uint8_t written[NV4097_METHODS / 4];
     float vp_consts[468][4];
     uint32_t vc_word;
@@ -527,6 +529,85 @@ static bool acquire(uint32_t value)
     return true;
 }
 
+/**
+ * @brief The 2D and copy classes on subchannels 1 to 7, bound as PSL1GHT librsx uses them (commands_impl.h: 1 NV0039
+ * memory to memory, 3 NV3062 2D surface, 4 NV309E swizzled surface, 5 NV308A image from CPU, 6 NV3089 scaled image;
+ * the binding the firmware's init state makes is inferred from that use). NV0039 BUFFER_NOTIFY copies LINE_COUNT
+ * lines of LINE_LENGTH_IN bytes from OFFSET_IN to OFFSET_OUT at PITCH_IN and PITCH_OUT; each NV308A COLOR word is a
+ * 32-bit pixel written at the NV3062 destination (OFFSET_DESTIN, PITCH low half) at POINT plus its index within
+ * SIZE_IN, in Y32 or A8R8G8B8. NV309E and NV3089 stop with their name.
+ */
+static bool method_2d(uint32_t subch, uint32_t m, uint32_t data)
+{
+    if (m >= 0x800u) {
+        stop("RSX: subchannel %u method 0x%04x (data 0x%08x) is not modelled", subch, m, data);
+        return false;
+    }
+    uint32_t *s = g_rsx.sub[subch];
+    s[m / 4] = data;
+    if (m == M_NOP)
+        return true;
+    if (subch == 1u) {
+        if (m != 0x328u)
+            return true;
+        uint32_t fmt = s[0x324 / 4], len = s[0x31c / 4], lines = s[0x320 / 4];
+        int32_t pin = (int32_t)s[0x314 / 4], pout = (int32_t)s[0x318 / 4];
+        if (fmt != 0x101u) {
+            stop("RSX: memory to memory copy with format 0x%x (only byte increments 1/1)", fmt);
+            return false;
+        }
+        uint8_t *mem = rl_ps3_mem();
+        for (uint32_t l = 0; l < lines; l++) {
+            uint32_t src = 0, dst = 0;
+            uint32_t oin = s[0x30c / 4] + (uint32_t)((int64_t)pin * l), oout = s[0x310 / 4] + (uint32_t)((int64_t)pout * l);
+            if (!surface_address(s[0x184 / 4], oin, len, &src) || !surface_address(s[0x188 / 4], oout, len, &dst)) {
+                stop("RSX: memory to memory copy line %u (0x%08x to 0x%08x, %u bytes) is outside its memory", l, oin,
+                     oout, len);
+                return false;
+            }
+            memmove(mem + dst, mem + src, len);
+        }
+        return true;
+    }
+    if (subch == 3u)
+        return true;
+    if (subch == 5u) {
+        if (m == 0x304u)
+            g_rsx.sifc_word = 0;
+        if (m < 0x400u)
+            return true;
+        uint32_t *surf = g_rsx.sub[3], fmt = surf[0x300 / 4];
+        if (fmt != 0x0bu && fmt != 0x0au) {
+            stop("RSX: image from CPU into a 2D surface of format 0x%x (only Y32 0xb and A8R8G8B8 0xa)", fmt);
+            return false;
+        }
+        uint32_t w = s[0x30c / 4] & 0xFFFFu, i = g_rsx.sifc_word++;
+        if (!w)
+            w = 1;
+        uint32_t x = (s[0x304 / 4] & 0xFFFFu) + i % w, y = (s[0x304 / 4] >> 16) + i / w, ea = 0;
+        uint32_t off = surf[0x30c / 4] + y * (surf[0x304 / 4] & 0xFFFFu) + x * 4u;
+        if (!surface_address(surf[0x188 / 4], off, 4, &ea)) {
+            stop("RSX: image from CPU word %u at offset 0x%08x is outside its memory", i, off);
+            return false;
+        }
+        uint8_t *p = rl_ps3_mem() + ea;
+        p[0] = (uint8_t)(data >> 24);
+        p[1] = (uint8_t)(data >> 16);
+        p[2] = (uint8_t)(data >> 8);
+        p[3] = (uint8_t)data;
+        return true;
+    }
+    if (subch == 4u || subch == 6u) {
+        if (m < 0x200u)
+            return true;
+        stop("RSX: %s method 0x%04x (data 0x%08x) is not yet modelled", subch == 4u ? "NV309E swizzled surface"
+                                                                                      : "NV3089 scaled image", m, data);
+        return false;
+    }
+    stop("RSX: subchannel %u method 0x%04x (data 0x%08x) is not modelled (no class is bound there)", subch, m, data);
+    return false;
+}
+
 /** @brief Runs one method with its data; false when it stopped the run. */
 static bool method(uint32_t subch, uint32_t m, uint32_t data)
 {
@@ -554,10 +635,8 @@ static bool method(uint32_t subch, uint32_t m, uint32_t data)
     }
     if (subch == 7u && m == (RL_PS3_RSX_FLIP_METHOD & 0x1FFCu))
         return flip(data);
-    if (subch != 0) {
-        stop("RSX: subchannel %u method 0x%04x (data 0x%08x) is not modelled (2D classes come later)", subch, m, data);
-        return false;
-    }
+    if (subch != 0)
+        return method_2d(subch, m, data);
     if (g_rsx.prim && ((m >= 0x1500u && m < 0x1600u) || (m >= 0x1880u && m < 0x1a00u) ||
                        (m >= M_ATTR_4F && m < M_ATTR_4F_END) || (m >= 0x0a80u && m < 0x0b00u))) {
         stop("RSX draw: immediate vertex attribute method 0x%04x inside BEGIN_END is not yet modelled", m);
@@ -714,6 +793,8 @@ void rl_ps3_rsx_reset(void)
     g_rsx.vp_slot = 0;
     g_rsx.vp_word = 0;
     memset(g_rsx.written, 0, sizeof g_rsx.written);
+    memset(g_rsx.sub, 0, sizeof g_rsx.sub);
+    g_rsx.sifc_word = 0;
     memset(g_rsx.vp_consts, 0, sizeof g_rsx.vp_consts);
     g_rsx.vc_word = 0;
     for (unsigned a = 0; a < 16; a++)

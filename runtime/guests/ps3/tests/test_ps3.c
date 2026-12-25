@@ -437,6 +437,44 @@ TEST(ps3_ppu_and_spu_increments_of_one_line_lose_nothing_under_contention)
 }
 static void fifo(uint32_t io, uint32_t w) { rl_ps3_st32(0x30000000u + io, w); }
 
+TEST(ps3_the_rsx_2d_classes_write_inline_words_and_copy_memory)
+{
+    static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
+    CHECK_EQ(rl_core_init(&guest, rl_ppc_cpu()), 0);
+    CHECK(rl_ps3_mem_init());
+    CHECK(rl_ps3_map(0x30000000u, 0x100000u));
+    rl_ps3_rsx_reset();
+    CHECK(rl_ps3_rsx_init(0x30000000u, 0x100000u, RL_PS3_RSX_FIFO_START));
+    const uint32_t words[] = {
+        (1u << 18) | (3u << 13) | 0x188u, 0xFEED0000u,
+        (1u << 18) | (3u << 13) | 0x30cu, 0x100u,
+        (2u << 18) | (3u << 13) | 0x300u, 0x0bu, 0x10001000u,
+        (3u << 18) | (5u << 13) | 0x304u, 1u, (1u << 16) | 3u, (1u << 16) | 3u,
+        (4u << 18) | (5u << 13) | 0x400u, 0x11223344u, 0x55667788u, 0x99AABBCCu, 0u,
+        (2u << 18) | (1u << 13) | 0x184u, 0xFEED0000u, 0xFEED0001u,
+        (8u << 18) | (1u << 13) | 0x30cu, 0x104u, 0x2000u, 0x10u, 0x20u, 8u, 2u, 0x101u, 0u,
+    };
+    uint32_t at = 0x1000;
+    rl_ps3_st32(RL_PS3_RSX_LOCAL_BASE + 0x114u, 0xA1A2A3A4u);
+    rl_ps3_st32(RL_PS3_RSX_LOCAL_BASE + 0x118u, 0xB1B2B3B4u);
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++, at += 4)
+        fifo(at, words[i]);
+    rl_ps3_st32(RL_PS3_RSX_CTRL, at);
+    for (int i = 0; i < 2000 && rl_ps3_ld32(RL_PS3_RSX_CTRL + 4) != at; i++)
+        rl_sleep_ns(1000000);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_CTRL + 4), at);
+    CHECK(!rl_ps3_rsx_stopped());
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + 0x100u), 0u);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + 0x104u), 0x11223344u);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + 0x10cu), 0x99AABBCCu);
+    CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LOCAL_BASE + 0x110u), 0u);
+    CHECK_EQ(rl_ps3_ld32(0x30002000u), 0x11223344u);
+    CHECK_EQ(rl_ps3_ld32(0x30002004u), 0x55667788u);
+    CHECK_EQ(rl_ps3_ld32(0x30002020u), 0xA1A2A3A4u);
+    CHECK_EQ(rl_ps3_ld32(0x30002024u), 0xB1B2B3B4u);
+    rl_ps3_rsx_reset();
+}
+
 TEST(ps3_the_rsx_puller_follows_jumps_calls_and_non_incrementing_methods)
 {
     static const rl_guest_desc guest = {.name = "ps3", .page_size = 0x1000, .address_bits = 32, .tick_hz = 79800000};
