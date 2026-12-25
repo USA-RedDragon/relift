@@ -358,9 +358,7 @@ mod tests {
     #[test]
     fn a_runtime_only_relink_refreshes_the_expected_stamp() {
         use std::fs;
-        // The lookup relift build makes for its own ninja (the setting is empty: PATH).
-        let ninja = crate::build::tool(Path::new(""), "ninja")
-            .expect("relift's own toolchain lookup finds no ninja: put ninja on PATH (relift build needs it too)");
+        let ninja = crate::build::tool(Path::new(""), "ninja");
         let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join(format!("../target/stamp-relink-{}", std::process::id()));
         fs::create_dir_all(dir.join("c")).unwrap();
@@ -404,18 +402,9 @@ int main(void) { return !driver || !expected || puts(expected) < 0; }
             link_inputs: vec![],
             pools: vec![],
         };
-        relift_cache::write_if_changed(
-            &dir.join("build.ninja"),
-            relift_build::ninja_file(&plan, &dir).as_bytes(),
-        )
-        .unwrap();
         for stamp in [crate::switch::shaders::STAMP, "6b2d0d8659c6c16d"] {
             write_stamp(&dir.join("runtime"), stamp).unwrap();
-            let build = relift_proc::command(&ninja)
-                .current_dir(&dir)
-                .output()
-                .unwrap();
-            assert!(build.status.success(), "{build:?}");
+            relift_build::build(&plan, &dir, ninja.as_deref(), 1).unwrap();
             let run = relift_proc::command(dir.join("check")).output().unwrap();
             assert!(run.status.success());
             assert_eq!(String::from_utf8(run.stdout).unwrap().trim(), stamp);
