@@ -85,6 +85,7 @@ impl Receipt {
     fn original_digest(&self, slot: &str) -> Option<&str> {
         match (self.guest.as_deref()?, slot) {
             ("nds" | "gb" | "gba" | "sms" | "n64", "game.rom")
+            | ("n64", "game.disk")
             | ("linux", "game.program")
             | ("ps1", "game.disc") => {}
             _ => return None,
@@ -1412,6 +1413,31 @@ mod tests {
         let mut pending = Pending::capture(files, Path::new("input/first"), "Pixels", &call);
         publish_pixels(files, &mut pending, b"old");
         entries(files).remove(0).id
+    }
+
+    #[test]
+    fn an_n64_disk_original_is_a_file_binding() {
+        let files = MemFiles::default();
+        let manifest = format!(
+            "[game]\nguest='n64'\ndisk='image.n64dd'\ndisk_sha256='{}'\n",
+            hash(b"disk")
+        );
+        let call = BuildCall {
+            kind: BuildKind::Game,
+            guest: Some("n64".into()),
+            input: BuildInput::Project(vec![
+                ("relift.toml".into(), manifest.into_bytes()),
+                ("image.n64dd".into(), b"disk".to_vec()),
+            ]),
+            originals: BTreeMap::from([("game.disk".into(), "image.n64dd".into())]),
+            jobs: 1,
+        };
+        let pending = Pending::capture(&files, Path::new("input/disk"), "Disk", &call);
+        assert_eq!(
+            pending.receipt.original_digest("game.disk"),
+            Some(hash(b"disk").as_str())
+        );
+        assert_eq!(pending.receipt.original_digest("game.other"), None);
     }
 
     #[test]
