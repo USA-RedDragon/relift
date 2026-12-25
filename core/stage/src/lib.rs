@@ -62,8 +62,60 @@ pub struct Layers {
     pub lifted_inc: &'static [&'static str],
     /// The include paths of the runtime and program files.
     pub rt_inc: &'static [&'static str],
+    /// The optimization of lifted code.
+    pub lifted_opt: &'static str,
     /// The name of the runtime object's cache.
     pub cache: &'static str,
+}
+
+/// The canonical form of `path` that the C compiler can search from. On
+/// Windows `std::fs::canonicalize` returns a `\\?\` verbatim path, and
+/// clang looks up a quoted `#include` beside the including file by
+/// textual path, which fails for that form. A verbatim drive path is
+/// turned back into the plain one only if it fits within Win32's legacy
+/// `MAX_PATH` limit. Elsewhere this is `canonicalize`.
+///
+/// # Errors
+///
+/// As [`std::fs::canonicalize`].
+pub fn canonical(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
+    let p = std::fs::canonicalize(path)?;
+    Ok(plain(p))
+}
+
+/// `p` without the verbatim prefix of [`canonical`] when the plain form
+/// fits within `MAX_PATH`, which counts UTF-16 units with the terminating
+/// NUL.
+#[must_use]
+pub fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if is_drive_path(rest) && rest.encode_utf16().count() < 260 => {
+            PathBuf::from(rest)
+        }
+        _ => p,
+    }
+}
+
+fn is_drive_path(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
+}
+
+/// The first `N` bytes of the file at `path` and its length, when it is a
+/// file that long: a format's identifying bytes, read without the rest.
+#[must_use]
+pub fn header<const N: usize>(path: &Path) -> Option<([u8; N], u64)> {
+    use std::io::Read;
+    let meta = path.metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let mut bytes = [0; N];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut bytes)
+        .ok()?;
+    Some((bytes, meta.len()))
 }
 
 /// The original a cartridge project builds from: the imported file, or the
@@ -84,13 +136,6 @@ pub trait Toolkit {
     /// The SHA-256 of `data`.
     fn sha256(&self, data: &[u8]) -> [u8; 32];
 
-    /// `path` made absolute, in the form the command writes paths in.
-    ///
-    /// # Errors
-    ///
-    /// The path does not exist.
-    fn canonical(&self, path: &Path) -> std::io::Result<PathBuf>;
-
     /// The import directory of the project at `project`.
     ///
     /// # Errors
@@ -105,6 +150,38 @@ pub trait Toolkit {
     ///
     /// The file cannot be read or written.
     fn write_stub(&self, path: &Path, stub: &str) -> std::io::Result<bool>;
+
+    /// The project file at `path` merged with its local overrides.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or parsed.
+    fn merged(&self, path: &Path) -> Result<toml::Table, BoxError>;
+
+    /// The import directory of the project's `[game]` table `game`: the
+    /// bound one, `game.import_dir`, or the project's own.
+    ///
+    /// # Errors
+    ///
+    /// The settings name no usable directory.
+    fn import_dir_of(&self, game: Option<&toml::Table>) -> Result<PathBuf, BoxError>;
+
+    /// `dir` as `relift.toml` names it: relative to the cache root when it
+    /// is below it.
+    ///
+    /// # Errors
+    ///
+    /// The settings name no usable cache root.
+    fn import_dir_value(&self, dir: &Path) -> Result<String, BoxError>;
+
+    /// The original bound to `slot` with `--original` for this invocation.
+    fn original(&self, slot: &str) -> Option<PathBuf>;
+
+    /// An empty self-description of this relift's version.
+    fn info(&self) -> Info;
+
+    /// Whether the build is for a cross target.
+    fn cross_requested(&self) -> bool;
 
     /// The project's `relift.toml`, as a cartridge project reads it.
     ///

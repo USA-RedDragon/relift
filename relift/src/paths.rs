@@ -3,35 +3,8 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The canonical form of `path` that the C compiler can search from. On
-/// Windows `std::fs::canonicalize` returns a `\\?\` verbatim path, and
-/// clang looks up a quoted `#include` beside the including file by
-/// textual path, which fails for that form. A verbatim drive path is
-/// turned back into the plain one only if it fits within Win32's legacy
-/// `MAX_PATH` limit. Elsewhere this is `canonicalize`.
-///
-/// # Errors
-///
-/// As [`std::fs::canonicalize`].
-pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
-    let p = std::fs::canonicalize(path)?;
-    Ok(plain(p))
-}
-
-pub(crate) fn plain(p: PathBuf) -> PathBuf {
-    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
-        // MAX_PATH counts UTF-16 units, including the terminating NUL.
-        Some(rest) if is_drive_path(rest) && rest.encode_utf16().count() < 260 => {
-            PathBuf::from(rest)
-        }
-        _ => p,
-    }
-}
-
-fn is_drive_path(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
-}
+pub use relift_stage::canonical;
+pub(crate) use relift_stage::plain;
 
 /// Creates `path`, readable by this user alone where the host has modes.
 ///

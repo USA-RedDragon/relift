@@ -78,6 +78,8 @@ relift-esp32-formats = { path = "guests/esp32/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-ngp-stage = { path = "guests/ngp/stage" }
+relift-ps1 = { path = "guests/ps1/guest" }
+relift-ps1-stage = { path = "guests/ps1/stage" }
 relift-a2600-formats = { path = "guests/a2600/formats" }
 relift-intv-formats = { path = "guests/intv/formats" }
 relift-a5200-formats = { path = "guests/a5200/formats" }

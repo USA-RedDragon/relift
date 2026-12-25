@@ -1822,7 +1822,7 @@ dependencies = [
  "relift-proc",
  "relift-progress",
  "relift-prompts",
- "relift-ps1",
+ "relift-ps1-stage",
  "relift-ps3",
  "relift-ps3-formats",
  "relift-rtcode",
@@ -3356,6 +3356,20 @@ dependencies = [
  "relift-guest",
  "relift-ir",
  "relift-proc",
+]
+
+[[package]]
+name = "relift-ps1-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-proc",
+ "relift-progress",
+ "relift-ps1",
+ "relift-stage",
+ "sha2 0.11.3",
+ "toml",
 ]
 
 [[package]]

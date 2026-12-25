@@ -5,16 +5,24 @@ mod disc;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use relift_progress::{Line, Paint, duration};
+use relift_progress::{Discovery, Line, Paint, discover, duration};
 use relift_ps1::program::{self, Exe};
-use sha2::{Digest, Sha256};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
-use crate::cross;
-use crate::gb::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "ps1",
+    label: "PlayStation",
+    input: "a PlayStation executable or disc image",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    is_input,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run,
+    check_original: None,
+};
 
 const BOOT: &str = "boot.exe";
 const HEADER: usize = 0x800;
@@ -37,17 +45,16 @@ const PS1_LAYERS: Layers = Layers {
     ],
     lifted_opt: "-O0",
     cache: "ps1-runtime",
-    ..Layers::BASE
 };
 
 fn is_exe(path: &Path) -> bool {
-    crate::guests::header::<8>(path).is_some_and(|(magic, _)| &magic == b"PS-X EXE")
+    relift_stage::header::<8>(path).is_some_and(|(magic, _)| &magic == b"PS-X EXE")
 }
 
 /// Whether the input is a PS-EXE or a disc with a PlayStation boot entry.
 #[must_use]
 pub fn is_input(path: &Path) -> bool {
-    is_exe(path) || crate::paths::canonical(path).is_ok_and(|p| disc::Boot::is_input(&p))
+    is_exe(path) || relift_stage::canonical(path).is_ok_and(|p| disc::Boot::is_input(&p))
 }
 
 fn read_boot(path: &Path) -> Result<Vec<u8>, BoxError> {
@@ -84,11 +91,11 @@ fn parse_boot(bytes: &[u8]) -> Result<Exe, BoxError> {
 ///
 /// # Errors
 /// The executable is invalid, or the import directory or project file cannot be written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let (bytes, disc, disc_sha) = if is_exe(path) {
         (read_boot(path)?, None, None)
     } else {
-        let source = crate::paths::canonical(path)?;
+        let source = relift_stage::canonical(path)?;
         let bytes = disc::Boot::open(&source)
             .and_then(disc::Boot::read)
             .map_err(|e| format!("{}: {e}", path.display()))?;
@@ -101,10 +108,10 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     };
     let exe = parse_boot(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let boot = &bytes[..HEADER + exe.text.len()];
-    let boot_sha = relift_switch_formats::hex(&relift_switch_formats::sha256(boot));
+    let boot_sha = relift_stage::hex(&tk.sha256(boot));
     let manifest = Path::new("relift.toml");
     let existing = if manifest.is_file() {
-        crate::projectfile::merged(manifest)?
+        tk.merged(manifest)?
     } else {
         toml::Table::new()
     };
@@ -130,7 +137,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
             return Err("PS-EXE content differs from the relift.toml pin".into());
         }
     }
-    let out = crate::import::import_dir_of(settings, game)?;
+    let out = tk.import_dir_of(game)?;
     let title = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -138,7 +145,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     let mut text = format!(
         "# Written by relift import.\n\n[game]\nguest = \"ps1\"\ntitle = {}\nimport_dir = {}\nprogram_sha256 = \"{boot_sha}\"\n",
         toml::Value::String(title.into()),
-        toml::Value::String(crate::import::import_dir_value(settings, &out)?),
+        toml::Value::String(tk.import_dir_value(&out)?),
     );
     if let Some(path) = &disc {
         let _ = writeln!(text, "disc = {}", toml::Value::String(path.clone()));
@@ -148,7 +155,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     }
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(BOOT), boot)?;
-    crate::projectfile::write_stub(manifest, &text)?;
+    tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} (PS-EXE), into {}, {}",
         out.display(),
@@ -195,19 +202,18 @@ fn program_c(bytes: &[u8], title: &str, id: &str, disc: Option<&str>) -> String 
 /// # Errors
 /// The project or runtime is unavailable, the program cannot be built, or cross compilation or mods were requested.
 pub fn build(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     if !mods.is_empty() {
         return Err("mods are not supported for PlayStation projects yet".into());
     }
-    if target.is_some() {
+    if tk.cross_requested() {
         return Err("cross compilation is not supported for PlayStation projects yet".into());
     }
-    let manifest = crate::projectfile::merged(Path::new("relift.toml"))?;
+    let manifest = tk.merged(Path::new("relift.toml"))?;
     let game = manifest
         .get("game")
         .and_then(toml::Value::as_table)
@@ -216,28 +222,29 @@ pub fn build(
         .get("title")
         .and_then(toml::Value::as_str)
         .unwrap_or("PlayStation");
-    let disc = match crate::cli::originals().get("game.disc") {
+    let bound = tk.original("game.disc");
+    let disc = match &bound {
         Some(path) => Some(path.to_str().ok_or("disc path is not UTF-8")?),
         None => game.get("disc").and_then(toml::Value::as_str),
     };
-    let boot = crate::import::import_dir_of(settings, Some(game))?.join(BOOT);
+    let boot = tk.import_dir_of(Some(game))?.join(BOOT);
     let bytes = read_boot(&boot)
         .map_err(|e| format!("{}: {e}; run relift import again", boot.display()))?;
     if let Some(expected) = game.get("program_sha256").and_then(toml::Value::as_str)
-        && relift_switch_formats::hex(&relift_switch_formats::sha256(&bytes)) != expected
+        && relift_stage::hex(&tk.sha256(&bytes)) != expected
     {
         return Err("cached PS-EXE does not match relift.toml; run relift import again".into());
     }
     let exe = parse_boot(&bytes)?;
     let bytes = &bytes[..HEADER + exe.text.len()];
-    let digest = Sha256::digest(bytes);
+    let digest = tk.sha256(bytes);
     let id = format!("ps1-{:016x}", u64::from_be_bytes(digest[..8].try_into()?));
-    let (name, out) = crate::build::project_out(settings)?;
+    let (name, out) = tk.project_out()?;
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!("relift build: {name} ({title})"));
     let row = ui.row("ps-exe");
-    let lifted = crate::ui::discover(ui, row, "lift", "in PS-EXE", |report| {
+    let lifted = discover(ui, row, "lift", "in PS-EXE", |report| {
         program::lift_with_progress(&exe, true, &mut |round, event| {
             if let relift_analyze::Progress::Found { entries, explored } = event {
                 let unit = if entries == 1 {
@@ -245,7 +252,7 @@ pub fn build(
                 } else {
                     "functions found"
                 };
-                let event = crate::ui::Discovery::new(entries as u64, unit)
+                let event = Discovery::new(entries as u64, unit)
                     .note(format!("round {round}, {explored} explored"));
                 report(if explored == 1 {
                     event.milestone()
@@ -274,24 +281,20 @@ pub fn build(
     );
     let entry = cdir.join("program.c");
     relift_cache::write_if_changed(&entry, program_c(bytes, title, &id, disc).as_bytes())?;
-    let mut info = relift_info::Info::new(crate::cli::VERSION);
+    let mut info = tk.info();
     info.identity.platform = "ps1".into();
     info.identity.names.insert("default".into(), title.into());
     info.identity.default_language = info.identity.first_language();
-    crate::kind::stamp(&mut info)?;
-    crate::cpu::stamp(&mut info, settings, true)?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&info).as_bytes())?;
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
+    tk.stamp(&mut info)?;
+    let info_c = tk.write_info(&cdir, &info)?;
+    let screenfx_llvm = tk.compile(
+        (&out, &cdir),
         (&units, &[entry, info_c]),
-        (&PS1_LAYERS, &[]),
-        (release, None),
+        &PS1_LAYERS,
+        release,
         ui,
     )?;
-    let exe = out.join(crate::progname::program());
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {}, {} instructions not lifted, {} in all",
         exe.display(),
@@ -302,7 +305,6 @@ pub fn build(
         exe,
         source: PathBuf::new(),
         title: title.into(),
-        cross: None,
         screenfx_llvm,
     })
 }
@@ -311,8 +313,8 @@ pub fn build(
 ///
 /// # Errors
 /// The build fails or the binary cannot start.
-pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
 }

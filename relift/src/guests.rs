@@ -200,22 +200,7 @@ pub const GUESTS: &[Guest] = &[
             check_original: None,
         },
     },
-    Guest {
-        key: "ps1",
-        label: "PlayStation",
-        input: "a PlayStation executable or disc image",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: false,
-        report_root: None,
-        ops: Ops::Cli {
-            is_input: crate::ps1::is_input,
-            import: |s, p, _, ui| crate::ps1::import(s, p, ui),
-            build: crate::ps1::build,
-            run: crate::ps1::run,
-            check_original: None,
-        },
-    },
+    Guest::stage(&relift_ps1_stage::STAGE),
     Guest {
         key: "ps3",
         label: "PlayStation 3",
@@ -413,20 +398,7 @@ pub const GUESTS: &[Guest] = &[
     },
 ];
 
-/// Read only a format's identifying bytes while probing unrelated dumps.
-pub(crate) fn header<const N: usize>(path: &Path) -> Option<([u8; N], u64)> {
-    use std::io::Read;
-    let meta = path.metadata().ok()?;
-    if !meta.is_file() {
-        return None;
-    }
-    let mut bytes = [0; N];
-    std::fs::File::open(path)
-        .ok()?
-        .read_exact(&mut bytes)
-        .ok()?;
-    Some((bytes, meta.len()))
-}
+pub(crate) use relift_stage::header;
 
 /// The guest `key` names, if it is one of the table.
 #[must_use]

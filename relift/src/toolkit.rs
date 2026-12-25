@@ -38,16 +38,36 @@ impl Toolkit for Session<'_> {
         relift_liftcache::sha256(data)
     }
 
-    fn canonical(&self, path: &Path) -> std::io::Result<PathBuf> {
-        crate::paths::canonical(path)
-    }
-
     fn import_dir(&self, project: &Path) -> Result<PathBuf, BoxError> {
         crate::import::import_dir(self.settings, project)
     }
 
     fn write_stub(&self, path: &Path, stub: &str) -> std::io::Result<bool> {
         crate::projectfile::write_stub(path, stub)
+    }
+
+    fn merged(&self, path: &Path) -> Result<toml::Table, BoxError> {
+        crate::projectfile::merged(path)
+    }
+
+    fn import_dir_of(&self, game: Option<&toml::Table>) -> Result<PathBuf, BoxError> {
+        crate::import::import_dir_of(self.settings, game)
+    }
+
+    fn import_dir_value(&self, dir: &Path) -> Result<String, BoxError> {
+        crate::import::import_dir_value(self.settings, dir)
+    }
+
+    fn original(&self, slot: &str) -> Option<PathBuf> {
+        crate::cli::originals().get(slot).cloned()
+    }
+
+    fn info(&self) -> Info {
+        Info::new(crate::cli::VERSION)
+    }
+
+    fn cross_requested(&self) -> bool {
+        self.target.is_some()
     }
 
     fn manifest(&self) -> Result<toml::Table, BoxError> {
@@ -155,6 +175,7 @@ impl Toolkit for Session<'_> {
             dirs: layers.dirs,
             lifted_inc: layers.lifted_inc,
             rt_inc: layers.rt_inc,
+            lifted_opt: layers.lifted_opt,
             cache: layers.cache,
             cx16: false,
             share_lifted: false,

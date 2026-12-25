@@ -62,6 +62,7 @@ const NGP_LAYERS: Layers = Layers {
         "guests/ngp/run",
         "guests/ngp/run/include",
     ],
+    lifted_opt: "-O1",
     cache: "ngp-runtime",
 };
 
@@ -139,7 +140,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
-    let source = tk.canonical(path)?;
+    let source = relift_stage::canonical(path)?;
     let sha = relift_stage::hex(&tk.sha256(&rom));
     let title = if header.title.is_empty() {
         path.file_stem()

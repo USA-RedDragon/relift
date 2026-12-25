@@ -107,7 +107,11 @@ fn cue_text(path: &Path) -> io::Result<String> {
 /// Hash the external source in full, including the exact CUE and every
 /// referenced file in CUE order. Fixed-width track digests frame the tracks.
 pub(super) fn content_sha(path: &Path) -> io::Result<String> {
-    use relift_switch_formats::{Sha256Writer, hex, sha256};
+    use relift_stage::hex;
+    use sha2::{Digest as _, Sha256};
+    fn sha256(data: &[u8]) -> [u8; 32] {
+        Sha256::digest(data).into()
+    }
     fn file_sha(path: &Path) -> io::Result<[u8; 32]> {
         let mut digest = Sha256Writer::default();
         relift_cache::copy_stream(open_file(path)?, &mut digest)?;
@@ -421,5 +425,26 @@ impl Boot {
 
     pub(super) fn read(mut self) -> io::Result<Vec<u8>> {
         self.image.read(self.exe, super::HEADER + super::RAM)
+    }
+}
+
+/// A SHA-256 digest fed through [`io::Write`].
+#[derive(Default)]
+struct Sha256Writer(sha2::Sha256);
+
+impl Sha256Writer {
+    fn finish(self) -> [u8; 32] {
+        sha2::Digest::finalize(self.0).into()
+    }
+}
+
+impl io::Write for Sha256Writer {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        sha2::Digest::update(&mut self.0, b);
+        Ok(b.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }

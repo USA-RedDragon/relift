@@ -163,6 +163,7 @@ guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec t
 guests/pce/tools	-		command line tool over the formats crate
 guests/ps1/guest	ps1	BIOS calls	
 guests/ps1/guest	ps1	R3000A and GTE instructions	
+guests/ps1/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/ps2/guest	ps2	R5900 instructions	
 guests/ps3/formats	ps3	Libraries and loader	
 guests/ps3/guest	ps3	Cell PPE instructions	
