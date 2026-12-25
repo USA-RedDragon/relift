@@ -55,7 +55,7 @@ const WASI: Layers = Layers {
 };
 
 fn wasi_sources(
-    ctx: &crate::layers::RuntimeCtx<'_>,
+    ctx: &relift_stage::RuntimeCtx<'_>,
 ) -> Result<Vec<relift_build::Compile>, BoxError> {
     use relift_wasm::wasi::{UVWASI, uv};
     let tp = ctx.rt.join("third_party");

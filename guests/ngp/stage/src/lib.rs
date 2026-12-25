@@ -66,8 +66,8 @@ const NGP_LAYERS: Layers = Layers {
         "guests/ngp/run/include",
     ],
     lifted_opt: "-O1",
-    far_cold: false,
     cache: "ngp-runtime",
+    ..Layers::BASE
 };
 
 /// The extensions of the cartridge images the import takes.

@@ -99,21 +99,24 @@ pub(crate) struct Layers {
 pub(crate) type Libraries =
     fn(&Settings, &Path, Option<&str>, bool) -> Result<Vec<PathBuf>, BoxError>;
 
-/// Lists the compiles of [`Layers::runtime_extra`].
-pub(crate) type RuntimeExtra = fn(&RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError>;
+pub(crate) use relift_stage::{RuntimeCtx, RuntimeExtra};
 
-/// What [`Layers::runtime_extra`] compiles with: the settings, the
-/// runtime root, the runtime object's cache directory, whether the
-/// compiler is zig's, and the position-independent and static-runtime
-/// flags of the build.
-pub(crate) struct RuntimeCtx<'a> {
-    pub(crate) settings: &'a Settings,
-    pub(crate) rt: &'a Path,
-    pub(crate) rt_dir: &'a Path,
-    pub(crate) os: &'static str,
-    pub(crate) zig: bool,
-    pub(crate) pic: Option<String>,
-    pub(crate) static_rt: Option<String>,
+/// The command's fetcher of the pinned archives a guest's runtime builds
+/// from.
+struct Fetcher;
+
+impl relift_stage::Fetch for Fetcher {
+    fn download(&self, url: &str, to: &Path) -> Result<(), String> {
+        crate::appimage_runtime::download(url, to)
+    }
+
+    fn unpack_tar(&self, file: &Path, into: &Path, strip: u32) -> std::io::Result<()> {
+        crate::archive::unpack_tar(file, into, strip)
+    }
+
+    fn unique(&self) -> String {
+        crate::appimage_runtime::unique()
+    }
 }
 
 fn no_defines(_: bool) -> Vec<String> {
@@ -454,12 +457,13 @@ pub(crate) fn compile_layers(
         std::fs::create_dir_all(&rt_dir)?;
         rt_plan_compiles.extend(extra(&RuntimeCtx {
             os: command.map_or(std::env::consts::OS, |c| c.os),
-            settings,
             rt: &rt,
             rt_dir: &rt_dir,
             zig,
             pic,
             static_rt,
+            cache_root: &cache_root(settings)?,
+            fetch: &Fetcher,
         })?);
     }
     if cross.is_none() {

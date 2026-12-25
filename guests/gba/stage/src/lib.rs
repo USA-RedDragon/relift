@@ -444,8 +444,8 @@ const GBA_LAYERS: Layers = Layers {
         "guests/gba/run/include",
     ],
     lifted_opt: LIFTED_OPT,
-    far_cold: false,
     cache: "gba-runtime",
+    ..Layers::BASE
 };
 
 /// `relift run` of the Game Boy Advance project: builds, then runs the

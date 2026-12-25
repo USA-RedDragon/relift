@@ -394,6 +394,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-stage",
         why: "the contract between the command and a guest's stage, over the guest vocabulary, the emitter's hooks, the self-description, the input model and progress output",
         normal: &[
+            "relift-build",
             "relift-emit",
             "relift-guest",
             "relift-info",

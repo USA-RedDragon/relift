@@ -166,6 +166,14 @@ impl Toolkit for Session<'_> {
         crate::guest_settings::section_for(self.key, game)
     }
 
+    fn runtime_dir(&self) -> Result<PathBuf, BoxError> {
+        crate::build::runtime_dir(self.settings)
+    }
+
+    fn runtime_ui(&self, key: &str) -> relift_info::SettingUi {
+        crate::game_settings::runtime_ui(key)
+    }
+
     fn jobs(&self) -> usize {
         relift_build::job_count(self.settings.jobs) as usize
     }
@@ -267,6 +275,13 @@ impl Toolkit for Session<'_> {
             lifted_opt: layers.lifted_opt,
             far_cold: layers.far_cold,
             cache: layers.cache,
+            release_compiler: layers.release_compiler,
+            cross_vk: layers.cross_vk,
+            cxx: layers.cxx,
+            lifted_defines: layers.lifted_defines,
+            rt_defines: layers.rt_defines,
+            file_opt: layers.file_opt,
+            runtime_extra: layers.runtime_extra,
             cx16: false,
             share_lifted: false,
             ..crate::layers::Layers::BASE

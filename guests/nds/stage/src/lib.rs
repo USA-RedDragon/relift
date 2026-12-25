@@ -90,6 +90,7 @@ pub const NDS_LAYERS: Layers = Layers {
     lifted_opt: LIFTED_OPT,
     far_cold: true,
     cache: "nds-runtime",
+    ..Layers::BASE
 };
 
 /// The program for `wasm32-wasip1`: the lifted units, the DS machine and

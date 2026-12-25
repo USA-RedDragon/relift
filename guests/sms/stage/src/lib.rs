@@ -82,8 +82,8 @@ const SMS_LAYERS: Layers = Layers {
         "third_party/emu2149",
     ],
     lifted_opt: LIFTED_OPT,
-    far_cold: false,
     cache: "sms-runtime",
+    ..Layers::BASE
 };
 
 /// The extensions of the cartridge images the import takes.

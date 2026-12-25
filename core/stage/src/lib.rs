@@ -9,6 +9,7 @@
 //! a stage sees no setting and no module of the command.
 
 mod mods;
+mod runtime;
 mod wasi;
 
 use std::io::Stderr;
@@ -20,6 +21,7 @@ use relift_input::PortSet;
 use relift_progress::Reporter;
 
 pub use mods::{HookCpu, HookMods, RomIdentity, RomPatches, RootModule};
+pub use runtime::{Fetch, RuntimeCtx, RuntimeExtra};
 pub use wasi::{WasiHost, WasiRuntime, stopped_at_c};
 
 /// The error every stage operation returns.
@@ -113,6 +115,61 @@ pub struct Layers {
     pub far_cold: bool,
     /// The name of the runtime object's cache.
     pub cache: &'static str,
+    /// Whether a release build uses the release compiler (or the host's C
+    /// compiler, as a dev build does).
+    pub release_compiler: bool,
+    /// Whether a cross build's backends include the Vulkan loader's
+    /// libraries.
+    pub cross_vk: bool,
+    /// Whether the program links C++ code, and so the C++ library.
+    pub cxx: bool,
+    /// Defines of lifted files, by whether the build is a release one.
+    pub lifted_defines: fn(bool) -> Vec<String>,
+    /// Defines of runtime and program files, by whether the build is a
+    /// release one.
+    pub rt_defines: fn(bool) -> Vec<String>,
+    /// The optimization of one lifted file (its path and the C directory),
+    /// when it is not the guest's `lifted_opt`.
+    pub file_opt: fn(&Path, &Path) -> Option<&'static str>,
+    /// Compiles the guest adds to the runtime object.
+    pub runtime_extra: Option<RuntimeExtra>,
+}
+
+fn no_defines(_: bool) -> Vec<String> {
+    Vec::new()
+}
+
+fn guest_opt(_: &Path, _: &Path) -> Option<&'static str> {
+    None
+}
+
+impl Layers {
+    /// The layers of a guest that names nothing but its directories.
+    pub const BASE: Layers = Layers {
+        dirs: &[],
+        lifted_inc: &[],
+        rt_inc: &[],
+        lifted_opt: "-O1",
+        far_cold: false,
+        cache: "",
+        release_compiler: true,
+        cross_vk: false,
+        cxx: false,
+        lifted_defines: no_defines,
+        rt_defines: no_defines,
+        file_opt: guest_opt,
+        runtime_extra: None,
+    };
+}
+
+/// Whether `key` is a well-formed setting key: lowercase words, digits,
+/// underscores and dots, starting with a letter.
+#[must_use]
+pub fn key_ok(key: &str) -> bool {
+    key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && key
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
 }
 
 /// The canonical form of `path` that the C compiler can search from. On
@@ -332,6 +389,16 @@ pub trait Toolkit {
 
     /// How many jobs a build runs at once.
     fn jobs(&self) -> usize;
+
+    /// The runtime root.
+    ///
+    /// # Errors
+    ///
+    /// The runtime cannot be found or unpacked.
+    fn runtime_dir(&self) -> Result<PathBuf, BoxError>;
+
+    /// The settings screen's fields of the runtime setting `key`.
+    fn runtime_ui(&self, key: &str) -> relift_info::SettingUi;
 
     /// The most bytes of C per C function of the cold copy, when the build
     /// emits one.

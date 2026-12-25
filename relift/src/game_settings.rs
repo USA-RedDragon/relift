@@ -67,10 +67,7 @@ const READS: [(&str, &str); 11] = [
 /// `.`, starting with a letter.
 #[must_use]
 pub fn key_ok(key: &str) -> bool {
-    key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
-        && key
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.')
+    relift_stage::key_ok(key)
 }
 
 /// The name of a setting's type.

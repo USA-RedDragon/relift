@@ -17,7 +17,7 @@ use relift_switch_formats::sha256;
 
 use crate::cross;
 use crate::gb::Built;
-use crate::import::{BoxError, cache_root};
+use crate::import::BoxError;
 use crate::layers::{Layers, RuntimeCtx, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
@@ -700,18 +700,19 @@ fn rsp_opt(src: &Path, cdir: &Path) -> Option<&'static str> {
 /// object with its symbols renamed.
 fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
     let RuntimeCtx {
-        settings,
         rt,
         rt_dir,
         zig,
         ref pic,
         ref static_rt,
+        cache_root,
+        fetch,
         ..
     } = *ctx;
     let pic = pic.clone();
     let inc = |p: &str| format!("-I{}", rt.join(p).display());
     let mut rt_plan_compiles = Vec::new();
-    let prdp = crate::parallel_rdp::ensure(&cache_root(settings)?)?;
+    let prdp = crate::parallel_rdp::ensure(cache_root, fetch)?;
     let pinc = crate::parallel_rdp::INCLUDES.map(|p| format!("-I{}", prdp.join(p).display()));
     let cxx: Vec<String> = ["-x", "c++", "-std=c++17", "-O2", "-g0", "-pthread"]
         .map(String::from)
