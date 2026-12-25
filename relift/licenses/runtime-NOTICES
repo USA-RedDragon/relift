@@ -1154,6 +1154,64 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== MAME · Channel F 3853 and cartridges =====
+License: BSD 3-Clause
+Link: MAME source | https://github.com/mamedev/mame
+Source in relift: runtime/guests/channelf/NOTICE
+
+Provenance of the Channel F machine layer (runtime/guests/channelf)
+
+Two devices are ported from MAME, https://github.com/mamedev/mame, from
+files under the BSD-3-Clause license (text below). The code here is new C11
+in relift's catch-up shape; each ported file keeps a pointer to this notice
+in its header.
+
+f3853.c   the 3853 SMI's I/O side: the interrupt vector registers, the
+          interrupt control register, the shift-register timer and its
+          count table, the external interrupt edge, the request flip-flop
+          and the acknowledge with its vector bit 7
+                                   src/devices/machine/f3853.cpp, f3853.h
+                                   (copyright-holders: Wilbert Pol, hap)
+cart.c    the 2102 bit RAM's latch protocol and address wiring, the
+          multicart's bank layout
+                                   src/devices/bus/chanf/rom.cpp
+                                   (copyright-holders: Fabio Priuli)
+
+channelf.c, video.c, tone.c and ports.c are relift's own code from public
+hardware notes (facts only): Sean Riddle's Channel F pages and the veswiki
+port and VRAM pages.
+
+MAME license (BSD-3-Clause):
+
+Copyright (c) Wilbert Pol, hap, Fabio Priuli and the MAME team
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ===== ares · Mega-CD =====
 License: ISC
 Link: ares source | https://github.com/ares-emulator/ares

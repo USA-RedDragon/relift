@@ -47,6 +47,9 @@
     "ares · Atari 2600": {
       "runtime/guests/a2600/NOTICE": "1ab18b7f4f3ff0a88c9df04eb48a4cc485b4c2215c481e4f894f3908ae58561e"
     },
+    "MAME · Channel F 3853 and cartridges": {
+      "runtime/guests/channelf/NOTICE": "675aeb06992462303c7e7c979aef90367c0930eb437c01a33a287c2ea87bcf58"
+    },
     "ares · Mega Drive": {
       "runtime/guests/genesis/NOTICE": "e1cf3546883d3c28b10d77d2e6c75fec6b93d6c0c427ceda586ea944df5225f0"
     },

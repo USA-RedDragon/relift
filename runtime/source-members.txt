@@ -4,6 +4,7 @@ assets/settings/NotoCJK-LICENSE
 cpus/tlcs900h/NOTICE
 gpuapi/vk/NOTICE
 guests/a2600/NOTICE
+guests/channelf/NOTICE
 guests/gba/NOTICE
 guests/gba/bios/NOTICE
 guests/genesis/NOTICE

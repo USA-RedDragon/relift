@@ -177,6 +177,7 @@ SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 SATURN_INC := $(SH_INC) -Iguests/saturn
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 A2600_INC := $(CORE_INC) -Iguests/a2600
+CHANNELF_INC := $(F8_INC) -Iguests/channelf
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 SEGACD_INC := $(CORE_INC) -Iguests/segacd
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
@@ -216,6 +217,7 @@ SH_SRCS := $(wildcard cpus/sh/*.c cpus/sh/sh7604/*.c)
 SATURN_SRCS := $(wildcard guests/saturn/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
+CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 SEGACD_SRCS := $(wildcard guests/segacd/*.c)
 X86_SRCS := $(wildcard cpus/x86/*.c)
@@ -230,6 +232,7 @@ SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpu
 SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
+CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
@@ -343,6 +346,7 @@ SATURN_TEST_SRCS := $(wildcard guests/saturn/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
+CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 SEGACD_TEST_SRCS := $(wildcard guests/segacd/tests/*.c)
 X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
@@ -410,6 +414,7 @@ SH_OBJS := $(call obj,$(SH_SRCS))
 SATURN_OBJS := $(call obj,$(SATURN_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
+CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 SEGACD_OBJS := $(call obj,$(SEGACD_SRCS))
 X86_OBJS := $(call obj,$(X86_SRCS))
@@ -502,6 +507,7 @@ SATURN_TEST_OBJS := $(call obj,$(SATURN_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
+CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 SEGACD_TEST_OBJS := $(call obj,$(SEGACD_TEST_SRCS))
 X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
@@ -531,6 +537,7 @@ SH_LIB := $(BUILD)/librelift_sh.a
 SATURN_LIB := $(BUILD)/librelift_saturn.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
+CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 SEGACD_LIB := $(BUILD)/librelift_segacd.a
 X86_LIB := $(BUILD)/librelift_x86.a
@@ -581,6 +588,7 @@ GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 A2600_TESTS := $(BUILD)/a2600_tests
+CHANNELF_TESTS := $(BUILD)/channelf_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 SEGACD_TESTS := $(BUILD)/segacd_tests
 X86_TESTS := $(BUILD)/x86_tests
@@ -636,6 +644,7 @@ TESTS += $(SH_TESTS)
 TESTS += $(SATURN_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(A2600_TESTS)
+TESTS += $(CHANNELF_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(SEGACD_TESTS)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
@@ -677,6 +686,7 @@ all: $(SH_LIB)
 all: $(SATURN_LIB)
 all: $(GENESIS_LIB)
 all: $(A2600_LIB)
+all: $(CHANNELF_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(SEGACD_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
@@ -688,6 +698,7 @@ libs: $(SH_LIB)
 libs: $(SATURN_LIB)
 libs: $(GENESIS_LIB)
 libs: $(A2600_LIB)
+libs: $(CHANNELF_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(SEGACD_LIB)
 portable: $(PORTABLE)
@@ -756,6 +767,9 @@ $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
+$(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -790,6 +804,9 @@ $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1154,6 +1171,9 @@ $(GENESIS_LIB): $(GENESIS_OBJS)
 $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(CHANNELF_LIB): $(CHANNELF_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(ATARI_CHIPS_LIB): $(ATARI_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1251,6 +1271,7 @@ $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJ
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
+$(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
 $(SEGACD_TESTS): $(SEGACD_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SEGACD_OBJS)
 $(X86_TESTS): $(X86_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS)
@@ -1497,6 +1518,7 @@ TEST_RUN += $(SH_TESTS)
 TEST_RUN += $(SATURN_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(A2600_TESTS)
+TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(SEGACD_TESTS)
 
@@ -1519,6 +1541,9 @@ test-genesis: $(GENESIS_TESTS)
 .PHONY: test-a2600
 test-a2600: $(A2600_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(A2600_TESTS))"
+.PHONY: test-channelf
+test-channelf: $(CHANNELF_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(CHANNELF_TESTS))"
 .PHONY: test-atari-chips
 test-atari-chips: $(ATARI_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(ATARI_CHIPS_TESTS))"
