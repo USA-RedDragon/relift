@@ -82,3 +82,16 @@ pub const SYS: [u32; 25] = [
     0xee200010, 0xee200110, 0xed901f00, 0xed812e00, 0xee010f02, 0xee100a10, 0xed900a00, 0xee000710,
     0xe12fff1e,
 ];
+
+/// `asm/undef.s`: a conditional CDP on p15, LDC on p15 and STC on p14, which
+/// take the undefined-instruction exception, between ordinary instructions.
+pub const UNDEF: [u32; 6] = [
+    0xe3500000, 0x1e010f02, 0xed901f00, 0xed812e00, 0xe2800001, 0xe12fff1e,
+];
+
+/// `asm/vfp.s`: ARM11 code with VFP loads, arithmetic, a square root, a
+/// store, a transfer to a core register and a read of FPEXC.
+pub const VFP: [u32; 9] = [
+    0xeef83a10, 0xed900b00, 0xed901b02, 0xee302b01, 0xeeb13bc2, 0xee204a20, 0xed803b04, 0xee141a10,
+    0xe12fff1e,
+];

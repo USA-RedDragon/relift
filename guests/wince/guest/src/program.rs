@@ -11,8 +11,16 @@
 //! interworks on a load of the PC and ARMv4T does not, which only shows for
 //! an odd value loaded into the PC by code that never expects to leave ARM
 //! state; compilers for CE never emit that. [`Program::from_image`] therefore
-//! defaults to [`Profile::V5te`], and [`Program::with_profile`] selects
-//! [`Profile::V4t`] for a program known to run on an ARMv4T core.
+//! defaults to [`Profile::V5te`], and [`Program::with_profile`] pins
+//! another profile for the device the program is run as (ARMv4T for a
+//! StrongARM or ARM720T device, ARMv6K for an ARM11 device).
+//!
+//! Nothing in the PE header or in a CE setup file says whether the device
+//! has a VFP: the machine field is ARM or Thumb, and the setup file's CPU
+//! type names a core family. An unpinned program is therefore lifted for
+//! the core its own code needs: discovery that meets VFP instructions on p10
+//! or p11 runs again on [`Profile::V6k`], the ARM11 with its VFP11, which is
+//! the only CE core with a VFP ([`crate::lift::discover`]).
 
 use std::collections::BTreeSet;
 
@@ -157,6 +165,9 @@ pub struct Program {
     pub cpu: Cpu,
     /// The CPU profile its instructions are lifted for.
     pub profile: Profile,
+    /// Whether [`Program::profile`] is pinned for a device, so discovery
+    /// keeps it whatever the code needs.
+    pub pinned: bool,
     /// Whether the file is a DLL.
     pub is_dll: bool,
     /// The base the image is mapped at.
@@ -285,6 +296,7 @@ impl Program {
         let mut p = Program {
             cpu: image.cpu,
             profile: Profile::V5te,
+            pinned: false,
             is_dll: image.is_dll,
             base,
             preferred_base: image.image_base,
@@ -352,10 +364,11 @@ impl Program {
         Ok(p)
     }
 
-    /// The program with its instructions lifted for `profile`.
+    /// The program with its instructions lifted for `profile`, pinned.
     #[must_use]
     pub fn with_profile(mut self, profile: Profile) -> Program {
         self.profile = profile;
+        self.pinned = true;
         self
     }
 

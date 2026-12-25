@@ -5,7 +5,12 @@
 //! seeds that must lift to count as code, and follows calls, interworking
 //! `BX` and `BLX`, the Thumb `BL` pair and jump tables. A transfer into the
 //! import window is a call of an HLE import, never guest code. What does
-//! not lift is reported, never interpreted.
+//! not lift is reported, never interpreted. An unpinned program whose code
+//! has VFP instructions is discovered again for the ARM11
+//! ([`Profile::V6k`]), and a coprocessor instruction that takes the
+//! undefined-instruction exception stands in for discovery as an
+//! instruction that does nothing and goes on (`MOV R0, R0` with its
+//! condition), as the lifted block does after the exception returns.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +22,7 @@ use relift_emit::{Function, Insn, Options as EmitOptions, Output};
 use relift_guest::LiftFailure;
 use relift_ir::Block;
 
-use crate::frontend::{Wince, memory_map, raw};
+use crate::frontend::{VFP_REASON, Wince, has_vfp, memory_map, raw, takes_undefined};
 use crate::program::Program;
 
 /// The rules discovery uses: ARM-state code pointers (`BLX` and `LDR PC`
@@ -35,17 +40,28 @@ const SLOT_BOTTOM: u32 = 0x0001_0000;
 
 struct Ce<'a> {
     p: &'a Program,
+    profile: Profile,
     slots: BTreeSet<u32>,
 }
 
 impl Platform for Ce<'_> {
     fn profile(&self) -> Profile {
-        self.p.profile
+        self.profile
     }
 
+    fn stand_in(&self, word: u32, thumb: bool) -> Option<u32> {
+        (!thumb && takes_undefined(word, self.profile)).then_some(word & 0xF000_0000 | 0x01A0_0000)
+    }
+
+    /// The import window is [`Kind::Bios`]: a transfer there is a call of
+    /// the CE system the runtime replaces, which discovery reports with its
+    /// address (an import site) and, being [`Platform::external`], returns
+    /// keeping what the procedure call standard keeps.
     fn kind(&self, addr: u32) -> Kind {
         let slot = self.slots.contains(&(addr & !3));
-        if self.p.in_image(addr) && (slot || !self.p.is_writable(addr)) {
+        if self.p.in_import_window(addr) {
+            Kind::Bios
+        } else if self.p.in_image(addr) && (slot || !self.p.is_writable(addr)) {
             Kind::Image
         } else if self.p.in_image(addr) || (SLOT_BOTTOM..SLOT_TOP).contains(&addr) {
             Kind::Ram
@@ -127,6 +143,8 @@ pub struct Discovered {
     pub instructions: usize,
     /// The computed jumps that are calls (LR holds the next instruction).
     pub calls: BTreeSet<u32>,
+    /// The profile the code was discovered for.
+    pub profile: Profile,
 }
 
 impl Discovered {
@@ -154,23 +172,38 @@ pub struct Lifted {
 
 /// The frontend a program's lift goes through.
 #[must_use]
-pub fn frontend(p: &Program, found: &Discovered) -> Wince {
-    Wince::with_sites(p.profile, found.calls.clone(), found.import_sites.clone())
+pub fn frontend(found: &Discovered) -> Wince {
+    Wince::with_sites(
+        found.profile,
+        found.calls.clone(),
+        found.import_sites.clone(),
+    )
 }
 
 fn import_site(p: &Program, u: &Unresolved) -> Option<(u32, u32)> {
-    if u.kind != UnresolvedKind::OutsideCode || u.at.copy.is_some() {
+    if u.kind != UnresolvedKind::Bios || u.at.copy.is_some() {
         return None;
     }
     let target = u32::from_str_radix(u.detail.strip_prefix("0x")?, 16).ok()?;
     p.import_by_address(target).map(|i| (u.at.addr, i.id))
 }
 
-/// Runs discovery over `p`.
+/// Runs discovery over `p`: for its profile, and again for
+/// [`Profile::V6k`] when the profile is not pinned, has no VFP and the code
+/// has VFP instructions.
 #[must_use]
 pub fn discover(p: &Program) -> Discovered {
+    let found = discover_on(p, p.profile);
+    if !p.pinned && !has_vfp(p.profile) && found.unlifted.iter().any(|u| u.message == VFP_REASON) {
+        return discover_on(p, Profile::V6k);
+    }
+    found
+}
+
+fn discover_on(p: &Program, profile: Profile) -> Discovered {
     let platform = Ce {
         p,
+        profile,
         slots: p.import_slots(),
     };
     let candidates = p.pointer_candidates();
@@ -208,9 +241,10 @@ pub fn discover(p: &Program) -> Discovered {
         unlifted: Vec::new(),
         instructions: 0,
         calls,
+        profile,
         report,
     };
-    let fe = frontend(p, &found);
+    let fe = frontend(&found);
     let mut seen = BTreeSet::new();
     let mut unlifted = Vec::new();
     for (entry, f) in &found.report.functions {
@@ -233,10 +267,14 @@ pub fn discover(p: &Program) -> Discovered {
     }
     for u in &found.report.unresolved {
         if u.kind == UnresolvedKind::Undefined && seen.insert(u.at) {
+            let message = match fe.lift_at(&p.image, p.base, u.at.addr, u.at.thumb) {
+                Err(e) => e.message,
+                Ok(_) => u.detail.clone(),
+            };
             unlifted.push(Unlifted {
                 at: u.at,
                 function: u.at,
-                message: u.detail.clone(),
+                message,
                 raw: raw(&p.image, p.base, u.at.addr, u.at.thumb) as u32,
             });
         }
@@ -261,7 +299,7 @@ type Lifting = (Loc, Blocks, BTreeMap<u64, Vec<u64>>, u64);
 #[must_use]
 pub fn lift(p: &Program) -> Lifted {
     let found = discover(p);
-    let fe = frontend(p, &found);
+    let fe = frontend(&found);
     let mut lifting: Vec<Lifting> = Vec::new();
     for (entry, f) in &found.report.functions {
         if f.instructions.is_empty() || entry.copy.is_some() {

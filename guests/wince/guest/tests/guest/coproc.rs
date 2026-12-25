@@ -1,8 +1,9 @@
 use relift_cpu_arm32::decode::Profile;
 use relift_guest::Frontend;
-use relift_ir::{Op, Width};
+use relift_ir::{Block, Flow, Next, Op, Width};
 use relift_wince::frontend::{
-    CDP_REASON, CP_READ64, CP_WRITE64, DSP_REASON, LDC_REASON, OTHER_COPROC_REASON, VFP_REASON,
+    CP_READ64, CP_WRITE64, DSP_REASON, DTR_REASON, FPEXC_READ, OTHER_COPROC_REASON, TRAP_UNDEF,
+    UNDEF_SITE, VFP_REASON,
 };
 use relift_wince::{Program, Wince, discover, lift};
 
@@ -23,6 +24,28 @@ fn emitted(p: &Program) -> String {
         .iter()
         .map(|f| f.text.as_str())
         .collect()
+}
+
+fn lifted(p: &Program, at: u32, profile: Profile) -> Block {
+    Wince::new(profile)
+        .lift_at(&p.image, p.base, at, false)
+        .expect("lifts")
+}
+
+fn takes_the_undefined_trap(b: &Block, at: u32, word: u32) {
+    assert_eq!(b.exit.flow, Flow::Trap(TRAP_UNDEF));
+    assert_eq!(b.exit.next, Next::Const(u64::from(at) + 4));
+    let site = b.insts.iter().find_map(|i| match &i.op {
+        Op::Intrinsic(c) if c.name == UNDEF_SITE => Some(c.args.clone()),
+        _ => None,
+    });
+    let konst = |v: relift_ir::Value| match &b.insts[v.index()].op {
+        Op::Const(k) => k.get(),
+        _ => panic!("a constant"),
+    };
+    let args = site.expect("names its site");
+    assert_eq!(konst(args[0]), u128::from(at));
+    assert_eq!(konst(args[1]), u128::from(word));
 }
 
 fn why(p: &Program, at: u32, profile: Profile) -> String {
@@ -94,23 +117,137 @@ fn the_dsp_and_iwmmxt_words_are_unlifted_with_the_xscale_reason() {
 }
 
 #[test]
-fn vfp_words_are_unlifted_with_the_v6k_reason() {
+fn vfp_words_need_the_v6k_profile_and_lift_on_it() {
     let p = program();
     assert_eq!(VFP_REASON, "VFP: needs the v6k profile");
     for at in [REFUSED + 0x14, REFUSED + 0x18] {
-        for profile in [Profile::V5te, Profile::V6k] {
+        for profile in [Profile::V4t, Profile::V5te] {
             assert_eq!(why(&p, at, profile), VFP_REASON, "{at:#x}");
         }
+        assert_ne!(
+            lifted(&p, at, Profile::V6k).exit.flow,
+            Flow::Trap(TRAP_UNDEF)
+        );
     }
 }
 
 #[test]
-fn data_operations_and_memory_transfers_on_the_system_coprocessors_do_not_exist() {
+fn cdp_ldc_and_stc_on_the_system_coprocessors_take_the_undefined_trap() {
     let p = program();
-    assert_eq!(why(&p, REFUSED + 8, Profile::V5te), LDC_REASON);
-    assert_eq!(why(&p, REFUSED + 0xC, Profile::V5te), LDC_REASON);
-    assert_eq!(why(&p, REFUSED + 0x10, Profile::V5te), CDP_REASON);
+    for profile in [Profile::V4t, Profile::V5te, Profile::V6k] {
+        for at in [REFUSED + 8, REFUSED + 0xC, REFUSED + 0x10] {
+            let word = fixtures::SYS[((at - 0x1_1000) / 4) as usize];
+            takes_the_undefined_trap(&lifted(&p, at, profile), at, word);
+        }
+    }
     assert_eq!(why(&p, REFUSED + 0x1C, Profile::V5te), OTHER_COPROC_REASON);
+}
+
+#[test]
+fn ldc_on_the_debug_dtr_is_undefined_before_armv6_and_named_on_it() {
+    let word = 0xed90_5e00u32;
+    let image = word.to_le_bytes();
+    for profile in [Profile::V4t, Profile::V5te] {
+        let b = Wince::new(profile)
+            .lift_at(&image, 0x1000, 0x1000, false)
+            .expect("lifts");
+        takes_the_undefined_trap(&b, 0x1000, word);
+    }
+    let e = Wince::new(Profile::V6k)
+        .lift_at(&image, 0x1000, 0x1000, false)
+        .expect_err("does not lift yet");
+    assert_eq!(e.message, DTR_REASON);
+}
+
+#[test]
+fn a_conditional_undefined_instruction_keeps_its_condition_check() {
+    let word = 0x1e01_0f02u32;
+    let image = word.to_le_bytes();
+    let b = Wince::new(Profile::V5te)
+        .lift_at(&image, 0x1000, 0x1000, false)
+        .expect("lifts");
+    takes_the_undefined_trap(&b, 0x1000, word);
+    assert!(b.insts.iter().any(|i| matches!(i.op, Op::Guard(..))));
+}
+
+#[test]
+fn the_undefined_trap_and_its_site_call_the_runtime() {
+    let fe = Wince::new(Profile::V5te);
+    assert_eq!(fe.trap(TRAP_UNDEF), "rl_wince_undefined(c, mem)");
+    assert_eq!(fe.trap(3), "rl_wince_import(c, mem, 0x3u)");
+    let a = |s: &str| s.to_string();
+    assert_eq!(
+        fe.intrinsic(UNDEF_SITE, &[a("p"), a("w")]).as_deref(),
+        Some("rl_wince_undef_site(c, (uint32_t)(p), (uint32_t)(w))")
+    );
+    assert!(fe.intrinsic_list().iter().any(|s| s.name == UNDEF_SITE));
+}
+
+fn vfp_program() -> Program {
+    Program::parse(&pe(&Spec::flat(&fixtures::VFP, &[]))).expect("a CE ARM program")
+}
+
+#[test]
+fn an_unpinned_program_with_vfp_code_is_discovered_for_the_arm11() {
+    let p = vfp_program();
+    assert!(!p.pinned);
+    let d = discover(&p);
+    assert_eq!(d.profile, Profile::V6k);
+    assert!(d.unlifted.is_empty(), "{:?}", d.unlifted);
+    let pinned = vfp_program().with_profile(Profile::V5te);
+    let d = discover(&pinned);
+    assert_eq!(d.profile, Profile::V5te);
+    assert!(d.unlifted.iter().any(|u| u.message == VFP_REASON));
+    assert_eq!(discover(&program()).profile, Profile::V5te);
+}
+
+#[test]
+fn fpexc_and_the_square_root_reach_the_runtime() {
+    let fe = Wince::new(Profile::V6k);
+    let image = 0xeef8_3a10u32.to_le_bytes();
+    let b = fe.lift_at(&image, 0x1000, 0x1000, false).expect("lifts");
+    assert!(
+        b.insts
+            .iter()
+            .any(|i| matches!(&i.op, Op::Intrinsic(c) if c.name == FPEXC_READ))
+    );
+    assert_eq!(
+        fe.intrinsic(FPEXC_READ, &[]).as_deref(),
+        Some("rl_wince_fpexc_read(c)")
+    );
+    let reg = |_: relift_ir::Reg| String::new();
+    assert_eq!(
+        fe.fp(
+            relift_ir::FpOp::Sqrt,
+            Width::W64,
+            Width::W64,
+            &["x".to_string()],
+            &reg
+        )
+        .as_deref(),
+        Some("rl_wince_fsqrt64(x)")
+    );
+}
+
+#[test]
+fn the_emitted_c_of_the_vfp_program_passes_a_syntax_check() {
+    let l = lift(&vfp_program());
+    assert_eq!(l.found.profile, Profile::V6k);
+    assert!(l.found.unlifted.is_empty(), "{:?}", l.found.unlifted);
+    syntax_check(&l, "wincevfp");
+}
+
+#[test]
+fn an_undefined_coprocessor_instruction_is_found_and_emitted_as_the_trap() {
+    let p = Program::parse(&pe(&Spec::flat(&fixtures::UNDEF, &[]))).expect("a CE ARM program");
+    let d = discover(&p);
+    assert!(d.unlifted.is_empty(), "{:?}", d.unlifted);
+    assert!(d.unresolved.is_empty(), "{:?}", d.unresolved);
+    let l = lift(&p);
+    let c: String = l.output.files.iter().map(|f| f.text.as_str()).collect();
+    assert!(c.contains("rl_wince_undefined(c, mem)"));
+    assert!(c.contains("rl_wince_undef_site(c,"));
+    syntax_check(&l, "winceundef");
 }
 
 #[test]

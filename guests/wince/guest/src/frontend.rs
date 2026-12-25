@@ -20,9 +20,23 @@
 //!   drivers use for cache maintenance and ID reads, are calls of the
 //!   runtime with the coprocessor fields as constants of the call
 //!   ([`CP_WRITE`], `rl_wince_cp_write`, [`CP_READ`], `rl_wince_cp_read`
-//!   and the 64-bit pair forms); CDP, LDC and STC on them do not exist;
-//!   p0 and p1 (XScale DSP, iWMMXt) and p10 and p11 (VFP) do not lift and
-//!   say which profile they need;
+//!   and the 64-bit pair forms);
+//! - CDP on p14 and p15, LDC and STC on p15, and LDC and STC on p14 on an
+//!   ARMv4T or ARMv5TE core (and on an ARMv6 core for any register but the
+//!   debug DTR, c5) take the undefined-instruction exception, as the
+//!   ARM1136 and ARM1176 technical reference manuals and the XScale core
+//!   manual say: when the instruction's condition holds the block leaves
+//!   for [`TRAP_UNDEF`] (`rl_wince_undefined`, given the address and the
+//!   word), which the runtime raises as the CE illegal-instruction
+//!   exception; LDC and STC on the ARMv6 DTR do not lift yet and say so;
+//! - on [`Profile::V6k`] (ARM11 devices with a VFP11) the VFP on p10 and
+//!   p11 lifts as `relift-cpu-arm32` lifts it: FPEXC goes to the runtime
+//!   (`rl_wince_fpexc_read`, `rl_wince_fpexc_write`), the square root to
+//!   `rl_wince_fsqrt32` and `rl_wince_fsqrt64`, and a short-vector
+//!   operation run with FPSCR.LEN or STRIDE set stops the program with a
+//!   report (`rl_wince_vfp_vector`); on an ARMv4T or ARMv5TE profile p10
+//!   and p11 do not lift and say which profile they need; p0 and p1
+//!   (XScale DSP, iWMMXt) do not lift and say which profile they need;
 //! - SWI and the exclusives do not lift, with the reason: CE user code
 //!   uses none of them;
 //! - the second half of a Thumb `BL` or `BLX` pair calls the constant its
@@ -34,12 +48,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use relift_cpu_arm32::decode::Profile;
-use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError};
+use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError, St, VFP_VECTOR};
 use relift_cpu_arm32::regs;
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure};
 use relift_ir::{
-    BinOp, Block, Call, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Konst, Next, Op, Reg, RegFile,
-    Value, Width,
+    BinOp, Block, Builder, Call, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Konst, Next, Op, Reg,
+    RegFile, Value, Width,
 };
 
 /// Set in the raw instruction unit of a Thumb instruction, above its
@@ -70,18 +84,29 @@ pub const CP_WRITE64: &str = "wince.cp_write64";
 /// the coprocessor, `opc1` and `CRm`.
 pub const CP_READ64: &str = "wince.cp_read64";
 
+/// The intrinsic of a read of FPEXC.
+pub const FPEXC_READ: &str = "wince.fpexc_read";
+
+/// The intrinsic of a write of FPEXC: the value and the condition.
+pub const FPEXC_WRITE: &str = "wince.fpexc_write";
+
+/// The trap of an instruction that takes the undefined-instruction
+/// exception, above every import id.
+pub const TRAP_UNDEF: u32 = 0x5544_4546;
+
+/// The intrinsic that names the address and the word of an instruction
+/// that takes the undefined-instruction exception, ahead of the trap.
+pub const UNDEF_SITE: &str = "wince.undef_site";
+
 /// Why a transfer to p0 or p1 does not lift.
 pub const DSP_REASON: &str = "iWMMXt/XScale DSP: needs the xscale profile";
 
-/// Why a transfer to p10 or p11 does not lift.
+/// Why a transfer to p10 or p11 does not lift on a profile without VFP.
 pub const VFP_REASON: &str = "VFP: needs the v6k profile";
 
-/// Why a data operation on p14 or p15 does not lift.
-pub const CDP_REASON: &str = "CDP on p14 and p15: the system coprocessors have no data operations";
-
-/// Why a load or store on p14 or p15 does not lift.
-pub const LDC_REASON: &str =
-    "LDC and STC on p14 and p15: the system coprocessors have no memory transfers";
+/// Why LDC or STC on the ARMv6 debug DTR (p14, c5) does not lift.
+pub const DTR_REASON: &str =
+    "LDC and STC on the p14 DTR: needs the relift-cpu-arm32 LDC and STC templates";
 
 /// Why an operation on any other coprocessor does not lift.
 pub const OTHER_COPROC_REASON: &str = "coprocessor: CE has only p14 and p15 for system code";
@@ -122,6 +147,21 @@ static INTRINSICS: &[IntrinsicSig] = &[
         name: CP_READ64,
         args: 3,
         result: true,
+    },
+    IntrinsicSig {
+        name: FPEXC_READ,
+        args: 0,
+        result: true,
+    },
+    IntrinsicSig {
+        name: FPEXC_WRITE,
+        args: 2,
+        result: false,
+    },
+    IntrinsicSig {
+        name: UNDEF_SITE,
+        args: 2,
+        result: false,
     },
 ];
 
@@ -250,16 +290,65 @@ fn coproc(word: u32) -> Option<(u32, CoprocForm)> {
     }
 }
 
-fn coproc_refusal(word: u32) -> Option<&'static str> {
-    let (cp, form) = coproc(word)?;
-    match (cp, form) {
-        (0 | 1, _) => Some(DSP_REASON),
-        (10 | 11, _) => Some(VFP_REASON),
-        (14 | 15, CoprocForm::Data) => Some(CDP_REASON),
-        (14 | 15, CoprocForm::Memory) => Some(LDC_REASON),
-        (14 | 15, _) => None,
-        _ => Some(OTHER_COPROC_REASON),
+/// What the frontend does with a coprocessor instruction before the
+/// lifter sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Coproc {
+    Lift,
+    Undefined,
+    Refuse(&'static str),
+}
+
+/// Whether `profile` has a VFP on p10 and p11.
+#[must_use]
+pub fn has_vfp(profile: Profile) -> bool {
+    match profile {
+        Profile::V6k | Profile::V7 => true,
+        Profile::V3 | Profile::V4t | Profile::V5te => false,
     }
+}
+
+/// Whether the ARM-state `word` takes the undefined-instruction exception
+/// on `profile` as a coprocessor instruction CE's cores do not have.
+#[must_use]
+pub fn takes_undefined(word: u32, profile: Profile) -> bool {
+    coproc_rule(word, profile) == Coproc::Undefined
+}
+
+fn coproc_rule(word: u32, profile: Profile) -> Coproc {
+    let Some((cp, form)) = coproc(word) else {
+        return Coproc::Lift;
+    };
+    let crd = word >> 12 & 0xF;
+    match (cp, form) {
+        (0 | 1, _) => Coproc::Refuse(DSP_REASON),
+        (10 | 11, _) if has_vfp(profile) => Coproc::Lift,
+        (10 | 11, _) => Coproc::Refuse(VFP_REASON),
+        (14 | 15, CoprocForm::Data) | (15, CoprocForm::Memory) => Coproc::Undefined,
+        (14, CoprocForm::Memory) if has_vfp(profile) && crd == 5 => Coproc::Refuse(DTR_REASON),
+        (14, CoprocForm::Memory) => Coproc::Undefined,
+        (14 | 15, CoprocForm::Register | CoprocForm::Pair) => Coproc::Lift,
+        _ => Coproc::Refuse(OTHER_COPROC_REASON),
+    }
+}
+
+/// The block of an ARM-state instruction that takes the
+/// undefined-instruction exception: the condition check of `relift-cpu-arm32`,
+/// then the site and the trap.
+fn undefined_block(word: u32, pc: u32, profile: Profile) -> Block {
+    let mut b = Builder::new(regs::regs_for(profile), Width::W32, u64::from(pc));
+    let mut st = St::for_profile(false, profile);
+    st.cond_guard(&mut b, u128::from(word >> 28));
+    let site = b.konst(Width::W32, u128::from(pc));
+    let insn = b.konst(Width::W32, u128::from(word));
+    b.intrinsic(UNDEF_SITE, &[site, insn], None);
+    b.finish(
+        4,
+        Exit {
+            next: Next::Const(u64::from(pc) + 4),
+            flow: Flow::Trap(TRAP_UNDEF),
+        },
+    )
 }
 
 fn konst_of(b: &Block, v: Value) -> Option<u32> {
@@ -305,9 +394,17 @@ fn system_calls(b: &mut Block) {
             Op::Intrinsic(c) => system_call(&src, c),
             _ => None,
         };
+        let fpexc = match &inst.op {
+            Op::Intrinsic(c) if c.name == "arm.fpexc_read" => Some(FPEXC_READ),
+            Op::Intrinsic(c) if c.name == "arm.fpexc_write" => Some(FPEXC_WRITE),
+            _ => None,
+        };
         let remap = |v: &Value| map[v.index()];
-        let op = match renamed {
-            Some((name, fields, value)) => {
+        let op = match (renamed, fpexc, &inst.op) {
+            (None, Some(name), Op::Intrinsic(c)) => {
+                Op::intrinsic(name, c.args.iter().map(remap).collect())
+            }
+            (Some((name, fields, value)), _, _) => {
                 let mut args: Vec<Value> = fields
                     .iter()
                     .map(|&f| konst(b, Width::W32, u64::from(f)))
@@ -315,7 +412,7 @@ fn system_calls(b: &mut Block) {
                 args.extend(value.as_ref().map(remap));
                 Op::intrinsic(name, args)
             }
-            None => inst.op.map_values(&remap),
+            _ => inst.op.map_values(&remap),
         };
         map.push(push(b, op, inst.width));
     }
@@ -341,7 +438,7 @@ fn reason(b: &Block) -> Option<&'static str> {
             Some("not available to CE user code on this profile")
         }
         Op::LoadExclusive { .. } | Op::StoreExclusive { .. } | Op::ClearExclusive => {
-            Some("exclusive access: not an ARMv4T or ARMv5TE operation")
+            Some("exclusive access: CE compilers for ARM emit none")
         }
         _ => None,
     })
@@ -443,11 +540,17 @@ impl Wince {
             insn: 0,
             message: format!("{pc:#010x} is outside the image"),
         })?;
-        if !thumb && let Some(why) = coproc_refusal(word) {
-            return Err(LiftFailure {
-                insn: u64::from(word),
-                message: why.into(),
-            });
+        if !thumb {
+            match coproc_rule(word, self.profile) {
+                Coproc::Lift => {}
+                Coproc::Undefined => return Ok(undefined_block(word, pc, self.profile)),
+                Coproc::Refuse(why) => {
+                    return Err(LiftFailure {
+                        insn: u64::from(word),
+                        message: why.into(),
+                    });
+                }
+            }
         }
         let l = lift::lift_for(word, pc, thumb, self.profile).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
@@ -517,7 +620,10 @@ fn field(r: Reg) -> String {
         43 | 44 => format!("c->bank_irq[{}]", i - 43),
         45 | 46 => format!("c->bank_svc[{}]", i - 45),
         47 | 48 => format!("c->bank_abt[{}]", i - 47),
-        _ => format!("c->bank_und[{}]", i - 49),
+        49 | 50 => format!("c->bank_und[{}]", i - 49),
+        51..=82 => format!("c->d[{}]", i - 51),
+        83 => "c->fpscr_ctrl".into(),
+        _ => "c->fpscr_stat".into(),
     }
 }
 
@@ -570,6 +676,13 @@ impl Frontend for Wince {
             (CP_READ64, [cp, o1, m]) => format!(
                 "rl_wince_cp_read64(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({m}))"
             ),
+            (FPEXC_READ, []) => "rl_wince_fpexc_read(c)".to_owned(),
+            (FPEXC_WRITE, [v, g]) => {
+                format!("rl_wince_fpexc_write(c, (uint32_t)({v}), (unsigned)({g}))")
+            }
+            (UNDEF_SITE, [pc, w]) => {
+                format!("rl_wince_undef_site(c, (uint32_t)({pc}), (uint32_t)({w}))")
+            }
             _ => return None,
         })
     }
@@ -579,6 +692,9 @@ impl Frontend for Wince {
     }
 
     fn trap(&self, code: u32) -> String {
+        if code == TRAP_UNDEF {
+            return "rl_wince_undefined(c, mem)".into();
+        }
         format!("rl_wince_import(c, mem, {code:#x}u)")
     }
 
@@ -603,13 +719,16 @@ impl Frontend for Wince {
 
     fn fp(
         &self,
-        _op: FpOp,
+        op: FpOp,
         _from: Width,
-        _to: Width,
-        _args: &[String],
+        to: Width,
+        args: &[String],
         _reg: &dyn Fn(Reg) -> String,
     ) -> Option<String> {
-        None
+        match (op, to.bits(), args) {
+            (FpOp::Sqrt, w @ (32 | 64), [x]) => Some(format!("rl_wince_fsqrt{w}({x})")),
+            _ => None,
+        }
     }
 
     fn crypto(&self, _op: CryptoOp, _arg: &str) -> Option<String> {
@@ -625,12 +744,17 @@ impl Frontend for Wince {
     }
 
     fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
-        (code == COND_FAIL).then(|| {
-            format!(
+        match code {
+            COND_FAIL => Some(format!(
                 "rl_wince_cond_fail(c, mem, UINT64_C({:#x}))",
                 pc + if insn & RAW_THUMB != 0 { 2 } else { 4 }
-            )
-        })
+            )),
+            VFP_VECTOR => Some(format!(
+                "rl_wince_vfp_vector(c, mem, UINT64_C({pc:#x}), {:#x}u)",
+                insn as u32
+            )),
+            _ => None,
+        }
     }
 }
 
