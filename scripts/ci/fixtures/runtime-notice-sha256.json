@@ -148,7 +148,7 @@
       "runtime/third_party/emu2149/NOTICE": "55faf4f44616cb6a49236938cd520fe82ec138b59594e0fabf91d2735b4415f0"
     },
     "MAME floppy disk and drive": {
-      "runtime/chips/floppy/NOTICE": "1ded1972f12ce31fc4b4a9490f91cdda8ee4d2b97e162e7f2721197e231a3d29"
+      "runtime/chips/floppy/NOTICE": "4f8c53a7d8423f7314c8cef8343995ef62940c812a90b5b41a0d21e2e5774c36"
     },
     "MAME Western Digital floppy controllers": {
       "runtime/chips/wd/NOTICE": "b197c7efc669778e2b16873820382f8221095755a8582586e690cd91213169cc"

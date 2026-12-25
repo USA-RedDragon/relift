@@ -7,6 +7,8 @@
  */
 #include "wd.h"
 
+#include "fdc_pll.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -177,9 +179,8 @@ typedef struct {
 } wd_live;
 
 typedef struct {
+    rl_fdc_pll analog;
     uint64_t ctime;
-    int64_t period, min_period, max_period, period_adjust_base, phase_adjust;
-    int32_t freq_hist;
     uint16_t counter, increment, transition_time;
     uint8_t history, slot, phase_add, phase_sub, freq_add, freq_sub;
     uint64_t dperiod;
@@ -328,70 +329,23 @@ static void pll_reset(rl_wd *w, bool fm, bool enmf, uint64_t when)
             clocks *= 2;
         if (enmf)
             clocks *= 2;
-        p->ctime = when;
-        p->phase_adjust = 0;
-        p->freq_hist = 0;
-        p->period = (int64_t)clocks_to_ps(w, (uint64_t)clocks);
-        p->period_adjust_base = p->period / 20;
-        p->min_period = p->period * 3 / 4;
-        p->max_period = p->period * 5 / 4;
+        rl_fdc_pll_reset(&p->analog, when);
+        rl_fdc_pll_set_clock(&p->analog, clocks_to_ps(w, (uint64_t)clocks));
     }
 }
 
+static uint64_t pll_edge(void *user, uint64_t from) { return fl_next_edge(user, from); }
+
+static void pll_flux(void *user, uint64_t at) { fl_write_flux(user, at); }
+
 static int analog_get_next_bit(rl_wd *w, uint64_t *tm, uint64_t limit)
 {
-    wd_pll *p = &w->s.cur_pll;
-    uint64_t edge = fl_next_edge(w, p->ctime);
-    uint64_t next = (uint64_t)((int64_t)p->ctime + p->period + p->phase_adjust);
-    if (next > limit)
-        return -1;
-    p->ctime = next;
-    *tm = next;
-    if (edge == NEVER || edge > next) {
-        p->phase_adjust = 0;
-        return 0;
-    }
-    int64_t delta = (int64_t)edge - ((int64_t)next - p->period / 2);
-    if (delta < 0)
-        p->phase_adjust = -((-delta) * 65 / 100);
-    else
-        p->phase_adjust = delta * 65 / 100;
-    if (delta < 0) {
-        if (p->freq_hist < 0)
-            p->freq_hist--;
-        else
-            p->freq_hist = -1;
-    } else if (delta > 0) {
-        if (p->freq_hist > 0)
-            p->freq_hist++;
-        else
-            p->freq_hist = 1;
-    } else
-        p->freq_hist = 0;
-    if (p->freq_hist) {
-        int afh = p->freq_hist < 0 ? -p->freq_hist : p->freq_hist;
-        if (afh > 1) {
-            p->period += p->period_adjust_base * delta / p->period;
-            if (p->period < p->min_period)
-                p->period = p->min_period;
-            else if (p->period > p->max_period)
-                p->period = p->max_period;
-        }
-    }
-    return 1;
+    return rl_fdc_pll_get_next_bit(&w->s.cur_pll.analog, pll_edge, w, tm, limit);
 }
 
 static bool analog_write_next_bit(rl_wd *w, bool bit, uint64_t *tm, uint64_t limit)
 {
-    wd_pll *p = &w->s.cur_pll;
-    uint64_t etime = p->ctime + (uint64_t)p->period;
-    if (etime > limit)
-        return true;
-    if (bit)
-        fl_write_flux(w, p->ctime + (uint64_t)(p->period / 2));
-    *tm = etime;
-    p->ctime = etime;
-    return false;
+    return rl_fdc_pll_write_next_bit(&w->s.cur_pll.analog, bit, NULL, pll_flux, w, tm, limit);
 }
 
 static int digital_get_next_bit(rl_wd *w, uint64_t *tm, uint64_t limit)
@@ -654,13 +608,7 @@ static void live_start(rl_wd *w, int state)
     live_run(w, NEVER);
 }
 
-static void crc_bit(wd_live *l, int bit)
-{
-    if ((l->crc ^ (bit ? 0x8000 : 0x0000)) & 0x8000)
-        l->crc = (uint16_t)((l->crc << 1) ^ 0x1021);
-    else
-        l->crc = (uint16_t)(l->crc << 1);
-}
+static void crc_bit(wd_live *l, int bit) { l->crc = rl_fdc_crc_bit(l->crc, bit); }
 
 static bool read_one_bit(rl_wd *w, uint64_t limit)
 {
@@ -709,28 +657,15 @@ static void live_write_mfm(rl_wd *w, uint8_t mfm)
 {
     wd_live *l = &w->s.cur_live;
     bool context = l->data_bit_context;
-    uint16_t raw = 0;
-    for (int i = 0; i < 8; i++) {
-        bool bit = (mfm & (0x80 >> i)) != 0;
-        if (!(bit || context))
-            raw |= (uint16_t)(0x8000 >> (2 * i));
-        if (bit)
-            raw |= (uint16_t)(0x4000 >> (2 * i));
-        context = bit;
-    }
-    l->shift_reg = raw;
+    l->shift_reg = rl_fdc_mfm_cells(mfm, &context);
     l->data_bit_context = context;
 }
 
 static void live_write_fm(rl_wd *w, uint8_t fm)
 {
     wd_live *l = &w->s.cur_live;
-    uint16_t raw = 0xaaaa;
-    for (int i = 0; i < 8; i++)
-        if (fm & (0x80 >> i))
-            raw |= (uint16_t)(0x4000 >> (2 * i));
     l->data_reg = fm;
-    l->shift_reg = raw;
+    l->shift_reg = rl_fdc_fm_cells(fm);
     l->data_bit_context = fm & 1;
 }
 

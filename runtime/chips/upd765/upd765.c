@@ -8,6 +8,8 @@
  */
 #include "upd765.h"
 
+#include "fdc_pll.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -101,11 +103,6 @@ enum {
 
 enum { SPEC_ND = 0x0001 };
 
-typedef struct {
-    uint64_t ctime;
-    int64_t period, min_period, max_period, period_adjust_base, phase_adjust;
-    int32_t freq_hist;
-} upd_pll;
 
 typedef struct {
     uint64_t tm;
@@ -117,7 +114,7 @@ typedef struct {
     bool data_separator_phase, data_bit_context;
     uint8_t data_reg;
     uint8_t idbuf[6];
-    upd_pll pll;
+    rl_fdc_pll pll;
 } upd_live;
 
 typedef struct {
@@ -235,76 +232,20 @@ static uint64_t fl_next_index_after_now(rl_upd765 *c)
     return e == UINT64_MAX ? NEVER : e * PS_PER_NS;
 }
 
-static void pll_set_clock(upd_pll *p, uint64_t period)
-{
-    p->period = (int64_t)period;
-    p->period_adjust_base = p->period / 20;
-    p->min_period = p->period * 3 / 4;
-    p->max_period = p->period * 5 / 4;
-}
+static uint64_t pll_edge(void *user, uint64_t from) { return fl_next_edge(user, from); }
 
-static void pll_reset(upd_pll *p, uint64_t when)
-{
-    p->ctime = when;
-    p->phase_adjust = 0;
-    p->freq_hist = 0;
-}
+static void pll_start(void *user, uint64_t at) { fl_write_start(user, at); }
+
+static void pll_flux(void *user, uint64_t at) { fl_write_flux(user, at); }
 
 static int analog_get_next_bit(rl_upd765 *c, uint64_t *tm, uint64_t limit)
 {
-    upd_pll *p = &c->cur_live.pll;
-    uint64_t edge = fl_next_edge(c, p->ctime);
-    uint64_t next = (uint64_t)((int64_t)p->ctime + p->period + p->phase_adjust);
-    if (next > limit)
-        return -1;
-    p->ctime = next;
-    *tm = next;
-    if (edge == NEVER || edge > next) {
-        p->phase_adjust = 0;
-        return 0;
-    }
-    int64_t delta = (int64_t)edge - ((int64_t)next - p->period / 2);
-    if (delta < 0)
-        p->phase_adjust = -((-delta) * 65 / 100);
-    else
-        p->phase_adjust = delta * 65 / 100;
-    if (delta < 0) {
-        if (p->freq_hist < 0)
-            p->freq_hist--;
-        else
-            p->freq_hist = -1;
-    } else if (delta > 0) {
-        if (p->freq_hist > 0)
-            p->freq_hist++;
-        else
-            p->freq_hist = 1;
-    } else
-        p->freq_hist = 0;
-    if (p->freq_hist) {
-        int afh = p->freq_hist < 0 ? -p->freq_hist : p->freq_hist;
-        if (afh > 1) {
-            p->period += p->period_adjust_base * delta / p->period;
-            if (p->period < p->min_period)
-                p->period = p->min_period;
-            else if (p->period > p->max_period)
-                p->period = p->max_period;
-        }
-    }
-    return 1;
+    return rl_fdc_pll_get_next_bit(&c->cur_live.pll, pll_edge, c, tm, limit);
 }
 
 static bool analog_write_next_bit(rl_upd765 *c, bool bit, uint64_t *tm, uint64_t limit)
 {
-    upd_pll *p = &c->cur_live.pll;
-    uint64_t etime = p->ctime + (uint64_t)p->period;
-    if (etime > limit)
-        return true;
-    fl_write_start(c, p->ctime);
-    if (bit)
-        fl_write_flux(c, p->ctime + (uint64_t)(p->period / 2));
-    *tm = etime;
-    p->ctime = etime;
-    return false;
+    return rl_fdc_pll_write_next_bit(&c->cur_live.pll, bit, pll_start, pll_flux, c, tm, limit);
 }
 
 static bool get_ready(rl_upd765 *c, int fid)
@@ -426,8 +367,8 @@ static void live_start(rl_upd765 *c, int fid, int state)
     l->previous_type = PT_NONE;
     l->data_bit_context = false;
     l->byte_counter = 0;
-    pll_reset(&l->pll, l->tm);
-    pll_set_clock(&l->pll, hz_to_ps((uint64_t)(c->mfm ? 2 * c->cur_rate : c->cur_rate)));
+    rl_fdc_pll_reset(&l->pll, l->tm);
+    rl_fdc_pll_set_clock(&l->pll, hz_to_ps((uint64_t)(c->mfm ? 2 * c->cur_rate : c->cur_rate)));
     c->checkpoint_live = *l;
     c->fi[fid].live = true;
     live_run(c, NEVER);
@@ -483,13 +424,7 @@ static void live_abort(rl_upd765 *c)
     l->next_state = -1;
 }
 
-static void crc_bit(upd_live *l, int bit)
-{
-    if ((l->crc ^ (bit ? 0x8000 : 0x0000)) & 0x8000)
-        l->crc = (uint16_t)((l->crc << 1) ^ 0x1021);
-    else
-        l->crc = (uint16_t)(l->crc << 1);
-}
+static void crc_bit(upd_live *l, int bit) { l->crc = rl_fdc_crc_bit(l->crc, bit); }
 
 static bool read_one_bit(rl_upd765 *c, uint64_t limit)
 {
@@ -530,29 +465,16 @@ static void live_write_mfm(rl_upd765 *c, uint8_t mfm)
 {
     upd_live *l = &c->cur_live;
     bool context = l->data_bit_context;
-    uint16_t raw = 0;
-    for (int i = 0; i < 8; i++) {
-        bool bit = (mfm & (0x80 >> i)) != 0;
-        if (!(bit || context))
-            raw |= (uint16_t)(0x8000 >> (2 * i));
-        if (bit)
-            raw |= (uint16_t)(0x4000 >> (2 * i));
-        context = bit;
-    }
     l->data_reg = mfm;
-    l->shift_reg = raw;
+    l->shift_reg = rl_fdc_mfm_cells(mfm, &context);
     l->data_bit_context = context;
 }
 
 static void live_write_fm(rl_upd765 *c, uint8_t fm)
 {
     upd_live *l = &c->cur_live;
-    uint16_t raw = 0xaaaa;
-    for (int i = 0; i < 8; i++)
-        if (fm & (0x80 >> i))
-            raw |= (uint16_t)(0x4000 >> (2 * i));
     l->data_reg = fm;
-    l->shift_reg = raw;
+    l->shift_reg = rl_fdc_fm_cells(fm);
     l->data_bit_context = fm & 1;
 }
 

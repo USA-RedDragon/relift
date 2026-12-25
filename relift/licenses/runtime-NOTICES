@@ -3045,8 +3045,9 @@ Source in relift: runtime/chips/floppy/NOTICE
 
 Provenance of the floppy disk and drive model (runtime/chips/floppy)
 
-drive.c, render.c and floppy.h port parts of MAME's floppy drive device and
-floppy image format code:
+drive.c, render.c, fdc_pll.c, floppy.h and fdc_pll.h port parts of MAME's
+floppy drive device, floppy image format code and floppy controller data
+separator:
   src/devices/imagedev/floppy.cpp and floppy.h (the drive: rotation, index,
     stepping, flux reads with weak zones, flux writes), copyright Nathan
     Woods, Olivier Galibert, Miodrag Milanovic
@@ -3055,6 +3056,9 @@ floppy image format code:
     Olivier Galibert
   src/lib/formats/pasti_dsk.cpp (wd_generate_track_from_sectors_and_track,
     wd_generate_track_from_sectors_only and their helpers), copyright Olivier
+    Galibert
+  src/devices/machine/fdc_pll.cpp and fdc_pll.h (the analog data separator
+    shared by runtime/chips/wd and runtime/chips/upd765), copyright Olivier
     Galibert
 from MAME (https://github.com/mamedev/mame) at commit
 a8572262e93dbc7125d34ba01ce05440044c5beb, each file under the BSD-3-Clause
