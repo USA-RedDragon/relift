@@ -45,9 +45,44 @@ const LAYERS: Layers = Layers {
     ..Layers::BASE
 };
 
+/// The NV40 shader translator's static library (`gpus/nv40c`), built from
+/// the runtime's source tree into the cache, and its include folder. The
+/// RSX draws translate the guest's vertex and fragment programs through
+/// it; a runtime built without it stops at the first draw.
+fn nv40c(settings: &Settings) -> Result<(PathBuf, PathBuf), BoxError> {
+    const NAME: &str = if cfg!(all(windows, target_env = "msvc")) {
+        "relift_gpu_nv40c.lib"
+    } else {
+        "librelift_gpu_nv40c.a"
+    };
+    let dir = crate::build::runtime_dir(settings)?.join("../gpus/nv40c");
+    let cache = crate::import::cache_root(settings)?;
+    std::fs::create_dir_all(&cache)?;
+    let target = crate::paths::canonical(&cache)?.join("nv40c");
+    let out = relift_proc::command("cargo")
+        .args(["build", "--locked", "--release", "--quiet", "--target-dir"])
+        .arg(&target)
+        .current_dir(&dir)
+        .output()
+        .map_err(|e| {
+            format!(
+                "building the NV40 shader translator in {}: {e}",
+                dir.display()
+            )
+        })?;
+    if !out.status.success() {
+        return Err(format!(
+            "building the NV40 shader translator: {}",
+            String::from_utf8_lossy(&out.stderr)
+        )
+        .into());
+    }
+    Ok((target.join("release").join(NAME), dir.join("include")))
+}
+
 /// Whether the first bytes are a PPU ELF64 big-endian header (`e_machine`
 /// 21) with the LV2 OS ABI, or the generic one when the whole file parses
-/// as a PS3 program.
+/// as a PPU program with a process or PRX parameter block.
 fn is_ppu(path: &Path) -> bool {
     let Some((h, _)) = crate::guests::header::<20>(path) else {
         return false;
@@ -288,7 +323,10 @@ pub fn build(
         return Err("mods are not supported for PlayStation 3 projects yet".into());
     }
     if target.is_some() {
-        return Err("cross compilation is not supported for PlayStation 3 projects yet".into());
+        return Err(
+            "cross compilation is not supported for PlayStation 3 projects yet; build on the target host (the NV40 shader translator is built for this host only)"
+                .into(),
+        );
     }
     let manifest = crate::projectfile::merged(Path::new("relift.toml"))?;
     let game = manifest
@@ -366,12 +404,19 @@ pub fn build(
     crate::cpu::stamp(&mut info, settings, true)?;
     let info_c = cdir.join(crate::info::C_FILE);
     relift_cache::write_if_changed(&info_c, crate::info::c_file(&info).as_bytes())?;
+    let (nv40, include) = nv40c(settings)?;
+    let layers = Layers {
+        extra_inc: Some(include),
+        rt_defines: |_| vec!["-DRL_PS3_NV40".into()],
+        windows_system_libs: &["-lunwind"],
+        ..LAYERS
+    };
     let screenfx_llvm = compile_layers(
         settings,
         &out,
         &cdir,
         (&units, &[entry, info_c]),
-        (&LAYERS, &[]),
+        (&layers, &[nv40]),
         (release, None),
         ui,
     )?;
