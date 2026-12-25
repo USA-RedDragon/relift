@@ -78,6 +78,12 @@ typedef struct game_default {
     char *val;
 } game_default;
 
+#if defined(_WIN32)
+#define RL_SETTINGS_SEP "\\"
+#else
+#define RL_SETTINGS_SEP "/"
+#endif
+
 static const char *const g_apply_choices[] = { "Apply" };
 static const char *const g_save_choices[] = { "Save" };
 static const char *const g_restart_choices[] = { "Restart" };
@@ -2682,7 +2688,7 @@ bool rl_settings_game_file(char *out, size_t size)
     int n = 0;
     const char *app = g_app ? g_app : "relift";
     if (game && rl_settings_user_dir(dir, sizeof dir, app))
-        n = snprintf(out, size, "%s/games/%s/settings.json", dir, g_game);
+        n = snprintf(out, size, "%s" RL_SETTINGS_SEP "games" RL_SETTINGS_SEP "%s" RL_SETTINGS_SEP "settings.json", dir, g_game);
     pthread_mutex_unlock(&g_lock);
     if (game)
         return n > 0 && (size_t)n < size;
@@ -2985,11 +2991,11 @@ bool rl_settings_read_start_bool(const char *key, int argc, char *const *argv, b
         const char *game = g_game ? g_game : *id ? id : NULL;
         const char *app = g_app ? g_app : game ? "relift" : NULL;
         if (app && rl_settings_user_dir(dir, sizeof dir, app)) {
-            int n = snprintf(path, sizeof path, "%s/settings.json", dir);
+            int n = snprintf(path, sizeof path, "%s" RL_SETTINGS_SEP "settings.json", dir);
             if (n > 0 && (size_t)n < sizeof path)
                 read_file_bool(path, key, &enabled);
             if (game && has_all_layer()) {
-                n = snprintf(path, sizeof path, "%s/games/%s/settings.json", dir, game);
+                n = snprintf(path, sizeof path, "%s" RL_SETTINGS_SEP "games" RL_SETTINGS_SEP "%s" RL_SETTINGS_SEP "settings.json", dir, game);
                 if (n > 0 && (size_t)n < sizeof path)
                     read_file_bool(path, key, &enabled);
             }
@@ -3909,7 +3915,7 @@ bool rl_settings_user_file(char *out, size_t size)
     const char *app = g_app ? g_app : g_game ? "relift" : NULL;
     if (!app || !rl_settings_user_dir(dir, sizeof dir, app))
         return false;
-    int n = snprintf(out, size, "%s/settings.json", dir);
+    int n = snprintf(out, size, "%s" RL_SETTINGS_SEP "settings.json", dir);
     return n > 0 && (size_t)n < size;
 }
 

@@ -16,6 +16,12 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(_WIN32)
+#define TSEP "\\"
+#else
+#define TSEP "/"
+#endif
+
 static const char *const g_modes[] = { "off", "low", "high" };
 
 static const rl_setting_def g_defs[] = {
@@ -36,6 +42,13 @@ static void fresh(void)
     CHECK_EQ(rl_settings_declare(g_defs, NDEFS), (int)NDEFS);
 }
 
+static char *last_sep(char *p)
+{
+    char *slash = strrchr(p, '/');
+    char *back = strrchr(p, '\\');
+    return back > slash ? back : slash;
+}
+
 static int make_dirs(const char *path)
 {
     char buf[512];
@@ -44,7 +57,7 @@ static int make_dirs(const char *path)
         return -1;
     memcpy(buf, path, n + 1);
     for (size_t i = 1; i <= n; i++) {
-        if (buf[i] != '/' && buf[i] != '\0')
+        if (buf[i] != '/' && buf[i] != '\\' && buf[i] != '\0')
             continue;
         char c = buf[i];
         buf[i] = '\0';
@@ -63,6 +76,9 @@ static void remove_dirs_up_to(const char *leaf, const char *top)
     for (;;) {
         rmdir(buf);
         char *slash = strrchr(buf, '/');
+        char *back = strrchr(buf, '\\');
+        if (back > slash)
+            slash = back;
         if (!slash || (size_t)(slash - buf) < keep)
             break;
         *slash = '\0';
@@ -516,7 +532,7 @@ TEST(settings_user_file_is_read_only_with_an_app_and_no_launcher_file)
     char udir[400];
     CHECK(rl_settings_user_dir(udir, sizeof udir, "g"));
     CHECK_EQ(make_dirs(udir), 0);
-    snprintf(cmd, sizeof cmd, "%s/settings.json", udir);
+    snprintf(cmd, sizeof cmd, "%s" TSEP "settings.json", udir);
     FILE *sf = fopen(cmd, "w");
     CHECK(sf != NULL);
     fputs("{\"scale\": 5}", sf);
@@ -533,7 +549,7 @@ TEST(settings_user_file_is_read_only_with_an_app_and_no_launcher_file)
     CHECK_EQ(rl_settings_args(3, argv2), 1);
     unlink(f);
     CHECK_EQ(rl_setting_int("scale"), 1);
-    snprintf(cmd, sizeof cmd, "%s/settings.json", udir);
+    snprintf(cmd, sizeof cmd, "%s" TSEP "settings.json", udir);
     unlink(cmd);
     remove_dirs_up_to(udir, dir);
 }
@@ -837,7 +853,7 @@ TEST(settings_save_creates_the_user_file)
     unlink(file);
     char dir[600];
     snprintf(dir, sizeof dir, "%s", file);
-    *strrchr(dir, '/') = 0;
+    *last_sep(dir) = 0;
     remove_dirs_up_to(dir, home);
     rmdir(home);
     if (old)
@@ -918,8 +934,8 @@ TEST(settings_game_file_over_the_all_games_file)
     char all[600], game[600];
     CHECK(rl_settings_all_file(all, sizeof all));
     CHECK(rl_settings_game_file(game, sizeof game));
-    CHECK(strstr(game, "/rltest/games/0100aaaa00000000/settings.json") != NULL);
-    CHECK(strstr(all, "/rltest/settings.json") != NULL);
+    CHECK(strstr(game, TSEP "rltest" TSEP "games" TSEP "0100aaaa00000000" TSEP "settings.json") != NULL);
+    CHECK(strstr(all, TSEP "rltest" TSEP "settings.json") != NULL);
     CHECK_EQ(rl_settings_watch(heard, NULL), 0);
     g_heard = 0;
     /* the all-games default, then this game's own, which wins */
@@ -962,7 +978,7 @@ TEST(settings_game_file_over_the_all_games_file)
     unlink(all);
     char dir[600];
     snprintf(dir, sizeof dir, "%s", game);
-    *strrchr(dir, '/') = 0;
+    *last_sep(dir) = 0;
     remove_dirs_up_to(dir, home);
     rmdir(home);
     if (old)
@@ -1041,7 +1057,7 @@ TEST(settings_android_has_no_all_games_layer)
     CHECK(!strcmp(game, user));
     char app_dir[512], watched[600];
     CHECK(rl_settings_user_dir(app_dir, sizeof app_dir, "relift"));
-    snprintf(watched, sizeof watched, "%s/settings.json", app_dir);
+    snprintf(watched, sizeof watched, "%s" TSEP "settings.json", app_dir);
     CHECK(!strcmp(watched, game));
     rl_settings_declare_runtime();
     const char *companion = "display.second_screen_black";
@@ -1069,7 +1085,7 @@ TEST(settings_android_has_no_all_games_layer)
     unlink(user);
     char dir[600];
     snprintf(dir, sizeof dir, "%s", user);
-    *strrchr(dir, '/') = 0;
+    *last_sep(dir) = 0;
     remove_dirs_up_to(dir, home);
     rmdir(home);
     rl_settings_test_all_layer(-1);
@@ -1098,14 +1114,14 @@ TEST(settings_a_game_with_no_app_name_keeps_its_settings_in_relift_s_folder)
     char game[600], all[600];
     CHECK(rl_settings_game_file(game, sizeof game));
     CHECK(rl_settings_all_file(all, sizeof all));
-    CHECK(strstr(game, "/relift/games/gba-AXYE/settings.json") != NULL);
+    CHECK(strstr(game, TSEP "relift" TSEP "games" TSEP "gba-AXYE" TSEP "settings.json") != NULL);
     CHECK(rl_settings_save("scale", "5"));
     CHECK(strstr(slurp(game), "\"scale\": 5") != NULL);
     CHECK(rl_settings_app() == NULL);
     unlink(game);
     char dir[600];
     snprintf(dir, sizeof dir, "%s", game);
-    *strrchr(dir, '/') = 0;
+    *last_sep(dir) = 0;
     remove_dirs_up_to(dir, home);
     rmdir(home);
     rl_settings_test_all_layer(-1);
