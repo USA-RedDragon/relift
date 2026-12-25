@@ -1154,6 +1154,44 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== z80e · TI calculator Z80 machine =====
+License: MIT
+Link: z80e source | https://github.com/KnightOS/z80e
+Source in relift: runtime/guests/ticalc/NOTICE
+
+Provenance of the TI calculator machine layer (runtime/guests/ticalc)
+
+Parts of the device behavior are ported from z80e, https://github.com/KnightOS/z80e,
+commit 00b5973f6f71dcc5a50203718ebba104ee9a9ce9, MIT license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the MIT notice in its header. Where z80e is incomplete or differs from the
+WikiTI port documentation (https://wikiti.brandonw.net, 83Plus:Ports), the
+documentation wins; the rest of the layer follows WikiTI directly.
+
+ticalc_mem.c    the memory banks and map modes, the flash command sequence
+                tables and the sector layout
+                                   libz80e/src/ti/memory.c, hardware/memorymapping.c, hardware/flash.c
+ticalc_irq.c    the interrupt mask, pending and acknowledge behavior
+                                   libz80e/src/ti/hardware/interrupts.c
+ticalc_lcd.c    the T6A04 commands, word lengths, pointer advance and reads
+                                   libz80e/src/ti/hardware/t6a04.c
+ticalc_link.c   the link assist registers
+                                   libz80e/src/ti/hardware/link.c
+ticalc_asic.c   the model status bits and the TI-83 Plus port mirroring
+                                   libz80e/src/ti/asic.c, hardware/status.c
+ticalc_ctimer.c, ticalc_keypad.c, ticalc_rtc.c and the execution limits are
+relift's own, from the WikiTI documentation.
+
+z80e license:
+
+Copyright (c) 2014-2020 The KnightOS Group
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
 ===== MAME · Channel F 3853 and cartridges =====
 License: BSD 3-Clause
 Link: MAME source | https://github.com/mamedev/mame
