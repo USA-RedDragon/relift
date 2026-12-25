@@ -104,6 +104,7 @@ const STANDALONE: &[&str] = &[
     "relift-xbox-formats",
     "relift-vita-formats",
     "relift-neogeo-formats",
+    "relift-ios",
     "relift-ios-formats",
     "relift-neogeo-tools",
     "relift-ngp-formats",
@@ -1316,7 +1317,19 @@ const CHARTERS: &[Charter] = &[
             "relift-objfile",
             "relift-proc",
         ],
-        dev: NONE,
+        dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ios",
+        why: "the iOS guest: an iOS or Mac Catalyst app's image closure over the shared cache, /System/iOSSupport and the app's embedded frameworks",
+        normal: &[
+            "relift-ios-formats",
+            "relift-macos",
+            "relift-macos-formats",
+            "relift-objfile",
+        ],
+        dev: &["relift-cache", "zip"],
         build: NONE,
     },
     Charter {
@@ -2458,7 +2471,9 @@ fn no_guest_reaches_another_guest() {
     let mut broken = Vec::new();
     for (id, m) in &guests {
         for (reached, route) in ws.members_reached(id) {
-            if reached.folder.is_guest() && reached.folder != m.folder {
+            let ios_on_macos =
+                m.rel.starts_with("guests/ios/") && reached.rel.starts_with("guests/macos/");
+            if reached.folder.is_guest() && reached.folder != m.folder && !ios_on_macos {
                 broken.push(format!(
                     "{} reaches {}: {}",
                     m.name,

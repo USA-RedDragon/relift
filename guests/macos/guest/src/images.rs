@@ -64,13 +64,45 @@ fn branch_targets(x86: bool, addr: u64, code: &[u8]) -> Vec<u64> {
     out
 }
 
+/// The images reached from a set of roots, and the roots that named no
+/// image.
+#[derive(Debug, Clone, Default)]
+pub struct Reach {
+    /// The images in the order found, the resolved roots first.
+    pub images: Vec<Image>,
+    /// The roots `resolve` found no image for, in the order given.
+    pub unresolved: Vec<String>,
+}
+
 /// The images reached from the libraries `roots` (install paths), in the
-/// order found, the roots first.
+/// order found, the roots first. A root that names no image is skipped;
+/// [`reached_with`] reports it.
 ///
 /// # Errors
 ///
 /// An image's load commands or slide info cannot be read.
 pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
+    Ok(reached_with(cache, roots, |p| exact(cache, p))?.images)
+}
+
+/// The index of the image whose install path is exactly `path`.
+#[must_use]
+pub fn exact(cache: &Cache, path: &str) -> Option<usize> {
+    cache.images.iter().position(|i| i.path == path)
+}
+
+/// Like [`reached`], with `resolve` mapping a root to its image index
+/// (the macOS guest looks the install path up exactly; the iOS guest
+/// rewrites iOS paths first) and the roots it cannot map reported.
+///
+/// # Errors
+///
+/// An image's load commands or slide info cannot be read.
+pub fn reached_with(
+    cache: &Cache,
+    roots: &[&str],
+    resolve: impl Fn(&str) -> Option<usize>,
+) -> Result<Reach, String> {
     let ranges = text_ranges(cache)?;
     let x86 = cache.arch.starts_with("x86_64");
     let mut starts: std::collections::BTreeMap<usize, BTreeSet<u64>> =
@@ -85,7 +117,14 @@ pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
     let index = |path: &str| cache.images.iter().position(|i| i.path == path);
     let mut seen = BTreeSet::new();
     let mut order = Vec::new();
-    let mut queue: VecDeque<usize> = roots.iter().filter_map(|r| index(r)).collect();
+    let mut unresolved = Vec::new();
+    let mut queue: VecDeque<usize> = VecDeque::new();
+    for r in roots {
+        match resolve(r) {
+            Some(k) => queue.push_back(k),
+            None => unresolved.push((*r).to_string()),
+        }
+    }
     while let Some(i) = queue.pop_front() {
         if !seen.insert(i) {
             continue;
@@ -143,5 +182,8 @@ pub fn reached(cache: &Cache, roots: &[&str]) -> Result<Vec<Image>, String> {
             }
         }
     }
-    Ok(order.into_iter().map(|i| cache.images[i].clone()).collect())
+    Ok(Reach {
+        images: order.into_iter().map(|i| cache.images[i].clone()).collect(),
+        unresolved,
+    })
 }

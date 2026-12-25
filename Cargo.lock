@@ -2870,6 +2870,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ios"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-ios-formats",
+ "relift-macos",
+ "relift-macos-formats",
+ "relift-objfile",
+ "zip",
+]
+
+[[package]]
 name = "relift-ios-formats"
 version = "0.0.0"
 dependencies = [
@@ -2977,6 +2989,7 @@ name = "relift-macos"
 version = "0.0.0"
 dependencies = [
  "relift-analyze",
+ "relift-cache",
  "relift-cpu-arm64",
  "relift-cpu-x86",
  "relift-emit",

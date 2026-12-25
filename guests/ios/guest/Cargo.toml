@@ -1,0 +1,27 @@
+[package]
+name = "relift-ios"
+description = "The iOS guest: an iOS or Mac Catalyst app's image closure over the macOS shared cache, /System/iOSSupport and the app's embedded frameworks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ios-formats = { workspace = true }
+relift-macos = { workspace = true }
+relift-macos-formats = { workspace = true }
+relift-objfile = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+zip = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

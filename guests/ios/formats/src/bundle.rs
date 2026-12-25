@@ -46,6 +46,14 @@ pub struct Resource {
     pub size: u64,
 }
 
+struct Reader(std::sync::Mutex<Files>);
+
+impl std::fmt::Debug for Reader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reader")
+    }
+}
+
 /// An opened app.
 #[derive(Debug)]
 pub struct App {
@@ -57,6 +65,7 @@ pub struct App {
     pub embedded: Vec<Embedded>,
     /// Every file outside `_CodeSignature`, sorted by path.
     pub resources: Vec<Resource>,
+    reader: Reader,
 }
 
 enum Source {
@@ -359,6 +368,30 @@ impl App {
             main,
             embedded,
             resources,
+            reader: Reader(std::sync::Mutex::new(files)),
         })
+    }
+
+    /// The bytes of the file at `rel` inside the app.
+    ///
+    /// # Errors
+    ///
+    /// The file is missing or cannot be read.
+    pub fn read(&self, rel: &str) -> Result<Vec<u8>, Error> {
+        let mut files = self
+            .reader
+            .0
+            .lock()
+            .map_err(|_| Error::Io("the app reader is poisoned".into()))?;
+        if !files.has(rel) {
+            return Err(Error::Io(format!("{rel} is not in the app")));
+        }
+        files.read(rel)
+    }
+
+    /// Whether the app holds a file at `rel`.
+    #[must_use]
+    pub fn has(&self, rel: &str) -> bool {
+        self.resources.iter().any(|r| r.path == rel)
     }
 }
