@@ -1,0 +1,22 @@
+# title: SOUND exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/sound.drv16/sound.drv16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of SOUND; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+SOUND.1	OpenSound	Setup
+SOUND.2	CloseSound	Setup
+SOUND.3	SetVoiceQueueSize	Voices and queues
+SOUND.4	SetVoiceNote	Voices and queues
+SOUND.5	SetVoiceAccent	Voices and queues
+SOUND.6	SetVoiceEnvelope	Voices and queues
+SOUND.7	SetSoundNoise	Setup
+SOUND.8	SetVoiceSound	Voices and queues
+SOUND.9	StartSound	Misc
+SOUND.10	StopSound	Misc
+SOUND.11	WaitSoundState	Misc
+SOUND.12	SyncAllVoices	Voices and queues
+SOUND.13	CountVoiceNotes	Voices and queues
+SOUND.14	GetThresholdEvent	Voices and queues
+SOUND.15	GetThresholdStatus	Voices and queues
+SOUND.16	SetVoiceThreshold	Voices and queues
+SOUND.17	DoBeep	Misc
+SOUND.18	MYOPENSOUND	Misc

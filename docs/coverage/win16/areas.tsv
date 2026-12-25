@@ -1,0 +1,26 @@
+# title: which area of the meter each group of each table of win16 feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing. Areas with no table yet (the 16-bit x86 CPU, DOS and DPMI services, mouse input) count 0% until their code lands.
+# class: os
+# cpus: x86-16
+area	kind	table	groups	fills
+Executable format	formats	formats	*
+Resources	formats	resources	*
+KERNEL	os	kernel	*	Kernel calls
+DOS and DPMI services: INT 21h, INT 2Fh, INT 31h	os	-	-	Kernel calls
+USER	os	user	*	OS libraries and frameworks
+COMMDLG	os	commdlg	*	OS libraries and frameworks
+SHELL	os	shell	*	OS libraries and frameworks
+TOOLHELP	os	toolhelp	*	OS libraries and frameworks
+Other modules	os	lzexpand	*	OS libraries and frameworks
+Other modules	os	ver	*	OS libraries and frameworks
+Other modules	os	ddeml	*	OS libraries and frameworks
+Other modules	os	win87em	*	OS libraries and frameworks
+Graphics API: GDI	gpu	gdi	*
+Graphics API: WinG	gpu	wing	*
+Audio: MMSYSTEM	audio	mmsystem	*
+Audio: SOUND	audio	sound	*
+Input: KEYBOARD	input	keyboard	*
+Input: mouse	input	-	-
+Hardware: SYSTEM timers	hardware	system	*
+x86-16 instructions: 8086, 286 and 386 16-bit code	cpu	-	-

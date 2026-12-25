@@ -1,0 +1,17 @@
+[package]
+name = "relift-win16-formats"
+description = "16-bit Windows NE executables: the MZ stub, NE header, segment table and data, relocations and their chains, entry table, name tables, module references and the resource table; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

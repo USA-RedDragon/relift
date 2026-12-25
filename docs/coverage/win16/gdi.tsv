@@ -1,0 +1,413 @@
+# title: GDI exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/gdi.exe16/gdi.exe16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of GDI; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+GDI.1	SetBkColor	DCs
+GDI.2	SetBkMode	DCs
+GDI.3	SetMapMode	DCs
+GDI.4	SetROP2	DCs
+GDI.5	SetRelAbs	DCs
+GDI.6	SetPolyFillMode	DCs
+GDI.7	SetStretchBltMode	DCs
+GDI.8	SetTextCharacterExtra	Text and fonts
+GDI.9	SetTextColor	DCs
+GDI.10	SetTextJustification	Text and fonts
+GDI.11	SetWindowOrg	DCs
+GDI.12	SetWindowExt	DCs
+GDI.13	SetViewportOrg	DCs
+GDI.14	SetViewportExt	DCs
+GDI.15	OffsetWindowOrg	DCs
+GDI.16	ScaleWindowExt	DCs
+GDI.17	OffsetViewportOrg	DCs
+GDI.18	ScaleViewportExt	DCs
+GDI.19	LineTo	Drawing
+GDI.20	MoveTo	DCs
+GDI.21	ExcludeClipRect	DCs
+GDI.22	IntersectClipRect	DCs
+GDI.23	Arc	Drawing
+GDI.24	Ellipse	Drawing
+GDI.25	FloodFill	Drawing
+GDI.26	Pie	Drawing
+GDI.27	Rectangle	Drawing
+GDI.28	RoundRect	Drawing
+GDI.29	PatBlt	Bitmaps
+GDI.30	SaveDC	DCs
+GDI.31	SetPixel	DCs
+GDI.32	OffsetClipRgn	DCs
+GDI.33	TextOut	Text and fonts
+GDI.34	BitBlt	Bitmaps
+GDI.35	StretchBlt	Bitmaps
+GDI.36	Polygon	Drawing
+GDI.37	Polyline	Drawing
+GDI.38	Escape	DCs
+GDI.39	RestoreDC	DCs
+GDI.40	FillRgn	Drawing
+GDI.41	FrameRgn	Drawing
+GDI.42	InvertRgn	Drawing
+GDI.43	PaintRgn	Drawing
+GDI.44	SelectClipRgn	DCs
+GDI.45	SelectObject	DCs
+GDI.46	BITMAPBITS	Misc
+GDI.47	CombineRgn	Regions
+GDI.48	CreateBitmap	Bitmaps
+GDI.49	CreateBitmapIndirect	Bitmaps
+GDI.50	CreateBrushIndirect	Objects
+GDI.51	CreateCompatibleBitmap	Bitmaps
+GDI.52	CreateCompatibleDC	DCs
+GDI.53	CreateDC	DCs
+GDI.54	CreateEllipticRgn	Drawing
+GDI.55	CreateEllipticRgnIndirect	Drawing
+GDI.56	CreateFont	Objects
+GDI.57	CreateFontIndirect	Objects
+GDI.58	CreateHatchBrush	Objects
+GDI.60	CreatePatternBrush	Objects
+GDI.61	CreatePen	Objects
+GDI.62	CreatePenIndirect	Objects
+GDI.63	CreatePolygonRgn	Regions
+GDI.64	CreateRectRgn	Regions
+GDI.65	CreateRectRgnIndirect	Regions
+GDI.66	CreateSolidBrush	Objects
+GDI.67	DPtoLP	DCs
+GDI.68	DeleteDC	DCs
+GDI.69	DeleteObject	Objects
+GDI.70	EnumFonts	Text and fonts
+GDI.71	EnumObjects	Objects
+GDI.72	EqualRgn	Regions
+GDI.73	ExcludeVisRect	Regions
+GDI.74	GetBitmapBits	Bitmaps
+GDI.75	GetBkColor	DCs
+GDI.76	GetBkMode	DCs
+GDI.77	GetClipBox	DCs
+GDI.78	GetCurrentPosition	DCs
+GDI.79	GetDCOrg	DCs
+GDI.80	GetDeviceCaps	DCs
+GDI.81	GetMapMode	DCs
+GDI.82	GetObject	Objects
+GDI.83	GetPixel	DCs
+GDI.84	GetPolyFillMode	DCs
+GDI.85	GetROP2	DCs
+GDI.86	GetRelAbs	DCs
+GDI.87	GetStockObject	Objects
+GDI.88	GetStretchBltMode	DCs
+GDI.89	GetTextCharacterExtra	Text and fonts
+GDI.90	GetTextColor	DCs
+GDI.91	GetTextExtent	Text and fonts
+GDI.92	GetTextFace	Text and fonts
+GDI.93	GetTextMetrics	Text and fonts
+GDI.94	GetViewportExt	DCs
+GDI.95	GetViewportOrg	DCs
+GDI.96	GetWindowExt	DCs
+GDI.97	GetWindowOrg	DCs
+GDI.98	IntersectVisRect	Regions
+GDI.99	LPtoDP	DCs
+GDI.100	LineDDA	Drawing
+GDI.101	OffsetRgn	Regions
+GDI.102	OffsetVisRgn	Regions
+GDI.103	PtVisible	Regions
+GDI.104	RectVisibleOld	Regions
+GDI.105	SelectVisRgn	DCs
+GDI.106	SetBitmapBits	Bitmaps
+GDI.117	SetDCOrg	DCs
+GDI.118	InternalCreateDC	Misc
+GDI.119	AddFontResource	Text and fonts
+GDI.120	GetContinuingTextExtent	Text and fonts
+GDI.121	Death	Drawing
+GDI.122	Resurrection	Drawing
+GDI.123	PlayMetaFile	Metafiles
+GDI.124	GetMetaFile	Metafiles
+GDI.125	CreateMetaFile	Metafiles
+GDI.126	CloseMetaFile	Metafiles
+GDI.127	DeleteMetaFile	Metafiles
+GDI.128	MulDiv	Misc
+GDI.129	SaveVisRgn	Regions
+GDI.130	RestoreVisRgn	Regions
+GDI.131	InquireVisRgn	Regions
+GDI.132	SetEnvironment	DCs
+GDI.133	GetEnvironment	DCs
+GDI.134	GetRgnBox	Regions
+GDI.136	RemoveFontResource	Text and fonts
+GDI.137	GSV	Misc
+GDI.138	DPXlate	Misc
+GDI.139	SetWinViewExt	Misc
+GDI.140	ScaleExt	Misc
+GDI.141	WordSet	Misc
+GDI.142	RectStuff	Misc
+GDI.143	OffsetOrg	Misc
+GDI.144	LockDC	Misc
+GDI.145	UnlockDC	Misc
+GDI.146	LockUnlock	Misc
+GDI.147	GDI_FarFrame	Misc
+GDI.148	SetBrushOrg	DCs
+GDI.149	GetBrushOrg	DCs
+GDI.150	UnrealizeObject	Objects
+GDI.151	CopyMetaFile	Metafiles
+GDI.152	GDIInitApp	Misc
+GDI.153	CreateIC	DCs
+GDI.154	GetNearestColor	DCs
+GDI.155	QueryAbort	Text and fonts
+GDI.156	CreateDiscardableBitmap	DCs
+GDI.157	CompatibleBitmap	Bitmaps
+GDI.158	EnumCallback	Misc
+GDI.159	GetMetaFileBits	Metafiles
+GDI.160	SetMetaFileBits	Metafiles
+GDI.161	PtInRegion	Regions
+GDI.162	GetBitmapDimension	Bitmaps
+GDI.163	SetBitmapDimension	Bitmaps
+GDI.164	PixToLine	Misc
+GDI.169	IsDCDirty	Misc
+GDI.170	SetDCStatus	Misc
+GDI.171	LVBUNION	Misc
+GDI.172	SetRectRgn	Regions
+GDI.173	GetClipRgn	DCs
+GDI.174	BLOAT	Misc
+GDI.175	EnumMetaFile	Metafiles
+GDI.176	PlayMetaFileRecord	Metafiles
+GDI.177	RCOS	Misc
+GDI.178	RSIN	Misc
+GDI.179	GetDCState	DCs
+GDI.180	SetDCState	DCs
+GDI.181	RectInRegionOld	Regions
+GDI.182	REQUESTSEM	Misc
+GDI.183	CLEARSEM	Misc
+GDI.184	STUFFVISIBLE	Misc
+GDI.185	STUFFINREGION	Misc
+GDI.186	DELETEABOVELINEFONTS	Misc
+GDI.188	GetTextExtentEx	Text and fonts
+GDI.190	SetDCHook	DCs
+GDI.191	GetDCHook	DCs
+GDI.192	SetHookFlags	DCs
+GDI.193	SetBoundsRect	DCs
+GDI.194	GetBoundsRect	DCs
+GDI.195	SelectBitmap	Bitmaps
+GDI.196	SetMetaFileBitsBetter	Metafiles
+GDI.201	DMBITBLT	Misc
+GDI.202	DMCOLORINFO	Misc
+GDI.206	dmEnumDFonts	Text and fonts
+GDI.207	DMENUMOBJ	Misc
+GDI.208	DMOUTPUT	Misc
+GDI.209	DMPIXEL	Misc
+GDI.210	dmRealizeObject	Misc
+GDI.211	DMSTRBLT	Misc
+GDI.212	DMSCANLR	Misc
+GDI.213	BRUTE	Misc
+GDI.214	DMEXTTEXTOUT	Misc
+GDI.215	DMGETCHARWIDTH	Misc
+GDI.216	DMSTRETCHBLT	Misc
+GDI.217	DMDIBBITS	Bitmaps
+GDI.218	DMSTRETCHDIBITS	Bitmaps
+GDI.219	DMSETDIBTODEV	Bitmaps
+GDI.220	DMTRANSPOSE	Misc
+GDI.230	CreatePQ	Misc
+GDI.231	MinPQ	Misc
+GDI.232	ExtractPQ	Misc
+GDI.233	InsertPQ	Misc
+GDI.234	SizePQ	Misc
+GDI.235	DeletePQ	Misc
+GDI.240	OpenJob	Printing
+GDI.241	WriteSpool	Printing
+GDI.242	WriteDialog	Printing
+GDI.243	CloseJob	Printing
+GDI.244	DeleteJob	Printing
+GDI.245	GetSpoolJob	Printing
+GDI.246	StartSpoolPage	Printing
+GDI.247	EndSpoolPage	Printing
+GDI.248	QueryJob	Printing
+GDI.250	Copy	Misc
+GDI.253	DeleteSpoolPage	Printing
+GDI.254	SpoolFile	Printing
+GDI.267	StartDocPrintEra	Printing
+GDI.268	StartPagePrinter	Printing
+GDI.269	WritePrinter	Printing
+GDI.270	EndPagePrinter	Printing
+GDI.271	AbortPrinter	Printing
+GDI.272	EndDocPrinter	Printing
+GDI.274	ClosePrinter	Printing
+GDI.280	GetRealDriverInfo	Misc
+GDI.281	DrvSetPrinterData	Printing
+GDI.282	DrvGetPrinterData	Printing
+GDI.299	ENGINEGETCHARWIDTHEX	Misc
+GDI.300	EngineEnumerateFont	Text and fonts
+GDI.301	EngineDeleteFont	Text and fonts
+GDI.302	EngineRealizeFont	Text and fonts
+GDI.303	EngineGetCharWidth	Text and fonts
+GDI.304	EngineSetFontContext	Text and fonts
+GDI.305	EngineGetGlyphBMP	Text and fonts
+GDI.306	EngineMakeFontDir	Text and fonts
+GDI.307	GetCharABCWidths	Text and fonts
+GDI.308	GetOutlineTextMetrics	Text and fonts
+GDI.309	GetGlyphOutline	Text and fonts
+GDI.310	CreateScalableFontResource	Text and fonts
+GDI.311	GetFontData	Text and fonts
+GDI.312	ConvertOutLineFontFile	Text and fonts
+GDI.313	GetRasterizerCaps	Text and fonts
+GDI.314	EngineExtTextOut	Text and fonts
+GDI.315	EngineRealizeFontExt	Text and fonts
+GDI.316	EngineGetCharWidthStr	Text and fonts
+GDI.317	EngineGetGlyphBmpExt	Text and fonts
+GDI.330	EnumFontFamilies	Text and fonts
+GDI.332	GetKerningPairs	Text and fonts
+GDI.345	GetTextAlign	Text and fonts
+GDI.346	SetTextAlign	Text and fonts
+GDI.347	MFDRAWTEXT	Misc
+GDI.348	Chord	Drawing
+GDI.349	SetMapperFlags	DCs
+GDI.350	GetCharWidth	Text and fonts
+GDI.351	ExtTextOut	Text and fonts
+GDI.352	GetPhysicalFontHandle	Text and fonts
+GDI.353	GetAspectRatioFilter	DCs
+GDI.354	ShrinkGDIHeap	Misc
+GDI.355	FTrapping0	Misc
+GDI.360	CreatePalette	Palettes
+GDI.361	GDISelectPalette	Objects
+GDI.362	GDIRealizePalette	Objects
+GDI.363	GetPaletteEntries	Palettes
+GDI.364	SetPaletteEntries	Palettes
+GDI.365	RealizeDefaultPalette	Palettes
+GDI.366	UpdateColors	Palettes
+GDI.367	AnimatePalette	Palettes
+GDI.368	ResizePalette	Palettes
+GDI.370	GetNearestPaletteIndex	Palettes
+GDI.372	ExtFloodFill	Drawing
+GDI.373	SetSystemPaletteUse	DCs
+GDI.374	GetSystemPaletteUse	DCs
+GDI.375	GetSystemPaletteEntries	Palettes
+GDI.376	ResetDC	DCs
+GDI.377	StartDoc	Printing
+GDI.378	EndDoc	Printing
+GDI.379	StartPage	Printing
+GDI.380	EndPage	Printing
+GDI.381	SetAbortProc	DCs
+GDI.382	AbortDoc	Printing
+GDI.400	FastWindowFrame	Drawing
+GDI.401	GDIMOVEBITMAP	Misc
+GDI.402	GDIGETBITSGLOBAL	Misc
+GDI.403	GdiInit2	Objects
+GDI.404	GetTTGlyphIndexMap	Text and fonts
+GDI.405	FinalGdiInit	Objects
+GDI.406	CREATEREALBITMAPINDIRECT	Misc
+GDI.407	CreateUserBitmap	Bitmaps
+GDI.408	CREATEREALBITMAP	Misc
+GDI.409	CreateUserDiscardableBitmap	Bitmaps
+GDI.410	IsValidMetaFile	Objects
+GDI.411	GetCurLogFont	Text and fonts
+GDI.412	IsDCCurrentPalette	Palettes
+GDI.439	StretchDIBits	Bitmaps
+GDI.440	SetDIBits	Bitmaps
+GDI.441	GetDIBits	Bitmaps
+GDI.442	CreateDIBitmap	Bitmaps
+GDI.443	SetDIBitsToDevice	Bitmaps
+GDI.444	CreateRoundRectRgn	Regions
+GDI.445	CreateDIBPatternBrush	Objects
+GDI.449	DEVICECOLORMATCH	Misc
+GDI.450	PolyPolygon	Drawing
+GDI.451	CreatePolyPolygonRgn	Regions
+GDI.452	GdiSeeGdiDo	Objects
+GDI.460	GDITASKTERMINATION	Misc
+GDI.461	SetObjectOwner	Objects
+GDI.462	IsGDIObject	Objects
+GDI.463	MakeObjectPrivate	Objects
+GDI.464	FIXUPBOGUSPUBLISHERMETAFILE	Misc
+GDI.465	RectVisible	Regions
+GDI.466	RectInRegion	Regions
+GDI.467	UNICODETOANSI	Misc
+GDI.468	GetBitmapDimensionEx	Bitmaps
+GDI.469	GetBrushOrgEx	DCs
+GDI.470	GetCurrentPositionEx	DCs
+GDI.471	GetTextExtentPoint	Text and fonts
+GDI.472	GetViewportExtEx	DCs
+GDI.473	GetViewportOrgEx	DCs
+GDI.474	GetWindowExtEx	DCs
+GDI.475	GetWindowOrgEx	DCs
+GDI.476	OffsetViewportOrgEx	DCs
+GDI.477	OffsetWindowOrgEx	DCs
+GDI.478	SetBitmapDimensionEx	Bitmaps
+GDI.479	SetViewportExtEx	DCs
+GDI.480	SetViewportOrgEx	DCs
+GDI.481	SetWindowExtEx	DCs
+GDI.482	SetWindowOrgEx	DCs
+GDI.483	MoveToEx	DCs
+GDI.484	ScaleViewportExtEx	DCs
+GDI.485	ScaleWindowExtEx	DCs
+GDI.486	GetAspectRatioFilterEx	DCs
+GDI.489	CreateDIBSection	Bitmaps
+GDI.490	CloseEnhMetafile	Metafiles
+GDI.491	CopyEnhMetafile	Metafiles
+GDI.492	CreateEnhMetafile	Metafiles
+GDI.493	DeleteEnhMetafile	Metafiles
+GDI.495	GDIComment	Misc
+GDI.496	GetEnhMetafile	Metafiles
+GDI.497	GetEnhMetafileBits	Metafiles
+GDI.498	GetEnhMetafileDescription	Metafiles
+GDI.499	GetEnhMetafileHeader	Metafiles
+GDI.501	GetEnhMetafilePaletteEntries	Palettes
+GDI.502	PolyBezier	Drawing
+GDI.503	PolyBezierTo	Drawing
+GDI.504	PlayEnhMetafileRecord	Metafiles
+GDI.505	SetEnhMetafileBits	Metafiles
+GDI.506	SetMetaRgn	Regions
+GDI.508	ExtSelectClipRgn	Regions
+GDI.511	AbortPath	Drawing
+GDI.512	BeginPath	Drawing
+GDI.513	CloseFigure	Drawing
+GDI.514	EndPath	Drawing
+GDI.515	FillPath	Drawing
+GDI.516	FlattenPath	Drawing
+GDI.517	GetPath	Drawing
+GDI.518	PathToRegion	Drawing
+GDI.519	SelectClipPath	DCs
+GDI.520	StrokeAndFillPath	Drawing
+GDI.521	StrokePath	Drawing
+GDI.522	WidenPath	Drawing
+GDI.523	ExtCreatePen	Misc
+GDI.524	GetArcDirection	DCs
+GDI.525	SetArcDirection	DCs
+GDI.526	GetMiterLimit	DCs
+GDI.527	SetMiterLimit	DCs
+GDI.528	GDIParametersInfo	Misc
+GDI.529	CreateHalftonePalette	Palettes
+GDI.530	RawTextOut	Text and fonts
+GDI.531	RawExtTextOut	Text and fonts
+GDI.532	RawGetTextExtent	Text and fonts
+GDI.536	BiDiLayout	Misc
+GDI.538	BiDiCreateTabString	Misc
+GDI.540	BiDiGlyphOut	Text and fonts
+GDI.543	BiDiGetStringExtent	Misc
+GDI.555	BiDiDeleteString	Misc
+GDI.556	BiDiSetDefaults	Misc
+GDI.558	BiDiGetDefaults	Misc
+GDI.560	BiDiShape	Misc
+GDI.561	BiDiFontComplement	Text and fonts
+GDI.564	BiDiSetKashida	Misc
+GDI.565	BiDiKExtTextOut	Text and fonts
+GDI.566	BiDiShapeEx	Misc
+GDI.569	BiDiCreateStringEx	Misc
+GDI.571	GetTextExtentRtoL	Text and fonts
+GDI.572	GetHDCCharSet	Text and fonts
+GDI.573	BiDiLayoutEx	Misc
+GDI.602	SetDIBColorTable	Bitmaps
+GDI.603	GetDIBColorTable	Bitmaps
+GDI.604	SetSolidBrush	Misc
+GDI.605	SysDeleteObject	Misc
+GDI.606	SetMagicColors	Palettes
+GDI.607	GetRegionData	Regions
+GDI.608	ExtCreateRegion	Regions
+GDI.609	GdiFreeResources	Objects
+GDI.610	GdiSignalProc32	Objects
+GDI.611	GetRandomRgn	Regions
+GDI.612	GetTextCharset	Text and fonts
+GDI.613	EnumFontFamiliesEx	Text and fonts
+GDI.614	AddLpkToGDI	Misc
+GDI.615	GetCharacterPlacement	Text and fonts
+GDI.616	GetFontLanguageInfo	Text and fonts
+GDI.650	BuildInverseTableDIB	Bitmaps
+GDI.701	GDITHKCONNECTIONDATALS	Misc
+GDI.702	FT_GDIFTHKTHKCONNECTIONDATA	Misc
+GDI.703	FDTHKCONNECTIONDATASL	Misc
+GDI.704	ICMTHKCONNECTIONDATASL	Misc
+GDI.820	ICMCreateTransform	Misc
+GDI.821	ICMDeleteTransform	Misc
+GDI.822	ICMTranslateRGB	Misc
+GDI.823	ICMTranslateRGBs	Misc
+GDI.824	ICMCheckColorsInGamut	Palettes
+GDI.1000	SetLayout	DCs
+GDI.1001	GetLayout	DCs

@@ -1,0 +1,23 @@
+# title: COMMDLG exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/commdlg.dll16/commdlg.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of COMMDLG; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+COMMDLG.1	GetOpenFileName	Common dialogs
+COMMDLG.2	GetSaveFileName	Common dialogs
+COMMDLG.5	ChooseColor	Common dialogs
+COMMDLG.6	FileOpenDlgProc	Common dialogs
+COMMDLG.7	FileSaveDlgProc	Common dialogs
+COMMDLG.8	ColorDlgProc	Common dialogs
+COMMDLG.11	FindText	Common dialogs
+COMMDLG.12	ReplaceText	Common dialogs
+COMMDLG.13	FindTextDlgProc	Common dialogs
+COMMDLG.14	ReplaceTextDlgProc	Common dialogs
+COMMDLG.15	ChooseFont	Common dialogs
+COMMDLG.16	FormatCharDlgProc	Hooks and procedures
+COMMDLG.18	FontStyleEnumProc	Common dialogs
+COMMDLG.19	FontFamilyEnumProc	Common dialogs
+COMMDLG.20	PrintDlg	Common dialogs
+COMMDLG.21	PrintDlgProc	Common dialogs
+COMMDLG.22	PrintSetupDlgProc	Common dialogs
+COMMDLG.26	CommDlgExtendedError	Hooks and procedures
+COMMDLG.27	GetFileTitle	Misc

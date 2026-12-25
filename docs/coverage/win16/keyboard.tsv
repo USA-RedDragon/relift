@@ -1,0 +1,26 @@
+# title: KEYBOARD exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/keyboard.drv16/keyboard.drv16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of KEYBOARD; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+KEYBOARD.1	Inquire	Hardware and events
+KEYBOARD.2	Enable	Hardware and events
+KEYBOARD.3	Disable	Hardware and events
+KEYBOARD.4	ToAscii	Translation
+KEYBOARD.5	AnsiToOem	Translation
+KEYBOARD.6	OemToAnsi	Translation
+KEYBOARD.7	SetSpeed	Misc
+KEYBOARD.9	INQUIREEX	Hardware and events
+KEYBOARD.10	TOASCIIEX	Misc
+KEYBOARD.11	VKKEYSCANEX	Keyboard state
+KEYBOARD.12	MAPVIRTUALKEYEX	Keyboard state
+KEYBOARD.13	NEWTABLEEX	Misc
+KEYBOARD.14	__EXPORTEDSTUB	Misc
+KEYBOARD.100	ScreenSwitchEnable	Hardware and events
+KEYBOARD.128	OemKeyScan	Keyboard state
+KEYBOARD.129	VkKeyScan	Keyboard state
+KEYBOARD.130	GetKeyboardType	Keyboard state
+KEYBOARD.131	MapVirtualKey	Keyboard state
+KEYBOARD.132	GetKBCodePage	Keyboard state
+KEYBOARD.133	GetKeyNameText	Keyboard state
+KEYBOARD.134	AnsiToOemBuff	Translation
+KEYBOARD.135	OemToAnsiBuff	Translation

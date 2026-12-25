@@ -1,0 +1,15 @@
+# title: SYSTEM exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/system.drv16/system.drv16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of SYSTEM; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+SYSTEM.1	InquireSystem	Misc
+SYSTEM.2	CreateSystemTimer	Timers and ticks
+SYSTEM.3	KillSystemTimer	Timers and ticks
+SYSTEM.4	EnableSystemTimers	Timers and ticks
+SYSTEM.5	DisableSystemTimers	Timers and ticks
+SYSTEM.6	GetSystemMSecCount	Misc
+SYSTEM.7	Get80x87SaveSize	Misc
+SYSTEM.8	Save80x87State	Misc
+SYSTEM.9	Restore80x87State	Misc
+SYSTEM.13	INQUIRELONGINTS	Misc
+SYSTEM.20	A20_Proc	Misc

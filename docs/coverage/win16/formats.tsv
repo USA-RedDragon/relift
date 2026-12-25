@@ -1,0 +1,92 @@
+# title: 16-bit Windows NE executables: the MZ stub fields the loader reads, the NE header, segment table and data, relocation records, entry table, name tables, imports and the resource table
+# source: Microsoft, Executable-File Header Format (Windows 3.1 SDK, Programmer's Reference vol. 4, chapter 6; also the MS-DOS Encyclopedia appendix K), facts only, retrieved 2026-12-25
+# scope: Every field of the NE header, every segment flag, relocation source and target kind, entry bundle kind and resource table field of Windows 3.x. OS/2-only fields (segment IOPL details, OS/2 1.x call gates) are rows only where Windows files carry them. Contents of each resource type are in resources.tsv.
+id	name	group
+mz.signature	MZ signature	MZ stub
+mz.lfarlc	e_lfarlc: DOS relocation table offset (0x40 marks a new-format file)	MZ stub
+mz.lfanew	e_lfanew: offset of the new header	MZ stub
+ne.signature	NE signature	Header
+ne.linker-version	linker version and revision	Header
+ne.entry-table	entry table offset	Header
+ne.entry-table-len	entry table length	Header
+ne.crc	file CRC	Header
+ne.flags	module flags (data model, PROTMODE, CPU, library, self-loading, application type)	Header
+ne.auto-data	automatic data segment number	Header
+ne.heap	initial local heap size	Header
+ne.stack	initial stack size	Header
+ne.cs-ip	entry point CS:IP	Header
+ne.ss-sp	initial stack SS:SP	Header
+ne.segment-count	segment table entry count	Header
+ne.module-ref-count	module reference count	Header
+ne.nonresident-len	non-resident name table size	Header
+ne.segment-table	segment table offset	Header
+ne.resource-table	resource table offset	Header
+ne.resident-names	resident name table offset	Header
+ne.module-refs	module reference table offset	Header
+ne.imported-names	imported name table offset	Header
+ne.nonresident-names	non-resident name table file offset	Header
+ne.moveable-entries	moveable entry count	Header
+ne.alignment-shift	sector alignment shift	Header
+ne.resource-segments	resource segment count	Header
+ne.target-os	target operating system	Header
+ne.other-flags	other flags (long names, 2.x protected mode, proportional fonts, gangload)	Header
+ne.gangload	gangload area offset and length	Header
+ne.min-swap	minimum code swap area size	Header
+ne.windows-version	expected Windows version	Header
+seg.sector	file sector of the segment data	Segments
+seg.length	length of the segment data (0 means 64 KiB)	Segments
+seg.flags	segment flags word	Segments
+seg.min-alloc	minimum allocation (0 means 64 KiB)	Segments
+seg.data	code or data segment	Segments
+seg.iterated	iterated data records	Segments
+seg.moveable	moveable	Segments
+seg.shareable	shareable (pure)	Segments
+seg.preload	preload	Segments
+seg.read-only	execute-only or read-only	Segments
+seg.relocs	relocation records follow	Segments
+seg.conforming	conforming code	Segments
+seg.privilege	descriptor privilege level	Segments
+seg.discardable	discardable	Segments
+seg.use32	32-bit segment	Segments
+seg.huge	huge segment	Segments
+reloc.count	relocation record count	Relocations
+reloc.lobyte	source 0: low byte	Relocations
+reloc.segment	source 2: selector	Relocations
+reloc.far-addr	source 3: 32-bit far pointer	Relocations
+reloc.offset	source 5: 16-bit offset	Relocations
+reloc.ptr48	source 11: 48-bit pointer	Relocations
+reloc.offset32	source 13: 32-bit offset	Relocations
+reloc.internal	target: internal reference, fixed segment	Relocations
+reloc.moveable	target: internal reference, moveable entry ordinal	Relocations
+reloc.import-ordinal	target: imported ordinal	Relocations
+reloc.import-name	target: imported name	Relocations
+reloc.os-fixup	target: OS fixup (floating-point emulator)	Relocations
+reloc.additive	additive flag	Relocations
+reloc.chain	chained locations of a non-additive record	Relocations
+entry.bundle	entry bundle header	Entries
+entry.unused	unused ordinal bundle	Entries
+entry.fixed	fixed segment entry	Entries
+entry.moveable	moveable segment entry (INT 3Fh thunk)	Entries
+entry.constant	constant entry (0xFE)	Entries
+entry.exported	exported flag	Entries
+entry.shared-data	shared data flag	Entries
+entry.param-words	parameter word count	Entries
+names.resident	resident name table	Names
+names.nonresident	non-resident name table	Names
+names.module-name	module name (first resident name)	Names
+names.description	module description (first non-resident name)	Names
+imports.module-refs	module reference table	Imports
+imports.names	imported name table	Imports
+res.shift	resource alignment shift	Resource table
+res.type-id	type id (integer or name)	Resource table
+res.count	resource count per type	Resource table
+res.offset	resource file offset	Resource table
+res.length	resource length	Resource table
+res.flags	resource flags	Resource table
+res.id	resource id (integer or name)	Resource table
+res.names	resource type and name strings	Resource table
+res.moveable	moveable	Resource table
+res.pure	pure	Resource table
+res.preload	preload	Resource table
+res.discardable	discardable	Resource table
+self.loader	self-loading module: the loader table in segment 1	Loading

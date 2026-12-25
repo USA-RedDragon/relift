@@ -1,0 +1,18 @@
+# title: Windows 3.x resource types of NE files
+# source: Microsoft, Windows 3.1 SDK, Programmer's Reference vol. 4, chapter 7 (Resource formats), facts only, retrieved 2026-12-25
+# scope: Every predefined resource type of Windows 3.0 and 3.1, by type id. Types 11 (message table) and 17 and up are Win32 only and left out. A row is handled when the reader knows the type; decoding each type's payload is a later stage and is listed as partial.
+id	name	group
+1	RT_CURSOR: one cursor image	Images
+2	RT_BITMAP: device-independent bitmap	Images
+3	RT_ICON: one icon image	Images
+12	RT_GROUP_CURSOR: cursor directory	Images
+14	RT_GROUP_ICON: icon directory	Images
+4	RT_MENU: menu template	User interface
+5	RT_DIALOG: dialog box template	User interface
+9	RT_ACCELERATOR: accelerator table	User interface
+6	RT_STRING: string table block	Data
+10	RT_RCDATA: raw data	Data
+15	name table (Windows 3.0)	Data
+16	RT_VERSION: version information (3.1)	Data
+7	RT_FONTDIR: font directory	Fonts
+8	RT_FONT: font	Fonts

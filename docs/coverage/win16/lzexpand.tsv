@@ -1,0 +1,14 @@
+# title: LZEXPAND exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/lzexpand.dll16/lzexpand.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of LZEXPAND; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+LZEXPAND.1	LZCopy	LZ compression
+LZEXPAND.2	LZOpenFile	LZ compression
+LZEXPAND.3	LZInit	LZ compression
+LZEXPAND.4	LZSeek	LZ compression
+LZEXPAND.5	LZRead	LZ compression
+LZEXPAND.6	LZClose	LZ compression
+LZEXPAND.7	LZStart	LZ compression
+LZEXPAND.8	CopyLZFile	LZ compression
+LZEXPAND.9	LZDone	LZ compression
+LZEXPAND.10	GetExpandedName	LZ compression

@@ -1,0 +1,41 @@
+# title: TOOLHELP exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/toolhelp.dll16/toolhelp.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of TOOLHELP; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+TOOLHELP.50	GlobalHandleToSel	Heaps
+TOOLHELP.51	GlobalFirst	Heaps
+TOOLHELP.52	GlobalNext	Heaps
+TOOLHELP.53	GlobalInfo	Heaps
+TOOLHELP.54	GlobalEntryHandle	Heaps
+TOOLHELP.55	GlobalEntryModule	Heaps
+TOOLHELP.56	LocalInfo	Heaps
+TOOLHELP.57	LocalFirst	Heaps
+TOOLHELP.58	LocalNext	Heaps
+TOOLHELP.59	ModuleFirst	Tasks and modules
+TOOLHELP.60	ModuleNext	Tasks and modules
+TOOLHELP.61	ModuleFindName	Tasks and modules
+TOOLHELP.62	ModuleFindHandle	Tasks and modules
+TOOLHELP.63	TaskFirst	Tasks and modules
+TOOLHELP.64	TaskNext	Tasks and modules
+TOOLHELP.65	TaskFindHandle	Tasks and modules
+TOOLHELP.66	StackTraceFirst	Misc
+TOOLHELP.67	StackTraceCSIPFirst	Misc
+TOOLHELP.68	StackTraceNext	Misc
+TOOLHELP.69	ClassFirst	Tasks and modules
+TOOLHELP.70	ClassNext	Tasks and modules
+TOOLHELP.71	SystemHeapInfo	Heaps
+TOOLHELP.72	MemManInfo	Heaps
+TOOLHELP.73	NotifyRegister	Notification and timing
+TOOLHELP.74	NotifyUnregister	Notification and timing
+TOOLHELP.75	InterruptRegister	Notification and timing
+TOOLHELP.76	InterruptUnRegister	Notification and timing
+TOOLHELP.77	TerminateApp	Notification and timing
+TOOLHELP.78	MemoryRead	Misc
+TOOLHELP.79	MemoryWrite	Misc
+TOOLHELP.80	TimerCount	Notification and timing
+TOOLHELP.81	TASKSETCSIP	Misc
+TOOLHELP.82	TASKGETCSIP	Misc
+TOOLHELP.83	TASKSWITCH	Misc
+TOOLHELP.84	Local32Info	Heaps
+TOOLHELP.85	Local32First	Heaps
+TOOLHELP.86	Local32Next	Heaps

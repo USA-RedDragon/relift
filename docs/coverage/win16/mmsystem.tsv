@@ -1,0 +1,169 @@
+# title: MMSYSTEM exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/mmsystem.dll16/mmsystem.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of MMSYSTEM; 1 Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+MMSYSTEM.1	WEP	Misc
+MMSYSTEM.2	sndPlaySound	Misc
+MMSYSTEM.3	PlaySound	Misc
+MMSYSTEM.4	DllEntryPoint	Misc
+MMSYSTEM.5	mmsystemGetVersion	Misc
+MMSYSTEM.6	DriverProc	Drivers
+MMSYSTEM.8	WMMMidiRunOnce	Misc
+MMSYSTEM.30	OutputDebugStr	Misc
+MMSYSTEM.31	DriverCallback	Drivers
+MMSYSTEM.32	StackEnter	Misc
+MMSYSTEM.33	StackLeave	Misc
+MMSYSTEM.34	MMDRVINSTALL	Misc
+MMSYSTEM.101	joyGetNumDevs	Joystick
+MMSYSTEM.102	joyGetDevCaps	Joystick
+MMSYSTEM.103	joyGetPos	Joystick
+MMSYSTEM.104	joyGetThreshold	Joystick
+MMSYSTEM.105	joyReleaseCapture	Joystick
+MMSYSTEM.106	joySetCapture	Joystick
+MMSYSTEM.107	joySetThreshold	Joystick
+MMSYSTEM.109	joySetCalibration	Joystick
+MMSYSTEM.110	joyGetPosEx	Joystick
+MMSYSTEM.111	JOYCONFIGCHANGED	Misc
+MMSYSTEM.201	midiOutGetNumDevs	MIDI
+MMSYSTEM.202	midiOutGetDevCaps	MIDI
+MMSYSTEM.203	midiOutGetErrorText	MIDI
+MMSYSTEM.204	midiOutOpen	MIDI
+MMSYSTEM.205	midiOutClose	MIDI
+MMSYSTEM.206	midiOutPrepareHeader	MIDI
+MMSYSTEM.207	midiOutUnprepareHeader	MIDI
+MMSYSTEM.208	midiOutShortMsg	MIDI
+MMSYSTEM.209	midiOutLongMsg	MIDI
+MMSYSTEM.210	midiOutReset	MIDI
+MMSYSTEM.211	midiOutGetVolume	MIDI
+MMSYSTEM.212	midiOutSetVolume	MIDI
+MMSYSTEM.213	midiOutCachePatches	MIDI
+MMSYSTEM.214	midiOutCacheDrumPatches	MIDI
+MMSYSTEM.215	midiOutGetID	MIDI
+MMSYSTEM.216	midiOutMessage	MIDI
+MMSYSTEM.250	midiStreamProperty	MIDI
+MMSYSTEM.251	midiStreamOpen	MIDI
+MMSYSTEM.252	midiStreamClose	MIDI
+MMSYSTEM.253	midiStreamPosition	MIDI
+MMSYSTEM.254	midiStreamOut	MIDI
+MMSYSTEM.255	midiStreamPause	MIDI
+MMSYSTEM.256	midiStreamRestart	MIDI
+MMSYSTEM.257	midiStreamStop	MIDI
+MMSYSTEM.301	midiInGetNumDevs	MIDI
+MMSYSTEM.302	midiInGetDevCaps	MIDI
+MMSYSTEM.303	midiInGetErrorText	MIDI
+MMSYSTEM.304	midiInOpen	MIDI
+MMSYSTEM.305	midiInClose	MIDI
+MMSYSTEM.306	midiInPrepareHeader	MIDI
+MMSYSTEM.307	midiInUnprepareHeader	MIDI
+MMSYSTEM.308	midiInAddBuffer	MIDI
+MMSYSTEM.309	midiInStart	MIDI
+MMSYSTEM.310	midiInStop	MIDI
+MMSYSTEM.311	midiInReset	MIDI
+MMSYSTEM.312	midiInGetID	MIDI
+MMSYSTEM.313	midiInMessage	MIDI
+MMSYSTEM.350	auxGetNumDevs	Auxiliary audio
+MMSYSTEM.351	auxGetDevCaps	Auxiliary audio
+MMSYSTEM.352	auxGetVolume	Auxiliary audio
+MMSYSTEM.353	auxSetVolume	Auxiliary audio
+MMSYSTEM.354	auxOutMessage	Auxiliary audio
+MMSYSTEM.401	waveOutGetNumDevs	Waveform audio
+MMSYSTEM.402	waveOutGetDevCaps	Waveform audio
+MMSYSTEM.403	waveOutGetErrorText	Waveform audio
+MMSYSTEM.404	waveOutOpen	Waveform audio
+MMSYSTEM.405	waveOutClose	Waveform audio
+MMSYSTEM.406	waveOutPrepareHeader	Waveform audio
+MMSYSTEM.407	waveOutUnprepareHeader	Waveform audio
+MMSYSTEM.408	waveOutWrite	Waveform audio
+MMSYSTEM.409	waveOutPause	Waveform audio
+MMSYSTEM.410	waveOutRestart	Waveform audio
+MMSYSTEM.411	waveOutReset	Waveform audio
+MMSYSTEM.412	waveOutGetPosition	Waveform audio
+MMSYSTEM.413	waveOutGetPitch	Waveform audio
+MMSYSTEM.414	waveOutSetPitch	Waveform audio
+MMSYSTEM.415	waveOutGetVolume	Waveform audio
+MMSYSTEM.416	waveOutSetVolume	Waveform audio
+MMSYSTEM.417	waveOutGetPlaybackRate	Waveform audio
+MMSYSTEM.418	waveOutSetPlaybackRate	Waveform audio
+MMSYSTEM.419	waveOutBreakLoop	Waveform audio
+MMSYSTEM.420	waveOutGetID	Waveform audio
+MMSYSTEM.421	waveOutMessage	Waveform audio
+MMSYSTEM.501	waveInGetNumDevs	Waveform audio
+MMSYSTEM.502	waveInGetDevCaps	Waveform audio
+MMSYSTEM.503	waveInGetErrorText	Waveform audio
+MMSYSTEM.504	waveInOpen	Waveform audio
+MMSYSTEM.505	waveInClose	Waveform audio
+MMSYSTEM.506	waveInPrepareHeader	Waveform audio
+MMSYSTEM.507	waveInUnprepareHeader	Waveform audio
+MMSYSTEM.508	waveInAddBuffer	Waveform audio
+MMSYSTEM.509	waveInStart	Waveform audio
+MMSYSTEM.510	waveInStop	Waveform audio
+MMSYSTEM.511	waveInReset	Waveform audio
+MMSYSTEM.512	waveInGetPosition	Waveform audio
+MMSYSTEM.513	waveInGetID	Waveform audio
+MMSYSTEM.514	waveInMessage	Waveform audio
+MMSYSTEM.601	timeGetSystemTime	Timers
+MMSYSTEM.602	timeSetEvent	Timers
+MMSYSTEM.603	timeKillEvent	Timers
+MMSYSTEM.604	timeGetDevCaps	Timers
+MMSYSTEM.605	timeBeginPeriod	Timers
+MMSYSTEM.606	timeEndPeriod	Timers
+MMSYSTEM.607	timeGetTime	Timers
+MMSYSTEM.701	mciSendCommand	MCI
+MMSYSTEM.702	mciSendString	MCI
+MMSYSTEM.703	mciGetDeviceID	MCI
+MMSYSTEM.705	mciLoadCommandResource	MCI
+MMSYSTEM.706	mciGetErrorString	MCI
+MMSYSTEM.707	mciSetDriverData	MCI
+MMSYSTEM.708	mciGetDriverData	MCI
+MMSYSTEM.710	mciDriverYield	MCI
+MMSYSTEM.711	mciDriverNotify	MCI
+MMSYSTEM.712	mciExecute	MCI
+MMSYSTEM.713	mciFreeCommandResource	MCI
+MMSYSTEM.714	mciSetYieldProc	MCI
+MMSYSTEM.715	mciGetDeviceIDFromElementID	MCI
+MMSYSTEM.716	mciGetYieldProc	MCI
+MMSYSTEM.717	mciGetCreatorTask	MCI
+MMSYSTEM.800	mixerGetNumDevs	Mixer
+MMSYSTEM.801	mixerGetDevCaps	Mixer
+MMSYSTEM.802	mixerOpen	Mixer
+MMSYSTEM.803	mixerClose	Mixer
+MMSYSTEM.804	mixerMessage	Mixer
+MMSYSTEM.805	mixerGetLineInfo	Mixer
+MMSYSTEM.806	mixerGetID	Mixer
+MMSYSTEM.807	mixerGetLineControls	Mixer
+MMSYSTEM.808	mixerGetControlDetails	Mixer
+MMSYSTEM.809	mixerSetControlDetails	Mixer
+MMSYSTEM.900	mmTaskCreate	Misc
+MMSYSTEM.902	mmTaskBlock	Misc
+MMSYSTEM.903	mmTaskSignal	Misc
+MMSYSTEM.904	mmGetCurrentTask	Misc
+MMSYSTEM.905	mmTaskYield	Misc
+MMSYSTEM.1100	DrvOpen	Misc
+MMSYSTEM.1101	DrvClose	Drivers
+MMSYSTEM.1102	DrvSendMessage	Misc
+MMSYSTEM.1103	DrvGetModuleHandle	Misc
+MMSYSTEM.1104	DrvDefDriverProc	Misc
+MMSYSTEM.1120	mmThreadCreate	Misc
+MMSYSTEM.1121	mmThreadSignal	Misc
+MMSYSTEM.1122	mmThreadBlock	Misc
+MMSYSTEM.1123	mmThreadIsCurrent	Misc
+MMSYSTEM.1124	mmThreadIsValid	Misc
+MMSYSTEM.1125	mmThreadGetTask	Misc
+MMSYSTEM.1150	mmShowMMCPLPropertySheet	Misc
+MMSYSTEM.1210	mmioOpen	Multimedia file I/O
+MMSYSTEM.1211	mmioClose	Multimedia file I/O
+MMSYSTEM.1212	mmioRead	Multimedia file I/O
+MMSYSTEM.1213	mmioWrite	Multimedia file I/O
+MMSYSTEM.1214	mmioSeek	Multimedia file I/O
+MMSYSTEM.1215	mmioGetInfo	Multimedia file I/O
+MMSYSTEM.1216	mmioSetInfo	Multimedia file I/O
+MMSYSTEM.1217	mmioSetBuffer	Multimedia file I/O
+MMSYSTEM.1218	mmioFlush	Multimedia file I/O
+MMSYSTEM.1219	mmioAdvance	Multimedia file I/O
+MMSYSTEM.1220	mmioStringToFOURCC	Multimedia file I/O
+MMSYSTEM.1221	mmioInstallIOProc	Multimedia file I/O
+MMSYSTEM.1222	mmioSendMessage	Multimedia file I/O
+MMSYSTEM.1223	mmioDescend	Multimedia file I/O
+MMSYSTEM.1224	mmioAscend	Multimedia file I/O
+MMSYSTEM.1225	mmioCreateChunk	Multimedia file I/O
+MMSYSTEM.1226	mmioRename	Multimedia file I/O

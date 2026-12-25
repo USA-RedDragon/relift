@@ -1,0 +1,31 @@
+# title: DDEML exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/ddeml.dll16/ddeml.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of DDEML; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+DDEML.2	DdeInitialize	DDE management
+DDEML.3	DdeUninitialize	DDE management
+DDEML.4	DdeConnectList	DDE management
+DDEML.5	DdeQueryNextServer	DDE management
+DDEML.6	DdeDisconnectList	DDE management
+DDEML.7	DdeConnect	DDE management
+DDEML.8	DdeDisconnect	DDE management
+DDEML.9	DdeQueryConvInfo	DDE management
+DDEML.10	DdeSetUserHandle	DDE management
+DDEML.11	DdeClientTransaction	DDE management
+DDEML.12	DdeAbandonTransaction	DDE management
+DDEML.13	DdePostAdvise	DDE management
+DDEML.14	DdeCreateDataHandle	DDE management
+DDEML.15	DdeAddData	DDE management
+DDEML.16	DdeGetData	DDE management
+DDEML.17	DdeAccessData	DDE management
+DDEML.18	DdeUnaccessData	DDE management
+DDEML.19	DdeFreeDataHandle	DDE management
+DDEML.20	DdeGetLastError	DDE management
+DDEML.21	DdeCreateStringHandle	DDE management
+DDEML.22	DdeFreeStringHandle	DDE management
+DDEML.23	DdeQueryString	DDE management
+DDEML.24	DdeKeepStringHandle	DDE management
+DDEML.26	DdeEnableCallback	DDE management
+DDEML.27	DdeNameService	DDE management
+DDEML.36	DdeCmpStringHandles	DDE management
+DDEML.37	DdeReconnect	DDE management

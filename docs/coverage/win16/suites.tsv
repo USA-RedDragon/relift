@@ -1,0 +1,4 @@
+# title: Public conformance suites for the 16-bit Windows guest
+# source: relift, 2026-12-25
+# scope: No suite is wired: only the NE reader exists, tested with synthetic modules. Planned oracles: SingleStepTests 8088/80286/80386 for the CPU and relift's own Win16 programs run under Wine 16-bit support for the API.
+suite	source	license	status	runs	results	note

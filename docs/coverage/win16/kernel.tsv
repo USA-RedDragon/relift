@@ -1,0 +1,465 @@
+# title: KERNEL exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/krnl386.exe16/krnl386.exe16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of KERNEL; 17 Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+KERNEL.1	FatalExit	Tasks and modules
+KERNEL.2	ExitKernel	Tasks and modules
+KERNEL.3	GetVersion	Tasks and modules
+KERNEL.4	LocalInit	Memory
+KERNEL.5	LocalAlloc	Memory
+KERNEL.6	LocalReAlloc	Memory
+KERNEL.7	LocalFree	Memory
+KERNEL.8	LocalLock	Memory
+KERNEL.9	LocalUnlock	Memory
+KERNEL.10	LocalSize	Memory
+KERNEL.11	LocalHandle	Memory
+KERNEL.12	LocalFlags	Memory
+KERNEL.13	LocalCompact	Memory
+KERNEL.14	LocalNotify	Memory
+KERNEL.15	GlobalAlloc	Memory
+KERNEL.16	GlobalReAlloc	Memory
+KERNEL.17	GlobalFree	Memory
+KERNEL.18	GlobalLock	Memory
+KERNEL.19	GlobalUnlock	Memory
+KERNEL.20	GlobalSize	Memory
+KERNEL.21	GlobalHandle	Memory
+KERNEL.22	GlobalFlags	Memory
+KERNEL.23	LockSegment	Memory
+KERNEL.24	UnlockSegment	Memory
+KERNEL.25	GlobalCompact	Memory
+KERNEL.26	GlobalFreeAll	Memory
+KERNEL.27	GetModuleName	Tasks and modules
+KERNEL.28	GlobalMasterHandle	Memory
+KERNEL.29	Yield	Tasks and modules
+KERNEL.30	WaitEvent	Tasks and modules
+KERNEL.31	PostEvent	Tasks and modules
+KERNEL.32	SetPriority	Tasks and modules
+KERNEL.33	LockCurrentTask	Memory
+KERNEL.34	SetTaskQueue	Tasks and modules
+KERNEL.35	GetTaskQueue	Tasks and modules
+KERNEL.36	GetCurrentTask	Tasks and modules
+KERNEL.37	GetCurrentPDB	Tasks and modules
+KERNEL.38	SetTaskSignalProc	Tasks and modules
+KERNEL.39	SetTaskSwitchProc	Misc
+KERNEL.40	SetTaskInterchange	Misc
+KERNEL.41	EnableDos	Files
+KERNEL.42	DisableDos	Files
+KERNEL.43	IsScreenGrab	Misc
+KERNEL.44	BuildPDB	Misc
+KERNEL.45	LoadModule	Tasks and modules
+KERNEL.46	FreeModule	Tasks and modules
+KERNEL.47	GetModuleHandle	Tasks and modules
+KERNEL.48	GetModuleUsage	Tasks and modules
+KERNEL.49	GetModuleFileName	Tasks and modules
+KERNEL.50	GetProcAddress	Tasks and modules
+KERNEL.51	MakeProcInstance	Tasks and modules
+KERNEL.52	FreeProcInstance	Tasks and modules
+KERNEL.53	CallProcInstance	Misc
+KERNEL.54	GetInstanceData	Tasks and modules
+KERNEL.55	Catch	Tasks and modules
+KERNEL.56	Throw	Tasks and modules
+KERNEL.57	GetProfileInt	Profile
+KERNEL.58	GetProfileString	Profile
+KERNEL.59	WriteProfileString	Profile
+KERNEL.60	FindResource	Resources
+KERNEL.61	LoadResource	Resources
+KERNEL.62	LockResource	Memory
+KERNEL.63	FreeResource	Resources
+KERNEL.64	AccessResource	Resources
+KERNEL.65	SizeofResource	Resources
+KERNEL.66	AllocResource	Memory
+KERNEL.67	SetResourceHandler	Resources
+KERNEL.68	InitAtomTable	Atoms
+KERNEL.69	FindAtom	Atoms
+KERNEL.70	AddAtom	Atoms
+KERNEL.71	DeleteAtom	Atoms
+KERNEL.72	GetAtomName	Atoms
+KERNEL.73	GetAtomHandle	Atoms
+KERNEL.74	OpenFile	Files
+KERNEL.75	OpenPathName	Misc
+KERNEL.76	DeletePathName	Misc
+KERNEL.77	Reserved1	Misc
+KERNEL.78	Reserved2	Misc
+KERNEL.79	Reserved3	Misc
+KERNEL.80	Reserved4	Misc
+KERNEL.81	_lclose	Files
+KERNEL.82	_lread	Files
+KERNEL.83	_lcreat	Files
+KERNEL.84	_llseek	Files
+KERNEL.85	_lopen	Files
+KERNEL.86	_lwrite	Files
+KERNEL.87	Reserved5	Misc
+KERNEL.88	lstrcpy	Strings
+KERNEL.89	lstrcat	Strings
+KERNEL.90	lstrlen	Strings
+KERNEL.91	InitTask	Tasks and modules
+KERNEL.92	GetTempDrive	Files
+KERNEL.93	GetCodeHandle	Tasks and modules
+KERNEL.94	DefineHandleTable	Tasks and modules
+KERNEL.95	LoadLibrary	Tasks and modules
+KERNEL.96	FreeLibrary	Tasks and modules
+KERNEL.97	GetTempFileName	Files
+KERNEL.98	GetLastDiskChange	Misc
+KERNEL.99	GetLPErrMode	Files
+KERNEL.100	ValidateCodeSegments	Misc
+KERNEL.101	NoHookDosCall	Tasks and modules
+KERNEL.102	DOS3Call	Memory
+KERNEL.103	NetBIOSCall	Files
+KERNEL.104	GetCodeInfo	Tasks and modules
+KERNEL.105	GetExeVersion	Misc
+KERNEL.106	SetSwapAreaSize	Tasks and modules
+KERNEL.107	SetErrorMode	Tasks and modules
+KERNEL.108	SwitchStackTo	Tasks and modules
+KERNEL.109	SwitchStackBack	Tasks and modules
+KERNEL.110	PatchCodeHandle	Misc
+KERNEL.111	GlobalWire	Memory
+KERNEL.112	GlobalUnWire	Memory
+KERNEL.113	__AHSHIFT	Tasks and modules
+KERNEL.114	__AHINCR	Tasks and modules
+KERNEL.115	OutputDebugString	Strings
+KERNEL.116	InitLib	Misc
+KERNEL.117	OldYield	Tasks and modules
+KERNEL.118	GetTaskQueueDS	Tasks and modules
+KERNEL.119	GetTaskQueueES	Tasks and modules
+KERNEL.120	UndefDynLink	Misc
+KERNEL.121	LocalShrink	Memory
+KERNEL.122	IsTaskLocked	Tasks and modules
+KERNEL.123	KbdRst	Misc
+KERNEL.124	EnableKernel	Files
+KERNEL.125	DisableKernel	Files
+KERNEL.126	MemoryFreed	Misc
+KERNEL.127	GetPrivateProfileInt	Profile
+KERNEL.128	GetPrivateProfileString	Profile
+KERNEL.129	WritePrivateProfileString	Profile
+KERNEL.130	FileCDR	Files
+KERNEL.131	GetDOSEnvironment	Tasks and modules
+KERNEL.132	GetWinFlags	Tasks and modules
+KERNEL.133	GetExePtr	Tasks and modules
+KERNEL.134	GetWindowsDirectory	Files
+KERNEL.135	GetSystemDirectory	Files
+KERNEL.136	GetDriveType	Files
+KERNEL.137	FatalAppExit	Tasks and modules
+KERNEL.138	GetHeapSpaces	Memory
+KERNEL.139	DoSignal	Exceptions
+KERNEL.140	SetSigHandler	Misc
+KERNEL.141	InitTask1	Tasks and modules
+KERNEL.142	GetProfileSectionNames	Profile
+KERNEL.143	GetPrivateProfileSectionNames	Profile
+KERNEL.144	CreateDirectory	Misc
+KERNEL.145	RemoveDirectory	Misc
+KERNEL.146	DeleteFile	Files
+KERNEL.147	SetLastError	Misc
+KERNEL.148	GetLastError	Misc
+KERNEL.149	GetVersionEx	Tasks and modules
+KERNEL.150	DirectedYield	Tasks and modules
+KERNEL.151	WinOldApCall	Misc
+KERNEL.152	GetNumTasks	Misc
+KERNEL.154	GlobalNotify	Memory
+KERNEL.155	GetTaskDS	Tasks and modules
+KERNEL.156	LimitEMSPages	Memory
+KERNEL.157	GetCurPID	Tasks and modules
+KERNEL.158	IsWinOldApTask	Misc
+KERNEL.159	GlobalHandleNoRIP	Memory
+KERNEL.160	EMSCopy	Misc
+KERNEL.161	LocalCountFree	Memory
+KERNEL.162	LocalHeapSize	Memory
+KERNEL.163	GlobalLRUOldest	Memory
+KERNEL.164	GlobalLRUNewest	Memory
+KERNEL.165	A20Proc	Memory
+KERNEL.166	WinExec	Tasks and modules
+KERNEL.167	GetExpWinVer	Tasks and modules
+KERNEL.168	DirectResAlloc	Misc
+KERNEL.169	GetFreeSpace	Memory
+KERNEL.170	AllocCStoDSAlias	Selectors
+KERNEL.171	AllocDStoCSAlias	Selectors
+KERNEL.172	AllocAlias	Selectors
+KERNEL.173	__ROMBIOS	Tasks and modules
+KERNEL.174	__A000H	Tasks and modules
+KERNEL.175	AllocSelector	Memory
+KERNEL.176	FreeSelector	Selectors
+KERNEL.177	PrestoChangoSelector	Selectors
+KERNEL.178	__WINFLAGS	Tasks and modules
+KERNEL.179	__D000H	Tasks and modules
+KERNEL.180	LongPtrAdd	Misc
+KERNEL.181	__B000H	Tasks and modules
+KERNEL.182	__B800H	Tasks and modules
+KERNEL.183	__0000H	Tasks and modules
+KERNEL.184	GlobalDOSAlloc	Memory
+KERNEL.185	GlobalDOSFree	Memory
+KERNEL.186	GetSelectorBase	Selectors
+KERNEL.187	SetSelectorBase	Memory
+KERNEL.188	GetSelectorLimit	Selectors
+KERNEL.189	SetSelectorLimit	Selectors
+KERNEL.190	__E000H	Tasks and modules
+KERNEL.191	GlobalPageLock	Memory
+KERNEL.192	GlobalPageUnlock	Memory
+KERNEL.193	__0040H	Tasks and modules
+KERNEL.194	__F000H	Tasks and modules
+KERNEL.195	__C000H	Tasks and modules
+KERNEL.196	SelectorAccessRights	Selectors
+KERNEL.197	GlobalFix	Memory
+KERNEL.198	GlobalUnfix	Memory
+KERNEL.199	SetHandleCount	Files
+KERNEL.200	ValidateFreeSpaces	Memory
+KERNEL.201	ReplaceInst	Misc
+KERNEL.202	RegisterPtrace	Registry
+KERNEL.203	DebugBreak	Exceptions
+KERNEL.204	SwapRecording	Misc
+KERNEL.205	CVWBreak	Selectors
+KERNEL.206	AllocSelectorArray	Memory
+KERNEL.207	IsDBCSLeadByte	Strings
+KERNEL.208	K208	Misc
+KERNEL.209	K209	Misc
+KERNEL.210	K210	Misc
+KERNEL.211	K211	Misc
+KERNEL.213	K213	Misc
+KERNEL.214	K214	Misc
+KERNEL.215	K215	Misc
+KERNEL.216	RegEnumKey	Registry
+KERNEL.217	RegOpenKey	Registry
+KERNEL.218	RegCreateKey	Registry
+KERNEL.219	RegDeleteKey	Registry
+KERNEL.220	RegCloseKey	Registry
+KERNEL.221	RegSetValue	Registry
+KERNEL.222	RegDeleteValue	Registry
+KERNEL.223	RegEnumValue	Registry
+KERNEL.224	RegQueryValue	Registry
+KERNEL.225	RegQueryValueEx	Registry
+KERNEL.226	RegSetValueEx	Registry
+KERNEL.227	RegFlushKey	Registry
+KERNEL.228	K228	Misc
+KERNEL.229	K229	Misc
+KERNEL.230	GlobalSmartPageLock	Memory
+KERNEL.231	GlobalSmartPageUnlock	Memory
+KERNEL.232	RegLoadKey	Registry
+KERNEL.233	RegUnloadKey	Registry
+KERNEL.234	RegSaveKey	Registry
+KERNEL.235	InvalidateNlsCache	Misc
+KERNEL.236	GetProductName	Misc
+KERNEL.237	K237	Misc
+KERNEL.262	WOWWaitForMsgAndEvent	Thunks and Win32 support
+KERNEL.263	WOWMsgBox	Thunks and Win32 support
+KERNEL.273	K273	Misc
+KERNEL.274	GetShortPathName	Misc
+KERNEL.310	LocalHandleDelta	Memory
+KERNEL.311	GetSetKernelDOSProc	Memory
+KERNEL.314	DebugDefineSegment	Exceptions
+KERNEL.315	WriteOutProfiles	Profile
+KERNEL.316	GetFreeMemInfo	Memory
+KERNEL.318	FatalExitHook	Tasks and modules
+KERNEL.319	FlushCachedFileHandle	Misc
+KERNEL.320	IsTask	Tasks and modules
+KERNEL.323	IsRomModule	Misc
+KERNEL.324	LogError	Misc
+KERNEL.325	LogParamError	Misc
+KERNEL.326	IsRomFile	Misc
+KERNEL.327	K327	Misc
+KERNEL.328	_DebugOutput	Misc
+KERNEL.329	K329	Misc
+KERNEL.332	THHOOK	Misc
+KERNEL.334	IsBadReadPtr	Memory
+KERNEL.335	IsBadWritePtr	Memory
+KERNEL.336	IsBadCodePtr	Memory
+KERNEL.337	IsBadStringPtr	Memory
+KERNEL.338	HasGPHandler	Misc
+KERNEL.339	DiagQuery	Misc
+KERNEL.340	DiagOutput	Misc
+KERNEL.341	ToolHelpHook	Exceptions
+KERNEL.342	__GP	Tasks and modules
+KERNEL.343	RegisterWinOldApHook	Registry
+KERNEL.344	GetWinOldApHooks	Profile
+KERNEL.345	IsSharedSelector	Misc
+KERNEL.346	IsBadHugeReadPtr	Memory
+KERNEL.347	IsBadHugeWritePtr	Memory
+KERNEL.348	hmemcpy	Memory
+KERNEL.349	_hread	Memory
+KERNEL.350	_hwrite	Memory
+KERNEL.351	BUNNY_351	Misc
+KERNEL.352	lstrcatn	Strings
+KERNEL.353	lstrcpyn	Strings
+KERNEL.354	GetAppCompatFlags	Misc
+KERNEL.355	GetWinDebugInfo	Profile
+KERNEL.356	SetWinDebugInfo	Misc
+KERNEL.357	MapSL	Selectors
+KERNEL.358	MapLS	Selectors
+KERNEL.359	UnMapLS	Selectors
+KERNEL.360	OpenFileEx	Files
+KERNEL.361	PIGLET_361	Misc
+KERNEL.362	ThunkTerminateProcess	Thunks and Win32 support
+KERNEL.365	GlobalChangeLockCount	Memory
+KERNEL.403	FarSetOwner	Memory
+KERNEL.404	FarGetOwner	Memory
+KERNEL.406	WritePrivateProfileStruct	Profile
+KERNEL.407	GetPrivateProfileStruct	Profile
+KERNEL.408	KERNEL_408	Selectors
+KERNEL.409	KERNEL_409	Selectors
+KERNEL.410	CreateProcessFromWinExec	Thunks and Win32 support
+KERNEL.411	GetCurrentDirectory	Tasks and modules
+KERNEL.412	SetCurrentDirectory	Misc
+KERNEL.413	FindFirstFile	Misc
+KERNEL.414	FindNextFile	Misc
+KERNEL.415	FindClose	Misc
+KERNEL.416	WritePrivateProfileSection	Profile
+KERNEL.417	WriteProfileSection	Profile
+KERNEL.418	GetPrivateProfileSection	Profile
+KERNEL.419	GetProfileSection	Profile
+KERNEL.420	GetFileAttributes	Files
+KERNEL.421	SetFileAttributes	Files
+KERNEL.422	GetDiskFreeSpace	Misc
+KERNEL.423	LogApiThk	Misc
+KERNEL.431	IsPeFormat	Misc
+KERNEL.432	FileTimeToLocalFileTime	Files
+KERNEL.434	UnicodeToAnsi	Misc
+KERNEL.435	GetTaskFlags	Tasks and modules
+KERNEL.436	_ConfirmSysLevel	Thunks and Win32 support
+KERNEL.437	_CheckNotSysLevel	Thunks and Win32 support
+KERNEL.438	_CreateSysLevel	Thunks and Win32 support
+KERNEL.439	_EnterSysLevel	Thunks and Win32 support
+KERNEL.440	_LeaveSysLevel	Thunks and Win32 support
+KERNEL.441	CreateThread16	Tasks and modules
+KERNEL.442	VWin32_EventCreate	Thunks and Win32 support
+KERNEL.443	VWin32_EventDestroy	Thunks and Win32 support
+KERNEL.444	Local32Info	Memory
+KERNEL.445	Local32First	Memory
+KERNEL.446	Local32Next	Memory
+KERNEL.447	WIN32_OldYield	Misc
+KERNEL.448	KERNEL_448	Selectors
+KERNEL.449	GetpWin16Lock	Thunks and Win32 support
+KERNEL.450	VWin32_EventWait	Thunks and Win32 support
+KERNEL.451	VWin32_EventSet	Thunks and Win32 support
+KERNEL.452	LoadLibrary32	Tasks and modules
+KERNEL.453	GetProcAddress32	Tasks and modules
+KERNEL.454	__FLATCS	Tasks and modules
+KERNEL.455	__FLATDS	Tasks and modules
+KERNEL.456	DefResourceHandler	Resources
+KERNEL.457	CreateW32Event	Thunks and Win32 support
+KERNEL.458	SetW32Event	Thunks and Win32 support
+KERNEL.459	ResetW32Event	Thunks and Win32 support
+KERNEL.460	WaitForSingleObject	Misc
+KERNEL.461	WaitForMultipleObjects	Misc
+KERNEL.462	GetCurrentThreadId	Tasks and modules
+KERNEL.463	SetThreadQueue	Misc
+KERNEL.464	GetThreadQueue	Misc
+KERNEL.465	NukeProcess	Thunks and Win32 support
+KERNEL.466	ExitProcess	Thunks and Win32 support
+KERNEL.467	WOACreateConsole	Thunks and Win32 support
+KERNEL.468	WOASpawnConApp	Thunks and Win32 support
+KERNEL.469	WOAGimmeTitle	Thunks and Win32 support
+KERNEL.470	WOADestroyConsole	Thunks and Win32 support
+KERNEL.471	GetCurrentProcessId	Tasks and modules
+KERNEL.472	MapHInstLS	Memory
+KERNEL.473	MapHInstSL	Memory
+KERNEL.474	CloseW32Handle	Thunks and Win32 support
+KERNEL.475	GetTEBSelectorFS	Misc
+KERNEL.476	ConvertToGlobalHandle	Selectors
+KERNEL.477	WOAFullScreen	Thunks and Win32 support
+KERNEL.478	WOATerminateProcess	Thunks and Win32 support
+KERNEL.479	KERNEL_479	Selectors
+KERNEL.480	_EnterWin16Lock	Thunks and Win32 support
+KERNEL.481	_LeaveWin16Lock	Thunks and Win32 support
+KERNEL.482	LoadSystemLibrary32	Misc
+KERNEL.483	MapProcessHandle	Thunks and Win32 support
+KERNEL.484	SetProcessDword	Thunks and Win32 support
+KERNEL.485	GetProcessDword	Thunks and Win32 support
+KERNEL.486	FreeLibrary32	Tasks and modules
+KERNEL.487	GetModuleFileName32	Tasks and modules
+KERNEL.488	GetModuleHandle32	Tasks and modules
+KERNEL.489	KERNEL_489	Selectors
+KERNEL.490	KERNEL_490	Selectors
+KERNEL.491	RegisterServiceProcess	Registry
+KERNEL.492	WOAAbort	Thunks and Win32 support
+KERNEL.493	UTInit	Misc
+KERNEL.494	KERNEL_494	Selectors
+KERNEL.495	WaitForMultipleObjectsEx	Misc
+KERNEL.500	WOW16Call	Selectors
+KERNEL.501	KDDBGOUT	Misc
+KERNEL.502	WOWGETNEXTVDMCOMMAND	Thunks and Win32 support
+KERNEL.503	WOWREGISTERSHELLWINDOWHANDLE	Thunks and Win32 support
+KERNEL.504	WOWLOADMODULE	Thunks and Win32 support
+KERNEL.505	WOWQUERYPERFORMANCECOUNTER	Thunks and Win32 support
+KERNEL.506	WOWCURSORICONOP	Thunks and Win32 support
+KERNEL.507	WOWFAILEDEXEC	Thunks and Win32 support
+KERNEL.508	WOWCLOSECOMPORT	Thunks and Win32 support
+KERNEL.511	WOWKILLREMOTETASK	Thunks and Win32 support
+KERNEL.512	WOWQUERYDEBUG	Thunks and Win32 support
+KERNEL.513	LoadLibraryEx32W	Tasks and modules
+KERNEL.514	FreeLibrary32W	Tasks and modules
+KERNEL.515	GetProcAddress32W	Tasks and modules
+KERNEL.516	GetVDMPointer32W	Misc
+KERNEL.517	CallProc32W	Misc
+KERNEL.518	_CallProcEx32W	Misc
+KERNEL.519	EXITKERNELTHUNK	Thunks and Win32 support
+KERNEL.520	__MOD_KERNEL	Tasks and modules
+KERNEL.521	__MOD_DKERNEL	Tasks and modules
+KERNEL.522	__MOD_USER	Tasks and modules
+KERNEL.523	__MOD_DUSER	Tasks and modules
+KERNEL.524	__MOD_GDI	Tasks and modules
+KERNEL.525	__MOD_DGDI	Tasks and modules
+KERNEL.526	__MOD_KEYBOARD	Tasks and modules
+KERNEL.527	__MOD_SOUND	Tasks and modules
+KERNEL.528	__MOD_SHELL	Tasks and modules
+KERNEL.529	__MOD_WINSOCK	Tasks and modules
+KERNEL.530	__MOD_TOOLHELP	Tasks and modules
+KERNEL.531	__MOD_MMEDIA	Tasks and modules
+KERNEL.532	__MOD_COMMDLG	Tasks and modules
+KERNEL.533	ConvertDDEHandleLS	Misc
+KERNEL.534	ConvertDDEHandleSL	Misc
+KERNEL.535	VWin32_BoostThreadGroup	Thunks and Win32 support
+KERNEL.536	VWin32_BoostThreadStatic	Thunks and Win32 support
+KERNEL.537	KERNEL_537	Selectors
+KERNEL.538	ThunkTheTemplateHandle	Thunks and Win32 support
+KERNEL.540	KERNEL_540	Selectors
+KERNEL.541	WOWSETEXITONLASTAPP	Thunks and Win32 support
+KERNEL.542	KERNEL_542	Selectors
+KERNEL.543	KERNEL_543	Selectors
+KERNEL.544	WOWSETCOMPATHANDLE	Thunks and Win32 support
+KERNEL.560	SetThunkletCallbackGlue	Tasks and modules
+KERNEL.561	AllocLSThunkletCallback	Thunks and Win32 support
+KERNEL.562	AllocSLThunkletCallback	Thunks and Win32 support
+KERNEL.563	FindLSThunkletCallback	Thunks and Win32 support
+KERNEL.564	FindSLThunkletCallback	Thunks and Win32 support
+KERNEL.566	KERNEL_566	Selectors
+KERNEL.567	AllocLSThunkletCallbackEx	Thunks and Win32 support
+KERNEL.568	AllocSLThunkletCallbackEx	Thunks and Win32 support
+KERNEL.600	AllocCodeAlias	Misc
+KERNEL.601	FreeCodeAlias	Misc
+KERNEL.602	GetDummyModuleHandleDS	Misc
+KERNEL.603	KERNEL_603	Selectors
+KERNEL.604	CBClientGlueSL	Thunks and Win32 support
+KERNEL.605	AllocSLThunkletCallback_dup	Thunks and Win32 support
+KERNEL.606	AllocLSThunkletCallback_dup	Thunks and Win32 support
+KERNEL.607	AllocLSThunkletSysthunk	Thunks and Win32 support
+KERNEL.608	AllocSLThunkletSysthunk	Thunks and Win32 support
+KERNEL.609	FindLSThunkletCallback_dup	Thunks and Win32 support
+KERNEL.610	FindSLThunkletCallback_dup	Thunks and Win32 support
+KERNEL.611	FreeThunklet	Thunks and Win32 support
+KERNEL.612	IsSLThunklet	Thunks and Win32 support
+KERNEL.613	HugeMapLS	Misc
+KERNEL.614	HugeUnMapLS	Misc
+KERNEL.615	ConvertDialog32To16	Misc
+KERNEL.616	ConvertMenu32To16	Misc
+KERNEL.617	GetMenu32Size	Misc
+KERNEL.618	GetDialog32Size	Misc
+KERNEL.619	RegisterCBClient	Registry
+KERNEL.620	CBClientThunkSL	Thunks and Win32 support
+KERNEL.621	CBClientThunkSLEx	Thunks and Win32 support
+KERNEL.622	UnRegisterCBClient	Thunks and Win32 support
+KERNEL.623	InitCBClient	Thunks and Win32 support
+KERNEL.624	SetFastQueue	Misc
+KERNEL.625	GetFastQueue	Misc
+KERNEL.626	SmashEnvironment	Misc
+KERNEL.627	IsBadFlatReadWritePtr	Misc
+KERNEL.630	C16ThkSL	Thunks and Win32 support
+KERNEL.631	C16ThkSL01	Thunks and Win32 support
+KERNEL.651	ThunkConnect16	Tasks and modules
+KERNEL.652	IsThreadId	Misc
+KERNEL.653	OkWithKernelToChangeUsers	Misc
+KERNEL.666	UTGlue16	Misc
+KERNEL.667	EntryAddrProc	Misc
+KERNEL.668	MyAlloc	Misc
+KERNEL.669	DllEntryPoint	Misc
+KERNEL.700	SSInit	Thunks and Win32 support
+KERNEL.701	SSOnBigStack	Thunks and Win32 support
+KERNEL.702	SSCall	Thunks and Win32 support
+KERNEL.703	CallProc32WFix	Misc
+KERNEL.704	SSConfirmSmallStack	Thunks and Win32 support

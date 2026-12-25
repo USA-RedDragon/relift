@@ -1,0 +1,5 @@
+# title: win16: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+resources	partial	1 2 3 4 5 6 7 8 9 10 12 14 15 16	the type is known and its bytes are read; decoding the payloads (menus, dialogs, strings, bitmaps, icons, fonts, version) is a later stage

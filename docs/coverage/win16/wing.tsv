@@ -1,0 +1,14 @@
+# title: WING exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/wing.dll16/wing.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of WING; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+WING.1001	WinGCreateDC	Device contexts
+WING.1002	WinGRecommendDIBFormat	Bitmaps and DIBs
+WING.1003	WinGCreateBitmap	Bitmaps and DIBs
+WING.1004	WinGGetDIBPointer	Bitmaps and DIBs
+WING.1005	WinGGetDIBColorTable	Bitmaps and DIBs
+WING.1006	WinGSetDIBColorTable	Bitmaps and DIBs
+WING.1007	WinGCreateHalfTonePalette	Palettes and brushes
+WING.1008	WinGCreateHalfToneBrush	Palettes and brushes
+WING.1009	WinGStretchBlt	Blitting
+WING.1010	WinGBitBlt	Blitting

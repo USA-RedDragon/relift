@@ -139,6 +139,7 @@ const STANDALONE: &[&str] = &[
     "relift-palm-tools",
     "relift-pc98-formats",
     "relift-pc98-tools",
+    "relift-win16-formats",
     "relift-amiga-formats",
     "relift-amiga-tools",
     "relift-genesis-analyze",
@@ -1148,6 +1149,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-win16-formats",
+        why: "16-bit Windows NE executables: the MZ stub, NE header, segment table and data, relocations and their chains, entry table, name tables, module references and the resource table; reads bytes only",
+        normal: NONE,
+        dev: NONE,
         build: NONE,
     },
     Charter {

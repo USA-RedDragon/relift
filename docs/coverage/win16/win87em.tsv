@@ -1,0 +1,8 @@
+# title: WIN87EM exports of Windows 3.1 (16-bit), by ordinal
+# source: Wine wine-11.19 dlls/win87em.dll16/win87em.dll16.spec (ordinals and names only, facts; retrieved 2026-12-25), cross-checked with the Windows 3.1 SDK module names
+# scope: Every named ordinal export of WIN87EM; no Wine-internal extras excluded; 0 unnamed ordinals skipped. relift implements these in its own runtime; no Microsoft file is used.
+id	name	group
+WIN87EM.1	__fpMath	Math emulation
+WIN87EM.3	__WinEm87Info	Math emulation
+WIN87EM.4	__WinEm87Restore	Math emulation
+WIN87EM.5	__WinEm87Save	Math emulation
