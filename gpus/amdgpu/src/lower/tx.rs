@@ -42,7 +42,7 @@ pub(super) fn unsupported<T>(i: &Inst, why: &str) -> Res<T> {
 
 pub(super) struct Tx {
     pub m: Module,
-    glsl: u32,
+    pub glsl: u32,
     pub u32t: u32,
     pub i32t: u32,
     pub u64t: u32,
@@ -214,7 +214,7 @@ impl Tx {
     }
 
     pub fn sel(&mut self, c: u32, a: u32, b: u32) -> u32 {
-        self.m.emit(op::SELECT, self.u32t, &[c, a, b])
+        self.m.select(self.u32t, c, a, b)
     }
 
     pub fn selk(&mut self, c: u32, a: u32, b: u32) -> u32 {
@@ -265,17 +265,15 @@ impl Tx {
     }
 
     pub fn f(&mut self, bits: u32) -> u32 {
-        self.m.emit(op::BITCAST, self.f32t, &[bits])
+        self.m.bitcast(self.f32t, bits)
     }
 
     pub fn u(&mut self, f: u32) -> u32 {
-        self.m.emit(op::BITCAST, self.u32t, &[f])
+        self.m.bitcast(self.u32t, f)
     }
 
     pub fn ext(&mut self, ty: u32, e: u32, args: &[u32]) -> u32 {
-        let mut a = vec![self.glsl, e];
-        a.extend_from_slice(args);
-        self.m.emit(op::EXT_INST, ty, &a)
+        self.m.glsl_op(self.glsl, ty, e, args)
     }
 
     /// A float operation on bits with one rounding and no contraction

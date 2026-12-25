@@ -122,35 +122,7 @@ impl Tx {
     /// Truncation to a 32-bit integer with NaN giving 0 and values out of
     /// range saturating (V_CVT_I32_F32, V_CVT_U32_F32).
     fn f2i(&mut self, a: u32, signed: bool) -> u32 {
-        let fa = self.f(a);
-        let (lo, hi, lo_v, hi_v, conv) = if signed {
-            (
-                0xcf00_0000u32,
-                0x4f00_0000u32,
-                0x8000_0000u32,
-                0x7fff_ffffu32,
-                op::CONVERT_F_TO_S,
-            )
-        } else {
-            (0, 0x4f80_0000, 0, u32::MAX, op::CONVERT_F_TO_U)
-        };
-        let flo = self.m.c_f32(lo);
-        let fhi = self.m.c_f32(hi);
-        let clamped = self.ext(self.f32t, glsl::N_CLAMP, &[fa, flo, fhi]);
-        let t = self.ext(self.f32t, glsl::TRUNC, &[clamped]);
-        let ty = if signed { self.i32t } else { self.u32t };
-        let r = self.m.emit(conv, ty, &[t]);
-        let r = if signed {
-            self.m.emit(op::BITCAST, self.u32t, &[r])
-        } else {
-            r
-        };
-        let ge = self.test(op::F_ORD_GREATER_THAN_EQUAL, fa, fhi);
-        let r = self.selk_keep(ge, hi_v, r);
-        let lt = self.test(op::F_ORD_LESS_THAN, fa, flo);
-        let r = self.selk_keep(lt, lo_v, r);
-        let nan = self.is_nan(a);
-        self.selk_keep(nan, 0, r)
+        self.m.f32_to_int_sat(self.glsl, a, signed)
     }
 
     fn selk_keep(&mut self, c: u32, k: u32, x: u32) -> u32 {

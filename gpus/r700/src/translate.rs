@@ -383,21 +383,19 @@ impl<'a> Tx<'a> {
     }
 
     fn f(&mut self, bits: u32) -> u32 {
-        self.m.emit(op::BITCAST, self.f32t, &[bits])
+        self.m.bitcast(self.f32t, bits)
     }
 
     fn u(&mut self, f: u32) -> u32 {
-        self.m.emit(op::BITCAST, self.u32t, &[f])
+        self.m.bitcast(self.u32t, f)
     }
 
     fn ext(&mut self, ty: u32, e: u32, args: &[u32]) -> u32 {
-        let mut a = vec![self.glsl, e];
-        a.extend_from_slice(args);
-        self.m.emit(op::EXT_INST, ty, &a)
+        self.m.glsl_op(self.glsl, ty, e, args)
     }
 
     fn sel(&mut self, c: u32, a: u32, b: u32) -> u32 {
-        self.m.emit(op::SELECT, self.u32t, &[c, a, b])
+        self.m.select(self.u32t, c, a, b)
     }
 
     fn cmp(&mut self, o: u16, a: u32, b: u32) -> u32 {
@@ -801,36 +799,7 @@ impl<'a> Tx<'a> {
     /// range saturate (the page only says "the low-order bits are used";
     /// relift saturates, as its FP IR does).
     fn flt_to_int(&mut self, a: u32, signed: bool) -> u32 {
-        let fa = self.f(a);
-        let (lo, hi, lo_v, hi_v, conv) = if signed {
-            (
-                0xcf00_0000u32,
-                0x4f00_0000u32,
-                0x8000_0000u32,
-                0x7fff_ffffu32,
-                op::CONVERT_F_TO_S,
-            )
-        } else {
-            (0x0000_0000, 0x4f80_0000, 0, u32::MAX, op::CONVERT_F_TO_U)
-        };
-        let flo = self.m.c_f32(lo);
-        let fhi = self.m.c_f32(hi);
-        let clamped = self.ext(self.f32t, glsl::N_CLAMP, &[fa, flo, fhi]);
-        let t = self.ext(self.f32t, glsl::TRUNC, &[clamped]);
-        let ty = if signed { self.m.t_i32() } else { self.u32t };
-        // Convert only values in range; the selects below give the rest.
-        let r = self.m.emit(conv, ty, &[t]);
-        let r = if signed {
-            self.m.emit(op::BITCAST, self.u32t, &[r])
-        } else {
-            r
-        };
-        let ge_hi = self.cmp(op::F_ORD_GREATER_THAN_EQUAL, fa, fhi);
-        let r = self.fsel_k(ge_hi, hi_v, r);
-        let lt_lo = self.cmp(op::F_ORD_LESS_THAN, fa, flo);
-        let r = self.fsel_k(lt_lo, lo_v, r);
-        let nan = self.m.emit(op::IS_NAN, self.boolt, &[fa]);
-        self.fsel_k(nan, 0, r)
+        self.m.f32_to_int_sat(self.glsl, a, signed)
     }
 
     /// One non-reduction instruction's result bits and whether it is a float.

@@ -484,6 +484,62 @@ impl Module {
         i
     }
 
+    /// `v` reinterpreted as type `ty` (`OpBitcast`).
+    pub fn bitcast(&mut self, ty: u32, v: u32) -> u32 {
+        self.emit(op::BITCAST, ty, &[v])
+    }
+
+    /// `a` where the bool `c` holds, else `b`, both of type `ty`.
+    pub fn select(&mut self, ty: u32, c: u32, a: u32, b: u32) -> u32 {
+        self.emit(op::SELECT, ty, &[c, a, b])
+    }
+
+    /// GLSL.std.450 instruction `e` of the imported set `set`.
+    pub fn glsl_op(&mut self, set: u32, ty: u32, e: u32, args: &[u32]) -> u32 {
+        let mut a = Vec::with_capacity(args.len() + 2);
+        a.push(set);
+        a.push(e);
+        a.extend_from_slice(args);
+        self.emit(op::EXT_INST, ty, &a)
+    }
+
+    /// The 32-bit integer bits of the float bits `bits` truncated toward
+    /// zero, saturating: NaN gives 0, and a value outside the signed or
+    /// unsigned range gives that range's nearest end. `set` is the
+    /// module's GLSL.std.450 import. Only values in range reach the
+    /// conversion, so its out-of-range result never matters.
+    pub fn f32_to_int_sat(&mut self, set: u32, bits: u32, signed: bool) -> u32 {
+        let (f32t, u32t, boolt) = (self.t_f32(), self.t_u32(), self.t_bool());
+        let fa = self.bitcast(f32t, bits);
+        let (lo, hi, lo_v, hi_v, conv) = if signed {
+            (
+                0xcf00_0000u32,
+                0x4f00_0000u32,
+                0x8000_0000u32,
+                0x7fff_ffffu32,
+                op::CONVERT_F_TO_S,
+            )
+        } else {
+            (0x0000_0000, 0x4f80_0000, 0, u32::MAX, op::CONVERT_F_TO_U)
+        };
+        let flo = self.c_f32(lo);
+        let fhi = self.c_f32(hi);
+        let clamped = self.glsl_op(set, f32t, glsl::N_CLAMP, &[fa, flo, fhi]);
+        let t = self.glsl_op(set, f32t, glsl::TRUNC, &[clamped]);
+        let ty = if signed { self.t_i32() } else { u32t };
+        let r = self.emit(conv, ty, &[t]);
+        let r = if signed { self.bitcast(u32t, r) } else { r };
+        let ge_hi = self.emit(op::F_ORD_GREATER_THAN_EQUAL, boolt, &[fa, fhi]);
+        let k = self.c_u32(hi_v);
+        let r = self.select(u32t, ge_hi, k, r);
+        let lt_lo = self.emit(op::F_ORD_LESS_THAN, boolt, &[fa, flo]);
+        let k = self.c_u32(lo_v);
+        let r = self.select(u32t, lt_lo, k, r);
+        let nan = self.emit(op::IS_NAN, boolt, &[fa]);
+        let k = self.c_u32(0);
+        self.select(u32t, nan, k, r)
+    }
+
     pub fn emit_void(&mut self, opcode: u16, args: &[u32]) {
         if opcode == op::LABEL {
             self.blocks += 1;
