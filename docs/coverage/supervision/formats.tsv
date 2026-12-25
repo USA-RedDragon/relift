@@ -1,0 +1,8 @@
+# title: Supervision cartridge image: bank layout and vectors
+# source: public Supervision hardware notes (facts only), retrieved 2026-12-24
+# scope: The bank layout and vectors of a headerless image.
+id	name	group
+bank.window	16 KiB switchable bank at 0x8000	Formats
+bank.fixed	last bank fixed at 0xC000	Formats
+bank.mirror	images under 16 KiB mirror	Formats
+vectors	NMI, RESET and IRQ vectors from the last bank	Formats

@@ -198,3 +198,8 @@ guests/ios/formats/src/macho.rs	coverage	ios/platforms	2 6
 guests/vita/formats/src/reloc.rs	coverage	vita/relocations	0 2 3 10 28 29 38 40 41 42 43 44 47 48
 runtime/guests/ps3/rsx_vk.c	coverage	ps3/modules	rsx.viewport rsx.vertex-attrib rsx.vertex-program rsx.fragment-program rsx.blend rsx.draw
 gpus/nv40/src/translate.rs	coverage	ps3/modules	rsx.shaders
+guests/odyssey2/formats/src/board.rs	coverage	odyssey2/formats	board.standard board.page3k board.latch16k board.p2data
+guests/odyssey2/formats/src/bios.rs	coverage	odyssey2/formats	bios.size
+guests/channelf/formats/src/board.rs	coverage	channelf/formats	board.rom board.ram3853 board.ram2102-20 board.ram2102-24 board.multi
+guests/channelf/formats/src/bios.rs	coverage	channelf/formats	bios.size
+guests/supervision/formats/src/cartridge.rs	coverage	supervision/formats	bank.window bank.fixed bank.mirror vectors

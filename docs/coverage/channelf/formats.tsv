@@ -1,0 +1,10 @@
+# title: Channel F cartridge image: the boards this crate names and the BIOS size
+# source: Sean Riddle's Channel F hardware notes and MAME bus/chanf board list (BSD-3-Clause, facts only), retrieved 2026-12-24
+# scope: The boards the reader detects or accepts by size, and the PSU BIOS size check; no header exists.
+id	name	group
+board.rom	ROM only from 0x0800	Formats
+board.ram3853	ROM with 3853 RAM at 0x2800	Formats
+board.ram2102-20	2102 bit RAM on ports 0x20/0x21	Formats
+board.ram2102-24	2102 bit RAM on ports 0x24/0x25	Formats
+board.multi	256 KiB multicart	Formats
+bios.size	PSU ROMs, user supplied	Formats

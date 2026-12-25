@@ -1,0 +1,18 @@
+[package]
+name = "relift-channelf-formats"
+description = "Fairchild Channel F cartridge format: no header, the board (plain ROM at 0x0800, ROM with 3853 RAM at 0x2800, the 2102 bit-RAM boards on two port pairs, the 256 KiB multicart) from the image size, an override and an ambiguity report, and the two 1 KiB PSU BIOS size check; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

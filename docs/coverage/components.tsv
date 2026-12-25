@@ -70,6 +70,12 @@ guests/android/formats	android	DEX files
 guests/android/formats	android	Native ABIs	
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
+guests/odyssey2/formats	odyssey2	Cartridge image	
+guests/odyssey2/tools	-		command line tool over the formats crate
+guests/channelf/formats	channelf	Cartridge image	
+guests/channelf/tools	-		command line tool over the formats crate
+guests/supervision/formats	supervision	Cartridge image	
+guests/supervision/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	

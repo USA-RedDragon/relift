@@ -1977,6 +1977,21 @@ name = "relift-cache"
 version = "0.0.0"
 
 [[package]]
+name = "relift-channelf-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-channelf-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-channelf-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-cli-defaults"
 version = "0.0.0"
 
@@ -3197,6 +3212,21 @@ name = "relift-objfile"
 version = "0.0.0"
 
 [[package]]
+name = "relift-odyssey2-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-odyssey2-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-odyssey2-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-override"
 version = "0.0.0"
 dependencies = [
@@ -3427,6 +3457,21 @@ dependencies = [
  "relift-sms",
  "relift-sms-analyze",
  "relift-sms-formats",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-supervision-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-supervision-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-supervision-formats",
  "serde_json",
 ]
 
