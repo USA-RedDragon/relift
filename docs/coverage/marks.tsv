@@ -265,3 +265,4 @@ runtime/guests/trs80/trs80.c	coverage	trs80/modes	keyboard.matrix cassette.motor
 runtime/guests/trs80/trs80.c	coverage	trs80/modes	map.model1 map.model3 map.model4.1 map.model4.2 map.model4.3 map.bank cpu.speed sound.port90
 runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.500 cassette.1500
 runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
+relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm

@@ -18,10 +18,16 @@ use relift_n64_formats::synth;
 const T0: u32 = 8;
 const T1: u32 = 9;
 const T2: u32 = 10;
+const T3: u32 = 11;
 const T4: u32 = 12;
 const T5: u32 = 13;
 const T6: u32 = 14;
 const RA: u32 = 31;
+const SP: u32 = 29;
+const S0: u32 = 16;
+const S1: u32 = 17;
+const S2: u32 = 18;
+const S3: u32 = 19;
 
 fn i(op: u32, rs: u32, rt: u32, imm: u16) -> u32 {
     op << 26 | rs << 21 | rt << 16 | u32::from(imm)
@@ -46,6 +52,15 @@ fn bne(rs: u32, rt: u32, off: i16) -> u32 {
 }
 fn beq(rs: u32, rt: u32, off: i16) -> u32 {
     i(0x04, rs, rt, off as u16)
+}
+fn addiu(rt: u32, rs: u32, v: i16) -> u32 {
+    i(0x09, rs, rt, v as u16)
+}
+fn and(rd: u32, rs: u32, rt: u32) -> u32 {
+    rs << 21 | rt << 16 | rd << 11 | 0x24
+}
+fn jr(rs: u32) -> u32 {
+    rs << 21 | 8
 }
 fn jal(t: u32) -> u32 {
     3 << 26 | (t >> 2 & 0x03FF_FFFF)
@@ -103,6 +118,16 @@ fn build(
     rom: &[u8],
     env: &[(&str, &str)],
 ) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
+    build_with_disk(name, rom, None, env)
+}
+
+/// [`build`] of a cartridge with the 64DD disk `disk` beside it.
+fn build_with_disk(
+    name: &str,
+    rom: &[u8],
+    disk: Option<&[u8]>,
+    env: &[(&str, &str)],
+) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
         return None;
@@ -114,7 +139,14 @@ fn build(
     relift_cache::write_if_changed(&image, rom).expect("the ROM is writable");
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
-    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    let mut import = vec!["--cache-dir", &cache, "import", &image];
+    let disk_image = root.join("title.ndd").display().to_string();
+    if let Some(disk) = disk {
+        relift_cache::write_if_changed(std::path::Path::new(&disk_image), disk)
+            .expect("the disk is writable");
+        import.extend(["--disk", &disk_image]);
+    }
+    let out = tiny::relift(&project, &import);
     assert!(
         out.status.success(),
         "{}",
@@ -125,8 +157,12 @@ fn build(
     let out = tiny::relift_env(&project, &["--cache-dir", &cache, "-j", "4", "build"], env);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{stderr}");
-    assert!(stderr.contains("0 instructions not lifted"), "{stderr}");
     let host = root.join("cache/projects/sample/build/host");
+    let unlifted = std::fs::read_to_string(host.join("unlifted.txt")).unwrap_or_default();
+    assert!(
+        stderr.contains("0 instructions not lifted"),
+        "{stderr}{unlifted}"
+    );
     Some((root, host))
 }
 
@@ -483,4 +519,186 @@ fn a_disk_only_title_imports_builds_and_boots() {
     );
     let rdram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
     assert_eq!(&rdram[0x30_0000..0x30_0004], &0x42u32.to_be_bytes());
+}
+
+const DD_LOAD: u32 = 0x8010_0000;
+const DD_FAR: u32 = 0x8020_0000;
+const DD_FAR_LBA: u32 = 30;
+
+/// A chain of `n` functions linked at `base`, each with a frame, filler and
+/// a call to the next; the last one only returns. The first stores `0x42`
+/// at `0x80300000`. The filler length follows a pseudo-random sequence, so
+/// no spacing between starts outvotes the link address.
+fn dd_overlay(base: u32, n: usize) -> Vec<u32> {
+    let fill = |k: usize| ((k * k * 7 + k * 3 + 5) % 13) as u32;
+    let mut starts = Vec::new();
+    let mut at = 0u32;
+    for k in 0..n {
+        starts.push(base + at);
+        at += 4 * (7 + fill(k));
+    }
+    let mut out = Vec::new();
+    for k in 0..n {
+        out.extend([addiu(SP, SP, -24), i(0x2B, SP, RA, 20)]);
+        if k == 0 {
+            out.extend([lui(T4, 0x8030), ori(T5, 0, 0x42), sw(T5, 0, T4)]);
+            out.extend((3..fill(k)).map(|f| addiu(T0, T0, f as i16 + 1)));
+        } else {
+            out.extend((0..fill(k)).map(|f| addiu(T0, T0, f as i16 + 1)));
+        }
+        let call = if k + 1 < n { jal(starts[k + 1]) } else { NOP };
+        out.extend([call, NOP, i(0x23, SP, RA, 20), jr(RA), addiu(SP, SP, 24)]);
+    }
+    out
+}
+
+/// A drive command: the data word, the command, a wait for the MECHA
+/// interrupt flag and its acknowledgement; `S0` holds `0xA5000000`.
+fn dd_command(command: u16, data: u16) -> Vec<u32> {
+    vec![
+        lui(T0, data),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x500, S0),
+        lui(T0, command),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x508, S0),
+        lw(T1, 0x508, S0),
+        lui(T2, 0x0200),
+        and(T1, T1, T2),
+        beq(T1, 0, -4),
+        NOP,
+        lui(T0, 0x0100),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x510, S0),
+    ]
+}
+
+/// A cartridge that reads the whole block of disk LBA 30 through the 64DD's
+/// data buffer, sector by sector with a PI DMA each, to `0x80200000` and
+/// calls it there.
+fn dd_rom() -> Vec<u8> {
+    let mut rom = synth::rom(&synth::Spec {
+        entry: 0x8000_1000,
+        ..synth::Spec::default()
+    });
+    let mut boot = vec![lui(S0, 0xA500), lui(S1, 0xA460), lui(SP, 0x8018)];
+    boot.extend(dd_command(0x0B, 0));
+    boot.extend(dd_command(0x01, 15));
+    boot.extend([
+        lui(T0, 0x00E7),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x528, S0),
+        lui(T0, 0x59E7),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x52C, S0),
+        lui(T0, 0x1000),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x510, S0),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(0, 0x510, S0),
+        lui(T0, 0xC05A),
+        lw(T3, 0x10, S1),
+        andi(T3, T3, 3),
+        bne(T3, 0, -3),
+        NOP,
+        sw(T0, 0x510, S0),
+        ori(S3, 0, 85),
+        lui(S2, 0x0020),
+    ]);
+    boot.extend([
+        lw(T1, 0x508, S0),
+        lui(T2, 0x0400),
+        and(T1, T1, T2),
+        beq(T1, 0, -4),
+        NOP,
+        sw(S2, 0, S1),
+        lui(T0, 0x0500),
+        ori(T0, T0, 0x0400),
+        sw(T0, 4, S1),
+        ori(T0, 0, 0xE7),
+        sw(T0, 0xC, S1),
+        lw(T2, 0x10, S1),
+        andi(T2, T2, 1),
+        bne(T2, 0, -3),
+        NOP,
+        addiu(S2, S2, 0xE8),
+        addiu(S3, S3, -1),
+        bne(S3, 0, -18),
+        NOP,
+    ]);
+    boot.extend([jal(DD_FAR), NOP, beq(0, 0, -1), NOP]);
+    rom[0x1000..0x2000].fill(0);
+    for (k, w) in boot.iter().enumerate() {
+        rom[0x1000 + 4 * k..0x1004 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    rom
+}
+
+/// A disk whose boot LBA holds a return and whose LBA 30 holds the chain of
+/// functions linked at [`DD_FAR`], which nothing on the cartridge or the
+/// boot calls: only a read of the disk brings them in.
+fn dd_disk() -> Vec<u8> {
+    use relift_n64_formats::disk::lba_size;
+    let boot: Vec<u8> = [jr(RA), NOP].iter().flat_map(|w| w.to_be_bytes()).collect();
+    let mut ndd = synth::disk(0, DD_LOAD, &boot);
+    let far: Vec<u8> = dd_overlay(DD_FAR, 24)
+        .iter()
+        .flat_map(|w| w.to_be_bytes())
+        .collect();
+    let at: usize = (0..DD_FAR_LBA).map(|l| lba_size(0, l) as usize).sum();
+    let end = at + lba_size(0, DD_FAR_LBA) as usize;
+    ndd[at..end].fill(0);
+    ndd[at..at + far.len()].copy_from_slice(&far);
+    ndd
+}
+
+/// A cartridge reads disk code through the drive's data buffer into RDRAM
+/// and calls it: the code the analysis found on the disk binds by its hash
+/// when the DMA lands it, runs lifted, and the run misses no code.
+#[test]
+fn a_cartridge_runs_disk_code_it_reads_through_the_drive() {
+    let Some((root, host)) = build_with_disk("e2e-n64-cart-disk", &dd_rom(), Some(&dd_disk()), &[])
+    else {
+        return;
+    };
+    let dump = root.join("dump").display().to_string();
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "300", "--stats", "--dump", &dump])
+        .output()
+        .expect("the program runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    assert!(text.contains("misses 0"), "{text}");
+    assert!(text.contains("interpreted 0,"), "{text}");
+    let rdram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    assert_eq!(
+        &rdram[0x30_0000..0x30_0004],
+        &0x42u32.to_be_bytes(),
+        "{text}"
+    );
 }
