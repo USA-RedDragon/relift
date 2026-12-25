@@ -3,7 +3,6 @@
 # scope: One row per planned guest; `branch` names the branch that holds code for it (empty when none), and the README shows such a guest as on a branch instead of planned. A guest with a spec table has a folder of the same name here, and its coverage is derived like any other (every entry reads missing until code lands); a guest whose row says no public spec table yet has no folder until a source is chosen. When a guest's folder lands on this branch, drop its row and write guests/<guest>/STATE.md.
 guest	name	cpu	state	branch
 xbox360	Xbox 360	Xenon (PowerPC, 3 cores), Xenos	Planned; not on main.	
-dreamcast	Dreamcast	SH-4, ARM7 (AICA), PowerVR2	Planned; not on main.	
 nes	NES and Famicom	6502 (2A03)	Planned; not on main.	
 snes	SNES and Super Famicom	65C816, SPC700	Planned; not on main.	
 ps4	PlayStation 4	x86-64 (Jaguar), GCN	Planned; not on main.	

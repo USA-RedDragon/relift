@@ -7,3 +7,7 @@ modes	n/a	tex.fmt.7	the spec marks pixel format 7 reserved
 modes	n/a	fb.w.7	the spec marks pack mode 7 reserved
 modes	n/a	sh4.fpscr.rm2 sh4.fpscr.rm3	the SH-4 manual marks rounding modes 2 and 3 reserved
 modes	n/a	sh4.fpu.pr1sz1	the SH-4 manual leaves PR=1 with SZ=1 undefined
+registers	partial	0xFFD80028	TCR2 input capture (ICPE) stops as unimplemented
+registers	partial	0xFFE80010 0xFFE80014	the SCIF sends and receives in zero time: no baud-rate timing, receive timeout (DR), framing or parity errors
+registers	partial	0xFFD00000	ICR.IRLM (IRL as four independent lines) stops as unimplemented
+registers	partial	0x005F80C8 0x005F80CC 0x005F810C	the SPG counts lines of SPG_LOAD at the FB_R_CTRL pixel clock; interlace field timing and SPG_HBLANK/SPG_TRIGGER_POS are not modeled

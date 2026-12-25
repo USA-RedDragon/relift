@@ -177,6 +177,7 @@ SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 SATURN_INC := $(SH_INC) -Iguests/saturn
 MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
+DC_INC := $(CORE_INC) -Iguests/dreamcast
 A2600_INC := $(CORE_INC) -Iguests/a2600
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
@@ -221,6 +222,7 @@ SH_SRCS := $(wildcard cpus/sh/*.c cpus/sh/sh7604/*.c)
 SATURN_SRCS := $(wildcard guests/saturn/*.c)
 MOS6502_SRCS := $(wildcard cpus/mos6502/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
+DC_SRCS := $(wildcard guests/dreamcast/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
 ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
@@ -240,6 +242,7 @@ SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpu
 SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
 MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h cpus/mos6502/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
+DC_HDRS := $(CORE_HDRS) $(wildcard guests/dreamcast/*.h)
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
@@ -358,6 +361,7 @@ SATURN_TEST_SRCS := $(wildcard guests/saturn/tests/*.c)
 MOS6502_TEST_SRCS := $(wildcard cpus/mos6502/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
+DC_TEST_SRCS := $(wildcard guests/dreamcast/tests/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
 ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
@@ -430,6 +434,7 @@ SH_OBJS := $(call obj,$(SH_SRCS))
 SATURN_OBJS := $(call obj,$(SATURN_SRCS))
 MOS6502_OBJS := $(call obj,$(MOS6502_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
+DC_OBJS := $(call obj,$(DC_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
 ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
@@ -527,6 +532,7 @@ SATURN_TEST_OBJS := $(call obj,$(SATURN_TEST_SRCS))
 MOS6502_TEST_OBJS := $(call obj,$(MOS6502_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
+DC_TEST_OBJS := $(call obj,$(DC_TEST_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
 ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
@@ -561,6 +567,7 @@ SH_LIB := $(BUILD)/librelift_sh.a
 SATURN_LIB := $(BUILD)/librelift_saturn.a
 MOS6502_LIB := $(BUILD)/librelift_mos6502.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
+DC_LIB := $(BUILD)/librelift_dreamcast.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
 ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
@@ -614,6 +621,7 @@ SH_TESTS := $(BUILD)/sh_tests
 SATURN_TESTS := $(BUILD)/saturn_tests
 MOS6502_TESTS := $(BUILD)/mos6502_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
+DC_TESTS := $(BUILD)/dreamcast_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 A2600_TESTS := $(BUILD)/a2600_tests
@@ -676,6 +684,7 @@ TESTS += $(SH_TESTS)
 TESTS += $(SATURN_TESTS)
 TESTS += $(MOS6502_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
+TESTS += $(DC_TESTS)
 TESTS += $(A2600_TESTS)
 TESTS += $(ODYSSEY2_TESTS)
 TESTS += $(CHANNELF_TESTS)
@@ -722,6 +731,7 @@ all: $(SH_LIB)
 all: $(SATURN_LIB)
 all: $(MOS6502_LIB)
 all: $(GENESIS_LIB)
+all: $(DC_LIB)
 all: $(A2600_LIB)
 all: $(ODYSSEY2_LIB)
 all: $(CHANNELF_LIB)
@@ -738,6 +748,7 @@ libs: $(SH_LIB)
 libs: $(SATURN_LIB)
 libs: $(MOS6502_LIB)
 libs: $(GENESIS_LIB)
+libs: $(DC_LIB)
 libs: $(A2600_LIB)
 libs: $(ODYSSEY2_LIB)
 libs: $(CHANNELF_LIB)
@@ -811,6 +822,9 @@ $(MOS6502_OBJS): $(BUILD)/obj/%.o: %.c $(MOS6502_HDRS)
 $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
+$(DC_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(DC_INC) $(CFLAGS) -c $< -o $@
 $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
@@ -860,6 +874,9 @@ $(MOS6502_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MOS6502_HDRS) $(RUNNER_HDRS)
 $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(DC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(DC_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1237,6 +1254,9 @@ $(SATURN_LIB): $(SATURN_OBJS)
 $(GENESIS_LIB): $(GENESIS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(DC_LIB): $(DC_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1345,6 +1365,7 @@ $(SH_TESTS): $(SH_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS)
 $(SATURN_TESTS): $(SATURN_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS) $(SATURN_OBJS)
 $(MOS6502_TESTS): $(MOS6502_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MOS6502_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
+$(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
@@ -1598,6 +1619,7 @@ TEST_RUN += $(SH_TESTS)
 TEST_RUN += $(SATURN_TESTS)
 TEST_RUN += $(MOS6502_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
+TEST_RUN += $(DC_TESTS)
 TEST_RUN += $(A2600_TESTS)
 TEST_RUN += $(ODYSSEY2_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
@@ -1621,6 +1643,10 @@ test-3ds: $(CTR_TESTS)
 .PHONY: test-genesis
 test-genesis: $(GENESIS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(GENESIS_TESTS))"
+
+.PHONY: test-dreamcast
+test-dreamcast: $(DC_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(DC_TESTS))"
 
 .PHONY: test-a2600
 test-a2600: $(A2600_TESTS)
