@@ -79,3 +79,40 @@ and the next 44100 frames compared. Exit 0 when all match, 1 on a mismatch
 The SPU behaviors psx-spx does not settle and that relift takes from this
 comparison are labeled `inferred:` in `runtime/guests/ps1/spu_voice.c` and
 listed in GAPS.md; none has a hardware capture behind it.
+
+# Virtual Boy VSU oracle (Mednafen)
+
+`build.sh` also builds Mednafen's Virtual Boy module (it needs no BIOS).
+`patches/0006-vsu-dump.patch` (GPL-2.0-or-later like Mednafen) writes, when
+`RELIFT_VSU_DUMP` names a file, the VSU's channel sum (the sum over all six
+channels of sample times amplitude, before Mednafen's mixer and resampler) as
+16-bit little-endian left and right pairs, one pair per 120 VSU clocks (480
+CPU clocks), from power on, and, when `RELIFT_VSU_WRITES` names a file, a line
+`clock address value` for each VSU write (VSU clocks from power on). It only
+adds output: with the variables unset, the emulation and its `-soundrecord`
+output are unchanged. `vsu-replay.c` (MIT) plays such a write log into
+relift's VSU at the same clocks, so `vsu-compare.py`'s `replay` mode measures
+the two VSU models alone.
+
+relift's program writes the same sums to the file `RELIFT_VB_VSU_RAW` names.
+`cargo test -p relift-vb --test run the_vsu_cases_lift_and_play` leaves
+`vb-vsu-cases/` (the synthetic cartridge `vsu.vb`, `cases.tsv` and
+`prog-path`, the path of the program it built) under the test's temporary
+directory; then
+
+    python3 -I check/oracle/mednafen/vsu-compare.py --mednafen <cache>/bin/mednafen \
+        --relift "$(cat <dir>/prog-path)" --dir <dir> --mode both
+
+finds each case (a burst of sound after a silence) in both streams and
+reports, per case (`replay`, Mednafen's writes played into relift's VSU at
+the same clocks, compared sample for sample with no alignment; then `native`,
+relift's whole program, whose CPU reaches each write a few clocks off), the samples compared, how many are equal, the first
+difference and the largest absolute difference (`native`, the dump), and the
+correlation, least-squares gain, largest error and RMS error of Mednafen's
+`-soundrecord` at 41667 Hz against relift's sums (`resampled`: Mednafen
+filters and resamples its output, so it cannot be equal). `--med-raw` and
+`--med-wav` take earlier Mednafen captures instead of running Mednafen. `control_wave1` plays the first case with
+one frequency bit changed on both sides and is scored against Mednafen's
+`wave1`: it must come out clearly worse, which shows the comparison can tell
+streams apart. Exit 0 when every case but the control is equal in the native
+mode and the control is worse.

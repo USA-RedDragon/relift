@@ -1,4 +1,5 @@
 # title: Virtual Boy conformance suites
-# source: none fetched
-# scope: No public conformance suite for the cartridge format has been fetched and checked, so none is listed. No vb guest in relift yet.
+# source: relift's own synthetic VSU cases and the Mednafen oracle (check/oracle/mednafen)
+# scope: No public conformance suite for the cartridge format has been fetched and checked. The VSU is compared with Mednafen 1.32.1 run as an oracle.
 suite	source	license	status	runs	results	note
+relift VSU cases against the Mednafen oracle	guests/vb/formats/src/synth.rs (vsu_cases, vsu) with check/oracle/mednafen (vsu-compare.py, vsu-replay.c, patches/0006-vsu-dump.patch)	MIT	partial	cargo test -p relift-vb --test run the_vsu_cases_lift_and_play leaves the cartridge; vsu-compare.py runs it in the Mednafen oracle and in relift	23 cases plus a control: replay (Mednafen's writes at Mednafen's clocks into relift's VSU) equal in every sample; whole program equal where the two CPUs write at the same clocks	Run by hand: not a CI job. Whole-program differences come from where the CPU reaches each write (open, CPU and bus timing)

@@ -77,6 +77,7 @@ def compiler(unit):
         "odyssey2": "mcs48",
         "channelf": "f8",
         "supervision": "mos6502",
+        "vb": "v810",
         "gb": "sm83",
         "linux": "x64",
         "orbis": "x64",

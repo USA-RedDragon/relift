@@ -1,0 +1,74 @@
+# title: Virtual Boy sound: the VSU's memory, its I/O registers and the documented behaviours of its channels
+# source: Planet Virtual Boy, Sacred Tech Scroll (VSU section), http://perfectkiosk.net/stsvb.html (retrieved 2026-12-25; facts only)
+# scope: Every address range and register of the VSU memory map and every procedure of the section (output, wave, channel control, stereo levels, frequency, envelope, sweep and modulation, noise, master control). The analog output stage is the host stream's high-pass, a row of its own.
+id	name	group
+mem.wave1	Waveform 1 RAM 0x01000000-0x0100007F: 32 six-bit samples, one per word	Memory
+mem.wave2	Waveform 2 RAM 0x01000080-0x010000FF	Memory
+mem.wave3	Waveform 3 RAM 0x01000100-0x0100017F	Memory
+mem.wave4	Waveform 4 RAM 0x01000180-0x010001FF	Memory
+mem.wave5	Waveform 5 RAM 0x01000200-0x0100027F	Memory
+mem.mod	Modulation RAM 0x01000280-0x010002FF: 32 signed 8-bit values, one per word	Memory
+mem.lock	Wave memory written only while no channel plays, modulation memory only while channel 5 does not	Memory
+mem.mirror	The map repeats through 0x01000800-0x01FFFFFF	Memory
+s1int	S1INT 0x01000400: channel 1 Sound Interval Specification Register	Registers
+s1lrv	S1LRV 0x01000404: channel 1 Level Setting Register	Registers
+s1fql	S1FQL 0x01000408: channel 1 Frequency Setting Low Register	Registers
+s1fqh	S1FQH 0x0100040C: channel 1 Frequency Setting High Register	Registers
+s1ev0	S1EV0 0x01000410: channel 1 Envelope Specification Register 0	Registers
+s1ev1	S1EV1 0x01000414: channel 1 Envelope Specification Register 1	Registers
+s1ram	S1RAM 0x01000418: channel 1 Base Address Setting Register	Registers
+s2int	S2INT 0x01000440: channel 2 Sound Interval Specification Register	Registers
+s2lrv	S2LRV 0x01000444: channel 2 Level Setting Register	Registers
+s2fql	S2FQL 0x01000448: channel 2 Frequency Setting Low Register	Registers
+s2fqh	S2FQH 0x0100044C: channel 2 Frequency Setting High Register	Registers
+s2ev0	S2EV0 0x01000450: channel 2 Envelope Specification Register 0	Registers
+s2ev1	S2EV1 0x01000454: channel 2 Envelope Specification Register 1	Registers
+s2ram	S2RAM 0x01000458: channel 2 Base Address Setting Register	Registers
+s3int	S3INT 0x01000480: channel 3 Sound Interval Specification Register	Registers
+s3lrv	S3LRV 0x01000484: channel 3 Level Setting Register	Registers
+s3fql	S3FQL 0x01000488: channel 3 Frequency Setting Low Register	Registers
+s3fqh	S3FQH 0x0100048C: channel 3 Frequency Setting High Register	Registers
+s3ev0	S3EV0 0x01000490: channel 3 Envelope Specification Register 0	Registers
+s3ev1	S3EV1 0x01000494: channel 3 Envelope Specification Register 1	Registers
+s3ram	S3RAM 0x01000498: channel 3 Base Address Setting Register	Registers
+s4int	S4INT 0x010004C0: channel 4 Sound Interval Specification Register	Registers
+s4lrv	S4LRV 0x010004C4: channel 4 Level Setting Register	Registers
+s4fql	S4FQL 0x010004C8: channel 4 Frequency Setting Low Register	Registers
+s4fqh	S4FQH 0x010004CC: channel 4 Frequency Setting High Register	Registers
+s4ev0	S4EV0 0x010004D0: channel 4 Envelope Specification Register 0	Registers
+s4ev1	S4EV1 0x010004D4: channel 4 Envelope Specification Register 1	Registers
+s4ram	S4RAM 0x010004D8: channel 4 Base Address Setting Register	Registers
+s5int	S5INT 0x01000500: channel 5 Sound Interval Specification Register	Registers
+s5lrv	S5LRV 0x01000504: channel 5 Level Setting Register	Registers
+s5fql	S5FQL 0x01000508: channel 5 Frequency Setting Low Register	Registers
+s5fqh	S5FQH 0x0100050C: channel 5 Frequency Setting High Register	Registers
+s5ev0	S5EV0 0x01000510: channel 5 Envelope Specification Register 0	Registers
+s5ev1	S5EV1 0x01000514: channel 5 Envelope Specification Register 1	Registers
+s5ram	S5RAM 0x01000518: channel 5 Base Address Setting Register	Registers
+s5swp	S5SWP 0x0100051C: sweep/modulation register	Registers
+s6int	S6INT 0x01000540: channel 6 Sound Interval Specification Register	Registers
+s6lrv	S6LRV 0x01000544: channel 6 Level Setting Register	Registers
+s6fql	S6FQL 0x01000548: channel 6 Frequency Setting Low Register	Registers
+s6fqh	S6FQH 0x0100054C: channel 6 Frequency Setting High Register	Registers
+s6ev0	S6EV0 0x01000550: channel 6 Envelope Specification Register 0	Registers
+s6ev1	S6EV1 0x01000554: channel 6 Envelope Specification Register 1	Registers
+sstop	SSTOP 0x01000580: stop all sound output	Registers
+out.mix	Mixer: stereo level times envelope, top 5 bits plus 1 when both are non-zero, times the 6-bit sample, summed, top 10 bits	Output
+out.rate	Output sampled at 41,700 Hz (one sample per 480 CPU clocks)	Output
+out.highpass	Analog DC-blocking RC high-pass (100 ohm, 220 uF)	Output
+wave.step	Wave channels step through 32 samples of the selected table; a table index above 4 plays silence	Wave channels
+ctl.enable	SxINT Enable starts and stops a channel; a write resets the sample position, the delay, the envelope frame, the modulation frame and position, and the noise register	Channel control
+ctl.interval	SxINT Auto and Interval: auto-off after (Interval + 1) x 3.84 ms	Channel control
+freq.delay	Delay of 2048 minus the 11-bit frequency value, at 5 MHz (channels 1-5) or 500 kHz (channel 6)	Frequency
+freq.current	Written frequency and current frequency kept apart; a register write updates both	Frequency
+env.step	Envelope steps by 1 every (Interval + 1) x 15.36 ms in its direction while enabled, held at 0 or 15	Envelope
+env.repeat	Envelope repeat reloads the written value after a frame at the end level	Envelope
+sweep.shift	Channel 5 sweep: current frequency plus or minus itself shifted right	Sweep and modulation
+sweep.overflow	A computed frequency above 2047 stops channel 5, even with the function disabled	Sweep and modulation
+sweep.clock	Modification interval in units of 0.96 ms or 7.68 ms; interval 0 disables	Sweep and modulation
+mod.table	Channel 5 modulation: written frequency plus the next modulation value, 11 bits, once or repeated	Sweep and modulation
+mod.interval_change	A new S5SWP interval longer than the time elapsed takes effect in the current frame	Sweep and modulation
+noise.lfsr	Channel 6: 15-bit shift register, bit 7 XOR the tap bit inverted shifted in, output 0 or 63	Noise
+noise.taps	Tap select: bits 14, 10, 13, 4, 8, 6, 9, 11 with sequence lengths 32767, 1953, 254, 217, 73, 63, 42, 28	Noise
+noise.reset	The shift register clears on an S6INT or S6EV1 write	Noise
+stop.all	SSTOP Stop disables every active channel; channels restart without clearing it	Master control

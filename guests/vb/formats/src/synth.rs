@@ -197,3 +197,279 @@ pub fn homebrew(len: usize) -> Vec<u8> {
     h.place(&mut r);
     r
 }
+
+/// One step of a sound program: a byte written to a VSU address, then a wait
+/// of `wait` timer periods ([`VSU_UNIT_CLOCKS`] each) before the next step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VsuStep {
+    /// The address, in the VSU's range at `0x01000000`.
+    pub addr: u32,
+    /// The byte.
+    pub value: u8,
+    /// Timer periods to wait after the write.
+    pub wait: u16,
+}
+
+/// One case of [`vsu_cases`]: its name, its steps, and for a control case
+/// the case it imitates with one register changed.
+#[derive(Clone, Debug)]
+pub struct VsuCase {
+    /// The name.
+    pub name: &'static str,
+    /// The writes, the last one followed by the case's whole wait.
+    pub steps: Vec<VsuStep>,
+    /// The case this one imitates, for a control case.
+    pub control: Option<&'static str>,
+}
+
+/// CPU clocks of one wait period of a sound program: 200 counts of the
+/// timer's 100 us period (reload 200, see [`vsu`]), 20 ms.
+pub const VSU_UNIT_CLOCKS: u64 = 400_000;
+
+/// Timer periods each case of [`vsu_cases`] plays for.
+pub const VSU_CASE_UNITS: u16 = 25;
+
+/// Timer periods of silence after each case.
+pub const VSU_GAP_UNITS: u16 = 3;
+
+const VSU: u32 = 0x0100_0000;
+
+fn reg(ch: u32, r: u32) -> u32 {
+    VSU + 0x400 + 0x40 * ch + r
+}
+
+fn w(addr: u32, value: u8) -> VsuStep {
+    VsuStep {
+        addr,
+        value,
+        wait: 0,
+    }
+}
+
+fn tone(ch: u32, freq: u16, lrv: u8, ev0: u8, ev1: u8, ram: u8, intv: u8) -> Vec<VsuStep> {
+    let mut v = vec![
+        w(reg(ch, 0x08), freq as u8),
+        w(reg(ch, 0x0C), (freq >> 8) as u8),
+        w(reg(ch, 0x04), lrv),
+        w(reg(ch, 0x10), ev0),
+        w(reg(ch, 0x14), ev1),
+    ];
+    if ch < 5 {
+        v.push(w(reg(ch, 0x18), ram));
+    }
+    v.push(w(reg(ch, 0x00), intv));
+    v
+}
+
+fn with_swp(mut v: Vec<VsuStep>, swp: u8) -> Vec<VsuStep> {
+    let at = v.len() - 1;
+    v.insert(at, w(reg(4, 0x1C), swp));
+    v
+}
+
+/// The wave tables and the modulation table every case reads: a rising
+/// ramp, a square, a triangle, a falling ramp and a pulse; the modulation
+/// table swings from +15 to -16.
+#[must_use]
+pub fn vsu_tables() -> Vec<VsuStep> {
+    let mut v = Vec::new();
+    for i in 0..32u32 {
+        let s = [
+            (2 * i) as u8,
+            if i < 16 { 0 } else { 63 },
+            (if i < 16 { 4 * i } else { 4 * (31 - i) }) as u8,
+            (63 - 2 * i) as u8,
+            if i < 8 { 63 } else { 8 },
+        ];
+        for (n, b) in s.iter().enumerate() {
+            v.push(w(VSU + 0x80 * n as u32 + 4 * i, *b));
+        }
+        let m = if i < 16 { i as i8 } else { 15 - i as i8 };
+        v.push(w(VSU + 0x280 + 4 * i, m as u8));
+    }
+    v
+}
+
+/// The cases a VSU comparison plays: each wave channel alone, stereo
+/// levels, a decaying, a growing and a repeating envelope, the interval's
+/// auto-off, channel 5's sweep up and down and its modulation once and
+/// repeated, the noise channel with each tap, all six channels together,
+/// and a control that differs from the first case in its frequency's low
+/// byte.
+#[must_use]
+pub fn vsu_cases() -> Vec<VsuCase> {
+    let mut c = Vec::new();
+    let names = ["wave1", "wave2", "wave3", "wave4", "wave5"];
+    for (ch, name) in names.iter().enumerate() {
+        c.push(VsuCase {
+            name,
+            steps: tone(
+                ch as u32,
+                0x600 + 0x30 * ch as u16,
+                0xFF,
+                0xF0,
+                0,
+                ch as u8,
+                0x80,
+            ),
+            control: None,
+        });
+    }
+    let one = |name, steps| VsuCase {
+        name,
+        steps,
+        control: None,
+    };
+    c.push(one("stereo", tone(1, 0x5C0, 0xF3, 0xF0, 0, 2, 0x80)));
+    c.push(one("env_decay", tone(0, 0x640, 0xFF, 0xF1, 0x01, 0, 0x80)));
+    c.push(one("env_grow", tone(2, 0x680, 0xFF, 0x2A, 0x01, 2, 0x80)));
+    c.push(one("env_repeat", tone(3, 0x6C0, 0xFF, 0xD8, 0x03, 3, 0x80)));
+    c.push(one("interval", tone(1, 0x700, 0xFF, 0xF0, 0, 1, 0xA0 | 9)));
+    c.push(one(
+        "sweep_up",
+        with_swp(tone(4, 0x200, 0xFF, 0xF0, 0x40, 0, 0x80), 0x20 | 0x08 | 3),
+    ));
+    c.push(one(
+        "sweep_down",
+        with_swp(tone(4, 0x700, 0xFF, 0xF0, 0x40, 2, 0x80), 0x80 | 0x30 | 2),
+    ));
+    c.push(one(
+        "mod_once",
+        with_swp(tone(4, 0x400, 0xFF, 0xF0, 0x50, 0, 0x80), 0x40),
+    ));
+    c.push(one(
+        "mod_repeat",
+        with_swp(tone(4, 0x400, 0xFF, 0xF0, 0x70, 0, 0x80), 0x40),
+    ));
+    let taps = [
+        "noise0", "noise1", "noise2", "noise3", "noise4", "noise5", "noise6", "noise7",
+    ];
+    for (t, name) in taps.iter().enumerate() {
+        c.push(one(
+            name,
+            tone(5, 0x7E0, 0xFF, 0xF0, (t as u8) << 4, 0, 0x80),
+        ));
+    }
+    let mut all = Vec::new();
+    for ch in 0..5u32 {
+        all.extend(tone(
+            ch,
+            0x500 + 0x40 * ch as u16,
+            0x99,
+            0xF0,
+            0,
+            ch as u8,
+            0x80,
+        ));
+    }
+    all.extend(tone(5, 0x7C0, 0x55, 0xF0, 0x20, 0, 0x80));
+    c.push(one("all", all));
+    c.push(VsuCase {
+        name: "control_wave1",
+        steps: tone(0, 0x601, 0xFF, 0xF0, 0, 0, 0x80),
+        control: Some("wave1"),
+    });
+    c
+}
+
+/// The steps of the whole program of [`vsu`]: the tables, then each case
+/// followed by its wait and a stop of every channel, with the start of each
+/// case in output samples (one per 480 CPU clocks) from power on, and its
+/// length.
+#[must_use]
+pub fn vsu_program(cases: &[VsuCase]) -> (Vec<VsuStep>, Vec<(u64, u64)>) {
+    let stop = VsuStep {
+        addr: VSU + 0x580,
+        value: 1,
+        wait: VSU_GAP_UNITS,
+    };
+    let mut steps = vsu_tables();
+    steps.push(stop);
+    let mut units: u64 = u64::from(VSU_GAP_UNITS);
+    let mut spans = Vec::new();
+    let unit = VSU_UNIT_CLOCKS / 480;
+    for c in cases {
+        let mut s = c.steps.clone();
+        if let Some(last) = s.last_mut() {
+            last.wait = VSU_CASE_UNITS;
+        }
+        spans.push((units * unit, u64::from(VSU_CASE_UNITS) * unit));
+        steps.extend(s);
+        steps.push(stop);
+        units += u64::from(VSU_CASE_UNITS + VSU_GAP_UNITS);
+    }
+    (steps, spans)
+}
+
+/// A synthetic image of `len` bytes (at least 64 KiB) that plays `steps`
+/// from power on and then waits forever. The program at ROM offset 0x110
+/// starts the timer (reload 200, 100 us periods, no interrupt) and walks a
+/// table at offset 0x1000 of 8-byte records (address, value as a halfword,
+/// wait as a halfword; address 0 ends it): it stores the value's low byte at
+/// the address, then for each period of the wait polls TCR's zero status
+/// and clears it. Every vector slot but reset holds `RETI`.
+#[must_use]
+pub fn vsu(len: usize, steps: &[VsuStep]) -> Vec<u8> {
+    use crate::asm::{Asm, cond};
+    let mut r = rom(&Spec {
+        len,
+        title: b"VSU CASES".to_vec(),
+        ..Spec::default()
+    });
+    let at = |off: u32| 0x0700_0000 + off;
+    let (end, main, table) = (at(0x100), at(0x110), at(0x1000));
+    for v in &VECTORS {
+        let mut a = Asm::new(v.address);
+        if v.address == 0xFFFF_FFF0 {
+            a.li(main, 1).jmp(1);
+        } else {
+            a.reti();
+        }
+        a.place(&mut r);
+    }
+    let (tp, addr, val, wait, hw, t) = (10, 11, 12, 13, 14, 15);
+    let mut e = Asm::new(end);
+    let poll_end = e.here();
+    e.ld_b(0x20, hw, t)
+        .andi(2, t, t)
+        .b(cond::E, poll_end)
+        .movea(5, 0, t)
+        .st_b(t, 0x20, hw)
+        .jr(poll_end);
+    e.place(&mut r);
+    let mut m = Asm::new(main);
+    m.movhi(0x0200, 0, hw)
+        .movea(200, 0, t)
+        .st_b(t, 0x18, hw)
+        .st_b(0, 0x1C, hw)
+        .movea(1, 0, t)
+        .st_b(t, 0x20, hw)
+        .li(table, tp);
+    let next = m.here();
+    m.ld_w(0, tp, addr)
+        .cmp_i(0, addr)
+        .b(cond::E, end)
+        .ld_h(4, tp, val)
+        .ld_h(6, tp, wait)
+        .st_b(val, 0, addr)
+        .add_i(8, tp);
+    let check = m.here();
+    m.cmp_i(0, wait).b(cond::E, next);
+    let poll = m.here();
+    m.ld_b(0x20, hw, t)
+        .andi(2, t, t)
+        .b(cond::E, poll)
+        .movea(5, 0, t)
+        .st_b(t, 0x20, hw)
+        .add_i(-1, wait)
+        .jr(check);
+    m.place(&mut r);
+    let mut tab = Asm::new(table);
+    for s in steps {
+        tab.word(s.addr)
+            .word(u32::from(s.value) | (u32::from(s.wait) << 16));
+    }
+    tab.word(0).word(0);
+    tab.place(&mut r);
+    r
+}

@@ -210,3 +210,56 @@ fn a_jump_discovery_reported_stops_with_the_stop_report() {
     assert!(stderr.contains("guest 0x05000100 (work RAM"), "{stderr}");
     let _ = std::fs::remove_dir_all(exe.parent().expect("dir"));
 }
+
+/// The VSU cases of `relift_vb_formats::synth::vsu_cases` as one cartridge,
+/// lifted and run: every instruction lifts, nothing misses, and the stream's
+/// frame count and hash are pinned. The cartridge, `cases.tsv` and
+/// `prog-path` (the path of the program, whose build is kept) are left in
+/// `vb-vsu-cases` under the test's temporary directory for
+/// `check/oracle/mednafen/vsu-compare.py`.
+#[test]
+fn the_vsu_cases_lift_and_play() {
+    let cases = synth::vsu_cases();
+    let (steps, spans) = synth::vsu_program(&cases);
+    let rom = synth::vsu(LEN, &steps);
+    let Some((exe, unresolved, undefined)) = build("vb-vsu", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert!(unresolved.is_empty(), "{unresolved}");
+    assert_eq!(undefined, 0, "every instruction is expressed");
+    let keep = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vb-vsu-cases");
+    let _ = std::fs::remove_dir_all(&keep);
+    std::fs::create_dir_all(&keep).expect("mkdir");
+    let gap = synth::VSU_UNIT_CLOCKS / 480 * u64::from(synth::VSU_GAP_UNITS);
+    let mut tsv = String::from("name\tstart\tlength\tgap\tcontrol\n");
+    for (c, (start, len)) in cases.iter().zip(&spans) {
+        tsv.push_str(&format!(
+            "{}\t{start}\t{len}\t{gap}\t{}\n",
+            c.name,
+            c.control.unwrap_or("")
+        ));
+    }
+    relift_cache::write_if_changed(&keep.join("cases.tsv"), tsv.as_bytes()).expect("writes");
+    relift_cache::write_if_changed(&keep.join("vsu.vb"), &rom).expect("writes");
+    relift_cache::write_if_changed(
+        &keep.join("prog-path"),
+        exe.display().to_string().as_bytes(),
+    )
+    .expect("writes");
+    let (last, len) = spans.last().copied().expect("a case");
+    let frames = ((last + len + gap) * 480 / 400_000 + 2).to_string();
+    let out = run(&exe, &frames);
+    let stdout = String::from_utf8_lossy(&out.stdout).to_string();
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!("[vb-vsu] {}", stdout.trim_end());
+    let f: Vec<&str> = stdout.split_whitespace().collect();
+    let field = |k: &str| f[f.iter().position(|x| *x == k).expect(k) + 1];
+    assert_eq!(field("misses"), "0", "{stdout}");
+    let a = f.iter().position(|x| *x == "audio").expect("audio") + 1;
+    assert_eq!(f[a..a + 2].join(" "), "563334 96f2b1b420c78de1", "{stdout}");
+}

@@ -456,6 +456,7 @@ runtime/guests/switch	switch	Graphics: nvdrv and vi
 runtime/guests/switch	switch	Input: hid and controllers	
 runtime/guests/switch	switch	Kernel calls (SVC)	
 runtime/guests/switch	switch	Services (IPC)	
+runtime/guests/vb	vb	Audio: VSU	
 runtime/guests/vb	vb	Hardware: timer, link port, wait control	
 runtime/guests/ticalc	ticalc	Graphics: LCD	
 runtime/guests/ticalc	ticalc	Input: keypad	

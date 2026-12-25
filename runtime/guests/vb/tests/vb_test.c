@@ -4,8 +4,9 @@
  * window and the CPU's view above 0x07FFFFFF folds onto it, work RAM and VIP
  * memory mirrors, the CHR windows, the timer's period, reload and level 1
  * request with ZCLR, the stand-in frame schedule's VIP flags and level 4
- * request, HALT woken by the timer, the shadow stack of the sync point and a
- * stop that ends a HALT. Synthetic images only.
+ * request, HALT woken by the timer, the shadow stack of the sync point, a
+ * stop that ends a HALT, and the sound unit reached through its mirrors and
+ * run up to the tick of an access. Synthetic images only.
  */
 #include "vbrun.h"
 #include "runner.h"
@@ -124,5 +125,30 @@ TEST(vb_a_stop_ends_a_halt_and_the_run)
     CHECK_EQ(h.frames, 3u);
     CHECK_EQ(rl_vb_sync(c, h.mem, 0x07000002u, RL_VB_SYNC_JUMP, 0), RL_PENDING);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_vsu_takes_byte_writes_through_its_mirrors_and_runs_by_the_tick)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    for (uint32_t i = 0; i < 32; i++)
+        rl_vb_write(&h, 0x01000000u + 4u * i, 1, 0x20u + i, 0);
+    rl_vb_write(&h, 0x01800000u + 0x408u, 1, (2048u - VB_VSU_WAVE_TICKS) & 0xFFu, 0);
+    rl_vb_write(&h, 0x0100040Cu, 1, (2048u - VB_VSU_WAVE_TICKS) >> 8, 0);
+    rl_vb_write(&h, 0x09000404u, 1, 0xF0, 0);
+    rl_vb_write(&h, 0x01000410u, 1, 0xF0, 0);
+    rl_vb_write(&h, 0x01000400u, 1, 0x80, 0);
+    CHECK(h.vsu.ch[0].active);
+    CHECK_EQ(h.vsu.ch[0].lrv, 0xF0u);
+    rl_vb_sound_sync(&h, 10u * VB_VSU_CLOCKS + 7u);
+    CHECK_EQ(h.vsu.samples, 11u);
+    CHECK_EQ(h.vsu.raw[0], ((0x20u + 10u) * 29u) >> 4);
+    CHECK_EQ(h.vsu.raw[1], 0u);
+    rl_vb_write(&h, 0x01000000u, 1, 0x3F, 10u * VB_VSU_CLOCKS + 7u);
+    CHECK_EQ(rl_vb_read(&h, 0x01000000u, 1, 0), 0x20u);
+    rl_vb_write(&h, 0x01000580u, 1, 1, 20u * VB_VSU_CLOCKS);
+    CHECK_EQ(h.vsu.samples, 20u);
+    CHECK(!h.vsu.ch[0].active);
     rl_vb_free(&h);
 }

@@ -4,10 +4,13 @@
  * lifted code calls (a shadow stack of calls, the fatal entry, rl_sync), the
  * dispatch miss that writes the stop report and ends the run (nothing is
  * interpreted), and a headless main that registers the units, runs the
- * machine for a number of frames and prints what it did.
+ * machine for a number of frames, hands the sound unit's stereo stream to the
+ * runtime's audio output at each frame start (unless --no-audio) and prints
+ * what it did.
  */
 #include "vbrun.h"
 
+#include <relift/audio.h>
 #include <relift/vb/run.h>
 
 #include <stdio.h>
@@ -105,13 +108,55 @@ static uint64_t fnv(const uint8_t *p, size_t n)
     return h;
 }
 
+#define AUDIO_CHUNK 1024u
+
+typedef struct sound {
+    rl_audio_out *out;
+    FILE *sums, *writes;
+    uint64_t frames, hash;
+} sound;
+
+static void drain(rl_vb *h)
+{
+    sound *s = h->user;
+    int16_t pcm[2u * AUDIO_CHUNK];
+    uint16_t sums[2u * AUDIO_CHUNK];
+    size_t n;
+    while ((n = vb_vsu_take(&h->vsu, pcm, s->sums ? sums : NULL, AUDIO_CHUNK)) > 0) {
+        if (s->sums) {
+            uint8_t le[4u * AUDIO_CHUNK];
+            for (size_t i = 0; i < 2u * n; i++) {
+                le[2u * i] = (uint8_t)sums[i];
+                le[2u * i + 1u] = (uint8_t)(sums[i] >> 8);
+            }
+            fwrite(le, 1, 4u * n, s->sums);
+        }
+        for (size_t i = 0; i < 2u * n; i++) {
+            s->hash ^= (uint16_t)pcm[i];
+            s->hash *= 1099511628211ull;
+        }
+        s->frames += n;
+        if (s->out)
+            rl_audio_write(s->out, pcm, (uint32_t)n);
+    }
+}
+
+static void log_write(rl_vb *h, uint64_t tick, uint32_t off, uint8_t v)
+{
+    sound *s = h->user;
+    fprintf(s->writes, "%llu %03x %02x\n", (unsigned long long)tick, (unsigned)off, (unsigned)v);
+}
+
 int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
 {
     uint64_t frames = 0;
+    bool audio = true;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--frames") && i + 1 < argc)
             frames = strtoull(argv[++i], NULL, 10);
-        else if (strcmp(argv[i], "--headless") && strcmp(argv[i], "--no-audio")) {
+        else if (!strcmp(argv[i], "--no-audio"))
+            audio = false;
+        else if (strcmp(argv[i], "--headless")) {
             fprintf(stderr, "relift-vb: unknown option %s (the Virtual Boy guest runs headless only)\n", argv[i]);
             return 2;
         }
@@ -130,6 +175,24 @@ int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
         return 12;
     rl_vb_miss_install();
     rl_vb_shadow_reset();
+    static sound snd;
+    snd = (sound){.out = audio ? rl_audio_open(VB_VSU_RATE, 2) : NULL, .hash = 1469598103934665603ull};
+    const char *sums_path = getenv("RELIFT_VB_VSU_RAW");
+    if (sums_path && *sums_path && !(snd.sums = fopen(sums_path, "wb"))) {
+        fprintf(stderr, "relift-vb: cannot write %s\n", sums_path);
+        return 2;
+    }
+    const char *writes_path = getenv("RELIFT_VB_VSU_WRITES");
+    if (writes_path && *writes_path && !(snd.writes = fopen(writes_path, "w"))) {
+        fprintf(stderr, "relift-vb: cannot write %s\n", writes_path);
+        return 2;
+    }
+    if (snd.writes)
+        h.on_vsu_write = log_write;
+    if (snd.out)
+        rl_audio_pause(snd.out, false);
+    h.user = &snd;
+    h.on_frame = drain;
     h.stop_frames = frames + 1u;
     int rc = rl_vb_run(&h);
     rl_pending *pend = &rl_common(h.ctx)->pend;
@@ -137,10 +200,17 @@ int rl_vb_main(const rl_vb_program *p, int argc, char **argv)
     if (h.stop)
         code = 0;
     const uint8_t *w = h.mem + VB_WRAM;
-    printf("frames %llu timer %llu vip %llu misses %llu wram %08x %08x %08x %08x %08x hash %016llx\n",
+    printf("frames %llu timer %llu vip %llu misses %llu wram %08x %08x %08x %08x %08x hash %016llx audio %llu %016llx\n",
            (unsigned long long)(h.frames ? h.frames - 1u : 0), (unsigned long long)h.irqs[VB_LEVEL_TIMER],
            (unsigned long long)h.irqs[VB_LEVEL_VIP], (unsigned long long)g_stats.misses, rl_ld32(w, 0), rl_ld32(w, 4),
-           rl_ld32(w, 8), rl_ld32(w, 12), rl_ld32(w, 16), (unsigned long long)fnv(w, VB_WRAM_SIZE));
+           rl_ld32(w, 8), rl_ld32(w, 12), rl_ld32(w, 16), (unsigned long long)fnv(w, VB_WRAM_SIZE),
+           (unsigned long long)snd.frames, (unsigned long long)snd.hash);
+    if (snd.out)
+        rl_audio_close(snd.out);
+    if (snd.sums)
+        fclose(snd.sums);
+    if (snd.writes)
+        fclose(snd.writes);
     rl_vb_free(&h);
     return code;
 }

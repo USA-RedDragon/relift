@@ -96,8 +96,17 @@ static void vip_post(rl_vb *h)
     rl_sched_post(h->sched, &h->vip_ev, when);
 }
 
+void rl_vb_sound_sync(rl_vb *h, uint64_t now)
+{
+    if (now > h->vsu_tick) {
+        vb_vsu_run(&h->vsu, now - h->vsu_tick);
+        h->vsu_tick = now;
+    }
+}
+
 static void frame_start(rl_vb *h, uint64_t when)
 {
+    rl_vb_sound_sync(h, when);
     h->frame_tick = when;
     h->frames++;
     uint16_t bits = VB_VIP_FRAMESTART;
@@ -108,6 +117,8 @@ static void frame_start(rl_vb *h, uint64_t when)
         h->xp_busy = (h->vip[VB_VIP_XPCTRL / 2] & 0x0002u) != 0;
     }
     vip_raise(h, bits);
+    if (h->on_frame)
+        h->on_frame(h);
     if (h->stop_frames && h->frames >= h->stop_frames) {
         h->stop = true;
         if (h->ctx)
@@ -264,7 +275,7 @@ static uint8_t read8(rl_vb *h, uint32_t a, uint64_t now)
         return (uint8_t)(a & 1u ? v >> 8 : v);
     }
     if (a >= 0x01000000u && a < VB_HW)
-        return h->vsu[a & 0x7FFu];
+        return vb_vsu_read(&h->vsu, a);
     if (a >= VB_HW && a < 0x03000000u)
         return hw_read(h, a & 0xFFu, now);
     uint8_t *p = plain(h, a);
@@ -275,7 +286,10 @@ static void write8(rl_vb *h, uint32_t a, uint8_t v, uint64_t now)
 {
     a &= VB_ADDR_MASK;
     if (a >= 0x01000000u && a < VB_HW) {
-        h->vsu[a & 0x7FFu] = v;
+        rl_vb_sound_sync(h, now);
+        if (h->on_vsu_write && !(a & 3u))
+            h->on_vsu_write(h, h->vsu.tick, a & 0x7FFu, v);
+        vb_vsu_write(&h->vsu, a, v);
         return;
     }
     if (a >= VB_HW && a < 0x03000000u) {

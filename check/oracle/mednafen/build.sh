@@ -22,7 +22,7 @@ cd "$cache/build"
 "$cache/src/mednafen/configure" --prefix="$cache" \
     --disable-apple2 --disable-gb --disable-gba --disable-lynx --disable-md --disable-nes --disable-ngp \
     --disable-pce --disable-pce-fast --disable-pcfx --disable-sasplay --disable-sms --disable-snes \
-    --disable-snes-faust --disable-ss --disable-ssfplay --disable-vb --disable-wswan --disable-debugger \
+    --disable-snes-faust --disable-ss --disable-ssfplay --disable-wswan --disable-debugger \
     --disable-jack
 make -j"$(nproc)"
 make install

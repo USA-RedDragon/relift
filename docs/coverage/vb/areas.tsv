@@ -7,7 +7,7 @@ area	kind	table	groups
 Cartridge image	formats	formats	*
 V810 instructions	cpu	census:cpus/v810/census.tsv	nvc
 Graphics: VIP	gpu	-	-
-Audio: VSU	audio	-	-
+Audio: VSU	audio	sound	*
 Input: game pad	input	-	-
 Hardware: timer, link port, wait control	registers	hardware	*
 System software: none, the console has no BIOS	os	-	-

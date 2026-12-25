@@ -1,6 +1,6 @@
 # title: Virtual Boy hardware control registers at 0x02000000: link port, game pad, timer, wait control
 # source: Planet Virtual Boy, Sacred Tech Scroll (hardware control registers section), https://www.planetvb.com/content/downloads/documents/stsvb.html (retrieved 2026-12-25; facts only)
-# scope: Every register of the hardware control page (byte registers 4 bytes apart) and the interrupt each source raises. The VIP and VSU registers are not here: their areas are unmeasured until they draw and sound.
+# scope: Every register of the hardware control page (byte registers 4 bytes apart) and the interrupt each source raises. The VIP and VSU registers are not here: the VSU's are in sound.tsv, the VIP's area is unmeasured until it draws.
 id	name	group
 hw.ccr	CCR 0x02000000: link port control	Link port
 hw.ccsr	CCSR 0x02000004: link port control (COMCNT signal)	Link port

@@ -2,8 +2,9 @@
  * @file vb.h
  * @brief The Virtual Boy machine for lifted V810 code: the address map, the
  * hardware control registers (game pad, timer, wait control), the VIP's
- * interrupt and status registers with a fixed 50 Hz frame schedule, a VSU
- * stub and the run loop on the device scheduler at 20 MHz.
+ * interrupt and status registers with a fixed 50 Hz frame schedule, the VSU
+ * (vsu.h, run up to the tick of each access and each frame start) and the run
+ * loop on the device scheduler at 20 MHz.
  *
  * The guest window at mem is 128 MiB: VIP memory at 0, work RAM at
  * 0x05000000, cartridge RAM at 0x06000000 and the ROM, repeated through its
@@ -31,6 +32,7 @@
 
 #include "core.h"
 #include "v810.h"
+#include "vsu.h"
 
 /** @brief CPU clocks per second. */
 #define VB_HZ 20000000u
@@ -150,10 +152,16 @@ typedef struct rl_vb {
     /** @brief The other hardware registers as written (link port, WCR, SCR) and the pad bits. */
     uint8_t ccr, ccsr, cdtr, cdrr, wcr, scr;
     uint16_t pad;
-    /** @brief The VSU's registers as written. */
-    uint8_t vsu[0x800];
+    /** @brief The sound unit and the tick it has run to. */
+    vb_vsu vsu;
+    uint64_t vsu_tick;
     /** @brief Frames started, timer zeros, interrupts entered by level. */
     uint64_t frames, timer_zeros, irqs[16];
+    /** @brief Runs at each VSU write with its tick of the 5 MHz base clock since power on, when set. */
+    void (*on_vsu_write)(struct rl_vb *h, uint64_t tick, uint32_t off, uint8_t v);
+    /** @brief Runs at each frame start once the sound unit has caught up, with user. */
+    void (*on_frame)(struct rl_vb *h);
+    void *user;
     /** @brief Stop at the start of this frame (0: never), and the stop request. */
     uint64_t stop_frames;
     bool stop;
@@ -187,6 +195,8 @@ RL_RUNTIME_API int rl_vb_register(const rl_unit *const *units, uint32_t count);
 RL_RUNTIME_API uint32_t rl_vb_read(rl_vb *h, uint32_t addr, unsigned size, uint64_t now);
 /** @brief A device write. */
 RL_RUNTIME_API void rl_vb_write(rl_vb *h, uint32_t addr, unsigned size, uint32_t value, uint64_t now);
+/** @brief Runs the sound unit up to tick now. */
+RL_RUNTIME_API void rl_vb_sound_sync(rl_vb *h, uint64_t now);
 /** @brief The highest interrupt level requested, or -1. */
 RL_RUNTIME_API int rl_vb_level(const rl_vb *h);
 

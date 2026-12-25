@@ -272,6 +272,7 @@ guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.t
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
 guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date
 runtime/guests/vb/vb.c	coverage	vb/hardware	hw.sdlr hw.sdhr hw.scr hw.tlr hw.thr hw.tcr int.timer hw.wcr
+runtime/guests/vb/vsu.c	coverage	vb/sound	mem.wave1 mem.wave2 mem.wave3 mem.wave4 mem.wave5 mem.mod mem.lock mem.mirror s1int s1lrv s1fql s1fqh s1ev0 s1ev1 s1ram s2int s2lrv s2fql s2fqh s2ev0 s2ev1 s2ram s3int s3lrv s3fql s3fqh s3ev0 s3ev1 s3ram s4int s4lrv s4fql s4fqh s4ev0 s4ev1 s4ram s5int s5lrv s5fql s5fqh s5ev0 s5ev1 s5ram s5swp s6int s6lrv s6fql s6fqh s6ev0 s6ev1 sstop out.mix out.rate out.highpass wave.step ctl.enable ctl.interval freq.delay freq.current env.step env.repeat sweep.shift sweep.overflow sweep.clock mod.table mod.interval_change noise.lfsr noise.taps noise.reset stop.all
 runtime/guests/samcoupe/sam.c	coverage	samcoupe/modes	cpu.contention cpu.interrupts video.clut video.line video.hpen audio.beeper input.keyboard input.joystick mem.lmpr mem.hmpr mem.vmpr mem.ext fdc.vl1772 io.midi
 runtime/guests/samcoupe/video.c	coverage	samcoupe/modes	video.mode1 video.mode2 video.mode3 video.mode4 video.border
 runtime/chips/saa1099/saa1099.c	coverage	samcoupe/modes	audio.saa1099

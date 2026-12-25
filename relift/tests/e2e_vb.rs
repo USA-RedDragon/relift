@@ -5,7 +5,8 @@
 //! the game pad) imported and built through the `relift` CLI with discovery
 //! alone, then run headless for three frames; every instruction is lifted,
 //! nothing is unresolved and the run's line (interrupt counts, the first
-//! words of work RAM and its hash) is pinned. A second image jumps into
+//! words of work RAM and its hash, and the sound unit's stream: 2500 silent
+//! stereo frames by the fourth frame start) is pinned. A second image jumps into
 //! work RAM, where no code was found, and stops with the shared stop
 //! report. Skipped with a note when clang is not on `PATH`.
 
@@ -17,7 +18,7 @@ use relift_vb_formats::synth::{self, Spec};
 const LEN: usize = 0x1_0000;
 
 /// The headless run's line after three frames.
-const LINE: &str = "frames 3 timer 66 vip 0 misses 0 wram 00000042 00000005 0000005a 00000017 00000012 hash 4926ad9c15c4cd1b";
+const LINE: &str = "frames 3 timer 66 vip 0 misses 0 wram 00000042 00000005 0000005a 00000017 00000012 hash 4926ad9c15c4cd1b audio 2500 3813a2b8bd69fbe3";
 
 /// A reset vector that jumps to `0x05000100`, in work RAM.
 fn stray() -> Vec<u8> {

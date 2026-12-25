@@ -1,0 +1,130 @@
+--- a/src/vb/vsu.cpp
++++ b/src/vb/vsu.cpp
+@@ -22,6 +22,25 @@
+ #include "vb.h"
+ #include "vsu.h"
+ 
++#include <stdio.h>
++#include <stdlib.h>
++#include <vector>
++
++// relift oracle dump (dump only, no change to emulation): when RELIFT_VSU_DUMP
++// names a file, the sum over all channels of the left and right channel output
++// (envelope and stereo level applied, before any mixing or resampling) is
++// written as two int16 little-endian values at every 120th VSU clock (one
++// sample per 480 CPU clocks), counted from power on. When RELIFT_VSU_WRITES
++// names a file, each write that reaches the VSU is written to it as a line
++// "clock address value" (VSU clocks from power on, the address below 0x800 in
++// hex, the byte in hex).
++static FILE* RelDump = NULL;
++static FILE* RelWrites = NULL;
++static bool RelDumpChecked = false;
++static int64 RelBase = 0;
++static int64 RelNext = 0;
++static std::vector<int32> RelAcc;
++
+ static const unsigned int Tap_LUT[8] = { 15 - 1, 11 - 1, 14 - 1, 5 - 1, 9 - 1, 7 - 1, 10 - 1, 12 - 1 };
+ 
+ VSU::VSU()
+@@ -104,6 +123,12 @@
+ 
+  Update(timestamp);
+ 
++ if(RelWrites)
++ {
++  fprintf(RelWrites, "%lld %03x %02x\n", (long long)(RelBase + timestamp), (unsigned)A, (unsigned)V);
++  fflush(RelWrites);
++ }
++
+  //printf("VSU Write: %d, %08x %02x\n", timestamp, A, V);
+ 
+  if(A < 0x280)
+@@ -255,6 +280,26 @@
+  //puts("VSU Start");
+  int left, right;
+ 
++ if(!RelDumpChecked)
++ {
++  RelDumpChecked = true;
++  const char* p = getenv("RELIFT_VSU_DUMP");
++  if(p && *p)
++   RelDump = fopen(p, "wb");
++  const char* w = getenv("RELIFT_VSU_WRITES");
++  if(w && *w)
++   RelWrites = fopen(w, "w");
++ }
++ const int64 rel_start = RelBase + last_ts;
++ const int64 rel_end = RelBase + timestamp;
++ int64 rel_count = 0;
++ if(RelDump && RelNext < rel_end)
++ {
++  rel_count = (rel_end - 1 - RelNext) / 120 + 1;
++  RelAcc.assign(2 * rel_count, 0);
++ }
++ (void)rel_start;
++
+  for(int ch = 0; ch < 6; ch++)
+  {
+   int32 clocks = timestamp - last_ts;
+@@ -267,8 +312,17 @@
+   last_output[ch][0] = left;
+   last_output[ch][1] = right;
+ 
++  int64 rel_k = 0;
++
+   if(!(IntlControl[ch] & 0x80))
++  {
++   for(; rel_k < rel_count; rel_k++)
++   {
++    RelAcc[2 * rel_k] += left;
++    RelAcc[2 * rel_k + 1] += right;
++   }
+    continue;
++  }
+ 
+   while(clocks > 0)
+   {
+@@ -428,6 +482,12 @@
+    clocks -= chunk_clocks;
+    running_timestamp += chunk_clocks;
+ 
++   for(; rel_k < rel_count && RelNext + 120 * rel_k < RelBase + running_timestamp; rel_k++)
++   {
++    RelAcc[2 * rel_k] += last_output[ch][0];
++    RelAcc[2 * rel_k + 1] += last_output[ch][1];
++   }
++
+    // Output sound here too.
+    CalcCurrentOutput(ch, left, right);
+    Synth.offset_inline(running_timestamp, left - last_output[ch][0], &sbuf[0]);
+@@ -435,6 +495,22 @@
+    last_output[ch][0] = left;
+    last_output[ch][1] = right;
+   }
++  for(; rel_k < rel_count; rel_k++)
++  {
++   RelAcc[2 * rel_k] += last_output[ch][0];
++   RelAcc[2 * rel_k + 1] += last_output[ch][1];
++  }
++ }
++ if(rel_count)
++ {
++  for(int64 k = 0; k < 2 * rel_count; k++)
++  {
++   int16 v = (int16)RelAcc[k];
++   uint8 b[2] = { (uint8)(v & 0xFF), (uint8)((uint16)v >> 8) };
++   fwrite(b, 1, 2, RelDump);
++  }
++  fflush(RelDump);
++  RelNext += 120 * rel_count;
+  }
+  last_ts = timestamp;
+  //puts("VSU End");
+@@ -445,6 +521,7 @@
+  int32 ret = 0;
+ 
+  Update(timestamp);
++ RelBase += timestamp;
+  last_ts = 0;
+ 
+  if(SoundBuf)
