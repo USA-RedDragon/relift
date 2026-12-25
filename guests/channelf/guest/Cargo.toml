@@ -1,0 +1,25 @@
+[package]
+name = "relift-channelf"
+description = "Fairchild Channel F guest: the F8 frontend under the board's map, the lifted units of a console's code (the BIOS and cartridge as one unit, the interrupt entry as another) and the program file that runs them on the runtime's Channel F layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-channelf-analyze = { workspace = true }
+relift-channelf-formats = { workspace = true }
+relift-cpu-f8 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

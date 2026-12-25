@@ -104,6 +104,7 @@ relift-a8-formats = { path = "guests/a8/formats" }
 relift-odyssey2-formats = { path = "guests/odyssey2/formats" }
 relift-channelf-formats = { path = "guests/channelf/formats" }
 relift-channelf-analyze = { path = "guests/channelf/analyze" }
+relift-channelf = { path = "guests/channelf/guest" }
 relift-supervision-formats = { path = "guests/supervision/formats" }
 relift-ql-formats = { path = "guests/ql/formats" }
 relift-ticalc-formats = { path = "guests/ticalc/formats" }

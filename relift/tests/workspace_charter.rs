@@ -1761,6 +1761,20 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-channelf",
+        why: "the Channel F guest: the F8 frontend under the board's map and a console's code lifted and emitted as one unit for the BIOS and cartridge and one for the interrupt entry, over the C emitter, for the runtime's Channel F run layer",
+        normal: &[
+            "relift-channelf-analyze",
+            "relift-channelf-formats",
+            "relift-cpu-f8",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ngp-analyze",
         why: "build-time Neo Geo Pocket code discovery over the lifted TLCS-900/H IR: the entry, the user interrupt vectors, BIOS exits, bounded jump tables and code copied to work RAM; analysis only",
         normal: &["relift-cpu-tlcs900h", "relift-ir"],
