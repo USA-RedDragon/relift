@@ -5,4 +5,5 @@ table	status	ids	note
 e32	partial	cpu.0x1000 cpu.0x2001	named by the reader, but relift lifts only ARMv4T code (the N-Gage's ARM920T)
 drive	partial	drive.apps	the .app image is read and checked; the folder's other files are listed by kind but not decoded yet
 mbm	partial	store.rom	recognised by UID1 and refused with a named error; ROM-image bitmaps are not read
-mbm	partial	palette.color256 mode.color256	decoded with the Symbian reference table; a device whose ROM installs another 256-colour table (some S60 releases) needs that table, which is not modelled yet
+mbm	partial	palette.color256 mode.color256	computed from the documented cube and shades; a device whose ROM installs another 256-colour table (some S60 releases) needs that table, which is not modelled yet
+mbm	partial	palette.color16 mode.color16	the set is documented, but the exact levels and index order are not yet checked against the S60 SDK or a run on the device firmware

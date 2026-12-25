@@ -590,41 +590,60 @@ fn pixel(row: &[u8], x: usize, mode: DisplayMode) -> [u8; 3] {
     }
 }
 
-const COLOR16: [u32; 16] = [
-    0x000000, 0x555555, 0x000080, 0x008080, 0x008000, 0x0000FF, 0x00FFFF, 0x00FF00, 0xFF00FF,
-    0xFF0000, 0xFFFF00, 0x800080, 0x800000, 0x808000, 0xAAAAAA, 0xFFFFFF,
-];
-
 /// Entry `i` of the standard 16-colour palette (`EColor16`), as red,
-/// green, blue. Facts from the Symbian reference GDI table
-/// (`graphicsdeviceinterface/colourpalette/src/rgbarray.h`, `color16array`).
+/// green, blue. The `TRgb` reference names the set: black, white, and dark
+/// and light grey, red, green, blue, cyan, magenta and yellow. The dark
+/// colours use 0x80 per channel, the light ones 0xFF, and the greys 0x55
+/// and 0xAA, in index order black, dark grey, dark red, dark yellow, dark
+/// green, red, yellow, green, magenta, blue, cyan, dark magenta, dark blue,
+/// dark cyan, grey, white.
 ///
 /// coverage: symbian/mbm palette.color16
 pub fn color16(i: u8) -> [u8; 3] {
-    let v = COLOR16[usize::from(i & 0xF)];
-    [v as u8, (v >> 8) as u8, (v >> 16) as u8]
+    const D: u8 = 0x80;
+    const L: u8 = 0xFF;
+    const COLOR16: [[u8; 3]; 16] = [
+        [0, 0, 0],
+        [0x55, 0x55, 0x55],
+        [D, 0, 0],
+        [D, D, 0],
+        [0, D, 0],
+        [L, 0, 0],
+        [L, L, 0],
+        [0, L, 0],
+        [L, 0, L],
+        [0, 0, L],
+        [0, L, L],
+        [D, 0, D],
+        [0, 0, D],
+        [0, D, D],
+        [0xAA, 0xAA, 0xAA],
+        [L, L, L],
+    ];
+    COLOR16[usize::from(i & 0xF)]
 }
 
 /// Entry `i` of the standard 256-colour palette (`EColor256`), as red,
-/// green, blue. Facts from the Symbian reference GDI table
-/// (`graphicsdeviceinterface/colourpalette/src/rgbarray.h`,
-/// `color256array`): the 6x6x6 cube of multiples of 0x33 (red fastest)
-/// with blue 0 to 0x66 at 0 to 107 and 0x99 to 0xFF at 148 to 255, and
-/// between them ramps of grey, red, green and blue in the remaining
-/// multiples of 0x11.
+/// green, blue, computed rather than tabled. The composition is the one
+/// the Symbian `TRgb` reference documents: the 216 colours of a 6x6x6
+/// cube of multiples of 51 (0x33), plus the 10 remaining shades of pure
+/// red, green, blue and grey, which are the multiples of 0x11 that are not
+/// multiples of 0x33. The index layout puts the cube (red fastest, then
+/// green, then blue) at 0 to 107 and 148 to 255, and the 40 shades between
+/// them: the five darker grey, red, green and blue shades, then the five
+/// lighter blue, green, red and grey shades.
 ///
 /// coverage: symbian/mbm palette.color256
 pub fn color256(i: u8) -> [u8; 3] {
-    const LOW: [u8; 5] = [0x11, 0x22, 0x44, 0x55, 0x77];
-    const HIGH: [u8; 5] = [0x88, 0xAA, 0xBB, 0xDD, 0xEE];
     let cube = |c: u8| [(c % 6) * 0x33, ((c / 6) % 6) * 0x33, (c / 36) * 0x33];
+    let shade = |n: u8| (n + n / 2 + 1) * 0x11;
     match i {
         0..=107 => cube(i),
         148..=255 => cube(i - 40),
         _ => {
             let k = i - 108;
-            let (table, ramp) = if k < 20 { (LOW, k) } else { (HIGH, k - 20) };
-            let v = table[usize::from(ramp % 5)];
+            let ramp = if k < 20 { k } else { k - 20 };
+            let v = shade(ramp % 5 + if k < 20 { 0 } else { 5 });
             match (k < 20, ramp / 5) {
                 (true, 0) | (false, 3) => [v, v, v],
                 (true, 1) | (false, 2) => [v, 0, 0],
