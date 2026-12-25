@@ -99,6 +99,7 @@ relift-input = { path = "core/input" }
 relift-liftcache = { path = "core/liftcache" }
 relift-ir = { path = "core/ir" }
 relift-manifest = { path = "core/manifest" }
+relift-stage = { path = "core/stage" }
 relift-linux = { path = "guests/linux/guest" }
 relift-ios-formats = { path = "guests/ios/formats" }
 relift-macos = { path = "guests/macos/guest" }

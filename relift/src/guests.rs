@@ -12,17 +12,7 @@ use crate::import::BoxError;
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-/// When a release build of a guest is packaged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Package {
-    /// For the host and for a cross target.
-    Always,
-    /// Only for a cross target; a host build leaves the program where it
-    /// is.
-    Cross,
-    /// Never: the build is the program.
-    Never,
-}
+pub use relift_stage::Package;
 
 /// Builds a guest's project: the settings, the mods, whether the build is
 /// a release one, the cross target and the screen.
@@ -33,6 +23,33 @@ pub type BuildFn =
 /// files, and the progress display.
 pub type ImportFn =
     fn(&Settings, &Path, (Option<&Path>, &[String]), &mut Ui) -> Result<(), BoxError>;
+
+/// Builds the dev program and runs it with the arguments given; its exit
+/// code.
+pub type RunFn = fn(&Settings, &[String], &mut Ui) -> Result<i32, BoxError>;
+
+/// Checks an original bound with `--original` before anything is cached.
+pub type CheckFn = fn(&Settings) -> Result<(), BoxError>;
+
+/// How the command reaches a guest: through its stage crate, or through a
+/// module of the command that has not moved to one yet.
+pub enum Ops {
+    /// The guest's stage.
+    Stage(&'static relift_stage::Stage),
+    /// The command's own functions for the guest.
+    Cli {
+        /// Whether `path` is this guest's input.
+        is_input: fn(&Path) -> bool,
+        /// Imports `path`.
+        import: ImportFn,
+        /// Builds the project.
+        build: BuildFn,
+        /// Builds and runs the dev program.
+        run: RunFn,
+        /// Checks a bound original, for a guest that takes one.
+        check_original: Option<CheckFn>,
+    },
+}
 
 /// One guest of the table.
 pub struct Guest {
@@ -49,19 +66,103 @@ pub struct Guest {
     pub package: Package,
     /// Whether the import takes `--sysroot`.
     pub sysroot: bool,
-    /// Whether `path` is this guest's input.
-    pub is_input: fn(&Path) -> bool,
-    /// Imports `path`, with the sysroot when [`Guest::sysroot`].
-    pub import: ImportFn,
-    /// Builds the project with the mods given, as a release build or not,
-    /// for the host or a cross target.
-    pub build: BuildFn,
-    /// Builds the dev program and runs it with the arguments given;
-    /// returns its exit code.
-    pub run: fn(&Settings, &[String], &mut Ui) -> Result<i32, BoxError>,
     /// Adds a stop report's missed target as a root of the project, when
     /// the guest reads roots (`relift report --hint add`).
     pub report_root: Option<crate::report::ReportRoot>,
+    /// How the command reaches the guest.
+    pub ops: Ops,
+}
+
+impl Guest {
+    /// The table's entry of a guest's `stage`.
+    #[must_use]
+    pub const fn stage(stage: &'static relift_stage::Stage) -> Self {
+        Self {
+            key: stage.key,
+            label: stage.label,
+            input: stage.input,
+            dev_build: stage.dev_build,
+            package: stage.package,
+            sysroot: stage.sysroot,
+            report_root: None,
+            ops: Ops::Stage(stage),
+        }
+    }
+
+    /// Whether `path` is this guest's input.
+    #[must_use]
+    pub fn is_input(&self, path: &Path) -> bool {
+        match &self.ops {
+            Ops::Stage(s) => (s.is_input)(path),
+            Ops::Cli { is_input, .. } => is_input(path),
+        }
+    }
+
+    /// Imports `path`, with the sysroot when [`Guest::sysroot`].
+    ///
+    /// # Errors
+    ///
+    /// As the guest's import.
+    pub fn import(
+        &self,
+        settings: &Settings,
+        path: &Path,
+        sysroot: (Option<&Path>, &[String]),
+        ui: &mut Ui,
+    ) -> Result<(), BoxError> {
+        match &self.ops {
+            Ops::Stage(s) => crate::toolkit::import(s, settings, path, sysroot, ui),
+            Ops::Cli { import, .. } => import(settings, path, sysroot, ui),
+        }
+    }
+
+    /// Builds the project with the mods given, as a release build or not,
+    /// for the host or a cross target.
+    ///
+    /// # Errors
+    ///
+    /// As the guest's build.
+    pub fn build(
+        &self,
+        settings: &Settings,
+        mods: &[PathBuf],
+        release: bool,
+        target: Option<cross::Target>,
+        ui: &mut Ui,
+    ) -> Result<Built, BoxError> {
+        match &self.ops {
+            Ops::Stage(s) => crate::toolkit::build(s, settings, mods, release, target, ui),
+            Ops::Cli { build, .. } => build(settings, mods, release, target, ui),
+        }
+    }
+
+    /// Builds the dev program and runs it with `args`; its exit code.
+    ///
+    /// # Errors
+    ///
+    /// As the guest's run.
+    pub fn run(&self, settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+        match &self.ops {
+            Ops::Stage(s) => crate::toolkit::run(s, settings, args, ui),
+            Ops::Cli { run, .. } => run(settings, args, ui),
+        }
+    }
+
+    /// Checks an original bound with `--original`.
+    ///
+    /// # Errors
+    ///
+    /// The bound original cannot be read or does not match the project.
+    pub fn check_original(&self, settings: &Settings) -> Result<(), BoxError> {
+        match &self.ops {
+            Ops::Stage(s) => crate::toolkit::check_original(s, settings),
+            Ops::Cli {
+                check_original: Some(check),
+                ..
+            } => check(settings),
+            Ops::Cli { .. } => Ok(()),
+        }
+    }
 }
 
 /// Every guest besides the Switch, in the order an import asks them
@@ -74,11 +175,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::gc::is_disc,
-        import: |s, p, _, ui| crate::gc::import(s, p, ui),
-        build: crate::gc::build,
-        run: crate::gc::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::gc::is_disc,
+            import: |s, p, _, ui| crate::gc::import(s, p, ui),
+            build: crate::gc::build,
+            run: crate::gc::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "wasm",
@@ -87,11 +191,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::wasm::is_module,
-        import: |s, p, _, ui| crate::wasm::import(s, p, ui),
-        build: crate::wasm::build,
-        run: crate::wasm::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::wasm::is_module,
+            import: |s, p, _, ui| crate::wasm::import(s, p, ui),
+            build: crate::wasm::build,
+            run: crate::wasm::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "ps1",
@@ -100,11 +207,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::ps1::is_input,
-        import: |s, p, _, ui| crate::ps1::import(s, p, ui),
-        build: crate::ps1::build,
-        run: crate::ps1::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::ps1::is_input,
+            import: |s, p, _, ui| crate::ps1::import(s, p, ui),
+            build: crate::ps1::build,
+            run: crate::ps1::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "ps3",
@@ -113,11 +223,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::ps3::is_input,
-        import: |s, p, _, ui| crate::ps3::import(s, p, ui),
-        build: crate::ps3::build,
-        run: crate::ps3::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::ps3::is_input,
+            import: |s, p, _, ui| crate::ps3::import(s, p, ui),
+            build: crate::ps3::build,
+            run: crate::ps3::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "gb",
@@ -126,11 +239,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Always,
         sysroot: false,
-        is_input: crate::gb::is_rom,
-        import: |s, p, _, ui| crate::gb::import(s, p, ui),
-        build: crate::gb::build,
-        run: |s, _, ui| crate::gb::run(s, ui),
         report_root: Some(crate::report::gb_root),
+        ops: Ops::Cli {
+            is_input: crate::gb::is_rom,
+            import: |s, p, _, ui| crate::gb::import(s, p, ui),
+            build: crate::gb::build,
+            run: |s, _, ui| crate::gb::run(s, ui),
+            check_original: Some(crate::gb::check_original),
+        },
     },
     Guest {
         key: "nds",
@@ -145,11 +261,14 @@ pub const GUESTS: &[Guest] = &[
             Package::Cross
         },
         sysroot: false,
-        is_input: crate::nds::is_rom,
-        import: |s, p, _, ui| crate::nds::import(s, p, ui),
-        build: crate::nds::build,
-        run: |s, _, ui| crate::nds::run(s, ui),
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::nds::is_rom,
+            import: |s, p, _, ui| crate::nds::import(s, p, ui),
+            build: crate::nds::build,
+            run: |s, _, ui| crate::nds::run(s, ui),
+            check_original: Some(|_| crate::nds::check_original()),
+        },
     },
     Guest {
         key: "3ds",
@@ -158,11 +277,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::ctr::is_input,
-        import: |s, p, _, ui| crate::ctr::import(s, p, ui),
-        build: crate::ctr::build,
-        run: |s, _, ui| crate::ctr::run(s, ui),
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::ctr::is_input,
+            import: |s, p, _, ui| crate::ctr::import(s, p, ui),
+            build: crate::ctr::build,
+            run: |s, _, ui| crate::ctr::run(s, ui),
+            check_original: Some(|_| crate::ctr::check_original()),
+        },
     },
     Guest {
         key: "gba",
@@ -171,11 +293,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Always,
         sysroot: false,
-        is_input: crate::gba::is_rom,
-        import: |s, p, _, ui| crate::gba::import(s, p, ui),
-        build: crate::gba::build,
-        run: |s, _, ui| crate::gba::run(s, ui),
         report_root: Some(crate::report::gba_root),
+        ops: Ops::Cli {
+            is_input: crate::gba::is_rom,
+            import: |s, p, _, ui| crate::gba::import(s, p, ui),
+            build: crate::gba::build,
+            run: |s, _, ui| crate::gba::run(s, ui),
+            check_original: Some(|_| crate::gba::check_original()),
+        },
     },
     Guest {
         key: "sms",
@@ -184,16 +309,19 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Always,
         sysroot: false,
-        is_input: crate::sms::is_rom,
-        import: |s, p, _, ui| crate::sms::import(s, p, ui),
-        build: |s, mods, release, target, ui| {
-            if !mods.is_empty() {
-                return Err("mods are not supported for Sega 8-bit ROMs yet".into());
-            }
-            crate::sms::build(s, release, target, ui)
-        },
-        run: |s, _, ui| crate::sms::run(s, ui),
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::sms::is_rom,
+            import: |s, p, _, ui| crate::sms::import(s, p, ui),
+            build: |s, mods, release, target, ui| {
+                if !mods.is_empty() {
+                    return Err("mods are not supported for Sega 8-bit ROMs yet".into());
+                }
+                crate::sms::build(s, release, target, ui)
+            },
+            run: |s, _, ui| crate::sms::run(s, ui),
+            check_original: Some(|_| crate::sms::check_original()),
+        },
     },
     Guest {
         key: "ngp",
@@ -202,16 +330,19 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Always,
         sysroot: false,
-        is_input: crate::ngp::is_rom,
-        import: |s, p, _, ui| crate::ngp::import(s, p, ui),
-        build: |s, mods, release, target, ui| {
-            if !mods.is_empty() {
-                return Err("mods are not supported for Neo Geo Pocket cartridges yet".into());
-            }
-            crate::ngp::build(s, release, target, ui)
-        },
-        run: |s, _, ui| crate::ngp::run(s, ui),
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::ngp::is_rom,
+            import: |s, p, _, ui| crate::ngp::import(s, p, ui),
+            build: |s, mods, release, target, ui| {
+                if !mods.is_empty() {
+                    return Err("mods are not supported for Neo Geo Pocket cartridges yet".into());
+                }
+                crate::ngp::build(s, release, target, ui)
+            },
+            run: |s, _, ui| crate::ngp::run(s, ui),
+            check_original: Some(|_| crate::ngp::check_original()),
+        },
     },
     Guest {
         key: "linux",
@@ -220,20 +351,23 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: true,
-        is_input: crate::linux::is_executable,
-        import: |s, p, (root, extra), ui| crate::linux::import(s, p, root, extra, ui),
-        build: |s, _, release, target, ui| {
-            let built = crate::linux::build(s, release, target, ui)?;
-            Ok(Built {
-                exe: built.exe,
-                source: PathBuf::new(),
-                title: String::new(),
-                cross: None,
-                screenfx_llvm: false,
-            })
-        },
-        run: crate::linux::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::linux::is_executable,
+            import: |s, p, (root, extra), ui| crate::linux::import(s, p, root, extra, ui),
+            build: |s, _, release, target, ui| {
+                let built = crate::linux::build(s, release, target, ui)?;
+                Ok(Built {
+                    exe: built.exe,
+                    source: PathBuf::new(),
+                    title: String::new(),
+                    cross: None,
+                    screenfx_llvm: false,
+                })
+            },
+            run: crate::linux::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "macos",
@@ -242,20 +376,23 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: true,
-        is_input: crate::macos::is_executable,
-        import: |s, p, (root, _), ui| crate::macos::import(s, p, root, ui),
-        build: |s, _, release, target, ui| {
-            let built = crate::macos::build(s, release, target, ui)?;
-            Ok(Built {
-                exe: built.exe,
-                source: PathBuf::new(),
-                title: String::new(),
-                cross: None,
-                screenfx_llvm: false,
-            })
-        },
-        run: crate::macos::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::macos::is_executable,
+            import: |s, p, (root, _), ui| crate::macos::import(s, p, root, ui),
+            build: |s, _, release, target, ui| {
+                let built = crate::macos::build(s, release, target, ui)?;
+                Ok(Built {
+                    exe: built.exe,
+                    source: PathBuf::new(),
+                    title: String::new(),
+                    cross: None,
+                    screenfx_llvm: false,
+                })
+            },
+            run: crate::macos::run,
+            check_original: None,
+        },
     },
     Guest {
         key: "n64",
@@ -264,11 +401,14 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Cross,
         sysroot: false,
-        is_input: crate::n64::is_rom,
-        import: |s, p, _, ui| crate::n64::import(s, p, ui),
-        build: crate::n64::build,
-        run: |s, _, ui| crate::n64::run(s, ui),
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::n64::is_rom,
+            import: |s, p, _, ui| crate::n64::import(s, p, ui),
+            build: crate::n64::build,
+            run: |s, _, ui| crate::n64::run(s, ui),
+            check_original: Some(|_| crate::n64::check_original()),
+        },
     },
     Guest {
         key: "windows",
@@ -277,16 +417,19 @@ pub const GUESTS: &[Guest] = &[
         dev_build: true,
         package: Package::Never,
         sysroot: false,
-        is_input: crate::windows::is_input,
-        import: |s, p, _, ui| crate::windows::import(s, p, ui),
-        build: |s, mods, release, _, ui| {
-            if !mods.is_empty() {
-                return Err("mods are not supported for Windows programs yet".into());
-            }
-            crate::windows::build(s, release, ui)
-        },
-        run: crate::windows::run,
         report_root: None,
+        ops: Ops::Cli {
+            is_input: crate::windows::is_input,
+            import: |s, p, _, ui| crate::windows::import(s, p, ui),
+            build: |s, mods, release, _, ui| {
+                if !mods.is_empty() {
+                    return Err("mods are not supported for Windows programs yet".into());
+                }
+                crate::windows::build(s, release, ui)
+            },
+            run: crate::windows::run,
+            check_original: None,
+        },
     },
 ];
 
@@ -342,7 +485,7 @@ pub fn of_project() -> Result<Option<&'static Guest>, BoxError> {
 /// The guest whose input `path` is; `None` for a Switch dump.
 #[must_use]
 pub fn of_input(path: &Path) -> Option<&'static Guest> {
-    GUESTS.iter().find(|g| (g.is_input)(path))
+    GUESTS.iter().find(|g| g.is_input(path))
 }
 
 #[cfg(test)]

@@ -350,6 +350,19 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-stage",
+        why: "the contract between the command and a guest's stage, over the guest vocabulary, the self-description, the input model and progress output",
+        normal: &[
+            "relift-guest",
+            "relift-info",
+            "relift-input",
+            "relift-progress",
+            "toml",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-manifest",
         why: "relift.toml types; the guest owns its own section",
         normal: NONE,
@@ -1834,6 +1847,7 @@ const CHARTERS: &[Charter] = &[
             "relift-sms",
             "relift-sms-analyze",
             "relift-sms-formats",
+            "relift-stage",
             "relift-switch",
             "relift-switch-fonts",
             "relift-switch-formats",

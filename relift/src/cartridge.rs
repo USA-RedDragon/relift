@@ -59,14 +59,25 @@ impl<'a> Input<'a> {
 
     /// Verify the import representation, before mods or any build output.
     pub fn verify(&self, normalized: &[u8]) -> Result<[u8; 32], BoxError> {
-        let id = relift_switch_formats::sha256(normalized);
-        if let Some(pin) = self.pin
-            && !pin.eq_ignore_ascii_case(&relift_nds_formats::checksum::hex(&id))
-        {
-            return Err("cartridge does not match game.rom_sha256".into());
-        }
-        Ok(id)
+        verify(self.pin, normalized)
     }
+
+    /// The project's `game.rom_sha256`.
+    pub fn pin(&self) -> Option<&'a str> {
+        self.pin
+    }
+}
+
+/// Checks `normalized` against the project's `game.rom_sha256` `pin`; its
+/// SHA-256.
+pub(crate) fn verify(pin: Option<&str>, normalized: &[u8]) -> Result<[u8; 32], BoxError> {
+    let id = relift_switch_formats::sha256(normalized);
+    if let Some(pin) = pin
+        && !pin.eq_ignore_ascii_case(&relift_nds_formats::checksum::hex(&id))
+    {
+        return Err("cartridge does not match game.rom_sha256".into());
+    }
+    Ok(id)
 }
 
 /// Reject a bad binding before sticky CPU settings or SDK setup touch the cache.
@@ -79,14 +90,8 @@ pub fn preflight(settings: &crate::settings::Settings) -> Result<(), BoxError> {
     if crate::cli::originals().is_empty() {
         return Ok(());
     }
-    match crate::guests::of_project()?.map(|g| g.key) {
-        Some("gb") => crate::gb::check_original(settings),
-        Some("gba") => crate::gba::check_original(),
-        Some("nds") => crate::nds::check_original(),
-        Some("3ds") => crate::ctr::check_original(),
-        Some("sms") => crate::sms::check_original(),
-        Some("ngp") => crate::ngp::check_original(),
-        Some("n64") => crate::n64::check_original(),
-        _ => Ok(()),
+    match crate::guests::of_project()? {
+        Some(guest) => guest.check_original(settings),
+        None => Ok(()),
     }
 }

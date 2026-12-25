@@ -3498,7 +3498,7 @@ pub fn run_build(
             Some(t) => crate::cross::target(t)?,
             None => None,
         };
-        let built = (guest.build)(settings, mods, !dev, target, ui)?;
+        let built = guest.build(settings, mods, !dev, target, ui)?;
         if built.cross.is_none() {
             let dir = built.exe.parent().ok_or("the program has no folder")?;
             crate::mods::data::install(Path::new("data-mods"), dir)?;
@@ -3779,7 +3779,7 @@ pub fn run_run(
         if target.is_some_and(|t| t != "host") {
             return Err("only the host target runs so far".into());
         }
-        return (guest.run)(settings, args, ui);
+        return guest.run(settings, args, ui);
     }
     let targets: Vec<String> = target.map(String::from).into_iter().collect();
     let built = build_project(settings, &targets, &[], Mode::Dev, ui)?;

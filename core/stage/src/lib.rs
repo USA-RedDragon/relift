@@ -1,0 +1,271 @@
+//! The contract between the `relift` command and a guest's stage.
+//!
+//! A guest's stage (`guests/<guest>/stage`) implements [`Stage`]: what it
+//! imports, how it builds a project and how it runs one. The command keeps
+//! one table of stages and asks each in turn; it names no guest elsewhere.
+//! A stage reaches the command only through [`Toolkit`], the services every
+//! guest builds with (the import directory, the cartridge binding, the cross
+//! target, the self-description and the compile of the runtime layers), so
+//! a stage sees no setting and no module of the command.
+
+use std::io::Stderr;
+use std::path::{Path, PathBuf};
+
+pub use relift_guest::Entry;
+use relift_info::{Icon, Info, Setting};
+use relift_input::PortSet;
+use relift_progress::Reporter;
+
+/// The error every stage operation returns.
+pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+/// The progress reporter a stage writes to.
+pub type Ui = Reporter<Stderr>;
+
+/// `bytes` as lowercase hex digits.
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// When a release build of a guest is packaged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Package {
+    /// For the host and for a cross target.
+    Always,
+    /// Only for a cross target; a host build leaves the program where it
+    /// is.
+    Cross,
+    /// Never: the build is the program.
+    Never,
+}
+
+/// What a build made.
+pub struct Built {
+    /// The program.
+    pub exe: PathBuf,
+    /// The ROM the save belongs next to.
+    pub source: PathBuf,
+    /// The title the game goes by, empty when it has none.
+    pub title: String,
+    /// Whether the program links the LLVM screen effects.
+    pub screenfx_llvm: bool,
+}
+
+/// The runtime a guest's program compiles: its directories below the
+/// runtime root, the include paths of lifted code and of the runtime, and
+/// the name of the runtime object's cache.
+pub struct Layers {
+    /// The runtime directories the program compiles.
+    pub dirs: &'static [&'static str],
+    /// The include paths of lifted code.
+    pub lifted_inc: &'static [&'static str],
+    /// The include paths of the runtime and program files.
+    pub rt_inc: &'static [&'static str],
+    /// The name of the runtime object's cache.
+    pub cache: &'static str,
+}
+
+/// The original a cartridge project builds from: the imported file, or the
+/// one `--original game.rom=PATH` binds for this invocation.
+pub struct Cartridge {
+    /// The file's bytes.
+    pub bytes: Vec<u8>,
+    /// Where the original came from.
+    pub source: PathBuf,
+    /// Whether the original is bound for this invocation.
+    pub selected: bool,
+    /// The project's `game.rom_sha256`.
+    pub pin: Option<String>,
+}
+
+/// The command's services a stage builds with.
+pub trait Toolkit {
+    /// The SHA-256 of `data`.
+    fn sha256(&self, data: &[u8]) -> [u8; 32];
+
+    /// `path` made absolute, in the form the command writes paths in.
+    ///
+    /// # Errors
+    ///
+    /// The path does not exist.
+    fn canonical(&self, path: &Path) -> std::io::Result<PathBuf>;
+
+    /// The import directory of the project at `project`.
+    ///
+    /// # Errors
+    ///
+    /// The settings name no usable directory.
+    fn import_dir(&self, project: &Path) -> Result<PathBuf, BoxError>;
+
+    /// Writes `stub` to `path` unless the file already has project content;
+    /// whether it wrote.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or written.
+    fn write_stub(&self, path: &Path, stub: &str) -> std::io::Result<bool>;
+
+    /// The project's `relift.toml`, as a cartridge project reads it.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or parsed.
+    fn manifest(&self) -> Result<toml::Table, BoxError>;
+
+    /// The original of the `[game]` table `game`: the file `name` of the
+    /// import directory (`dir`, else `game.import_dir`), or the bound one.
+    ///
+    /// # Errors
+    ///
+    /// The binding does not fit the project, or the file cannot be read.
+    fn cartridge(
+        &self,
+        game: &toml::Value,
+        name: &str,
+        dir: Option<&Path>,
+    ) -> Result<Cartridge, BoxError>;
+
+    /// Checks the `normalized` image of `cartridge` against its pin; its
+    /// SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// The image does not match `game.rom_sha256`.
+    fn verify(&self, cartridge: &Cartridge, normalized: &[u8]) -> Result<[u8; 32], BoxError>;
+
+    /// The project's name and its build directory for this host.
+    ///
+    /// # Errors
+    ///
+    /// The settings name no usable directory.
+    fn project_out(&self) -> Result<(String, PathBuf), BoxError>;
+
+    /// Finds the tools of the build's cross target, if it has one, for the
+    /// program `name` reserving `reservation` bytes at start.
+    ///
+    /// # Errors
+    ///
+    /// The target's tools are missing.
+    fn prepare_cross(&mut self, name: &str, reservation: u64) -> Result<(), BoxError>;
+
+    /// The name of the prepared cross target, `None` for this host.
+    fn cross_name(&self) -> Option<&'static str>;
+
+    /// How the program enters.
+    fn entry(&self) -> Entry;
+
+    /// The file name of the program the build links.
+    fn program(&self) -> String;
+
+    /// The game's own settings of `relift.toml`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read or a setting is malformed.
+    fn game_settings(&self) -> Result<Vec<Setting>, BoxError>;
+
+    /// The self-description of a game named `name` on `platform` with the
+    /// game's `settings` and the input `ports`.
+    fn document(&self, name: &str, platform: &str, settings: Vec<Setting>, ports: &PortSet)
+    -> Info;
+
+    /// Takes the developer's defaults of the runtime settings `runtime`
+    /// from `relift.toml`.
+    ///
+    /// # Errors
+    ///
+    /// A default is malformed.
+    fn take_defaults(&self, runtime: &mut [Setting]) -> Result<Vec<(String, String)>, BoxError>;
+
+    /// Stamps the kind of program and the CPU the build needs into `info`.
+    ///
+    /// # Errors
+    ///
+    /// `relift.toml` cannot be read or the CPU setting is not valid.
+    fn stamp(&self, info: &mut Info) -> Result<(), BoxError>;
+
+    /// Writes the C file that embeds `info` into `cdir`; its path.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written.
+    fn write_info(&self, cdir: &Path, info: &Info) -> Result<PathBuf, BoxError>;
+
+    /// Writes the Windows resources of the program into `dir`, when the
+    /// host is Windows; the file the link takes.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written.
+    fn winres(
+        &self,
+        dir: &Path,
+        title: &str,
+        icon: Option<&Icon>,
+    ) -> std::io::Result<Option<PathBuf>>;
+
+    /// The C of the game's `settings` and the developer's `defaults`.
+    fn settings_c(&self, settings: &[Setting], defaults: &[(String, String)]) -> String;
+
+    /// Compiles the lifted and program `files` with the runtime `layers`
+    /// and links the program, with `dirs` the build directory and its C
+    /// directory, a `release` build or not; whether it links the LLVM
+    /// screen effects.
+    ///
+    /// # Errors
+    ///
+    /// A tool is missing, or a compile or the link fails.
+    fn compile(
+        &self,
+        dirs: (&Path, &Path),
+        files: (&[PathBuf], &[PathBuf]),
+        layers: &Layers,
+        release: bool,
+        ui: &mut Ui,
+    ) -> Result<bool, BoxError>;
+}
+
+/// Imports a guest's input: the input, the sysroot with its extra files,
+/// and the progress display.
+pub type ImportFn =
+    fn(&mut dyn Toolkit, &Path, (Option<&Path>, &[String]), &mut Ui) -> Result<(), BoxError>;
+
+/// Builds a guest's project with the mods given, as a release build or not.
+pub type BuildFn = fn(&mut dyn Toolkit, &[PathBuf], bool, &mut Ui) -> Result<Built, BoxError>;
+
+/// Builds the dev program and runs it with the arguments given; its exit
+/// code.
+pub type RunFn = fn(&mut dyn Toolkit, &[String], &mut Ui) -> Result<i32, BoxError>;
+
+/// Checks the original bound for this invocation before anything is cached.
+pub type CheckFn = fn(&mut dyn Toolkit) -> Result<(), BoxError>;
+
+/// One guest's stage: what it imports, builds and runs.
+pub struct Stage {
+    /// The guest's name in `relift.toml` (`[game] guest`).
+    pub key: &'static str,
+    /// The guest's name in messages.
+    pub label: &'static str,
+    /// What the guest imports, in messages ("a cartridge ROM").
+    pub input: &'static str,
+    /// Whether `relift build --dev` makes this guest's dev build (or only
+    /// `relift run` does).
+    pub dev_build: bool,
+    /// When a release build is packaged.
+    pub package: Package,
+    /// Whether the import takes `--sysroot`.
+    pub sysroot: bool,
+    /// Whether `path` is this guest's input.
+    pub is_input: fn(&Path) -> bool,
+    /// Imports `path` into the project in the working directory, with the
+    /// sysroot when [`Stage::sysroot`].
+    pub import: ImportFn,
+    /// Builds the project in the working directory.
+    pub build: BuildFn,
+    /// Builds the dev program and runs it.
+    pub run: RunFn,
+    /// Checks an original bound with `--original`, for a guest that takes
+    /// one.
+    pub check_original: Option<CheckFn>,
+}

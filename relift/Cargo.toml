@@ -74,6 +74,7 @@ relift-patch = { workspace = true }
 relift-proc = { workspace = true }
 relift-rtcode = { workspace = true }
 relift-progress = { workspace = true }
+relift-stage = { workspace = true }
 relift-prompts = { workspace = true }
 relift-ps1 = { path = "../guests/ps1/guest" }
 relift-ps3 = { workspace = true }

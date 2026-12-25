@@ -239,7 +239,7 @@ pub fn run(
         Some(key) => {
             let guest =
                 crate::guests::by_key(key).ok_or_else(|| format!("unknown guest `{key}`"))?;
-            if !(guest.is_input)(dump) {
+            if !guest.is_input(dump) {
                 return Err(format!("source does not match guest `{key}`").into());
             }
             Some(guest)
@@ -271,7 +271,7 @@ pub fn run(
         if let Some(data) = system_data {
             return crate::gc::import_with_system_data(settings, dump, Some(data), ui);
         }
-        return (guest.import)(settings, dump, (sysroot, extra), ui);
+        return guest.import(settings, dump, (sysroot, extra), ui);
     }
     let opts = Options {
         update: match update {

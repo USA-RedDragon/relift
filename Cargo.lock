@@ -1831,6 +1831,7 @@ dependencies = [
  "relift-sms",
  "relift-sms-analyze",
  "relift-sms-formats",
+ "relift-stage",
  "relift-switch",
  "relift-switch-fonts",
  "relift-switch-formats",
@@ -3474,6 +3475,17 @@ dependencies = [
  "relift-sms-analyze",
  "relift-sms-formats",
  "serde_json",
+]
+
+[[package]]
+name = "relift-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-info",
+ "relift-input",
+ "relift-progress",
+ "toml",
 ]
 
 [[package]]
