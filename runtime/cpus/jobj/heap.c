@@ -1,7 +1,8 @@
 /**
  * @file heap.c
- * @brief jobj's start, the heap region and its allocator (a first-fit free list over a bump region, no collector
- * yet), heap accounting, global roots and the small hash map the other files share.
+ * @brief jobj's start, the heap region and its allocator (an address-ordered first-fit free list over a bump region;
+ * the collector rebuilds the list with neighbouring free space coalesced), the object-start bitmap, heap accounting,
+ * global roots and the small hash map the other files share.
  */
 #include "jobj_int.h"
 
@@ -113,6 +114,11 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
         jobj_g.base = cfg->heap_base;
     else if (!reserve_region(limit))
         goto fail;
+    jobj_g.bit_words = (uint32_t)((limit / JOBJ_ALIGN + 63) / 64);
+    jobj_g.alloc_bits = calloc(jobj_g.bit_words, sizeof *jobj_g.alloc_bits);
+    jobj_g.mark_bits = calloc(jobj_g.bit_words, sizeof *jobj_g.mark_bits);
+    if (!jobj_g.alloc_bits || !jobj_g.mark_bits)
+        goto fail;
     jobj_g.top = JOBJ_HEAP_START;
     jobj_g.used = JOBJ_HEAP_START;
     jobj_g.hash_state = 0x2545F491u;
@@ -131,6 +137,9 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
     jobj_g.main_priv.handle = 1;
     jobj_g.next_handle = 2;
     jobj_g.thread_count = 1;
+    if (jobj_env_add(e) != 0)
+        goto fail;
+    jobj_g.main_priv.state = JOBJ_IN_JAVA;
     jobj_cur = e;
     jobj_g.oome = jobj_alloc(e, jobj_g.lib->out_of_memory, jobj_g.lib->out_of_memory->size);
     if (!jobj_g.oome)
@@ -144,6 +153,9 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
 fail:
     free(jobj_g.string_cache);
     free(jobj_g.names);
+    free(jobj_g.alloc_bits);
+    free(jobj_g.mark_bits);
+    free(jobj_g.envs);
     free(jobj_g.owned);
     if (jobj_vm.base)
         rl_vm_destroy(&jobj_vm);
@@ -177,6 +189,23 @@ uint32_t jobj_object_size(rl_j_ref r)
     if (c->flags & RL_J_CLASS_ARRAY)
         return (uint32_t)jobj_array_bytes(c, jobj_get32(r, RL_J_ARRAY_LENGTH));
     return (c->size + JOBJ_ALIGN - 1) & ~(JOBJ_ALIGN - 1);
+}
+
+static void set_bit(uint64_t *bits, rl_j_ref r, bool on)
+{
+    uint32_t g = r / JOBJ_ALIGN;
+    if (on)
+        bits[g / 64] |= 1ull << (g % 64);
+    else
+        bits[g / 64] &= ~(1ull << (g % 64));
+}
+
+bool jobj_is_object(rl_j_ref r)
+{
+    if (r < JOBJ_HEAP_START || r % JOBJ_ALIGN || r >= jobj_g.top)
+        return false;
+    uint32_t g = r / JOBJ_ALIGN;
+    return (jobj_g.alloc_bits[g / 64] >> (g % 64)) & 1u;
 }
 
 static rl_j_ref take_block(uint32_t size)
@@ -215,8 +244,14 @@ rl_j_ref jobj_alloc(rl_j_env *e, const rl_j_class *cls, uint64_t size)
         size = RL_J_HEADER;
     size = (size + JOBJ_ALIGN - 1) & ~(uint64_t)(JOBJ_ALIGN - 1);
     rl_j_ref r = 0;
-    if (size <= jobj_g.limit && jobj_g.used + jobj_g.reserved + size <= jobj_g.limit)
-        r = take_block((uint32_t)size);
+    for (int attempt = 0; attempt < 2 && !r; attempt++) {
+        if (attempt && (!e || jobj_g.collecting || !jobj_g.oome))
+            break;
+        if (attempt)
+            jobj_collect(e);
+        if (size <= jobj_g.limit && jobj_g.used + jobj_g.reserved + size <= jobj_g.limit)
+            r = take_block((uint32_t)size);
+    }
     if (!r) {
         if (e)
             e->exc = jobj_g.oome;
@@ -224,6 +259,7 @@ rl_j_ref jobj_alloc(rl_j_env *e, const rl_j_class *cls, uint64_t size)
     }
     memset(jobj_g.base + r, 0, (size_t)size);
     jobj_set32(r, 0, cls->id);
+    set_bit(jobj_g.alloc_bits, r, true);
     jobj_g.used += size;
     return r;
 }
@@ -231,6 +267,10 @@ rl_j_ref jobj_alloc(rl_j_env *e, const rl_j_class *cls, uint64_t size)
 void jobj_free(rl_j_ref r)
 {
     uint32_t size = jobj_object_size(r);
+    uint32_t lw = jobj_get32(r, 4);
+    if ((lw & JOBJ_LW_SHAPE_MASK) == JOBJ_LW_INFLATED)
+        jobj_monitor_free(lw >> JOBJ_LW_INDEX_SHIFT);
+    set_bit(jobj_g.alloc_bits, r, false);
     jobj_g.used -= size;
     if (r + size == jobj_g.top) {
         jobj_g.top = r;
@@ -248,7 +288,7 @@ uint64_t rl_j_heap_total(void) { return jobj_g.limit; }
 bool rl_j_heap_reserve(rl_j_env *e, uint64_t bytes)
 {
     if (bytes > rl_j_heap_free()) {
-        rl_j_gc(e);
+        jobj_collect(e);
         if (bytes > rl_j_heap_free()) {
             e->exc = jobj_g.oome;
             return false;
@@ -370,4 +410,44 @@ void jobj_map_del(jobj_map *m, uint32_t key)
         m->keys[j] = k;
         m->vals[j] = v;
     }
+}
+
+void jobj_map_filter(jobj_map *m, bool (*keep)(uint32_t key), void (*drop)(uint64_t val))
+{
+    uint32_t w = 0;
+    for (uint32_t i = 0; i < m->cap; i++) {
+        if (!m->keys[i])
+            continue;
+        if (keep(m->keys[i])) {
+            m->keys[w] = m->keys[i];
+            m->vals[w++] = m->vals[i];
+        } else if (drop) {
+            drop(m->vals[i]);
+        }
+    }
+    uint32_t live = w;
+    uint32_t *keys = malloc((live ? live : 1) * sizeof *keys);
+    uint64_t *vals = malloc((live ? live : 1) * sizeof *vals);
+    if (!keys || !vals) {
+        free(keys);
+        free(vals);
+        for (uint32_t i = live; i < m->cap; i++)
+            m->keys[i] = 0;
+        m->count = 0;
+        for (uint32_t i = 0; i < live; i++) {
+            uint32_t k = m->keys[i];
+            uint64_t v = m->vals[i];
+            m->keys[i] = 0;
+            jobj_map_put(m, k, v);
+        }
+        return;
+    }
+    memcpy(keys, m->keys, live * sizeof *keys);
+    memcpy(vals, m->vals, live * sizeof *vals);
+    memset(m->keys, 0, m->cap * sizeof *m->keys);
+    m->count = 0;
+    for (uint32_t i = 0; i < live; i++)
+        jobj_map_put(m, keys[i], vals[i]);
+    free(keys);
+    free(vals);
 }

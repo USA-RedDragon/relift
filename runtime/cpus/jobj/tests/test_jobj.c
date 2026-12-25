@@ -22,6 +22,7 @@ enum {
     C_DRAWABLE, C_BASE, C_DERIVED, C_ABSTRACT, C_NOCTOR, C_THROWCTOR, C_INITOK, C_INITSUB, C_INITFAIL, C_INITERR,
     C_INITREC, C_INITFAILSUB, C_MYERROR,
     C_AOBJECT, C_ASTRING, C_AAI, C_AASTRING, C_ABASE, C_ADERIVED, C_ACLONEABLE, C_AAOBJECT,
+    C_NODE, C_HOLDER,
     C_COUNT
 };
 
@@ -35,6 +36,9 @@ static const rl_j_class *ifaces_throwable[1];
 static const rl_j_class *ifaces_array[2];
 static const rl_j_class *ifaces_base[3];
 static const uint32_t refs_string[1] = { 8 };
+static const uint32_t refs_node[2] = { 8, 12 };
+static uint8_t statics_holder[8];
+static const uint32_t static_refs_holder[1] = { 0 };
 
 static int log_n;
 static char log_buf[16][32];
@@ -130,6 +134,8 @@ static void def_array(int id, const char *name, int element, uint32_t size)
 static void def_exc(int id, const char *name, int super)
 {
     def(id, name, RL_J_CLASS_REFS, super, 16);
+    cls[id].refs = refs_string;
+    cls[id].ref_count = 1;
     cls[id].interfaces = ifaces_throwable;
     cls[id].interface_count = 1;
 }
@@ -142,11 +148,15 @@ static void build_table(void)
     cls[C_STRING].ref_count = 1;
     def(C_CLASS, "java/lang/Class", RL_J_CLASS_FINAL, C_OBJECT, 8);
     def(C_THROWABLE, "java/lang/Throwable", RL_J_CLASS_REFS, C_OBJECT, 16);
+    cls[C_THROWABLE].refs = refs_string;
+    cls[C_THROWABLE].ref_count = 1;
     def_exc(C_EXCEPTION, "java/lang/Exception", C_THROWABLE);
     def_exc(C_RUNTIME, "java/lang/RuntimeException", C_EXCEPTION);
     def_exc(C_ERROR, "java/lang/Error", C_THROWABLE);
     def(C_THREAD, "java/lang/Thread", 0, C_OBJECT, 16);
     def(C_WEAKREF, "java/lang/ref/WeakReference", RL_J_CLASS_REFS | RL_J_CLASS_WEAK, C_OBJECT, 16);
+    cls[C_WEAKREF].refs = refs_string;
+    cls[C_WEAKREF].ref_count = 1;
     static const char *const pn[8] = { "Z", "B", "C", "S", "I", "J", "F", "D" };
     static const char *const an[8] = { "[Z", "[B", "[C", "[S", "[I", "[J", "[F", "[D" };
     static const uint32_t ps[8] = { 1, 1, 2, 2, 4, 8, 4, 8 };
@@ -238,6 +248,14 @@ static void build_table(void)
     def_array(C_ADERIVED, "[Ltest/Derived;", C_DERIVED, 4);
     def_array(C_ACLONEABLE, "[Ljava/lang/Cloneable;", C_CLONEABLE, 4);
     def_array(C_AAOBJECT, "[[Ljava/lang/Object;", C_AOBJECT, 4);
+    def(C_NODE, "test/Node", RL_J_CLASS_REFS, C_OBJECT, 16);
+    cls[C_NODE].refs = refs_node;
+    cls[C_NODE].ref_count = 2;
+    def(C_HOLDER, "test/Holder", 0, C_OBJECT, 8);
+    cls[C_HOLDER].statics = statics_holder;
+    cls[C_HOLDER].statics_size = sizeof statics_holder;
+    cls[C_HOLDER].static_refs = static_refs_holder;
+    cls[C_HOLDER].static_ref_count = 1;
 
     lib = (rl_j_library){
         .object = &cls[C_OBJECT],
@@ -333,9 +351,29 @@ static void walker(rl_j_env *e, void (*each)(void *, const rl_j_class *, const c
     each(user, &cls[C_DERIVED], "outer", "Derived.java", 20);
 }
 
+/** @brief The words a test keeps live as if they sat in a lifted frame: the conservative scanner reports them. */
+static rl_j_ref held[4096];
+static uint32_t held_n;
+static int scans;
+
+static rl_j_ref hold(rl_j_ref r)
+{
+    if (held_n < sizeof held / sizeof held[0])
+        held[held_n++] = r;
+    return r;
+}
+
+static void scanner(rl_j_env *e, void (*mark)(rl_j_ref r))
+{
+    (void)e;
+    scans++;
+    for (uint32_t i = 0; i < held_n; i++)
+        mark(held[i]);
+}
+
 static rl_j_config config(uint64_t limit)
 {
-    return (rl_j_config){ .heap_limit = limit, .resource = resource_hook, .walker = walker };
+    return (rl_j_config){ .heap_limit = limit, .resource = resource_hook, .walker = walker, .scanner = scanner };
 }
 
 static void make_prog(void)
@@ -429,7 +467,7 @@ TEST(jobj_alloc_zeroed_aligned_and_counted)
     CHECK(e != NULL);
     CHECK_EQ(rl_j_heap_total(), 1u << 20);
     uint64_t before = rl_j_heap_free();
-    rl_j_ref a = rl_j_new(e, &cls[C_BASE]);
+    rl_j_ref a = hold(rl_j_new(e, &cls[C_BASE]));
     rl_j_ref b = rl_j_new(e, &cls[C_DERIVED]);
     CHECK(a && b && a != b);
     CHECK_EQ(a % 8, 0);
@@ -439,7 +477,7 @@ TEST(jobj_alloc_zeroed_aligned_and_counted)
     CHECK_EQ(jobj_get32(a, 4), 0);
     CHECK_EQ(jobj_get32(a, 8), 0);
     CHECK_EQ(jobj_get32(a, 12), 0);
-    rl_j_ref arr = rl_j_array_new(e, &cls[C_AB], 3);
+    rl_j_ref arr = hold(rl_j_array_new(e, &cls[C_AB], 3));
     CHECK_EQ(before - rl_j_heap_free(), 16 + 24 + 24);
     CHECK_EQ(rl_j_array_length(e, arr), 3);
     memset(rl_j_obj(b) + 8, 0xAA, 16);
@@ -450,9 +488,9 @@ TEST(jobj_alloc_zeroed_aligned_and_counted)
     CHECK_EQ(jobj_get32(c, 8), 0);
     CHECK_EQ(jobj_get32(c, 20), 0);
     jobj_free(c);
-    rl_j_ref d = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_ref d = hold(rl_j_new(e, &cls[C_OBJECT]));
     CHECK_EQ(d, b);
-    rl_j_ref f = rl_j_new(e, &cls[C_BASE]);
+    rl_j_ref f = hold(rl_j_new(e, &cls[C_BASE]));
     CHECK_EQ(f, b + 8);
     rl_j_gc(e);
     CHECK_EQ(before - rl_j_heap_free(), 16 + 24 + 8 + 16);
@@ -465,7 +503,7 @@ TEST(jobj_oome_is_preallocated)
     rl_j_ref first = 0, last = 0;
     int n = 0;
     for (;;) {
-        rl_j_ref r = rl_j_array_new(e, &cls[C_AI], 64);
+        rl_j_ref r = hold(rl_j_array_new(e, &cls[C_AI], 64));
         if (!r)
             break;
         if (!first)
@@ -476,7 +514,7 @@ TEST(jobj_oome_is_preallocated)
     CHECK(n > 0);
     CHECK(exc_is(e, C_OOME));
     rl_j_ref oome = rl_j_exception_take(e);
-    while (rl_j_new(e, &cls[C_OBJECT]))
+    while (hold(rl_j_new(e, &cls[C_OBJECT])))
         ;
     CHECK_EQ(rl_j_heap_free(), 0);
     CHECK_EQ(e->exc, oome);
@@ -1306,4 +1344,551 @@ TEST(jobj_thread_and_time_stubs)
     CHECK_EQ(posted_n, 2);
     CHECK_EQ(posted[0], 1);
     CHECK_EQ(posted[1], 3);
+}
+
+
+static rl_j_ref node(rl_j_env *e, rl_j_ref a, rl_j_ref b)
+{
+    rl_j_ref n = rl_j_new(e, &cls[C_NODE]);
+    if (n) {
+        jobj_set32(n, 8, a);
+        jobj_set32(n, 12, b);
+    }
+    return n;
+}
+
+TEST(jobj_clone_keeps_its_source_through_a_collection)
+{
+    held_n = 0;
+    rl_j_env *e = boot_with(config(4096));
+    CHECK(e != NULL);
+    rl_j_ref src = hold(rl_j_array_new(e, &cls[C_AI], 16));
+    CHECK(src != 0);
+    for (uint32_t i = 0; i < 16; i++)
+        jobj_set32(src, RL_J_ARRAY_DATA + 4 * i, 0x5A5A0000u + i);
+    while (hold(rl_j_array_new(e, &cls[C_AI], 16)))
+        ;
+    CHECK(exc_is(e, C_OOME));
+    e->exc = 0;
+    held_n = 0;
+    uint32_t runs = jobj_g.gc_count;
+    rl_j_ref copy = rl_j_clone(e, src);
+    CHECK(copy != 0);
+    CHECK(jobj_g.gc_count > runs);
+    CHECK(jobj_is_object(src));
+    CHECK(copy != src);
+    for (uint32_t i = 0; i < 16; i++)
+        CHECK_EQ(jobj_get32(copy, RL_J_ARRAY_DATA + 4 * i), 0x5A5A0000u + i);
+}
+
+TEST(jobj_gc_frees_unreachable_keeps_reachable)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    uint64_t f0 = rl_j_heap_free();
+    rl_j_ref a = node(e, 0, 0), b = node(e, a, 0);
+    jobj_set32(a, 8, b);
+    rl_j_ref leaf = rl_j_array_new(e, &cls[C_AI], 4);
+    rl_j_ref arr = rl_j_array_new(e, &cls[C_AOBJECT], 2);
+    jobj_set32(arr, RL_J_ARRAY_DATA, leaf);
+    jobj_set32(b, 12, arr);
+    rl_j_ref c = node(e, 0, 0), d = node(e, c, 0);
+    jobj_set32(c, 8, d);
+    rl_j_ref g = node(e, c, 0);
+    hold(a);
+    uint64_t live = 16 + 16 + 32 + 24;
+    CHECK_EQ(f0 - rl_j_heap_free(), live + 3 * 16);
+    uint32_t runs = jobj_g.gc_count;
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.gc_count, runs + 1);
+    CHECK_EQ(f0 - rl_j_heap_free(), live);
+    CHECK(jobj_is_object(a) && jobj_is_object(b) && jobj_is_object(arr) && jobj_is_object(leaf));
+    CHECK(!jobj_is_object(c) && !jobj_is_object(d) && !jobj_is_object(g));
+    CHECK_EQ(jobj_get32(a, 8), b);
+    CHECK_EQ(jobj_get32(b, 8), a);
+    CHECK_EQ(jobj_get32(arr, RL_J_ARRAY_DATA), leaf);
+    CHECK_EQ(rl_j_array_length(e, leaf), 4);
+    rl_j_ref n = node(e, 0, 0);
+    CHECK(n != 0 && n < arr + 32);
+    held_n = 0;
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_heap_free(), f0);
+    CHECK(!jobj_is_object(a) && !jobj_is_object(leaf));
+}
+
+TEST(jobj_gc_roots_kept)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref s = node(e, 0, 0), r = node(e, 0, 0), gone = node(e, 0, 0), x = node(e, 0, 0);
+    rl_j_ref inner = node(e, 0, 0);
+    jobj_set32(s, 8, inner);
+    memcpy(statics_holder, &s, sizeof s);
+    uint32_t h = rl_j_root_add(r), hg = rl_j_root_add(gone);
+    rl_j_root_remove(hg);
+    rl_j_ref m = rl_j_class_object(e, &cls[C_BASE]);
+    rl_j_ref k = rl_j_string(e, 0);
+    rl_j_ref t = e->thread, oome = jobj_g.oome;
+    e->exc = x;
+    rl_j_gc(e);
+    CHECK(jobj_is_object(s) && jobj_is_object(inner) && jobj_is_object(r) && jobj_is_object(x));
+    CHECK(jobj_is_object(m) && jobj_is_object(k) && jobj_is_object(t) && jobj_is_object(oome));
+    CHECK(jobj_is_object(jobj_get32(k, 8)));
+    CHECK(!jobj_is_object(gone));
+    CHECK(rl_j_class_from_object(m) == &cls[C_BASE]);
+    CHECK_EQ(rl_j_string(e, 0), k);
+    e->exc = 0;
+    rl_j_root_remove(h);
+    memset(statics_holder, 0, sizeof statics_holder);
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(s) && !jobj_is_object(inner) && !jobj_is_object(r) && !jobj_is_object(x));
+    CHECK(jobj_is_object(m) && jobj_is_object(k) && jobj_is_object(t));
+}
+
+TEST(jobj_gc_conservative_scanner)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref a = node(e, 0, 0), arr = rl_j_array_new(e, &cls[C_AI], 8), b = node(e, 0, 0);
+    hold(a);
+    hold(arr + 8);
+    hold(b + 4);
+    hold(0xFFFFFFF0u);
+    hold(3);
+    int before = scans;
+    rl_j_gc(e);
+    CHECK(scans > before);
+    CHECK(jobj_is_object(a));
+    CHECK(!jobj_is_object(arr));
+    CHECK(!jobj_is_object(b));
+    jobj_g.cfg.scanner = NULL;
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(a));
+}
+
+TEST(jobj_gc_weak_reference)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref w1 = hold(rl_j_new(e, &cls[C_WEAKREF])), w2 = hold(rl_j_new(e, &cls[C_WEAKREF]));
+    rl_j_ref x = node(e, 0, 0), y = hold(node(e, 0, 0));
+    rl_j_ref z = node(e, 0, 0), w3 = rl_j_new(e, &cls[C_WEAKREF]);
+    hold(node(e, w3, 0));
+    jobj_set32(w1, 8, x);
+    jobj_set32(w2, 8, y);
+    jobj_set32(w3, 8, z);
+    rl_j_gc(e);
+    CHECK_EQ(jobj_get32(w1, 8), 0);
+    CHECK(!jobj_is_object(x));
+    CHECK_EQ(jobj_get32(w2, 8), y);
+    CHECK(jobj_is_object(y));
+    CHECK(jobj_is_object(w3));
+    CHECK_EQ(jobj_get32(w3, 8), 0);
+    CHECK(!jobj_is_object(z));
+}
+
+TEST(jobj_gc_oome_only_after_collection)
+{
+    rl_j_env *e = boot_with(config(8192));
+    CHECK(e != NULL);
+    uint32_t runs = jobj_g.gc_count;
+    for (int i = 0; i < 2000; i++) {
+        rl_j_ref r = rl_j_array_new(e, &cls[C_AI], 60);
+        CHECK(r != 0);
+        CHECK(e->exc == 0);
+    }
+    CHECK(jobj_g.gc_count > runs + 10);
+    rl_j_ref oome = jobj_g.oome;
+    int n = 0;
+    for (;;) {
+        rl_j_ref r = rl_j_array_new(e, &cls[C_AI], 60);
+        if (!r)
+            break;
+        hold(r);
+        n++;
+    }
+    CHECK(n > 10);
+    CHECK_EQ(e->exc, oome);
+    e->exc = 0;
+    runs = jobj_g.gc_count;
+    CHECK(rl_j_new(e, &cls[C_NODE]) != 0 || e->exc == oome);
+    e->exc = 0;
+    while (hold(rl_j_new(e, &cls[C_OBJECT])))
+        ;
+    CHECK_EQ(e->exc, oome);
+    CHECK(jobj_g.gc_count > runs);
+    CHECK_EQ(rl_j_heap_free(), 0);
+    e->exc = 0;
+    held_n = 1;
+    CHECK(rl_j_array_new(e, &cls[C_AI], 60) != 0);
+}
+
+TEST(jobj_gc_heap_reserve_collects)
+{
+    rl_j_env *e = boot_with(config(8192));
+    CHECK(e != NULL);
+    uint64_t f0 = rl_j_heap_free();
+    while (rl_j_heap_free() >= 1024)
+        CHECK(rl_j_array_new(e, &cls[C_AB], 200) != 0);
+    uint32_t runs = jobj_g.gc_count;
+    CHECK(rl_j_heap_reserve(e, 2048));
+    CHECK_EQ(jobj_g.gc_count, runs + 1);
+    CHECK_EQ(rl_j_heap_free(), f0 - 2048);
+    hold(rl_j_array_new(e, &cls[C_AB], 1000));
+    runs = jobj_g.gc_count;
+    uint64_t f = rl_j_heap_free();
+    CHECK(!rl_j_heap_reserve(e, f + 1));
+    CHECK_EQ(jobj_g.gc_count, runs + 1);
+    CHECK_EQ(e->exc, jobj_g.oome);
+    e->exc = 0;
+    CHECK_EQ(rl_j_heap_free(), f);
+    CHECK(rl_j_heap_reserve(e, f));
+    CHECK_EQ(rl_j_heap_free(), 0);
+    CHECK(rl_j_new(e, &cls[C_OBJECT]) == 0);
+    CHECK_EQ(e->exc, jobj_g.oome);
+    e->exc = 0;
+    rl_j_heap_release(f + 2048);
+    CHECK_EQ(rl_j_heap_total(), 8192);
+}
+
+TEST(jobj_gc_free_and_total_exact)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_gc(e);
+    uint64_t f0 = rl_j_heap_free();
+    CHECK(rl_j_heap_reserve(e, 4000));
+    rl_j_ref keep = hold(rl_j_array_new(e, &cls[C_AJ], 9));
+    uint64_t kept = 16 + 72;
+    for (int i = 0; i < 100; i++)
+        rl_j_array_new(e, &cls[C_AB], i);
+    CHECK(rl_j_heap_free() < f0 - 4000 - kept);
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_heap_free(), f0 - 4000 - kept);
+    CHECK_EQ(rl_j_heap_total(), 1u << 20);
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_heap_free(), f0 - 4000 - kept);
+    rl_j_heap_release(4000);
+    held_n = 0;
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_heap_free(), f0);
+    (void)keep;
+}
+
+TEST(jobj_gc_side_maps_shrink)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    for (int i = 0; i < 5; i++) {
+        rl_j_throw_npe(e);
+        e->exc = 0;
+    }
+    rl_j_throw_npe(e);
+    rl_j_ref kept_exc = hold(rl_j_exception_take(e));
+    CHECK_EQ(jobj_g.traces.count, 6);
+    rl_j_class_init(e, &cls[C_INITFAIL]);
+    CHECK(exc_is(e, C_EIIE));
+    rl_j_ref eiie = rl_j_exception_take(e);
+    rl_j_ref cause = jobj_init_cause(eiie);
+    CHECK(cause != 0);
+    hold(eiie);
+    rl_j_ref fake = rl_j_new(e, &cls[C_CLASS]);
+    CHECK(jobj_map_put(&jobj_g.mirrors, fake, C_BASE));
+    rl_j_ref mirror = rl_j_class_object(e, &cls[C_DERIVED]);
+    uint32_t mirrors = jobj_g.mirrors.count;
+    rl_j_ref k = rl_j_string(e, 0);
+    rl_j_string_intern(e, str(e, "transient"));
+    rl_j_ref kept_str = hold(str(e, "kept"));
+    CHECK_EQ(rl_j_string_intern(e, kept_str), kept_str);
+    uint32_t interned = jobj_g.intern_count;
+    rl_j_ref hashed = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_identity_hash(hashed);
+    rl_j_monitor_enter(e, hashed);
+    rl_j_monitor_exit(e, hashed);
+    rl_j_ref hashed2 = hold(rl_j_new(e, &cls[C_OBJECT]));
+    int32_t h2 = rl_j_identity_hash(hashed2);
+    rl_j_monitor_enter(e, hashed2);
+    CHECK_EQ(jobj_g.mon_live, 2);
+    CHECK_EQ(jobj_g.traces.count, 8);
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.traces.count, 3);
+    CHECK(jobj_stack_trace(kept_exc) != NULL);
+    CHECK_EQ(jobj_g.causes.count, 1);
+    CHECK_EQ(jobj_init_cause(eiie), cause);
+    CHECK(jobj_is_object(cause));
+    CHECK(jobj_is_object(jobj_get32(cause, 8)));
+    CHECK_EQ(jobj_g.mirrors.count, mirrors - 1);
+    CHECK(rl_j_class_from_object(mirror) == &cls[C_DERIVED]);
+    CHECK_EQ(jobj_g.intern_count, interned - 1);
+    CHECK_EQ(rl_j_string_intern(e, str(e, "kept")), kept_str);
+    CHECK_EQ(rl_j_string_intern(e, str(e, "hello")), k);
+    CHECK_EQ(jobj_g.mon_live, 1);
+    CHECK_EQ(rl_j_identity_hash(hashed2), (uint32_t)h2);
+    rl_j_monitor_exit(e, hashed2);
+    CHECK(e->exc == 0);
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.mon_live, 0);
+    CHECK_EQ(rl_j_identity_hash(hashed2), (uint32_t)h2);
+    uint32_t lw = jobj_get32(hashed2, 4);
+    CHECK_EQ(lw & JOBJ_LW_SHAPE_MASK, JOBJ_LW_NEUTRAL);
+    held_n = 0;
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.traces.count, 0);
+    CHECK_EQ(jobj_g.causes.count, 0);
+    CHECK(!jobj_is_object(cause));
+}
+
+TEST(jobj_gc_identity_hash_stable)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref a = hold(rl_j_new(e, &cls[C_OBJECT])), b = hold(rl_j_new(e, &cls[C_OBJECT]));
+    int32_t ha = rl_j_identity_hash(a);
+    for (int i = 0; i < 50; i++)
+        rl_j_array_new(e, &cls[C_AB], 100);
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_identity_hash(a), (uint32_t)ha);
+    rl_j_monitor_enter(e, b);
+    CHECK_EQ(jobj_get32(b, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_THIN);
+    int32_t hb = rl_j_identity_hash(b);
+    CHECK_EQ(jobj_get32(b, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_INFLATED);
+    rl_j_gc(e);
+    CHECK_EQ(rl_j_identity_hash(b), (uint32_t)hb);
+    rl_j_monitor_exit(e, b);
+    CHECK(e->exc == 0);
+    rl_j_gc(e);
+    CHECK_EQ(jobj_get32(b, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_NEUTRAL);
+    CHECK_EQ(rl_j_identity_hash(b), (uint32_t)hb);
+    CHECK(ha != hb);
+}
+
+static struct rl_j_thread priv2;
+static rl_j_env env2;
+
+static bool add_env2(void)
+{
+    memset(&priv2, 0, sizeof priv2);
+    env2 = (rl_j_env){ .priv = &priv2 };
+    return jobj_env_add(&env2) == 0;
+}
+
+TEST(jobj_gc_handshake)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    CHECK(priv2.lock_id != e->priv->lock_id);
+    rl_j_gc(e);
+    CHECK_EQ(env2.poll, 1);
+    CHECK_EQ(e->poll, 0);
+    rl_j_enter_java(&env2);
+    rl_j_safepoint(&env2);
+    CHECK_EQ(env2.poll, 0);
+    rl_j_leave_java(&env2);
+    rl_j_ref x = node(e, 0, 0);
+    env2.exc = x;
+    rl_j_gc(e);
+    CHECK(jobj_is_object(x));
+    env2.exc = 0;
+    jobj_env_remove(&env2);
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(x));
+}
+
+TEST(jobj_monitor_thin_recursion_overflow)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref o = hold(rl_j_new(e, &cls[C_OBJECT]));
+    rl_j_monitor_enter(e, o);
+    uint32_t lw = jobj_get32(o, 4);
+    CHECK_EQ(lw & JOBJ_LW_SHAPE_MASK, JOBJ_LW_THIN);
+    CHECK_EQ(lw >> 16, e->priv->lock_id);
+    rl_j_monitor_enter(e, o);
+    CHECK_EQ((jobj_get32(o, 4) >> 2) & 0x3FFFu, 1);
+    const int n = 20000;
+    for (int i = 2; i < n; i++)
+        rl_j_monitor_enter(e, o);
+    CHECK(e->exc == 0);
+    CHECK_EQ(jobj_get32(o, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_INFLATED);
+    for (int i = 0; i < n; i++)
+        rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_ref p = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(e, p);
+    rl_j_monitor_exit(e, p);
+    CHECK_EQ(jobj_get32(p, 4), 0);
+}
+
+TEST(jobj_monitor_ownership_checks)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]), q = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(&env2, o);
+    CHECK(env2.exc == 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_wait(e, o, 1, 0);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_notify(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_notify_all(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_identity_hash(o);
+    CHECK_EQ(jobj_get32(o, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_INFLATED);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_notify_all(e, o);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_exit(&env2, o);
+    CHECK(env2.exc == 0);
+    rl_j_monitor_exit(&env2, o);
+    CHECK(env2.exc != 0);
+    env2.exc = 0;
+    rl_j_monitor_notify(e, q);
+    CHECK(exc_is(e, C_IMSE));
+    e->exc = 0;
+    rl_j_monitor_wait(e, 0, 1, 0);
+    CHECK(exc_is(e, C_NPE));
+}
+
+TEST(jobj_monitor_inflates_when_hashed)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    int32_t h = rl_j_identity_hash(o);
+    rl_j_monitor_enter(e, o);
+    CHECK_EQ(jobj_get32(o, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_INFLATED);
+    CHECK_EQ(rl_j_identity_hash(o), (uint32_t)h);
+    rl_j_monitor_enter(e, o);
+    rl_j_monitor_notify(e, o);
+    rl_j_monitor_exit(e, o);
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    CHECK_EQ(rl_j_identity_hash(o), (uint32_t)h);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+}
+
+TEST(jobj_monitor_timed_wait_times_out)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(e, o);
+    rl_j_monitor_enter(e, o);
+    uint64_t t0 = rl_clock_ns();
+    rl_j_monitor_wait(e, o, 30, 500);
+    CHECK(e->exc == 0);
+    CHECK(rl_clock_ns() - t0 >= 30000000u);
+    CHECK_EQ(jobj_get32(o, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_INFLATED);
+    rl_j_monitor_exit(e, o);
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+}
+
+static struct rl_thread *helper;
+static rl_j_ref helper_obj;
+static int helper_mode;
+
+static void helper_body(struct rl_thread *t)
+{
+    (void)t;
+    rl_sleep_ns(50000000u);
+    if (helper_mode == 0) {
+        rl_j_thread_interrupt(&env2, rl_j_main_env()->thread);
+        return;
+    }
+    rl_j_enter_java(&env2);
+    rl_j_monitor_enter(&env2, helper_obj);
+    if (helper_mode == 1)
+        rl_j_monitor_notify(&env2, helper_obj);
+    else
+        rl_sleep_ns(50000000u);
+    rl_j_monitor_exit(&env2, helper_obj);
+    rl_j_leave_java(&env2);
+}
+
+static bool start_helper(int mode, rl_j_ref o)
+{
+    helper_mode = mode;
+    helper_obj = o;
+    helper = rl_thread_alloc();
+    return helper && rl_thread_spawn(helper, helper_body) == 0;
+}
+
+TEST(jobj_monitor_interrupt_during_wait)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(e, o);
+    rl_j_thread_interrupt(e, e->thread);
+    rl_j_monitor_wait(e, o, 5000, 0);
+    CHECK(exc_is(e, C_INTERRUPTED));
+    CHECK(!rl_j_thread_interrupted(e, false));
+    e->exc = 0;
+    CHECK(start_helper(0, o));
+    uint64_t t0 = rl_clock_ns();
+    rl_j_monitor_wait(e, o, 5000, 0);
+    uint64_t took = rl_clock_ns() - t0;
+    rl_thread_join(helper);
+    CHECK(exc_is(e, C_INTERRUPTED));
+    CHECK(took < 4000000000u);
+    CHECK(!rl_j_thread_interrupted(e, false));
+    e->exc = 0;
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+}
+
+TEST(jobj_monitor_notify_from_other_thread)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(e, o);
+    CHECK(start_helper(1, o));
+    uint64_t t0 = rl_clock_ns();
+    rl_j_monitor_wait(e, o, 5000, 0);
+    uint64_t took = rl_clock_ns() - t0;
+    rl_thread_join(helper);
+    CHECK(e->exc == 0);
+    CHECK(took < 4000000000u);
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
+}
+
+TEST(jobj_monitor_contended_enter)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    CHECK(start_helper(2, o));
+    rl_sleep_ns(80000000u);
+    rl_j_monitor_enter(e, o);
+    CHECK(e->exc == 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    rl_thread_join(helper);
+    rl_j_monitor_exit(e, o);
+    CHECK(exc_is(e, C_IMSE));
 }

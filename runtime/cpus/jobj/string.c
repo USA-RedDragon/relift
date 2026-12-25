@@ -115,7 +115,9 @@ rl_j_ref rl_j_string_utf16(rl_j_env *e, const uint16_t *chars, uint32_t count)
         return 0;
     if (count)
         memcpy(jobj_g.base + a + RL_J_ARRAY_DATA, chars, (size_t)count * 2);
+    jobj_pin(e, a);
     rl_j_ref s = rl_j_new(e, l->string);
+    jobj_unpin(e, 1);
     if (!s) {
         jobj_free(a);
         return 0;
@@ -246,4 +248,32 @@ rl_j_ref rl_j_string(rl_j_env *e, uint32_t id)
     if (s)
         jobj_g.string_cache[id] = s;
     return s;
+}
+
+static void intern_del(uint32_t h)
+{
+    uint32_t cap = jobj_g.intern_cap;
+    jobj_g.intern[h] = 0;
+    jobj_g.intern_count--;
+    for (uint32_t i = (h + 1) & (cap - 1); jobj_g.intern[i]; i = (i + 1) & (cap - 1)) {
+        rl_j_ref s = jobj_g.intern[i];
+        jobj_g.intern[i] = 0;
+        uint32_t n;
+        const uint16_t *c = rl_j_string_chars(s, &n);
+        uint32_t j = (uint32_t)jobj_string_hash(c, n) & (cap - 1);
+        while (jobj_g.intern[j])
+            j = (j + 1) & (cap - 1);
+        jobj_g.intern[j] = s;
+    }
+}
+
+void jobj_intern_sweep(bool (*live)(rl_j_ref r))
+{
+    for (uint32_t i = 0; i < jobj_g.intern_cap;) {
+        rl_j_ref s = jobj_g.intern[i];
+        if (s && !live(s))
+            intern_del(i);
+        else
+            i++;
+    }
 }

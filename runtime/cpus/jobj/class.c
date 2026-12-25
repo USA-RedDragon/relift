@@ -100,7 +100,9 @@ void rl_j_class_init(rl_j_env *e, const rl_j_class *cls)
                 e->exc = cause;
                 return;
             }
+            jobj_pin(e, cause);
             rl_j_throw_new(e, jobj_g.lib->exception_in_initializer, NULL);
+            jobj_unpin(e, 1);
             if (e->exc && rl_j_class_of(e->exc) == jobj_g.lib->exception_in_initializer)
                 jobj_map_put(&jobj_g.causes, e->exc, cause);
             return;
@@ -264,26 +266,6 @@ rl_j_ref rl_j_new_instance(rl_j_env *e, const rl_j_class *cls)
     return e->exc ? 0 : r;
 }
 
-int32_t rl_j_identity_hash(rl_j_ref r)
-{
-    if (r == 0)
-        return 0;
-    uint32_t lw = jobj_get32(r, 4);
-    if ((lw & JOBJ_LW_SHAPE_MASK) == JOBJ_LW_NEUTRAL && lw & JOBJ_LW_HASHED)
-        return (int32_t)(lw >> JOBJ_LW_HASH_SHIFT);
-    uint32_t h;
-    do {
-        uint32_t x = jobj_g.hash_state;
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        jobj_g.hash_state = x;
-        h = x >> JOBJ_LW_HASH_SHIFT;
-    } while (h == 0);
-    jobj_set32(r, 4, h << JOBJ_LW_HASH_SHIFT | JOBJ_LW_HASHED | JOBJ_LW_NEUTRAL);
-    return (int32_t)h;
-}
-
 rl_j_ref rl_j_clone(rl_j_env *e, rl_j_ref r)
 {
     if (r == 0) {
@@ -301,7 +283,9 @@ rl_j_ref rl_j_clone(rl_j_env *e, rl_j_ref r)
         return 0;
     }
     uint32_t size = jobj_object_size(r);
+    jobj_pin(e, r);
     rl_j_ref n = jobj_alloc(e, c, size);
+    jobj_unpin(e, 1);
     if (!n)
         return 0;
     memcpy(jobj_g.base + n + RL_J_HEADER, jobj_g.base + r + RL_J_HEADER, size - RL_J_HEADER);

@@ -29,12 +29,16 @@ static rl_j_ref multi(rl_j_env *e, const rl_j_class *cls, uint32_t dims, const i
     rl_j_ref a = rl_j_array_new(e, cls, lengths[0]);
     if (!a || dims == 1)
         return a;
+    jobj_pin(e, a);
     for (int32_t i = 0; i < lengths[0]; i++) {
         rl_j_ref sub = multi(e, cls->element, dims - 1, lengths + 1);
-        if (!sub)
+        if (!sub) {
+            jobj_unpin(e, 1);
             return 0;
+        }
         jobj_set32(a, RL_J_ARRAY_DATA + (uint32_t)i * 4, sub);
     }
+    jobj_unpin(e, 1);
     return a;
 }
 

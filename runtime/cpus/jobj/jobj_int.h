@@ -6,11 +6,12 @@
  * Lock word (the u32 at object offset 4). Its low two bits are the shape:
  * - shape 0, neutral: bit 2 set means the object has an identity hash, held in bits 31..3 (29 bits); bit 2 clear
  *   means no hash was asked for yet and bits 31..3 are zero. A new object's lock word is 0.
- * - shape 1, thin lock (2b-2): bits 31..16 the owner thread's index, bits 15..2 the recursion count less one.
- *   Locking a hashed object inflates it instead, so the hash is never lost.
- * - shape 2, inflated (2b-2): bits 31..2 the index of a monitor record, which keeps the hash when there is one.
+ * - shape 1, thin lock: bits 31..16 the owner thread's lock id (rl_j_thread.lock_id), bits 15..2 the recursion
+ *   count less one. Locking a hashed object inflates it instead, so the hash is never lost.
+ * - shape 2, inflated: bits 31..2 the index of a monitor record (jobj_monitor), which keeps the hash when there is
+ *   one.
  * - shape 3 is unused.
- * 2b-1 only writes shape 0: its single-threaded monitor stubs keep their state in a side table.
+ * The lock word is only changed with atomic compare-and-swap.
  */
 #ifndef RELIFT_JOBJ_INT_H
 #define RELIFT_JOBJ_INT_H
@@ -33,6 +34,16 @@
 #define JOBJ_LW_INFLATED 2u
 #define JOBJ_LW_HASHED (1u << 2)
 #define JOBJ_LW_HASH_SHIFT 3u
+#define JOBJ_LW_OWNER_SHIFT 16u
+#define JOBJ_LW_COUNT_SHIFT 2u
+#define JOBJ_LW_COUNT_MAX 0x3FFFu
+#define JOBJ_LW_INDEX_SHIFT 2u
+
+/** @brief Room for the references jobj's own C code holds across an allocation (multianewarray nests 255 deep). */
+#define JOBJ_PINS 272u
+/** @brief Monitor records per chunk of the monitor table, and chunks (so 4M records at most). */
+#define JOBJ_MON_CHUNK 1024u
+#define JOBJ_MON_CHUNKS 4096u
 
 /** @brief Class init states (rl_j_class_state.init). */
 enum jobj_init_state {
@@ -64,12 +75,68 @@ typedef struct jobj_trace {
     jobj_frame frames[];
 } jobj_trace;
 
+/**
+ * @brief The lock and park layer under monitors, the collector's handshake and every wait. A stopgap that works with
+ * C11 atomics, rl_host_yield and rl_sleep_ns until runtime/core has a mutex and condition variable (2b-3 swaps the
+ * bodies in sync.c for that API; nothing else changes).
+ */
+typedef struct jobj_lock {
+    uint32_t v;
+} jobj_lock;
+
+void jobj_lock_take(jobj_lock *l);
+void jobj_lock_give(jobj_lock *l);
+/** @brief Blocks e until jobj_unpark(e) or the host clock reaches deadline_ns (0: no deadline); may return early. */
+void jobj_park(rl_j_env *e, uint64_t deadline_ns);
+/** @brief Wakes e from jobj_park, or makes its next jobj_park return at once. */
+void jobj_unpark(rl_j_env *e);
+/** @brief Wakes every registered environment. */
+void jobj_unpark_all(void);
+
+/** @brief Where a thread is for the collector's handshake (rl_j_thread.state). */
+enum jobj_env_state {
+    JOBJ_IN_JAVA = 0,
+    JOBJ_OUTSIDE = 1,
+    JOBJ_AT_SAFEPOINT = 2,
+};
+
 /** @brief jobj's private part of an environment. */
 struct rl_j_thread {
     /** @brief The value of the Thread object's handle field; the main thread is 1. */
     uint32_t handle;
     bool interrupted;
+    /** @brief The owner id in a thin lock word, 1 to 65535. */
+    uint32_t lock_id;
+    /** @brief enum jobj_env_state. */
+    uint32_t state;
+    /** @brief Set by jobj_unpark, taken by jobj_park. */
+    uint32_t permit;
+    rl_j_env *env;
+    /** @brief References jobj's C code holds while it allocates (roots). */
+    uint32_t pin_count;
+    rl_j_ref pins[JOBJ_PINS];
 };
+
+/** @brief A thread waiting on a monitor, in the monitor's wait set or entry queue; lives on the thread's stack. */
+typedef struct jobj_waiter {
+    rl_j_env *env;
+    struct jobj_waiter *next;
+    uint32_t notified;
+} jobj_waiter;
+
+/** @brief An inflated monitor. */
+typedef struct jobj_monitor {
+    rl_j_ref obj;
+    /** @brief The identity hash, 0 when none was asked for. */
+    uint32_t hash;
+    jobj_lock lock;
+    rl_j_env *owner;
+    /** @brief Recursion count less one while owned. */
+    uint32_t count;
+    /** @brief Threads in wait (the wait set) and threads blocked entering, oldest first. */
+    jobj_waiter *waiters;
+    jobj_waiter *entrants;
+} jobj_monitor;
 
 /** @brief A task queued by rl_j_post. */
 typedef struct jobj_task {
@@ -114,8 +181,6 @@ typedef struct jobj_state {
     uint32_t names_cap;
     /** @brief mirror reference to class id. */
     jobj_map mirrors;
-    /** @brief Stub monitors: object to (owner handle << 32 | recursion count). */
-    jobj_map monitors;
     /** @brief Throwable to jobj_trace * (stack traces). */
     jobj_map traces;
     /** @brief ExceptionInInitializerError to the exception its <clinit> threw (the cause). */
@@ -134,6 +199,36 @@ typedef struct jobj_state {
     uint32_t task_cap;
     uint64_t task_seq;
     uint32_t suspend_depth;
+    /** @brief Registered environments (the collector's handshake, interrupts, lock ids); guarded by env_lock. */
+    jobj_lock env_lock;
+    rl_j_env **envs;
+    uint32_t env_count;
+    uint32_t env_cap;
+    /** @brief One bit per JOBJ_ALIGN granule: set where an object starts. */
+    uint64_t *alloc_bits;
+    /** @brief One bit per granule: set on objects the running collection reached. */
+    uint64_t *mark_bits;
+    uint32_t bit_words;
+    /** @brief Nonzero while a collection runs or waits for the other threads. */
+    uint32_t gc_requested;
+    jobj_lock gc_lock;
+    /** @brief True inside a collection: allocation does not collect again. */
+    bool collecting;
+    /** @brief Completed collections (tests read it). */
+    uint32_t gc_count;
+    rl_j_ref *mark_stack;
+    uint32_t mark_count;
+    uint32_t mark_cap;
+    bool mark_overflow;
+    /** @brief The monitor table: index i is chunk i / JOBJ_MON_CHUNK; index 0 is never used. */
+    jobj_lock mon_lock;
+    jobj_monitor *mon_chunks[JOBJ_MON_CHUNKS];
+    uint32_t mon_next;
+    uint32_t *mon_free;
+    uint32_t mon_free_count;
+    uint32_t mon_free_cap;
+    /** @brief Live monitor records (tests read it). */
+    uint32_t mon_live;
 } jobj_state;
 
 extern jobj_state jobj_g;
@@ -147,6 +242,39 @@ void jobj_free(rl_j_ref r);
 uint32_t jobj_object_size(rl_j_ref r);
 /** @brief Size of an array of length n of class cls, alignment included; UINT64_MAX when it overflows. */
 uint64_t jobj_array_bytes(const rl_j_class *cls, uint64_t n);
+
+/** @brief Whether r is the start of an allocated object (bounds and alignment checked). */
+bool jobj_is_object(rl_j_ref r);
+/** @brief Runs a full collection for e (NULL from a thread with no environment); false when another thread ran one. */
+bool jobj_collect(rl_j_env *e);
+
+/** @brief Registers e (priv set by the caller) for the handshake, interrupts and a lock id; starts outside Java code.
+ * Returns 0, or -1 when the ids or memory run out. */
+int jobj_env_add(rl_j_env *e);
+void jobj_env_remove(rl_j_env *e);
+/** @brief The registered environment whose lock id or Thread object is given, NULL when none. */
+rl_j_env *jobj_env_by_lock_id(uint32_t id);
+rl_j_env *jobj_env_by_thread(rl_j_ref thread);
+
+/** @brief Keeps r alive across allocations made by jobj's own C code, until jobj_unpin; e may be NULL (no effect). */
+static inline void jobj_pin(rl_j_env *e, rl_j_ref r)
+{
+    if (e && e->priv->pin_count < JOBJ_PINS)
+        e->priv->pins[e->priv->pin_count++] = r;
+}
+
+static inline void jobj_unpin(rl_j_env *e, uint32_t n)
+{
+    if (e)
+        e->priv->pin_count -= n < e->priv->pin_count ? n : e->priv->pin_count;
+}
+
+/** @brief The monitor record of an inflated lock word's index. */
+jobj_monitor *jobj_monitor_at(uint32_t index);
+/** @brief Frees the monitor record at index (the sweep). */
+void jobj_monitor_free(uint32_t index);
+/** @brief Whether the monitor at index has no owner, waiter or contender (the sweep may deflate it). */
+bool jobj_monitor_idle(uint32_t index);
 
 /** @brief Whether an instance of s is assignable to t (JVM checkcast rules). */
 bool jobj_assignable(const rl_j_class *s, const rl_j_class *t);
@@ -178,10 +306,26 @@ static inline void jobj_set32(rl_j_ref r, uint32_t off, uint32_t v) { memcpy(job
 bool jobj_map_get(const jobj_map *m, uint32_t key, uint64_t *val);
 bool jobj_map_put(jobj_map *m, uint32_t key, uint64_t val);
 void jobj_map_del(jobj_map *m, uint32_t key);
+/** @brief Removes every entry whose key keep rejects, calling drop (when not NULL) with its value first. */
+void jobj_map_filter(jobj_map *m, bool (*keep)(uint32_t key), void (*drop)(uint64_t val));
+/** @brief Drops intern table entries the collection did not mark (the intern table is weak). */
+void jobj_intern_sweep(bool (*live)(rl_j_ref r));
 
 /** @brief Decodes length bytes of modified UTF-8 into out (room for length units); returns the unit count. Also
  * takes standard 4-byte UTF-8 as a surrogate pair; a malformed byte decodes as U+FFFD. */
 uint32_t jobj_mutf8_decode(const char *bytes, uint32_t length, uint16_t *out);
+/** @brief Stops every other registered thread at a safepoint for a collection by e (NULL: a thread with no
+ * environment); jobj_world_start lets them go. */
+void jobj_world_stop(rl_j_env *e);
+void jobj_world_start(void);
+/** @brief Takes a pending interrupt of e: clears it and throws InterruptedException; false when none. */
+bool jobj_take_interrupt(rl_j_env *e);
+/** @brief Parks e outside Java code until the host clock reaches deadline_ns, an unpark or an interrupt; true when
+ * e was interrupted. */
+bool jobj_sleep_until(rl_j_env *e, uint64_t deadline_ns);
+/** @brief The host clock deadline for a Java timeout of ms and ns from now; UINT64_MAX when it overflows. */
+uint64_t jobj_deadline(int64_t ms, int32_t ns);
+
 /** @brief Bytes of the modified UTF-8 form of count units, without a terminator. */
 size_t jobj_mutf8_length(const uint16_t *chars, uint32_t count);
 /** @brief String.hashCode of count units. */

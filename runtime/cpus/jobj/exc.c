@@ -29,7 +29,9 @@ void rl_j_throw_new(rl_j_env *e, const rl_j_class *cls, const char *msg)
     if (!x)
         return;
     if (msg && jobj_g.lib->throwable_message) {
+        jobj_pin(e, x);
         rl_j_ref s = rl_j_string_mutf8(e, msg, (uint32_t)strlen(msg));
+        jobj_unpin(e, 1);
         if (!s) {
             jobj_free(x);
             return;
