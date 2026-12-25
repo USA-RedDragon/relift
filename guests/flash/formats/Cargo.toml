@@ -1,0 +1,20 @@
+[package]
+name = "relift-flash-formats"
+description = "The Flash SWF format over Ruffle's swf crate: the header, the code units relift lifts (AVM1 action blocks with their owner, ABC files), embedded SWFs, imports and the census of features that load code at run time; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+swf = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

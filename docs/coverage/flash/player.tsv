@@ -1,0 +1,24 @@
+# title: Flash Player behaviors outside the instruction sets
+# source: Flash Player API areas as Ruffle's core implements them (ruffle core/src), retrieved 2026-12-25
+# scope: One row per player area the guest must provide. Every entry is missing.
+id	name	group
+display.list	Display list, depths, timelines and scenes	Graphics
+display.shapes	Shapes and morph shapes (tessellated meshes)	Graphics
+display.bitmaps	Bitmaps and BitmapData	Graphics
+display.text	Static, dynamic and input text, device and embedded fonts	Graphics
+display.filters	Filters and blend modes	Graphics
+display.stage3d	Stage3D and AGAL shaders	Graphics
+display.pixelbender	Pixel Bender shaders	Graphics
+video.codecs	Video: H.263, VP6, Screen, H.264	Video
+audio.mixer	Sound mixing and stream sound	Audio
+audio.codecs	Audio codecs: ADPCM, MP3, Nellymoser, AAC, PCM	Audio
+input.keyboard	Keyboard events and Key	Input
+input.mouse	Mouse, buttons and drag	Input
+input.touch	Touch and gestures	Input
+system.saves	SharedObject saves	System
+system.timers	Frame rate, timers and enterFrame	System
+system.loading	Loading SWFs: embedded, imported, loadBytes capture	System
+system.net	URLLoader, LocalConnection, sockets	System
+system.externalinterface	ExternalInterface and fscommand	System
+avm2.builtins	AVM2 builtin classes (playerglobal)	Builtins
+avm1.builtins	AVM1 builtin objects	Builtins

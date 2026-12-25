@@ -1,0 +1,104 @@
+# title: AVM1 action codes
+# source: SWF File Format Specification 19 and ActionScript Virtual Machine 2 Overview (Adobe, public); codes as Ruffle's swf crate 0.5.0 names them (src/tag_code.rs, src/avm1/opcode.rs, src/avm2/opcode.rs), retrieved 2026-12-25
+# scope: Every AVM1 action code the swf crate reads, lifted by a future cpus/avm1. Every entry is missing.
+id	name	group
+0x00	End	Control flow
+0x04	NextFrame	Timeline and player
+0x05	PreviousFrame	Timeline and player
+0x06	Play	Timeline and player
+0x07	Stop	Timeline and player
+0x08	ToggleQuality	Timeline and player
+0x09	StopSounds	Timeline and player
+0x0a	Add	Arithmetic, strings and comparison
+0x0b	Subtract	Arithmetic, strings and comparison
+0x0c	Multiply	Arithmetic, strings and comparison
+0x0d	Divide	Arithmetic, strings and comparison
+0x0e	Equals	Arithmetic, strings and comparison
+0x0f	Less	Arithmetic, strings and comparison
+0x10	And	Arithmetic, strings and comparison
+0x11	Or	Arithmetic, strings and comparison
+0x12	Not	Arithmetic, strings and comparison
+0x13	StringEquals	Arithmetic, strings and comparison
+0x14	StringLength	Arithmetic, strings and comparison
+0x15	StringExtract	Arithmetic, strings and comparison
+0x17	Pop	Objects and variables
+0x18	ToInteger	Arithmetic, strings and comparison
+0x1c	GetVariable	Objects and variables
+0x1d	SetVariable	Objects and variables
+0x20	SetTarget2	Timeline and player
+0x21	StringAdd	Arithmetic, strings and comparison
+0x22	GetProperty	Objects and variables
+0x23	SetProperty	Objects and variables
+0x24	CloneSprite	Timeline and player
+0x25	RemoveSprite	Timeline and player
+0x26	Trace	Timeline and player
+0x27	StartDrag	Timeline and player
+0x28	EndDrag	Control flow
+0x29	StringLess	Arithmetic, strings and comparison
+0x2a	Throw	Control flow
+0x2b	CastOp	Objects and variables
+0x2c	ImplementsOp	Objects and variables
+0x30	RandomNumber	Arithmetic, strings and comparison
+0x31	MBStringLength	Arithmetic, strings and comparison
+0x32	CharToAscii	Arithmetic, strings and comparison
+0x33	AsciiToChar	Arithmetic, strings and comparison
+0x34	GetTime	Timeline and player
+0x35	MBStringExtract	Arithmetic, strings and comparison
+0x36	MBCharToAscii	Arithmetic, strings and comparison
+0x37	MBAsciiToChar	Arithmetic, strings and comparison
+0x3a	Delete	Objects and variables
+0x3b	Delete2	Objects and variables
+0x3c	DefineLocal	Objects and variables
+0x3d	CallFunction	Objects and variables
+0x3e	Return	Control flow
+0x3f	Modulo	Arithmetic, strings and comparison
+0x40	NewObject	Objects and variables
+0x41	DefineLocal2	Objects and variables
+0x42	InitArray	Objects and variables
+0x43	InitObject	Objects and variables
+0x44	TypeOf	Arithmetic, strings and comparison
+0x45	TargetPath	Objects and variables
+0x46	Enumerate	Objects and variables
+0x47	Add2	Arithmetic, strings and comparison
+0x48	Less2	Arithmetic, strings and comparison
+0x49	Equals2	Arithmetic, strings and comparison
+0x4a	ToNumber	Arithmetic, strings and comparison
+0x4b	ToString	Arithmetic, strings and comparison
+0x4c	PushDuplicate	Objects and variables
+0x4d	StackSwap	Objects and variables
+0x4e	GetMember	Objects and variables
+0x4f	SetMember	Objects and variables
+0x50	Increment	Arithmetic, strings and comparison
+0x51	Decrement	Arithmetic, strings and comparison
+0x52	CallMethod	Objects and variables
+0x53	NewMethod	Objects and variables
+0x54	InstanceOf	Objects and variables
+0x55	Enumerate2	Objects and variables
+0x60	BitAnd	Arithmetic, strings and comparison
+0x61	BitOr	Arithmetic, strings and comparison
+0x62	BitXor	Arithmetic, strings and comparison
+0x63	BitLShift	Arithmetic, strings and comparison
+0x64	BitRShift	Arithmetic, strings and comparison
+0x65	BitURShift	Arithmetic, strings and comparison
+0x66	StrictEquals	Arithmetic, strings and comparison
+0x67	Greater	Arithmetic, strings and comparison
+0x68	StringGreater	Arithmetic, strings and comparison
+0x69	Extends	Objects and variables
+0x81	GotoFrame	Timeline and player
+0x83	GetUrl	Timeline and player
+0x87	StoreRegister	Objects and variables
+0x88	ConstantPool	Objects and variables
+0x8a	WaitForFrame	Timeline and player
+0x8b	SetTarget	Timeline and player
+0x8c	GotoLabel	Timeline and player
+0x8d	WaitForFrame2	Timeline and player
+0x8e	DefineFunction2	Control flow
+0x8f	Try	Control flow
+0x94	With	Control flow
+0x96	Push	Objects and variables
+0x99	Jump	Control flow
+0x9a	GetUrl2	Timeline and player
+0x9b	DefineFunction	Control flow
+0x9d	If	Control flow
+0x9e	Call	Control flow
+0x9f	GotoFrame2	Timeline and player

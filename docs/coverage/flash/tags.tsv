@@ -1,0 +1,74 @@
+# title: SWF tag codes
+# source: SWF File Format Specification 19 and ActionScript Virtual Machine 2 Overview (Adobe, public); codes as Ruffle's swf crate 0.5.0 names them (src/tag_code.rs, src/avm1/opcode.rs, src/avm2/opcode.rs), retrieved 2026-12-25
+# scope: Every tag code the swf crate reads. The flash guest is not on main yet: every entry is missing.
+id	name	group
+tag.0	End	Metadata and control
+tag.1	ShowFrame	Display list
+tag.2	DefineShape	Shapes
+tag.4	PlaceObject	Display list
+tag.5	RemoveObject	Display list
+tag.6	DefineBits	Bitmaps
+tag.7	DefineButton	Buttons
+tag.8	JpegTables	Bitmaps
+tag.9	SetBackgroundColor	Metadata and control
+tag.10	DefineFont	Text and fonts
+tag.11	DefineText	Text and fonts
+tag.12	DoAction	Code: AVM1
+tag.13	DefineFontInfo	Text and fonts
+tag.14	DefineSound	Sound
+tag.15	StartSound	Sound
+tag.17	DefineButtonSound	Sound
+tag.18	SoundStreamHead	Sound
+tag.19	SoundStreamBlock	Sound
+tag.20	DefineBitsLossless	Bitmaps
+tag.21	DefineBitsJpeg2	Bitmaps
+tag.22	DefineShape2	Shapes
+tag.23	DefineButtonCxform	Buttons
+tag.24	Protect	Metadata and control
+tag.26	PlaceObject2	Display list
+tag.28	RemoveObject2	Display list
+tag.32	DefineShape3	Shapes
+tag.33	DefineText2	Text and fonts
+tag.34	DefineButton2	Buttons
+tag.35	DefineBitsJpeg3	Bitmaps
+tag.36	DefineBitsLossless2	Bitmaps
+tag.37	DefineEditText	Text and fonts
+tag.39	DefineSprite	Display list
+tag.40	NameCharacter	Metadata and control
+tag.41	ProductInfo	Metadata and control
+tag.43	FrameLabel	Display list
+tag.45	SoundStreamHead2	Sound
+tag.46	DefineMorphShape	Shapes
+tag.48	DefineFont2	Text and fonts
+tag.56	ExportAssets	Metadata and control
+tag.57	ImportAssets	Metadata and control
+tag.58	EnableDebugger	Metadata and control
+tag.59	DoInitAction	Code: AVM1
+tag.60	DefineVideoStream	Video
+tag.61	VideoFrame	Video
+tag.62	DefineFontInfo2	Text and fonts
+tag.63	DebugId	Metadata and control
+tag.64	EnableDebugger2	Metadata and control
+tag.65	ScriptLimits	Metadata and control
+tag.66	SetTabIndex	Metadata and control
+tag.69	FileAttributes	Metadata and control
+tag.70	PlaceObject3	Display list
+tag.71	ImportAssets2	Metadata and control
+tag.72	DoAbc	Code: AVM2
+tag.73	DefineFontAlignZones	Text and fonts
+tag.74	CsmTextSettings	Text and fonts
+tag.75	DefineFont3	Text and fonts
+tag.76	SymbolClass	Metadata and control
+tag.77	Metadata	Metadata and control
+tag.78	DefineScalingGrid	Display list
+tag.82	DoAbc2	Code: AVM2
+tag.83	DefineShape4	Shapes
+tag.84	DefineMorphShape2	Shapes
+tag.86	DefineSceneAndFrameLabelData	Display list
+tag.87	DefineBinaryData	Metadata and control
+tag.88	DefineFontName	Text and fonts
+tag.89	StartSound2	Sound
+tag.90	DefineBitsJpeg4	Bitmaps
+tag.91	DefineFont4	Text and fonts
+tag.93	EnableTelemetry	Metadata and control
+tag.94	PlaceObject4	Display list

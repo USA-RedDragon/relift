@@ -1,0 +1,171 @@
+# title: AVM2 instructions
+# source: SWF File Format Specification 19 and ActionScript Virtual Machine 2 Overview (Adobe, public); codes as Ruffle's swf crate 0.5.0 names them (src/tag_code.rs, src/avm1/opcode.rs, src/avm2/opcode.rs), retrieved 2026-12-25
+# scope: Every AVM2 opcode the swf crate reads, lifted by cpus/avm2. Every entry is missing until the lifter lands.
+id	name	group
+0xa0	Add	Arithmetic and comparison
+0xc5	AddI	Arithmetic and comparison
+0x53	ApplyType	Calls and construction
+0x86	AsType	Types and conversion
+0x87	AsTypeLate	Types and conversion
+0xa8	BitAnd	Arithmetic and comparison
+0x97	BitNot	Arithmetic and comparison
+0xa9	BitOr	Arithmetic and comparison
+0xaa	BitXor	Arithmetic and comparison
+0x01	Bkpt	Debug
+0xf2	BkptLine	Debug
+0x41	Call	Calls and construction
+0x43	CallMethod	Calls and construction
+0x46	CallProperty	Calls and construction
+0x4c	CallPropLex	Calls and construction
+0x4f	CallPropVoid	Calls and construction
+0x44	CallStatic	Calls and construction
+0x45	CallSuper	Calls and construction
+0x4e	CallSuperVoid	Calls and construction
+0x78	CheckFilter	Properties and slots
+0x80	Coerce	Types and conversion
+0x82	CoerceA	Types and conversion
+0x81	CoerceB	Types and conversion
+0x84	CoerceD	Types and conversion
+0x83	CoerceI	Types and conversion
+0x89	CoerceO	Types and conversion
+0x85	CoerceS	Types and conversion
+0x88	CoerceU	Types and conversion
+0x42	Construct	Calls and construction
+0x4a	ConstructProp	Calls and construction
+0x49	ConstructSuper	Calls and construction
+0x76	ConvertB	Types and conversion
+0x75	ConvertD	Types and conversion
+0x73	ConvertI	Types and conversion
+0x77	ConvertO	Types and conversion
+0x70	ConvertS	Types and conversion
+0x74	ConvertU	Types and conversion
+0xef	Debug	Debug
+0xf1	DebugFile	Debug
+0xf0	DebugLine	Debug
+0x94	DecLocal	Arithmetic and comparison
+0xc3	DecLocalI	Arithmetic and comparison
+0x93	Decrement	Arithmetic and comparison
+0xc1	DecrementI	Arithmetic and comparison
+0x6a	DeleteProperty	Properties and slots
+0xa3	Divide	Arithmetic and comparison
+0x2a	Dup	Stack and locals
+0x06	Dxns	Types and conversion
+0x07	DxnsLate	Types and conversion
+0xab	Equals	Arithmetic and comparison
+0x72	EscXAttr	Types and conversion
+0x71	EscXElem	Types and conversion
+0x5f	FindDef	Properties and slots
+0x5e	FindProperty	Properties and slots
+0x5d	FindPropStrict	Properties and slots
+0x59	GetDescendants	Properties and slots
+0x64	GetGlobalScope	Properties and slots
+0x6e	GetGlobalSlot	Properties and slots
+0x60	GetLex	Properties and slots
+0x62	GetLocal	Properties and slots
+0xd0	GetLocal0	Properties and slots
+0xd1	GetLocal1	Properties and slots
+0xd2	GetLocal2	Properties and slots
+0xd3	GetLocal3	Properties and slots
+0x67	GetOuterScope	Properties and slots
+0x66	GetProperty	Properties and slots
+0x65	GetScopeObject	Properties and slots
+0x6c	GetSlot	Properties and slots
+0x04	GetSuper	Properties and slots
+0xb0	GreaterEquals	Arithmetic and comparison
+0xaf	GreaterThan	Arithmetic and comparison
+0x1f	HasNext	Properties and slots
+0x32	HasNext2	Properties and slots
+0x13	IfEq	Control flow
+0x12	IfFalse	Control flow
+0x18	IfGe	Control flow
+0x17	IfGt	Control flow
+0x16	IfLe	Control flow
+0x15	IfLt	Control flow
+0x14	IfNe	Control flow
+0x0f	IfNge	Control flow
+0x0e	IfNgt	Control flow
+0x0d	IfNle	Control flow
+0x0c	IfNlt	Control flow
+0x19	IfStrictEq	Control flow
+0x1a	IfStrictNe	Control flow
+0x11	IfTrue	Control flow
+0xb4	In	Properties and slots
+0x92	IncLocal	Arithmetic and comparison
+0xc2	IncLocalI	Arithmetic and comparison
+0x91	Increment	Arithmetic and comparison
+0xc0	IncrementI	Arithmetic and comparison
+0x68	InitProperty	Properties and slots
+0xb1	InstanceOf	Types and conversion
+0xb2	IsType	Types and conversion
+0xb3	IsTypeLate	Types and conversion
+0x10	Jump	Control flow
+0x08	Kill	Stack and locals
+0x09	Label	Control flow
+0xae	LessEquals	Arithmetic and comparison
+0xad	LessThan	Arithmetic and comparison
+0x38	Lf32	Domain memory
+0x39	Lf64	Domain memory
+0x36	Li16	Domain memory
+0x37	Li32	Domain memory
+0x35	Li8	Domain memory
+0x1b	LookupSwitch	Control flow
+0xa5	LShift	Arithmetic and comparison
+0xa4	Modulo	Arithmetic and comparison
+0xa2	Multiply	Arithmetic and comparison
+0xc7	MultiplyI	Arithmetic and comparison
+0x90	Negate	Arithmetic and comparison
+0xc4	NegateI	Arithmetic and comparison
+0x57	NewActivation	Objects
+0x56	NewArray	Objects
+0x5a	NewCatch	Objects
+0x58	NewClass	Calls and construction
+0x40	NewFunction	Calls and construction
+0x55	NewObject	Objects
+0x1e	NextName	Properties and slots
+0x23	NextValue	Properties and slots
+0x02	Nop	Stack and locals
+0x96	Not	Arithmetic and comparison
+0x29	Pop	Stack and locals
+0x1d	PopScope	Stack and locals
+0x24	PushByte	Stack and locals
+0x2f	PushDouble	Stack and locals
+0x27	PushFalse	Stack and locals
+0x2d	PushInt	Stack and locals
+0x31	PushNamespace	Stack and locals
+0x28	PushNaN	Stack and locals
+0x20	PushNull	Stack and locals
+0x30	PushScope	Stack and locals
+0x25	PushShort	Stack and locals
+0x2c	PushString	Stack and locals
+0x26	PushTrue	Stack and locals
+0x2e	PushUint	Stack and locals
+0x21	PushUndefined	Stack and locals
+0x1c	PushWith	Stack and locals
+0x48	ReturnValue	Control flow
+0x47	ReturnVoid	Control flow
+0xa6	RShift	Arithmetic and comparison
+0x6f	SetGlobalSlot	Properties and slots
+0x63	SetLocal	Properties and slots
+0xd4	SetLocal0	Properties and slots
+0xd5	SetLocal1	Properties and slots
+0xd6	SetLocal2	Properties and slots
+0xd7	SetLocal3	Properties and slots
+0x61	SetProperty	Properties and slots
+0x6d	SetSlot	Properties and slots
+0x05	SetSuper	Properties and slots
+0x3d	Sf32	Domain memory
+0x3e	Sf64	Domain memory
+0x3b	Si16	Domain memory
+0x3c	Si32	Domain memory
+0x3a	Si8	Domain memory
+0xac	StrictEquals	Arithmetic and comparison
+0xa1	Subtract	Arithmetic and comparison
+0xc6	SubtractI	Arithmetic and comparison
+0x2b	Swap	Stack and locals
+0x50	Sxi1	Domain memory
+0x52	Sxi16	Domain memory
+0x51	Sxi8	Domain memory
+0x03	Throw	Control flow
+0xf3	Timestamp	Debug
+0x95	TypeOf	Types and conversion
+0xa7	URShift	Arithmetic and comparison

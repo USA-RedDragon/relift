@@ -101,6 +101,7 @@ guests/android/formats	android	DEX files
 guests/android/formats	android	Native ABIs	
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
+guests/flash/formats	-		SWF format reader and census: the flash guest has no lifter or runtime yet, so no area measures it
 guests/odyssey2/formats	odyssey2	Cartridge image	
 guests/odyssey2/tools	-		command line tool over the formats crate
 guests/channelf/formats	channelf	Cartridge image	

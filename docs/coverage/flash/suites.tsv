@@ -1,0 +1,4 @@
+# title: Flash conformance suites
+# source: Ruffle tests (MIT OR Apache-2.0), https://github.com/ruffle-rs/ruffle/tree/8ac301c9348f11229d988b301eec4727d758e2fe/tests/tests/swfs
+# scope: Ruffle's own test movies with expected traces, run as an oracle outside the repo; not run yet.
+suite	source	license	status	runs	results	note

@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of flash feeds
+# source: relift: the groups are the tables' own; the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: AVM1|AVM2
+area	kind	table	groups
+SWF tags	formats	tags	*
+AVM1 actions	cpu	avm1	*
+AVM2 instructions	cpu	avm2	*
+Graphics and video	gpu	player	Graphics|Video
+Audio	audio	player	Audio
+Input	input	player	Input
+Player services	os	player	System	Kernel calls
+Player builtin classes	os	player	Builtins	OS libraries and frameworks

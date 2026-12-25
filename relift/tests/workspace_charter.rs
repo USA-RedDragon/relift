@@ -86,6 +86,7 @@ const STANDALONE: &[&str] = &[
     "relift-emit-wasm",
     "relift-wasm",
     "relift-wasm-formats",
+    "relift-flash-formats",
     "relift-android-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
@@ -772,6 +773,13 @@ const CHARTERS: &[Charter] = &[
             "wasmparser",
         ],
         dev: &["relift-cache", "relift-proc", "serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-flash-formats",
+        why: "the Flash SWF format over Ruffle's swf crate: header, AVM1 action blocks with their owner, ABC files, embedded SWFs, imports and the census of run-time code loads; reads bytes only",
+        normal: &["swf"],
+        dev: NONE,
         build: NONE,
     },
     Charter {
@@ -3046,10 +3054,13 @@ fn no_ios_build_links_the_code_generator() {
     report("the code generator on iOS", broken);
 }
 
-/// Guest folders whose names are also host targets: for them only crate
-/// names (`relift_<name>`, `relift_<name>_*`) are needles, since the command
-/// packages for those hosts.
-const HOST_WORDS: &[&str] = &["android", "ios", "linux", "macos", "wasm", "windows"];
+/// Guest folders whose names are also ordinary words in the command: host
+/// targets it packages for, and `flash` (flash memory: save chips, a
+/// debugging setting). For them only crate names (`relift_<name>`,
+/// `relift_<name>_*`) are needles.
+const HOST_WORDS: &[&str] = &[
+    "android", "flash", "ios", "linux", "macos", "wasm", "windows",
+];
 
 /// The guest words each file under `relift/src` spells today, path
 /// included. A ceiling equals its count; moving a guest's stage out lowers
@@ -3222,6 +3233,19 @@ fn relift_src_names_no_guest() {
         guest_words("use relift_stage::Toolkit; linux_host()", &words, &crates),
         0,
         "control: a clean line is counted"
+    );
+    assert!(
+        crates.contains("flash") && !words.contains("flash"),
+        "control: flash is not a crate-only needle"
+    );
+    assert_eq!(
+        guest_words(
+            "(b\"FLASH1M_V\", \"Flash 128K\"); present.flash; use relift_flash_formats::parse;",
+            &words,
+            &crates
+        ),
+        1,
+        "control: a plain flash word counts, or the relift_flash crate does not"
     );
     let src = Path::new(ROOT).join("relift/src");
     let mut files = Vec::new();
