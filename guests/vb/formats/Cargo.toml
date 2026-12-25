@@ -1,0 +1,21 @@
+[package]
+name = "relift-vb-formats"
+description = "Virtual Boy cartridge format: ROM size and mirroring, the header before the vector table (Shift-JIS title, maker, game code, version), the reset and interrupt vectors, synthetic images; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+encoding_rs = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

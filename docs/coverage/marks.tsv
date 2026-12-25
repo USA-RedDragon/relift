@@ -266,3 +266,6 @@ runtime/guests/trs80/trs80.c	coverage	trs80/modes	map.model1 map.model3 map.mode
 runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.500 cassette.1500
 runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
 relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm
+guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.title header.reserved header.maker header.game_code header.version vector.fe00 vector.fe10 vector.fe20 vector.fe30 vector.fe40 vector.ff60 vector.ff80 vector.ff90 vector.ffa0 vector.ffb0 vector.ffc0 vector.ffd0 vector.fff0
+guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
+guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date

@@ -1,0 +1,24 @@
+# title: Virtual Boy cartridge image: ROM size and mirroring, the header before the vector table, and the vector slots
+# source: Planet Virtual Boy, Sacred Tech Scroll (cartridge ROM, header and interrupt sections), https://www.planetvb.com/content/downloads/documents/stsvb.html (retrieved 2026-12-25; facts only)
+# scope: The ROM image as the CPU sees it: size, mirroring, every header field and every vector slot. Cartridge SRAM and the expansion area are not tabled: no code reads them yet.
+id	name	group
+rom.size	ROM size: a power of two up to 16 MiB	ROM
+rom.mirror	ROM mirrored through 0x07000000 to 0x07FFFFFF	ROM
+header.title	Title at end-0x220 (20 bytes, Shift-JIS)	Header
+header.reserved	Reserved at end-0x20C (5 bytes)	Header
+header.maker	Maker code at end-0x207 (2 bytes)	Header
+header.game_code	Game code at end-0x205 (4 bytes)	Header
+header.version	Version at end-0x201 (1.x)	Header
+vector.fe00	Vector 0xFFFFFE00: game pad	Vectors
+vector.fe10	Vector 0xFFFFFE10: timer	Vectors
+vector.fe20	Vector 0xFFFFFE20: game pak	Vectors
+vector.fe30	Vector 0xFFFFFE30: link port	Vectors
+vector.fe40	Vector 0xFFFFFE40: VIP	Vectors
+vector.ff60	Vector 0xFFFFFF60: floating-point exception	Vectors
+vector.ff80	Vector 0xFFFFFF80: divide by zero	Vectors
+vector.ff90	Vector 0xFFFFFF90: illegal opcode	Vectors
+vector.ffa0	Vector 0xFFFFFFA0: trap 0x0-0xF	Vectors
+vector.ffb0	Vector 0xFFFFFFB0: trap 0x10-0x1F	Vectors
+vector.ffc0	Vector 0xFFFFFFC0: address trap	Vectors
+vector.ffd0	Vector 0xFFFFFFD0: duplexed exception	Vectors
+vector.fff0	Vector 0xFFFFFFF0: reset	Vectors

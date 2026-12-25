@@ -3816,6 +3816,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pcfx-formats"
+version = "0.0.0"
+dependencies = [
+ "encoding_rs",
+ "rcue",
+ "relift-cache",
+]
+
+[[package]]
+name = "relift-pcfx-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-pcfx-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-pokemini-formats"
 version = "0.0.0"
 
@@ -4206,6 +4226,24 @@ dependencies = [
  "relift-cache",
  "relift-proc",
  "relift-trs80-formats",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-vb-formats"
+version = "0.0.0"
+dependencies = [
+ "encoding_rs",
+]
+
+[[package]]
+name = "relift-vb-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-vb-formats",
  "serde_json",
 ]
 

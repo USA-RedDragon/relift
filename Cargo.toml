@@ -114,6 +114,8 @@ relift-samcoupe-formats = { path = "guests/samcoupe/formats" }
 relift-enterprise-formats = { path = "guests/enterprise/formats" }
 relift-jaguar-formats = { path = "guests/jaguar/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
+relift-vb-formats = { path = "guests/vb/formats" }
+relift-pcfx-formats = { path = "guests/pcfx/formats" }
 relift-vectrex-formats = { path = "guests/vectrex/formats" }
 relift-pokemini-formats = { path = "guests/pokemini/formats" }
 relift-emit = { path = "core/emit" }

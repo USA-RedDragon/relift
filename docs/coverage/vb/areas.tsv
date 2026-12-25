@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of vb feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: V810
+area	kind	table	groups
+Cartridge image	formats	formats	*
+V810 instructions	cpu	-	-
+Graphics: VIP	gpu	-	-
+Audio: VSU	audio	-	-
+Input: game pad	input	-	-
+Hardware: timer, link port, wait control	registers	-	-
+System software: none, the console has no BIOS	os	-	-

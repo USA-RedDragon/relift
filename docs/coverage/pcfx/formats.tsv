@@ -1,0 +1,20 @@
+# title: PC-FX disc image: containers, track table and the boot record
+# source: pcfxtools pcfx-cdlink (MIT), https://bitbucket.org/trap15/pcfxtools/src/master/pcfx-cdlink.c, and rcheevos rc_hash_disc.c (MIT), https://github.com/RetroAchievements/rcheevos (retrieved 2026-12-25; facts only)
+# scope: The image containers, the track table and every field of the boot record. CHD is not read. The boot code in the rest of sector 0 is not tabled: the firmware does not run it.
+id	name	group
+disc.cue	BIN/CUE images (BINARY files, MODE1/2048, MODE1/2352, MODE2/2352, AUDIO)	Disc
+disc.iso	Cooked single-track ISO (2048-byte sectors)	Disc
+disc.raw	Raw single-track BIN (2352-byte sectors)	Disc
+disc.toc	Track table and TOC (absolute frames = LBA + 150)	Disc
+boot.id	Sector 0 identifier PC-FX:Hu_CD-ROM, on the first data track that has it	Boot record
+boot.title	Title at 0x00 of sector 1 (32 bytes, Shift-JIS)	Boot record
+boot.sector	Program first sector at 0x20, relative to the track	Boot record
+boot.count	Program length in sectors at 0x24	Boot record
+boot.load	Load address at 0x28	Boot record
+boot.entry	Entry address at 0x2C	Boot record
+boot.maker_id	Maker id at 0x30 (4 bytes)	Boot record
+boot.maker	Maker name at 0x34 (60 bytes)	Boot record
+boot.volume	Volume number at 0x70	Boot record
+boot.version	Version at 0x74	Boot record
+boot.country	Country at 0x76	Boot record
+boot.date	Date at 0x78 (8 ASCII digits)	Boot record

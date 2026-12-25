@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of pcfx feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: V810
+area	kind	table	groups
+Disc image	formats	formats	*
+V810 instructions	cpu	-	-
+Graphics: HuC6270, HuC6261, KING, Rainbow	gpu	-	-
+Audio: SoundBox, ADPCM, CD-DA	audio	-	-
+Input: pads and mouse	input	-	-
+Hardware: interrupt controller, timer, CD, backup RAM	registers	-	-
+BIOS calls	os	-	-
