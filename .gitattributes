@@ -71,6 +71,8 @@ cpus/m68k/src/lift/generated/*.rs linguist-generated=true
 cpus/m68k/src/lift/generated/mod.rs -linguist-generated
 cpus/m68k/src/lift/generated070/*.rs linguist-generated=true
 cpus/m68k/src/lift/generated070/mod.rs -linguist-generated
+cpus/m68k/src/lift/generated008/*.rs linguist-generated=true
+cpus/m68k/src/lift/generated008/mod.rs -linguist-generated
 guests/sms/formats/bios/*/*.bin binary
 guests/sms/formats/bios/*/*.rom binary
 guests/sms/formats/bios/*/LICENSE -text

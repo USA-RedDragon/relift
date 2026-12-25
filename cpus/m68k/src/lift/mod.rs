@@ -13,7 +13,8 @@
 //!
 //! The guest lifter names each lift by a block address:
 //!
-//! * an instruction at its 24-bit address (its 32-bit address on the
+//! * an instruction at its 24-bit address (its 20-bit address on the
+//!   MC68008, with the 68000's names; its 32-bit address on the
 //!   SCC68070, whose names are the ones below with the fields 8 bits
 //!   higher: [`Variant::site_addr`], [`Variant::xsite_addr`],
 //!   [`Variant::entry`]);
@@ -39,6 +40,7 @@
 //! memory call the intrinsics [`STOP`], [`RESET`] and [`TAS`].
 
 mod generated;
+mod generated008;
 mod generated070;
 pub mod rt;
 mod tab;
@@ -95,8 +97,9 @@ pub const fn autovector(n: u8) -> u64 {
     ENTRY + 24 + n as u64
 }
 
-/// The member of the 68000 family the templates are for. The 68000's and
-/// the SCC68070's are generated; another needs its overlay after
+/// The member of the 68000 family the templates are for. The 68000's,
+/// the SCC68070's and the MC68008's are generated; another needs its
+/// overlay after
 /// `m68000.sail` (`cpus/m68k/gen/README.md`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Variant {
@@ -109,6 +112,10 @@ pub enum Variant {
     /// address that is never cut to 24 bits, 68010-style frames with a
     /// format word (`sail/m68070.sail`) and its own clocks.
     M68070,
+    /// The Motorola MC68008 (48-pin): the 68000 on an 8-bit data bus, so
+    /// every word access is two 4-clock byte cycles, and a 20-bit address
+    /// that wraps at 1 MB (`sail/m68008.sail`).
+    M68008,
 }
 
 /// A form: mask, value, the model's constructor, exception sites and the
@@ -123,6 +130,7 @@ impl Variant {
             Variant::M68000 => None,
             Variant::M68EC000 => Some("cpus/m68k/sail/m68ec000.sail"),
             Variant::M68070 => Some("cpus/m68k/sail/m68070.sail"),
+            Variant::M68008 => Some("cpus/m68k/sail/m68008.sail"),
         }
     }
 
@@ -132,8 +140,9 @@ impl Variant {
         self != Variant::M68EC000
     }
 
-    /// The bit where the kind of a block name starts: 24 on the 68000,
-    /// 32 on the SCC68070, whose instructions are at 32-bit addresses.
+    /// The bit where the kind of a block name starts: 24 on the 68000
+    /// and the MC68008, 32 on the SCC68070, whose instructions are at
+    /// 32-bit addresses.
     #[must_use]
     pub const fn shift(self) -> u32 {
         match self {
@@ -142,10 +151,14 @@ impl Variant {
         }
     }
 
-    /// The instruction address bits.
+    /// The instruction address bits: 24 on the 68000, 20 on the MC68008
+    /// (the 48-pin package's A0-A19), 32 on the SCC68070.
     #[must_use]
     pub const fn addr_mask(self) -> u64 {
-        (1 << self.shift()) - 1
+        match self {
+            Variant::M68008 => 0xF_FFFF,
+            _ => (1 << self.shift()) - 1,
+        }
     }
 
     /// The entry block of vector `v`.
@@ -184,8 +197,17 @@ impl Variant {
     fn forms(self) -> (&'static [Form], &'static [(u16, u16, GenFn)]) {
         match self {
             Variant::M68070 => (generated070::FORMS, generated070::EXC_FORMS),
+            Variant::M68008 => (generated008::FORMS, generated008::EXC_FORMS),
             _ => (FORMS, EXC_FORMS),
         }
+    }
+
+    /// The form of operation word `word` in its generated templates: the
+    /// mask of fixed bits, their value and the model's constructor.
+    #[must_use]
+    pub fn form_of(self, word: u16) -> (u16, u16, &'static str) {
+        let f = self.form(word);
+        (f.0, f.1, f.2)
     }
 
     fn form(self, word: u16) -> &'static Form {
@@ -194,6 +216,11 @@ impl Variant {
                 static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
                 let t = TABLE.get_or_init(|| crate::decode::table_of(generated070::FORMS));
                 &generated070::FORMS[usize::from(t[usize::from(word)])]
+            }
+            Variant::M68008 => {
+                static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+                let t = TABLE.get_or_init(|| crate::decode::table_of(generated008::FORMS));
+                &generated008::FORMS[usize::from(t[usize::from(word)])]
             }
             _ => &FORMS[usize::from(crate::decode(word).0)],
         }
@@ -344,7 +371,8 @@ fn konst(b: &Block, v: Value) -> Option<u64> {
 
 /// The exit of a block whose next PC is `next` (none: the template ended
 /// in a fault that stays on the instruction), with the next PC on the
-/// variant's address (`mask`: 24 bits on the 68000, 32 on the SCC68070).
+/// variant's address (`mask`: 24 bits on the 68000, 20 on the MC68008,
+/// 32 on the SCC68070).
 fn exit(b: &mut Builder, next: Option<Value>, flow: Flow, pc: u64, mask: u64) -> Exit {
     let next = match next {
         None => Next::Const(pc & mask),
@@ -395,8 +423,10 @@ fn run(
     code: HashMap<u32, u16>,
     take: Option<u32>,
     xtake: Option<u32>,
-    var: Variant,
+    opts: &Options,
 ) -> Result<(Builder, St), LiftError> {
+    let var = opts.variant;
+    let map = (var == Variant::M68008).then(|| opts.map.clone());
     let mask = var.addr_mask() as u32;
     let mut b = Builder::new(regs::file(), Width::W32, u64::from(pc));
     let mut probe = St::new(pc, code.clone(), take);
@@ -405,12 +435,14 @@ fn run(
     probe.xtake = xtake;
     probe.code_mask = mask;
     probe.variant = var;
+    probe.map.clone_from(&map);
     f(word, &mut b, &mut probe)?;
     let mut st = St::new(pc, code, take);
     st.mode = Bus::Io;
     st.xtake = xtake;
     st.code_mask = mask;
     st.variant = var;
+    st.map = map;
     f(word, &mut b, &mut st)?;
     st.finish(&mut b);
     Ok((b, st))
@@ -555,7 +587,15 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     if hi == 1 {
         let v = u8::try_from(low).map_err(|_| LiftError::Address(pc))?;
         let f = exc_form_of(var, 0x100 | u16::from(v)).ok_or(LiftError::Address(pc))?;
-        let (mut b, st) = run(f, 0x100 | u32::from(v), 0, HashMap::new(), None, xtake, var)?;
+        let (mut b, st) = run(
+            f,
+            0x100 | u32::from(v),
+            0,
+            HashMap::new(),
+            None,
+            xtake,
+            opts,
+        )?;
         let e = exit(&mut b, st.next, Flow::Jump, pc, amask);
         let mut block = b.finish(0, e);
         block.pc = pc;
@@ -583,7 +623,7 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         return Err(LiftError::Address(pc));
     }
     let code = words(bytes, low, amask as u32);
-    let (mut b, st) = run(template, u32::from(word), low, code, take, xtake, var)?;
+    let (mut b, st) = run(template, u32::from(word), low, code, take, xtake, opts)?;
     let len = 2 + st.ext_bytes();
     if usize::from(len) > bytes.len() & !1 {
         return Err(LiftError::Truncated(pc));

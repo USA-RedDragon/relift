@@ -8,7 +8,10 @@
 
 use std::collections::HashMap;
 
-use relift_ir::{BinOp, Builder, Endian, IoKind, Order, Reg, Value, Width};
+use relift_ir::interp::{eval_bin, eval_un};
+use relift_ir::{
+    AddrClass, BinOp, Builder, Endian, ExtKind, IoKind, IoMap, Op, Order, Reg, Value, Width,
+};
 
 use super::LiftError;
 use crate::regs::{self, CYC, PSTATE};
@@ -92,12 +95,16 @@ pub struct St {
     /// The first of the bus form's two passes: only the exception
     /// sites' guards, over plain loads (see [`Bus::Io`]).
     pub probe: bool,
-    /// The address bits of the instruction stream: 24 on the 68000, 32
-    /// on the SCC68070.
+    /// The address bits of the instruction stream: 24 on the 68000, 20
+    /// on the MC68008, 32 on the SCC68070.
     pub code_mask: u32,
     /// The CPU whose exception frames an exception the template takes
     /// stacks.
     pub variant: super::Variant,
+    /// The guest's address map on the MC68008, whose bus form splits a
+    /// word or long access into byte cycles unless its constant address
+    /// is memory in the map (none: every such access is split).
+    pub map: Option<IoMap>,
 }
 
 impl St {
@@ -131,6 +138,7 @@ impl St {
             probe: false,
             code_mask: 0xFF_FFFF,
             variant: super::Variant::M68000,
+            map: None,
         }
     }
 
@@ -195,11 +203,23 @@ impl St {
         }
     }
 
+    /// The clocks of the bus cycles of an access of `size` bytes: 4 a
+    /// word or byte and 8 a long on a 16-bit bus, 4 a byte on the
+    /// MC68008's 8-bit bus.
+    fn bus_cost(&self, size: u32) -> i64 {
+        match (self.variant, size) {
+            (super::Variant::M68008, n) => 4 * i64::from(n),
+            (_, 4) => 8,
+            _ => 4,
+        }
+    }
+
     /// Ticks up to the start of an access of `size` bytes under `g`. An
     /// unguarded access keeps its own bus cycle pending; a guarded one's
     /// cycle is the run-time clock the template charged under the same
     /// guard just before it, which stays pending past the ticks.
-    fn flush_access(&mut self, b: &mut Builder, size: u32, g: Option<Value>) {
+    /// Gives whether the access's cycles were such a run-time clock.
+    fn flush_access(&mut self, b: &mut Builder, size: u32, g: Option<Value>) -> bool {
         let own = match (g, self.tick_d.last()) {
             (Some(c), Some((_, Some(d)))) if *d == c => self.tick_d.pop(),
             _ => None,
@@ -208,8 +228,115 @@ impl St {
             Some(x) => {
                 self.flush(b, 0);
                 self.tick_d.push(x);
+                true
             }
-            None => self.flush(b, if size == 4 { 8 } else { 4 }),
+            None => {
+                self.flush(b, self.bus_cost(size));
+                false
+            }
+        }
+    }
+
+    /// Whether the bus form moves an access of `size` bytes at `addr` as
+    /// byte cycles: on the MC68008 a word is two and a long four, the
+    /// byte at the even address first and the rest upward, high byte to
+    /// low [UM 2.4 Figure 2-7, UM 4.1.1, UM 4.1.2]. An access stays whole
+    /// when its address is a constant that the guest's map gives as
+    /// memory, where no device sees the cycles.
+    fn byte_cycles(&self, b: &Builder, addr: Value, size: u32, write: bool) -> bool {
+        if self.variant != super::Variant::M68008 || size == 1 {
+            return false;
+        }
+        let Some(map) = &self.map else {
+            return true;
+        };
+        let class = |r: &relift_ir::IoRange| if write { r.write } else { r.read };
+        if map.default == AddrClass::Memory
+            && map.ranges.iter().all(|r| class(r) == AddrClass::Memory)
+        {
+            return false;
+        }
+        match konst_of(b, addr, 16) {
+            Some(a) => map.classify(a as u64, size, write, b.addr_width()) == AddrClass::Device,
+            None => true,
+        }
+    }
+
+    /// Byte `k` of an access at `addr` on the MC68008's 20 address lines.
+    fn byte_addr(b: &mut Builder, addr: Value, k: u32) -> Value {
+        if k == 0 {
+            return addr;
+        }
+        let w = b.width(addr);
+        let n = b.konst(w, u128::from(k));
+        let a = b.add(addr, n);
+        let m = b.konst(w, 0xF_FFFF);
+        b.and(a, m)
+    }
+
+    /// Ticks the 4 clocks of byte cycle `k` (1 on) of an access of
+    /// `size` bytes: a constant tick, or under `g` when the access's
+    /// cycles are a run-time clock (`own`).
+    fn byte_tick(&mut self, b: &mut Builder, size: u32, k: u32, own: bool, g: Option<Value>) {
+        match (own, g) {
+            (true, Some(c)) => b.tick_if(c, 4),
+            _ => self.flush(b, self.bus_cost(size) - 4 * i64::from(k)),
+        }
+    }
+
+    /// Takes the clocks of the byte cycles after the first, which
+    /// [`St::byte_tick`] ticked, out of the access's run-time clock.
+    fn byte_own_done(&mut self, b: &mut Builder, size: u32) {
+        if let Some((v, gd)) = self.tick_d.pop() {
+            let k = b.konst(b.width(v), u128::from(4 * (size - 1)));
+            let v = b.sub(v, k);
+            self.tick_d.push((v, gd));
+        }
+    }
+
+    /// A read of `size` bytes as byte cycles (see [`St::byte_cycles`]),
+    /// the value assembled big-endian.
+    fn read_bytes(&mut self, b: &mut Builder, addr: Value, size: u32, g: Option<Value>) -> Value {
+        let own = self.flush_access(b, size, g);
+        let mut v: Option<Value> = None;
+        for k in 0..size {
+            if k > 0 {
+                self.byte_tick(b, size, k, own, g);
+            }
+            let a = St::byte_addr(b, addr, k);
+            let x = b.io_load(a, Width::W8, Endian::Big, IoKind::Any);
+            v = Some(match v {
+                Some(h) => b.concat(h, x),
+                None => x,
+            });
+        }
+        if own {
+            self.byte_own_done(b, size);
+        }
+        v.unwrap_or_else(|| b.konst(Width::W8, 0))
+    }
+
+    /// A write of `size` bytes as byte cycles (see [`St::byte_cycles`]),
+    /// the high byte first.
+    fn write_bytes(&mut self, b: &mut Builder, addr: Value, size: u32, v: Value, g: Option<Value>) {
+        let own = self.flush_access(b, size, g);
+        for k in 0..size {
+            if k > 0 {
+                self.byte_tick(b, size, k, own, g);
+            }
+            let a = St::byte_addr(b, addr, k);
+            let x = b.extract(v, 8 * (size - 1 - k), Width::W8);
+            let x = match g {
+                Some(c) => {
+                    let old = b.io_load(a, Width::W8, Endian::Big, IoKind::Any);
+                    b.select(c, x, old)
+                }
+                None => x,
+            };
+            b.io_store(a, x, Endian::Big, IoKind::Any);
+        }
+        if own {
+            self.byte_own_done(b, size);
         }
     }
 
@@ -217,7 +344,7 @@ impl St {
         if self.probe {
             return;
         }
-        let cost = if size == 4 { 8 } else { 4 };
+        let cost = self.bus_cost(size);
         self.bus.push(Access {
             write,
             size,
@@ -307,6 +434,9 @@ impl St {
             return b.load(addr, Width::new(size * 8), Endian::Big, Order::Plain);
         }
         if self.mode == Bus::Io {
+            if self.byte_cycles(b, addr, size, false) {
+                return self.read_bytes(b, addr, size, g);
+            }
             self.flush_access(b, size, g);
             return b.io_load(addr, Width::new(size * 8), Endian::Big, IoKind::Any);
         }
@@ -329,6 +459,10 @@ impl St {
         self.record(true, size, g);
         if self.mode == Bus::Io {
             if self.probe {
+                return;
+            }
+            if self.byte_cycles(b, addr, size, true) {
+                self.write_bytes(b, addr, size, v, g);
                 return;
             }
             self.flush_access(b, size, g);
@@ -556,6 +690,34 @@ impl St {
         for (k, v) in ks {
             b.set(k, v);
         }
+    }
+}
+
+/// The value of `v` when it is a constant expression of at most `depth`
+/// operations.
+fn konst_of(b: &Builder, v: Value, depth: u32) -> Option<u128> {
+    let w = b.width(v);
+    let k = |x: Value| {
+        if depth == 0 {
+            None
+        } else {
+            konst_of(b, x, depth - 1)
+        }
+    };
+    match b.op(v)? {
+        Op::Const(c) => Some(c.get()),
+        Op::Un(u, a) => k(*a).map(|a| eval_un(*u, a, w)),
+        Op::Bin(o, x, y) => k(*x).zip(k(*y)).map(|(x, y)| eval_bin(*o, x, y, w)),
+        Op::Ext(ExtKind::Zero, a) => k(*a),
+        Op::Ext(ExtKind::Sign, a) => k(*a).map(|x| sext(x, b.width(*a).bits(), w.bits())),
+        Op::Extract(a, lo) => k(*a).map(|x| (x >> lo) & mask(w.bits())),
+        Op::Concat(h, l) => {
+            let lw = b.width(*l).bits();
+            k(*h)
+                .zip(k(*l))
+                .map(|(x, y)| ((x << lw) | y) & mask(w.bits()))
+        }
+        _ => None,
     }
 }
 

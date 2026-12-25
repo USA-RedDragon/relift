@@ -3,3 +3,4 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 formats	partial	mdv.write flp.write	synthetic media only (relift-qlimg build and tests); writing back into an existing image comes with the runtime's save path
+hardware	partial	cpu.68008	the four timings MOVE to SR/CCR, DIVU/DIVS, interrupt acknowledge and TAS are unverified against hardware

@@ -30,8 +30,10 @@
  * rl_m68k_retake, rl_m68k_take, the interrupt entry, rl_m68k_exception and
  * the halt check read. The SCC68070 (rl_m68070_cpu) has 32-bit instruction
  * addresses, so its names sit 8 bits higher: RL_M68070_ENTRY,
- * RL_M68070_SITE, RL_M68070_XSITE and RL_M68070_HALT. 68000 lifted code and
- * its context are unchanged.
+ * RL_M68070_SITE, RL_M68070_XSITE and RL_M68070_HALT. The MC68008
+ * (rl_m68008_cpu) has 20-bit instruction and bus addresses under the 68000's
+ * names: RL_M68008_ENTRY, RL_M68008_SITE, RL_M68008_XSITE and RL_M68008_HALT.
+ * 68000 lifted code and its context are unchanged.
  */
 #ifndef RELIFT_M68K_ABI_H
 #define RELIFT_M68K_ABI_H
@@ -72,9 +74,19 @@
 /** @brief The SCC68070's address a block goes to when it leaves the CPU halted; no code is there. */
 #define RL_M68070_HALT (RL_M68070_ENTRY + 0x100u)
 
-/** @brief rl_ctx.variant: the 68000 (24-bit instruction addresses) or the SCC68070 (32-bit). */
+/** @brief The MC68008's entry blocks: this plus the vector number (the 68000's). */
+#define RL_M68008_ENTRY RL_M68K_ENTRY
+/** @brief The MC68008's block that takes exception site k of the instruction at pc (20-bit pc). */
+#define RL_M68008_SITE(pc, k) (((uint64_t)(pc) & 0xFFFFFull) | ((uint64_t)(k) + 2u) << 24)
+/** @brief The MC68008's block that takes site x of the exception template entered from block at (the 68000's). */
+#define RL_M68008_XSITE(at, x) RL_M68K_XSITE(at, x)
+/** @brief The MC68008's address a block goes to when it leaves the CPU halted (the 68000's); no code is there. */
+#define RL_M68008_HALT RL_M68K_HALT
+
+/** @brief rl_ctx.variant: the 68000 (24-bit instruction addresses), the SCC68070 (32-bit) or the MC68008 (20-bit). */
 #define RL_M68K_VARIANT_68000 0u
 #define RL_M68K_VARIANT_68070 1u
+#define RL_M68K_VARIANT_68008 2u
 
 /**
  * @brief The variants, one row each: X(variant, descriptor name, instruction address mask, entry base, site shift,
@@ -84,7 +96,8 @@
  */
 #define RL_M68K_VARIANTS(X)                                                                                            \
     X(RL_M68K_VARIANT_68000, "m68k", 0xFFFFFFull, (uint64_t)RL_M68K_ENTRY, 24u, 32u)                                 \
-    X(RL_M68K_VARIANT_68070, "m68070", 0xFFFFFFFFull, RL_M68070_ENTRY, 32u, 40u)
+    X(RL_M68K_VARIANT_68070, "m68070", 0xFFFFFFFFull, RL_M68070_ENTRY, 32u, 40u)                                 \
+    X(RL_M68K_VARIANT_68008, "m68008", 0xFFFFFull, (uint64_t)RL_M68008_ENTRY, 24u, 32u)
 
 /** @brief One row of RL_M68K_VARIANTS as data. */
 typedef struct rl_m68k_naming {
@@ -200,7 +213,7 @@ struct rl_ctx {
     uint8_t irq_level;
     /** @brief A level 7 edge not yet taken. */
     uint8_t nmi_edge;
-    /** @brief The CPU: its row of RL_M68K_VARIANTS (RL_M68K_VARIANT_68000, RL_M68K_VARIANT_68070). */
+    /** @brief The CPU: its row of RL_M68K_VARIANTS (RL_M68K_VARIANT_68000, RL_M68K_VARIANT_68070, RL_M68K_VARIANT_68008). */
     uint8_t variant;
     /** @brief The vector rl_m68k_irq was given for irq_level. */
     uint32_t irq_vector;

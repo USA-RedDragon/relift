@@ -25,6 +25,8 @@ cpus/m68k	jaguar	M68000 instructions
 cpus/m68k	saturn	M68000 instructions	
 cpus/m68k	palm	M68000 instructions (DragonBall)	
 cpus/m68k	ticalc	M68000 instructions	
+cpus/m68k	ql	MC68008 instructions (68000 forms on the 8-bit bus)	
+cpus/m68k	ql	CPU: 68008 bus and memory map	
 cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
 cpus/mips	n64	VR4300 instructions	
 cpus/mips	ps1	CPU: COP0, exceptions, GTE	

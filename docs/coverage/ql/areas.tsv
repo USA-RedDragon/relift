@@ -11,4 +11,4 @@ Graphics: ZX8301	gpu	hardware	ZX8301 video
 Audio: IPC sound	audio	hardware	Sound
 Input: IPC keyboard and joysticks	input	hardware	Input|IPC commands
 Registers: ZX8301 and ZX8302	registers	hardware	*
-MC68008 instructions (68000 forms on the 8-bit bus)	cpu	-	-
+MC68008 instructions (68000 forms on the 8-bit bus)	cpu	census:cpus/m68k/census.tsv	m68008

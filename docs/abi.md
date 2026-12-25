@@ -2494,11 +2494,16 @@ is not in.
   its banked registers, SPC, SSR, SGR, the FPU registers and FPSCR follow
   the SH-2 fields in `relift/sh/abi.h`, and a `variant` byte takes the
   reserved byte at offset 69. Every SH-2 offset is unchanged.
+- Version 29 added the MC68008 row to `RL_M68K_VARIANTS`
+  (`RL_M68K_VARIANT_68008`, descriptor `rl_m68008_cpu`): 20-bit instruction
+  and bus addresses with the 68000's entry base and shifts
+  (`RL_M68008_ENTRY`, `RL_M68008_SITE`, `RL_M68008_XSITE`, `RL_M68008_HALT`).
+  No offset moves.
 - Version 31 lets one program link several CPU layers: each layer's hooks
   (dispatch miss, exception and interrupt entry) are under that layer's own
   symbols, and the core keeps a table per CPU descriptor (`rl_core_add_cpu`,
   `rl_thread_alloc_cpu`, `rl_cpu_table_build`). No context field moves.
-  Versions 29 and 30 are held for the 68008 and the 68EC020/020/030.
+  Version 30 is held for the 68EC020/020/030.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.

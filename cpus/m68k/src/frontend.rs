@@ -215,4 +215,13 @@ mod tests {
         let b = f.lift(&[0x4e, 0x71], 0x8000_0100).unwrap();
         assert_eq!(b.pc, 0x8000_0100);
     }
+
+    #[test]
+    fn the_mc68008_wraps_the_next_pc_at_20_bits() {
+        let mut f = M68k::new(IoMap::memory());
+        f.variant = Variant::M68008;
+        let b = f.lift(&[0x4e, 0x71], 0xF_FFFE).unwrap();
+        assert_eq!(b.pc, 0xF_FFFE);
+        assert_eq!(b.exit.next, relift_ir::Next::Const(0));
+    }
 }

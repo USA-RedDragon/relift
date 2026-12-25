@@ -242,6 +242,8 @@ const rl_cpu_desc *rl_m68k_cpu(void) { return &g_desc[RL_M68K_VARIANT_68000]; }
 
 const rl_cpu_desc *rl_m68070_cpu(void) { return &g_desc[RL_M68K_VARIANT_68070]; }
 
+const rl_cpu_desc *rl_m68008_cpu(void) { return &g_desc[RL_M68K_VARIANT_68008]; }
+
 int rl_m68k_halt(rl_ctx *c, uint8_t *mem)
 {
     (void)mem;

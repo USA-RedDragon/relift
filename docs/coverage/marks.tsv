@@ -305,3 +305,4 @@ runtime/guests/supervision/sound.c	coverage	supervision/hardware	snd.sq.freq snd
 runtime/guests/supervision/sound.c	coverage	supervision/hardware	adma.addr adma.len adma.ctl adma.start
 runtime/guests/supervision/machine.c	coverage	supervision/hardware	in.pad link.ddr link.data
 runtime/chips/sid/sid.c	coverage	c64/sid	osc.accumulator osc.sync osc.ring osc.test wave.triangle wave.sawtooth wave.pulse wave.noise wave.ts wave.tp wave.sp wave.tsp wave.noise-combined env.adsr env.exponential env.delay-bug env.gate read.osc3 read.env3 read.pot read.bus filter.6581 filter.8580 filter.routing dac.6581 dac.8580 volume.dac model.select
+cpus/m68k/sail/m68008.sail	coverage	ql/hardware	cpu.68008 cpu.addr20

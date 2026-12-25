@@ -7,7 +7,8 @@
  * and device vectors, the level 7 edge, the redirect path, exceptions the
  * machine raises, the retake of an exception site, STOP, RESET, TAS and the
  * stop reports, and the SCC68070's 32-bit names (entry blocks, exception
- * sites, the popped PC, the halt address). This binary links the core and the 68000 layer only.
+ * sites, the popped PC, the halt address), and the MC68008's 20-bit ones. This binary links the core and the
+ * 68000 layer only.
  */
 #define RL_CODE_WINDOWS 1
 #include "runner.h"
@@ -576,7 +577,7 @@ TEST(m68070_names_are_the_lifters_32_bit_ones)
     CHECK_EQ(rl_m68k_halt_at(RL_M68K_VARIANT_68070), RL_M68070_HALT);
     CHECK(rl_m68k_cpu_of(RL_M68K_VARIANT_68000) == rl_m68k_cpu());
     CHECK(rl_m68k_cpu_of(RL_M68K_VARIANT_68070) == rl_m68070_cpu());
-    CHECK(rl_m68k_cpu_of(2) == NULL);
+    CHECK(rl_m68k_cpu_of(3) == NULL);
     const rl_cpu_desc *d = rl_m68070_cpu();
     CHECK(!strcmp(d->name, "m68070"));
     CHECK_EQ(d->ctx_size, sizeof(rl_ctx));
@@ -645,6 +646,50 @@ TEST(m68070_lift_links_and_dispatches_above_16_mib)
     CHECK_EQ(rc, RL_PENDING);
     CHECK(strstr(out, "the CPU halted") != NULL);
     c->pend.kind = RL_PEND_NONE;
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}
+
+TEST(m68008_names_are_the_68000s_on_20_bits)
+{
+    CHECK_EQ(RL_M68008_ENTRY, RL_M68K_ENTRY);
+    CHECK_EQ(RL_M68008_HALT, RL_M68K_HALT);
+    CHECK_EQ(RL_M68008_SITE(0x1FFFFEu, 1), RL_M68K_SITE(0x0FFFFEu, 1));
+    CHECK_EQ(RL_M68008_SITE(0xFFFFEu, 0), 0x20FFFFEull);
+    CHECK_EQ(RL_M68008_XSITE(RL_M68008_SITE(0x400u, 1), 0), 0x103000400ull);
+    CHECK_EQ(rl_m68k_naming_of(RL_M68K_VARIANT_68008)->addr_mask, 0xFFFFFull);
+    CHECK_EQ(rl_m68k_site(RL_M68K_VARIANT_68008, 0x1FFFFEu, 3), RL_M68008_SITE(0x1FFFFEu, 3));
+    CHECK_EQ(rl_m68k_xsite(RL_M68K_VARIANT_68008, 0x3012345u, 7), RL_M68008_XSITE(0x3012345u, 7));
+    CHECK_EQ(rl_m68k_entry(RL_M68K_VARIANT_68008, 28), RL_M68008_ENTRY + 28);
+    CHECK_EQ(rl_m68k_halt_at(RL_M68K_VARIANT_68008), RL_M68008_HALT);
+    CHECK(rl_m68k_cpu_of(RL_M68K_VARIANT_68008) == rl_m68008_cpu());
+    const rl_cpu_desc *d = rl_m68008_cpu();
+    CHECK(!strcmp(d->name, "m68008"));
+    CHECK_EQ(d->ctx_size, sizeof(rl_ctx));
+    CHECK(d->big_endian);
+    CHECK(rl_core_init(&test_guest, d) == 0);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    CHECK_EQ(t->ctx->variant, RL_M68K_VARIANT_68008);
+    CHECK_EQ(rl_m68k_sr(t->ctx), 0x2700);
+    rl_ctx *c = t->ctx;
+    CHECK(rl_m68k_retake(c, 0x1FFFFEu, RL_M68K_GUARD_SITE + 1) == rl_m68k_take);
+    CHECK_EQ(c->pc, RL_M68K_SITE(0xFFFFEu, 1));
+    rl_thread_free(t);
+    CHECK(rl_core_init(&test_guest, rl_m68k_cpu()) == 0);
+}
+
+TEST(m68008_tas_reaches_memory_through_20_address_lines)
+{
+    struct rl_thread *t;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    CHECK_EQ(boot_cpu(rl_m68008_cpu(), NULL, &t, &s, &k), 0);
+    rl_ctx *c = t->ctx;
+    CHECK_EQ(c->variant, RL_M68K_VARIANT_68008);
+    ram[0x0FFFF0] = 0x12;
+    CHECK_EQ(rl_m68k_tas(c, ram, 0x1FFFF0u), 0x12);
+    CHECK_EQ(ram[0x0FFFF0], 0x92);
     rl_sched_destroy(s);
     rl_thread_free(t);
 }

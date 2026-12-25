@@ -26,6 +26,15 @@ RL_RUNTIME_API const rl_cpu_desc *rl_m68k_cpu(void);
 RL_RUNTIME_API const rl_cpu_desc *rl_m68070_cpu(void);
 
 /**
+ * @brief The MC68008 descriptor for rl_core_init: the 68000 layer with 20-bit
+ * instruction and bus addresses (the 48-pin package's A0-A19). Its contexts
+ * start with variant RL_M68K_VARIANT_68008; its names are the 68000's
+ * (RL_M68008_ENTRY, RL_M68008_SITE with a 20-bit pc, RL_M68008_XSITE,
+ * RL_M68008_HALT), and TAS and the PC an RTE pops are cut to 20 bits.
+ */
+RL_RUNTIME_API const rl_cpu_desc *rl_m68008_cpu(void);
+
+/**
  * @brief The descriptor of variant (a row of RL_M68K_VARIANTS), NULL for none. Every variant's contexts come from
  * one context init, which sets rl_ctx.variant to the row of the descriptor the core was started with.
  */
