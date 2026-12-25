@@ -274,7 +274,8 @@ runtime/guests/vb/vb.c	coverage	vb/hardware	hw.sdlr hw.sdhr hw.scr hw.tlr hw.thr
 runtime/guests/samcoupe/sam.c	coverage	samcoupe/modes	cpu.contention cpu.interrupts video.clut video.line video.hpen audio.beeper input.keyboard input.joystick mem.lmpr mem.hmpr mem.vmpr mem.ext fdc.vl1772 io.midi
 runtime/guests/samcoupe/video.c	coverage	samcoupe/modes	video.mode1 video.mode2 video.mode3 video.mode4 video.border
 runtime/chips/saa1099/saa1099.c	coverage	samcoupe/modes	audio.saa1099
-runtime/guests/enterprise/ep.c	coverage	enterprise/modes	cpu.wait dave.tone dave.noise dave.dac dave.int dave.paging input.keyboard input.joystick io.tape io.printer fdc.wd1770
+runtime/guests/enterprise/ep.c	coverage	enterprise/modes	dave.tone dave.noise dave.dac dave.int dave.paging input.keyboard input.joystick io.tape io.printer fdc.wd1770
+runtime/guests/enterprise/ep.c	coverage	enterprise/waits	wait.video.slot wait.video.bf0 wait.dave.all wait.dave.m1 wait.dave.none
 runtime/guests/enterprise/nick.c	coverage	enterprise/modes	nick.lpt nick.vsync nick.pixel nick.lpixel nick.attribute nick.ch256 nick.ch128 nick.ch64 nick.colours nick.border nick.vint
 guests/snes/formats/src/header.rs	coverage	snes/modes	map.header map.copier
 guests/snes/formats/src/map.rs	coverage	snes/modes	map.lorom map.hirom map.exhirom map.sram

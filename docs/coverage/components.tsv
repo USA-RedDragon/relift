@@ -421,7 +421,6 @@ runtime/guests/samcoupe	samcoupe	Hardware: memory, disk and I/O
 runtime/guests/samcoupe	samcoupe	Input	
 runtime/guests/enterprise	enterprise	Audio: Dave	
 runtime/guests/enterprise	enterprise	Graphics: Nick	
-runtime/guests/enterprise	enterprise	Hardware: CPU timing and interrupts	
 runtime/guests/enterprise	enterprise	Hardware: memory, disk and I/O	
 runtime/guests/enterprise	enterprise	Input	
 runtime/guests/supervision	-		Supervision memory map, banking, LCD controller and DMA, timer, NMI, sound (squares, noise, audio DMA) and joypad over the 6502 layer: the guest has no areas yet, so no area measures them

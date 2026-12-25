@@ -1,0 +1,9 @@
+# title: Enterprise 64/128 bus wait states: Nick video RAM slots and Dave's port BF modes
+# source: Dave register description DPC/Dave/1 Issue 5 (port BF) and the Nick Chip Programmers Guide (slot timing), retrieved 2026-12-25
+# scope: every case in which the Z80's bus cycle is stretched by Nick or Dave; one row per case
+id	name	group
+wait.video.slot	a memory access to video RAM (segments FC-FF) waits for the start of the next Nick slot, 57 slots a 256 T-state line	Bus
+wait.video.bf0	port BF bit 0 set: every segment from 08 up is clocked as video RAM and waits for Nick slots	Bus
+wait.dave.all	port BF bits 3-2 = 00: Dave adds one wait state to every access outside video RAM	Bus
+wait.dave.m1	port BF bits 3-2 = 01: Dave adds one wait state to opcode fetches (M1) only	Bus
+wait.dave.none	port BF bits 3-2 = 10 or 11: no Dave wait states	Bus

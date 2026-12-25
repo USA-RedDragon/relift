@@ -1,9 +1,8 @@
 # title: Enterprise 64/128 hardware: CPU, Nick video, Dave sound and memory, input, EXOS and EXDOS
 # source: Enterprise Technical Description (1985), EXOS 2.1 Kernel Specification and MAME's BSD-3 nick.cpp, dave.cpp and exdos.cpp as facts, retrieved 2026-12-25
-# scope: Every part of the machine a program can reach. runtime/guests/enterprise handles the Dave, Nick, wait state, input, cassette, printer and EXDOS rows; the lifted CPU and EXOS rows wait for the guest.
+# scope: Every part of the machine a program can reach. runtime/guests/enterprise handles the Dave, Nick, input, cassette, printer and EXDOS rows; the lifted CPU and EXOS rows wait for the guest.
 id	name	group
 cpu.z80	Z80A at 4 MHz, lifted ahead of time	CPU
-cpu.wait	Nick wait states on video RAM and Dave's optional wait states (port BF)	CPU
 nick.lpt	Line parameter table: scanlines, mode, margins, line data pointers (ports 82, 83)	Graphics
 nick.vsync	VSYNC lines	Graphics
 nick.pixel	PIXEL mode	Graphics

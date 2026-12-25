@@ -5,6 +5,7 @@
 # cpus: Z80
 area	kind	table	groups
 Hardware: CPU timing and interrupts	hardware	modes	CPU
+Hardware: CPU timing and interrupts	hardware	waits	Bus
 Graphics: Nick	gpu	modes	Graphics
 Audio: Dave	audio	modes	Audio
 Input	input	modes	Input
