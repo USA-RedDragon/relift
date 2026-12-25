@@ -13,7 +13,9 @@
 #include "n64main.h"
 #include "scheduled.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static rl_n64_run run;
 static uint8_t rgb[640 * 576 * 3];
@@ -22,6 +24,31 @@ static unsigned save_frames;
 static bool save_enabled;
 static bool save_warned;
 static const char save_path[] = "/data/relift/save/cart";
+static const char disk_save_path[] = "/data/relift/save/cart.ndr";
+static bool disk_save_warned;
+static uint8_t *disk_image;
+
+/** @brief The WASI clock in seconds, which stamps a disk save's last write. */
+static uint64_t host_seconds(void) { return (uint64_t)time(NULL); }
+
+/** @brief Reads the disk the program names, exactly one physical image; NULL with a message when it cannot. */
+static uint8_t *disk_load(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        fprintf(stderr, "relift: cannot open the 64DD disk %s; the launcher must provide the disk\n", path);
+        return NULL;
+    }
+    uint8_t *d = malloc(RL_N64_DD_DISK_SIZE + 1u);
+    size_t n = d ? fread(d, 1, RL_N64_DD_DISK_SIZE + 1u, f) : 0;
+    fclose(f);
+    if (n != RL_N64_DD_DISK_SIZE) {
+        fprintf(stderr, "relift: %s is not a physical 64DD image\n", path);
+        free(d);
+        return NULL;
+    }
+    return d;
+}
 
 static void save_result(int rc)
 {
@@ -35,6 +62,13 @@ static void flush_save(void)
     if (save_enabled && rl_n64_save_dirty(run.m)) {
         rl_wasm_battery_prepare();
         save_result(rl_n64_save_write(run.m, save_path));
+    }
+    if (disk_image && rl_n64_dd_dirty(run.m)) {
+        rl_wasm_battery_prepare();
+        const bool failed = rl_n64_dd_save_write(run.m, disk_save_path, host_seconds()) < 0;
+        if (failed && !disk_save_warned)
+            fprintf(stderr, "relift: could not write %s\n", disk_save_path);
+        disk_save_warned = failed;
     }
 }
 
@@ -110,8 +144,24 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             rl_n64_destroy(m);
         return 1;
     }
+    const bool disk = p->disk_path && *p->disk_path;
+    if (disk) {
+        disk_image = disk_load(p->disk_path);
+        if (!disk_image || rl_n64_dd_attach(m, NULL, 0) != 0 || rl_n64_dd_insert(m, disk_image, NULL) != 0) {
+            rl_startup_abort(tx);
+            rl_n64_destroy(m);
+            free(disk_image);
+            disk_image = NULL;
+            return 1;
+        }
+        if (rl_n64_dd_save_load(m, disk_save_path, host_seconds()) < 0)
+            fprintf(stderr, "relift: the disk save %s is not one; it is ignored\n", disk_save_path);
+    }
     char why[256];
-    if (rl_n64_run_init(&run, m, p->cic, p->entry) != 0 || rl_n64_run_rsp(&run, p->rsp, p->rsp_count, why, sizeof why) != 0) {
+    const int booted = disk && p->dd_boot && (!p->rom || !p->rom_len)
+                           ? rl_n64_run_init_disk(&run, m, p->dd_boot, p->dd_boot_count, p->dd_entry)
+                           : rl_n64_run_init(&run, m, p->cic, p->entry);
+    if (booted != 0 || rl_n64_run_rsp(&run, p->rsp, p->rsp_count, why, sizeof why) != 0) {
         rl_startup_abort(tx);
         rl_n64_run_free(&run);
         rl_n64_destroy(m);
@@ -143,6 +193,8 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     rl_wasm_menu_save(NULL);
     rl_n64_run_free(&run);
     rl_n64_destroy(m);
+    free(disk_image);
+    disk_image = NULL;
     return r == RL_OK ? 0 : 1;
 }
 

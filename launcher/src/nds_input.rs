@@ -309,7 +309,54 @@ fn library_inputs(
     Ok(())
 }
 
+/// The slots of a project: its cartridge and, for a Nintendo 64 title that
+/// carries a 64DD disk, the disk. A disk-only title has no cartridge slot.
 fn game_inputs(
+    dir: &Path,
+    game: &toml::Table,
+    guest: &str,
+    cache: Option<&Path>,
+    files: &dyn Files,
+) -> Result<Vec<InputRequirement>, InputError> {
+    if guest != "n64" || !game.contains_key("disk_sha256") {
+        return cartridge_inputs(dir, game, guest, cache, files);
+    }
+    let pin = game["disk_sha256"]
+        .as_str()
+        .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(parse_sha256)
+        .ok_or_else(|| invalid("SHA-256 in game.disk_sha256"))?;
+    let mut candidates: Vec<_> = game
+        .get("import_dir")
+        .map(string)
+        .transpose()?
+        .and_then(|name| bundled(dir, name))
+        .into_iter()
+        .map(|import| import.join("disk.n64dd"))
+        .collect();
+    if let Some(disk) = game.get("disk").map(string).transpose()? {
+        candidates.extend(bundled(dir, disk));
+    }
+    let disk = InputRequirement {
+        key: "game.disk".into(),
+        kind: InputKind::File,
+        candidates,
+        sha256: Some(pin),
+        format: "data".into(),
+        revision: None,
+        linux_import: None,
+        linux_program_sha256: None,
+    };
+    if game.contains_key("rom_sha256") {
+        let mut inputs = cartridge_inputs(dir, game, guest, cache, files)?;
+        inputs.push(disk);
+        Ok(inputs)
+    } else {
+        Ok(vec![disk])
+    }
+}
+
+fn cartridge_inputs(
     dir: &Path,
     game: &toml::Table,
     guest: &str,
@@ -936,6 +983,48 @@ mod tests {
             req[0].resolve(&files, Some(Path::new("picked"))).unwrap(),
             Path::new("picked")
         );
+    }
+
+    #[test]
+    fn a_disk_title_declares_its_disk_and_a_disk_only_title_nothing_else() {
+        let files = MemFiles::default();
+        let manifest = Path::new("p/relift.toml");
+        let disk = vec![9u8; 64];
+        let pin = hex(&sha256(&disk));
+        let rom = hex(&sha256(&[1, 2, 3, 4]));
+        files
+            .write(
+                manifest,
+                format!("[game]\nguest='n64'\nimport_dir='import'\ndisk_sha256='{pin}'").as_bytes(),
+            )
+            .unwrap();
+        let only = project_inputs(&files, manifest).unwrap();
+        assert_eq!(only.len(), 1);
+        assert_eq!(only[0].key, "game.disk");
+        assert_eq!(only[0].sha256, Some(sha256(&disk)));
+        assert_eq!(only[0].candidates, [Path::new("p/import/disk.n64dd")]);
+        files.write(Path::new("picked.n64dd"), &disk).unwrap();
+        assert_eq!(
+            only[0].resolve(&files, Some(Path::new("picked.n64dd"))).unwrap(),
+            Path::new("picked.n64dd")
+        );
+        files.write(Path::new("other.n64dd"), &[8u8; 64]).unwrap();
+        assert!(only[0].resolve(&files, Some(Path::new("other.n64dd"))).is_err());
+        files
+            .write(
+                manifest,
+                format!(
+                    "[game]\nguest='n64'\nimport_dir='import'\nrom_sha256='{rom}'\ndisk_sha256='{pin}'"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let keys: Vec<_> = project_inputs(&files, manifest)
+            .unwrap()
+            .into_iter()
+            .map(|i| i.key)
+            .collect();
+        assert_eq!(keys, ["game.rom", "game.disk"]);
     }
 
     #[test]

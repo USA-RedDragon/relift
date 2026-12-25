@@ -114,6 +114,16 @@ pub fn is_input(path: &Path) -> bool {
 /// The disk's file name in the import directory (the physical image).
 const DISK_FILE: &str = "disk.n64dd";
 
+/// The `--original` slot that binds a disk picked outside the import directory.
+const DISK_SLOT: &str = "game.disk";
+
+/// Where a `wasm32-wasip1` program finds its disk: the program's own `/data`
+/// folder, named by the physical image's SHA-256 so one folder never mixes
+/// two disks. The browser launcher puts the picked disk there before a run.
+fn wasi_disk_path(disk: &Disk) -> String {
+    format!("/data/relift/disk/{}.n64dd", hex(&sha256(&disk.physical)))
+}
+
 fn hex(sha: &[u8; 32]) -> String {
     sha.iter().map(|b| format!("{b:02x}")).collect()
 }
@@ -250,8 +260,8 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     };
     let disk_file = dir.join(DISK_FILE);
     let disk = if let Some(pin) = s("disk_sha256") {
-        let bytes =
-            std::fs::read(&disk_file).map_err(|e| format!("{}: {e}", disk_file.display()))?;
+        let from = tk.original(DISK_SLOT).unwrap_or_else(|| disk_file.clone());
+        let bytes = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
         if !pin.eq_ignore_ascii_case(&hex(&sha256(&bytes))) {
             return Err("disk does not match game.disk_sha256".into());
         }
@@ -471,9 +481,13 @@ pub fn build(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("{RDP_VARIANTS}: {e}").into()),
     };
+    let dd_path = match (&disk, wasi) {
+        (Some(d), true) => wasi_disk_path(d),
+        _ => disk_path.to_string(),
+    };
     let dd = disk
         .as_ref()
-        .map(|d| prog::dd_boot(d, if wasi { "" } else { &disk_path }))
+        .map(|d| prog::dd_boot(d, &dd_path))
         .transpose()
         .map_err(|e| format!("disk boot: {e}"))?;
     let mut prog = Vec::new();
@@ -803,6 +817,18 @@ mod tests {
 
     fn boot() -> Vec<u8> {
         0x0800_0000u32.to_be_bytes().repeat(8)
+    }
+
+    #[test]
+    fn a_wasi_disk_lives_under_data_named_by_its_image_hash() {
+        let disk = Disk::parse(&formats::synth::disk(0, 0x8000_1000, &boot())).expect("parses");
+        let path = wasi_disk_path(&disk);
+        assert_eq!(
+            path,
+            format!("/data/relift/disk/{}.n64dd", hex(&sha256(&disk.physical)))
+        );
+        let dd = prog::dd_boot(&disk, &path).expect("copies");
+        assert_eq!(dd.disk_path, path);
     }
 
     #[test]

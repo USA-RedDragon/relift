@@ -25,7 +25,11 @@ impl<'a> Input<'a> {
     /// GB alone resolves relative import directories under the cache root.
     pub fn read(game: &'a toml::Value, name: &str, dir: Option<&Path>) -> Result<Self, BoxError> {
         let bindings = crate::cli::originals();
-        if let Some(slot) = bindings.keys().find(|key| key.as_str() != "game.rom") {
+        let disk = game.get("disk_sha256").is_some();
+        if let Some(slot) = bindings
+            .keys()
+            .find(|key| key.as_str() != "game.rom" && !(disk && key.as_str() == "game.disk"))
+        {
             return Err(format!("{slot} is not applicable to a cartridge project").into());
         }
         let selected = bindings.get("game.rom");

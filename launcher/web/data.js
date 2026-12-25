@@ -48,11 +48,13 @@ async function dir(root, parts, create) {
   return d;
 }
 
-async function walkData(root, d, prefix, scope, out) {
+const disks = /^\/data\/relift\/disk\/[0-9a-f]{64}\.n64dd$/;
+
+async function walkData(root, d, prefix, scope, out, skip) {
   for await (const [name, handle] of d.entries()) {
     const path = prefix + name;
-    if (handle.kind === 'directory') await walkData(root, handle, path + '/', scope, out);
-    else if (rootFor(path, scope) === root) {
+    if (handle.kind === 'directory') await walkData(root, handle, path + '/', scope, out, skip);
+    else if (rootFor(path, scope) === root && !skip?.test(path)) {
       out.push([path, new Uint8Array(await (await handle.getFile()).arrayBuffer())]);
     }
   }
@@ -79,11 +81,21 @@ export async function exportData(bytes) {
     throw error;
   }
   const out = [];
-  await walkData(scope.root, folder, '/data/', scope, out);
+  await walkData(scope.root, folder, '/data/', scope, out, disks);
   return out.map(([path, data]) => [scope.root + path.slice('/data'.length), data]);
 }
 
 let chain = Promise.resolve();
+
+/** Put a 64DD disk the user picked where the program reads it, /data/relift/disk/<sha256>.n64dd; false when it is already there. */
+export async function placeDisk(scope, sha256, bytes) {
+  if (!scope.root || !navigator.storage?.getDirectory || !/^[0-9a-f]{64}$/.test(sha256)) return false;
+  const path = `/data/relift/disk/${sha256}.n64dd`;
+  const have = await dir(scope.root, ['relift', 'disk'], true)
+    .then((d) => d.getFileHandle(`${sha256}.n64dd`)).then((h) => h.getFile()).catch(() => null);
+  if (have && have.size === bytes.length) return false;
+  return (await saveData(path, bytes, scope)) === true;
+}
 
 /** Queue a write or delete. Rename cleanup depends on a successful destination write. */
 export function saveData(path, bytes, scope = { legacy: true }, destination) {

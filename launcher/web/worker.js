@@ -9,6 +9,7 @@
 import { Tree, runWasi } from './wasi-host.js';
 import { buildProgram, runFrames } from './build.js';
 import { schema, resources } from './preflight.js';
+import { dataScope, placeDisk } from './data.js';
 
 const modules = new Map();
 
@@ -360,6 +361,8 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const program = navigator.locks
     ? await navigator.locks.request(`relift-partials:${scope}`, { ifAvailable: true }, compile)
     : await compile(true);
+  const disk = originals?.['game.disk'] && tree.read(`/w/${originals['game.disk']}`);
+  if (disk) await placeDisk(await dataScope(await WebAssembly.compile(program), program), await sha256(disk), disk);
   const notices = tree.read('/runtime/licenses/runtime-NOTICES');
   return { program, notices, compilerSha256 };
 }
