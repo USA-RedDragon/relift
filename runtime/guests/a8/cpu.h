@@ -94,9 +94,6 @@ typedef struct rl_a8_cpu {
     bool nmi_line, irq_line, reset;
     rl_a8_code *code;
     size_t code_count;
-    /** @brief High level emulation of firmware (os.h): asked for a target no lifted code holds. */
-    rl_fn (*hle)(void *user, uint64_t pc);
-    void *hle_user;
     rl_a8_cpu_stats st;
 } rl_a8_cpu;
 
@@ -123,8 +120,6 @@ uint64_t rl_a8_cpu_now(rl_a8_cpu *h);
 void rl_a8_cpu_changed(rl_a8_cpu *h);
 /** @brief The RESET key: XL/XE reset the CPU through RL_MOS6502_LINE_RESET, the 400/800 take ANTIC's RNMI. */
 void rl_a8_cpu_reset_key(rl_a8_cpu *h);
-/** @brief Sends dispatch misses to find (user passed back) before they stop the run; NULL turns it off. */
-void rl_a8_cpu_set_hle(rl_a8_cpu *h, rl_fn (*find)(void *user, uint64_t pc), void *user);
 /** @brief The runtime of the thread running c. */
 rl_a8_cpu *rl_a8_cpu_of(rl_ctx *c);
 /** @brief Frees the scheduler and the thread and turns the CPU window off. */
