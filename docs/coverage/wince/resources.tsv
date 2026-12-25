@@ -1,0 +1,40 @@
+# title: Windows CE resource formats: the resource types, dialog and menu templates, bitmap depths, icon and cursor images, version information and shell data the resource decoders read
+# source: Microsoft Win32 documentation of the resource templates (DLGTEMPLATE, DLGTEMPLATEEX, menu templates, BITMAPINFOHEADER, icon and cursor directories, VS_VERSIONINFO) and of the Windows Mobile menu bar resource (SHMENUBARINFO), facts only, retrieved 2026-12-25
+# scope: Every resource type a CE program carries and every template variant and bitmap depth the decoders in guests/wince/formats/src/res handle. The id column is the decoder's own name for the variant.
+id	name	group
+type.1	RT_CURSOR	Resource types
+type.2	RT_BITMAP	Resource types
+type.3	RT_ICON	Resource types
+type.4	RT_MENU	Resource types
+type.5	RT_DIALOG	Resource types
+type.6	RT_STRING	Resource types
+type.9	RT_ACCELERATOR	Resource types
+type.10	RT_RCDATA	Resource types
+type.12	RT_GROUP_CURSOR	Resource types
+type.14	RT_GROUP_ICON	Resource types
+type.16	RT_VERSION	Resource types
+type.shmenubar	SHMENUBAR (aygshell menu bar)	Resource types
+dialog.std	DLGTEMPLATE	Dialogs
+dialog.ex	DLGTEMPLATEEX	Dialogs
+dialog.font	Dialog font (DS_SETFONT, DS_SHELLFONT)	Dialogs
+dialog.item.std	DLGITEMTEMPLATE	Dialogs
+dialog.item.ex	DLGITEMTEMPLATEEX	Dialogs
+menu.std	MENUITEMTEMPLATE (standard menu)	Menus
+menu.ex	MENUEX_TEMPLATE_ITEM (extended menu)	Menus
+bitmap.1	1 bit per pixel	Bitmaps
+bitmap.2	2 bits per pixel (Windows CE)	Bitmaps
+bitmap.4	4 bits per pixel	Bitmaps
+bitmap.8	8 bits per pixel	Bitmaps
+bitmap.16	16 bits per pixel	Bitmaps
+bitmap.24	24 bits per pixel	Bitmaps
+bitmap.32	32 bits per pixel	Bitmaps
+bitmap.bitfields	BI_BITFIELDS masks (RGB565)	Bitmaps
+icon.dib	Icon image as DIB with AND mask	Icons and cursors
+icon.png	Icon image as PNG	Icons and cursors
+group.icon	GRPICONDIR	Icons and cursors
+group.cursor	Cursor group directory	Icons and cursors
+version.fixed	VS_FIXEDFILEINFO	Version information
+version.strings	StringFileInfo	Version information
+version.translation	VarFileInfo Translation	Version information
+menubar.buttons	SHMENUBAR button records	Shell data
+lnk.text	CE shortcut text form	Shell data

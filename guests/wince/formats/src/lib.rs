@@ -6,6 +6,7 @@
 pub mod cab;
 pub mod install;
 pub mod pe;
+pub mod res;
 pub mod setup;
 
 /// Whether the bytes start like a cabinet.

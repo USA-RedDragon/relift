@@ -82,6 +82,21 @@ pub type CabFolder<'a> = (::cab::CompressionType, Vec<(&'a str, Vec<u8>)>);
 pub enum ResKey {
     Id(u16),
     Name(&'static str),
+    Typed(u16, u16),
+    Named(&'static str, u16),
+}
+
+impl ResKey {
+    fn is_name(&self) -> bool {
+        matches!(self, Self::Name(_) | Self::Named(..))
+    }
+
+    fn name_id(&self) -> u32 {
+        match self {
+            Self::Typed(_, n) | Self::Named(_, n) => u32::from(*n),
+            _ => 1,
+        }
+    }
 }
 
 impl Default for Spec {
@@ -304,21 +319,10 @@ fn build_reloc(spec: &Spec) -> Vec<u8> {
 }
 
 fn build_rsrc(spec: &Spec) -> Vec<u8> {
-    let mut items: Vec<&(ResKey, Vec<u8>)> = spec
-        .resources
-        .iter()
-        .filter(|(k, _)| matches!(k, ResKey::Name(_)))
-        .collect();
-    items.extend(
-        spec.resources
-            .iter()
-            .filter(|(k, _)| matches!(k, ResKey::Id(_))),
-    );
-    let n_names = spec
-        .resources
-        .iter()
-        .filter(|(k, _)| matches!(k, ResKey::Name(_)))
-        .count();
+    let mut items: Vec<&(ResKey, Vec<u8>)> =
+        spec.resources.iter().filter(|(k, _)| k.is_name()).collect();
+    items.extend(spec.resources.iter().filter(|(k, _)| !k.is_name()));
+    let n_names = spec.resources.iter().filter(|(k, _)| k.is_name()).count();
     let n_ids = items.len() - n_names;
     let table = |d: &mut Vec<u8>, ids: usize, names: usize| {
         p32(d, 0);
@@ -335,13 +339,13 @@ fn build_rsrc(spec: &Spec) -> Vec<u8> {
     for (i, (key, data)) in items.iter().enumerate() {
         let e = root_entries + i * 8;
         match key {
-            ResKey::Id(id) => put32(&mut d, e, u32::from(*id)),
-            ResKey::Name(s) => name_slots.push((e, *s)),
+            ResKey::Id(id) | ResKey::Typed(id, _) => put32(&mut d, e, u32::from(*id)),
+            ResKey::Name(s) | ResKey::Named(s, _) => name_slots.push((e, *s)),
         }
         let here = d.len() as u32;
         put32(&mut d, e + 4, 0x8000_0000 | here);
         table(&mut d, 1, 0);
-        p32(&mut d, 1);
+        p32(&mut d, key.name_id());
         let next = d.len() as u32 + 4;
         p32(&mut d, 0x8000_0000 | next);
         table(&mut d, 1, 0);
@@ -686,4 +690,339 @@ pub fn build_setup(s: &BinSetup) -> Vec<u8> {
     w16(&mut h, 94, unsup_len);
     h.extend(body);
     h
+}
+
+pub fn wide(v: &mut Vec<u8>, s: &str) {
+    for c in s.encode_utf16() {
+        p16(v, c);
+    }
+    p16(v, 0);
+}
+
+pub fn pad4(v: &mut Vec<u8>) {
+    while !v.len().is_multiple_of(4) {
+        v.push(0);
+    }
+}
+
+pub fn res_strings(block_strings: &[&str]) -> Vec<u8> {
+    let mut d = Vec::new();
+    for i in 0..16 {
+        let s = block_strings.get(i).copied().unwrap_or("");
+        p16(&mut d, s.encode_utf16().count() as u16);
+        for c in s.encode_utf16() {
+            p16(&mut d, c);
+        }
+    }
+    d
+}
+
+pub fn res_dialog() -> Vec<u8> {
+    let mut d = Vec::new();
+    p32(&mut d, 0x80C8_0000 | 0x40);
+    p32(&mut d, 0);
+    p16(&mut d, 2);
+    for v in [10u16, 20, 100, 50] {
+        p16(&mut d, v);
+    }
+    p16(&mut d, 0);
+    p16(&mut d, 0);
+    wide(&mut d, "Hi");
+    p16(&mut d, 8);
+    wide(&mut d, "Tahoma");
+    pad4(&mut d);
+    p32(&mut d, 0x5001_0000);
+    p32(&mut d, 0);
+    for v in [4u16, 5, 30, 12] {
+        p16(&mut d, v);
+    }
+    p16(&mut d, 1);
+    p16(&mut d, 0xFFFF);
+    p16(&mut d, 0x80);
+    wide(&mut d, "OK");
+    p16(&mut d, 0);
+    pad4(&mut d);
+    p32(&mut d, 0x5000_0000);
+    p32(&mut d, 0x200);
+    for v in [40u16, 5, 20, 12] {
+        p16(&mut d, v);
+    }
+    p16(&mut d, 7);
+    wide(&mut d, "MyCtl");
+    p16(&mut d, 0xFFFF);
+    p16(&mut d, 0x102);
+    p16(&mut d, 2);
+    d.extend_from_slice(&[7, 8]);
+    d
+}
+
+pub fn res_dialogex() -> Vec<u8> {
+    let mut d = Vec::new();
+    p16(&mut d, 1);
+    p16(&mut d, 0xFFFF);
+    p32(&mut d, 77);
+    p32(&mut d, 0x100);
+    p32(&mut d, 0x80C8_0000 | 0x48);
+    p16(&mut d, 1);
+    for v in [1u16, 2, 200, 100] {
+        p16(&mut d, v);
+    }
+    p16(&mut d, 0xFFFF);
+    p16(&mut d, 0x65);
+    wide(&mut d, "DlgClass");
+    wide(&mut d, "Ex");
+    p16(&mut d, 9);
+    p16(&mut d, 700);
+    d.push(1);
+    d.push(0);
+    wide(&mut d, "Arial");
+    pad4(&mut d);
+    p32(&mut d, 5);
+    p32(&mut d, 0);
+    p32(&mut d, 0x5001_0001);
+    for v in [3u16, 4, 50, 14] {
+        p16(&mut d, v);
+    }
+    p32(&mut d, 0x1_0002);
+    p16(&mut d, 0xFFFF);
+    p16(&mut d, 0x81);
+    wide(&mut d, "text");
+    p16(&mut d, 0);
+    d
+}
+
+pub fn res_menu() -> Vec<u8> {
+    let mut d = Vec::new();
+    p16(&mut d, 0);
+    p16(&mut d, 0);
+    p16(&mut d, 0x10);
+    wide(&mut d, "File");
+    p16(&mut d, 0);
+    p16(&mut d, 100);
+    wide(&mut d, "Open");
+    p16(&mut d, 0);
+    p16(&mut d, 0);
+    wide(&mut d, "");
+    p16(&mut d, 0x80 | 0x08);
+    p16(&mut d, 101);
+    wide(&mut d, "Exit");
+    p16(&mut d, 0x10 | 0x80);
+    wide(&mut d, "Help");
+    p16(&mut d, 0x80);
+    p16(&mut d, 200);
+    wide(&mut d, "About");
+    d
+}
+
+pub fn res_menuex() -> Vec<u8> {
+    let mut d = Vec::new();
+    p16(&mut d, 1);
+    p16(&mut d, 4);
+    p32(&mut d, 55);
+    let item = |d: &mut Vec<u8>, ty: u32, st: u32, id: u32, info: u16, text: &str| {
+        pad4(d);
+        p32(d, ty);
+        p32(d, st);
+        p32(d, id);
+        p16(d, info);
+        wide(d, text);
+    };
+    item(&mut d, 0, 0, 10, 0x01, "File");
+    pad4(&mut d);
+    p32(&mut d, 66);
+    item(&mut d, 0, 0, 11, 0, "New");
+    item(&mut d, 0x800, 0, 0, 0, "");
+    item(&mut d, 0, 3, 12, 0x80, "Quit");
+    item(&mut d, 0, 0, 20, 0x80, "Last");
+    d
+}
+
+pub fn res_accel() -> Vec<u8> {
+    let mut d = Vec::new();
+    for (flags, key, cmd) in [(0x01u8, 0x41u16, 300u16), (0x01 | 0x08 | 0x80, 0x53, 301)] {
+        d.push(flags);
+        d.push(0);
+        p16(&mut d, key);
+        p16(&mut d, cmd);
+        p16(&mut d, 0);
+    }
+    d
+}
+
+pub fn dib(
+    w: i32,
+    h: i32,
+    bpp: u16,
+    comp: u32,
+    masks: &[u32],
+    palette: &[[u8; 3]],
+    rows: &[&[u8]],
+) -> Vec<u8> {
+    let mut d = Vec::new();
+    p32(&mut d, 40);
+    p32(&mut d, w as u32);
+    p32(&mut d, h as u32);
+    p16(&mut d, 1);
+    p16(&mut d, bpp);
+    p32(&mut d, comp);
+    p32(&mut d, 0);
+    p32(&mut d, 0);
+    p32(&mut d, 0);
+    p32(&mut d, palette.len() as u32);
+    p32(&mut d, 0);
+    for m in masks {
+        p32(&mut d, *m);
+    }
+    for c in palette {
+        d.extend_from_slice(&[c[2], c[1], c[0], 0]);
+    }
+    for r in rows {
+        d.extend_from_slice(r);
+        pad4(&mut d);
+    }
+    d
+}
+
+pub fn png_header(w: u32, h: u32) -> Vec<u8> {
+    let mut d = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+    d.extend_from_slice(b"IHDR");
+    d.extend_from_slice(&w.to_be_bytes());
+    d.extend_from_slice(&h.to_be_bytes());
+    d.extend_from_slice(&[8, 6, 0, 0, 0]);
+    d
+}
+
+pub fn res_group(kind: u16, entries: &[(u16, u16, u16)]) -> Vec<u8> {
+    let mut d = Vec::new();
+    p16(&mut d, 0);
+    p16(&mut d, kind);
+    p16(&mut d, entries.len() as u16);
+    for (w, bpp, id) in entries {
+        if kind == 1 {
+            d.push(*w as u8);
+            d.push(*w as u8);
+            d.push(2);
+            d.push(0);
+        } else {
+            p16(&mut d, *w);
+            p16(&mut d, *w * 2);
+        }
+        p16(&mut d, 1);
+        p16(&mut d, *bpp);
+        p32(&mut d, 100);
+        p16(&mut d, *id);
+    }
+    d
+}
+
+pub struct VBlock {
+    pub key: &'static str,
+    pub text: bool,
+    pub value: Vec<u8>,
+    pub value_len: u16,
+    pub children: Vec<VBlock>,
+}
+
+pub fn vblock(b: &VBlock) -> Vec<u8> {
+    let mut body = Vec::new();
+    wide(&mut body, b.key);
+    let mut d = vec![0; 6];
+    d.extend(body);
+    pad4(&mut d);
+    d.extend_from_slice(&b.value);
+    for c in &b.children {
+        pad4(&mut d);
+        d.extend(vblock(c));
+    }
+    let len = d.len() as u16;
+    d[0..2].copy_from_slice(&len.to_le_bytes());
+    d[2..4].copy_from_slice(&b.value_len.to_le_bytes());
+    d[4..6].copy_from_slice(&u16::from(b.text).to_le_bytes());
+    d
+}
+
+pub fn vstring(key: &'static str, value: &str) -> VBlock {
+    let mut v = Vec::new();
+    wide(&mut v, value);
+    VBlock {
+        key,
+        text: true,
+        value_len: (v.len() / 2) as u16,
+        value: v,
+        children: vec![],
+    }
+}
+
+pub fn res_version() -> Vec<u8> {
+    let mut fixed = Vec::new();
+    for v in [
+        0xFEEF_04BDu32,
+        0x0001_0000,
+        0x0001_0002,
+        0x0003_0004,
+        0x0001_0000,
+        0x0002_0000,
+        0x3F,
+        0,
+        0x0004_0004,
+        1,
+        0,
+        0,
+        0,
+    ] {
+        p32(&mut fixed, v);
+    }
+    let table = VBlock {
+        key: "040904B0",
+        text: true,
+        value: vec![],
+        value_len: 0,
+        children: vec![
+            vstring("FileDescription", "Sample"),
+            vstring("CompanyName", "Acme"),
+        ],
+    };
+    let sfi = VBlock {
+        key: "StringFileInfo",
+        text: true,
+        value: vec![],
+        value_len: 0,
+        children: vec![table],
+    };
+    let mut tr = Vec::new();
+    p16(&mut tr, 0x409);
+    p16(&mut tr, 0x4B0);
+    let vfi = VBlock {
+        key: "VarFileInfo",
+        text: true,
+        value: vec![],
+        value_len: 0,
+        children: vec![VBlock {
+            key: "Translation",
+            text: false,
+            value_len: 4,
+            value: tr,
+            children: vec![],
+        }],
+    };
+    vblock(&VBlock {
+        key: "VS_VERSION_INFO",
+        text: false,
+        value_len: 52,
+        value: fixed,
+        children: vec![sfi, vfi],
+    })
+}
+
+pub fn res_menubar() -> Vec<u8> {
+    let mut d = Vec::new();
+    p16(&mut d, 0x7C);
+    p16(&mut d, 2);
+    for v in [0xFFFEu16, 0x9C56, 4, 0x10, 0x9C58, 0, 0xFFFF] {
+        p16(&mut d, v);
+    }
+    for v in [0xFFFEu16, 0x9C57, 4, 0x18, 0x9C59, 0, 0] {
+        p16(&mut d, v);
+    }
+    d
 }

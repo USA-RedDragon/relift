@@ -3,7 +3,8 @@
 
 use relift_wince_formats::cab::Archive;
 use relift_wince_formats::install::{Install, Options, Target, Tree};
-use relift_wince_formats::pe::{Image, ImportRef};
+use relift_wince_formats::pe::{Image, ImportRef, ResId};
+use relift_wince_formats::res::{self, Decoded};
 use std::fmt::Write;
 use std::path::PathBuf;
 
@@ -27,6 +28,62 @@ fn list(items: Vec<String>) -> String {
     format!("[{}]", items.join(","))
 }
 
+fn res_id(id: &ResId) -> String {
+    match id {
+        ResId::Id(n) => n.to_string(),
+        ResId::Name(s) => s.clone(),
+    }
+}
+
+fn describe(d: &Result<Decoded, res::Error>) -> (String, String) {
+    match d {
+        Err(e) => ("error".into(), e.to_string()),
+        Ok(Decoded::Strings(s)) => ("strings".into(), format!("{} strings", s.len())),
+        Ok(Decoded::Dialog(d)) => (
+            "dialog".into(),
+            format!(
+                "{}{} items, title {:?}",
+                if d.extended { "extended, " } else { "" },
+                d.items.len(),
+                d.title
+            ),
+        ),
+        Ok(Decoded::Menu(m)) => (
+            "menu".into(),
+            format!(
+                "{}{} top items",
+                if m.extended { "extended, " } else { "" },
+                m.items.len()
+            ),
+        ),
+        Ok(Decoded::Accelerators(a)) => ("accelerators".into(), format!("{} entries", a.len())),
+        Ok(Decoded::Bitmap { width, height, bpp }) => {
+            ("bitmap".into(), format!("{width}x{height} {bpp} bpp"))
+        }
+        Ok(Decoded::IconGroup(g)) => ("icon group".into(), format!("{} images", g.len())),
+        Ok(Decoded::CursorGroup(g)) => ("cursor group".into(), format!("{} images", g.len())),
+        Ok(Decoded::Icon { width, height, png }) => (
+            "icon".into(),
+            format!("{width}x{height}{}", if *png { " png" } else { "" }),
+        ),
+        Ok(Decoded::Cursor {
+            width,
+            height,
+            hotspot,
+        }) => (
+            "cursor".into(),
+            format!("{width}x{height} hot spot {},{}", hotspot.0, hotspot.1),
+        ),
+        Ok(Decoded::Version(v)) => (
+            "version".into(),
+            format!("{} string tables", v.tables.len()),
+        ),
+        Ok(Decoded::MenuBar(m)) => ("menu bar".into(), format!("{} buttons", m.buttons.len())),
+        Ok(Decoded::RcData { len }) => ("rcdata".into(), format!("{len} bytes")),
+        Ok(Decoded::Other { len }) => ("other".into(), format!("{len} bytes")),
+    }
+}
+
 fn pe_report(bytes: &[u8], json: bool) -> Result<String, String> {
     let img = Image::parse(bytes).map_err(|e| e.to_string())?;
     let imports: Vec<(String, usize, usize)> = img
@@ -42,6 +99,13 @@ fn pe_report(bytes: &[u8], json: bool) -> Result<String, String> {
         })
         .collect();
     let exports = img.exports.as_ref().map_or(0, |e| e.entries.len());
+    let decoded: Vec<(String, String, String, String)> = res::decode_all(&img)
+        .iter()
+        .map(|(r, d)| {
+            let (kind, detail) = describe(d);
+            (res_id(&r.kind), res_id(&r.name), kind, detail)
+        })
+        .collect();
     let relocs: usize = img.relocs.iter().map(|b| b.entries.len()).sum();
     if json {
         let secs = img
@@ -68,6 +132,18 @@ fn pe_report(bytes: &[u8], json: bool) -> Result<String, String> {
                 )
             })
             .collect();
+        let rs = decoded
+            .iter()
+            .map(|(t, n, k, d)| {
+                format!(
+                    "{{\"type\":{},\"name\":{},\"decoded\":{},\"detail\":{}}}",
+                    esc(t),
+                    esc(n),
+                    esc(k),
+                    esc(d)
+                )
+            })
+            .collect();
         return Ok(format!(
             "{{\"kind\":\"pe\",\"cpu\":{},\"machine\":{},\"subsystem\":{},\"ce_version\":[{},{}],\"dll\":{},\"image_base\":{},\"entry\":{},\"size_of_image\":{},\"sections\":{},\"imports\":{},\"exports\":{},\"relocations\":{},\"pdata\":{},\"resources\":{},\"tls\":{}}}\n",
             esc(img.cpu.name()),
@@ -84,7 +160,7 @@ fn pe_report(bytes: &[u8], json: bool) -> Result<String, String> {
             exports,
             relocs,
             img.pdata.len(),
-            img.resources.len(),
+            list(rs),
             img.tls.is_some()
         ));
     }
@@ -118,6 +194,9 @@ fn pe_report(bytes: &[u8], json: bool) -> Result<String, String> {
         img.pdata.len(),
         img.resources.len()
     );
+    for (t, n, k, d) in &decoded {
+        let _ = writeln!(o, "resource {t}/{n}: {k}, {d}");
+    }
     Ok(o)
 }
 

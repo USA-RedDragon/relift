@@ -7,4 +7,5 @@ mod fuzz;
 mod install;
 mod oracle;
 mod pe;
+mod res;
 mod setup;

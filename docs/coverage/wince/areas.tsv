@@ -5,6 +5,7 @@
 # cpus: ARM|MIPS|SH
 area	kind	table	groups
 Machines and setup CPUs	formats	machines	*
+Resources: dialogs, menus, bitmaps, icons and version info	formats	resources	*
 ARM instructions (ARMv4, ARMv4T, ARMv5TE)	cpu	-	-
 MIPS instructions (R3000, R4000, MIPS16)	cpu	-	-
 SH instructions (SH-3, SH-3 DSP, SH-4)	cpu	-	-

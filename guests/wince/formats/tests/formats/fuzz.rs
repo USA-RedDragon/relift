@@ -3,6 +3,7 @@ use cab::CompressionType;
 use relift_wince_formats::cab::Archive;
 use relift_wince_formats::install::{Install, Options, Target};
 use relift_wince_formats::pe::Image;
+use relift_wince_formats::res;
 use relift_wince_formats::setup::{parse_binary, parse_xml};
 
 fn mutate(rng: &mut Rng, base: &[u8], hot: &[(usize, usize)]) -> Vec<u8> {
@@ -111,6 +112,92 @@ fn mutated_setup_xml_never_panics() {
             ok += 1;
             let names = vec!["x.001".to_string()];
             let _ = Install::plan(&s, &names, &Target::default(), &Options::default());
+        }
+    }
+    assert!(ok > 0);
+}
+
+#[test]
+fn mutated_resources_never_panic() {
+    let samples: Vec<Vec<u8>> = vec![
+        res_dialog(),
+        res_dialogex(),
+        res_menu(),
+        res_menuex(),
+        res_accel(),
+        res_version(),
+        res_menubar(),
+        res_strings(&["one", "two"]),
+        dib(
+            3,
+            2,
+            8,
+            0,
+            &[],
+            &[[1, 2, 3]; 256],
+            &[&[1, 2, 3], &[4, 5, 6]],
+        ),
+        dib(
+            3,
+            1,
+            16,
+            3,
+            &[0xF800, 0x07E0, 0x001F],
+            &[],
+            &[&[0, 0xF8, 0xE0, 0x07, 0x1F, 0]],
+        ),
+        res_group(1, &[(16, 4, 1), (32, 8, 2)]),
+        png_header(8, 8),
+    ];
+    let mut rng = Rng(0x0DDB_1A5E_5BAD_5EED);
+    let mut ok = 0;
+    for _ in 0..40_000 {
+        let base = &samples[rng.below(samples.len())];
+        let hot = [(0, base.len())];
+        let f = mutate(&mut rng, base, &hot);
+        ok += usize::from(res::dialog::parse(&f).is_ok());
+        ok += usize::from(res::menu::parse(&f).is_ok());
+        ok += usize::from(res::accel::parse(&f).is_ok());
+        ok += usize::from(res::version::parse(&f).is_ok());
+        ok += usize::from(res::menubar::parse(&f).is_ok());
+        ok += usize::from(res::strings::parse_block(1, &f).is_ok());
+        ok += usize::from(res::dib::parse_group(&f, res::dib::GroupKind::Icon).is_ok());
+        ok += usize::from(res::dib::parse_group(&f, res::dib::GroupKind::Cursor).is_ok());
+        ok += usize::from(res::dib::decode_icon(&f).is_ok());
+        ok += usize::from(res::dib::decode_cursor(&f).is_ok());
+        if let Ok(b) = res::dib::Bitmap::parse(&f) {
+            ok += usize::from(b.to_rgba().is_ok());
+        }
+        if let Ok(text) = String::from_utf8(f) {
+            ok += usize::from(res::lnk::parse(&text).is_ok());
+        }
+    }
+    assert!(ok > 0);
+}
+
+#[test]
+fn mutated_images_with_resources_never_panic() {
+    let base = build_pe(&Spec {
+        resources: vec![
+            (ResKey::Typed(5, 1), res_dialog()),
+            (ResKey::Typed(4, 2), res_menu()),
+            (ResKey::Typed(16, 1), res_version()),
+            (ResKey::Named("SHMENUBAR", 3), res_menubar()),
+        ],
+        ..Spec::default()
+    });
+    let hot = [(0x200, base.len()), (0, base.len())];
+    let mut rng = Rng(0x5EED_0000_1234_ABCD);
+    let mut ok = 0;
+    for _ in 0..10_000 {
+        let f = mutate(&mut rng, &base, &hot);
+        if let Ok(img) = Image::parse(&f) {
+            ok += 1;
+            ok += res::decode_all(&img)
+                .iter()
+                .filter(|(_, d)| d.is_ok())
+                .count();
+            ok += usize::from(res::string_table(&img).is_ok());
         }
     }
     assert!(ok > 0);

@@ -202,3 +202,109 @@ fn cab_extraction_agrees_with_gcab() {
         }
     }
 }
+
+fn res_records(res: &[u8]) -> Vec<(u16, u16, Vec<u8>)> {
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    while at + 8 <= res.len() {
+        let size = u32::from_le_bytes(res[at..at + 4].try_into().unwrap()) as usize;
+        let header = u32::from_le_bytes(res[at + 4..at + 8].try_into().unwrap()) as usize;
+        let ids = &res[at + 8..at + header];
+        let kind = u16::from_le_bytes([ids[2], ids[3]]);
+        let name = u16::from_le_bytes([ids[6], ids[7]]);
+        let data = res[at + header..at + header + size].to_vec();
+        if kind != 0 {
+            out.push((kind, name, data));
+        }
+        at += (header + size).div_ceil(4) * 4;
+    }
+    out
+}
+
+const RC: &str = "STRINGTABLE\nBEGIN\n  17 \"alpha\"\n  18 \"beta\"\nEND\n100 MENU\nBEGIN\n  POPUP \"File\"\n  BEGIN\n    MENUITEM \"Open\", 200\n    MENUITEM SEPARATOR\n    MENUITEM \"Exit\", 201\n  END\nEND\n101 DIALOG 10, 20, 100, 50\nCAPTION \"Hi\"\nFONT 8, \"Tahoma\"\nBEGIN\n  DEFPUSHBUTTON \"OK\", 1, 4, 5, 30, 12\nEND\n102 ACCELERATORS\nBEGIN\n  \"A\", 300, VIRTKEY, CONTROL\nEND\n";
+
+#[test]
+fn llvm_rc_records_decode_back_to_the_rc_input() {
+    if !enabled() {
+        return;
+    }
+    let dir = work("wince-oracle-rc");
+    relift_cache::write_if_changed(&dir.join("a.rc"), RC.as_bytes()).unwrap();
+    run(
+        "llvm-rc",
+        &["-no-preprocess", "-FO", "out.res", "a.rc"],
+        Some(&dir),
+    );
+    let res = std::fs::read(dir.join("out.res")).unwrap();
+    let recs = res_records(&res);
+    let get = |kind: u16, name: u16| {
+        recs.iter()
+            .find(|(k, n, _)| *k == kind && *n == name)
+            .map(|(_, _, d)| d.clone())
+            .unwrap_or_else(|| panic!("no record {kind}/{name}"))
+    };
+    let s = relift_wince_formats::res::strings::parse_block(2, &get(6, 2)).unwrap();
+    let got: Vec<(u32, &str)> = s.iter().map(|e| (e.id, e.text.as_str())).collect();
+    assert_eq!(got, [(17, "alpha"), (18, "beta")]);
+    let m = relift_wince_formats::res::menu::parse(&get(4, 100)).unwrap();
+    let file = m.items[0].popup.as_ref().unwrap();
+    assert_eq!(m.items[0].text, "File");
+    assert_eq!(
+        file.iter()
+            .map(|i| (i.id, i.text.as_str()))
+            .collect::<Vec<_>>(),
+        [(200, "Open"), (0, ""), (201, "Exit")]
+    );
+    let d = relift_wince_formats::res::dialog::parse(&get(5, 101)).unwrap();
+    assert_eq!(d.title, "Hi");
+    assert_eq!((d.x, d.y, d.cx, d.cy), (10, 20, 100, 50));
+    assert_eq!(d.font.unwrap().face, "Tahoma");
+    assert_eq!(d.items[0].id, 1);
+    assert_eq!(
+        d.items[0].title,
+        relift_wince_formats::res::Ref::Name("OK".into())
+    );
+    assert_eq!((d.items[0].x, d.items[0].cx), (4, 30));
+    let a = relift_wince_formats::res::accel::parse(&get(9, 102)).unwrap();
+    assert_eq!((a[0].key, a[0].command), (u16::from(b'A'), 300));
+    assert_eq!(
+        a[0].flags,
+        relift_wince_formats::res::accel::FVIRTKEY | relift_wince_formats::res::accel::FCONTROL
+    );
+}
+
+#[test]
+fn resource_tree_agrees_with_llvm_readobj() {
+    if !enabled() {
+        return;
+    }
+    let dir = work("wince-oracle-rsrc");
+    let spec = Spec {
+        resources: vec![
+            (ResKey::Typed(6, 3), res_strings(&["a"])),
+            (ResKey::Typed(4, 7), res_menu()),
+            (ResKey::Typed(5, 101), res_dialog()),
+            (ResKey::Named("SHMENUBAR", 5), res_menubar()),
+        ],
+        ..Spec::default()
+    };
+    let bytes = build_pe(&spec);
+    let path = dir.join("t.exe");
+    relift_cache::write_if_changed(&path, &bytes).unwrap();
+    let img = Image::parse(&bytes).unwrap();
+    let text = run(
+        "llvm-readobj",
+        &["--coff-resources", path.to_str().unwrap()],
+        None,
+    );
+    assert_eq!(img.resources.len(), 4);
+    for r in &img.resources {
+        let needle = format!("{:#x}", r.size);
+        assert!(
+            text.contains(&format!("Size: {}", r.size)) || text.contains(&needle),
+            "size {} missing from:\n{text}",
+            r.size
+        );
+    }
+    assert!(text.contains("SHMENUBAR"), "{text}");
+}

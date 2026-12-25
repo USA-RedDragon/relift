@@ -3,3 +3,4 @@
 # scope: The oracles stage 1 uses for the formats crate. No program runs yet, so no runtime suite is wired.
 suite	source	license	status	runs	results	note
 llvm-readobj and gcab agreement	LLVM llvm-readobj and gcab (oracle binaries, not shipped)	Apache-2.0 WITH LLVM-exception; LGPL-2.1-or-later	partial	guests/wince/formats/tests/formats/oracle.rs with RELIFT_WINCE_ORACLE=1; not in CI	the PE fields of the synthetic images and the extraction of the synthetic cabinets agree	fixtures are our own bytes
+llvm-rc and llvm-readobj resource agreement	LLVM llvm-rc and llvm-readobj (oracle binaries, not shipped)	Apache-2.0 WITH LLVM-exception	partial	guests/wince/formats/tests/formats/oracle.rs with RELIFT_WINCE_ORACLE=1; not in CI	the resource tree of the synthetic images agrees with llvm-readobj and a small .rc compiled by llvm-rc decodes back to the .rc input	fixtures are our own bytes
