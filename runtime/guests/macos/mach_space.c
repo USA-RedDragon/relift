@@ -959,6 +959,8 @@ static void clear_all(void)
 
 void mac_ipc_reset(void)
 {
+    mac_mig_task_forget();
+    mac_mig_thread_forget();
     lock();
     clear_all();
     grow_entries(64);
@@ -2668,4 +2670,46 @@ uint32_t mac_msg_waiters(void)
     uint32_t n = g_waiters;
     unlock();
     return n;
+}
+
+mac_right mac_ipc_right_copy(mac_right r)
+{
+    if (r.port == 0 || r.port == PORT_DEAD || r.type != MSGT_PORT_SEND)
+        return r.port == PORT_DEAD ? r : (mac_right){ 0, 0 };
+    lock();
+    g_p[r.port].srights++;
+    g_p[r.port].refs++;
+    unlock();
+    return r;
+}
+
+mac_ko mac_ipc_right_kobject(mac_right r, uint64_t *id)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return MAC_KO_NONE;
+    lock();
+    mac_ko ko = g_p[r.port].active ? g_p[r.port].ko : MAC_KO_NONE;
+    if (id)
+        *id = g_p[r.port].kobj;
+    unlock();
+    return ko;
+}
+
+uint32_t mac_ipc_right_tag(mac_right r)
+{
+    return r.port == 0 || r.port == PORT_DEAD ? 0 : object_hash(r.port + 1);
+}
+
+void mac_ipc_right_kill(mac_right r)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return;
+    lock();
+    uint32_t pi = r.port;
+    g_p[pi].refs++;
+    if (g_p[pi].active)
+        port_destroy(pi);
+    port_release(pi);
+    right_destroy(pi, r.type);
+    unlock();
 }

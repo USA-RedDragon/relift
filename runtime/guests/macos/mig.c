@@ -5,9 +5,8 @@
  * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
  * then a format-0 trailer of 8 bytes. host_get_clock_service hands out a system and a calendar clock port, which answer
- * clock_get_time and clock_get_attributes; task routine 3418 is semaphore_create on this macOS (libsystem_kernel's own
- * stub sends that id; task.defs' conditional routines move the numbering) and hands out a semaphore port the
- * semaphore traps act on. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
+ * clock_get_time and clock_get_attributes. The mach_port (mig_port.c), task (mig_task.c) and thread_act (mig_thread.c)
+ * subsystems answer their own ranges. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
  * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
@@ -31,8 +30,6 @@ enum {
     HOST_GET_CLOCK_SERVICE = 206,
     HOST_BASIC_INFO = 1,
     HOST_PRIORITY_INFO = 5,
-    /* coverage: macos/mig 3418 */
-    SEMAPHORE_CREATE = 3418,
     MACH_VM_MAP = 4811,
     RECLAIM_ALLOCATE = 4822,
     RESTARTABLE_REGISTER = 8000,
@@ -45,22 +42,19 @@ enum {
     RECLAIM_HEADER = 112,
     RECLAIM_ENTRY = 16,
     KERN_NO_SPACE = 3,
-    SEMAPHORE_DESTROY = 3419,
     CLOCK_GET_TIME = 1000,
     /* coverage: macos/mig 1001 */
     CLOCK_GET_ATTRIBUTES = 1001,
     CLOCK_GET_TIME_RES = 1,
     KERN_INVALID_ARGUMENT = 4,
-    TASK_GET_SPECIAL_PORT = 3409,
-    /* coverage: macos/mig 3410 */
-    TASK_SET_SPECIAL_PORT = 3410,
-    TASK_INFO = 3405,
-    TASK_AUDIT_TOKEN = 15,
-    KERN_INVALID_CAPABILITY = 0x35,
 };
 
 /** @brief A clock's CLOCK_GET_TIME_RES on the Mac, in nanoseconds (migcap.c: both clocks). */
 #define MAC_CLOCK_RES_NS 10000000
+
+/** @brief The largest request or reply the layer handles: a thread state of THREAD_STATE_MAX (1296) words after the
+ * header, NDR, flavor and count, with its trailer. */
+#define MIG_MSG_MAX 5248
 
 /** @brief NDR_record as the Mac's kernel writes it (migcap.c). */
 static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
@@ -286,73 +280,10 @@ static uint32_t reclaim_allocate(uint8_t *buf, uint32_t local, int32_t id)
     return 52;
 }
 
-/**
- * @brief task_get_special_port (task routine 3409; which at 32, after the NDR record) as the Mac answers an ordinary process
- * (runtime/tools/macos/specialport.c): the kernel port KERN_INVALID_CAPABILITY, the host port the host port, the
- * bootstrap port a send right to a port standing in for launchd's. Nothing behind it answers launchd's protocol yet: a
- * message to it is refused (MACH_SEND_INVALID_DEST) and named, as for any port the layer does not serve. Any other port is not answered (MIG_BAD_ID) and named.
- */
-/* coverage: macos/mig 3409 */
-static uint32_t special_port(uint8_t *buf, uint32_t local, int32_t id)
-{
-    int32_t which = 0;
-    memcpy(&which, buf + 32, 4);
-    switch (which) {
-    case 1:
-        reply_head(buf, 36, local, id, KERN_INVALID_CAPABILITY);
-        return 36;
-    case 2:
-        return clock_service(buf, local, id, MAC_NAME_HOST);
-    case 4:
-        return clock_service(buf, local, id, MAC_NAME_BOOTSTRAP);
-    default:
-        rl_report_unknown(0x5350454349414c00ull ^ (uint64_t)(uint32_t)which, "macos",
-                          "task_get_special_port %d is not answered (MIG_BAD_ID)", which);
-        reply_head(buf, 36, local, id, MIG_BAD_ID);
-        return 36;
-    }
-}
-
-/**
- * @brief task_info (task routine 3405; flavor at 32, count at 36) for TASK_AUDIT_TOKEN, in the Mac's reply layout
- * (migcap.c: 72 bytes, the return code, a count of 8, then the token). The token is this process's: audit user, the
- * effective and real user and group, the process id; the audit session is the host session and the pid
- * version 1, a process the kernel has not reused. Any other flavor is not answered (MIG_BAD_ID) and named.
- */
-/* coverage: macos/mig 3405 */
-static uint32_t task_info_reply(uint8_t *buf, uint32_t local, int32_t id)
-{
-    int32_t flavor = 0;
-    memcpy(&flavor, buf + 32, 4);
-    if (flavor != TASK_AUDIT_TOKEN) {
-        rl_report_unknown(0x5441534b494e0000ull ^ (uint64_t)(uint32_t)flavor, "macos",
-                          "task_info flavor %d is not answered (MIG_BAD_ID)", flavor);
-        reply_head(buf, 36, local, id, MIG_BAD_ID);
-        return 36;
-    }
-    mh_identity ids;
-    if (mh_ids(&ids) != 0) {
-        reply_head(buf, 36, local, id, KERN_FAILURE);
-        return 36;
-    }
-    uint32_t t[9] = { 8, ids.ruid, ids.euid, ids.egid, ids.ruid, ids.rgid, ids.pid, ids.sid, 1 };
-    reply_head(buf, 72, local, id, 0);
-    memcpy(buf + 36, t, sizeof t);
-    return 72;
-}
-
 /** @brief Answers MIG request id sent to the kernel port of kind ko (object kid); returns the reply's size. */
 static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32_t local)
 {
     bool task = ko == MAC_KO_TASK, host = ko == MAC_KO_HOST, clock = ko == MAC_KO_CLOCK;
-    if (task && id == TASK_INFO)
-        return task_info_reply(buf, local, id);
-    if (task && id == TASK_SET_SPECIAL_PORT) {
-        reply_head(buf, 36, local, id, 0);
-        return 36;
-    }
-    if (task && id == TASK_GET_SPECIAL_PORT)
-        return special_port(buf, local, id);
     if (task && id == MACH_VM_MAP)
         return vm_map(buf, local, id);
     if (task && id == RECLAIM_ALLOCATE)
@@ -363,15 +294,6 @@ static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32
     }
     if (task && id == RESTARTABLE_REGISTER) {
         reply_head(buf, 36, local, id, restartable_register(buf));
-        return 36;
-    }
-    if (task && id == SEMAPHORE_CREATE) {
-        int32_t pv[2] = { 0, 0 };
-        memcpy(pv, buf + 32, 8);
-        uint32_t sem = mac_sem_create(pv[1]);
-        if (sem)
-            return send_right_reply(buf, local, id, sem);
-        reply_head(buf, 36, local, id, 6);
         return 36;
     }
     if (host && id == HOST_GET_CLOCK_SERVICE) {
@@ -447,9 +369,10 @@ static uint64_t too_large(uint64_t buf, uint8_t *msg, uint32_t local, int32_t id
     return MACH_RCV_TOO_LARGE;
 }
 
+_Static_assert(MIG_MSG_MAX >= 36 + RR_RANGES_MAX * sizeof(mac_rr), "restartable ranges fit");
+
 uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
 {
-    (void)c;
     uint64_t buf = a[0], opt = a[1];
     uint32_t bits = (uint32_t)a[2], remote = (uint32_t)a[3], local = (uint32_t)(a[3] >> 32);
     int32_t id = (int32_t)(a[4] >> 32);
@@ -465,7 +388,7 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
         rl_report_unknown(0x4d53473201000000ull ^ remote, "macos", "mach_msg2 to port 0x%x (id %d) is not answered", remote, id);
         return MACH_SEND_INVALID_DEST;
     }
-    uint8_t msg[36 + RR_RANGES_MAX * sizeof(mac_rr)] = { 0 };
+    uint8_t msg[MIG_MSG_MAX] = { 0 };
     uint32_t send = (uint32_t)(a[2] >> 32), receive = (uint32_t)a[6];
     if (send < MSGH_HDR || !mac_copyin(msg, buf, send < sizeof msg ? send : sizeof msg))
         return MACH_SEND_INVALID_MEMORY;
@@ -477,9 +400,13 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
     }
     if (!mac_user_span(buf, receive < sizeof msg ? receive : sizeof msg, RL_VM_W))
         return MACH_RCV_INVALID_DATA;
-    uint32_t size = 0, mr = 0;
+    uint32_t size = 0, mr = 0, len = send < sizeof msg - 8 ? send : (uint32_t)sizeof msg - 8;
     if (ko == MAC_KO_TASK && id >= 3200 && id <= 3242)
-        size = mac_mig_port(msg, send, local, id, receive, &mr);
+        size = mac_mig_port(msg, len, local, id, receive, &mr);
+    else if (id >= 3600 && id <= 3633)
+        size = mac_mig_thread(c, msg, len, local, id, receive, ko, kid, &mr);
+    else if (id >= 3400 && id <= 3465)
+        size = mac_mig_task(msg, len, local, id, receive, ko, kid, &mr);
     else
         size = answer(msg, ko, kid, id, local);
     if (mr)

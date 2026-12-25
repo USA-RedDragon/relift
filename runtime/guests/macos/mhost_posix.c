@@ -12,8 +12,10 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/sysmacros.h>
@@ -193,6 +195,29 @@ int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev)
         return mkfifoat(dir_of(dir), path, (mode_t)(mode & 07777)) == 0 ? 0 : fail();
     dev_t d = makedev((dev >> 24) & 0xff, dev & 0xffffff);
     return mknodat(dir_of(dir), path, (mode_t)mode, d) == 0 ? 0 : fail();
+}
+
+int64_t mh_cpu_times(bool thread, uint64_t *user_us, uint64_t *sys_us)
+{
+    struct rusage ru;
+#if defined(RUSAGE_THREAD)
+    int who = thread ? RUSAGE_THREAD : RUSAGE_SELF;
+#else
+    int who = RUSAGE_SELF;
+    if (thread) {
+        struct timespec ts;
+        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) != 0)
+            return -errno;
+        *user_us = (uint64_t)ts.tv_sec * 1000000u + (uint64_t)ts.tv_nsec / 1000u;
+        *sys_us = 0;
+        return 0;
+    }
+#endif
+    if (getrusage(who, &ru) != 0)
+        return -errno;
+    *user_us = (uint64_t)ru.ru_utime.tv_sec * 1000000u + (uint64_t)ru.ru_utime.tv_usec;
+    *sys_us = (uint64_t)ru.ru_stime.tv_sec * 1000000u + (uint64_t)ru.ru_stime.tv_usec;
+    return 0;
 }
 
 #endif

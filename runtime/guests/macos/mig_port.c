@@ -12,25 +12,13 @@
 #include "mac_priv.h"
 #include "mach_ipc.h"
 #include "mhost.h"
+#include "mig_req.h"
 
 #include <stdlib.h>
 #include <string.h>
 
 enum {
-    HDR = 24,
-    BODY = 32,
-    MIG_TYPE_ERROR = -300,
-    MIG_BAD_ARGUMENTS = -304,
-    MIG_BAD_ID = -303,
     KERN_NOT_SUPPORTED = 46,
-    SEND_INVALID_RIGHT = 0x1000000a,
-    SEND_INVALID_MEMORY = 0x1000000c,
-    SEND_MSG_TOO_SMALL = 0x10000008,
-    SEND_INVALID_TYPE = 0x1000000f,
-    BITS_COMPLEX = (int32_t)0x80000000,
-    DESC_PORT = 0,
-    DESC_OOL = 1,
-    MAX_RIGHTS = 4,
     INFO_MAX = 17,
     TRAILER_MAX = 68,
     OTYPE_THREAD = 1,
@@ -44,165 +32,6 @@ enum {
 
 #define MAC_PORT_DEAD 0xffffffffu
 #define VALID(n) ((n) != 0 && (n) != MAC_PORT_DEAD)
-
-/** @brief NDR_record as the Mac's kernel writes it. */
-static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
-
-/** @brief One request being answered: its bytes, the reply port, the receive room and the rights it carried. */
-typedef struct req {
-    uint8_t *b;
-    uint32_t len;
-    uint32_t local;
-    int32_t id;
-    uint32_t rcv;
-    uint32_t ndesc;
-    mac_right r[MAX_RIGHTS];
-    uint32_t nr;
-    uint64_t ool_at[MAX_RIGHTS];
-    uint32_t ool_size[MAX_RIGHTS];
-    uint32_t nool;
-} req;
-
-static uint32_t rd32(const req *q, uint32_t off)
-{
-    uint32_t v = 0;
-    memcpy(&v, q->b + off, 4);
-    return v;
-}
-
-static uint64_t rd64(const req *q, uint32_t off)
-{
-    uint64_t v = 0;
-    memcpy(&v, q->b + off, 8);
-    return v;
-}
-
-static void wr32(req *q, uint32_t off, uint32_t v) { memcpy(q->b + off, &v, 4); }
-
-static void wr64(req *q, uint32_t off, uint64_t v) { memcpy(q->b + off, &v, 8); }
-
-static void head(req *q, uint32_t size, bool complex)
-{
-    uint32_t h[6] = { complex ? 0x80001200u : 0x1200u, size, 0, q->local, 0, (uint32_t)(q->id + 100) };
-    memcpy(q->b, h, sizeof h);
-}
-
-/** @brief A simple reply: NDR, the return code, then n words of out fields from at; returns its size. */
-static uint32_t ret_words(req *q, int32_t kr, const uint32_t *w, uint32_t n)
-{
-    uint32_t size = 36 + (kr ? 0 : 4 * n);
-    head(q, size, false);
-    memcpy(q->b + HDR, g_ndr, 8);
-    wr32(q, BODY, (uint32_t)kr);
-    if (!kr && n)
-        memcpy(q->b + 36, w, 4 * n);
-    return size;
-}
-
-static uint32_t ret_only(req *q, int32_t kr) { return ret_words(q, kr, NULL, 0); }
-
-static bool fits(const req *q, uint32_t size) { return q->rcv >= size + 8; }
-
-static void drop_rights(req *q)
-{
-    for (uint32_t i = 0; i < q->nr; i++)
-        mac_ipc_right_drop(q->r[i]);
-    q->nr = 0;
-}
-
-/** @brief An error reply that also destroys whatever the request carried. */
-static uint32_t fail(req *q, int32_t kr)
-{
-    drop_rights(q);
-    return ret_only(q, kr);
-}
-
-static uint32_t take_port(req *q, uint32_t off, uint32_t *mr)
-{
-    mac_right r;
-    uint32_t disp = q->b[off + 10];
-    if (mac_ipc_copyin(rd32(q, off), disp, &r)) {
-        *mr = SEND_INVALID_RIGHT;
-        return 0;
-    }
-    q->b[off + 10] = (uint8_t)r.type;
-    if (q->nr < MAX_RIGHTS)
-        q->r[q->nr++] = r;
-    else
-        mac_ipc_right_drop(r);
-    return 12;
-}
-
-static uint32_t take_ool(req *q, uint32_t off, uint32_t *mr)
-{
-    uint64_t at = rd64(q, off);
-    uint32_t size = rd32(q, off + 12);
-    if (size && !mac_user_span(at, size, RL_VM_R)) {
-        *mr = SEND_INVALID_MEMORY;
-        return 0;
-    }
-    if (q->nool < MAX_RIGHTS) {
-        q->ool_at[q->nool] = at;
-        q->ool_size[q->nool++] = size;
-    }
-    return 16;
-}
-
-/**
- * @brief The kernel's copyin of a complex request's descriptors (a descriptor count at 24, then 12-byte port and
- * 16-byte out-of-line descriptors); 0, or the mach_msg error that fails the send (the rights taken so far go back).
- */
-static uint32_t take_descriptors(req *q)
-{
-    if (!(rd32(q, 0) & (uint32_t)BITS_COMPLEX))
-        return 0;
-    if (q->len < 28)
-        return SEND_MSG_TOO_SMALL;
-    q->ndesc = rd32(q, HDR);
-    uint32_t off = 28, mr = 0;
-    for (uint32_t i = 0; i < q->ndesc && !mr; i++) {
-        if (off + 12 > q->len) {
-            mr = SEND_MSG_TOO_SMALL;
-            break;
-        }
-        uint8_t type = q->b[off + 11];
-        uint32_t step = type == DESC_PORT ? take_port(q, off, &mr) : type == DESC_OOL ? take_ool(q, off, &mr) : 0;
-        if (!step && !mr)
-            mr = SEND_INVALID_TYPE;
-        off += step;
-    }
-    if (mr)
-        drop_rights(q);
-    return mr;
-}
-
-static bool complex_ok(const req *q, uint32_t size)
-{
-    return (rd32(q, 0) & (uint32_t)BITS_COMPLEX) && q->ndesc == 1 && q->len == size;
-}
-
-static bool simple_ok(const req *q, uint32_t size) { return !(rd32(q, 0) & (uint32_t)BITS_COMPLEX) && q->len == size; }
-
-/** @brief Maps n bytes of data fresh into the task as the kernel copies an out-of-line array out; 0 for none. */
-static uint64_t map_out(const void *data, uint32_t n)
-{
-    if (!n)
-        return 0;
-    uint64_t at = mac_alloc(n, 3);
-    if (at && !mac_copyout(at, data, n))
-        at = 0;
-    return at;
-}
-
-static void ool_desc(req *q, uint32_t off, uint64_t at, uint32_t size)
-{
-    wr64(q, off, at);
-    q->b[off + 8] = 1;
-    q->b[off + 9] = 1;
-    q->b[off + 10] = 0;
-    q->b[off + 11] = DESC_OOL;
-    wr32(q, off + 12, at ? size : 0);
-}
 
 /// coverage: macos/mig 3200
 static uint32_t names(req *q)

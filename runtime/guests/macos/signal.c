@@ -1,4 +1,5 @@
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "mhost.h"
 
 #define MAC_SIGINFO_BYTES 104u
@@ -455,10 +456,13 @@ static int deliver(rl_ctx *c, uint64_t resume)
 
 int mac_signal_check(rl_ctx *c, uint64_t resume)
 {
+    bool moved = false;
+    int rc = mac_thread_point(c, &resume, &moved);
+    if (rc != RL_OK)
+        return rc;
     drain_timer();
-    if (!g_ready)
-        return RL_OK;
-    return deliver(c, resume);
+    rc = g_ready ? deliver(c, resume) : RL_OK;
+    return rc == RL_OK && moved ? redirect(c, resume) : rc;
 }
 
 static int mac_signal_safepoint(rl_ctx *c, uint8_t *mem)

@@ -170,7 +170,7 @@ uint64_t mac_t_thread_self(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     (void)a;
-    return mac_ipc_copyout_kernel_send(MAC_NAME_THREAD);
+    return mac_thread_self_name();
 }
 
 uint64_t mac_t_host_self(rl_ctx *c, const uint64_t a[8])

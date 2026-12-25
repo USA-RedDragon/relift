@@ -105,6 +105,7 @@ void mac_log_call(const char *kind, const char *name, int64_t nr, const uint64_t
 static int bsd_call(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8])
 {
     bool trace = rl_cfg()->trace_os;
+    mac_thread_enter(c, c->pc + 4);
     if (trace)
         mac_log_call("bsd", mac_bsd_name(nr), nr, a);
     uint64_t r[2] = { 0, 0 };
@@ -161,6 +162,7 @@ int rl_svc(rl_ctx *c, uint8_t *mem, uint32_t imm)
     }
     if (rl_cfg()->trace_os)
         mac_log_call("mach", mac_mach_name(t), nr, a);
+    mac_thread_enter(c, c->pc + 4);
     c->x[0] = mac_mach(c, mem, t, a);
     if (rl_cfg()->trace_os)
         rl_log(RL_LOG_INFO, "macos", "  = 0x%llx", (unsigned long long)c->x[0]);

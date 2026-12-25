@@ -16,6 +16,7 @@
  */
 #if defined(RL_MAC_X64)
 #include "mac_priv.h"
+#include "mach_ipc.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -72,6 +73,7 @@ static int unix_call(rl_ctx *c, uint8_t *mem, uint32_t nr)
         mac_log_call("bsd", mac_bsd_name(nr), nr, a);
     uint64_t r[2] = { 0, 0 };
     int pend = 0;
+    mac_thread_enter(c, c->pc);
     int err = mac_bsd(c, mem, nr, a, r, &pend);
     if (pend) {
         if (nr == 184)
@@ -106,6 +108,7 @@ static int x64_syscall(rl_ctx *c, uint8_t *mem)
         }
         if (rl_cfg()->trace_os)
             mac_log_call("mach", mac_mach_name(nr), nr, a);
+        mac_thread_enter(c, c->pc);
         c->r[RL_X64_RAX] = mac_mach(c, mem, nr, a);
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "macos", "  = 0x%llx", (unsigned long long)c->r[RL_X64_RAX]);

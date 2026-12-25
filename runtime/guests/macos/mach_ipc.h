@@ -298,6 +298,23 @@ void mac_ipc_right_drop(mac_right r);
  * the send: *mr is the mach_msg error and nothing is answered. */
 uint32_t mac_mig_port(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t *mr);
 
+/** @brief Another send right to the port of the send right r (a copy-send of a right the kernel holds); a dead right
+ * stays dead, anything but a send right gives none. */
+mac_right mac_ipc_right_copy(mac_right r);
+
+/** @brief The kernel object kind and id of the port the right r is to, MAC_KO_NONE for a task's port or a dead one. */
+mac_ko mac_ipc_right_kobject(mac_right r, uint64_t *id);
+
+/** @brief An opaque nonzero tag for the port of r (0 for none or dead), as exception_handler_info_t gives a port. */
+uint32_t mac_ipc_right_tag(mac_right r);
+
+/** @brief Ends the port of the send right r (every right to it becomes a dead name) and drops r. */
+void mac_ipc_right_kill(mac_right r);
+
+/** @brief The task and thread routines forget the rights they hold, as the space they belong to is emptied. */
+void mac_mig_task_forget(void);
+void mac_mig_thread_forget(void);
+
 /** @brief mach_reply_port: a new receive right, or 0. */
 uint32_t mac_ipc_reply_port(void);
 
@@ -337,6 +354,31 @@ uint64_t mac_t_host_self(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_mach_msg(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_mach_msg_overwrite(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_port_request_notification(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief Answers task routine id (3400 to 3465) sent to a port of kind ko (object kid) in the request buf of len
+ * bytes, written in place (a port that is no task gets KERN_INVALID_ARGUMENT, as its conversion fails); *mr as
+ * mac_mig_port's. */
+uint32_t mac_mig_task(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko, uint64_t kid,
+                      uint32_t *mr);
+
+/** @brief Answers thread_act routine id (3600 to 3633) sent to a port of kind ko (object kid) by the thread of c. */
+uint32_t mac_mig_thread(rl_ctx *c, uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko,
+                        uint64_t kid, uint32_t *mr);
+
+/** @brief The calling thread's port name (thread_self_trap): a new user reference to it. */
+uint32_t mac_thread_self_name(void);
+
+/** @brief A trap begins on the calling thread: its context is whole until mac_thread_point lets it go, resuming at
+ * resume. */
+void mac_thread_enter(rl_ctx *c, uint64_t resume);
+
+/**
+ * @brief The calling thread's safe point (every trap return and lifted safe point, from mac_signal_check): it parks
+ * while it or the task is suspended or another thread holds it; *moved and *resume give a new pc a thread_set_state
+ * asked for. RL_OK, or the RL_PENDING code that ends the thread (or the process, for its last thread) after a
+ * thread_terminate of itself.
+ */
+int mac_thread_point(rl_ctx *c, uint64_t *resume, bool *moved);
 
 /** @brief mach_msg2 to a kernel port: the MIG routines the layer answers (mig.c). */
 uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8]);

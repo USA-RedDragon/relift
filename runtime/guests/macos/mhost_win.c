@@ -355,4 +355,15 @@ int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev)
     return mh_unsupported("mknod and mkfifo");
 }
 
+int64_t mh_cpu_times(bool thread, uint64_t *user_us, uint64_t *sys_us)
+{
+    FILETIME c, e, k, u;
+    BOOL ok = thread ? GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u) : GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u);
+    if (!ok)
+        return -5;
+    *user_us = (((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime) / 10u;
+    *sys_us = (((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) / 10u;
+    return 0;
+}
+
 #endif

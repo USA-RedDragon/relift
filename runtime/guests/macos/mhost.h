@@ -218,6 +218,8 @@ int64_t mh_dir_seek(int fd, int64_t pos);
 uint32_t mh_pid(void);
 /** @brief This process's identity. */
 int64_t mh_ids(mh_identity *out);
+/** @brief The user and system CPU time, in microseconds, of the process or of the calling thread. */
+int64_t mh_cpu_times(bool thread, uint64_t *user_us, uint64_t *sys_us);
 
 /** @brief getfsstat64 into size bytes at buf (NULL: the count). */
 int64_t mh_native_getfsstat(void *buf, size_t size);
