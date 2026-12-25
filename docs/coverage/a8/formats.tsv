@@ -1,0 +1,167 @@
+# title: Atari 8-bit computer media: disk (ATR, XFD, ATX), program (XEX), tape (CAS) and cartridge (CAR, raw ROM) image formats
+# source: SIO2PC ATR description (Nick Kennedy, as quoted by the ATR pages of the Archive Team file format wiki); A8CAS CAS format description (http://a8cas.sourceforge.net/format-cas.html); VAPI/ATX format notes (https://www.whizzosoftware.com/sio2arduino/vapi.html) and AtariAge forum posts on ATX chunk types $10/$11; Atari800 project cartridge type list (https://raw.githubusercontent.com/atari800/atari800/master/DOC/cart.txt, sha256 bb29a063acc66b39df9a5738a96ce0207d1d5b32b061e1b5123f1b1237afcf37); Atari DOS 2.0/2.5 disk layout (public manuals); all retrieved 2026-12-25, facts only, no emulator code read
+# scope: Every image format feature the a8 guest reads, one row per CAR type number of the Atari800 list (types 1-112, 159, 160). SpartaDOS, MyDOS and other file systems, PRO and DCM disk images and WAV tapes are left out.
+id	name	group
+atr.header	ATR 16-byte header: magic $0296, paragraphs (low and high words), sector size, flags, bad sector	Disks
+atr.size	ATR size math: sectors from paragraphs and sector size	Disks
+atr.sd	Single density: 720 sectors of 128 bytes	Disks
+atr.ed	Enhanced density: 1040 sectors of 128 bytes	Disks
+atr.dd.packed	Double density: 256-byte sectors with the three boot sectors stored as 128 bytes	Disks
+atr.dd.padded	Double density: the three boot sectors padded to 256 bytes	Disks
+atr.512	512-byte sectors	Disks
+atr.flags	Header flags: bad sectors (bit 4) and write protect (bit 5)	Disks
+atr.sector	Sector access by number	Disks
+atr.boot	Boot sector header: flags, sector count, load address, init address	Disks
+atr.write	ATR and XFD writing (sector writes, image encode)	Disks
+xfd.raw	XFD: sectors with no header, density from the size	Disks
+dos2.vtoc	DOS 2.x VTOC (sector 360): DOS code, total and free counts, bitmap	DOS file system
+dos25.vtoc2	DOS 2.5 second VTOC (sector 1024): bitmap of sectors 720-1023, free count	DOS file system
+dos2.directory	Directory (sectors 361-368): 8 entries per sector, flags, length, start, 8.3 name	DOS file system
+dos2.chain	File sector chains: file number check, 10-bit next sector, byte count	DOS file system
+dos2.extract	File extraction by name	DOS file system
+xex.segments	Binary load segments: start and end addresses, data	Programs
+xex.marker	$FFFF header, optional between segments	Programs
+xex.runad	RUNAD ($02E0-$02E1) run address	Programs
+xex.initad	INITAD ($02E2-$02E3) init calls in segment order	Programs
+xex.truncated	Truncated last segment detection	Programs
+cas.fuji	CAS FUJI chunk: tape description	Tapes
+cas.baud	CAS baud chunk: rate of the following records	Tapes
+cas.data	CAS data chunk: standard SIO record, aux = inter-record gap in ms	Tapes
+cas.fsk	CAS fsk chunk: FSK signal lengths	Tapes
+cas.pwms	CAS pwms chunk: turbo pulse type, bit order, sample rate	Tapes
+cas.pwmc	CAS pwmc chunk: turbo signal sequence	Tapes
+cas.pwmd	CAS pwmd chunk: turbo data block with pulse lengths	Tapes
+cas.pwml	CAS pwml chunk: raw turbo states	Tapes
+cas.record	Standard tape record: $55 $55 sync, control byte $FC/$FA/$FE, 128 data bytes	Tapes
+cas.checksum	Record checksum with end-around carry	Tapes
+cas.bootfile	Boot file assembly: first record header, record count, load and init addresses	Tapes
+car.header	CAR 16-byte header: CART, type (u32 BE), checksum (u32 BE)	Cartridges
+car.checksum	CAR checksum: sum of all data bytes, verified	Cartridges
+car.size	CAR data size against the type's size	Cartridges
+car.type.1	CAR type 1: Standard 8 KB cartridge (8 KiB)	Cartridges
+car.type.2	CAR type 2: Standard 16 KB cartridge (16 KiB)	Cartridges
+car.type.3	CAR type 3: OSS two chip 16 KB cartridge (034M) (16 KiB)	Cartridges
+car.type.4	CAR type 4: Standard 32 KB 5200 cartridge (32 KiB)	Cartridges
+car.type.5	CAR type 5: DB 32 KB cartridge (32 KiB)	Cartridges
+car.type.6	CAR type 6: Two chip 16 KB 5200 cartridge (16 KiB)	Cartridges
+car.type.7	CAR type 7: Two-bank 40 KB 5200 cartridge (40 KiB)	Cartridges
+car.type.8	CAR type 8: 64 KB Williams cartridge (64 KiB)	Cartridges
+car.type.9	CAR type 9: Express 64 KB cartridge (64 KiB)	Cartridges
+car.type.10	CAR type 10: Diamond 64 KB cartridge (64 KiB)	Cartridges
+car.type.11	CAR type 11: SpartaDOS X 64 KB cartridge (64 KiB)	Cartridges
+car.type.12	CAR type 12: XEGS 32 KB cartridge (32 KiB)	Cartridges
+car.type.13	CAR type 13: XEGS 64 KB cartridge (banks 0-7) (64 KiB)	Cartridges
+car.type.14	CAR type 14: XEGS 128 KB cartridge (128 KiB)	Cartridges
+car.type.15	CAR type 15: OSS one chip 16 KB cartridge (16 KiB)	Cartridges
+car.type.16	CAR type 16: One chip 16 KB 5200 cartridge (16 KiB)	Cartridges
+car.type.17	CAR type 17: Decoded Atrax 128 KB cartridge (128 KiB)	Cartridges
+car.type.18	CAR type 18: Two-bank 40 KB cartridge (40 KiB)	Cartridges
+car.type.19	CAR type 19: Standard 8 KB 5200 cartridge (8 KiB)	Cartridges
+car.type.20	CAR type 20: Standard 4 KB 5200 cartridge (4 KiB)	Cartridges
+car.type.21	CAR type 21: Right slot 8 KB cartridge (8 KiB)	Cartridges
+car.type.22	CAR type 22: 32 KB Williams cartridge (32 KiB)	Cartridges
+car.type.23	CAR type 23: XEGS 256 KB cartridge (256 KiB)	Cartridges
+car.type.24	CAR type 24: XEGS 512 KB cartridge (512 KiB)	Cartridges
+car.type.25	CAR type 25: XEGS 1 MB cartridge (1024 KiB)	Cartridges
+car.type.26	CAR type 26: MegaCart 16 KB cartridge (16 KiB)	Cartridges
+car.type.27	CAR type 27: MegaCart 32 KB cartridge (32 KiB)	Cartridges
+car.type.28	CAR type 28: MegaCart 64 KB cartridge (64 KiB)	Cartridges
+car.type.29	CAR type 29: MegaCart 128 KB cartridge (128 KiB)	Cartridges
+car.type.30	CAR type 30: MegaCart 256 KB cartridge (256 KiB)	Cartridges
+car.type.31	CAR type 31: MegaCart 512 KB cartridge (512 KiB)	Cartridges
+car.type.32	CAR type 32: MegaCart 1 MB cartridge (1024 KiB)	Cartridges
+car.type.33	CAR type 33: Switchable XEGS 32 KB cartridge (32 KiB)	Cartridges
+car.type.34	CAR type 34: Switchable XEGS 64 KB cartridge (64 KiB)	Cartridges
+car.type.35	CAR type 35: Switchable XEGS 128 KB cartridge (128 KiB)	Cartridges
+car.type.36	CAR type 36: Switchable XEGS 256 KB cartridge (256 KiB)	Cartridges
+car.type.37	CAR type 37: Switchable XEGS 512 KB cartridge (512 KiB)	Cartridges
+car.type.38	CAR type 38: Switchable XEGS 1 MB cartridge (1024 KiB)	Cartridges
+car.type.39	CAR type 39: Phoenix 8 KB cartridge (8 KiB)	Cartridges
+car.type.40	CAR type 40: Blizzard 16 KB cartridge (16 KiB)	Cartridges
+car.type.41	CAR type 41: Atarimax 128 KB Flash cartridge (128 KiB)	Cartridges
+car.type.42	CAR type 42: Atarimax 1 MB Flash cartridge (old) (1024 KiB)	Cartridges
+car.type.43	CAR type 43: SpartaDOS X 128 KB cartridge (128 KiB)	Cartridges
+car.type.44	CAR type 44: OSS 8 KB cartridge (8 KiB)	Cartridges
+car.type.45	CAR type 45: OSS two chip 16 KB cartridge (043M) (16 KiB)	Cartridges
+car.type.46	CAR type 46: Blizzard 4 KB cartridge (4 KiB)	Cartridges
+car.type.47	CAR type 47: AST 32 KB cartridge (32 KiB)	Cartridges
+car.type.48	CAR type 48: Atrax SDX 64 KB cartridge (64 KiB)	Cartridges
+car.type.49	CAR type 49: Atrax SDX 128 KB cartridge (128 KiB)	Cartridges
+car.type.50	CAR type 50: Turbosoft 64 KB cartridge (64 KiB)	Cartridges
+car.type.51	CAR type 51: Turbosoft 128 KB cartridge (128 KiB)	Cartridges
+car.type.52	CAR type 52: Ultracart 32 KB cartridge (32 KiB)	Cartridges
+car.type.53	CAR type 53: Low bank 8 KB cartridge (8 KiB)	Cartridges
+car.type.54	CAR type 54: SIC! 128 KB cartridge (128 KiB)	Cartridges
+car.type.55	CAR type 55: SIC! 256 KB cartridge (256 KiB)	Cartridges
+car.type.56	CAR type 56: SIC! 512 KB cartridge (512 KiB)	Cartridges
+car.type.57	CAR type 57: Standard 2 KB cartridge (2 KiB)	Cartridges
+car.type.58	CAR type 58: Standard 4 KB cartridge (4 KiB)	Cartridges
+car.type.59	CAR type 59: Right slot 4 KB cartridge (4 KiB)	Cartridges
+car.type.60	CAR type 60: Blizzard 32 KB cartridge (32 KiB)	Cartridges
+car.type.61	CAR type 61: MegaMax 2 MB cartridge (2048 KiB)	Cartridges
+car.type.62	CAR type 62: The!Cart 128 MB cartridge (131072 KiB)	Cartridges
+car.type.63	CAR type 63: Flash MegaCart 4 MB cartridge (4096 KiB)	Cartridges
+car.type.64	CAR type 64: MegaCart 2 MB cartridge (2048 KiB)	Cartridges
+car.type.65	CAR type 65: The!Cart 32 MB cartridge (32768 KiB)	Cartridges
+car.type.66	CAR type 66: The!Cart 64 MB cartridge (65536 KiB)	Cartridges
+car.type.67	CAR type 67: XEGS 64 KB cartridge (banks 8-15) (64 KiB)	Cartridges
+car.type.68	CAR type 68: Atrax 128 KB cartridge (128 KiB)	Cartridges
+car.type.69	CAR type 69: aDawliah 32 KB cartridge (32 KiB)	Cartridges
+car.type.70	CAR type 70: aDawliah 64 KB cartridge (64 KiB)	Cartridges
+car.type.71	CAR type 71: Super Cart 64 KB 5200 cartridge (32K banks) (64 KiB)	Cartridges
+car.type.72	CAR type 72: Super Cart 128 KB 5200 cartridge (32K banks) (128 KiB)	Cartridges
+car.type.73	CAR type 73: Super Cart 256 KB 5200 cartridge (32K banks) (256 KiB)	Cartridges
+car.type.74	CAR type 74: Super Cart 512 KB 5200 cartridge (32K banks) (512 KiB)	Cartridges
+car.type.75	CAR type 75: Atarimax 1 MB Flash cartridge (new) (1024 KiB)	Cartridges
+car.type.76	CAR type 76: 16 KB Williams cartridge (16 KiB)	Cartridges
+car.type.77	CAR type 77: MIO diagnostics 8KB cartridge (8 KiB)	Cartridges
+car.type.78	CAR type 78: Telelink II cartridge (8 KiB)	Cartridges
+car.type.79	CAR type 79: Pronto cartridge (16 KiB)	Cartridges
+car.type.80	CAR type 80: JRC64 cartridge (linear) (64 KiB)	Cartridges
+car.type.81	CAR type 81: MDDOS cartridge (64 KiB)	Cartridges
+car.type.82	CAR type 82: COS32 cartridge (32 KiB)	Cartridges
+car.type.83	CAR type 83: SIC+ 1024 KB cartridge (1024 KiB)	Cartridges
+car.type.84	CAR type 84: Corina 1M+8K EEPROM (1032 KiB)	Cartridges
+car.type.85	CAR type 85: Corina 512K + 512K SRAM + 8K EEPROM (520 KiB)	Cartridges
+car.type.86	CAR type 86: XE Multicart (8KB) (8 KiB)	Cartridges
+car.type.87	CAR type 87: XE Multicart (16KB) (16 KiB)	Cartridges
+car.type.88	CAR type 88: XE Multicart (32KB) (32 KiB)	Cartridges
+car.type.89	CAR type 89: XE Multicart (64KB) (64 KiB)	Cartridges
+car.type.90	CAR type 90: XE Multicart (128KB) (128 KiB)	Cartridges
+car.type.91	CAR type 91: XE Multicart (256KB) (256 KiB)	Cartridges
+car.type.92	CAR type 92: XE Multicart (512KB) (512 KiB)	Cartridges
+car.type.93	CAR type 93: XE Multicart (1024KB) (1024 KiB)	Cartridges
+car.type.94	CAR type 94: Ram-Cart 64 KB cartridge (64 KiB)	Cartridges
+car.type.95	CAR type 95: Ram-Cart 128 KB cartridge (128 KiB)	Cartridges
+car.type.96	CAR type 96: Double Ram-Cart 2x128/256 KB cartridge (256 KiB)	Cartridges
+car.type.97	CAR type 97: Ram-Cart 1 MB cartridge (1024 KiB)	Cartridges
+car.type.98	CAR type 98: Ram-Cart 2 MB cartridge (2048 KiB)	Cartridges
+car.type.99	CAR type 99: Ram-Cart 4 MB cartridge (4096 KiB)	Cartridges
+car.type.100	CAR type 100: Ram-Cart 8 MB cartridge (8192 KiB)	Cartridges
+car.type.101	CAR type 101: Ram-Cart 16 MB cartridge (16384 KiB)	Cartridges
+car.type.102	CAR type 102: Ram-Cart 32 MB cartridge (32768 KiB)	Cartridges
+car.type.103	CAR type 103: SiDiCar 32 KB cartridge (32 KiB)	Cartridges
+car.type.104	CAR type 104: J(atari)Cart8(kB) (8 KiB)	Cartridges
+car.type.105	CAR type 105: J(atari)Cart16(kB) (16 KiB)	Cartridges
+car.type.106	CAR type 106: J(atari)Cart32(kB) (32 KiB)	Cartridges
+car.type.107	CAR type 107: J(atari)Cart64(kB) (64 KiB)	Cartridges
+car.type.108	CAR type 108: J(atari)Cart128(kB) (128 KiB)	Cartridges
+car.type.109	CAR type 109: J(atari)Cart256(kB) (256 KiB)	Cartridges
+car.type.110	CAR type 110: J(atari)Cart512(kB) (512 KiB)	Cartridges
+car.type.111	CAR type 111: J(atari)Cart1024(kB) (1024 KiB)	Cartridges
+car.type.112	CAR type 112: DCart 512 KB (512 KiB)	Cartridges
+car.type.159	CAR type 159: Two-bank 40 KB 5200 cartridge, alternative order (40 KiB)	Cartridges
+car.type.160	CAR type 160: JRC64 cartridge (interleaved) (64 KiB)	Cartridges
+rom.size	Raw ROM: type guessed from the size (8K, 16K), ambiguous otherwise	Cartridges
+atx.header	ATX file header: AT8X, versions, creator, density, first record offset	ATX disks
+atx.track	ATX track record (type 0): track number, side, sector count, rate, flags, chunk offset	ATX disks
+atx.sectorlist	ATX sector list chunk: number, FDC status, angular position, data offset	ATX disks
+atx.data	ATX sector data chunk	ATX disks
+atx.weak	ATX weak sector chunk ($10): first weak byte	ATX disks
+atx.extended	ATX extended sector header chunk ($11): sector size code	ATX disks
+atx.status	FDC status bits: lost data, CRC error, missing, deleted, extended	ATX disks
+atx.timing	Sector angular position (8 us units per rotation)	ATX disks
+atx.duplicates	Duplicate sectors on one track	ATX disks
+atx.longsector	Long sectors: data past 128 bytes from the extended size	ATX disks
+detect.magic	Format detection from signatures	Detection
+detect.extension	Format detection from file extension hints	Detection

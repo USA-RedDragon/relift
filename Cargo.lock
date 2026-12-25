@@ -1941,6 +1941,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-a8-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-a8-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-a8-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-analyze"
 version = "0.0.0"
 dependencies = [

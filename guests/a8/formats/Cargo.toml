@@ -1,0 +1,18 @@
+[package]
+name = "relift-a8-formats"
+description = "Atari 8-bit computer media: ATR and XFD disks (header, sector sizes, boot sectors, DOS 2.x/2.5 VTOC, directory and file chains), XEX binary loads (segments, RUNAD, INITAD), CAS tapes (chunks, SIO records, boot files), CAR cartridges (type table, checksum) and raw ROMs, ATX (VAPI) disks with timing, status and weak sectors; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

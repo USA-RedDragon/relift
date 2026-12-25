@@ -22,6 +22,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **a5200** | all | **6** | **0** | **0** | **6** | **0** | **0%** |
 | a7800 | formats | 10 | 0 | 0 | 10 | 0 | 0% |
 | **a7800** | all | **10** | **0** | **0** | **10** | **0** | **0%** |
+| a8 | formats | 163 | 42 | 120 | 1 | 0 | 25% |
+| **a8** | all | **163** | **42** | **120** | **1** | **0** | **25%** |
 | android | abis | 4 | 2 | 0 | 2 | 0 | 50% |
 | android | dex | 21 | 15 | 1 | 5 | 0 | 71% |
 | **android** | all | **25** | **17** | **1** | **7** | **0** | **68%** |
@@ -168,7 +170,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **44589** | **6812** | **692** | **35947** | **1138** | **15%** |
+| **all** | all | **44752** | **6854** | **812** | **35948** | **1138** | **15%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -418,6 +420,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
 | a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
+| a8 | 163 | 42 | 120 | 1 | 0 / 0 / 0 | formats ATX disks: 1 |
 | android | 25 | 17 | 1 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
 | channelf | 6 | 6 | 0 | 0 | 0 / 0 / 0 |  |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
