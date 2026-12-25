@@ -246,6 +246,10 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_clone.c by id (clone3), or NULL. */
+lx_px_fn *lx_clone_px_call(uint32_t nr);
+/** @brief clone(2): the thread or fork lx_sys_clone makes, and with CLONE_PIDFD the child's pidfd written where the parent's tid would go. */
+int64_t lx_clone_call(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 /** @brief The handlers of sys_priv.c by id, or NULL. */
 lx_px_fn *lx_priv_call(uint32_t nr);
 /** @brief The i386 olduname (65-byte fields) or oldolduname (9-byte fields): the first five uname fields into buf. */

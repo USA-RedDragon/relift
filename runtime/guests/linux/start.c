@@ -279,10 +279,9 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     case NR_mprotect: return locked(lx_sys_mprotect, c, mem, a);
     case NR_mremap: return locked(lx_sys_mremap, c, mem, a);
     case NR_madvise: return locked(lx_sys_madvise, c, mem, a);
-    case NR_clone: return lx_sys_clone(c, mem, a);
+    case NR_clone: return lx_clone_call(c, mem, a);
     case NR_rt_sigreturn: return lx_sigreturn(c);
-    case NR_rseq:
-    case NR_clone3: return -L_ENOSYS;
+    case NR_rseq: return -L_ENOSYS;
     case NR_execve: return lx_io_call(lx_process_call(nr), c, mem, a);
     case NR_inotify_init1:
     case NR_eventfd2:
@@ -324,6 +323,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
         f = lx_sig_call(nr);
     if (!f)
         f = lx_priv_call(nr);
+    if (!f)
+        f = lx_clone_px_call(nr);
     if (!f)
         f = lx_proc_call(nr);
     if (!f)
