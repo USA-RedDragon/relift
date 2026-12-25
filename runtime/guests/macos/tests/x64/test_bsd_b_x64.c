@@ -46,6 +46,16 @@ static int64_t trap_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint
     return c->cf ? -(int64_t)c->r[RL_X64_RAX] : (int64_t)c->r[RL_X64_RAX];
 }
 
+static uint64_t trap_trap(uint32_t nr, uint64_t a0)
+{
+    rl_ctx *c = bt_ctx;
+    c->r[RL_X64_RDI] = a0;
+    c->r[RL_X64_RAX] = 0x1000000u | nr;
+    if (rl_x64_trap(c, mac.vm.base, RL_X64_TRAP_SYSCALL) != RL_OK)
+        return 0;
+    return c->r[RL_X64_RAX];
+}
+
 static uint64_t trap_mem(uint64_t n)
 {
     uint64_t at = bt_next;
@@ -63,6 +73,7 @@ static void run(void (*scenario)(bt_env *))
     memset(&mac, 0, sizeof mac);
     mac.heap_next = MAC_HEAP_LO;
     mac_ipc_reset();
+    mac_bthread_reset();
     for (int i = 0; i < 3; i++)
         mac.fds[i] = (mac_fd){ .used = true, .host = i };
     CHECK_EQ(rl_core_init(&bt_guest, rl_x64_cpu()), 0);
@@ -82,7 +93,7 @@ static void run(void (*scenario)(bt_env *))
     bt_ctx = t->ctx;
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -93,3 +104,4 @@ static void run(void (*scenario)(bt_env *))
 
 TEST(bsd_b_at_calls_answer_as_the_mac_kernel_through_syscall) { run(bt_at_calls); }
 TEST(bsd_b_at_lookup_flags_answer_as_the_mac_kernel_through_syscall) { run(bt_at_flags); }
+TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel_through_syscall) { run(bt_proc); }

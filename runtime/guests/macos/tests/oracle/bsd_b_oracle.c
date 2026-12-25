@@ -28,6 +28,19 @@ static int64_t raw(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t 
 #endif
 }
 
+static uint64_t trap(uint32_t nr, uint64_t a0)
+{
+#if defined(__aarch64__)
+    register uint64_t x0 __asm__("x0") = a0, x16 __asm__("x16") = (uint64_t)-(int64_t)nr;
+    __asm__ volatile("svc #0x80" : "+r"(x0) : "r"(x16) : "x1", "memory", "cc");
+    return x0;
+#else
+    uint64_t rax = 0x1000000u | nr;
+    __asm__ volatile("syscall" : "+a"(rax) : "D"(a0) : "rcx", "r11", "rdx", "memory", "cc");
+    return rax;
+#endif
+}
+
 static uint64_t mem(uint64_t n)
 {
     void *p = calloc(1, (size_t)n + 16);
@@ -45,9 +58,10 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap };
     bt_at_calls(&e);
     bt_at_flags(&e);
+    bt_proc(&e);
     rmdir(dir);
     printf("%s: %d failure(s)\n", e.failures ? "FAIL" : "ok", e.failures);
     return e.failures != 0;

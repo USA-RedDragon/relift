@@ -5,6 +5,7 @@
  */
 #include "bsd_b_cases.h"
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "runner.h"
 
 #if defined(__APPLE__)
@@ -36,6 +37,12 @@ static int64_t layer_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uin
     return err ? -(int64_t)err : (int64_t)r[0];
 }
 
+static uint64_t layer_trap(uint32_t nr, uint64_t a0)
+{
+    const uint64_t a[8] = { a0, 0, 0, 0, 0, 0, 0, 0 };
+    return mac_mach(NULL, NULL, nr, a);
+}
+
 static uint64_t layer_mem(uint64_t n)
 {
     uint64_t at = bt_next;
@@ -60,6 +67,8 @@ static bool layer_space(void)
     if (rl_vm_set(&mac.vm, BT_ARENA, BT_ARENA_SIZE, RL_VM_RW, 1, RL_VM_FRESH) != 0)
         return false;
     bt_next = BT_ARENA;
+    mac_ipc_reset();
+    mac_bthread_reset();
     static const rl_macos_program bt_prog = { .name = "bsd-b", .exec_path = "/relift-bsd-b-test-exec" };
     if (!mac.prog)
         mac.prog = &bt_prog;
@@ -74,7 +83,7 @@ static void run(void (*scenario)(bt_env *))
     CHECK(layer_space());
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-XXXXXX"));
-    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES };
+    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap };
     scenario(&e);
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
@@ -83,4 +92,5 @@ static void run(void (*scenario)(bt_env *))
 #ifndef _WIN32
 TEST(bsd_b_at_calls_answer_as_the_mac_kernel) { run(bt_at_calls); }
 TEST(bsd_b_at_lookup_flags_answer_as_the_mac_kernel) { run(bt_at_flags); }
+TEST(bsd_b_identity_and_thread_state_answer_as_the_mac_kernel) { run(bt_proc); }
 #endif

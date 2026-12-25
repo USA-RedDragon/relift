@@ -916,7 +916,6 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 111:
     case 328:
     case 330:
-    case 333:
     case 410:
     case 422:
         return mac_signal_call(c, nr, a, r);
@@ -1056,6 +1055,26 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 553:
     case 554:
         return mac_sys_b_at(nr, a, r);
+    case 285:
+    case 286:
+    case 287:
+    case 288:
+    case 289:
+    case 290:
+    case 293:
+    case 310:
+    case 311:
+    case 324:
+    case 325:
+    case 331:
+    case 332:
+    case 333:
+    case 453:
+    case 482:
+    case 527:
+    case 528:
+    case 534:
+        return mac_sys_b_proc(nr, a, r);
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
                               mac_bsd_name(nr) ? mac_bsd_name(nr) : "?"))

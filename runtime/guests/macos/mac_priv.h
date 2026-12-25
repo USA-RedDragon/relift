@@ -126,6 +126,35 @@ int mac_host_dir(int64_t dirfd);
 /** @brief The *at calls, lchown, renameatx_np and preadv/pwritev (sys_b_at.c): -1 for a number it does not take. */
 int mac_sys_b_at(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 
+/** @brief A guest thread's BSD state (sys_b_proc.c): its Mach thread object, cancellation flags (xnu's UT_* bits)
+ * and override identity. */
+typedef struct mac_bthread {
+    bool used;
+    bool assumed;
+    bool abort_pending;
+    uint32_t flags;
+    uint32_t uid;
+    uint32_t gid;
+    uint64_t object;
+} mac_bthread;
+
+/** @brief The calling thread's record, made for the main thread (object 0) on first use. */
+mac_bthread *mac_bthread_self(void);
+/** @brief The record of the thread whose Mach thread object is object, or NULL. */
+mac_bthread *mac_bthread_find(uint64_t object);
+/** @brief A new record for thread object object, or NULL when the table is full. */
+mac_bthread *mac_bthread_add(uint64_t object);
+/** @brief Makes t the calling host thread's record. */
+void mac_bthread_bind(mac_bthread *t);
+/** @brief Frees t. */
+void mac_bthread_remove(mac_bthread *t);
+/** @brief Empties the table, as a new process has it. */
+void mac_bthread_reset(void);
+
+/** @brief Identity, cancellation, memory level, thread time and clock discipline calls (sys_b_proc.c): 78 for a
+ * number it does not take. */
+int mac_sys_b_proc(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);
 

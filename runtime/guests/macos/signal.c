@@ -723,8 +723,6 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
     case 330:
     case 422:
         return do_sigwait(a);
-    case 333:
-        return (uint32_t)a[0] == 1 || (uint32_t)a[0] == 2 ? 0 : E_INVAL;
     default:
         return E_NOSYS;
     }

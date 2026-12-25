@@ -172,6 +172,34 @@ int64_t mh_mkdir(int dir, const char *path, uint32_t mode);
 /** @brief mknodat(2) with Darwin's mode (type bits included); a FIFO is mkfifoat. */
 int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev);
 
+/** @brief getsid(2) of pid (0: this process); the session id. */
+int64_t mh_getsid(uint32_t pid);
+/** @brief The effective user and group ids of process pid (mhost_b_*.c); -ESRCH when there is no such process. */
+int64_t mh_pid_ids(uint32_t pid, uint32_t *uid, uint32_t *gid);
+/** @brief The share of the host's memory that is available, in percent, as xnu's memorystatus_level counts it. */
+int64_t mh_memory_level(void);
+/** @brief The CPU time the calling thread has used, user and system, in nanoseconds. */
+int64_t mh_thread_cpu_ns(void);
+
+/** @brief The host kernel's clock discipline, as ntp_gettime and ntp_adjtime read it (Darwin's struct timex fields
+ * and units; status bits are numbered alike on every NTP kernel model). */
+typedef struct mh_ntp {
+    int64_t sec;
+    int64_t nsec;
+    int64_t offset;
+    int64_t freq;
+    int64_t maxerror;
+    int64_t esterror;
+    int64_t constant;
+    int64_t precision;
+    int64_t tolerance;
+    int64_t tai;
+    int32_t status;
+} mh_ntp;
+
+/** @brief Reads the host's clock discipline without changing it; the time state (TIME_OK 0 to TIME_ERROR 5). */
+int64_t mh_ntp_read(mh_ntp *out);
+
 /** @brief The host's mounted volumes, at most max; how many. */
 int64_t mh_volumes(mh_volume *v, size_t max);
 /** @brief The volume that holds host path path (the longest mount point above its real path). */

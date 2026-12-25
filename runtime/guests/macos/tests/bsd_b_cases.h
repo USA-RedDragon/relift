@@ -26,6 +26,8 @@ typedef struct bt_env {
     int failures;
     /** @brief Whether the host keeps a symbolic link's own mode (the Mac does; Linux answers EOPNOTSUPP). */
     bool link_modes;
+    /** @brief A Mach trap by its positive number with one argument: its return value. */
+    uint64_t (*trap)(uint32_t nr, uint64_t a0);
 } bt_env;
 
 enum {
@@ -42,6 +44,9 @@ enum {
     BT_ELOOP = 62,
     BT_ENOTCAPABLE = 107,
     BT_EOPNOTSUPP = 102,
+    BT_ESRCH = 3,
+    BT_ENOTSUP = 45,
+    BT_ENOSYS = 78,
     BT_RENAME_SWAP = 0x2,
     BT_RENAME_EXCL = 0x4,
     BT_EPERM = 1,
@@ -288,6 +293,79 @@ static inline void bt_at_flags(bt_env *e)
         BT_EQ(e, e->sys(472, (uint64_t)d, bt_str(e, gone[i]), 0, 0, 0, 0), 0);
     BT_EQ(e, e->sys(472, (uint64_t)d, bt_str(e, "sub"), BT_AT_REMOVEDIR, 0, 0, 0), 0);
     BT_EQ(e, e->sys(6, (uint64_t)d, 0, 0, 0, 0, 0), 0);
+}
+
+/**
+ * @brief A thread's override identity (settid 285, gettid 286, settid_with_pid 311), the group-set calls (287 to 290:
+ * ENOTSUP), identitysvc (293: EPERM unentitled), getsid (310), a thread's cancellation state (331 to 333), mlockall and
+ * munlockall (324, 325: ENOSYS), the memory level (453), thread CPU time (482), the clock discipline (527, 528) and
+ * memorystatus_available_memory (534: 0 for a process without a memory limit).
+ */
+static inline void bt_proc(bt_env *e)
+{
+    bool root = bt0(e, 25) == 0;
+    int64_t pid = bt0(e, 20);
+    uint64_t u = e->mem(8), g = e->mem(8);
+    BT_EQ(e, e->sys(286, u, g, 0, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, e->sys(311, 0, 1, 0, 0, 0, 0), -BT_ESRCH);
+    if (!root) {
+        BT_EQ(e, e->sys(285, 0, 0, 0, 0, 0, 0), -BT_EPERM);
+        BT_EQ(e, e->sys(311, (uint64_t)pid, 1, 0, 0, 0, 0), -BT_EPERM);
+        BT_EQ(e, e->sys(311, 0, 0, 0, 0, 0, 0), -BT_EPERM);
+    }
+    for (uint32_t nr = 287; nr <= 290; nr++)
+        BT_EQ(e, e->sys(nr, 0, 0, 0, 0, 0, 0), -BT_ENOTSUP);
+    BT_EQ(e, e->sys(293, 0, 0, 0, 0, 0, 0), -BT_EPERM);
+    BT_EQ(e, e->sys(324, 1, 0, 0, 0, 0, 0), -BT_ENOSYS);
+    BT_EQ(e, bt0(e, 325), -BT_ENOSYS);
+    int64_t sid = e->sys(310, 0, 0, 0, 0, 0, 0);
+    BT_EXPECT(e, sid > 0);
+    BT_EQ(e, e->sys(310, (uint64_t)pid, 0, 0, 0, 0, 0), sid);
+    BT_EQ(e, e->sys(310, 999999, 0, 0, 0, 0, 0), -BT_ESRCH);
+
+    uint64_t th = e->trap(27, 0);
+    BT_EXPECT(e, th != 0);
+    BT_EQ(e, e->sys(332, 0x7777, 0, 0, 0, 0, 0), -BT_ESRCH);
+    BT_EQ(e, e->sys(333, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(333, 2, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(332, th, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(333, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(333, 1, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(333, 0, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(333, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(332, th, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(333, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
+
+    uint64_t lv = e->mem(4);
+    BT_EQ(e, e->sys(453, lv, 0, 0, 0, 0, 0), 0);
+    int32_t level = -1;
+    e->get(&level, lv, 4);
+    BT_EXPECT(e, level >= 0 && level <= 100);
+    int64_t t0 = bt0(e, 482);
+    volatile uint64_t spin = 0;
+    for (int i = 0; i < 2000000; i++)
+        spin += (uint64_t)i;
+    int64_t t1 = bt0(e, 482);
+    BT_EXPECT(e, t0 > 0 && t1 > t0);
+    BT_EQ(e, bt0(e, 534), 0);
+
+    uint64_t ntv = e->mem(48);
+    int64_t state = e->sys(528, ntv, 0, 0, 0, 0, 0);
+    BT_EXPECT(e, state >= 0 && state <= 5);
+    int64_t sec = 0, nsec = -1;
+    int32_t st2 = -1;
+    e->get(&sec, ntv, 8);
+    e->get(&nsec, ntv + 8, 8);
+    e->get(&st2, ntv + 40, 4);
+    BT_EXPECT(e, sec > 1700000000 && nsec >= 0 && nsec < 1000000000);
+    BT_EQ(e, st2, state);
+    uint64_t tx = e->mem(136);
+    int64_t astate = e->sys(527, tx, 0, 0, 0, 0, 0);
+    BT_EQ(e, astate, state);
+    uint32_t modes = 1;
+    e->put(tx, &modes, 4);
+    if (!root)
+        BT_EQ(e, e->sys(527, tx, 0, 0, 0, 0, 0), -BT_EPERM);
 }
 
 #endif
