@@ -904,6 +904,22 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-wasm-stage",
+        why: "the WebAssembly stage of the command: import of a module and its build for this host or a standalone command target with the WASI and WebGPU runtimes, over the stage contract, the guest and its format, with the runtime's compile list",
+        normal: &[
+            "relift-build",
+            "relift-cache",
+            "relift-proc",
+            "relift-progress",
+            "relift-stage",
+            "relift-wasm",
+            "relift-wasm-formats",
+            "toml",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-wasm",
         why: "the WebAssembly guest: modules lifted to IR per instruction, emitted as C with the module C the wasm runtime layer instantiates; not wired into relift yet",
         normal: &[
@@ -2832,7 +2848,7 @@ const CHARTERS: &[Charter] = &[
             "relift-names",
             "relift-switch-shaders",
             "relift-wasm",
-            "relift-wasm-formats",
+            "relift-wasm-stage",
             "relift-windows",
             "rsa",
             "rustix",
@@ -3890,6 +3906,11 @@ const HOST_WORDS: &[&str] = &[
 /// The guest words each file under `relift/src` spells today, path
 /// included. A ceiling equals its count; moving a guest's stage out lowers
 /// it in the same change, and a file absent here spells none.
+/// One exception: `guests.rs` may rise by exactly 1 when a host-word
+/// guest's stage moves out (wasm, windows, macos, linux), and only while
+/// the total falls in the same change. Its old table entry spelled no
+/// `relift_<host>` crate name, so it was undercounted, and its
+/// registration `Guest::stage(&relift_<host>_stage::STAGE)` spells one.
 const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("a64/fpcr.rs", 1),
     ("a64/fpflags.rs", 1),
@@ -3916,7 +3937,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("game_settings/schema_tests.rs", 27),
     ("gamedata.rs", 7),
     ("guest_settings.rs", 19),
-    ("guests.rs", 40),
+    ("guests.rs", 41),
     ("handheld_patch.rs", 6),
     ("hints.rs", 1),
     ("hot.rs", 3),
@@ -3971,7 +3992,6 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("switch/shaders.rs", 48),
     ("toolkit.rs", 1),
     ("total.rs", 3),
-    ("wasm.rs", 12),
     ("wasm_c.rs", 1),
     ("wasm_command.rs", 5),
     ("wasm_linux.rs", 2),

@@ -76,6 +76,7 @@ relift-saturn-formats = { path = "guests/saturn/formats" }
 relift-wasm = { path = "guests/wasm/guest" }
 relift-java-formats = { path = "guests/java/formats" }
 relift-wasm-formats = { path = "guests/wasm/formats" }
+relift-wasm-stage = { path = "guests/wasm/stage" }
 relift-wiiu-formats = { path = "guests/wiiu/formats" }
 relift-ps3 = { path = "guests/ps3/guest" }
 relift-ps3-formats = { path = "guests/ps3/formats" }

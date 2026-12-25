@@ -344,26 +344,7 @@ pub fn rom_len(key: &str, settings: &Settings) -> Result<Option<u64>, BoxError> 
 /// whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_gc_stage::STAGE),
-    Guest {
-        key: "wasm",
-        label: "WebAssembly",
-        input: "a WebAssembly module",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: false,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::wasm::is_module,
-            import: |s, p, _, ui| crate::wasm::import(s, p, ui),
-            build: crate::wasm::build,
-            run: crate::wasm::run,
-            check_original: None,
-            build_wasi: None,
-        },
-    },
+    Guest::stage(&relift_wasm_stage::STAGE),
     Guest::stage(&relift_ps1_stage::STAGE),
     Guest {
         key: "ps3",

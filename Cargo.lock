@@ -2075,7 +2075,7 @@ dependencies = [
  "relift-vb-formats",
  "relift-vb-stage",
  "relift-wasm",
- "relift-wasm-formats",
+ "relift-wasm-stage",
  "relift-windows",
  "rsa",
  "rustix",
@@ -4684,6 +4684,20 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "wasmparser",
+]
+
+[[package]]
+name = "relift-wasm-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-build",
+ "relift-cache",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-wasm",
+ "relift-wasm-formats",
+ "toml",
 ]
 
 [[package]]

@@ -1,16 +1,34 @@
 //! WebAssembly projects share the desktop compiler and runtime cache.
 
-use crate::{
-    cross,
-    guests::Built,
-    import::BoxError,
-    layers::{Layers, compile_layers},
-    settings::Settings,
-    ui::Ui,
-};
 use relift_progress::Line;
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+
+/// The stage of the guest table. `relift build --target` names a
+/// standalone command target (an Android ABI, Windows or macOS) for it.
+pub const STAGE: Stage = Stage {
+    key: "wasm",
+    label: "WebAssembly",
+    input: "a WebAssembly module",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    commands: true,
+    companion: false,
+    is_input: is_module,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run,
+    check_original: None,
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+};
 
 const INCLUDE: &[&str] = &["core/include", "cpus/wasm/include", "cpus/wasm"];
 const HOST: Layers = Layers {
@@ -242,7 +260,9 @@ fn layers(bytes: &[u8]) -> Result<Layers, BoxError> {
     }
 }
 
-pub(crate) fn is_module(path: &Path) -> bool {
+/// Whether `path` is a WebAssembly module.
+#[must_use]
+pub fn is_module(path: &Path) -> bool {
     let mut magic = [0; 4];
     path.is_file()
         && std::fs::File::open(path)
@@ -251,59 +271,53 @@ pub(crate) fn is_module(path: &Path) -> bool {
         && magic == *b"\0asm"
 }
 
-pub(crate) fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+/// `relift import` of the module at `path`.
+///
+/// # Errors
+///
+/// The module cannot be read or is not one relift builds, or the import
+/// directory or `relift.toml` cannot be written.
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let bytes = std::fs::read(path)?;
     layers(&bytes)?;
-    let dir = crate::import::import_dir(settings, Path::new("."))?;
+    let dir = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&dir)?;
     relift_cache::write_if_changed(&dir.join("module.wasm"), &bytes)?;
-    let value = toml::Value::String(crate::import::import_dir_value(settings, &dir)?);
+    let value = toml::Value::String(tk.import_dir_value(&dir)?);
     let stub = format!("[game]\nguest = \"wasm\"\ngame = false\nimport_dir = {value}\n");
-    crate::projectfile::write_stub(Path::new("relift.toml"), &stub)?;
+    tk.write_stub(Path::new("relift.toml"), &stub)?;
     ui.summary(&Line::new().text(format!("Imported {}", path.display())));
     Ok(())
 }
 
-pub(crate) fn build(
-    settings: &Settings,
+/// `relift build` of the module for this host, or for the standalone
+/// command target the toolkit names.
+///
+/// # Errors
+///
+/// Mods, no import, an instruction that does not lift, or a failed compile
+/// or link.
+pub fn build(
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    let name = match target {
-        Some(cross::Target::Android(t)) => Some(t.name),
-        Some(cross::Target::Ios(_)) => return Err("no iOS command launcher".into()),
-        None => None,
-    };
-    build_command(settings, mods, release, name, ui)
-}
-
-pub(crate) fn build_command(
-    settings: &Settings,
-    mods: &[PathBuf],
-    release: bool,
-    name: Option<&str>,
-    ui: &mut Ui,
-) -> Result<Built, BoxError> {
+    let name = tk.command_name()?;
     if !mods.is_empty() {
         return Err("WebAssembly does not support mods".into());
     }
-    let (title, mut out) = crate::build::project_out(settings)?;
-    let target = name
-        .map(|n| crate::layers::CommandTarget::find(settings, n))
-        .transpose()?;
-    if let Some(n) = name {
+    let (title, mut out) = tk.project_out()?;
+    tk.prepare_command()?;
+    if let Some(n) = &name {
         out.set_file_name(n);
     }
     let dir = out.join("c");
     std::fs::create_dir_all(&dir)?;
-    let source = crate::build::import_dir(settings)?.join("module.wasm");
+    let source = tk.project_import_dir()?.join("module.wasm");
     let bytes = std::fs::read(&source)?;
     ui.title(&format!("relift build: {title} (WebAssembly)"));
-    let mut host = layers(&bytes)?;
-    host.command = target;
-    let os = host.command.as_ref().map_or(std::env::consts::OS, |c| c.os);
+    let host = layers(&bytes)?;
     let built = relift_wasm::build(&bytes, "m")?;
     if let Some((pc, reason)) = built.failed.first() {
         return Err(format!("WebAssembly instruction at {pc:#x} not lifted: {reason}").into());
@@ -318,34 +332,27 @@ pub(crate) fn build_command(
     }
     let module = dir.join("module.c");
     relift_cache::write_if_changed(&module, built.module_c.as_bytes())?;
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &dir,
-        (&files, &[module]),
-        (&host, &[]),
-        (release, None),
-        ui,
-    )?;
-    let exe = out.join(
-        host.command
-            .map_or_else(crate::progname::program, |c| c.program),
-    );
-    if release && os == "windows" {
-        crate::runtime_notices::beside(&exe, screenfx_llvm)?;
+    let screenfx_llvm = tk.compile((&out, &dir), (&files, &[module]), &host, release, ui)?;
+    let exe = out.join(tk.program());
+    if release {
+        tk.notices_beside(&exe, screenfx_llvm)?;
     }
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
     Ok(Built {
         exe,
         source,
         title,
-        cross: None,
         screenfx_llvm,
     })
 }
 
-pub(crate) fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+/// `relift run`: builds, then runs the program with `args`; its exit code.
+///
+/// # Errors
+///
+/// As [`build`], or the program cannot start.
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
 }

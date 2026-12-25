@@ -269,6 +269,7 @@ guests/vita/nids	-		NID name tables for the import tables, no platform part unti
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/guest	wasm	WebAssembly operators	
+guests/wasm/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/wiiu/formats	wiiu	Loader and formats	
 guests/wiiu/formats	wiiu	Loader and formats	
 guests/wiiu/guest	wiiu	Broadway instructions	
