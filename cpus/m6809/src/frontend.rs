@@ -5,7 +5,7 @@
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{Options, SyncPolicy, lift_bytes, regs};
+use crate::{Options, SyncPolicy, WAIT_CWAI, WAIT_SYNC, lift_bytes, regs};
 
 /// The 6809 frontend for a machine whose address space is classified by
 /// `map` (the guest's [`IoMap`]).
@@ -68,12 +68,18 @@ impl Frontend for M6809 {
         Home::Field(format!("c->{}", regs::DECLS[reg.index()].name))
     }
 
-    fn intrinsic(&self, _name: &str, _args: &[String]) -> Option<String> {
-        None
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        Some(match (name, args) {
+            (WAIT_CWAI, []) => "rl_m6809_wait_cwai(c, mem)".to_string(),
+            (WAIT_SYNC, []) => "rl_m6809_wait_sync(c, mem)".to_string(),
+            _ => return None,
+        })
     }
 
-    fn wasm_intrinsic(&self, _name: &str) -> Option<WasmIntrinsic> {
-        None
+    fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
+        [WAIT_CWAI, WAIT_SYNC]
+            .contains(&name)
+            .then_some(WasmIntrinsic::Import)
     }
 
     fn clock(&self) -> Option<&'static str> {
