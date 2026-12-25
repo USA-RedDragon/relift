@@ -76,6 +76,7 @@ def compiler(unit):
         "ngp": "tlcs900h",
         "gb": "sm83",
         "linux": "x64",
+        "orbis": "x64",
         "switch": "arm64",
         "nds": "arm32",
         "3ds": "arm32",

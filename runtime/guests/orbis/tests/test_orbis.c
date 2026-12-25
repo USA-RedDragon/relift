@@ -1,0 +1,828 @@
+/**
+ * @file test_orbis.c
+ * @brief The PS4 guest layer without a real lifted program: the NID table
+ * and its text form, the guest address space and mmap, the libkernel
+ * functions called as the miss hook calls them, a whole hand-lifted program
+ * from its start through imports to _exit, the stops for an unimplemented
+ * NID and an unlifted computed call, and the Jaguar CPUID mask. This binary
+ * links the core, the x86-64 layer and the orbis layer only.
+ */
+#include "orbis.h"
+#include "runner.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
+enum { CODE = 0x400000, DATA = 0x404000, SLOTS = DATA, MSG = DATA + 0x400, ARGV_PROBE = DATA + 0x500, TDATA = DATA + 0x600 };
+
+static uint64_t table_nid(const char *name)
+{
+    for (size_t i = 0; i < rl_orbis_hle_count; i++)
+        if (!strcmp(rl_orbis_hle_table[i].name, name))
+            return rl_orbis_hle_table[i].nid;
+    return 0;
+}
+
+static const char *const g_44[] = {
+    "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
+    "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
+    "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
+    "pthread_detach", "pthread_mutexattr_init", "pthread_mutex_lock", "munmap", "pthread_mutex_destroy", "pthread_mutex_trylock",
+    "sched_yield", "pthread_join", "pthread_getspecific", "pthread_mutexattr_destroy", "pthread_self", "pthread_mutexattr_settype",
+    "pthread_key_create", "pthread_mutex_init", "madvise", "pthread_once", "pthread_cond_wait", "raise", "pthread_cond_signal",
+};
+
+TEST(orbis_nid_text_matches_the_published_names)
+{
+    char text[12];
+    rl_orbis_nid_text(table_nid("sceKernelUsleep"), text);
+    CHECK(!strcmp(text, "1jfXLRVzisc"));
+    uint64_t back = 0;
+    CHECK(rl_orbis_nid_parse("1jfXLRVzisc", &back));
+    CHECK_EQ(back, table_nid("sceKernelUsleep"));
+    CHECK(!rl_orbis_nid_parse("1jfXLRVzisd", &back));
+    CHECK(!rl_orbis_nid_parse("short", &back));
+    CHECK(!rl_orbis_nid_parse("1jfXLRVzis!", &back));
+}
+
+TEST(orbis_the_nid_table_holds_the_44_imports_sorted)
+{
+    CHECK_EQ(rl_orbis_hle_count, sizeof g_44 / sizeof g_44[0]);
+    CHECK_EQ(rl_orbis_hle_count, 44);
+    for (size_t i = 0; i < rl_orbis_hle_count; i++) {
+        CHECK(rl_orbis_hle_table[i].fn != NULL);
+        if (i)
+            CHECK(rl_orbis_hle_table[i - 1].nid < rl_orbis_hle_table[i].nid);
+        CHECK(rl_orbis_hle_find(rl_orbis_hle_table[i].nid) == &rl_orbis_hle_table[i]);
+    }
+    for (size_t i = 0; i < sizeof g_44 / sizeof g_44[0]; i++)
+        CHECK(table_nid(g_44[i]) != 0);
+    CHECK(rl_orbis_hle_find(0x1122334455667788ull) == NULL);
+}
+
+TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)
+{
+    uint32_t all = 0xffffffffu;
+    uint32_t ebx = rl_orbis_jaguar_cpuid(7, 0, 1, all);
+    CHECK_EQ(ebx & (1u << 5), 0);
+    CHECK_EQ(ebx & (1u << 8), 0);
+    CHECK_EQ(ebx & (1u << 19), 0);
+    CHECK_EQ(ebx & (1u << 29), 0);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(7, 0, 2, all), 0);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(7, 0, 3, all), 0);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0xd, 1, 0, all) & 2u, 0);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0xd, 1, 0, all) & 1u, 1);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0xd, 0, 0, all), all);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0, 0, 1, 0), 0x68747541u);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0, 0, 3, 0), 0x69746e65u);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(0, 0, 2, 0), 0x444d4163u);
+    CHECK_EQ(rl_orbis_jaguar_cpuid(1, 0, 0, 0), 0x00700f01u);
+}
+
+TEST(orbis_the_cpuid_hook_filters_what_lifted_code_reads)
+{
+    static const rl_guest_desc g = { .name = "orbis-test", .page_size = 0x4000, .address_bits = 40, .tick_hz = 1000000000 };
+    CHECK_EQ(rl_core_init(&g, rl_x64_cpu()), 0);
+    uint32_t edx1 = (1u << 0) | (1u << 4) | (1u << 8) | (1u << 15) | (1u << 23) | (1u << 24);
+    rl_x64_set_cpuid_hook(rl_orbis_jaguar_cpuid);
+    CHECK_EQ(rl_x86_cpuid(7, 0, 1, edx1, 0) & ((1u << 5) | (1u << 8) | (1u << 19) | (1u << 29)), 0);
+    CHECK_EQ(rl_x86_cpuid(0xd, 1, 0, edx1, 0) & 2u, 0);
+    CHECK_EQ(rl_x86_cpuid(1, 0, 0, edx1, 0), 0x00700f01u);
+    CHECK_EQ(rl_x86_cpuid(0, 0, 1, edx1, 0), 0x68747541u);
+    rl_x64_set_cpuid_hook(NULL);
+    CHECK(rl_x86_cpuid(1, 0, 0, edx1, 0) != 0x00700f01u);
+}
+
+static uint64_t g_handler_hits, g_handler_sig, g_once_hits;
+
+static uint64_t pop64(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t v = rl_ld64(mem, c->r[RL_X64_RSP]);
+    c->r[RL_X64_RSP] += 8;
+    return v;
+}
+
+static void push64(rl_ctx *c, uint8_t *mem, uint64_t v)
+{
+    c->r[RL_X64_RSP] -= 8;
+    rl_st64(mem, c->r[RL_X64_RSP], v);
+}
+
+static uint64_t handler_fn(rl_ctx *c, uint8_t *mem)
+{
+    g_handler_hits++;
+    g_handler_sig = c->r[RL_X64_RDI];
+    return pop64(c, mem);
+}
+
+static uint64_t once_fn(rl_ctx *c, uint8_t *mem)
+{
+    g_once_hits++;
+    return pop64(c, mem);
+}
+
+static uint64_t counter_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RAX] = c->r[RL_X64_RDI] + 100;
+    return pop64(c, mem);
+}
+
+#define CALL_SLOT(slot, ra, from)                                                       \
+    do {                                                                                \
+        push64(c, mem, (ra));                                                           \
+        uint64_t rc_ = rl_indirect(c, rl_ld64(mem, (slot)))(c, mem);                    \
+        if (RL_UNLIKELY(rc_ != (ra)))                                                   \
+            return rl_x64_ret_elsewhere(c, rc_, (from));                                \
+    } while (0)
+
+enum { SLOT_WRITE = SLOTS, SLOT_ERROR = SLOTS + 8, SLOT_EXIT = SLOTS + 16, SLOT_MISSING = SLOTS + 24 };
+
+static uint64_t start_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t block = c->r[RL_X64_RDI];
+    uint64_t argc = rl_ld64(mem, block);
+    uint64_t argv1 = rl_ld64(mem, block + 16);
+    bool tls_ok = rl_ld64(mem, c->fs_base) == c->fs_base && rl_ld32(mem, c->fs_base - 16) == 0x04030201u;
+    c->r[RL_X64_R12] = argc;
+    c->r[RL_X64_R13] = argv1;
+    c->r[RL_X64_R14] = tls_ok;
+    c->r[RL_X64_RDI] = 1;
+    c->r[RL_X64_RSI] = MSG;
+    c->r[RL_X64_RDX] = 6;
+    CALL_SLOT(SLOT_WRITE, CODE + 0x10, CODE);
+    c->r[RL_X64_R15] = c->r[RL_X64_RAX];
+    c->r[RL_X64_RDI] = 1;
+    c->r[RL_X64_RSI] = c->r[RL_X64_R13];
+    c->r[RL_X64_RDX] = 3;
+    CALL_SLOT(SLOT_WRITE, CODE + 0x20, CODE + 0x10);
+    CALL_SLOT(SLOT_ERROR, CODE + 0x30, CODE + 0x20);
+    bool errno_ok = c->r[RL_X64_RAX] == c->fs_base + 0x800;
+    c->r[RL_X64_RDI] = 40 + c->r[RL_X64_R12] + (c->r[RL_X64_R14] ? 10 : 0) + (errno_ok ? 100 : 0) + (c->r[RL_X64_R15] == 6 ? 1000 : 0);
+    CALL_SLOT(SLOT_EXIT, CODE + 0x40, CODE + 0x30);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static uint64_t missing_fn(rl_ctx *c, uint8_t *mem)
+{
+    CALL_SLOT(SLOT_MISSING, CODE + 0x110, CODE + 0x100);
+    return pop64(c, mem);
+}
+
+static uint64_t computed_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = 7;
+    CALL_SLOT(DATA + 0x40, CODE + 0x210, CODE + 0x200);
+    c->r[RL_X64_RDI] = c->r[RL_X64_RAX];
+    CALL_SLOT(SLOT_EXIT, CODE + 0x220, CODE + 0x210);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+static const rl_fn_entry g_fns[] = {
+    { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
+    { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
+};
+
+static rl_unit g_unit;
+
+static void make_unit(void)
+{
+    memset(&g_unit, 0, sizeof g_unit);
+    g_unit.abi_version = RL_ABI_VERSION;
+    g_unit.ctx_size = sizeof(rl_ctx);
+    g_unit.fn_count = (uint32_t)(sizeof g_fns / sizeof g_fns[0]);
+    g_unit.fns = g_fns;
+    g_unit.name = "orbis-test";
+}
+
+static const uint8_t g_msg[] = "hello\n";
+static const uint8_t g_tdata[4] = { 1, 2, 3, 4 };
+
+static rl_orbis_program make_program(const rl_orbis_segment *segs, const rl_orbis_import *imports, size_t nimports, const char *const *argv, int argc)
+{
+    static const rl_unit *units[1];
+    make_unit();
+    units[0] = &g_unit;
+    return (rl_orbis_program){
+        .name = "test",
+        .segments = segs,
+        .segment_count = 2,
+        .entry = CODE,
+        .tls_init = TDATA,
+        .tls_init_size = 4,
+        .tls_size = 16,
+        .tls_align = 8,
+        .imports = imports,
+        .import_count = nimports,
+        .units = units,
+        .unit_count = 1,
+        .code_lo = CODE,
+        .code_hi = CODE + 0x1000,
+        .argv = argv,
+        .argc = argc,
+    };
+}
+
+static uint8_t g_data[0x1000];
+
+static void fill_segments(rl_orbis_segment segs[2])
+{
+    memset(g_data, 0, sizeof g_data);
+    memcpy(g_data + 0x400, g_msg, 6);
+    memcpy(g_data + 0x600, g_tdata, 4);
+    segs[0] = (rl_orbis_segment){ CODE, 0x4000, NULL, 0, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC };
+    segs[1] = (rl_orbis_segment){ DATA, 0x4000, g_data, sizeof g_data, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE };
+}
+
+#ifndef _WIN32
+
+/** @brief Runs fn in a forked child with stdout and stderr in a pipe; the output and how the child ended. */
+static int in_child(int (*fn)(void *), void *arg, char *out, size_t n)
+{
+    int fds[2];
+    if (pipe(fds) != 0)
+        return -1;
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fds[0]);
+        dup2(fds[1], 1);
+        dup2(fds[1], 2);
+        int rc = fn(arg);
+        fflush(NULL);
+        _exit(rc);
+    }
+    close(fds[1]);
+    size_t got = 0;
+    for (;;) {
+        ssize_t r = read(fds[0], out + got, n - 1 - got);
+        if (r <= 0)
+            break;
+        got += (size_t)r;
+        if (got >= n - 1)
+            break;
+    }
+    out[got] = 0;
+    close(fds[0]);
+    int st = 0;
+    waitpid(pid, &st, 0);
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 1000 + WTERMSIG(st);
+}
+
+typedef struct run_args {
+    const rl_orbis_program *p;
+    const char *reports;
+} run_args;
+
+static int run_it(void *a)
+{
+    const run_args *r = a;
+    if (r->reports)
+        rl_report_set_dir(r->reports);
+    return rl_orbis_run(r->p);
+}
+
+TEST(orbis_a_program_starts_writes_through_imports_and_exits)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_WRITE, table_nid("_write"), "libkernel", "libkernel" },
+        { SLOT_ERROR, table_nid("__error"), "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    const char *argv[] = { "/app0/eboot.bin", "abc" };
+    rl_orbis_program p = make_program(segs, imports, 3, argv, 2);
+    run_args a = { &p, NULL };
+    char out[512];
+    int st = in_child(run_it, &a, out, sizeof out);
+    CHECK_EQ(st, (40 + 2 + 10 + 100 + 1000) & 255);
+    CHECK(strstr(out, "hello\nabc") != NULL);
+}
+
+TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid = 0x1122334455667788ull;
+    rl_orbis_import imports[] = { { SLOT_MISSING, nid, "libSceFake", "libSceFakeModule" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.entry = CODE + 0x100;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096], text[12];
+    rl_orbis_nid_text(nid, text);
+    int st = in_child(run_it, &a, out, sizeof out);
+    CHECK(st != 0 && st < 1000);
+    CHECK(strstr(out, "orbis-nid") != NULL);
+    CHECK(strstr(out, text) != NULL);
+    CHECK(strstr(out, "libSceFake") != NULL);
+    CHECK(strstr(out, "libSceFakeModule") != NULL);
+    CHECK(strstr(out, "not implemented") != NULL);
+}
+
+TEST(orbis_a_computed_call_to_an_unlifted_target_stops_naming_both_addresses)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t target = CODE + 0x777;
+    memcpy(g_data + 0x40, &target, 8);
+    rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.entry = CODE + 0x200;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    int st = in_child(run_it, &a, out, sizeof out);
+    CHECK(st != 0 && st < 1000);
+    CHECK(strstr(out, "orbis-unlifted") != NULL);
+    CHECK(strstr(out, "0x400777") != NULL);
+    CHECK(strstr(out, "0x400210") != NULL);
+}
+
+TEST(orbis_a_computed_call_to_a_lifted_entry_binds_through_the_table)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t target = CODE + 0x380;
+    memcpy(g_data + 0x40, &target, 8);
+    rl_orbis_import imports[] = { { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.entry = CODE + 0x200;
+    run_args a = { &p, NULL };
+    char out[512];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 107);
+}
+
+#endif
+
+static rl_ctx *boot(const char *app0)
+{
+    rl_orbis_set_bits(36);
+    if (rl_orbis_init(app0) != 0)
+        return NULL;
+    if (rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ) != 0 || rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
+        return NULL;
+    make_unit();
+    const rl_unit *units[] = { &g_unit };
+    rl_startup *tx = rl_startup_begin();
+    if (rl_startup_flat(tx, CODE, CODE + 0x1000, units, 1, NULL) != 0)
+        return NULL;
+    rl_orbis_thread *t = rl_orbis_main_thread(0);
+    if (!t)
+        return NULL;
+    if (rl_startup_commit(tx) != 0)
+        return NULL;
+    rl_orbis_install_hooks();
+    rl_orbis_set_proc_param(0);
+    return rl_orbis_thread_ctx(t);
+}
+
+static rl_ctx *g_c;
+
+static uint64_t hle(const char *name, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    const rl_orbis_hle *h = NULL;
+    for (size_t i = 0; i < rl_orbis_hle_count; i++)
+        if (!strcmp(rl_orbis_hle_table[i].name, name))
+            h = &rl_orbis_hle_table[i];
+    if (!h)
+        return 0xdeadbeefull;
+    rl_orbis_call k = { .c = g_c, .mem = rl_orbis_mem(), .a = { a0, a1, a2, a3, a4, a5 } };
+    return h->fn(&k);
+}
+
+#define H0(n) hle(n, 0, 0, 0, 0, 0, 0)
+#define H1(n, a) hle(n, (a), 0, 0, 0, 0, 0)
+#define H2(n, a, b) hle(n, (a), (b), 0, 0, 0, 0)
+#define H3(n, a, b, c) hle(n, (a), (b), (c), 0, 0, 0)
+#define H6(n, a, b, c, d, e, f) hle(n, (a), (b), (c), (d), (e), (f))
+
+static uint64_t scratch(void)
+{
+    uint64_t a = rl_orbis_kernel_alloc(RL_ORBIS_PAGE);
+    return a;
+}
+
+TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t a = rl_orbis_alloc(1, RL_ORBIS_PAGE, rl_orbis_mmap_lo(), rl_orbis_mmap_hi(), RL_ORBIS_TAG_MMAP, 3);
+    CHECK(a >= rl_orbis_mmap_lo());
+    CHECK_EQ(a % RL_ORBIS_PAGE, 0);
+    uint64_t b = rl_orbis_alloc(RL_ORBIS_PAGE + 1, RL_ORBIS_PAGE, rl_orbis_mmap_lo(), rl_orbis_mmap_hi(), RL_ORBIS_TAG_MMAP, 3);
+    CHECK_EQ(b, a + RL_ORBIS_PAGE);
+    uint64_t c = rl_orbis_alloc(RL_ORBIS_PAGE, RL_ORBIS_PAGE, rl_orbis_mmap_lo(), rl_orbis_mmap_hi(), RL_ORBIS_TAG_MMAP, 3);
+    CHECK_EQ(c, b + 2 * RL_ORBIS_PAGE);
+    uint64_t v = 0x1122334455667788ull, r = 1;
+    CHECK(rl_orbis_write(b, &v, 8));
+    CHECK(rl_orbis_read(b, &r, 8));
+    CHECK_EQ(r, v);
+    rl_orbis_release(b, 2 * RL_ORBIS_PAGE);
+    CHECK(!rl_orbis_mapped(b, 8));
+    uint64_t d = rl_orbis_alloc(RL_ORBIS_PAGE, RL_ORBIS_PAGE, rl_orbis_mmap_lo(), rl_orbis_mmap_hi(), RL_ORBIS_TAG_MMAP, 3);
+    CHECK_EQ(d, b);
+    CHECK(rl_orbis_read(d, &r, 8));
+    CHECK_EQ(r, 0);
+}
+
+TEST(orbis_mmap_munmap_and_madvise_follow_the_freebsd_calls)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t addr = H6("mmap", 0, 100, 3, RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, (uint64_t)-1, 0);
+    CHECK(addr != (uint64_t)-1);
+    CHECK_EQ(addr % RL_ORBIS_PAGE, 0);
+    CHECK(rl_orbis_mapped(addr, RL_ORBIS_PAGE));
+    CHECK(!rl_orbis_mapped(addr, RL_ORBIS_PAGE + 1));
+    uint64_t z = 5;
+    CHECK(rl_orbis_read(addr + 96, &z, 8));
+    CHECK_EQ(z, 0);
+    CHECK_EQ(H3("madvise", addr, 100, 4), 0);
+    CHECK_EQ(H3("madvise", addr, 100, 99), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H3("madvise", addr + 4 * RL_ORBIS_PAGE, 100, 4), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOMEM);
+    uint64_t fixed = H6("mmap", addr + 4 * RL_ORBIS_PAGE, 3 * RL_ORBIS_PAGE, 3, RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON | RL_ORBIS_MAP_FIXED, (uint64_t)-1, 0);
+    CHECK_EQ(fixed, addr + 4 * RL_ORBIS_PAGE);
+    CHECK_EQ(H2("munmap", addr, 100), 0);
+    CHECK(!rl_orbis_mapped(addr, 1));
+    CHECK_EQ(H2("munmap", addr + 1, 100), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H6("mmap", 0, 0, 3, RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON, (uint64_t)-1, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H6("mmap", CODE, RL_ORBIS_PAGE, 3, RL_ORBIS_MAP_PRIVATE | RL_ORBIS_MAP_ANON | RL_ORBIS_MAP_FIXED, (uint64_t)-1, 0), (uint64_t)-1);
+    CHECK_EQ(H2("munmap", CODE, RL_ORBIS_PAGE), (uint64_t)-1);
+}
+
+TEST(orbis_mmap_of_a_file_copies_its_bytes)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data.bin", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("file bytes", f);
+    fclose(f);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    CHECK(rl_orbis_write(s, "/app0/data.bin", 15));
+    uint64_t fd = H3("open", s, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    uint64_t addr = H6("mmap", 0, 10, 1, RL_ORBIS_MAP_PRIVATE, fd, 0);
+    CHECK(addr != (uint64_t)-1);
+    char got[11] = { 0 };
+    CHECK(rl_orbis_read(addr, got, 10));
+    CHECK(!strcmp(got, "file bytes"));
+    CHECK_EQ(H6("mmap", 0, 10, 3, RL_ORBIS_MAP_SHARED, fd, 0), (uint64_t)-1);
+    CHECK_EQ(H1("close", fd), 0);
+}
+
+TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/a.txt", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    fputs("0123456789", f);
+    fclose(f);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch(), st = s + 0x1000;
+    CHECK(rl_orbis_write(s, "/app0/a.txt", 12));
+    uint64_t fd = H3("open", s, 0, 0);
+    CHECK(fd >= 3);
+    CHECK_EQ(H2("fstat", fd, st), 0);
+    uint8_t b[120];
+    CHECK(rl_orbis_read(st, b, sizeof b));
+    uint16_t mode;
+    int64_t size;
+    memcpy(&mode, b + 8, 2);
+    memcpy(&size, b + 72, 8);
+    CHECK_EQ(mode & 0170000, 0100000);
+    CHECK_EQ(size, 10);
+    CHECK_EQ(H3("lseek", fd, 4, 0), 4);
+    CHECK_EQ(H3("lseek", fd, (uint64_t)-2, 2), 8);
+    CHECK_EQ(H3("lseek", fd, 0, 7), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H3("_ioctl", fd, 0x40087468, s), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOTTY);
+    CHECK_EQ(H1("close", fd), 0);
+    CHECK_EQ(H1("close", fd), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EBADF);
+    CHECK_EQ(H2("fstat", fd, st), (uint64_t)-1);
+    CHECK_EQ(H3("open", s, 1, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EROFS);
+    CHECK(rl_orbis_write(s, "/app0/missing", 14));
+    CHECK_EQ(H3("open", s, 0, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOENT);
+    CHECK(rl_orbis_write(s, "/app0/../x", 11));
+    CHECK_EQ(H3("open", s, 0, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EACCES);
+    CHECK(rl_orbis_write(s, "/etc/passwd", 12));
+    CHECK_EQ(H3("open", s, 0, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOENT);
+}
+
+#ifndef _WIN32
+
+typedef struct capture {
+    int saved, rd;
+} capture;
+
+static void capture_begin(capture *cap, int fd)
+{
+    int p[2];
+    if (pipe(p) != 0)
+        return;
+    fflush(NULL);
+    cap->saved = dup(fd);
+    dup2(p[1], fd);
+    close(p[1]);
+    cap->rd = p[0];
+}
+
+static size_t capture_end(capture *cap, int fd, char *out, size_t n)
+{
+    fflush(NULL);
+    dup2(cap->saved, fd);
+    close(cap->saved);
+    ssize_t r = read(cap->rd, out, n - 1);
+    close(cap->rd);
+    out[r < 0 ? 0 : r] = 0;
+    return r < 0 ? 0 : (size_t)r;
+}
+
+TEST(orbis_write_and_writev_to_stdout_and_stderr_print)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    CHECK(rl_orbis_write(s, "hello, ", 7));
+    CHECK(rl_orbis_write(s + 16, "orbis\n", 6));
+    uint64_t iov[4] = { s, 7, s + 16, 6 };
+    CHECK(rl_orbis_write(s + 64, iov, sizeof iov));
+    capture cap;
+    char out[64];
+    capture_begin(&cap, 1);
+    uint64_t a = H3("_write", 1, s, 7);
+    uint64_t b = H3("_writev", 1, s + 64, 2);
+    capture_end(&cap, 1, out, sizeof out);
+    CHECK_EQ(a, 7);
+    CHECK_EQ(b, 13);
+    CHECK(!strcmp(out, "hello, hello, orbis\n"));
+    capture_begin(&cap, 2);
+    CHECK_EQ(H3("_write", 2, s + 16, 6), 6);
+    capture_end(&cap, 2, out, sizeof out);
+    CHECK(!strcmp(out, "orbis\n"));
+    CHECK_EQ(H3("_write", 77, s, 1), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EBADF);
+    CHECK_EQ(H3("_write", 1, 0x10, 1), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EFAULT);
+    CHECK_EQ(H3("_writev", 1, s + 64, 0), (uint64_t)-1);
+}
+
+#endif
+
+TEST(orbis_errno_is_per_thread_and_reached_through_error)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t addr = H0("__error");
+    CHECK(addr != 0);
+    CHECK_EQ(H3("close", 99, 0, 0), (uint64_t)-1);
+    int32_t e = 0;
+    CHECK(rl_orbis_read(addr, &e, 4));
+    CHECK_EQ(e, RL_ORBIS_EBADF);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EBADF);
+}
+
+TEST(orbis_time_poll_sleep_and_sysconf)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(H1("sceKernelUsleep", 20000), 0);
+    CHECK(rl_clock_ns() - t0 >= 15000000ull);
+    uint64_t s = scratch();
+    int64_t ts[2] = { 0, 20000000 };
+    CHECK(rl_orbis_write(s, ts, sizeof ts));
+    t0 = rl_clock_ns();
+    CHECK_EQ(H2("nanosleep", s, 0), 0);
+    CHECK(rl_clock_ns() - t0 >= 15000000ull);
+    ts[1] = 2000000000;
+    CHECK(rl_orbis_write(s, ts, sizeof ts));
+    CHECK_EQ(H2("nanosleep", s, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    t0 = rl_clock_ns();
+    CHECK_EQ(H3("poll", 0, 0, 20), 0);
+    CHECK(rl_clock_ns() - t0 >= 15000000ull);
+    CHECK_EQ(H0("sched_yield"), 0);
+    CHECK_EQ(H1("sysconf", 47), RL_ORBIS_PAGE);
+    CHECK_EQ(H1("sysconf", 58), RL_ORBIS_CPUS);
+    CHECK_EQ(H1("sysconf", 100000), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    uint8_t pfd[8] = { 1, 0, 0, 0, 4, 0, 0, 0 };
+    CHECK(rl_orbis_write(s, pfd, sizeof pfd));
+    CHECK_EQ(H3("poll", s, 1, 0), 1);
+    CHECK(rl_orbis_read(s, pfd, sizeof pfd));
+    CHECK_EQ(pfd[6], 4);
+}
+
+TEST(orbis_mutexes_follow_the_freebsd_types)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    uint64_t m = s, attr = s + 16;
+    CHECK_EQ(H1("pthread_mutexattr_init", attr), 0);
+    CHECK_EQ(H2("pthread_mutexattr_settype", attr, 2), 0);
+    CHECK_EQ(H2("pthread_mutexattr_settype", attr, 9), RL_ORBIS_EINVAL);
+    CHECK_EQ(H2("pthread_mutex_init", m, attr), 0);
+    CHECK_EQ(H1("pthread_mutexattr_destroy", attr), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", m), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", m), 0);
+    CHECK_EQ(H1("pthread_mutex_unlock", m), 0);
+    CHECK_EQ(H1("pthread_mutex_destroy", m), RL_ORBIS_EBUSY);
+    CHECK_EQ(H1("pthread_mutex_unlock", m), 0);
+    CHECK_EQ(H1("pthread_mutex_unlock", m), RL_ORBIS_EPERM);
+    CHECK_EQ(H1("pthread_mutex_destroy", m), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", m), RL_ORBIS_EINVAL);
+    uint64_t sm = s + 32;
+    CHECK_EQ(H1("pthread_mutex_lock", sm), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", sm), RL_ORBIS_EDEADLK);
+    CHECK_EQ(H1("pthread_mutex_trylock", sm), RL_ORBIS_EDEADLK);
+    CHECK_EQ(H1("pthread_mutex_unlock", sm), 0);
+    CHECK_EQ(H1("pthread_mutex_trylock", sm), 0);
+    CHECK_EQ(H1("pthread_mutex_unlock", sm), 0);
+    uint64_t nm = s + 48, nattr = s + 64;
+    CHECK_EQ(H1("pthread_mutexattr_init", nattr), 0);
+    CHECK_EQ(H2("pthread_mutexattr_settype", nattr, 3), 0);
+    CHECK_EQ(H2("pthread_mutex_init", nm, nattr), 0);
+    CHECK_EQ(H1("pthread_mutex_lock", nm), 0);
+    CHECK_EQ(H1("pthread_mutex_trylock", nm), RL_ORBIS_EBUSY);
+    CHECK_EQ(H1("pthread_mutex_unlock", nm), 0);
+}
+
+#ifndef _WIN32
+
+typedef struct waker {
+    uint64_t cond;
+    volatile int stop;
+} waker;
+
+static void *waker_main(void *arg)
+{
+    waker *w = arg;
+    rl_orbis_call k = { .c = g_c, .mem = rl_orbis_mem(), .a = { w->cond } };
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("pthread_cond_signal"));
+    while (!w->stop) {
+        h->fn(&k);
+        struct timespec ts = { 0, 1000000 };
+        nanosleep(&ts, NULL);
+    }
+    return NULL;
+}
+
+TEST(orbis_condition_variables_wait_signal_and_time_out)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    uint64_t m = s, cv = s + 16, ts = s + 32;
+    CHECK_EQ(H1("pthread_mutex_lock", m), 0);
+    struct timespec now;
+    clock_gettime(CLOCK_REALTIME, &now);
+    int64_t abs[2] = { now.tv_sec, now.tv_nsec + 30000000 };
+    if (abs[1] >= 1000000000) {
+        abs[0]++;
+        abs[1] -= 1000000000;
+    }
+    CHECK(rl_orbis_write(ts, abs, sizeof abs));
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(H3("pthread_cond_timedwait", cv, m, ts), RL_ORBIS_ETIMEDOUT);
+    CHECK(rl_clock_ns() - t0 >= 20000000ull);
+    int64_t bad[2] = { 0, 1000000000 };
+    CHECK(rl_orbis_write(ts, bad, sizeof bad));
+    CHECK_EQ(H3("pthread_cond_timedwait", cv, m, ts), RL_ORBIS_EINVAL);
+    CHECK_EQ(H1("pthread_mutex_unlock", m), 0);
+    CHECK_EQ(H2("pthread_cond_wait", cv, m), RL_ORBIS_EPERM);
+    CHECK_EQ(H1("pthread_mutex_lock", m), 0);
+    waker w = { cv, 0 };
+    pthread_t th;
+    CHECK_EQ(pthread_create(&th, NULL, waker_main, &w), 0);
+    CHECK_EQ(H2("pthread_cond_wait", cv, m), 0);
+    w.stop = 1;
+    pthread_join(th, NULL);
+    CHECK_EQ(H1("pthread_mutex_unlock", m), 0);
+    CHECK_EQ(H1("pthread_cond_broadcast", cv), 0);
+    CHECK_EQ(H1("pthread_cond_destroy", cv), 0);
+    CHECK_EQ(H1("pthread_cond_signal", cv), RL_ORBIS_EINVAL);
+}
+
+#endif
+
+TEST(orbis_rwlocks_keys_once_and_thread_identity)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    uint64_t rw = s;
+    CHECK_EQ(H1("pthread_rwlock_rdlock", rw), 0);
+    CHECK_EQ(H1("pthread_rwlock_rdlock", rw), 0);
+    CHECK_EQ(H1("pthread_rwlock_unlock", rw), 0);
+    CHECK_EQ(H1("pthread_rwlock_unlock", rw), 0);
+    CHECK_EQ(H1("pthread_rwlock_unlock", rw), RL_ORBIS_EPERM);
+    CHECK_EQ(H1("pthread_rwlock_wrlock", rw), 0);
+    CHECK_EQ(H1("pthread_rwlock_wrlock", rw), RL_ORBIS_EDEADLK);
+    CHECK_EQ(H1("pthread_rwlock_unlock", rw), 0);
+    uint64_t key = s + 16;
+    CHECK_EQ(H2("pthread_key_create", key, 0), 0);
+    uint32_t k = 99999;
+    CHECK(rl_orbis_read(key, &k, 4));
+    CHECK(k < 256);
+    CHECK_EQ(H1("pthread_getspecific", k), 0);
+    CHECK_EQ(H2("pthread_setspecific", k, 0x1234), 0);
+    CHECK_EQ(H1("pthread_getspecific", k), 0x1234);
+    CHECK_EQ(H2("pthread_setspecific", 250, 1), RL_ORBIS_EINVAL);
+    uint64_t self = H0("pthread_self");
+    CHECK(self != 0);
+    CHECK_EQ(H2("pthread_equal", self, self), 1);
+    CHECK_EQ(H2("pthread_equal", self, self + 8), 0);
+    CHECK_EQ(H2("pthread_join", self, 0), RL_ORBIS_EDEADLK);
+    CHECK_EQ(H2("pthread_join", 0x1234, 0), RL_ORBIS_ESRCH);
+    CHECK_EQ(H1("pthread_detach", 0x1234), RL_ORBIS_ESRCH);
+    CHECK_EQ(H1("pthread_detach", self), 0);
+    CHECK_EQ(H1("pthread_detach", self), RL_ORBIS_EINVAL);
+    uint64_t once = s + 32;
+    g_once_hits = 0;
+    CHECK_EQ(H2("pthread_once", once, CODE + 0x340), 0);
+    CHECK_EQ(H2("pthread_once", once, CODE + 0x340), 0);
+    CHECK_EQ(g_once_hits, 1);
+}
+
+TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t s = scratch();
+    uint8_t act[32] = { 0 };
+    uint64_t handler = CODE + 0x300;
+    memcpy(act, &handler, 8);
+    CHECK(rl_orbis_write(s, act, sizeof act));
+    CHECK_EQ(H3("sigaction", 9, s, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H3("sigaction", 0, s, 0), (uint64_t)-1);
+    CHECK_EQ(H3("sigaction", 10, s, 0), 0);
+    CHECK_EQ(H3("sigaction", 10, 0, s + 64), 0);
+    uint64_t got = 0;
+    CHECK(rl_orbis_read(s + 64, &got, 8));
+    CHECK_EQ(got, handler);
+    g_handler_hits = 0;
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(g_handler_sig, 10);
+    uint32_t set[4] = { 1u << 9, 0, 0, 0 };
+    CHECK(rl_orbis_write(s + 128, set, sizeof set));
+    CHECK_EQ(H3("sigprocmask", 1, s + 128, s + 160), 0);
+    CHECK_EQ(H1("raise", 10), 0);
+    CHECK_EQ(g_handler_hits, 1);
+    CHECK_EQ(H3("sigprocmask", 2, s + 128, s + 160), 0);
+    CHECK_EQ(g_handler_hits, 2);
+    uint32_t old[4];
+    CHECK(rl_orbis_read(s + 160, old, sizeof old));
+    CHECK_EQ(old[0], 1u << 9);
+    CHECK_EQ(H3("sigprocmask", 9, s + 128, 0), (uint64_t)-1);
+    CHECK_EQ(rl_orbis_errno(), RL_ORBIS_EINVAL);
+    CHECK_EQ(H1("raise", 500), (uint64_t)-1);
+    CHECK_EQ(H1("raise", 20), 0);
+}
+
+TEST(orbis_the_miss_hook_binds_a_lifted_entry_and_answers_stubs)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    rl_fn f = rl_orbis_miss(g_c, CODE + 0x380);
+    CHECK(f != NULL);
+    CHECK(f == rl_dispatch_find(CODE + 0x380));
+    rl_orbis_import imp = { SLOTS, table_nid("sched_yield"), "libkernel", "libkernel" };
+    CHECK_EQ(rl_orbis_bind_imports(&imp, 1), 0);
+    CHECK_EQ(rl_orbis_ld64(SLOTS), rl_orbis_stub_base());
+    CHECK(rl_orbis_miss(g_c, rl_orbis_stub_base()) != NULL);
+    CHECK(rl_orbis_miss(g_c, rl_orbis_thread_return_address()) != NULL);
+}

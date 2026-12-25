@@ -1,0 +1,317 @@
+/**
+ * @file hle.c
+ * @brief System library calls served high-level by NID, the miss hook and
+ * the Jaguar CPUID answer.
+ *
+ * A program's PLT slot for an imported function is filled with the address
+ * of a stub in the stub window: 16 bytes of guest address space per import
+ * with no memory behind it. Lifted code calls through the slot, the
+ * dispatch table has nothing there, and the x86-64 layer asks the miss
+ * hook, which answers with call_import. That reads the six argument
+ * registers, runs the host function for the import's NID, puts the result
+ * in RAX and returns to the address the call pushed. An import with no host
+ * function stops the process naming its NID text, library and module.
+ * Every other miss is a computed call to code that was not lifted: it stops
+ * with a report that names the call site and the target. Nothing is
+ * interpreted or compiled at run time.
+ */
+#include "orbis_int.h"
+#include <relift/finish.h>
+#include "hle_handlers.h"
+
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+typedef struct bound {
+    uint64_t nid;
+    char *library;
+    char *module;
+    const rl_orbis_hle *hle;
+} bound;
+
+static bound *g_bound;
+static size_t g_nbound;
+
+const rl_orbis_hle *rl_orbis_hle_find(uint64_t nid)
+{
+    size_t lo = 0, hi = rl_orbis_hle_count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        uint64_t v = rl_orbis_hle_table[mid].nid;
+        if (v == nid)
+            return &rl_orbis_hle_table[mid];
+        if (v < nid)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return NULL;
+}
+
+static const char ALPHABET[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+-";
+
+void rl_orbis_nid_text(uint64_t nid, char out[12])
+{
+    unsigned __int128 wide = (unsigned __int128)nid << 2;
+    for (int i = 0; i < 11; i++)
+        out[i] = ALPHABET[(unsigned)((wide >> (6 * (10 - i))) & 63)];
+    out[11] = 0;
+}
+
+bool rl_orbis_nid_parse(const char *text, uint64_t *nid)
+{
+    if (!text || strlen(text) != 11)
+        return false;
+    unsigned __int128 wide = 0;
+    for (int i = 0; i < 11; i++) {
+        const char *p = strchr(ALPHABET, text[i]);
+        if (!p || !text[i])
+            return false;
+        wide = (wide << 6) | (unsigned)(p - ALPHABET);
+    }
+    if (wide & 3)
+        return false;
+    *nid = (uint64_t)(wide >> 2);
+    return true;
+}
+
+const char *rl_orbis_or_unknown(const char *s) { return s ? s : "unknown"; }
+
+size_t rl_orbis_import_count(void) { return g_nbound; }
+
+uint64_t rl_orbis_thread_return_address(void) { return rl_orbis_stub_base() + (uint64_t)RL_ORBIS_MAX_IMPORTS * RL_ORBIS_STUB_SIZE; }
+
+uint64_t rl_orbis_host_return(void) { return rl_orbis_thread_return_address() + RL_ORBIS_STUB_SIZE; }
+
+static bool in_stubs(uint64_t target)
+{
+    uint64_t base = rl_orbis_stub_base();
+    return target >= base && target < base + (uint64_t)g_nbound * RL_ORBIS_STUB_SIZE && (target - base) % RL_ORBIS_STUB_SIZE == 0;
+}
+
+uint64_t rl_orbis_stub_address(size_t i) { return i < g_nbound ? rl_orbis_stub_base() + (uint64_t)i * RL_ORBIS_STUB_SIZE : 0; }
+
+static void clear_bound(void)
+{
+    for (size_t i = 0; i < g_nbound; i++) {
+        free(g_bound[i].library);
+        free(g_bound[i].module);
+    }
+    free(g_bound);
+    g_bound = NULL;
+    g_nbound = 0;
+}
+
+int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
+{
+    clear_bound();
+    if (count > RL_ORBIS_MAX_IMPORTS)
+        return -1;
+    if (count) {
+        g_bound = calloc(count, sizeof *g_bound);
+        if (!g_bound)
+            return -1;
+    }
+    for (size_t i = 0; i < count; i++) {
+        g_bound[i].nid = imports[i].nid;
+        g_bound[i].library = imports[i].library ? strdup(imports[i].library) : NULL;
+        g_bound[i].module = imports[i].module ? strdup(imports[i].module) : NULL;
+        g_bound[i].hle = rl_orbis_hle_find(imports[i].nid);
+        g_nbound = i + 1;
+        uint64_t stub = rl_orbis_stub_address(i);
+        if (!rl_orbis_write(imports[i].slot, &stub, 8))
+            return -1;
+    }
+    return 0;
+}
+
+static uint64_t pop_return(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t ra = rl_ld64(mem, c->r[RL_X64_RSP]);
+    c->r[RL_X64_RSP] += 8;
+    return ra;
+}
+
+static uint64_t call_import(rl_ctx *c, uint8_t *mem)
+{
+    size_t i = (size_t)((c->pc - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE);
+    const bound *b = &g_bound[i];
+    uint64_t site = rl_ld64(mem, c->r[RL_X64_RSP]);
+    if (!b->hle) {
+        char text[12];
+        rl_orbis_nid_text(b->nid, text);
+        rl_orbis_stop("orbis-nid", "import %s (nid %#" PRIx64 ") of library %s, module %s is not implemented; called from %#" PRIx64,
+                      text, b->nid, rl_orbis_or_unknown(b->library), rl_orbis_or_unknown(b->module), site);
+    }
+    rl_orbis_call k = { .c = c, .mem = mem, .a = { c->r[RL_X64_RDI], c->r[RL_X64_RSI], c->r[RL_X64_RDX], c->r[RL_X64_RCX], c->r[RL_X64_R8], c->r[RL_X64_R9] } };
+    uint64_t ret = pop_return(c, mem);
+    uint64_t v = b->hle->fn(&k);
+    if (k.leave || rl_orbis_pending(c))
+        return RL_PENDING;
+    c->r[RL_X64_RAX] = v;
+    return ret;
+}
+
+static uint64_t thread_return(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    return (uint64_t)rl_guest_fatal(c, "orbis", "a guest function returned to the host return address %#" PRIx64 " outside a host call", c->pc);
+}
+
+rl_fn rl_orbis_miss(rl_ctx *c, uint64_t target)
+{
+    if (in_stubs(target))
+        return call_import;
+    if (target == rl_orbis_thread_return_address())
+        return thread_return;
+    rl_fn f = rl_dispatch_find(target);
+    if (f)
+        return f;
+    uint64_t sp = c->r[RL_X64_RSP];
+    uint64_t site = rl_orbis_ld64(sp);
+    char where[64] = "";
+    rl_report_place(target, where, sizeof where);
+    rl_stop("orbis-unlifted", "computed call from %#" PRIx64 " to %#" PRIx64 " (%s): the target is not a lifted function entry", site, target,
+            where[0] ? where : "not in any module");
+}
+
+uint64_t rl_orbis_call_guest(rl_ctx *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2)
+{
+    uint64_t saved_sp = c->r[RL_X64_RSP], saved_pc = c->pc;
+    uint64_t sp = (saved_sp - 256) & ~15ull;
+    uint64_t ra = rl_orbis_host_return();
+    sp -= 8;
+    (void)rl_orbis_write(sp, &ra, 8);
+    c->r[RL_X64_RSP] = sp;
+    c->r[RL_X64_RDI] = a0;
+    c->r[RL_X64_RSI] = a1;
+    c->r[RL_X64_RDX] = a2;
+    int rc = rl_x64_call_guest(c, rl_orbis_mem(), fn);
+    uint64_t v = c->r[RL_X64_RAX];
+    if (rc == RL_OK) {
+        c->r[RL_X64_RSP] = saved_sp;
+        c->pc = saved_pc;
+    }
+    return v;
+}
+
+enum { CPUID_VENDOR_EBX = 0x68747541u, CPUID_VENDOR_EDX = 0x69746e65u, CPUID_VENDOR_ECX = 0x444d4163u, JAGUAR_EAX = 0x00700f01u };
+
+enum { LEAF7_EBX_AVX2 = 1u << 5, LEAF7_EBX_BMI2 = 1u << 8, LEAF7_EBX_ADX = 1u << 19, LEAF7_EBX_SHA = 1u << 29, LEAF7_EBX_AVX512 = 0xd0030000u, XSAVEC = 1u << 1 };
+
+uint32_t rl_orbis_jaguar_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t value)
+{
+    if (leaf == 0) {
+        if (reg == 1)
+            return CPUID_VENDOR_EBX;
+        if (reg == 2)
+            return CPUID_VENDOR_ECX;
+        if (reg == 3)
+            return CPUID_VENDOR_EDX;
+    }
+    if (leaf == 1 && reg == 0)
+        return JAGUAR_EAX;
+    if (leaf == 7 && sub == 0) {
+        if (reg == 1)
+            return value & ~(LEAF7_EBX_AVX2 | LEAF7_EBX_BMI2 | LEAF7_EBX_ADX | LEAF7_EBX_SHA | LEAF7_EBX_AVX512);
+        return reg == 0 ? value : 0;
+    }
+    if (leaf == 0xd && sub == 1 && reg == 0)
+        return value & ~XSAVEC;
+    return value;
+}
+
+static int trap(rl_ctx *c, uint8_t *mem, uint32_t code)
+{
+    (void)mem;
+    return rl_guest_fatal(c, "orbis-trap", "trap %#x at guest pc %#" PRIx64 ": the program makes no direct system calls", code, c->pc);
+}
+
+void rl_orbis_install_hooks(void)
+{
+    rl_x64_set_miss_hook(rl_orbis_miss);
+    rl_x64_set_cpuid_hook(rl_orbis_jaguar_cpuid);
+    rl_x64_set_trap_hook(trap);
+}
+
+static uint64_t push_string(uint64_t *top, const char *s)
+{
+    size_t n = strlen(s) + 1;
+    *top -= n;
+    (void)rl_orbis_write(*top, s, n);
+    return *top;
+}
+
+static int start(const rl_orbis_program *p)
+{
+    if (rl_orbis_init(p->app0) != 0)
+        return 64 + 1;
+    rl_orbis_exit_reset();
+    for (size_t i = 0; i < p->segment_count; i++) {
+        const rl_orbis_segment *s = &p->segments[i];
+        if (rl_orbis_map_fixed(s->addr, s->size, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0)
+            return 64 + 2;
+        if (s->data_size && (!s->data || !rl_orbis_write(s->addr, s->data, s->data_size)))
+            return 64 + 2;
+    }
+    rl_orbis_set_tls_template(p->tls_init, p->tls_init_size, p->tls_size, p->tls_align);
+    rl_orbis_set_proc_param(p->proc_param);
+    if (rl_orbis_bind_imports(p->imports, p->import_count) != 0)
+        return 64 + 3;
+    for (size_t i = 0; i < p->segment_count; i++)
+        if (rl_orbis_protect(p->segments[i].addr, p->segments[i].size, p->segments[i].prot) != 0)
+            return 64 + 2;
+    rl_startup *tx = rl_startup_begin();
+    if (rl_startup_flat(tx, p->code_lo, p->code_hi, p->units, p->unit_count, NULL) != 0) {
+        rl_startup_abort(tx);
+        return 64 + 4;
+    }
+    struct rl_thread *rt = rl_thread_alloc();
+    if (!rt) {
+        rl_startup_abort(tx);
+        return 64 + 5;
+    }
+    if (rl_startup_commit(tx) != 0)
+        return 64 + 6;
+    rl_thread_bind(rt);
+    rl_orbis_thread *t = rl_orbis_thread_main(rt, p->stack_size);
+    if (!t)
+        return 64 + 7;
+    rl_orbis_install_hooks();
+    rl_ctx *c = rl_orbis_thread_ctx(t);
+    uint64_t top = c->r[RL_X64_RSP];
+    int argc = p->argc;
+    uint64_t strs[64];
+    if (argc < 0 || argc > 63)
+        return 64 + 8;
+    for (int i = 0; i < argc; i++)
+        strs[i] = push_string(&top, p->argv[i]);
+    uint64_t words = 1 + (uint64_t)argc + 1 + 1 + 1;
+    top = (top - words * 8) & ~15ull;
+    uint64_t block = top;
+    uint64_t w[70] = { 0 };
+    w[0] = (uint64_t)argc;
+    for (int i = 0; i < argc; i++)
+        w[1 + i] = strs[i];
+    if (!rl_orbis_write(block, w, words * 8))
+        return 64 + 8;
+    c->r[RL_X64_RSP] = block;
+    c->r[RL_X64_RDI] = block;
+    c->r[RL_X64_RDX] = 0;
+    int rc = rl_x64_start_guest(c, rl_orbis_mem(), p->entry);
+    fflush(stdout);
+    fflush(stderr);
+    int status = 0;
+    if (rl_orbis_exited(&status))
+        return status;
+    fprintf(stderr, "orbis: the program %s without _exit\n", rc == RL_OK ? "returned" : "stopped");
+    return 1;
+}
+
+int rl_orbis_run(const rl_orbis_program *p)
+{
+    int r = start(p);
+    rl_orbis_fs_reset();
+    return r;
+}

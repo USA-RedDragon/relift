@@ -1,0 +1,73 @@
+/**
+ * @file orbis_int.h
+ * @brief What the files of the orbis layer share: the thread object, the
+ * errno convention of the libkernel POSIX wrappers (-1 with errno from
+ * __error) and the helpers every HLE function uses to read its arguments.
+ */
+#ifndef RELIFT_ORBIS_INT_H
+#define RELIFT_ORBIS_INT_H
+
+#include "orbis.h"
+
+#include <pthread.h>
+#include <string.h>
+
+/** @brief The value a failing POSIX wrapper returns after it set errno. */
+#define RL_ORBIS_FAIL ((uint64_t)-1)
+
+/** @brief Sets errno and gives the value of a failed POSIX wrapper. */
+uint64_t rl_orbis_fail(int e);
+/** @brief Sets errno from a host errno value and gives the failed wrapper's value. */
+uint64_t rl_orbis_fail_host(int host_errno);
+/** @brief The FreeBSD errno of a host errno value. */
+int rl_orbis_errno_from_host(int host_errno);
+
+/** @brief Keys a process holds. */
+#define RL_ORBIS_KEYS 256u
+
+/** @brief One guest thread: a host thread over the one guest space. */
+struct rl_orbis_thread {
+    /** @brief The runtime thread (context, dispatch view, host thread). */
+    struct rl_thread *rt;
+    /** @brief Its context. */
+    rl_ctx *ctx;
+    /** @brief Its kernel block: TLS, thread control block and errno. */
+    uint64_t block, block_len;
+    /** @brief The thread pointer FS addresses (the control block's self pointer). */
+    uint64_t tp;
+    /** @brief Its stack. */
+    uint64_t stack, stack_len;
+    /** @brief The routine and argument pthread_create got. */
+    uint64_t start, arg;
+    /** @brief What the routine returned. */
+    uint64_t result;
+    /** @brief Whether it ended, was detached, or is the main thread. */
+    bool finished, detached, is_main, spawned;
+    /** @brief The blocked signals and the raised ones held back (bit n - 1 of 128). */
+    uint32_t mask[4], pending[4];
+    /** @brief Values of pthread keys. */
+    uint64_t keys[RL_ORBIS_KEYS];
+    /** @brief The next thread of the process. */
+    struct rl_orbis_thread *next;
+};
+
+/** @brief The offset in the control block of the self pointer, the stack canary and the errno word. */
+enum { RL_ORBIS_TCB_SELF = 0x0, RL_ORBIS_TCB_SELF2 = 0x10, RL_ORBIS_TCB_CANARY = 0x28, RL_ORBIS_TCB_ERRNO = 0x800, RL_ORBIS_TCB_SIZE = 0x1000 };
+
+/** @brief Allocates a thread's kernel block with its TLS and control block; false when out of memory. */
+bool rl_orbis_thread_block(rl_orbis_thread *t);
+/** @brief Makes the main thread object over a runtime thread. */
+rl_orbis_thread *rl_orbis_thread_main(struct rl_thread *rt, uint64_t stack_size);
+/** @brief Whether the context has a pending record (the guest left). */
+bool rl_orbis_pending(const rl_ctx *c);
+
+/** @brief The main thread's stack size when the program gives none. */
+#define RL_ORBIS_MAIN_STACK (8ull << 20)
+/** @brief Reads the FreeBSD sigset of a guest address into four words. */
+bool rl_orbis_read_sigset(uint64_t addr, uint32_t out[4]);
+/** @brief The text of s, or "unknown" for NULL (reports). */
+const char *rl_orbis_or_unknown(const char *s);
+/** @brief The imports bound. */
+size_t rl_orbis_import_count(void);
+
+#endif

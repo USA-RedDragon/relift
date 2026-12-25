@@ -92,6 +92,14 @@ RL_RUNTIME_API unsigned rl_x64_address_bits(void);
  */
 RL_RUNTIME_API void rl_x64_set_desc_hook(rl_u128 (*hook)(unsigned which));
 
+/**
+ * @brief Installs a filter every CPUID answer of lifted code goes through after the layer built it: the guest layer
+ * gets the leaf, the subleaf, the register (0 EAX, 1 EBX, 2 ECX, 3 EDX) and the value, and returns the value to give.
+ * A guest whose CPU lacks features the host's answer could carry (the PS4's Jaguar has no AVX2) masks them here.
+ * NULL removes the filter.
+ */
+RL_RUNTIME_API void rl_x64_set_cpuid_hook(uint32_t (*hook)(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t value));
+
 /** @brief CPUID.1:EDX the CPU answers (AT_HWCAP on x86-64 carries it). */
 RL_RUNTIME_API uint32_t rl_x64_cpuid_1_edx(void);
 

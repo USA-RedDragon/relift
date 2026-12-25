@@ -1,0 +1,400 @@
+/**
+ * @file fs.c
+ * @brief Guest file descriptors over host files: /app0 maps to a host
+ * folder (read-only, as the console's is), descriptors 0, 1 and 2 are the
+ * host's standard streams, and the libkernel POSIX wrappers that take a
+ * descriptor (open, close, _write, _writev, lseek, fstat, _ioctl, poll)
+ * with the FreeBSD ABI: open flags, struct stat and struct pollfd as the
+ * console's FreeBSD 9 kernel lays them out, and errno through __error.
+ */
+#include "orbis_int.h"
+#include "hle_handlers.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+#ifndef O_BINARY
+#define O_BINARY 0
+#endif
+
+enum { MAX_FDS = 1024, MAX_PATH_BYTES = 1024, IOV_MAX_GUEST = 1024 };
+
+enum {
+    FB_O_ACCMODE = 3, FB_O_WRONLY = 1, FB_O_RDWR = 2, FB_O_NONBLOCK = 4, FB_O_APPEND = 8, FB_O_CREAT = 0x200,
+    FB_O_TRUNC = 0x400, FB_O_EXCL = 0x800, FB_O_DIRECTORY = 0x20000, FB_O_CLOEXEC = 0x100000
+};
+
+enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_POLLWRNORM = 4, FB_POLLNVAL = 0x20 };
+
+typedef struct fd_slot {
+    int host;
+    bool used;
+} fd_slot;
+
+static fd_slot g_fds[MAX_FDS];
+static char *g_app0;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+
+int rl_orbis_errno_from_host(int e)
+{
+    switch (e) {
+    case 0: return 0;
+    case EPERM: return RL_ORBIS_EPERM;
+    case ENOENT: return RL_ORBIS_ENOENT;
+    case EINTR: return RL_ORBIS_EINTR;
+    case EIO: return RL_ORBIS_EIO;
+    case EBADF: return RL_ORBIS_EBADF;
+    case ENOMEM: return RL_ORBIS_ENOMEM;
+    case EACCES: return RL_ORBIS_EACCES;
+    case EBUSY: return RL_ORBIS_EBUSY;
+    case EEXIST: return RL_ORBIS_EEXIST;
+    case ENOTDIR: return RL_ORBIS_ENOTDIR;
+    case EISDIR: return RL_ORBIS_EISDIR;
+    case EINVAL: return RL_ORBIS_EINVAL;
+    case ENFILE: return RL_ORBIS_ENFILE;
+    case EMFILE: return RL_ORBIS_EMFILE;
+    case ENOTTY: return RL_ORBIS_ENOTTY;
+    case EFBIG: return RL_ORBIS_EFBIG;
+    case ENOSPC: return RL_ORBIS_ENOSPC;
+    case ESPIPE: return RL_ORBIS_ESPIPE;
+    case EROFS: return RL_ORBIS_EROFS;
+    case EPIPE: return RL_ORBIS_EPIPE;
+    case EAGAIN: return RL_ORBIS_EAGAIN;
+    case ENAMETOOLONG: return RL_ORBIS_ENAMETOOLONG;
+    default: return RL_ORBIS_EIO;
+    }
+}
+
+uint64_t rl_orbis_fail(int e)
+{
+    rl_orbis_set_errno(e);
+    return RL_ORBIS_FAIL;
+}
+
+uint64_t rl_orbis_fail_host(int host_errno) { return rl_orbis_fail(rl_orbis_errno_from_host(host_errno)); }
+
+int rl_orbis_fs_init(const char *app0)
+{
+    pthread_mutex_lock(&g_lock);
+    free(g_app0);
+    g_app0 = app0 ? strdup(app0) : NULL;
+    for (int i = 0; i < MAX_FDS; i++)
+        g_fds[i] = (fd_slot){ i < 3 ? i : -1, i < 3 };
+    pthread_mutex_unlock(&g_lock);
+    return 0;
+}
+
+void rl_orbis_fs_reset(void)
+{
+    pthread_mutex_lock(&g_lock);
+    for (int i = 3; i < MAX_FDS; i++) {
+        if (g_fds[i].used)
+            close(g_fds[i].host);
+        g_fds[i] = (fd_slot){ -1, false };
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
+static int host_fd(int fd)
+{
+    if (fd < 0 || fd >= MAX_FDS)
+        return -1;
+    pthread_mutex_lock(&g_lock);
+    int h = g_fds[fd].used ? g_fds[fd].host : -1;
+    pthread_mutex_unlock(&g_lock);
+    return h;
+}
+
+/** @brief Maps a guest path to a host path under the /app0 folder; 0 or a FreeBSD errno. */
+static int resolve(const char *path, char *out, size_t n, bool *app0)
+{
+    const char *rest = path;
+    *app0 = false;
+    if (!strncmp(path, "/app0", 5) && (path[5] == '/' || path[5] == 0)) {
+        rest = path + 5;
+        *app0 = true;
+    } else if (path[0] == '/') {
+        return RL_ORBIS_ENOENT;
+    } else {
+        *app0 = true;
+    }
+    if (!g_app0)
+        return RL_ORBIS_ENOENT;
+    for (const char *p = rest; *p;) {
+        const char *e = p;
+        while (*e && *e != '/')
+            e++;
+        if (e - p == 2 && p[0] == '.' && p[1] == '.')
+            return RL_ORBIS_EACCES;
+        p = *e ? e + 1 : e;
+    }
+    int w = snprintf(out, n, "%s%s%s", g_app0, rest[0] == '/' || rest[0] == 0 ? "" : "/", rest);
+    return w < 0 || (size_t)w >= n ? RL_ORBIS_ENAMETOOLONG : 0;
+}
+
+uint64_t h_open(rl_orbis_call *k)
+{
+    char path[MAX_PATH_BYTES], host[MAX_PATH_BYTES * 2];
+    if (!rl_orbis_read_cstr(k->a[0], path, sizeof path))
+        return rl_orbis_fail(RL_ORBIS_EFAULT);
+    int flags = (int)k->a[1];
+    bool app0;
+    int e = resolve(path, host, sizeof host, &app0);
+    if (e)
+        return rl_orbis_fail(e);
+    if ((flags & FB_O_ACCMODE) == 3)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    if (app0 && ((flags & FB_O_ACCMODE) != 0 || (flags & (FB_O_CREAT | FB_O_TRUNC | FB_O_APPEND))))
+        return rl_orbis_fail(RL_ORBIS_EROFS);
+    int hf = O_BINARY;
+    hf |= (flags & FB_O_ACCMODE) == FB_O_RDWR ? O_RDWR : (flags & FB_O_ACCMODE) == FB_O_WRONLY ? O_WRONLY : O_RDONLY;
+    if (flags & FB_O_APPEND)
+        hf |= O_APPEND;
+    if (flags & FB_O_CREAT)
+        hf |= O_CREAT;
+    if (flags & FB_O_TRUNC)
+        hf |= O_TRUNC;
+    if (flags & FB_O_EXCL)
+        hf |= O_EXCL;
+#ifdef O_DIRECTORY
+    if (flags & FB_O_DIRECTORY)
+        hf |= O_DIRECTORY;
+#endif
+    int h = open(host, hf, (int)k->a[2] & 0777);
+    if (h < 0)
+        return rl_orbis_fail_host(errno);
+    pthread_mutex_lock(&g_lock);
+    int fd = -1;
+    for (int i = 3; i < MAX_FDS; i++)
+        if (!g_fds[i].used) {
+            g_fds[i] = (fd_slot){ h, true };
+            fd = i;
+            break;
+        }
+    pthread_mutex_unlock(&g_lock);
+    if (fd < 0) {
+        close(h);
+        return rl_orbis_fail(RL_ORBIS_EMFILE);
+    }
+    return (uint64_t)fd;
+}
+
+uint64_t h_close(rl_orbis_call *k)
+{
+    int fd = (int)k->a[0];
+    if (fd < 0 || fd >= MAX_FDS)
+        return rl_orbis_fail(RL_ORBIS_EBADF);
+    pthread_mutex_lock(&g_lock);
+    fd_slot s = g_fds[fd];
+    if (s.used)
+        g_fds[fd] = (fd_slot){ -1, false };
+    pthread_mutex_unlock(&g_lock);
+    if (!s.used)
+        return rl_orbis_fail(RL_ORBIS_EBADF);
+    if (fd >= 3 && close(s.host) != 0)
+        return rl_orbis_fail_host(errno);
+    return 0;
+}
+
+static int64_t write_all(int h, const void *buf, size_t n)
+{
+    const uint8_t *p = buf;
+    size_t done = 0;
+    while (done < n) {
+        int64_t w = write(h, p + done, n - done);
+        if (w < 0) {
+            if (errno == EINTR)
+                continue;
+            return done ? (int64_t)done : -(int64_t)rl_orbis_errno_from_host(errno);
+        }
+        done += (size_t)w;
+    }
+    return (int64_t)done;
+}
+
+static int64_t guest_write(int fd, uint64_t addr, uint64_t n)
+{
+    int h = host_fd(fd);
+    if (h < 0)
+        return -RL_ORBIS_EBADF;
+    uint8_t chunk[8192];
+    uint64_t done = 0;
+    while (done < n) {
+        size_t part = n - done < sizeof chunk ? (size_t)(n - done) : sizeof chunk;
+        if (!rl_orbis_read(addr + done, chunk, part))
+            return done ? (int64_t)done : -RL_ORBIS_EFAULT;
+        int64_t w = write_all(h, chunk, part);
+        if (w < 0)
+            return done ? (int64_t)done : w;
+        done += (uint64_t)w;
+        if ((size_t)w < part)
+            break;
+    }
+    return (int64_t)done;
+}
+
+uint64_t h__write(rl_orbis_call *k)
+{
+    if ((int64_t)k->a[2] < 0)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    int64_t r = guest_write((int)k->a[0], k->a[1], k->a[2]);
+    return r < 0 ? rl_orbis_fail((int)-r) : (uint64_t)r;
+}
+
+uint64_t h__writev(rl_orbis_call *k)
+{
+    uint64_t cnt = k->a[2];
+    if (cnt == 0 || cnt > IOV_MAX_GUEST)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    int64_t total = 0;
+    for (uint64_t i = 0; i < cnt; i++) {
+        uint64_t iov[2];
+        if (!rl_orbis_read(k->a[1] + 16 * i, iov, sizeof iov))
+            return total ? (uint64_t)total : rl_orbis_fail(RL_ORBIS_EFAULT);
+        if ((int64_t)iov[1] < 0)
+            return rl_orbis_fail(RL_ORBIS_EINVAL);
+        int64_t r = guest_write((int)k->a[0], iov[0], iov[1]);
+        if (r < 0)
+            return total ? (uint64_t)total : rl_orbis_fail((int)-r);
+        total += r;
+        if ((uint64_t)r < iov[1])
+            break;
+    }
+    return (uint64_t)total;
+}
+
+uint64_t h_lseek(rl_orbis_call *k)
+{
+    int h = host_fd((int)k->a[0]);
+    int whence = (int)k->a[2];
+    if (h < 0)
+        return rl_orbis_fail(RL_ORBIS_EBADF);
+    if (whence < 0 || whence > 2)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    int64_t r = lseek(h, (off_t)(int64_t)k->a[1], whence);
+    return r < 0 ? rl_orbis_fail_host(errno) : (uint64_t)r;
+}
+
+int64_t rl_orbis_fd_pread(int fd, void *buf, size_t n, uint64_t off)
+{
+    int h = host_fd(fd);
+    if (h < 0)
+        return -RL_ORBIS_EBADF;
+    pthread_mutex_lock(&g_lock);
+    off_t cur = lseek(h, 0, SEEK_CUR);
+    int64_t done = 0;
+    int e = 0;
+    if (cur < 0 || lseek(h, (off_t)off, SEEK_SET) < 0) {
+        e = errno;
+    } else {
+        while ((size_t)done < n) {
+            int64_t r = read(h, (uint8_t *)buf + done, n - (size_t)done);
+            if (r < 0) {
+                e = errno;
+                break;
+            }
+            if (r == 0)
+                break;
+            done += r;
+        }
+        (void)lseek(h, cur, SEEK_SET);
+    }
+    pthread_mutex_unlock(&g_lock);
+    return e && done == 0 ? -(int64_t)rl_orbis_errno_from_host(e) : done;
+}
+
+static void put32(uint8_t *p, uint32_t v) { memcpy(p, &v, 4); }
+static void put64(uint8_t *p, uint64_t v) { memcpy(p, &v, 8); }
+
+uint64_t h_fstat(rl_orbis_call *k)
+{
+    int h = host_fd((int)k->a[0]);
+    if (h < 0)
+        return rl_orbis_fail(RL_ORBIS_EBADF);
+    struct stat st;
+    if (fstat(h, &st) != 0)
+        return rl_orbis_fail_host(errno);
+    uint8_t b[120] = { 0 };
+    uint16_t mode = (uint16_t)(st.st_mode & 07777);
+    if (S_ISREG(st.st_mode))
+        mode |= 0100000;
+    else if (S_ISDIR(st.st_mode))
+        mode |= 040000;
+    else if (S_ISCHR(st.st_mode))
+        mode |= 020000;
+    else
+        mode |= 010000;
+    put32(b + 0, (uint32_t)st.st_dev);
+    put32(b + 4, (uint32_t)st.st_ino);
+    memcpy(b + 8, &mode, 2);
+    uint16_t nlink = (uint16_t)st.st_nlink;
+    memcpy(b + 10, &nlink, 2);
+    put32(b + 12, (uint32_t)st.st_uid);
+    put32(b + 16, (uint32_t)st.st_gid);
+    put32(b + 20, (uint32_t)st.st_rdev);
+    put64(b + 24, (uint64_t)st.st_atime);
+    put64(b + 40, (uint64_t)st.st_mtime);
+    put64(b + 56, (uint64_t)st.st_ctime);
+    put64(b + 72, (uint64_t)st.st_size);
+#ifndef _WIN32
+    put64(b + 80, (uint64_t)st.st_blocks);
+    put32(b + 88, (uint32_t)st.st_blksize);
+#endif
+    put64(b + 104, (uint64_t)st.st_ctime);
+    if (!rl_orbis_write(k->a[1], b, sizeof b))
+        return rl_orbis_fail(RL_ORBIS_EFAULT);
+    return 0;
+}
+
+uint64_t h__ioctl(rl_orbis_call *k)
+{
+    if (host_fd((int)k->a[0]) < 0)
+        return rl_orbis_fail(RL_ORBIS_EBADF);
+    return rl_orbis_fail(RL_ORBIS_ENOTTY);
+}
+
+uint64_t h_poll(rl_orbis_call *k)
+{
+    uint64_t n = k->a[1];
+    int timeout = (int)k->a[2];
+    if (n > MAX_FDS)
+        return rl_orbis_fail(RL_ORBIS_EINVAL);
+    if (n == 0) {
+        if (timeout > 0)
+            rl_sleep_ns((uint64_t)timeout * 1000000ull);
+        return 0;
+    }
+    uint64_t ready = 0;
+    for (uint64_t i = 0; i < n; i++) {
+        uint8_t e[8];
+        if (!rl_orbis_read(k->a[0] + 8 * i, e, 8))
+            return rl_orbis_fail(RL_ORBIS_EFAULT);
+        int32_t fd;
+        int16_t events, revents = 0;
+        memcpy(&fd, e, 4);
+        memcpy(&events, e + 4, 2);
+        if (fd >= 0) {
+            if (host_fd(fd) < 0)
+                revents = FB_POLLNVAL;
+            else
+                revents = (int16_t)(events & (FB_POLLIN | FB_POLLRDNORM | FB_POLLOUT | FB_POLLWRNORM));
+        }
+        memcpy(e + 6, &revents, 2);
+        if (!rl_orbis_write(k->a[0] + 8 * i, e, 8))
+            return rl_orbis_fail(RL_ORBIS_EFAULT);
+        if (revents)
+            ready++;
+    }
+    if (ready == 0 && timeout > 0)
+        rl_sleep_ns((uint64_t)timeout * 1000000ull);
+    return ready;
+}
