@@ -10,6 +10,8 @@
 #include "x86.h"
 #include "runner.h"
 
+#include <string.h>
+
 static const rl_guest_desc test_guest = {
     .name = "x86-test",
     .page_size = 0x1000,
@@ -401,4 +403,23 @@ TEST(x86_system_instructions_stop_without_hooks_and_reach_the_installed_ones)
     rl_x86_rdmsr(c, 0x10);
     CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
     rl_x86_set_sys_hooks(NULL);
+}
+
+TEST(x86_ordered_loads_and_stores_round_trip_at_every_size_and_alignment)
+{
+    for (unsigned size = 1; size <= 8; size <<= 1) {
+        for (unsigned off = 0; off < 8; off++) {
+            uint32_t a = 0x3000 + off;
+            uint64_t v = 0x1122334455667788ull >> (64 - 8 * size);
+            memset(g_mem + 0x3000, 0xEE, 32);
+            rl_stlr(g_mem, a, size, v);
+            CHECK_EQ(rl_ldar(g_mem, a, size), v);
+            CHECK_EQ(rl_ldapr(g_mem, a, size), v);
+            CHECK_EQ(g_mem[a + size], 0xEE);
+        }
+    }
+    rl_stlr(g_mem, 0x3100, 4, 0xAABBCCDDu);
+    CHECK_EQ(rl_ld32(g_mem, 0x3100), 0xAABBCCDDu);
+    CHECK_EQ(g_mem[0x3100], 0xDD);
+    CHECK_EQ(rl_ldar(g_mem, 0x3101, 2), 0xBBCCu);
 }

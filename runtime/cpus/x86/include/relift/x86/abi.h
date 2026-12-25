@@ -200,6 +200,54 @@ static inline void rl_st64(uint8_t *mem, uint64_t a, uint64_t v) { memcpy(mem + 
 /** @brief A 128-bit store. */
 static inline void rl_st128(uint8_t *mem, uint64_t a, rl_u128 v) { memcpy(mem + (uint32_t)a, &v, 16); }
 
+/** @brief True when the host pointer p is naturally aligned for size bytes (1, 2, 4 or 8). */
+static inline int rl_ord_aligned(const void *p, unsigned size) { return ((uintptr_t)p & (size - 1u)) == 0; }
+
+/**
+ * @brief An ordered (acquire) guest load of size 1, 2, 4 or 8 bytes. x86 is TSO, so every guest load is acquire: C11
+ * has no RCpc distinction, so this lowers to LDAPR on arm64 hosts with +rcpc and to LDAR otherwise, and to a plain mov
+ * on x86 hosts. An unaligned address (x86 allows it, a host atomic does not) falls back to a plain access plus an
+ * acquire fence.
+ */
+static inline uint64_t rl_ldar(const uint8_t *mem, uint64_t a, unsigned size)
+{
+    const void *p = mem + (uint32_t)a;
+    if (rl_ord_aligned(p, size)) {
+        switch (size) {
+        case 1: return __atomic_load_n((const uint8_t *)p, __ATOMIC_ACQUIRE);
+        case 2: return __atomic_load_n((const uint16_t *)p, __ATOMIC_ACQUIRE);
+        case 4: return __atomic_load_n((const uint32_t *)p, __ATOMIC_ACQUIRE);
+        default: return __atomic_load_n((const uint64_t *)p, __ATOMIC_ACQUIRE);
+        }
+    }
+    uint64_t v = 0;
+    memcpy(&v, p, size);
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    return v;
+}
+
+/** @brief The RCpc acquire load: the same code as rl_ldar (see there). */
+static inline uint64_t rl_ldapr(const uint8_t *mem, uint64_t a, unsigned size) { return rl_ldar(mem, a, size); }
+
+/**
+ * @brief An ordered (release) guest store of size 1, 2, 4 or 8 bytes: STLR on arm64 hosts, a plain mov on x86 hosts.
+ * An unaligned address falls back to a release fence plus a plain access.
+ */
+static inline void rl_stlr(uint8_t *mem, uint64_t a, unsigned size, uint64_t v)
+{
+    void *p = mem + (uint32_t)a;
+    if (rl_ord_aligned(p, size)) {
+        switch (size) {
+        case 1: __atomic_store_n((uint8_t *)p, (uint8_t)v, __ATOMIC_RELEASE); return;
+        case 2: __atomic_store_n((uint16_t *)p, (uint16_t)v, __ATOMIC_RELEASE); return;
+        case 4: __atomic_store_n((uint32_t *)p, (uint32_t)v, __ATOMIC_RELEASE); return;
+        default: __atomic_store_n((uint64_t *)p, v, __ATOMIC_RELEASE); return;
+        }
+    }
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    memcpy(p, &v, size);
+}
+
 /** @brief MFENCE: a sequentially consistent fence. */
 static inline void rl_dmb_full(void) { __atomic_thread_fence(__ATOMIC_SEQ_CST); }
 /** @brief LFENCE: an acquire fence. */

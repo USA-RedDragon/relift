@@ -3478,3 +3478,21 @@ fn a_plain_key_is_its_address_at_any_width() {
         (0x108, 2, 0x108)
     );
 }
+
+#[test]
+fn acquire_pc_loads_and_release_stores_lower_to_the_ordered_helpers() {
+    use relift_ir::{Builder, Endian, Order};
+    let mut b = Builder::new(Toy.regs(), Width::W64, 0x100);
+    let a = b.get(Reg(1));
+    let v = b.load(a, Width::W32, Endian::Little, Order::AcquirePc);
+    let w = b.load(a, Width::W64, Endian::Little, Order::Acquire);
+    b.store(a, v, Endian::Little, Order::Release);
+    b.set(Reg(2), w);
+    let mut blocks = vec![(0x100, b.jump(4, 0x104))];
+    blocks.extend(lift_all(&[word(0x03, 0, 0)], 0x104));
+    let out = emit(&Toy, &[function(0x100, &blocks)], &[], &Options::default());
+    let s = shard(&out);
+    assert!(s.contains("rl_ldapr(mem, r1, 4)"), "{s}");
+    assert!(s.contains("rl_ldar(mem, r1, 8)"), "{s}");
+    assert!(s.contains("rl_stlr(mem, r1, 4, (uint64_t)("), "{s}");
+}
