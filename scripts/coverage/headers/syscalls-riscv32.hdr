@@ -1,0 +1,4 @@
+# title: Linux system calls of the RISC-V 32-bit ABI (ilp32, the generic table)
+# source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/scripts/syscall.tbl (abis common, 32, riscv and memfd_secret, as arch/riscv/kernel/Makefile.syscalls selects them), tag {linux.tag}
+# scope: Every number the generic table gives rv32. The time32 entries are left out: the kernel does not build them for rv32, which has 64-bit time only. Status is read from the rv32 map in runtime/guests/linux/arch_riscv.c and the shared handlers behind it. The ni_syscall numbers are n/a.
+id	name	group

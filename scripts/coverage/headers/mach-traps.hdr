@@ -1,0 +1,4 @@
+# title: macOS (XNU) Mach traps, the negative system call numbers (x16 = -trap)
+# source: XNU osfmk/kern/syscall_sw.c mach_trap_table, https://github.com/apple-oss-distributions/xnu/blob/{xnu.tag}/osfmk/kern/syscall_sw.c, tag {xnu.tag}
+# scope: Every trap number whose table entry is not kern_invalid, with the 64-bit and arm64 conditionals taken. The slots the table fills with kern_invalid (0-9, 17, 30, 54-57, 64-69 and so on) are unused and have no row. The two machine-dependent arm64 traps (-3, -4) are added from mach/arm/syscall_sw.h. Mach trap 100 (IOKit user client) is listed.
+id	name	group

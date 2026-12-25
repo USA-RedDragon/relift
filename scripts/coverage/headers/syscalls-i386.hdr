@@ -1,0 +1,4 @@
+# title: Linux system calls of the i386 (IA-32) ABI (syscall_32.tbl)
+# source: Linux kernel arch/x86/entry/syscalls/syscall_32.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/x86/entry/syscalls/syscall_32.tbl, tag {linux.tag}
+# scope: Every number the table lists for the i386 ABI. Status is read from the i386 map in runtime/guests/linux/arch_i386.c (int 0x80, sysenter and the vDSO entry share it) and the shared handlers behind it. A number with no case label there gets ENOSYS with a named report. Numbers the kernel marks as not implemented are n/a.
+id	name	group

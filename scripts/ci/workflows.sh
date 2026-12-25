@@ -23,6 +23,7 @@ bash scripts/ci/test_release_preflight.sh
 python3 -I scripts/ci/test_launcher_release_ready.py
 python3 -I scripts/ci/test_release_manifest.py
 python3 -I scripts/ci/test_mirror_index.py
+python3 -I scripts/ci/test_coverage_generate.py
 python3 -EB scripts/ci/test_mirror_index_publish.py
 python3 -IB launcher/web/tests/test_release.py
 python3 -B launcher/test_release.py

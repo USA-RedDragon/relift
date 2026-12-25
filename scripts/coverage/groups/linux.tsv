@@ -1,0 +1,502 @@
+table	name	group
+*	_llseek	file system
+*	_newselect	file system
+*	_sysctl	file system
+*	accept	net
+*	accept4	net
+*	access	file system
+*	acct	process
+*	add_key	keys
+*	adjtimex	time
+*	afs_syscall	file system
+*	alarm	time
+*	arch_prctl	process
+*	arm_fadvise64_64	file system
+*	arm_sync_file_range	file system
+*	bdflush	process
+*	bind	net
+*	bpf	process
+*	break	process
+*	breakpoint	signals
+*	brk	memory
+*	cachectl	memory
+*	cacheflush	memory
+*	cachestat	memory
+*	capget	process
+*	capset	process
+*	chdir	file system
+*	chmod	file system
+*	chown	file system
+*	chown32	file system
+*	chroot	file system
+*	clock_adjtime	time
+*	clock_adjtime64	time
+*	clock_getres	time
+*	clock_getres_time64	time
+*	clock_gettime	time
+*	clock_gettime64	time
+*	clock_nanosleep	time
+*	clock_nanosleep_time64	time
+*	clock_settime	time
+*	clock_settime64	time
+*	clone	process
+*	clone3	process
+*	close	file system
+*	close_range	file system
+*	connect	net
+*	copy_file_range	file system
+*	creat	file system
+*	create_module	file system
+*	delete_module	process
+*	dup	file system
+*	dup2	file system
+*	dup3	file system
+*	epoll_create	file system
+*	epoll_create1	file system
+*	epoll_ctl	file system
+*	epoll_ctl_old	file system
+*	epoll_pwait	file system
+*	epoll_pwait2	file system
+*	epoll_wait	file system
+*	epoll_wait_old	file system
+*	eventfd	file system
+*	eventfd2	file system
+*	execve	process
+*	execveat	process
+*	exit	process
+*	exit_group	process
+*	faccessat	file system
+*	faccessat2	file system
+*	fadvise64	memory
+*	fadvise64_64	memory
+*	fallocate	file system
+*	fanotify_init	file system
+*	fanotify_mark	file system
+*	fchdir	file system
+*	fchmod	file system
+*	fchmodat	file system
+*	fchmodat2	file system
+*	fchown	file system
+*	fchown32	file system
+*	fchownat	file system
+*	fcntl	file system
+*	fcntl64	file system
+*	fdatasync	file system
+*	fgetxattr	file system
+*	file_getattr	file system
+*	file_setattr	file system
+*	finit_module	process
+*	flistxattr	file system
+*	flock	process
+*	fork	process
+*	fremovexattr	file system
+*	fsconfig	file system
+*	fsetxattr	file system
+*	fsmount	file system
+*	fsopen	file system
+*	fspick	file system
+*	fstat	file system
+*	fstat64	file system
+*	fstatat64	file system
+*	fstatfs	file system
+*	fstatfs64	file system
+*	fsync	file system
+*	ftime	time
+*	ftruncate	file system
+*	ftruncate64	file system
+*	futex	process
+*	futex_requeue	process
+*	futex_time64	process
+*	futex_wait	process
+*	futex_waitv	process
+*	futex_wake	process
+*	futimesat	process
+*	get_kernel_syms	process
+*	get_mempolicy	memory
+*	get_robust_list	process
+*	get_thread_area	file system
+*	get_tls	process
+*	getcpu	process
+*	getcwd	file system
+*	getdents	file system
+*	getdents64	file system
+*	getegid	process
+*	getegid32	process
+*	geteuid	process
+*	geteuid32	process
+*	getgid	process
+*	getgid32	process
+*	getgroups	process
+*	getgroups32	process
+*	getitimer	time
+*	getpeername	net
+*	getpgid	process
+*	getpgrp	process
+*	getpid	process
+*	getpmsg	ipc
+*	getppid	process
+*	getpriority	process
+*	getrandom	process
+*	getresgid	process
+*	getresgid32	process
+*	getresuid	process
+*	getresuid32	process
+*	getrlimit	process
+*	getrusage	process
+*	getsid	process
+*	getsockname	net
+*	getsockopt	net
+*	gettid	process
+*	gettimeofday	time
+*	getuid	process
+*	getuid32	process
+*	getxattr	file system
+*	getxattrat	file system
+*	gtty	process
+*	idle	process
+*	init_module	process
+*	inotify_add_watch	file system
+*	inotify_init	file system
+*	inotify_init1	file system
+*	inotify_rm_watch	file system
+*	io_cancel	file system
+*	io_destroy	file system
+*	io_getevents	file system
+*	io_pgetevents	file system
+*	io_pgetevents_time64	file system
+*	io_setup	file system
+*	io_submit	file system
+*	io_uring_enter	file system
+*	io_uring_register	file system
+*	io_uring_setup	file system
+*	ioctl	file system
+*	ioperm	process
+*	iopl	process
+*	ioprio_get	file system
+*	ioprio_set	file system
+*	ipc	ipc
+*	kcmp	process
+*	kexec_file_load	file system
+*	kexec_load	process
+*	keyctl	keys
+*	kill	signals
+*	landlock_add_rule	process
+*	landlock_create_ruleset	file system
+*	landlock_restrict_self	process
+*	lchown	file system
+*	lchown32	file system
+*	lgetxattr	file system
+*	link	file system
+*	linkat	file system
+*	listen	net
+*	listmount	file system
+*	listxattr	file system
+*	listxattrat	file system
+*	llistxattr	file system
+*	llseek	file system
+*	lock	process
+*	lookup_dcookie	file system
+*	lremovexattr	file system
+*	lseek	file system
+*	lsetxattr	file system
+*	lsm_get_self_attr	process
+*	lsm_list_modules	process
+*	lsm_set_self_attr	process
+*	lstat	file system
+*	lstat64	file system
+*	madvise	memory
+*	map_shadow_stack	memory
+*	mbind	memory
+*	membarrier	memory
+*	memfd_create	file system
+*	memfd_secret	file system
+*	migrate_pages	memory
+*	mincore	memory
+*	mkdir	file system
+*	mkdirat	file system
+*	mknod	file system
+*	mknodat	file system
+*	mlock	memory
+*	mlock2	memory
+*	mlockall	memory
+*	mmap	memory
+*	mmap2	memory
+*	modify_ldt	process
+*	mount	file system
+*	mount_setattr	file system
+*	move_mount	file system
+*	move_pages	memory
+*	mprotect	memory
+*	mpx	process
+*	mq_getsetattr	ipc
+*	mq_notify	ipc
+*	mq_open	ipc
+*	mq_timedreceive	ipc
+*	mq_timedreceive_time64	ipc
+*	mq_timedsend	ipc
+*	mq_timedsend_time64	ipc
+*	mq_unlink	ipc
+*	mremap	memory
+*	mseal	memory
+syscalls-i386	mseal	process
+*	msgctl	ipc
+*	msgget	ipc
+*	msgrcv	ipc
+*	msgsnd	ipc
+*	msync	memory
+*	munlock	memory
+*	munlockall	memory
+*	munmap	memory
+*	name_to_handle_at	file system
+*	nanosleep	time
+*	newfstatat	file system
+*	nfsservctl	file system
+*	nice	process
+*	oldfstat	file system
+*	oldlstat	file system
+*	oldolduname	process
+*	oldstat	file system
+*	olduname	process
+*	open	file system
+*	open_by_handle_at	file system
+*	open_tree	file system
+*	open_tree_attr	file system
+*	openat	file system
+*	openat2	file system
+*	pause	signals
+*	pciconfig_iobase	process
+*	pciconfig_read	process
+*	pciconfig_write	process
+*	perf_event_open	file system
+*	personality	process
+*	pidfd_getfd	file system
+*	pidfd_open	file system
+*	pidfd_send_signal	signals
+*	pipe	file system
+*	pipe2	file system
+*	pivot_root	file system
+*	pkey_alloc	memory
+*	pkey_free	memory
+*	pkey_mprotect	memory
+*	poll	file system
+*	ppoll	file system
+*	ppoll_time64	file system
+*	prctl	process
+*	pread64	file system
+*	preadv	file system
+*	preadv2	file system
+*	prlimit64	process
+*	process_madvise	memory
+*	process_mrelease	memory
+*	process_vm_readv	file system
+*	process_vm_writev	file system
+*	prof	process
+*	profil	process
+*	pselect6	file system
+*	pselect6_time64	file system
+*	ptrace	process
+*	putpmsg	ipc
+*	pwrite64	file system
+*	pwritev	file system
+*	pwritev2	file system
+*	query_module	process
+*	quotactl	file system
+*	quotactl_fd	file system
+*	read	file system
+*	readahead	memory
+*	readdir	file system
+*	readlink	file system
+*	readlinkat	file system
+*	readv	file system
+*	reboot	process
+*	recv	net
+*	recvfrom	net
+*	recvmmsg	net
+*	recvmmsg_time64	net
+*	recvmsg	net
+*	remap_file_pages	memory
+*	removexattr	file system
+*	removexattrat	file system
+*	rename	file system
+*	renameat	file system
+*	renameat2	file system
+*	request_key	keys
+*	reserved177	process
+*	reserved193	process
+*	reserved221	process
+*	reserved82	process
+*	restart_syscall	process
+*	riscv_flush_icache	memory
+*	riscv_hwprobe	process
+*	rmdir	file system
+*	rseq	process
+*	rt_sigaction	signals
+*	rt_sigpending	signals
+*	rt_sigprocmask	signals
+*	rt_sigqueueinfo	signals
+*	rt_sigreturn	signals
+*	rt_sigsuspend	signals
+*	rt_sigtimedwait	signals
+*	rt_sigtimedwait_time64	signals
+*	rt_tgsigqueueinfo	signals
+*	sched_get_priority_max	process
+*	sched_get_priority_min	process
+*	sched_getaffinity	process
+*	sched_getattr	process
+*	sched_getparam	process
+*	sched_getscheduler	process
+*	sched_rr_get_interval	process
+*	sched_rr_get_interval_time64	process
+*	sched_setaffinity	process
+*	sched_setattr	process
+*	sched_setparam	process
+*	sched_setscheduler	process
+*	sched_yield	process
+*	seccomp	process
+*	security	process
+*	select	file system
+*	semctl	ipc
+*	semget	ipc
+*	semop	ipc
+*	semtimedop	ipc
+*	semtimedop_time64	ipc
+*	send	net
+*	sendfile	file system
+*	sendfile64	file system
+*	sendmmsg	net
+*	sendmsg	net
+*	sendto	net
+*	set_mempolicy	memory
+*	set_mempolicy_home_node	memory
+*	set_robust_list	process
+*	set_thread_area	file system
+*	set_tid_address	process
+*	set_tls	process
+*	setdomainname	process
+*	setfsgid	file system
+*	setfsgid32	file system
+*	setfsuid	file system
+*	setfsuid32	file system
+*	setgid	process
+*	setgid32	process
+*	setgroups	process
+*	setgroups32	process
+*	sethostname	process
+*	setitimer	time
+*	setns	process
+*	setpgid	process
+*	setpriority	process
+*	setregid	process
+*	setregid32	process
+*	setresgid	process
+*	setresgid32	process
+*	setresuid	process
+*	setresuid32	process
+*	setreuid	process
+*	setreuid32	process
+*	setrlimit	process
+*	setsid	process
+*	setsockopt	net
+*	settimeofday	time
+*	setuid	process
+*	setuid32	process
+*	setxattr	file system
+*	setxattrat	file system
+*	sgetmask	process
+*	shmat	ipc
+*	shmctl	ipc
+*	shmdt	ipc
+*	shmget	ipc
+*	shutdown	net
+*	sigaction	signals
+*	sigaltstack	signals
+*	signal	signals
+*	signalfd	file system
+*	signalfd4	file system
+*	sigpending	signals
+*	sigprocmask	signals
+*	sigreturn	signals
+*	sigsuspend	signals
+*	socket	net
+*	socketcall	net
+*	socketpair	net
+*	splice	file system
+*	ssetmask	process
+*	stat	file system
+*	stat64	file system
+*	statfs	file system
+*	statfs64	file system
+*	statmount	file system
+*	statx	file system
+*	stime	time
+*	stty	process
+*	swapoff	file system
+*	swapon	file system
+*	symlink	file system
+*	symlinkat	file system
+*	sync	file system
+*	sync_file_range	file system
+*	syncfs	file system
+*	syscall	process
+*	sysfs	file system
+*	sysinfo	process
+*	syslog	process
+*	sysmips	process
+*	tee	file system
+*	tgkill	signals
+*	time	time
+*	timer_create	time
+*	timer_delete	time
+*	timer_getoverrun	time
+*	timer_gettime	time
+*	timer_gettime64	time
+*	timer_settime	time
+*	timer_settime64	time
+*	timerfd	time
+*	timerfd_create	time
+*	timerfd_gettime	time
+*	timerfd_gettime64	time
+*	timerfd_settime	time
+*	timerfd_settime64	time
+*	times	time
+*	tkill	signals
+*	truncate	file system
+*	truncate64	file system
+*	tuxcall	process
+*	ugetrlimit	process
+*	ulimit	process
+*	umask	file system
+*	umount	file system
+*	umount2	file system
+*	uname	process
+*	unlink	file system
+*	unlinkat	file system
+*	unshare	process
+*	unused109	process
+*	unused150	process
+*	unused18	process
+*	unused28	process
+*	unused59	process
+*	unused84	process
+*	uprobe	process
+*	uretprobe	process
+*	uselib	file system
+*	userfaultfd	file system
+*	usr26	process
+*	usr32	process
+*	ustat	file system
+*	utime	time
+*	utimensat	time
+*	utimensat_time64	time
+*	utimes	time
+*	vfork	process
+*	vhangup	process
+*	vm86	process
+*	vm86old	process
+*	vmsplice	file system
+*	vserver	process
+*	wait4	process
+*	waitid	process
+*	waitpid	process
+*	write	file system
+*	writev	file system

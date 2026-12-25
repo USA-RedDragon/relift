@@ -1,0 +1,4 @@
+# title: Linux system calls of the 32-bit Arm EABI (armel and armhf)
+# source: Linux kernel arch/arm/tools/syscall.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/arm/tools/syscall.tbl (abis common and eabi), and the private calls of arch/arm/include/uapi/asm/unistd.h (https://github.com/torvalds/linux/blob/{linux.tag}/arch/arm/include/uapi/asm/unistd.h), tag {linux.tag}
+# scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+id	name	group

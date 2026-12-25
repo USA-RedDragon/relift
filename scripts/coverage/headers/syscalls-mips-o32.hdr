@@ -1,0 +1,4 @@
+# title: Linux system calls of the MIPS o32 ABI (32-bit MIPS, both endians)
+# source: Linux kernel arch/mips/kernel/syscalls/syscall_o32.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/mips/kernel/syscalls/syscall_o32.tbl, tag {linux.tag} (numbers as user space sees them: the table plus the ABI offset 4000, arch/mips/kernel/syscalls/Makefile)
+# scope: Every number the o32 table lists (4000 and up). Status is read from the o32 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented (sys_ni_syscall, reserved and unused slots) are n/a.
+id	name	group

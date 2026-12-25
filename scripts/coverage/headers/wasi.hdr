@@ -1,0 +1,4 @@
+# title: WASI Preview 1 and WASI threads command imports
+# source: https://github.com/WebAssembly/WASI/blob/{wasi.commit}/{wasi.path} and https://github.com/WebAssembly/wasi-threads ({wasi.threads_date})
+# scope: The {wasi_count} Preview 1 imports plus wasi.thread-spawn. Counts host entry points, not opcode, WebGPU, component model or web platform support.
+id	name	group

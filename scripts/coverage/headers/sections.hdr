@@ -1,0 +1,4 @@
+# title: WebAssembly binary module sections
+# source: WebAssembly Core Specification {wasm_version}, https://www.w3.org/TR/wasm-core-{wasm_major}/binary/modules.html#sections, version {wasm_version}
+# scope: Validation and decoding of the {count} section kinds, not execution of individual instructions. Custom sections are skipped and the validator checks the data count.
+id	name	group

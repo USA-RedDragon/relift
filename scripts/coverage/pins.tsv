@@ -1,0 +1,12 @@
+# key	value
+linux.tag	v6.18
+xnu.tag	xnu-12377.121.6
+xnu.retrieved	2026-12-06
+windows.head	8a6806ac9148633e8afbbdb42e6002930b002741
+windows.family	Windows 11 and Server
+windows.build	11 24H2
+windows.retrieved	2026-12-07
+wasi.commit	fae981bae14809d91f9bc2d63852d461f331d161
+wasi.path	preview1/witx/wasi_snapshot_preview1.witx
+wasi.threads_date	2026-12-16
+wasm.tag	wg-2.0

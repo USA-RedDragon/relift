@@ -1,0 +1,490 @@
+table	name	group
+*	NtAccessCheck	Security
+*	NtWorkerFactoryWorkerReady	Threads
+*	NtAcceptConnectPort	ALPC and LPC ports
+*	NtMapUserPhysicalPagesScatter	Memory
+*	NtWaitForSingleObject	Threads
+*	NtCallbackReturn	Threads
+*	NtReadFile	File and I/O
+*	NtDeviceIoControlFile	File and I/O
+*	NtWriteFile	File and I/O
+*	NtRemoveIoCompletion	File and I/O
+*	NtReleaseSemaphore	Objects and synchronization
+*	NtReplyWaitReceivePort	ALPC and LPC ports
+*	NtReplyPort	ALPC and LPC ports
+*	NtSetInformationThread	Threads
+*	NtSetEvent	Objects and synchronization
+*	NtClose	Objects and synchronization
+*	NtQueryObject	Objects and synchronization
+*	NtQueryInformationFile	File and I/O
+*	NtOpenKey	Registry
+*	NtEnumerateValueKey	Registry
+*	NtFindAtom	Objects and synchronization
+*	NtQueryDefaultLocale	Power and system
+*	NtQueryKey	Registry
+*	NtQueryValueKey	Registry
+*	NtAllocateVirtualMemory	Memory
+*	NtQueryInformationProcess	Processes
+*	NtWaitForMultipleObjects32	Threads
+*	NtWriteFileGather	File and I/O
+*	NtSetInformationProcess	Processes
+*	NtCreateKey	Registry
+*	NtFreeVirtualMemory	Memory
+*	NtImpersonateClientOfPort	ALPC and LPC ports
+*	NtReleaseMutant	Objects and synchronization
+*	NtQueryInformationToken	Security
+*	NtRequestWaitReplyPort	ALPC and LPC ports
+*	NtQueryVirtualMemory	Memory
+*	NtOpenThreadToken	Security
+*	NtQueryInformationThread	Threads
+*	NtOpenProcess	Processes
+*	NtSetInformationFile	File and I/O
+*	NtMapViewOfSection	Memory
+*	NtAccessCheckAndAuditAlarm	Security
+*	NtUnmapViewOfSection	Memory
+*	NtReplyWaitReceivePortEx	ALPC and LPC ports
+*	NtTerminateProcess	Processes
+*	NtSetEventBoostPriority	Objects and synchronization
+*	NtReadFileScatter	File and I/O
+*	NtOpenThreadTokenEx	Security
+*	NtOpenProcessTokenEx	Security
+*	NtQueryPerformanceCounter	Power and system
+*	NtEnumerateKey	Registry
+*	NtOpenFile	File and I/O
+*	NtDelayExecution	Threads
+*	NtQueryDirectoryFile	File and I/O
+*	NtQuerySystemInformation	Power and system
+*	NtOpenSection	Memory
+*	NtQueryTimer	Threads
+*	NtFsControlFile	File and I/O
+*	NtWriteVirtualMemory	Memory
+*	NtCloseObjectAuditAlarm	Security
+*	NtDuplicateObject	Objects and synchronization
+*	NtQueryAttributesFile	File and I/O
+*	NtClearEvent	Objects and synchronization
+*	NtReadVirtualMemory	Memory
+*	NtOpenEvent	Objects and synchronization
+*	NtAdjustPrivilegesToken	Security
+*	NtDuplicateToken	Security
+*	NtContinue	Threads
+*	NtQueryDefaultUILanguage	Power and system
+*	NtQueueApcThread	Threads
+*	NtYieldExecution	Threads
+*	NtAddAtom	Objects and synchronization
+*	NtCreateEvent	Objects and synchronization
+*	NtQueryVolumeInformationFile	File and I/O
+*	NtCreateSection	Memory
+*	NtFlushBuffersFile	File and I/O
+*	NtApphelpCacheControl	Memory
+*	NtCreateProcessEx	Processes
+*	NtCreateThread	Threads
+*	NtIsProcessInJob	Processes
+*	NtProtectVirtualMemory	Memory
+*	NtQuerySection	Memory
+*	NtResumeThread	Threads
+*	NtTerminateThread	Threads
+*	NtReadRequestData	ALPC and LPC ports
+*	NtCreateFile	File and I/O
+*	NtQueryEvent	Objects and synchronization
+*	NtWriteRequestData	ALPC and LPC ports
+*	NtOpenDirectoryObject	File and I/O
+*	NtAccessCheckByTypeAndAuditAlarm	Security
+*	NtQuerySystemTime	Power and system
+*	NtWaitForMultipleObjects	Threads
+*	NtSetInformationObject	Objects and synchronization
+*	NtCancelIoFile	File and I/O
+*	NtTraceEvent	Objects and synchronization
+*	NtPowerInformation	Power and system
+*	NtSetValueKey	Registry
+*	NtCancelTimer	Threads
+*	NtSetTimer	Threads
+*	NtAccessCheckByType	Security
+*	NtAccessCheckByTypeResultList	Security
+*	NtAccessCheckByTypeResultListAndAuditAlarm	Security
+*	NtAccessCheckByTypeResultListAndAuditAlarmByHandle	Security
+*	NtAcquireCrossVmMutant	Objects and synchronization
+*	NtAcquireProcessActivityReference	Processes
+*	NtAddAtomEx	Objects and synchronization
+*	NtAddBootEntry	Power and system
+*	NtAddDriverEntry	File and I/O
+*	NtAdjustGroupsToken	Security
+*	NtAdjustTokenClaimsAndDeviceGroups	Security
+*	NtAlertMultipleThreadByThreadId	Threads
+*	NtAlertResumeThread	Threads
+*	NtAlertThread	Threads
+*	NtAlertThreadByThreadId	Threads
+*	NtAlertThreadByThreadIdEx	Threads
+*	NtAllocateLocallyUniqueId	System and other
+*	NtAllocateReserveObject	Processes
+*	NtAllocateUserPhysicalPages	Memory
+*	NtAllocateUserPhysicalPagesEx	Memory
+*	NtAllocateUuids	Objects and synchronization
+*	NtAllocateVirtualMemoryEx	Memory
+*	NtAlpcAcceptConnectPort	ALPC and LPC ports
+*	NtAlpcCancelMessage	ALPC and LPC ports
+*	NtAlpcConnectPort	ALPC and LPC ports
+*	NtAlpcConnectPortEx	ALPC and LPC ports
+*	NtAlpcCreatePort	ALPC and LPC ports
+*	NtAlpcCreatePortSection	ALPC and LPC ports
+*	NtAlpcCreateResourceReserve	ALPC and LPC ports
+*	NtAlpcCreateSectionView	ALPC and LPC ports
+*	NtAlpcCreateSecurityContext	ALPC and LPC ports
+*	NtAlpcDeletePortSection	ALPC and LPC ports
+*	NtAlpcDeleteResourceReserve	ALPC and LPC ports
+*	NtAlpcDeleteSectionView	ALPC and LPC ports
+*	NtAlpcDeleteSecurityContext	ALPC and LPC ports
+*	NtAlpcDisconnectPort	ALPC and LPC ports
+*	NtAlpcImpersonateClientContainerOfPort	ALPC and LPC ports
+*	NtAlpcImpersonateClientOfPort	ALPC and LPC ports
+*	NtAlpcOpenSenderProcess	ALPC and LPC ports
+*	NtAlpcOpenSenderThread	ALPC and LPC ports
+*	NtAlpcQueryInformation	ALPC and LPC ports
+*	NtAlpcQueryInformationMessage	ALPC and LPC ports
+*	NtAlpcRevokeSecurityContext	ALPC and LPC ports
+*	NtAlpcSendWaitReceivePort	ALPC and LPC ports
+*	NtAlpcSetInformation	ALPC and LPC ports
+*	NtAreMappedFilesTheSame	Memory
+*	NtAssignProcessToJobObject	Processes
+*	NtAssociateWaitCompletionPacket	Threads
+*	NtCallEnclave	System and other
+*	NtCancelIoFileEx	File and I/O
+*	NtCancelSynchronousIoFile	File and I/O
+*	NtCancelTimer2	Threads
+*	NtCancelWaitCompletionPacket	Threads
+*	NtChangeProcessState	Processes
+*	NtChangeThreadState	Threads
+*	NtCommitComplete	Transactions
+*	NtCommitEnlistment	Transactions
+*	NtCommitRegistryTransaction	Transactions
+*	NtCommitTransaction	Transactions
+*	NtCompactKeys	Registry
+*	NtCompareObjects	Objects and synchronization
+*	NtCompareSigningLevels	Objects and synchronization
+*	NtCompareTokens	Security
+*	NtCompleteConnectPort	ALPC and LPC ports
+*	NtCompressKey	Registry
+*	NtConnectPort	ALPC and LPC ports
+*	NtContinueEx	Threads
+*	NtConvertBetweenAuxiliaryCounterAndPerformanceCounter	Power and system
+*	NtCopyFileChunk	File and I/O
+*	NtCreateCpuPartition	Processes
+*	NtCreateCrossVmEvent	Objects and synchronization
+*	NtCreateCrossVmMutant	Objects and synchronization
+*	NtCreateDebugObject	Debug
+*	NtCreateDirectoryObject	File and I/O
+*	NtCreateDirectoryObjectEx	File and I/O
+*	NtCreateEnclave	System and other
+*	NtCreateEnlistment	Transactions
+*	NtCreateEventPair	Objects and synchronization
+*	NtCreateIRTimer	Threads
+*	NtCreateIoCompletion	File and I/O
+*	NtCreateIoRing	File and I/O
+*	NtCreateJobObject	Processes
+*	NtCreateJobSet	Processes
+*	NtCreateKeyTransacted	Registry
+*	NtCreateKeyedEvent	Registry
+*	NtCreateLowBoxToken	Security
+*	NtCreateMailslotFile	File and I/O
+*	NtCreateMutant	Objects and synchronization
+*	NtCreateNamedPipeFile	File and I/O
+*	NtCreatePagingFile	File and I/O
+*	NtCreatePartition	Processes
+*	NtCreatePort	ALPC and LPC ports
+*	NtCreatePrivateNamespace	System and other
+*	NtCreateProcess	Processes
+*	NtCreateProcessStateChange	Processes
+*	NtCreateProfile	Power and system
+*	NtCreateProfileEx	Power and system
+*	NtCreateRegistryTransaction	Transactions
+*	NtCreateResourceManager	Transactions
+*	NtCreateSectionEx	Memory
+*	NtCreateSemaphore	Objects and synchronization
+*	NtCreateSymbolicLinkObject	Objects and synchronization
+*	NtCreateThreadEx	Threads
+*	NtCreateThreadStateChange	Threads
+*	NtCreateTimer	Threads
+*	NtCreateTimer2	Threads
+*	NtCreateToken	Security
+*	NtCreateTokenEx	Security
+*	NtCreateTransaction	Transactions
+*	NtCreateTransactionManager	Transactions
+*	NtCreateUserProcess	Processes
+*	NtCreateWaitCompletionPacket	Threads
+*	NtCreateWaitablePort	ALPC and LPC ports
+*	NtCreateWnfStateName	File and I/O
+*	NtCreateWorkerFactory	Threads
+*	NtDebugActiveProcess	Debug
+*	NtDebugContinue	Debug
+*	NtDeleteAtom	Objects and synchronization
+*	NtDeleteBootEntry	Power and system
+*	NtDeleteDriverEntry	File and I/O
+*	NtDeleteFile	File and I/O
+*	NtDeleteKey	Registry
+*	NtDeleteObjectAuditAlarm	Security
+*	NtDeletePrivateNamespace	System and other
+*	NtDeleteValueKey	Registry
+*	NtDeleteWnfStateData	File and I/O
+*	NtDeleteWnfStateName	File and I/O
+*	NtDirectGraphicsCall	System and other
+*	NtDisableLastKnownGood	System and other
+*	NtDisplayString	Power and system
+*	NtDrawText	System and other
+*	NtEnableLastKnownGood	System and other
+*	NtEnumerateBootEntries	Power and system
+*	NtEnumerateDriverEntries	Power and system
+*	NtEnumerateSystemEnvironmentValuesEx	Power and system
+*	NtEnumerateTransactionObject	Transactions
+*	NtExtendSection	Memory
+*	NtFilterBootOption	Power and system
+*	NtFilterToken	Security
+*	NtFilterTokenEx	Security
+*	NtFlushBuffersFileEx	File and I/O
+*	NtFlushInstallUILanguage	Power and system
+*	NtFlushInstructionCache	Memory
+*	NtFlushKey	Registry
+*	NtFlushProcessWriteBuffers	Processes
+*	NtFlushVirtualMemory	Memory
+*	NtFlushWriteBuffer	System and other
+*	NtFreeUserPhysicalPages	Memory
+*	NtFreezeRegistry	Registry
+*	NtFreezeTransactions	Transactions
+*	NtGetCachedSigningLevel	Memory
+*	NtGetCompleteWnfStateSubscription	File and I/O
+*	NtGetContextThread	Threads
+*	NtGetCurrentProcessorNumber	Processes
+*	NtGetCurrentProcessorNumberEx	Processes
+*	NtGetDevicePowerState	Power and system
+*	NtGetMUIRegistryInfo	Registry
+*	NtGetNextProcess	Processes
+*	NtGetNextThread	Threads
+*	NtGetNlsSectionPtr	Memory
+*	NtGetNotificationResourceManager	Transactions
+*	NtGetWriteWatch	Power and system
+*	NtImpersonateAnonymousToken	Security
+*	NtImpersonateThread	Security
+*	NtInitializeEnclave	System and other
+*	NtInitializeNlsFiles	Memory
+*	NtInitializeRegistry	Registry
+*	NtInitiatePowerAction	Power and system
+*	NtIsSystemResumeAutomatic	Threads
+*	NtIsUILanguageComitted	Power and system
+*	NtListenPort	ALPC and LPC ports
+*	NtLoadDriver	Power and system
+*	NtLoadEnclaveData	Power and system
+*	NtLoadKey	Registry
+*	NtLoadKey2	Registry
+*	NtLoadKey3	Registry
+*	NtLoadKeyEx	Registry
+*	NtLockFile	File and I/O
+*	NtLockProductActivationKeys	Registry
+*	NtLockRegistryKey	Registry
+*	NtLockVirtualMemory	Memory
+*	NtMakePermanentObject	Objects and synchronization
+*	NtMakeTemporaryObject	Objects and synchronization
+*	NtManageHotPatch	System and other
+*	NtManagePartition	Processes
+*	NtMapCMFModule	System and other
+*	NtMapUserPhysicalPages	Memory
+*	NtMapViewOfSectionEx	Memory
+*	NtModifyBootEntry	Power and system
+*	NtModifyDriverEntry	File and I/O
+*	NtNotifyChangeDirectoryFile	File and I/O
+*	NtNotifyChangeDirectoryFileEx	File and I/O
+*	NtNotifyChangeKey	Registry
+*	NtNotifyChangeMultipleKeys	Registry
+*	NtNotifyChangeSession	System and other
+*	NtOpenCpuPartition	Processes
+*	NtOpenEnlistment	Transactions
+*	NtOpenEventPair	Objects and synchronization
+*	NtOpenIoCompletion	File and I/O
+*	NtOpenJobObject	Processes
+*	NtOpenKeyEx	Registry
+*	NtOpenKeyTransacted	Registry
+*	NtOpenKeyTransactedEx	Registry
+*	NtOpenKeyedEvent	Registry
+*	NtOpenMutant	Objects and synchronization
+*	NtOpenObjectAuditAlarm	Security
+*	NtOpenPartition	Processes
+*	NtOpenPrivateNamespace	System and other
+*	NtOpenProcessToken	Security
+*	NtOpenRegistryTransaction	Transactions
+*	NtOpenResourceManager	Transactions
+*	NtOpenSemaphore	Objects and synchronization
+*	NtOpenSession	System and other
+*	NtOpenSymbolicLinkObject	Objects and synchronization
+*	NtOpenThread	Threads
+*	NtOpenTimer	Threads
+*	NtOpenTransaction	Transactions
+*	NtOpenTransactionManager	Transactions
+*	NtPlugPlayControl	Power and system
+*	NtPrePrepareComplete	Transactions
+*	NtPrePrepareEnlistment	Transactions
+*	NtPrepareComplete	Transactions
+*	NtPrepareEnlistment	Transactions
+*	NtPrivilegeCheck	Security
+*	NtPrivilegeObjectAuditAlarm	Security
+*	NtPrivilegedServiceAuditAlarm	Security
+*	NtPropagationComplete	Transactions
+*	NtPropagationFailed	Transactions
+*	NtPssCaptureVaSpaceBulk	System and other
+*	NtPulseEvent	Objects and synchronization
+*	NtQueryAuxiliaryCounterFrequency	Power and system
+*	NtQueryBootEntryOrder	Power and system
+*	NtQueryBootOptions	Power and system
+*	NtQueryDebugFilterState	Debug
+*	NtQueryDirectoryFileEx	File and I/O
+*	NtQueryDirectoryObject	File and I/O
+*	NtQueryDriverEntryOrder	File and I/O
+*	NtQueryEaFile	File and I/O
+*	NtQueryFullAttributesFile	File and I/O
+*	NtQueryInformationAtom	Objects and synchronization
+*	NtQueryInformationByName	Power and system
+*	NtQueryInformationCpuPartition	Processes
+*	NtQueryInformationEnlistment	Transactions
+*	NtQueryInformationJobObject	Processes
+*	NtQueryInformationPort	ALPC and LPC ports
+*	NtQueryInformationResourceManager	Transactions
+*	NtQueryInformationTransaction	Transactions
+*	NtQueryInformationTransactionManager	Transactions
+*	NtQueryInformationWorkerFactory	Threads
+*	NtQueryInstallUILanguage	Power and system
+*	NtQueryIntervalProfile	Power and system
+*	NtQueryIoCompletion	File and I/O
+*	NtQueryIoRingCapabilities	Security
+*	NtQueryLicenseValue	Power and system
+*	NtQueryMultipleValueKey	Registry
+*	NtQueryMutant	Objects and synchronization
+*	NtQueryOpenSubKeys	Registry
+*	NtQueryOpenSubKeysEx	Registry
+*	NtQueryPortInformationProcess	ALPC and LPC ports
+*	NtQueryQuotaInformationFile	File and I/O
+*	NtQuerySecurityAttributesToken	Security
+*	NtQuerySecurityObject	Security
+*	NtQuerySecurityPolicy	Security
+*	NtQuerySemaphore	Objects and synchronization
+*	NtQuerySymbolicLinkObject	Objects and synchronization
+*	NtQuerySystemEnvironmentValue	Power and system
+*	NtQuerySystemEnvironmentValueEx	Power and system
+*	NtQuerySystemInformationEx	Power and system
+*	NtQueryTimerResolution	Threads
+*	NtQueryWnfStateData	File and I/O
+*	NtQueryWnfStateNameInformation	File and I/O
+*	NtQueueApcThreadEx	Threads
+*	NtQueueApcThreadEx2	Threads
+*	NtRaiseException	Threads
+*	NtRaiseHardError	Power and system
+*	NtReadOnlyEnlistment	Transactions
+*	NtReadVirtualMemoryEx	Memory
+*	NtRecoverEnlistment	Transactions
+*	NtRecoverResourceManager	Transactions
+*	NtRecoverTransactionManager	Transactions
+*	NtRegisterProtocolAddressInformation	System and other
+*	NtRegisterThreadTerminatePort	ALPC and LPC ports
+*	NtReleaseKeyedEvent	Registry
+*	NtReleaseWorkerFactoryWorker	Threads
+*	NtRemoveIoCompletionEx	File and I/O
+*	NtRemoveProcessDebug	Debug
+*	NtRenameKey	Registry
+*	NtRenameTransactionManager	Transactions
+*	NtReplaceKey	Registry
+*	NtReplacePartitionUnit	Processes
+*	NtReplyWaitReplyPort	ALPC and LPC ports
+*	NtRequestPort	ALPC and LPC ports
+*	NtResetEvent	Objects and synchronization
+*	NtResetWriteWatch	System and other
+*	NtRestoreKey	Registry
+*	NtResumeProcess	Threads
+*	NtRevertContainerImpersonation	Security
+*	NtRollbackComplete	Transactions
+*	NtRollbackEnlistment	Transactions
+*	NtRollbackRegistryTransaction	Transactions
+*	NtRollbackTransaction	Transactions
+*	NtRollforwardTransactionManager	Transactions
+*	NtSaveKey	Registry
+*	NtSaveKeyEx	Registry
+*	NtSaveMergedKeys	Registry
+*	NtSecureConnectPort	ALPC and LPC ports
+*	NtSerializeBoot	Power and system
+*	NtSetBootEntryOrder	Power and system
+*	NtSetBootOptions	Power and system
+*	NtSetCachedSigningLevel	Memory
+*	NtSetCachedSigningLevel2	Memory
+*	NtSetContextThread	Threads
+*	NtSetDebugFilterState	Debug
+*	NtSetDefaultHardErrorPort	ALPC and LPC ports
+*	NtSetDefaultLocale	Power and system
+*	NtSetDefaultUILanguage	Power and system
+*	NtSetDriverEntryOrder	File and I/O
+*	NtSetEaFile	File and I/O
+*	NtSetEventEx	Objects and synchronization
+*	NtSetHighEventPair	Objects and synchronization
+*	NtSetHighWaitLowEventPair	Threads
+*	NtSetIRTimer	Threads
+*	NtSetInformationCpuPartition	Processes
+*	NtSetInformationDebugObject	Debug
+*	NtSetInformationEnlistment	Transactions
+*	NtSetInformationIoRing	File and I/O
+*	NtSetInformationJobObject	Processes
+*	NtSetInformationKey	Registry
+*	NtSetInformationResourceManager	Transactions
+*	NtSetInformationSymbolicLink	Objects and synchronization
+*	NtSetInformationToken	Security
+*	NtSetInformationTransaction	Transactions
+*	NtSetInformationTransactionManager	Transactions
+*	NtSetInformationVirtualMemory	Memory
+*	NtSetInformationWorkerFactory	Threads
+*	NtSetIntervalProfile	Power and system
+*	NtSetIoCompletion	File and I/O
+*	NtSetIoCompletionEx	File and I/O
+*	NtSetLdtEntries	Threads
+*	NtSetLowEventPair	Objects and synchronization
+*	NtSetLowWaitHighEventPair	Threads
+*	NtSetQuotaInformationFile	File and I/O
+*	NtSetSecurityObject	Security
+*	NtSetSystemEnvironmentValue	Power and system
+*	NtSetSystemEnvironmentValueEx	Power and system
+*	NtSetSystemInformation	Power and system
+*	NtSetSystemPowerState	Power and system
+*	NtSetSystemTime	Power and system
+*	NtSetThreadExecutionState	Threads
+*	NtSetTimer2	Threads
+*	NtSetTimerEx	Threads
+*	NtSetTimerResolution	Threads
+*	NtSetUuidSeed	Objects and synchronization
+*	NtSetVolumeInformationFile	File and I/O
+*	NtSetWnfProcessNotificationEvent	Processes
+*	NtShutdownSystem	Power and system
+*	NtShutdownWorkerFactory	Threads
+*	NtSignalAndWaitForSingleObject	Threads
+*	NtSinglePhaseReject	Transactions
+*	NtStartProfile	Power and system
+*	NtStopProfile	Power and system
+*	NtSubmitIoRing	File and I/O
+*	NtSubscribeWnfStateChange	File and I/O
+*	NtSuspendProcess	Threads
+*	NtSuspendThread	Threads
+*	NtSystemDebugControl	Debug
+*	NtTerminateEnclave	System and other
+*	NtTerminateJobObject	Processes
+*	NtTestAlert	Threads
+*	NtThawRegistry	Registry
+*	NtThawTransactions	Transactions
+*	NtTraceControl	Power and system
+*	NtTranslateFilePath	File and I/O
+*	NtUmsThreadYield	Threads
+*	NtUnloadDriver	Power and system
+*	NtUnloadKey	Registry
+*	NtUnloadKey2	Registry
+*	NtUnloadKeyEx	Registry
+*	NtUnlockFile	File and I/O
+*	NtUnlockVirtualMemory	Memory
+*	NtUnmapViewOfSectionEx	Memory
+*	NtUnsubscribeWnfStateChange	File and I/O
+*	NtUpdateWnfStateData	File and I/O
+*	NtVdmControl	Threads
+*	NtWaitForAlertByThreadId	Threads
+*	NtWaitForDebugEvent	Debug
+*	NtWaitForKeyedEvent	Registry
+*	NtWaitForWorkViaWorkerFactory	Threads
+*	NtWaitHighEventPair	Threads
+*	NtWaitLowEventPair	Threads

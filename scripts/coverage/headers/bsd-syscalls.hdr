@@ -1,0 +1,4 @@
+# title: macOS (XNU) BSD system call numbers, the Unix syscall class (0x2000000 on x86-64, positive x16 on arm64)
+# source: XNU bsd/kern/syscalls.master, https://github.com/apple-oss-distributions/xnu/blob/{xnu.tag}/bsd/kern/syscalls.master, tag {xnu.tag} (commit of the tag listing, retrieved {xnu.retrieved})
+# scope: Every number 0 to {last_id} of syscalls.master with the usual kernel options on (sockets, SysV IPC, NFS server, personas, coalitions) and the embedded and PGO options off. Slots the table fills with enosys or nosys are n/a. The nocancel and 64-bit variants have their own rows. Machine-dependent traps and the platform call (x16 = 0x80000000) are not in this table. The group column is the audit event.
+id	name	group

@@ -1,0 +1,4 @@
+# title: Linux system calls of the arm64 ABI (the generic table)
+# source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/scripts/syscall.tbl (abis common, 64, renameat, rlimit and memfd_secret, as arch/arm64/kernel/Makefile.syscalls selects them), tag {linux.tag}
+# scope: Every number the generic table gives the arm64 native ABI. The 32-bit compat entries (abis 32, time32, stat64) are left out: relift does not run AArch32 programs. Status is read from the handler tables in runtime/guests/linux (the arm64 numbers are the neutral ids every architecture maps to). The ni_syscall numbers are n/a.
+id	name	group

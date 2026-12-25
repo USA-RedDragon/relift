@@ -1,0 +1,4 @@
+# title: Windows x86-64 Nt system services (ntdll syscall stubs) of Windows 11 {windows.label}
+# source: j00ru Windows X86-64 System Call Table (ntoskrnl, Windows 11 and Server {windows.label}, build {windows.number}), https://j00ru.vexillium.org/syscalls/nt/64/ and https://github.com/j00ru/windows-syscalls (x64/json/nt-per-system.json, retrieved {windows.retrieved}, repository head {windows.head8})
+# scope: Every Nt service of the ntoskrnl table for the pinned build; syscall numbers change between builds, so a program reaches a service by its ntdll export name, never by number. The win32k (win32u) table is left out: it is the window and GDI system, part of the Win32 API a Win32 implementation provides. A lifted program calls the real ntdll export of each service (relift keeps the real system DLLs); the group column is relift's own grouping by name. A direct syscall instruction in guest code is a separate entry in runtime.tsv.
+id	name	group

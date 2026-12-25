@@ -1,0 +1,4 @@
+# title: Linux system calls of the RISC-V 64-bit ABI (lp64, the generic table)
+# source: Linux kernel scripts/syscall.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/scripts/syscall.tbl (abis common, 64, riscv, rlimit and memfd_secret, as arch/riscv/kernel/Makefile.syscalls selects them), tag {linux.tag}
+# scope: Every number the generic table gives rv64. Status is read from the rv64 map in runtime/guests/linux/arch_riscv.c and the shared handlers behind it. The ni_syscall numbers are n/a.
+id	name	group

@@ -1,0 +1,4 @@
+# title: Linux system calls of the x86-64 ABI (common and 64 entries of syscall_64.tbl)
+# source: Linux kernel arch/x86/entry/syscalls/syscall_64.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/x86/entry/syscalls/syscall_64.tbl, tag {linux.tag}
+# scope: Every number the table lists for the x86-64 ABI (abi common and 64). The x32 entries are left out: relift runs x86-64 and i386 programs, not x32. Status is read from the x86-64 map in runtime/guests/linux/arch_x64.c and the shared handlers behind it. A number with no case label there reaches the dispatcher unmapped and gets ENOSYS with a named report.
+id	name	group

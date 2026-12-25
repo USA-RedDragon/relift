@@ -1,0 +1,4 @@
+# title: Linux system calls of the MIPS n64 ABI (64-bit MIPS, both endians)
+# source: Linux kernel arch/mips/kernel/syscalls/syscall_n64.tbl, https://github.com/torvalds/linux/blob/{linux.tag}/arch/mips/kernel/syscalls/syscall_n64.tbl, tag {linux.tag} (numbers as user space sees them: the table plus the ABI offset 5000, arch/mips/kernel/syscalls/Makefile)
+# scope: Every number the n64 table lists (5000 and up). Status is read from the n64 map in runtime/guests/linux/arch_mips.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+id	name	group
