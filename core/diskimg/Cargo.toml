@@ -1,0 +1,27 @@
+[package]
+name = "relift-diskimg"
+description = "Floppy and hard disk image formats of the Japanese home computers: D88, D77, FDI, HDM, NFD, 2D, DIM, XDF, raw IMG, HDI, NHD, THD and raw hard disks, as sector models with a lossless writer; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[dependencies]
+clap = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-diskimg"
+path = "src/main.rs"
+test = false

@@ -1,0 +1,447 @@
+//! The disk image parsers against synthetic images.
+
+use relift_diskimg::synth;
+use relift_diskimg::{
+    D88Disk, D88MediaType, FloppyFormat, FloppyImage, HddFormat, HddImage, ImageKind, NfdRevision,
+    SectorDefect, detect_floppy_format, detect_image, load_floppy_image, load_floppy_images,
+    load_hdd_image, load_image,
+};
+use relift_diskimg::{d88, error::FloppyError};
+
+fn floppy_samples() -> Vec<(&'static str, FloppyFormat, Vec<u8>)> {
+    let mut v = vec![
+        ("d88", FloppyFormat::D88, synth::d88_small()),
+        ("d77", FloppyFormat::D77, synth::d88_media(0x20, true)),
+        ("hdm", FloppyFormat::Hdm, synth::hdm()),
+        ("2d", FloppyFormat::TwoD, synth::two_d()),
+        ("xdf", FloppyFormat::Xdf, synth::hdm()),
+        ("fdi", FloppyFormat::Fdi, synth::fdi_2hd()),
+        ("dim", FloppyFormat::Dim, synth::dim(0, &[0, 1, 5])),
+        ("nfd", FloppyFormat::NfdR0, synth::nfd_r0()),
+        ("nfd", FloppyFormat::NfdR1, synth::nfd_r1()),
+    ];
+    for len in synth::IMG_SIZES {
+        v.push(("img", FloppyFormat::Img, synth::img(len)));
+    }
+    v
+}
+
+fn hdd_samples() -> Vec<(&'static str, HddFormat, Vec<u8>)> {
+    vec![
+        ("hdi", HddFormat::Hdi, synth::hdi(10, 4, 33, 256)),
+        ("nhd", HddFormat::Nhd, synth::nhd(6, 4, 17, 512)),
+        ("thd", HddFormat::Thd, synth::thd(3)),
+        ("h0", HddFormat::Raw, synth::raw_flat(2)),
+        ("hdd", HddFormat::AtFlat, synth::at_flat(2)),
+    ]
+}
+
+#[test]
+fn every_floppy_round_trips() {
+    for (ext, format, bytes) in floppy_samples() {
+        let image = load_floppy_image(&bytes, Some(ext)).unwrap();
+        assert_eq!(image.format, format, "{ext} {}", bytes.len());
+        assert_eq!(image.to_bytes(), bytes, "{ext} {}", bytes.len());
+        assert!(image.lossless_reemit_error().is_none());
+    }
+}
+
+#[test]
+fn every_hard_disk_round_trips() {
+    for (ext, format, bytes) in hdd_samples() {
+        let image = load_hdd_image(Some(ext), &bytes).unwrap();
+        assert_eq!(image.format, format, "{ext}");
+        assert_eq!(image.to_bytes(), bytes, "{ext}");
+    }
+}
+
+#[test]
+fn d88_sector_model() {
+    let disk = D88Disk::from_bytes(&synth::d88_small()).unwrap();
+    assert_eq!(disk.name, "SYNTH DISK");
+    assert!(!disk.write_protected);
+    assert_eq!(disk.media_type, D88MediaType::Disk2D);
+    assert_eq!(disk.track_slot_count(), 4);
+    assert_eq!(disk.sector_count(1), 4);
+    let first = disk.sector_at_index(1, 0).unwrap();
+    assert!(!first.recorded_in_mfm());
+    assert_eq!(
+        (first.cylinder, first.head, first.record, first.size_code),
+        (0, 1, 1, 1)
+    );
+    assert_eq!(first.sector_count, 4);
+    assert_eq!(first.data, synth::pattern(256, 9));
+    let deleted = disk.sector_at_index(1, 1).unwrap();
+    assert!(deleted.has_deleted_mark());
+    assert_eq!(deleted.status, 0x10);
+    assert_eq!(deleted.defect(), SectorDefect::None);
+    let crc = disk.sector_at_index(1, 2).unwrap();
+    assert_eq!(crc.defect(), SectorDefect::DataCrcError);
+    let found = disk.find_sector(1, 1, 3, 1).unwrap();
+    assert_eq!(found.record, 3);
+    assert!(disk.find_sector(0, 0, 9, 1).is_none());
+    assert_eq!(disk.track_sectors(3).len(), 4);
+    assert!(disk.track_sectors(40).is_empty());
+}
+
+#[test]
+fn d88_media_and_protect() {
+    for (byte, media) in [
+        (0x00, D88MediaType::Disk2D),
+        (0x10, D88MediaType::Disk2DD),
+        (0x20, D88MediaType::Disk2HD),
+        (0x30, D88MediaType::Disk144),
+    ] {
+        for protect in [false, true] {
+            let bytes = synth::d88_media(byte, protect);
+            let disk = D88Disk::from_bytes(&bytes).unwrap();
+            assert_eq!(disk.media_type, media);
+            assert_eq!(disk.write_protected, protect);
+            assert_eq!(disk.to_bytes(), bytes);
+        }
+    }
+    let mut bad = synth::d88_media(0x20, false);
+    bad[0x1B] = 0x70;
+    assert!(matches!(
+        D88Disk::from_bytes(&bad),
+        Err(d88::D88Error::UnknownMediaType(0x70))
+    ));
+}
+
+#[test]
+fn d88_multi_disk() {
+    let bytes = synth::d88_multi();
+    let disks = d88::parse_multi(&bytes).unwrap();
+    assert_eq!(disks.len(), 2);
+    assert_eq!(disks[0].name, "SYNTH DISK");
+    assert!(disks[1].write_protected);
+    assert_eq!(d88::to_bytes_multi(&disks), bytes);
+    let images = load_floppy_images(&bytes, Some("d88")).unwrap();
+    assert_eq!(images.len(), 2);
+    let first = load_floppy_image(&bytes, Some("d88")).unwrap();
+    assert_eq!(first.to_bytes(), synth::d88_small());
+}
+
+#[test]
+fn raw_floppy_sizes_pick_a_geometry() {
+    let expected = [
+        (327_680, D88MediaType::Disk2D, 40, 8),
+        (368_640, D88MediaType::Disk2D, 40, 9),
+        (655_360, D88MediaType::Disk2DD, 80, 8),
+        (737_280, D88MediaType::Disk2DD, 80, 9),
+        (1_228_800, D88MediaType::Disk2HD, 80, 15),
+        (1_261_568, D88MediaType::Disk2HD, 77, 8),
+        (1_474_560, D88MediaType::Disk2HD, 80, 18),
+    ];
+    for (len, media, cylinders, sectors) in expected {
+        let image = FloppyImage::from_img_bytes(&synth::img(len)).unwrap();
+        assert_eq!(image.media_type, media, "{len}");
+        let g = image.physical_geometry().unwrap();
+        assert_eq!(
+            (g.cylinders, g.heads, g.sectors_per_track),
+            (cylinders, 2, sectors)
+        );
+        assert_eq!(image.to_bytes(), synth::img(len));
+    }
+}
+
+#[test]
+fn hdm_two_d_and_xdf_layouts() {
+    let hdm = FloppyImage::from_hdm_bytes(&synth::hdm()).unwrap();
+    let g = hdm.physical_geometry().unwrap();
+    assert_eq!(
+        (g.cylinders, g.heads, g.sectors_per_track, g.sector_size),
+        (77, 2, 8, 1024)
+    );
+    assert_eq!(hdm.disk().sector_at_index(3, 2).unwrap().record, 3);
+    let two_d = FloppyImage::from_2d_bytes(&synth::two_d()).unwrap();
+    let g = two_d.physical_geometry().unwrap();
+    assert_eq!(
+        (g.cylinders, g.sectors_per_track, g.sector_size),
+        (40, 16, 256)
+    );
+    let xdf = FloppyImage::from_xdf_bytes(&synth::hdm()).unwrap();
+    assert_eq!(xdf.format, FloppyFormat::Xdf);
+    assert_eq!(xdf.to_bytes(), synth::hdm());
+}
+
+#[test]
+fn fdi_media_codes_and_geometry() {
+    for (code, media, cylinders, sectors, size) in [
+        (0x90, D88MediaType::Disk2HD, 77, 8, 1024),
+        (0x30, D88MediaType::Disk2HD, 80, 18, 512),
+        (0x10, D88MediaType::Disk2DD, 80, 16, 256),
+        (0x70, D88MediaType::Disk2DD, 80, 9, 512),
+        (0x50, D88MediaType::Disk2D, 40, 16, 256),
+    ] {
+        let bytes = synth::fdi(code, cylinders, sectors, size);
+        let image = FloppyImage::from_fdi_bytes(&bytes).unwrap();
+        assert_eq!(image.media_type, media);
+        let g = image.physical_geometry().unwrap();
+        assert_eq!(u32::from(g.cylinders), cylinders);
+        assert_eq!(u32::from(g.sectors_per_track), sectors);
+        assert_eq!(u32::from(g.sector_size), size);
+        assert_eq!(image.to_bytes(), bytes);
+    }
+}
+
+#[test]
+fn dim_tracks_and_media() {
+    for media in [0u8, 1, 2, 3, 9] {
+        let bytes = synth::dim(media, &[0, 2, 3]);
+        let image = FloppyImage::from_dim_bytes(&bytes).unwrap();
+        assert_eq!(image.format, FloppyFormat::Dim);
+        assert_eq!(image.to_bytes(), bytes, "media {media}");
+    }
+    let bytes = synth::dim(0, &[0, 1]);
+    let image = FloppyImage::from_dim_bytes(&bytes).unwrap();
+    assert_eq!(
+        image.disk().sector_at_index(0, 0).unwrap().data,
+        synth::pattern(1024, 20)
+    );
+    assert_eq!(
+        image.disk().sector_at_index(4, 0).unwrap().data,
+        vec![0xE5; 1024]
+    );
+}
+
+#[test]
+fn nfd_r0_and_r1_metadata() {
+    let r0 = FloppyImage::from_nfd_bytes(&synth::nfd_r0()).unwrap();
+    assert_eq!(r0.format, FloppyFormat::NfdR0);
+    assert_eq!(r0.nfd_extra().unwrap().revision(), NfdRevision::R0);
+    assert_eq!(r0.disk().sector_count(1), 8);
+    assert!(!r0.disk().sector_at_index(1, 0).unwrap().recorded_in_mfm());
+    assert!(r0.disk().sector_at_index(1, 1).unwrap().has_deleted_mark());
+    assert_eq!(r0.disk().media_type, D88MediaType::Disk2DD);
+
+    let r1 = FloppyImage::from_nfd_bytes(&synth::nfd_r1()).unwrap();
+    assert_eq!(r1.format, FloppyFormat::NfdR1);
+    assert!(r1.disk().write_protected);
+    assert_eq!(r1.disk().media_type, D88MediaType::Disk2HD);
+    assert_eq!(r1.disk().sector_count(0), 4);
+    let extra = r1.nfd_extra().unwrap();
+    assert_eq!(extra.revision(), NfdRevision::R1);
+    assert!(r1.lossless_reemit_error().is_none());
+}
+
+#[test]
+fn hdd_geometry_and_sector_reads() {
+    let hdi = HddImage::from_hdi(&synth::hdi(10, 4, 33, 256)).unwrap();
+    assert_eq!(
+        (
+            hdi.geometry.cylinders,
+            hdi.geometry.heads,
+            hdi.geometry.sectors_per_track
+        ),
+        (10, 4, 33)
+    );
+    assert_eq!(hdi.geometry.total_sectors(), 1320);
+    assert_eq!(
+        hdi.read_sector(0).unwrap(),
+        &synth::pattern(256 * 1320, 11)[..256]
+    );
+    assert!(hdi.read_sector(1320).is_none());
+    let nhd = HddImage::from_nhd(&synth::nhd(6, 4, 17, 512)).unwrap();
+    assert_eq!(nhd.geometry.sector_size, 512);
+    assert_eq!(nhd.geometry.total_bytes(), 6 * 4 * 17 * 512);
+    let thd = HddImage::from_thd(&synth::thd(3)).unwrap();
+    assert_eq!(
+        (thd.geometry.heads, thd.geometry.sectors_per_track),
+        (8, 33)
+    );
+    let raw = HddImage::from_raw_flat(synth::raw_flat(2)).unwrap();
+    assert_eq!(raw.geometry.cylinders, 2);
+    let at = HddImage::from_at_flat(synth::at_flat(2)).unwrap();
+    assert_eq!((at.geometry.heads, at.geometry.sectors_per_track), (16, 63));
+    let mut copy = hdi.clone();
+    assert!(copy.write_sector(5, &[0xAA; 256]));
+    assert!(!copy.write_sector(5, &[0xAA; 10]));
+    assert_eq!(copy.read_sector(5).unwrap(), &[0xAA; 256][..]);
+    assert_ne!(copy.to_bytes(), hdi.to_bytes());
+}
+
+#[test]
+fn detection_by_content_and_extension() {
+    assert_eq!(
+        detect_floppy_format(&synth::d88_small(), None),
+        Ok(FloppyFormat::D88)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::d88_multi(), None),
+        Ok(FloppyFormat::D88)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::nfd_r0(), None),
+        Ok(FloppyFormat::NfdR0)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::nfd_r1(), Some("img")),
+        Ok(FloppyFormat::NfdR1)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::fdi_2hd(), None),
+        Ok(FloppyFormat::Fdi)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::dim(0, &[0]), None),
+        Ok(FloppyFormat::Dim)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::hdm(), None),
+        Ok(FloppyFormat::Hdm)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::hdm(), Some("XDF")),
+        Ok(FloppyFormat::Xdf)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::hdm(), Some("tfd")),
+        Ok(FloppyFormat::Hdm)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::two_d(), None),
+        Ok(FloppyFormat::TwoD)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::two_d(), Some("img")),
+        Ok(FloppyFormat::Img)
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::img(1_474_560), None),
+        Ok(FloppyFormat::Img)
+    );
+    for ext in ["d88", "d98", "88d", "98d", "d68"] {
+        assert_eq!(detect_floppy_format(&[], Some(ext)), Ok(FloppyFormat::D88));
+    }
+    assert_eq!(
+        detect_floppy_format(&[1, 2, 3], None),
+        Err(FloppyError::UnrecognizedFormat)
+    );
+    assert_eq!(
+        detect_image(&synth::nhd(2, 2, 2, 256), None),
+        Ok(ImageKind::Hdd(HddFormat::Nhd))
+    );
+    assert_eq!(
+        detect_image(&synth::hdi(2, 2, 2, 256), None),
+        Ok(ImageKind::Hdd(HddFormat::Hdi))
+    );
+    assert_eq!(
+        detect_image(&synth::thd(2), Some("thd")),
+        Ok(ImageKind::Hdd(HddFormat::Thd))
+    );
+    assert!(load_image(&synth::hdm(), None).is_ok());
+}
+
+#[test]
+fn wrong_sizes_are_errors() {
+    assert!(FloppyImage::from_hdm_bytes(&synth::hdm()[1..]).is_err());
+    assert!(FloppyImage::from_2d_bytes(&[0; 10]).is_err());
+    assert!(FloppyImage::from_xdf_bytes(&[]).is_err());
+    assert!(FloppyImage::from_img_bytes(&[0; 100]).is_err());
+    assert!(HddImage::from_nhd(&synth::hdi(2, 2, 2, 256)).is_err());
+    assert!(HddImage::from_raw_flat(vec![0; 1000]).is_err());
+    assert!(HddImage::from_at_flat(Vec::new()).is_err());
+    assert!(load_hdd_image(Some("zip"), &[0; 4]).is_err());
+}
+
+fn parse_everything(bytes: &[u8]) {
+    for ext in [
+        None,
+        Some("d88"),
+        Some("hdm"),
+        Some("nfd"),
+        Some("fdi"),
+        Some("dim"),
+        Some("img"),
+        Some("hdi"),
+        Some("nhd"),
+        Some("thd"),
+        Some("hdd"),
+    ] {
+        let _ = load_image(bytes, ext);
+    }
+    let _ = load_floppy_images(bytes, Some("d88"));
+    for format in [
+        FloppyFormat::D88,
+        FloppyFormat::D77,
+        FloppyFormat::Hdm,
+        FloppyFormat::NfdR0,
+        FloppyFormat::NfdR1,
+        FloppyFormat::TwoD,
+        FloppyFormat::Dim,
+        FloppyFormat::Xdf,
+        FloppyFormat::Img,
+        FloppyFormat::Fdi,
+    ] {
+        if let Ok(image) = FloppyImage::parse_as(format, bytes) {
+            let _ = image.to_bytes();
+            let _ = image.physical_geometry();
+        }
+    }
+}
+
+fn truncation_points(len: usize) -> Vec<usize> {
+    let mut points: Vec<usize> = (0..len.min(300)).collect();
+    let mut at = 300;
+    while at < len {
+        points.push(at);
+        at += (len / 23).max(1);
+    }
+    points.push(len.saturating_sub(1));
+    points
+}
+
+#[test]
+fn truncations_of_every_image_never_panic() {
+    let mut all: Vec<Vec<u8>> = floppy_samples().into_iter().map(|s| s.2).collect();
+    all.extend(hdd_samples().into_iter().map(|s| s.2));
+    all.push(synth::d88_multi());
+    for bytes in &all {
+        for cut in truncation_points(bytes.len()) {
+            parse_everything(&bytes[..cut]);
+        }
+    }
+}
+
+#[test]
+fn corrupted_headers_never_panic() {
+    let mut all: Vec<Vec<u8>> = floppy_samples().into_iter().map(|s| s.2).collect();
+    all.extend(hdd_samples().into_iter().map(|s| s.2));
+    all.push(synth::d88_multi());
+    for bytes in &all {
+        let head = bytes.len().min(0x130);
+        let mut tail_start = 0usize;
+        for at in (0..head)
+            .step_by(3)
+            .chain(0x2B0.min(bytes.len())..(0x2B0 + 48).min(bytes.len()))
+        {
+            for value in [0x00u8, 0x80, 0xFF] {
+                let mut copy = bytes.clone();
+                copy[at] = value;
+                parse_everything(&copy);
+                tail_start += 1;
+            }
+        }
+        assert!(tail_start > 0);
+    }
+}
+
+#[test]
+fn garbage_never_panics() {
+    let mut state = 0x1234_5678u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state >> 24) as u8
+    };
+    for len in [
+        0usize, 1, 15, 31, 32, 255, 256, 512, 0x2B0, 0x120, 4096, 5000, 70_000,
+    ] {
+        for _ in 0..4 {
+            let garbage: Vec<u8> = (0..len).map(|_| next()).collect();
+            parse_everything(&garbage);
+        }
+        parse_everything(&vec![0u8; len]);
+        parse_everything(&vec![0xFFu8; len]);
+    }
+}

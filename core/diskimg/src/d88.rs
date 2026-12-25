@@ -1,0 +1,837 @@
+//! D88 floppy disk image format parser.
+//!
+//! D88 is the standard disk image format used by Japanese PC emulators.
+//! It stores per-sector metadata (C/H/R/N, status, density) alongside
+//! raw sector data, preserving copy-protection quirks and format
+//! variations that flat images cannot represent.
+//!
+//! The status byte of a sector holds the PC-98 disk BIOS result code of the
+//! read that dumped it. A sector with status E0h counts as a sector without a
+//! readable ID address mark. The real BIOS returns E0h for Missing Address
+//! Mark in ST1, so the dump recorded the result of an ID search that failed.
+
+use std::fmt;
+
+/// D88 header size: 32 bytes name/flags + 164 track pointers × 4 bytes.
+const HEADER_SIZE: usize = 0x2B0;
+
+/// Maximum number of track entries in a D88 image.
+const TRACK_MAX: usize = 164;
+
+/// D88 sector header size.
+const SECTOR_HEADER_SIZE: usize = 16;
+
+/// Largest size code with a defined sector length (16384 bytes).
+const MAX_SIZE_CODE: u8 = 7;
+
+/// D88 disk media type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum D88MediaType {
+    /// 2D: 320 KB, 40 tracks, single-sided or double-sided.
+    Disk2D,
+    /// 2DD: 640 KB / 720 KB, 80 tracks, double-sided.
+    Disk2DD,
+    /// 2HD: 1.2 MB (PC-98) / 1.44 MB, 77 or 80 tracks, double-sided.
+    Disk2HD,
+    /// 1.44 MB media byte (30h) that some dumpers write for 3.5-inch 2HD.
+    Disk144,
+}
+
+/// Error type for D88 parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum D88Error {
+    /// Image data too small for header.
+    TooSmall,
+    /// Header disk size field doesn't match data length.
+    SizeMismatch {
+        /// Size from the D88 header.
+        header: u32,
+        /// Actual byte count of the image data.
+        actual: usize,
+    },
+    /// Unknown media type byte.
+    UnknownMediaType(u8),
+    /// Sector header extends past end of image.
+    TruncatedSector {
+        /// Track index where truncation was detected.
+        track: usize,
+        /// Byte offset within the image.
+        offset: usize,
+    },
+}
+
+impl std::error::Error for D88Error {}
+
+impl fmt::Display for D88Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            D88Error::TooSmall => write!(f, "D88 image too small for header"),
+            D88Error::SizeMismatch { header, actual } => {
+                write!(
+                    f,
+                    "D88 size mismatch: header says {header}, data is {actual}"
+                )
+            }
+            D88Error::UnknownMediaType(t) => write!(f, "Unknown D88 media type: {t:#04X}"),
+            D88Error::TruncatedSector { track, offset } => {
+                write!(
+                    f,
+                    "D88 sector header truncated at track {track}, offset {offset}"
+                )
+            }
+        }
+    }
+}
+
+/// Recording flag of a sector recorded in FM.
+pub const D88_SINGLE_DENSITY_FLAG: u8 = 0x40;
+
+/// D88 deleted flag value of a sector recorded with a deleted data address
+/// mark.
+pub const D88_DELETED_MARK: u8 = 0x10;
+
+/// D88 status of a sector read without an error.
+pub const D88_STATUS_NORMAL: u8 = 0x00;
+
+/// D88 status of a sector with a deleted data address mark read without an
+/// error.
+pub const D88_STATUS_DELETED: u8 = 0x10;
+
+/// D88 status of a CRC error in the ID field.
+pub const D88_STATUS_ID_CRC_ERROR: u8 = 0xA0;
+
+/// D88 status of a CRC error in the data field.
+pub const D88_STATUS_DATA_CRC_ERROR: u8 = 0xB0;
+
+/// D88 status of a missing ID address mark.
+pub const D88_STATUS_NO_ID_ADDRESS_MARK: u8 = 0xE0;
+
+/// D88 status of a missing data address mark.
+pub const D88_STATUS_NO_DATA_ADDRESS_MARK: u8 = 0xF0;
+
+/// Mask of the status byte bits that hold the result code. The low nibble
+/// holds detail bits of the PC-98 disk BIOS result code.
+const D88_STATUS_CODE_MASK: u8 = 0xF0;
+
+/// Recorded defect of a sector that a read meets.
+///
+/// The D88 status byte holds the PC-98 disk BIOS result code (AH) of the read
+/// that dumped the sector. The codes A0h, B0h, E0h and F0h are the BIOS codes
+/// of the four defects (undoc98 int1b_h.txt). Common Source Code Project and
+/// MAME decode A0h and B0h. NP21W passes the byte on as the BIOS AH. Other
+/// codes describe no defect of the recorded fields.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SectorDefect {
+    /// The sector reads without an error.
+    None,
+    /// The CRC of the ID field does not match (status A0h).
+    IdCrcError,
+    /// The CRC of the data field does not match (status B0h).
+    DataCrcError,
+    /// The ID address mark cannot be read (status E0h).
+    NoIdAddressMark,
+    /// The data address mark is missing (status F0h).
+    NoDataAddressMark,
+}
+
+/// A single sector parsed from a D88 image.
+#[derive(Debug, Clone)]
+pub struct D88Sector {
+    /// Cylinder (C register).
+    pub cylinder: u8,
+    /// Head (H register).
+    pub head: u8,
+    /// Record/sector number (R register).
+    pub record: u8,
+    /// Size code (N register): actual size = 128 << n.
+    pub size_code: u8,
+    /// Number of sectors on this track (from sector header).
+    pub sector_count: u16,
+    /// Recording-density flag (bit 6: 0 = double density, 0x40 = single density).
+    pub mfm_flag: u8,
+    /// Deleted data flag.
+    pub deleted: u8,
+    /// FDC result status byte.
+    pub status: u8,
+    /// Reserved bytes 9-13 of the D88 sector header (preserved for lossless roundtrip).
+    pub reserved: [u8; 5],
+    /// Sector data.
+    pub data: Vec<u8>,
+    /// Byte offset of this sector's data within the on-disk image.
+    /// Populated by every parser (D88, HDM, NFD); used by `MountedFloppy`
+    /// to seek-and-overwrite the sector in the file. `None` for sectors
+    /// created by `D88Disk::format_track` until a re-emit + reparse runs.
+    pub source_offset: Option<u64>,
+}
+
+impl D88Sector {
+    /// Returns whether the sector is recorded in MFM.
+    pub fn recorded_in_mfm(&self) -> bool {
+        self.mfm_flag & D88_SINGLE_DENSITY_FLAG == 0
+    }
+
+    /// Returns whether the data field carries a deleted data address mark.
+    pub fn has_deleted_mark(&self) -> bool {
+        self.deleted != 0
+    }
+
+    /// Returns the recorded defect the status byte describes.
+    pub fn defect(&self) -> SectorDefect {
+        match self.status & D88_STATUS_CODE_MASK {
+            D88_STATUS_ID_CRC_ERROR => SectorDefect::IdCrcError,
+            D88_STATUS_DATA_CRC_ERROR => SectorDefect::DataCrcError,
+            D88_STATUS_NO_ID_ADDRESS_MARK => SectorDefect::NoIdAddressMark,
+            D88_STATUS_NO_DATA_ADDRESS_MARK => SectorDefect::NoDataAddressMark,
+            _ => SectorDefect::None,
+        }
+    }
+
+    /// Records a newly written data field: the deleted flag in the encoding of
+    /// the image format, zero for a normal mark, and the status of a field
+    /// that reads without an error. A defect of the ID field stays. Returns
+    /// whether the deleted flag or the status changed.
+    pub fn record_data_field(&mut self, deleted: u8) -> bool {
+        let written_status = if deleted != 0 {
+            D88_STATUS_DELETED
+        } else {
+            D88_STATUS_NORMAL
+        };
+        let status = match self.defect() {
+            SectorDefect::IdCrcError | SectorDefect::NoIdAddressMark => self.status,
+            SectorDefect::None | SectorDefect::DataCrcError | SectorDefect::NoDataAddressMark => {
+                written_status
+            }
+        };
+        let changed = self.deleted != deleted || self.status != status;
+        self.deleted = deleted;
+        self.status = status;
+        changed
+    }
+}
+
+/// A parsed track containing its sectors.
+#[derive(Debug, Clone)]
+struct D88Track {
+    sectors: Vec<D88Sector>,
+}
+
+/// A parsed D88 disk image.
+#[derive(Debug, Clone)]
+pub struct D88Disk {
+    /// Disk name from header.
+    pub name: String,
+    /// Write-protect flag.
+    pub write_protected: bool,
+    /// Media type.
+    pub media_type: D88MediaType,
+    /// Parsed tracks indexed by track number (cylinder*2 + head).
+    tracks: Vec<Option<D88Track>>,
+}
+
+impl D88Disk {
+    /// Constructs a D88Disk from pre-built sector vectors.
+    ///
+    /// Each entry in `track_sectors` corresponds to a track index
+    /// (cylinder × 2 + head). `None` means the track is empty.
+    pub fn from_tracks(
+        name: String,
+        write_protected: bool,
+        media_type: D88MediaType,
+        track_sectors: Vec<Option<Vec<D88Sector>>>,
+    ) -> Self {
+        let tracks = track_sectors
+            .into_iter()
+            .map(|opt| opt.map(|sectors| D88Track { sectors }))
+            .collect();
+
+        D88Disk {
+            name,
+            write_protected,
+            media_type,
+            tracks,
+        }
+    }
+
+    /// Parses a D88 disk image from raw bytes.
+    ///
+    /// The size fields of the sector headers give the layout of a track. Some
+    /// dumps give a sector without a readable data field the size zero and
+    /// still store its slot. When the size fields lead past the end of the
+    /// track, a track whose area is filled exactly by slots of nominal length
+    /// for the size zero sectors parses with that layout. A track that fits
+    /// neither layout keeps the layout of the size fields, or gives an error
+    /// when that layout leads past the end of the image.
+    #[allow(clippy::needless_range_loop)]
+    pub fn from_bytes(data: &[u8]) -> Result<Self, D88Error> {
+        if data.len() < HEADER_SIZE {
+            return Err(D88Error::TooSmall);
+        }
+
+        let name_end = data[..17].iter().position(|&b| b == 0).unwrap_or(17);
+        let name = String::from_utf8_lossy(&data[..name_end]).into_owned();
+
+        let write_protected = data[0x1A] & 0x10 != 0;
+
+        let media_type = match data[0x1B] >> 4 {
+            0x00 => D88MediaType::Disk2D,
+            0x01 => D88MediaType::Disk2DD,
+            0x02 => D88MediaType::Disk2HD,
+            0x03 => D88MediaType::Disk144,
+            _ => return Err(D88Error::UnknownMediaType(data[0x1B])),
+        };
+
+        let disk_size = u32::from_le_bytes([data[0x1C], data[0x1D], data[0x1E], data[0x1F]]);
+        if disk_size as usize != data.len() {
+            return Err(D88Error::SizeMismatch {
+                header: disk_size,
+                actual: data.len(),
+            });
+        }
+
+        let mut track_offsets = [0u32; TRACK_MAX];
+        for i in 0..TRACK_MAX {
+            let base = 0x20 + i * 4;
+            track_offsets[i] =
+                u32::from_le_bytes([data[base], data[base + 1], data[base + 2], data[base + 3]]);
+        }
+
+        let mut tracks: Vec<Option<D88Track>> = vec![None; TRACK_MAX];
+
+        for (track_idx, &offset) in track_offsets.iter().enumerate() {
+            if offset == 0 {
+                continue;
+            }
+            let track_start = offset as usize;
+            let track_end = Self::find_track_end(&track_offsets, offset, disk_size);
+            let sized_walk = Self::parse_track(data, track_start, track_end, false);
+            let fits_track = matches!(&sized_walk, Ok((_, walk_end)) if *walk_end <= track_end);
+            let slot_walk = if fits_track {
+                None
+            } else {
+                Self::parse_track(data, track_start, track_end, true)
+                    .ok()
+                    .filter(|(sectors, walk_end)| {
+                        *walk_end == track_end
+                            && sectors
+                                .first()
+                                .is_some_and(|first| first.sector_count as usize == sectors.len())
+                    })
+            };
+            let (sectors, _) = match slot_walk {
+                Some(walk) => walk,
+                None => sized_walk.map_err(|error_offset| D88Error::TruncatedSector {
+                    track: track_idx,
+                    offset: error_offset,
+                })?,
+            };
+
+            if !sectors.is_empty() {
+                tracks[track_idx] = Some(D88Track { sectors });
+            }
+        }
+
+        Ok(D88Disk {
+            name,
+            write_protected,
+            media_type,
+            tracks,
+        })
+    }
+
+    /// Walks the sector headers of a track and returns its sectors and the
+    /// offset after the last one. The size field of a header gives the length
+    /// of the data that follows it. With `nominal_empty_slots`, a size field of
+    /// zero stands for a slot with the nominal length of the size code, and the
+    /// sector holds the bytes of the slot. Returns the offset of the header
+    /// whose data extends past the end of the image as the error.
+    fn parse_track(
+        data: &[u8],
+        track_start: usize,
+        track_end: usize,
+        nominal_empty_slots: bool,
+    ) -> Result<(Vec<D88Sector>, usize), usize> {
+        let mut pos = track_start;
+        let mut sectors = Vec::new();
+
+        while pos + SECTOR_HEADER_SIZE <= data.len() && pos < track_end {
+            let size_code = data[pos + 3];
+            let sector_count = u16::from_le_bytes([data[pos + 4], data[pos + 5]]);
+            let mut reserved = [0u8; 5];
+            reserved.copy_from_slice(&data[pos + 9..pos + 14]);
+            let size_field = u16::from_le_bytes([data[pos + 0x0E], data[pos + 0x0F]]) as usize;
+            let data_size = if size_field == 0 && nominal_empty_slots {
+                128usize << size_code.min(MAX_SIZE_CODE)
+            } else {
+                size_field
+            };
+
+            let data_start = pos + SECTOR_HEADER_SIZE;
+            let data_end = data_start + data_size;
+            let sector_data = data.get(data_start..data_end).ok_or(pos)?.to_vec();
+
+            sectors.push(D88Sector {
+                cylinder: data[pos],
+                head: data[pos + 1],
+                record: data[pos + 2],
+                size_code,
+                sector_count,
+                mfm_flag: data[pos + 6],
+                deleted: data[pos + 7],
+                status: data[pos + 8],
+                reserved,
+                data: sector_data,
+                source_offset: Some(data_start as u64),
+            });
+
+            pos = data_end;
+
+            if sectors.len() >= sector_count as usize && sector_count > 0 {
+                break;
+            }
+        }
+
+        Ok((sectors, pos))
+    }
+
+    /// Finds the sector matching the given C/H/R/N on the appropriate track.
+    pub fn find_sector(
+        &self,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<&D88Sector> {
+        let track_index = (cylinder as usize) * 2 + head as usize;
+        self.find_sector_near_track_index(track_index, cylinder, head, record, size_code)
+    }
+
+    /// Finds a sector by C/H/R/N, preferring the exact physical track index.
+    pub fn find_sector_on_track_index(
+        &self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<&D88Sector> {
+        let track = self.tracks.get(track_index)?.as_ref()?;
+        track.sectors.iter().find(|sector| {
+            sector.cylinder == cylinder
+                && sector.head == head
+                && sector.record == record
+                && sector.size_code == size_code
+        })
+    }
+
+    /// Finds a sector by C/H/R/N near the provided physical track index.
+    ///
+    /// Some protected dumps place logical tracks at non-canonical pointer
+    /// indices. This method preserves physical-track locality by searching
+    /// outward from `track_index` instead of globally.
+    pub fn find_sector_near_track_index(
+        &self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<&D88Sector> {
+        if track_index >= self.tracks.len() {
+            return None;
+        }
+        if let Some(sector) =
+            self.find_sector_on_track_index(track_index, cylinder, head, record, size_code)
+        {
+            return Some(sector);
+        }
+
+        for distance in 1..self.tracks.len() {
+            if let Some(upper) = track_index.checked_add(distance)
+                && upper < self.tracks.len()
+                && let Some(sector) =
+                    self.find_sector_on_track_index(upper, cylinder, head, record, size_code)
+            {
+                return Some(sector);
+            }
+            if let Some(lower) = track_index.checked_sub(distance)
+                && let Some(sector) =
+                    self.find_sector_on_track_index(lower, cylinder, head, record, size_code)
+            {
+                return Some(sector);
+            }
+        }
+
+        None
+    }
+
+    /// Finds a sector by C/H/R/N near the provided physical track index and
+    /// returns its track index and its rotational slot. On the track of the
+    /// sector, a copy with a readable ID address mark wins over a copy
+    /// without one.
+    pub fn find_readable_sector_slot_near_track_index(
+        &self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<(usize, usize)> {
+        let target =
+            self.find_target_track_index(track_index, cylinder, head, record, size_code)?;
+        let track = self.tracks.get(target)?.as_ref()?;
+        let mut matching = track.sectors.iter().enumerate().filter(|(_, sector)| {
+            sector.cylinder == cylinder
+                && sector.head == head
+                && sector.record == record
+                && sector.size_code == size_code
+        });
+        let (first, first_sector) = matching.next()?;
+        if first_sector.defect() != SectorDefect::NoIdAddressMark {
+            return Some((target, first));
+        }
+        let slot = matching
+            .find(|(_, sector)| sector.defect() != SectorDefect::NoIdAddressMark)
+            .map_or(first, |(slot, _)| slot);
+        Some((target, slot))
+    }
+
+    /// Finds the first sector that `accepts` takes, searching outward from the
+    /// provided physical track index, and returns its track index and its
+    /// rotational slot.
+    pub fn find_slot_near_track_index(
+        &self,
+        track_index: usize,
+        accepts: impl Fn(&D88Sector) -> bool,
+    ) -> Option<(usize, usize)> {
+        if track_index >= self.tracks.len() {
+            return None;
+        }
+        (0..self.tracks.len())
+            .flat_map(|distance| {
+                [
+                    track_index.checked_add(distance),
+                    track_index.checked_sub(distance),
+                ]
+            })
+            .flatten()
+            .find_map(|index| {
+                let track = self.tracks.get(index)?.as_ref()?;
+                let slot = track.sectors.iter().position(&accepts)?;
+                Some((index, slot))
+            })
+    }
+
+    /// Finds a sector by C/H/R near the provided physical track index, ignoring
+    /// the size code. Mirrors [`Self::find_sector_near_track_index`] but matches
+    /// on the sector ID alone.
+    pub fn find_sector_id_near_track_index(
+        &self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+    ) -> Option<&D88Sector> {
+        let (index, slot) = self.find_slot_near_track_index(track_index, |sector| {
+            sector.cylinder == cylinder && sector.head == head && sector.record == record
+        })?;
+        self.sector_at_index(index, slot)
+    }
+
+    /// Returns the sector at the given rotational index on the specified track.
+    pub fn sector_at_index(&self, track_index: usize, sector_index: usize) -> Option<&D88Sector> {
+        let track = self.tracks.get(track_index)?.as_ref()?;
+        if track.sectors.is_empty() {
+            return None;
+        }
+        let idx = sector_index % track.sectors.len();
+        Some(&track.sectors[idx])
+    }
+
+    /// Returns a mutable reference to the sector at the given rotational index
+    /// on the specified track.
+    pub fn sector_at_index_mut(
+        &mut self,
+        track_index: usize,
+        sector_index: usize,
+    ) -> Option<&mut D88Sector> {
+        let track = self.tracks.get_mut(track_index)?.as_mut()?;
+        if track.sectors.is_empty() {
+            return None;
+        }
+        let idx = sector_index % track.sectors.len();
+        Some(&mut track.sectors[idx])
+    }
+
+    /// Finds the sector matching C/H/R/N on the given track index, returning a mutable reference.
+    pub fn find_sector_on_track_index_mut(
+        &mut self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<&mut D88Sector> {
+        let track = self.tracks.get_mut(track_index)?.as_mut()?;
+        track.sectors.iter_mut().find(|sector| {
+            sector.cylinder == cylinder
+                && sector.head == head
+                && sector.record == record
+                && sector.size_code == size_code
+        })
+    }
+
+    /// Finds a sector by C/H/R/N near the provided physical track index,
+    /// returning a mutable reference. Uses a two-pass approach: first locates
+    /// the target track index immutably, then gets a mutable reference.
+    pub fn find_sector_near_track_index_mut(
+        &mut self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<&mut D88Sector> {
+        let target =
+            self.find_target_track_index(track_index, cylinder, head, record, size_code)?;
+        self.find_sector_on_track_index_mut(target, cylinder, head, record, size_code)
+    }
+
+    /// Locates which track index holds a sector matching C/H/R/N,
+    /// searching outward from `track_index`.
+    fn find_target_track_index(
+        &self,
+        track_index: usize,
+        cylinder: u8,
+        head: u8,
+        record: u8,
+        size_code: u8,
+    ) -> Option<usize> {
+        if track_index >= self.tracks.len() {
+            return None;
+        }
+        if self
+            .find_sector_on_track_index(track_index, cylinder, head, record, size_code)
+            .is_some()
+        {
+            return Some(track_index);
+        }
+        for distance in 1..self.tracks.len() {
+            if let Some(upper) = track_index.checked_add(distance)
+                && upper < self.tracks.len()
+                && self
+                    .find_sector_on_track_index(upper, cylinder, head, record, size_code)
+                    .is_some()
+            {
+                return Some(upper);
+            }
+            if let Some(lower) = track_index.checked_sub(distance)
+                && self
+                    .find_sector_on_track_index(lower, cylinder, head, record, size_code)
+                    .is_some()
+            {
+                return Some(lower);
+            }
+        }
+        None
+    }
+
+    /// Formats a track by replacing its sectors with new ones.
+    ///
+    /// Each entry in `chrn` is a `(cylinder, head, record, size_code)` tuple
+    /// describing one sector. The data area of each sector is filled with
+    /// `fill_byte`. `mfm` names the recording mode of the track.
+    pub fn format_track(
+        &mut self,
+        track_index: usize,
+        chrn: &[(u8, u8, u8, u8)],
+        data_n: u8,
+        fill_byte: u8,
+        mfm: bool,
+    ) {
+        if track_index >= self.tracks.len() {
+            self.tracks.resize_with(track_index + 1, || None);
+        }
+        let sector_size = 128usize << (data_n as usize).min(7);
+        let sector_count = chrn.len() as u16;
+        let mfm_flag = if mfm { 0x00 } else { D88_SINGLE_DENSITY_FLAG };
+        let sectors = chrn
+            .iter()
+            .map(|&(c, h, r, n)| D88Sector {
+                cylinder: c,
+                head: h,
+                record: r,
+                size_code: n,
+                sector_count,
+                mfm_flag,
+                deleted: 0x00,
+                status: 0x00,
+                reserved: [0u8; 5],
+                data: vec![fill_byte; sector_size],
+                source_offset: None,
+            })
+            .collect();
+        self.tracks[track_index] = Some(D88Track { sectors });
+    }
+
+    /// Serializes the disk image back to the D88 binary format.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut track_blobs: Vec<Option<Vec<u8>>> = Vec::with_capacity(TRACK_MAX);
+        for track_opt in &self.tracks {
+            match track_opt {
+                Some(track) => {
+                    let mut blob = Vec::new();
+                    for sector in &track.sectors {
+                        let mut header = [0u8; SECTOR_HEADER_SIZE];
+                        header[0] = sector.cylinder;
+                        header[1] = sector.head;
+                        header[2] = sector.record;
+                        header[3] = sector.size_code;
+                        header[4..6].copy_from_slice(&sector.sector_count.to_le_bytes());
+                        header[6] = sector.mfm_flag;
+                        header[7] = sector.deleted;
+                        header[8] = sector.status;
+                        header[9..14].copy_from_slice(&sector.reserved);
+                        let data_size = sector.data.len() as u16;
+                        header[0x0E..0x10].copy_from_slice(&data_size.to_le_bytes());
+                        blob.extend_from_slice(&header);
+                        blob.extend_from_slice(&sector.data);
+                    }
+                    track_blobs.push(Some(blob));
+                }
+                None => track_blobs.push(None),
+            }
+        }
+        while track_blobs.len() < TRACK_MAX {
+            track_blobs.push(None);
+        }
+
+        let mut offset = HEADER_SIZE as u32;
+        let mut track_offsets = [0u32; TRACK_MAX];
+        for (i, blob_opt) in track_blobs.iter().enumerate() {
+            if let Some(blob) = blob_opt {
+                track_offsets[i] = offset;
+                offset += blob.len() as u32;
+            }
+        }
+        let disk_size = offset;
+
+        let mut image = vec![0u8; HEADER_SIZE];
+
+        let name_bytes = self.name.as_bytes();
+        let copy_len = name_bytes.len().min(16);
+        image[..copy_len].copy_from_slice(&name_bytes[..copy_len]);
+
+        if self.write_protected {
+            image[0x1A] = 0x10;
+        }
+
+        image[0x1B] = match self.media_type {
+            D88MediaType::Disk2D => 0x00,
+            D88MediaType::Disk2DD => 0x10,
+            D88MediaType::Disk2HD => 0x20,
+            D88MediaType::Disk144 => 0x30,
+        };
+
+        image[0x1C..0x20].copy_from_slice(&disk_size.to_le_bytes());
+
+        for (i, &off) in track_offsets.iter().enumerate() {
+            let base = 0x20 + i * 4;
+            image[base..base + 4].copy_from_slice(&off.to_le_bytes());
+        }
+
+        for blob in track_blobs.iter().flatten() {
+            image.extend_from_slice(blob);
+        }
+
+        image
+    }
+
+    /// Returns the sectors of a track in rotational order, empty when the
+    /// track is absent.
+    pub fn track_sectors(&self, track_index: usize) -> &[D88Sector] {
+        self.tracks
+            .get(track_index)
+            .and_then(Option::as_ref)
+            .map_or(&[][..], |track| track.sectors.as_slice())
+    }
+
+    /// Returns the total number of track slots (cylinder * 2 + head).
+    pub fn track_slot_count(&self) -> usize {
+        self.tracks
+            .iter()
+            .rposition(Option::is_some)
+            .map_or(0, |index| index + 1)
+    }
+
+    /// Returns the number of sectors on the specified track.
+    pub fn sector_count(&self, track_index: usize) -> usize {
+        self.tracks
+            .get(track_index)
+            .and_then(|t| t.as_ref())
+            .map(|t| t.sectors.len())
+            .unwrap_or(0)
+    }
+
+    /// Returns the slots of the sectors on a track that are recorded in MFM or in
+    /// FM.
+    pub fn slots_in_mode(&self, track_index: usize, mfm: bool) -> Vec<usize> {
+        let sectors = self
+            .tracks
+            .get(track_index)
+            .and_then(Option::as_ref)
+            .map_or(&[][..], |track| track.sectors.as_slice());
+        (0..sectors.len())
+            .filter(|&slot| sectors[slot].recorded_in_mfm() == mfm)
+            .collect()
+    }
+
+    fn find_track_end(offsets: &[u32; TRACK_MAX], current: u32, disk_size: u32) -> usize {
+        let mut end = disk_size;
+        for &off in offsets {
+            if off > current && off < end {
+                end = off;
+            }
+        }
+        end as usize
+    }
+}
+
+/// Splits a buffer of concatenated D88 images into one slice per disk.
+///
+/// Each image starts with a header whose disk size field gives the length of
+/// the image. The walk stops with an error at the first image whose header is
+/// truncated or whose size field is zero, below the header size or past the
+/// end of the buffer.
+pub fn split_disks(data: &[u8]) -> Result<Vec<&[u8]>, D88Error> {
+    let mut disks = Vec::new();
+    let mut rest = data;
+    while !rest.is_empty() {
+        if rest.len() < HEADER_SIZE {
+            return Err(D88Error::TooSmall);
+        }
+        let size = u32::from_le_bytes([rest[0x1C], rest[0x1D], rest[0x1E], rest[0x1F]]) as usize;
+        if size < HEADER_SIZE || size > rest.len() {
+            return Err(D88Error::SizeMismatch {
+                header: size as u32,
+                actual: rest.len(),
+            });
+        }
+        let (disk, tail) = rest.split_at(size);
+        disks.push(disk);
+        rest = tail;
+    }
+    Ok(disks)
+}
+
+/// Parses every disk of a buffer of concatenated D88 images.
+pub fn parse_multi(data: &[u8]) -> Result<Vec<D88Disk>, D88Error> {
+    split_disks(data)?
+        .into_iter()
+        .map(D88Disk::from_bytes)
+        .collect()
+}
+
+/// Serialises disks back to one buffer of concatenated D88 images.
+pub fn to_bytes_multi(disks: &[D88Disk]) -> Vec<u8> {
+    disks.iter().flat_map(D88Disk::to_bytes).collect()
+}

@@ -1,0 +1,356 @@
+//! Synthetic images of every supported format, built from the layouts alone.
+//! The sector data is a deterministic pattern; no retail data is involved.
+
+/// Returns `len` bytes of a deterministic pattern chosen by `seed`.
+#[must_use]
+pub fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    (0..len)
+        .map(|i| {
+            (i as u32)
+                .wrapping_mul(131)
+                .wrapping_add(u32::from(seed) * 17) as u8
+                ^ (i >> 8) as u8
+        })
+        .collect()
+}
+
+/// One sector of a synthetic D88 or NFD track.
+#[derive(Debug, Clone)]
+pub struct SynthSector {
+    /// Cylinder ID.
+    pub c: u8,
+    /// Head ID.
+    pub h: u8,
+    /// Record ID.
+    pub r: u8,
+    /// Size code.
+    pub n: u8,
+    /// Recorded in FM.
+    pub fm: bool,
+    /// Deleted data mark.
+    pub deleted: u8,
+    /// Status byte.
+    pub status: u8,
+    /// Sector data.
+    pub data: Vec<u8>,
+}
+
+impl SynthSector {
+    /// A plain MFM sector holding the pattern of `seed`.
+    #[must_use]
+    pub fn new(c: u8, h: u8, r: u8, n: u8, seed: u8) -> Self {
+        Self {
+            c,
+            h,
+            r,
+            n,
+            fm: false,
+            deleted: 0,
+            status: 0,
+            data: pattern(128usize << n, seed),
+        }
+    }
+}
+
+/// Builds a D88 image from `tracks`, given as track index and sectors.
+#[must_use]
+pub fn d88(
+    name: &str,
+    media_byte: u8,
+    protect: bool,
+    tracks: &[(usize, Vec<SynthSector>)],
+) -> Vec<u8> {
+    let mut blobs = Vec::new();
+    for (index, sectors) in tracks {
+        let mut blob = Vec::new();
+        for sector in sectors {
+            blob.extend_from_slice(&[sector.c, sector.h, sector.r, sector.n]);
+            blob.extend_from_slice(&(sectors.len() as u16).to_le_bytes());
+            blob.push(if sector.fm { 0x40 } else { 0x00 });
+            blob.push(sector.deleted);
+            blob.push(sector.status);
+            blob.extend_from_slice(&[0; 5]);
+            blob.extend_from_slice(&(sector.data.len() as u16).to_le_bytes());
+            blob.extend_from_slice(&sector.data);
+        }
+        blobs.push((*index, blob));
+    }
+    let mut out = vec![0u8; 0x2B0];
+    let bytes = name.as_bytes();
+    let take = bytes.len().min(16);
+    out[..take].copy_from_slice(&bytes[..take]);
+    out[0x1A] = if protect { 0x10 } else { 0 };
+    out[0x1B] = media_byte;
+    let mut offset = 0x2B0u32;
+    for (index, blob) in &blobs {
+        out[0x20 + index * 4..0x24 + index * 4].copy_from_slice(&offset.to_le_bytes());
+        offset += blob.len() as u32;
+    }
+    out[0x1C..0x20].copy_from_slice(&offset.to_le_bytes());
+    for (_, blob) in &blobs {
+        out.extend_from_slice(blob);
+    }
+    out
+}
+
+/// A small 2D D88 disk: a name, 4 tracks of 4 sectors of 256 bytes, one FM
+/// sector, one deleted sector and one sector with a data CRC status.
+#[must_use]
+pub fn d88_small() -> Vec<u8> {
+    let tracks: Vec<(usize, Vec<SynthSector>)> = (0..4)
+        .map(|t| {
+            let mut sectors: Vec<SynthSector> = (1..=4)
+                .map(|r| SynthSector::new((t / 2) as u8, (t % 2) as u8, r, 1, (t * 8) as u8 + r))
+                .collect();
+            if t == 1 {
+                sectors[0].fm = true;
+                sectors[1].deleted = 0x10;
+                sectors[1].status = 0x10;
+                sectors[2].status = 0xB0;
+            }
+            (t, sectors)
+        })
+        .collect();
+    d88("SYNTH DISK", 0x00, false, &tracks)
+}
+
+/// A D88 2HD disk with the given media byte and write protect flag, one
+/// track of 8 sectors of 1024 bytes.
+#[must_use]
+pub fn d88_media(media_byte: u8, protect: bool) -> Vec<u8> {
+    let sectors = (1..=8).map(|r| SynthSector::new(0, 0, r, 3, r)).collect();
+    d88("MEDIA", media_byte, protect, &[(0, sectors)])
+}
+
+/// Two D88 disks, concatenated.
+#[must_use]
+pub fn d88_multi() -> Vec<u8> {
+    let mut out = d88_small();
+    out.extend_from_slice(&d88_media(0x20, true));
+    out
+}
+
+/// The raw 2HD HDM image: 77 x 2 x 8 sectors of 1024 bytes.
+#[must_use]
+pub fn hdm() -> Vec<u8> {
+    pattern(1_261_568, 3)
+}
+
+/// The raw 2D image: 40 x 2 x 16 sectors of 256 bytes.
+#[must_use]
+pub fn two_d() -> Vec<u8> {
+    pattern(327_680, 5)
+}
+
+/// A raw IMG image of `len` bytes.
+#[must_use]
+pub fn img(len: usize) -> Vec<u8> {
+    pattern(len, 7)
+}
+
+/// The raw IMG sizes: 320K, 360K, 640K, 720K, 1.2M, 1.23M and 1.44M.
+pub const IMG_SIZES: [usize; 7] = [
+    327_680, 368_640, 655_360, 737_280, 1_228_800, 1_261_568, 1_474_560,
+];
+
+/// An FDI image of `cylinders` x 2 x `sectors` sectors of `sector_size`
+/// bytes with a 4096-byte header and the given media code.
+#[must_use]
+pub fn fdi(media_code: u32, cylinders: u32, sectors: u32, sector_size: u32) -> Vec<u8> {
+    let mut header = vec![0u8; 4096];
+    let fields = [
+        0,
+        media_code,
+        4096,
+        sector_size * sectors * 2 * cylinders,
+        sector_size,
+        sectors,
+        2,
+        cylinders,
+    ];
+    for (i, value) in fields.iter().enumerate() {
+        header[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut out = header;
+    out.extend_from_slice(&pattern(
+        (sector_size * sectors * 2 * cylinders) as usize,
+        9,
+    ));
+    out
+}
+
+/// A 2HD FDI image.
+#[must_use]
+pub fn fdi_2hd() -> Vec<u8> {
+    fdi(0x90, 77, 8, 1024)
+}
+
+/// A DIM image of media byte `media` (0 = 2HD) with the tracks in `saved`
+/// stored.
+#[must_use]
+pub fn dim(media: u8, saved: &[usize]) -> Vec<u8> {
+    let (track_bytes, tracks) = match media {
+        0 => (8 * 1024, 154),
+        1 | 3 => (9 * 1024, 160),
+        2 => (15 * 512, 160),
+        _ => (18 * 512, 160),
+    };
+    let mut out = vec![0u8; 256];
+    out[0] = media;
+    for &track in saved {
+        if track < tracks {
+            out[1 + track] = 1;
+        }
+    }
+    out[0xAB..0xAB + 11].copy_from_slice(b"DIFC HEADER");
+    for (i, _) in saved.iter().enumerate() {
+        out.extend_from_slice(&pattern(track_bytes, 20 + i as u8));
+    }
+    out
+}
+
+fn nfd_header(magic: &[u8; 15], head_size: u32, protect: bool) -> Vec<u8> {
+    let mut out = vec![0u8; 0x120];
+    out[..15].copy_from_slice(magic);
+    out[0x10..0x1D].copy_from_slice(b"synth comment");
+    out[0x110..0x114].copy_from_slice(&head_size.to_le_bytes());
+    out[0x114] = u8::from(protect);
+    out[0x115] = 2;
+    out
+}
+
+/// An NFD r0 image: 2 tracks of 8 sectors of 512 bytes (PDA 10h), one FM
+/// sector and one deleted sector.
+#[must_use]
+pub fn nfd_r0() -> Vec<u8> {
+    let head_size = 0x120 + 163 * 26 * 16;
+    let mut out = nfd_header(b"T98FDDIMAGE.R0\0", head_size as u32, false);
+    let mut map = vec![0u8; 163 * 26 * 16];
+    for entry in map.chunks_mut(16) {
+        entry[..11].fill(0xFF);
+    }
+    let mut data = Vec::new();
+    for track in 0..2usize {
+        for slot in 0..8usize {
+            let e = &mut map[(track * 26 + slot) * 16..][..16];
+            e.fill(0);
+            e[0] = (track / 2) as u8;
+            e[1] = (track % 2) as u8;
+            e[2] = slot as u8 + 1;
+            e[3] = 2;
+            e[4] = u8::from(!(track == 1 && slot == 0));
+            e[5] = u8::from(track == 1 && slot == 1);
+            e[10] = 0x10;
+            data.extend_from_slice(&pattern(512, (track * 8 + slot) as u8));
+        }
+    }
+    out.extend_from_slice(&map);
+    out.extend_from_slice(&data);
+    out
+}
+
+/// An NFD r1 image: 2 tracks of 4 sectors of 256 bytes (PDA 90h); the
+/// first sector of track 0 has two retry copies and track 1 has one special
+/// read entry.
+#[must_use]
+pub fn nfd_r1() -> Vec<u8> {
+    let table = 164 * 4;
+    let track0_meta = 0x120 + table;
+    let track0_len = 16 + 4 * 16;
+    let track1_meta = track0_meta + track0_len;
+    let track1_len = 16 + 4 * 16 + 16;
+    let head_size = track1_meta + track1_len;
+    let mut out = nfd_header(b"T98FDDIMAGE.R1\0", head_size as u32, true);
+    let mut offsets = vec![0u8; table];
+    offsets[0..4].copy_from_slice(&(track0_meta as u32).to_le_bytes());
+    offsets[4..8].copy_from_slice(&(track1_meta as u32).to_le_bytes());
+    out.extend_from_slice(&offsets);
+    let mut payload = Vec::new();
+    for track in 0..2usize {
+        let mut meta = vec![0u8; 16];
+        meta[0..2].copy_from_slice(&4u16.to_le_bytes());
+        meta[2..4].copy_from_slice(&(track as u16).to_le_bytes());
+        for slot in 0..4usize {
+            let mut e = [0u8; 16];
+            e[0] = 0;
+            e[1] = track as u8;
+            e[2] = slot as u8 + 1;
+            e[3] = 1;
+            e[4] = 1;
+            e[10] = if track == 0 && slot == 0 { 2 } else { 0 };
+            e[11] = 0x90;
+            meta.extend_from_slice(&e);
+            let copies = 1 + usize::from(e[10]);
+            for copy in 0..copies {
+                payload.extend_from_slice(&pattern(256, (track * 4 + slot + copy * 50) as u8));
+            }
+        }
+        if track == 1 {
+            let mut e = [0u8; 16];
+            e[0] = 6;
+            e[1] = 0;
+            e[2] = 1;
+            e[3] = 9;
+            e[4] = 1;
+            e[10..14].copy_from_slice(&256u32.to_le_bytes());
+            meta.extend_from_slice(&e);
+            payload.extend_from_slice(&pattern(256, 99));
+        }
+        out.extend_from_slice(&meta);
+    }
+    out.extend_from_slice(&payload);
+    out
+}
+
+/// An HDI image of the given geometry with a 4096-byte header.
+#[must_use]
+pub fn hdi(cylinders: u32, heads: u32, sectors: u32, sector_size: u32) -> Vec<u8> {
+    let total = cylinders * heads * sectors;
+    let mut header = vec![0u8; 4096];
+    let fields = [0, 0, 4096, total, sector_size, sectors, heads, cylinders];
+    for (i, value) in fields.iter().enumerate().skip(2) {
+        header[i * 4..i * 4 + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    header[8..12].copy_from_slice(&4096u32.to_le_bytes());
+    let mut out = header;
+    out.extend_from_slice(&pattern((total * sector_size) as usize, 11));
+    out
+}
+
+/// An NHD image of the given geometry.
+#[must_use]
+pub fn nhd(cylinders: u32, heads: u16, sectors: u16, sector_size: u16) -> Vec<u8> {
+    let mut header = vec![0u8; 512];
+    header[..15].copy_from_slice(b"T98HDDIMAGE.R0\0");
+    header[0x110..0x114].copy_from_slice(&512u32.to_le_bytes());
+    header[0x114..0x118].copy_from_slice(&cylinders.to_le_bytes());
+    header[0x118..0x11A].copy_from_slice(&heads.to_le_bytes());
+    header[0x11A..0x11C].copy_from_slice(&sectors.to_le_bytes());
+    header[0x11C..0x11E].copy_from_slice(&sector_size.to_le_bytes());
+    let total = cylinders as usize * heads as usize * sectors as usize * sector_size as usize;
+    let mut out = header;
+    out.extend_from_slice(&pattern(total, 13));
+    out
+}
+
+/// A THD image of `cylinders` cylinders of 8 heads, 33 sectors, 256 bytes.
+#[must_use]
+pub fn thd(cylinders: u16) -> Vec<u8> {
+    let mut header = vec![0u8; 256];
+    header[..2].copy_from_slice(&cylinders.to_le_bytes());
+    let mut out = header;
+    out.extend_from_slice(&pattern(cylinders as usize * 8 * 33 * 256, 15));
+    out
+}
+
+/// A raw flat hard disk of `cylinders` cylinders of 128 KiB.
+#[must_use]
+pub fn raw_flat(cylinders: usize) -> Vec<u8> {
+    pattern(cylinders * 8 * 32 * 512, 17)
+}
+
+/// A raw flat AT hard disk of `cylinders` cylinders of 504 KiB.
+#[must_use]
+pub fn at_flat(cylinders: usize) -> Vec<u8> {
+    pattern(cylinders * 16 * 63 * 512, 19)
+}
