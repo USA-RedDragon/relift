@@ -1,0 +1,62 @@
+name: OS guest drift check
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  drift:
+    if: github.repository == 'USA-RedDragon/relift'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the generators
+        run: python3 -I scripts/ci/test_coverage_generate.py
+      - name: Regenerate every table at its current pin
+        run: python3 -I scripts/coverage/generate.py check
+      - name: Move each pin to the newest upstream release and regenerate
+        id: bump
+        run: |
+          python3 -I scripts/coverage/generate.py bump | tee "$RUNNER_TEMP/bump.txt"
+          if [ -n "$(git status --porcelain -- docs/coverage scripts/coverage/pins.tsv)" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install the pinned toolchain
+        if: steps.bump.outputs.changed == 'true'
+        run: rustup toolchain install
+      - name: Redraw the coverage bars
+        if: steps.bump.outputs.changed == 'true'
+        run: cargo run --locked -p relift-coverage -- bars
+      - name: Open a pull request when a table changed
+        if: steps.bump.outputs.changed == 'true'
+        env:
+          BRANCH: os-drift/${{ github.run_id }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git add docs/coverage assets/coverage scripts/coverage/pins.tsv
+          git commit -m "coverage: move the OS call tables to the newest upstream releases"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git push origin "$BRANCH"
+          {
+            echo "The weekly drift check found newer upstream releases and regenerated the tables."
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/bump.txt"
+            echo '```'
+            echo
+            echo "New rows have no handler yet, so they read as missing and the bars drop. Existing statuses are derived from the code. Run relift-coverage check and cargo test -p relift-coverage before merging: the README bar titles and a notes.tsv id that upstream removed need a hand edit."
+          } > "$RUNNER_TEMP/body.md"
+          gh pr create --base "${GITHUB_REF_NAME}" --head "$BRANCH" \
+            --title "coverage: OS call tables moved to newer upstream releases" \
+            --body-file "$RUNNER_TEMP/body.md"
