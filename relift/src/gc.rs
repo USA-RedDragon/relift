@@ -5,7 +5,7 @@ pub(crate) use import::import_with_system_data;
 pub use import::{import, is_disc};
 
 use crate::cross;
-use crate::gb::Built;
+use crate::guests::Built;
 use crate::import::{BoxError, cache_root};
 use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;

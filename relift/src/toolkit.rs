@@ -12,7 +12,7 @@ use relift_stage::{
 };
 
 use crate::cross;
-use crate::gb::Built;
+use crate::guests::Built;
 use crate::settings::Settings;
 
 /// One invocation's services for a stage: the settings and the cross

@@ -2,7 +2,7 @@
 
 use crate::{
     cross,
-    gb::Built,
+    guests::Built,
     import::BoxError,
     layers::{Layers, compile_layers},
     settings::Settings,

@@ -7,13 +7,25 @@
 use std::path::{Path, PathBuf};
 
 use crate::cross;
-use crate::gb::Built;
 use crate::import::BoxError;
 use crate::settings::Settings;
 use crate::ui::Ui;
 
 pub use relift_stage::Package;
 use relift_stage::{RomPatches, RootModule, WasiRuntime};
+
+/// What a build produced.
+pub struct Built {
+    /// The program.
+    pub exe: PathBuf,
+    /// The ROM the save belongs next to.
+    pub source: PathBuf,
+    /// The title the game goes by, empty when it has none.
+    pub title: String,
+    /// The build for another target, when there is one.
+    pub cross: Option<cross::Build>,
+    pub(crate) screenfx_llvm: bool,
+}
 
 /// Builds a guest's project: the settings, the mods, whether the build is
 /// a release one, the cross target and the screen.

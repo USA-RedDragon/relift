@@ -15,7 +15,7 @@ use relift_progress::{Line, Paint, duration};
 use relift_ps3::program::{Program, lift};
 
 use crate::cross;
-use crate::gb::Built;
+use crate::guests::Built;
 use crate::import::BoxError;
 use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;

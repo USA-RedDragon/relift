@@ -16,6 +16,7 @@ use relift_gb::program::Save;
 use relift_progress::{Line, Paint, duration, noun};
 
 use crate::cross;
+use crate::guests::Built;
 use crate::import::{BoxError, cache_root, import_dir_value};
 use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
@@ -272,19 +273,6 @@ fn device_library(
         .into());
     }
     Ok(lib)
-}
-
-/// What a build produced.
-pub struct Built {
-    /// The program.
-    pub exe: PathBuf,
-    /// The ROM the save belongs next to.
-    pub source: PathBuf,
-    /// The title the game goes by, empty when it has none.
-    pub title: String,
-    /// The build for another target, when there is one.
-    pub cross: Option<cross::Build>,
-    pub(crate) screenfx_llvm: bool,
 }
 
 /// `relift build` of the Game Boy project in the working directory, with

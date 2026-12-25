@@ -17,7 +17,7 @@ use relift_objfile::pe::{self, Pe};
 use relift_windows::program::Image;
 use relift_windows::{image, lift, table};
 
-use crate::gb::Built;
+use crate::guests::Built;
 use crate::import::BoxError;
 use crate::settings::Settings;
 use crate::ui::Ui;
