@@ -455,8 +455,47 @@ fn tiling() {
         .collect();
     let t = fb::tile_depth(DepthFormat::D24S8, w, h, &px);
     assert_eq!(fb::untile_depth(DepthFormat::D24S8, w, h, &t), px);
+    let second_from_top = ((h - 2) * w) as usize;
     assert_eq!(
         &t[4 * 2..4 * 3],
-        &fb::encode_depth(DepthFormat::D24S8, px[16].0, px[16].1)[..]
+        &fb::encode_depth(
+            DepthFormat::D24S8,
+            px[second_from_top].0,
+            px[second_from_top].1
+        )[..]
+    );
+}
+
+/// Window row 0 (the bottom, y up) is the last row in memory and the top
+/// row is the first, as in textures: a buffer with only its bottom row
+/// lit holds it in the last tile row, and pixel (0, h - 1) is byte 0.
+#[test]
+fn the_first_row_in_memory_is_the_top_of_the_window() {
+    let (w, h) = (16u32, 24u32);
+    let mut rgba = vec![0u8; (4 * w * h) as usize];
+    for x in 0..w {
+        rgba[4 * x as usize..4 * x as usize + 4].copy_from_slice(&[255, 0, 0, 255]);
+    }
+    let top = 4 * (w * (h - 1)) as usize;
+    rgba[top..top + 4].copy_from_slice(&[0, 0, 255, 255]);
+    let t = fb::tile_color(ColorFormat::Rgba8, w, h, &rgba);
+    let lit: Vec<usize> = (0..(w * h) as usize)
+        .filter(|&i| t[4 * i..4 * i + 4] != [0; 4])
+        .collect();
+    let last_tile_row = (64 * (w / 8) * (h / 8 - 1)) as usize;
+    assert_eq!(lit.len(), w as usize + 1, "{lit:?}");
+    assert_eq!(lit[0], 0, "the window's top-left pixel is first in memory");
+    assert_eq!(
+        &t[..4],
+        &fb::encode_color(ColorFormat::Rgba8, [0, 0, 255, 255])[..]
+    );
+    assert!(
+        lit[1..].iter().all(|&i| i >= last_tile_row),
+        "the bottom row is in the last tile row: {lit:?}"
+    );
+    let o = fb::offset(0, h - 1, w, 4, false).expect("8x8");
+    assert_eq!(
+        &t[o..o + 4],
+        &fb::encode_color(ColorFormat::Rgba8, [255, 0, 0, 255])[..]
     );
 }

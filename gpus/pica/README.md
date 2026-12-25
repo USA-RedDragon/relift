@@ -211,8 +211,16 @@ image's top-left pixel is texel 0 and the subtexture it records has
 top = 1.0, bottom = 0.0, and citro2d and the citro3d samples draw with
 those coordinates. Until patch 17 the decoded image went to Vulkan in
 memory order, so every texture sampled upside down (textured_cube,
-gpusprites, stereoscopic_2d); the render-target and display-transfer
-paths were already right and are unchanged.
+gpusprites, stereoscopic_2d).
+
+Render targets use the same row order: the first row in memory is the top
+of the window (window y = height - 1, y up) and the last is row 0. On the
+top screen that row is the left column: the LCD shows framebuffer row 0
+on the left, and citro3d's `Mtx_OrthoTilt` maps the screen's left edge to
+clip y = +1. Until patch 19 `framebuffer::tile_color` and its siblings
+stored window row 0 first, so every PICA-drawn top screen was mirrored
+left to right (citro2d text read backwards); the CPU-written console was
+upright because it never passes through a render target.
 
 Cube textures (unit 0 type 1). The six faces are at ADDR1..6 in +X, -X,
 +Y, -Y, +Z, -Z order, ADDR2..6 holding the low 22 bits of the address >>
@@ -424,6 +432,7 @@ the known-answer tests pin.
 | 8-bit to n-bit truncation on write, bit replication on read | assumed |
 | D16 two bytes, D24 three, D24S8 depth in bits 0-23 and stencil in 24-31; depth quantized as `round(z (2^n - 1))` | layout documented (libctru); quantization assumed |
 | 8x8 tiles in rows, Z order inside (as textures) | documented (8x8 block mode) |
+| The first row in memory is the window's top (y up), as in textures | assumed (citro3d's tilted projections and the LCD's column scan-out agree) |
 | 32x32 block mode | refused: the layout is not documented |
 
 What fixed function cannot do exactly, and how it is handled:

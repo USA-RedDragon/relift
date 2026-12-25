@@ -5,8 +5,12 @@
 //! Colour components are stored "in reverse byte order, with the most
 //! significant bits used first" (3dbrew): a pixel is a little-endian word
 //! with red in its high bits. Pixels are addressed like textures: 8x8 tiles
-//! in rows, Z order inside a tile ([`crate::texture::morton`]); (x, y) are
-//! memory coordinates (row 0 is the first tile row in memory). The 32x32
+//! in rows, Z order inside a tile ([`crate::texture::morton`]); (x, y) of
+//! [`offset`] are memory coordinates (row 0 is the first tile row in
+//! memory). The first row in memory is the top of the window (window y =
+//! height - 1, y up) and the last is window row 0, as in textures, so the
+//! tile and untile functions, which take and give window rows (row 0
+//! first, the host image's order), reverse them. The 32x32
 //! block mode (`GPUREG_FRAMEBUFFER_BLOCK32`) is refused: its layout is not
 //! documented. Rules marked assumed are in README.md ("Output merger").
 
@@ -202,14 +206,19 @@ pub fn offset(x: u32, y: u32, width: u32, bytes: usize, block32: bool) -> Option
     Some((tile as usize * 64 + morton(x % 8, y % 8) as usize) * bytes)
 }
 
-/// Lays out `w` × `h` RGBA rows (row 0 first) in `f`.
+/// The byte offset of window pixel (x, y), y up from the bottom row.
+pub fn window_offset(x: u32, y: u32, width: u32, height: u32, bytes: usize) -> usize {
+    offset(x, height - 1 - y, width, bytes, false).unwrap_or(0)
+}
+
+/// Lays out `w` × `h` RGBA window rows (row 0, the bottom, first) in `f`.
 pub fn tile_color(f: ColorFormat, w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let n = f.bytes();
     let mut out = vec![0u8; (w * h) as usize * n];
     for y in 0..h {
         for x in 0..w {
             let i = 4 * (y * w + x) as usize;
-            let o = offset(x, y, w, n, false).unwrap_or(0);
+            let o = window_offset(x, y, w, h, n);
             let px: [u8; 4] = rgba[i..i + 4].try_into().unwrap_or([0; 4]);
             out[o..o + n].copy_from_slice(&encode_color(f, px));
         }
@@ -217,13 +226,14 @@ pub fn tile_color(f: ColorFormat, w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The RGBA rows of a tiled colour buffer.
+/// The RGBA window rows (row 0, the bottom, first) of a tiled colour
+/// buffer.
 pub fn untile_color(f: ColorFormat, w: u32, h: u32, d: &[u8]) -> Vec<u8> {
     let n = f.bytes();
     let mut out = vec![0u8; 4 * (w * h) as usize];
     for y in 0..h {
         for x in 0..w {
-            let o = offset(x, y, w, n, false).unwrap_or(0);
+            let o = window_offset(x, y, w, h, n);
             let i = 4 * (y * w + x) as usize;
             out[i..i + 4].copy_from_slice(&decode_color(f, &d[o..o + n]));
         }
@@ -231,25 +241,26 @@ pub fn untile_color(f: ColorFormat, w: u32, h: u32, d: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Lays out (depth, stencil) rows in `f`.
+/// Lays out (depth, stencil) window rows (row 0 first) in `f`.
 pub fn tile_depth(f: DepthFormat, w: u32, h: u32, px: &[(u32, u8)]) -> Vec<u8> {
     let n = f.bytes();
     let mut out = vec![0u8; (w * h) as usize * n];
     for y in 0..h {
         for x in 0..w {
             let (z, s) = px[(y * w + x) as usize];
-            let o = offset(x, y, w, n, false).unwrap_or(0);
+            let o = window_offset(x, y, w, h, n);
             out[o..o + n].copy_from_slice(&encode_depth(f, z, s));
         }
     }
     out
 }
 
+/// The (depth, stencil) window rows (row 0 first) of a tiled depth buffer.
 pub fn untile_depth(f: DepthFormat, w: u32, h: u32, d: &[u8]) -> Vec<(u32, u8)> {
     let n = f.bytes();
     (0..w * h)
         .map(|i| {
-            let o = offset(i % w, i / w, w, n, false).unwrap_or(0);
+            let o = window_offset(i % w, i / w, w, h, n);
             decode_depth(f, &d[o..o + n])
         })
         .collect()

@@ -8,7 +8,9 @@
 //! and output map go into the list as a program would upload them. The
 //! triangle covers half the render target in red; the test checks the
 //! capture: every top-screen pixel is red or black, and half of them are
-//! red. A second program colours the triangle with the procedural texture
+//! red, and the red half is the bottom-right one: clip x = -1 is the
+//! screen's bottom and clip y = +1 its left (the LCD shows framebuffer row
+//! 0, the render target's top row, on the left). A second program colours the triangle with the procedural texture
 //! (texture unit 3) from a texture coordinate equal to the position: U
 //! clamped to the edge, a two-entry colour table, green below u = 0.5 and
 //! blue above, so a sixteenth of the triangle is blue. A third fills the
@@ -478,6 +480,21 @@ fn a_synthetic_3dsx_draws_a_triangle_through_the_pica200() {
         red.abs_diff(half) < half / 100,
         "{red} red pixels, about {half} expected"
     );
+    let at = |x: usize, y: usize| top[3 * (400 * y + x)] == 255;
+    assert!(
+        at(399, 239) && !at(0, 0),
+        "the triangle is the screen's bottom-right half: top-left {}, bottom-right {}",
+        at(0, 0),
+        at(399, 239)
+    );
+    let wrong = (0..400 * 240)
+        .filter(|&i| {
+            let (x, y) = (i % 400, i / 400);
+            let want = (y as f32 + 0.5) / 240.0 + (x as f32 + 0.5) / 400.0 > 1.0;
+            at(x, y) != want
+        })
+        .count();
+    assert!(wrong < 1000, "{wrong} pixels off the bottom-right half");
 }
 
 #[test]
