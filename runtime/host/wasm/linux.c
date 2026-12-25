@@ -28,6 +28,9 @@ int rl_code_rewrite(uint64_t lo, uint64_t hi)
     return 1;
 }
 
+/** One thread runs, so a spent budget has no other thread to give way to: it is renewed. */
+void rl_preempt(rl_ctx *c) { __atomic_store_n(&c->time.budget, INT64_MAX, __ATOMIC_RELAXED); }
+
 uint64_t rl_rtcode_enter(rl_ctx *c, uint8_t *mem)
 {
     (void)c;
@@ -99,7 +102,7 @@ int main(void)
 {
     const rl_unit *unit = &rl_unit_linux_0;
     memcpy(memory + RL_IMAGE_BASE, image, sizeof image);
-    rl_ctx c = {.pc = RL_IMAGE_ENTRY, .if_ = 1, .mxcsr = RL_X64_MXCSR_DEFAULT};
+    rl_ctx c = {.pc = RL_IMAGE_ENTRY, .if_ = 1, .mxcsr = RL_X64_MXCSR_DEFAULT, .time = {.budget = INT64_MAX}};
     c.r[4] = (sizeof memory - 64) & ~(size_t)15;
     for (uint32_t i = 0; i < unit->fn_count; i++) {
         if (unit->fns[i].guest_addr == c.pc) {
