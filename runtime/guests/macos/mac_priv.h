@@ -136,6 +136,7 @@ typedef struct mac_bthread {
     uint32_t uid;
     uint32_t gid;
     uint32_t port;
+    uint32_t qos;
     uint64_t object;
 } mac_bthread;
 
@@ -155,6 +156,36 @@ void mac_bthread_reset(void);
 /** @brief Identity, cancellation, memory level, thread time and clock discipline calls (sys_b_proc.c): 78 for a
  * number it does not take. */
 int mac_sys_b_proc(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
+/** @brief bsdthread_register, bsdthread_create, bsdthread_terminate and thread_selfid (sys_b_thread.c): 78 for a
+ * number it does not take; *pend set when the calling thread or the process ends. */
+int mac_sys_b_thread(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
+
+/** @brief Forgets the process's registration and threads, as a new process starts (sys_b_thread.c). */
+void mac_thread_b_reset(void);
+
+/** @brief Whether bsdthread_register ran; the workqueue thread start and TSD offset it gave. */
+bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset);
+
+/** @brief Sets a new thread's context to start at pc with the six arguments a in the ISA's argument registers, stack
+ * sp and TSD base tsd (TPIDRRO_EL0 or the GS base). */
+void mac_thread_b_entry(rl_ctx *c, uint64_t pc, const uint64_t a[6], uint64_t sp, uint64_t tsd);
+
+/** @brief Starts runtime thread rt (its context set, its port object and name from mac_thread_adopt, QoS class qos)
+ * on a host thread of its own at pc; 0 or the Darwin errno. */
+int mac_thread_b_start(struct rl_thread *rt, uint64_t object, uint32_t port, uint64_t pc, uint32_t qos);
+
+/** @brief Waits until every thread bsdthread_create or the workqueue started has ended (the main thread returned). */
+int mac_thread_main_wait(void);
+
+/** @brief How many of those threads run now (tests). */
+uint32_t mac_thread_b_live(void);
+
+/** @brief A pthread_priority_t's QoS class, 1 (maintenance) to 6 (user interactive), 0 when it names none. */
+uint32_t mac_pp_qos(uint64_t pp);
+
+/** @brief Whether xnu takes pp as a QoS policy: a class and a relative priority from -15 to 0. */
+bool mac_pp_policy_ok(uint64_t pp);
 
 /** @brief ulock_wait, ulock_wait2 and ulock_wake (sys_b_ulock.c): 78 for a number it does not take. */
 int mac_sys_b_ulock(uint32_t nr, const uint64_t a[8], uint64_t r[2]);

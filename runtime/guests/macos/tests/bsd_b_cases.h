@@ -44,6 +44,14 @@ typedef struct bt_env {
     /** @brief The call with eight arguments (psynch takes up to eight; past six they come from the user stack on
      * x86_64): the result when it succeeds, the negated Darwin errno when it fails. */
     int64_t (*sys8)(uint32_t nr, const uint64_t a[8]);
+    /** @brief Starts a thread the way libpthread's pthread_create does (bsdthread_create at the registered thread
+     * start) running fn(arg); a handle for pjoin, negative when it cannot. */
+    int (*pthread)(void (*fn)(void *), void *arg);
+    /** @brief Waits until the thread of handle h has ended (bsdthread_terminate signalled its joiner). */
+    void (*pjoin)(int h);
+    /** @brief Whether the kernel answers a raw bsdthread_register: false for an x86_64 oracle run under Rosetta, which
+     * takes the call itself and crashes the process on a second registration. */
+    bool native_threads;
 } bt_env;
 
 enum {
@@ -1366,6 +1374,81 @@ static inline void bt_psynch_rwlock(bt_env *e)
     e->get(w, rw, sizeof w);
     BT_EQ(e, w[0] & BT_PS_UB, BT_PS_UB);
     BT_EQ(e, w[0] & BT_PS_CMASK, w[2]);
+}
+
+/** @brief What one thread of bt_thread_create sees of itself. */
+typedef struct bt_th {
+    bt_env *e;
+    uint32_t port, port2;
+    int64_t tid;
+    int *arrived;
+    int need;
+} bt_th;
+
+static inline void bt_th_worker(void *p)
+{
+    bt_th *t = p;
+    t->port = (uint32_t)t->e->trap(27, 0);
+    t->tid = t->e->sys(372, 0, 0, 0, 0, 0, 0);
+    t->port2 = (uint32_t)t->e->trap(27, 0);
+    if (t->arrived) {
+        __atomic_add_fetch(t->arrived, 1, __ATOMIC_SEQ_CST);
+        while (__atomic_load_n(t->arrived, __ATOMIC_SEQ_CST) < t->need)
+            t->e->nap();
+    }
+}
+
+/**
+ * @brief Threads made the way libpthread makes them: a second bsdthread_register fails with EINVAL (libpthread
+ * registered first), as does one with a pthread size past 64 KiB; 32 threads made and joined one after another each
+ * have a thread port of their own (not the main thread's, the same name every time they ask) and a thread id of their
+ * own; 8 threads alive together have 8 different ports and ids.
+ */
+static inline void bt_thread_create(bt_env *e)
+{
+    enum { SEQ = 32, CONC = 8 };
+    uint32_t main_port = (uint32_t)e->trap(27, 0);
+    int64_t main_tid = e->sys(372, 0, 0, 0, 0, 0, 0);
+    BT_EXPECT(e, main_port != 0);
+    BT_EXPECT(e, main_tid > 0);
+    uint64_t data = e->mem(56);
+    uint64_t version = 56;
+    e->put(data, &version, 8);
+    if (e->native_threads) {
+        BT_EQ(e, e->sys(366, 0x1000, 0x2000, 0x2000, data, 56, 0), -BT_EINVAL);
+        BT_EQ(e, e->sys(366, 0x1000, 0x2000, 0x10001, 0, 0, 0), -BT_EINVAL);
+        BT_EQ(e, e->sys(366, 0x1000, 0x2000, 0x2000, 0, 0, 0x40), -BT_EINVAL);
+    }
+    for (int i = 0; i < SEQ; i++) {
+        bt_th t = { .e = e };
+        int h = e->pthread(bt_th_worker, &t);
+        BT_EXPECT(e, h >= 0);
+        if (h < 0)
+            return;
+        e->pjoin(h);
+        BT_EXPECT(e, t.port != 0 && t.port != main_port);
+        BT_EQ(e, t.port2, t.port);
+        BT_EXPECT(e, t.tid > 0 && t.tid != main_tid);
+    }
+    int arrived = 0;
+    bt_th t[CONC];
+    int h[CONC];
+    for (int i = 0; i < CONC; i++) {
+        t[i] = (bt_th){ .e = e, .arrived = &arrived, .need = CONC };
+        h[i] = e->pthread(bt_th_worker, &t[i]);
+        BT_EXPECT(e, h[i] >= 0);
+    }
+    for (int i = 0; i < CONC; i++)
+        if (h[i] >= 0)
+            e->pjoin(h[i]);
+    for (int i = 0; i < CONC; i++) {
+        BT_EXPECT(e, t[i].port != 0 && t[i].port != main_port);
+        BT_EXPECT(e, t[i].tid > 0 && t[i].tid != main_tid);
+        for (int j = 0; j < i; j++) {
+            BT_EXPECT(e, t[i].port != t[j].port);
+            BT_EXPECT(e, t[i].tid != t[j].tid);
+        }
+    }
 }
 
 #endif

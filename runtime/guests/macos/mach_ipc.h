@@ -421,6 +421,17 @@ uint32_t mac_mig_thread(rl_ctx *c, uint8_t *buf, uint32_t len, uint32_t local, i
 /** @brief The calling thread's port name (thread_self_trap): a new user reference to it. */
 uint32_t mac_thread_self_name(void);
 
+/**
+ * @brief A new thread of the task run by runtime thread t (bsdthread_create's and the workqueue's): its entry with a
+ * fresh thread port, one send right to which goes into the space under *name; *object is the port's object id. A
+ * suspended thread starts with a suspend count of 1 and parks at its first safe point until thread_resume. False when
+ * the table or the space is full.
+ */
+bool mac_thread_adopt(struct rl_thread *t, bool suspended, uint32_t *name, uint64_t *object);
+
+/** @brief The adopted thread of object ended: its entry goes and every right to its port becomes a dead name. */
+void mac_thread_release(uint64_t object);
+
 /** @brief A trap begins on the calling thread: its context is whole until mac_thread_point lets it go, resuming at
  * resume. */
 void mac_thread_enter(rl_ctx *c, uint64_t resume);

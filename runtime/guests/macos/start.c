@@ -510,6 +510,8 @@ static int finish(rl_ctx *c, int rc)
     switch (rl_common(c)->pend.kind) {
     case RL_PEND_EXIT_PROCESS:
         return (int)rl_common(c)->pend.code;
+    case RL_PEND_EXIT_THREAD:
+        return mac_thread_main_wait();
     case RL_PEND_UNWIND:
         return (int)rl_stop_code(c, "macos", "guest unwind to pc 0x%llx left the thread entry: no host frame holds the pad "
                                  "and the build has no pad entry there (emit.cold off)",
@@ -525,6 +527,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
     mac.prog = p;
     mac.heap_next = MAC_HEAP_LO;
     mac_ipc_reset();
+    mac_thread_b_reset();
     if (!rl_cfg()->loaded)
         rl_config_load();
 #if defined(RL_MAC_X64)

@@ -78,6 +78,9 @@ static bool layer_space(void)
     bt_threads_reset();
     mac_ipc_reset();
     mac_bthread_reset();
+    mac_thread_b_reset();
+    if (!mac.heap_next)
+        mac.heap_next = MAC_HEAP_LO;
     static const rl_macos_program bt_prog = { .name = "bsd-b", .exec_path = "/relift-bsd-b-test-exec" };
     if (!mac.prog)
         mac.prog = &bt_prog;
@@ -87,16 +90,27 @@ static bool layer_space(void)
     return true;
 }
 
-static void run(void (*scenario)(bt_env *))
+static void run_with(void (*scenario)(bt_env *), int threads)
 {
     CHECK(layer_space());
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-XXXXXX"));
-    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, layer_sys8 };
+    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, layer_sys8, bt_pthread, bt_pjoin, true };
+    bt_pthread_env = &e;
+    if (threads) {
+        CHECK_EQ(bt_code_register(), 0);
+        if (threads == 2)
+            CHECK_EQ(bt_pthread_register(&e, NULL), 0x400011df);
+    }
     scenario(&e);
+    CHECK(bt_threads_gone());
+    if (threads)
+        rl_units_reset();
     CHECK_EQ(e.failures, 0);
     rmdir(dir);
 }
+
+static void run(void (*scenario)(bt_env *)) { run_with(scenario, 0); }
 
 #ifndef _WIN32
 TEST(bsd_b_at_calls_answer_as_the_mac_kernel) { run(bt_at_calls); }
@@ -110,4 +124,6 @@ TEST(bsd_b_psynch_cancel_ends_only_condition_waits) { run(bt_psynch_cancel); }
 TEST(bsd_b_psynch_mutexes_exclude_under_contention) { run(bt_psynch_mutex); }
 TEST(bsd_b_psynch_conditions_lose_no_wake_under_contention) { run(bt_psynch_cond); }
 TEST(bsd_b_psynch_rwlocks_exclude_under_contention) { run(bt_psynch_rwlock); }
+TEST(bsd_b_thread_register_and_create_keep_the_mac_contract) { run_with(bt_thread_contract, 1); }
+TEST(bsd_b_threads_each_have_their_own_port_and_id) { run_with(bt_thread_create, 2); }
 #endif

@@ -287,6 +287,55 @@ mac_right mac_thread_create(void)
     return mac_ipc_right_copy(p);
 }
 
+bool mac_thread_adopt(struct rl_thread *t, bool suspended, uint32_t *name, uint64_t *object)
+{
+    lock();
+    if (!g_thr[0].used)
+        self_locked();
+    thr *e = add_locked();
+    if (e && !e->port.port) {
+        memset(e, 0, sizeof *e);
+        e = NULL;
+    }
+    if (!e) {
+        unlock();
+        return false;
+    }
+    e->bound = true;
+    e->t = t;
+    if (suspended)
+        susp_add(e, 1);
+    *object = (uint64_t)(e - g_thr);
+    mac_right p = mac_ipc_right_copy(e->port);
+    unlock();
+    *name = mac_ipc_copyout(p);
+    return true;
+}
+
+void mac_thread_release(uint64_t object)
+{
+    if (object == 0 || object >= THREADS)
+        return;
+    lock();
+    thr *e = &g_thr[object];
+    if (!e->used || e->created) {
+        unlock();
+        return;
+    }
+    e->dead = true;
+    wake_all();
+    while (e->hold)
+        cond_wait();
+    mac_thread_pending(-(int)e->suspend - (e->exit_req ? 1 : 0) - (e->moved ? 1 : 0));
+    mac_right p = e->port;
+    mac_exc exc = e->exc;
+    memset(e, 0, sizeof *e);
+    unlock();
+    mac_exc_clear(&exc);
+    if (p.port)
+        mac_ipc_right_kill(p);
+}
+
 void mac_thread_wake(void)
 {
     lock();

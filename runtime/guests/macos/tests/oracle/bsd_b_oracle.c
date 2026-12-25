@@ -12,8 +12,10 @@
 
 #if defined(__aarch64__)
 #define BT_NATIVE_DEADLINE true
+#define BT_NATIVE_THREADS true
 #else
 #define BT_NATIVE_DEADLINE false
+#define BT_NATIVE_THREADS false
 #endif
 
 static int64_t raw(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
@@ -78,7 +80,7 @@ typedef struct start {
     void *arg;
 } start;
 
-static pthread_t g_threads[64];
+static pthread_t g_threads[128];
 static int g_nthreads;
 
 static void *run(void *p)
@@ -123,12 +125,14 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8 };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
     bt_ulock_single(&e);
     bt_psynch_single(&e);
+    g_nthreads = 0;
+    bt_thread_create(&e);
     int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
     for (int i = 0; i < rounds && !e.failures; i++) {
         g_nthreads = 0;

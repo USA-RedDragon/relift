@@ -854,10 +854,6 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 327:
         r[0] = 0;
         return 0;
-    /* coverage: macos/bsd-syscalls 372 */
-    case 372:
-        r[0] = 0x1000 + (uint64_t)mh_pid();
-        return 0;
     /* coverage: macos/bsd-syscalls 294 */
     case 294:
         if (a[0] == UINT64_MAX)
@@ -919,9 +915,11 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 410:
     case 422:
         return mac_signal_call(c, nr, a, r);
-    /* coverage: macos/bsd-syscalls 366 */
+    case 360:
+    case 361:
     case 366:
-        return 0;
+    case 372:
+        return mac_sys_b_thread(c, nr, a, r, pend);
     case 515:
     case 516:
     case 544:
