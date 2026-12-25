@@ -59,6 +59,1806 @@ function execute_aarch32_instrs_VMSR_Op_AS_txt (reg, t) = {
 /** v7: the Cortex-A9's VFPv3 keeps the short vectors (MVFR0.ShortVecs
  * is 1), as armv6k.sail runs them. */
 
+/** ---- Advanced SIMD (NEON v1, the Cortex-A9's MPE) ----
+ * v7: the integer, polynomial and single-precision lane operations, the
+ * element and structure loads and stores, the permutes, VTBL and VTBX,
+ * VEXT, VDUP and the immediate forms, in A32 (condition 1111) and Thumb
+ * state. Q registers are D register pairs; the input registers of an
+ * instruction (`Din`, `Qin`) are the values before it (`st.d_in`). The
+ * floating-point lane operations take the Standard FPSCR value (flush to
+ * zero, default NaN, round to nearest), whose cumulative bits still go to
+ * FPSCR; a saturation sets FPSCR.QC (`st.set_qc`). Fused multiply-add,
+ * the half-precision conversions and the Armv8 additions are not on the
+ * Cortex-A9. */
+$relift allow VABA_A1 VABA_A2 VABD_f_A1 VABD_i_A1 VABD_i_A2 VABS_A1 VACGE_A1 VADDHN_A1 VADDL_A1 VADD_f_A1
+$relift allow VADD_i_A1 VAND_r_A1 VBIC_i_A1 VBIC_i_A2 VBIC_r_A1 VBIF_A1 VCEQ_i_A1 VCEQ_r_A1 VCEQ_r_A2
+$relift allow VCGE_i_A1 VCGE_r_A1 VCGE_r_A2 VCGT_i_A1 VCGT_r_A1 VCGT_r_A2 VCLE_i_A1 VCLS_A1 VCLT_i_A1
+$relift allow VCLZ_A1 VCNT_A1 VCVT_is_A1 VCVT_xs_A1 VDUP_s_A1 VEOR_A1 VEXT_A1 VHADD_A1 VLD1_1_A1 VLD1_1_A2
+$relift allow VLD1_1_A3 VLD1_a_A1 VLD1_m_A1 VLD1_m_A2 VLD1_m_A3 VLD1_m_A4 VLD2_1_A1 VLD2_1_A2 VLD2_1_A3
+$relift allow VLD2_a_A1 VLD2_m_A1 VLD2_m_A2 VLD3_1_A1 VLD3_1_A2 VLD3_1_A3 VLD3_a_A1 VLD3_m_A1 VLD4_1_A1
+$relift allow VLD4_1_A2 VLD4_1_A3 VLD4_a_A1 VLD4_m_A1 VMAX_f_A1 VMAX_i_A1 VMLA_f_A1 VMLA_i_A1 VMLA_i_A2
+$relift allow VMLA_s_A1 VMLA_s_A2 VMOVL_A1 VMOVN_A1 VMOV_i_A1 VMOV_i_A3 VMOV_i_A4 VMOV_i_A5 VMUL_f_A1
+$relift allow VMUL_i_A1 VMUL_i_A2 VMUL_s_A1 VMUL_s_A2 VMVN_i_A1 VMVN_i_A2 VMVN_i_A3 VMVN_r_A1 VNEG_A1
+$relift allow VORN_r_A1 VORR_i_A1 VORR_i_A2 VORR_r_A1 VPADAL_A1 VPADDL_A1 VPADD_f_A1 VPADD_i_A1 VPMAX_f_A1
+$relift allow VPMAX_i_A1 VQABS_A1 VQADD_A1 VQDMLAL_A1 VQDMLAL_A2 VQDMLSL_A1 VQDMLSL_A2 VQDMULH_A1 VQDMULH_A2
+$relift allow VQDMULL_A1 VQDMULL_A2 VQMOVN_A1 VQNEG_A1 VQRDMULH_A1 VQRDMULH_A2 VQRSHL_A1 VQRSHRN_A1 VQSHL_i_A1
+$relift allow VQSHL_r_A1 VQSHRN_A1 VQSUB_A1 VRADDHN_A1 VRECPE_A1 VRECPS_A1 VREV16_A1 VRHADD_A1 VRSHL_A1
+$relift allow VRSHRN_A1 VRSHR_A1 VRSQRTE_A1 VRSQRTS_A1 VRSRA_A1 VRSUBHN_A1 VSHLL_A1 VSHLL_A2 VSHL_i_A1
+$relift allow VSHL_r_A1 VSHRN_A1 VSHR_A1 VSLI_A1 VSRA_A1 VSRI_A1 VST1_1_A1 VST1_1_A2 VST1_1_A3 VST1_m_A1
+$relift allow VST1_m_A2 VST1_m_A3 VST1_m_A4 VST2_1_A1 VST2_1_A2 VST2_1_A3 VST2_m_A1 VST2_m_A2 VST3_1_A1
+$relift allow VST3_1_A2 VST3_1_A3 VST3_m_A1 VST4_1_A1 VST4_1_A2 VST4_1_A3 VST4_m_A1 VSUBHN_A1 VSUBL_A1
+$relift allow VSUB_f_A1 VSUB_i_A1 VSWP_A1 VTBL_A1 VTRN_A1 VTST_A1 VUZP_A1 VZIP_A1 VDUP_r_A1
+$relift allow VABA_T1 VABA_T2 VABD_f_T1 VABD_i_T1 VABD_i_T2 VACGE_T1 VADDHN_T1 VADDL_T1 VADD_i_T1 VAND_r_T1
+$relift allow VBIC_i_T1 VBIC_i_T2 VBIC_r_T1 VBIF_T1 VCEQ_i_T1 VCEQ_r_T1 VCEQ_r_T2 VCGE_i_T1 VCGE_r_T1
+$relift allow VCGE_r_T2 VCGT_i_T1 VCGT_r_T1 VCGT_r_T2 VCLE_i_T1 VCLS_T1 VCLT_i_T1 VCLZ_T1 VCNT_T1 VCVT_is_T1
+$relift allow VCVT_xs_T1 VDUP_r_T1 VDUP_s_T1 VEOR_T1 VEXT_T1 VHADD_T1 VLD1_1_T1 VLD1_1_T2 VLD1_1_T3 VLD1_a_T1
+$relift allow VLD1_m_T1 VLD1_m_T2 VLD1_m_T3 VLD1_m_T4 VLD2_1_T1 VLD2_1_T2 VLD2_1_T3 VLD2_a_T1 VLD2_m_T1
+$relift allow VLD2_m_T2 VLD3_1_T1 VLD3_1_T2 VLD3_1_T3 VLD3_a_T1 VLD3_m_T1 VLD4_1_T1 VLD4_1_T2 VLD4_1_T3
+$relift allow VLD4_a_T1 VLD4_m_T1 VMAX_f_T1 VMAX_i_T1 VMLA_i_T1 VMLA_i_T2 VMLA_s_T1 VMLA_s_T2 VMOVL_T1
+$relift allow VMOVN_T1 VMOV_d_T1 VMOV_i_T1 VMOV_i_T3 VMOV_i_T4 VMOV_i_T5 VMOV_ss_T1 VMUL_i_T1 VMUL_i_T2
+$relift allow VMUL_s_T1 VMUL_s_T2 VMVN_i_T1 VMVN_i_T2 VMVN_i_T3 VMVN_r_T1 VORN_r_T1 VORR_i_T1 VORR_i_T2
+$relift allow VORR_r_T1 VPADAL_T1 VPADDL_T1 VPADD_f_T1 VPADD_i_T1 VPMAX_f_T1 VPMAX_i_T1 VQABS_T1 VQADD_T1
+$relift allow VQDMLAL_T1 VQDMLAL_T2 VQDMLSL_T1 VQDMLSL_T2 VQDMULH_T1 VQDMULH_T2 VQDMULL_T1 VQDMULL_T2
+$relift allow VQMOVN_T1 VQNEG_T1 VQRDMULH_T1 VQRDMULH_T2 VQRSHL_T1 VQRSHRN_T1 VQSHL_i_T1 VQSHL_r_T1 VQSHRN_T1
+$relift allow VQSUB_T1 VRADDHN_T1 VRECPE_T1 VRECPS_T1 VREV16_T1 VRHADD_T1 VRSHL_T1 VRSHRN_T1 VRSHR_T1
+$relift allow VRSQRTE_T1 VRSQRTS_T1 VRSRA_T1 VRSUBHN_T1 VSHLL_T1 VSHLL_T2 VSHL_i_T1 VSHL_r_T1 VSHRN_T1
+$relift allow VSHR_T1 VSLI_T1 VSRA_T1 VSRI_T1 VST1_1_T1 VST1_1_T2 VST1_1_T3 VST1_m_T1 VST1_m_T2 VST1_m_T3
+$relift allow VST1_m_T4 VST2_1_T1 VST2_1_T2 VST2_1_T3 VST2_m_T1 VST2_m_T2 VST3_1_T1 VST3_1_T2 VST3_1_T3
+$relift allow VST3_m_T1 VST4_1_T1 VST4_1_T2 VST4_1_T3 VST4_m_T1 VSUBHN_T1 VSUBL_T1 VSUB_i_T1 VSWP_T1
+$relift allow VTBL_T1 VTRN_T1 VTST_T1 VUZP_T1 VZIP_T1
+
+/** v7: the Cortex-A9 has the half-precision extension (MVFR1 FPHP and
+ * SIMDHP): VCVTB and VCVTT between half and single precision,
+ * and the Advanced SIMD VCVT between half and single precision, each
+ * with FPSCR.AHP's alternative format. Half to and from double precision
+ * (VFPv4 and later) is UNDEFINED. */
+$relift allow VCVTB_A1 VCVTB_T1 VCVT_hs_A1 VCVT_hs_T1
+$relift patch decode_aarch32_instrs_VCVTB_*_txt let uses_double : bool = sz == 0b1; ==> if sz == 0b1 then {\n            throw(Error_Undefined())\n        };\n        let uses_double : bool = false;
+
+/** The shift amounts and fraction counts stay run-time values of the
+ * word's imm6 field, so a template splits only on the element size. A
+ * VSHLL with shift 0 runs as itself, which is VMOVL's operation, rather
+ * than splitting on every shift to find the VMOVL words. */
+$relift patch decode_aarch32_instrs_V*_txt let 'shift_amount = shift_amount; ==> let shift_amount : int = shift_amount;
+$relift patch decode_aarch32_instrs_V*_txt let 'frac_bits = 64 - UInt(imm6); ==> let frac_bits : int = 64 - UInt(imm6);
+$relift patch execute_aarch32_instrs_V*_txt let 'op1 = op1; ==> ();
+$relift patch decode_aarch32_instrs_V*_txt match L @ imm6 { ==> match (L @ imm6[5 .. 3]) @ 0b000 {
+$relift patch decode_aarch32_instrs_V*_txt match imm6 { ==> match imm6[5 .. 3] @ 0b000 {
+$relift patch decode_aarch32_instrs_VSHLL_*_txt if shift_amount == 0 then {\n            throw(Error_See("VMOVL"))\n        }; ==> ();
+$relift patch execute_aarch32_instrs_VC*_txt FPZero(0b0, esize) ==> Zeros(esize)
+$relift patch execute_aarch32_instrs_VEXT_Op_A_txt (D_read(m) @ D_read(n))[position + 63 .. position] ==> sail_shiftright(D_read(m) @ D_read(n), position)[63 .. 0]
+
+function CheckAdvSIMDOrVFPEnabled (include_fpexc_check_name, advsimd) = ()
+
+function CheckAdvSIMDEnabled () = ()
+
+val __v7_DIn : int -> bits(64)
+val __v7_SetQC : unit -> unit
+
+function Din_read n = __v7_DIn(n)
+
+function Qin_read n = __v7_DIn(2 * n + 1) @ __v7_DIn(2 * n)
+
+function Q_read n = D_read(2 * n + 1) @ D_read(2 * n)
+
+function Q_set (n, value_name) = {
+    D_set(2 * n) = value_name[63 .. 0];
+    D_set(2 * n + 1) = value_name[127 .. 64]
+}
+
+$relift patch execute_aarch32_instrs_V*_txt FPSCR_write() = [FPSCR_read__1() with QC = 0b1] ==> __v7_SetQC()
+
+/** The element and structure accesses take any address (CP15 A clear, as
+ * the Vita runs user code): the alignment checks are dropped. */
+function AlignmentEnforced () = false
+
+$relift patch execute_aarch32_instrs_V*_txt AArch32_Abort(address, AlignmentFault(accdesc)) ==> ()
+$relift patch execute_aarch32_instrs_V*_txt let accdesc : AccessDescriptor = CreateAccDescASIMD(MemOp_LOAD, nontemporal, tagchecked); ==> ();
+$relift patch execute_aarch32_instrs_V*_txt let accdesc : AccessDescriptor = CreateAccDescASIMD(MemOp_STORE, nontemporal, tagchecked); ==> ();
+
+/** An element or structure access whose register list runs past D31 is
+ * UNPREDICTABLE (refused, as VLDM's), so no template reaches a D register
+ * that does not exist; the base profile drops every other UNPREDICTABLE
+ * decode check, a base of R15 among them. In Thumb state the VLD3 clause
+ * takes every type field, and a type of neither VLD3 nor VLD4 is
+ * UNDEFINED after the retry at VLD4, as the model's fetch has a second
+ * SEE. */
+$relift patch decode_aarch32_instrs_V*_txt if n == 15 | d + regs > 32 then {\n            () ==> if d + regs > 32 then {\n            throw(Error_Unpredictable())
+$relift patch decode_aarch32_instrs_V*_txt if n == 15 | d2 + pairs > 32 then {\n            () ==> if d2 + pairs > 32 then {\n            throw(Error_Unpredictable())
+$relift patch decode_aarch32_instrs_V*_txt if n == 15 | d2 > 31 then {\n            () ==> if d2 > 31 then {\n            throw(Error_Unpredictable())
+$relift patch decode_aarch32_instrs_V*_txt if n == 15 | d3 > 31 then {\n            () ==> if d3 > 31 then {\n            throw(Error_Unpredictable())
+$relift patch decode_aarch32_instrs_V*_txt if n == 15 | d4 > 31 then {\n            () ==> if d4 > 31 then {\n            throw(Error_Unpredictable())
+$relift patch decode_aarch32_instrs_VLD4_m_T1enc_A_txt throw(Error_See("Related encodings")) ==> throw(Error_Undefined())
+
+/** VTBL and VTBX with a table past D31 are UNPREDICTABLE (refused) too,
+ * and so are VSWP, VTRN, VUZP and VZIP with one register for both operands,
+ * whose result the model leaves UNKNOWN. */
+$relift patch decode_aarch32_instrs_VTBL_*_txt if n + length > 32 then {\n            () ==> if n + length > 32 then {\n            throw(Error_Unpredictable())
+$relift patch execute_aarch32_instrs_V*_txt D_set(d + r) = __UNKNOWN_bits(64) ==> throw(Error_Unpredictable())
+$relift patch execute_aarch32_instrs_V*_txt Q_set((d >> 1)) = __UNKNOWN_bits(128) ==> throw(Error_Unpredictable())
+$relift patch execute_aarch32_instrs_V*_txt D_set(d) = __UNKNOWN_bits(64) ==> throw(Error_Unpredictable())
+
+/** The model's Thumb VMOVL clause takes the L bit (bit 7) without
+ * checking it; a word with L set is the 64-bit shift group, UNDEFINED for
+ * VMOVL's operation code, as the A32 clause has it fixed. */
+$relift patch decode_aarch32_instrs_VMOVL_T1enc_A_txt if imm3H == 0b000 then { ==> if L == 0b1 then {\n            throw(Error_Undefined())\n        };\n        if imm3H == 0b000 then {
+
+/** The Advanced SIMD forms whose size field 11 belongs to other
+ * encodings (the model sends those words on with an `Error_See`) are three
+ * clauses each, size 00, 01 and 10, so the decode table gives size 11 to
+ * the later clauses and a template does not split on the fields that tell
+ * those clauses apart. */
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VABA_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VABA_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VABD_i_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VABD_i_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VADDHN_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VADDHN_T1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VADDL_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VADDL_T1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMLA_i_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMLA_i_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMLA_s_A1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMLA_s_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMLA_s_T1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMLA_s_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMUL_i_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMUL_i_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMUL_s_A1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VMUL_s_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMUL_s_T1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VMUL_s_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMLAL_A1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMLAL_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMLAL_T1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMLAL_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMLSL_A1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMLSL_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMLSL_T1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMLSL_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMULH_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMULH_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMULL_A1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQDMULL_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMULL_T1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQDMULL_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VQRDMULH_A2enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VQRDMULH_T2enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VRADDHN_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VRADDHN_T1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VRSUBHN_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VRSUBHN_T1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VSUBHN_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VSUBHN_T1enc_A_txt(
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VSUBL_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VSUBL_T1enc_A_txt(
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABA_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VABD_i_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitzero, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VADDL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T1enc_A_txt(Q, D, size, Vn, Vd, op, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, _, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMLA_s_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_A2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, _, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_i_T2enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_A2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, _, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let F = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T1enc_A_txt(Q, D, size, Vn, Vd, F, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VMUL_s_T2enc_A_txt(U, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLAL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_A2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 9, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T1enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 10, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMLSL_T2enc_A_txt(D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitzero, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_A2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitzero, bitone, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQDMULL_T2enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_A2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitone, bitone, bitzero, bitone, _, bitone, _, bitzero, _, _, _, _] as __opcode))) = {
+    let Q = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VQRDMULH_T2enc_A_txt(Q, D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitzero, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRADDHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VRSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, bitzero, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_A1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, bitzero, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitone, bitone, bitzero, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBHN_T1enc_A_txt(D, size, Vn, Vd, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_A1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitzero, bitone, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, bitzero, _, _, _, _, _, _, _, _, bitzero, bitzero, bitone, _, _, bitzero, _, bitzero, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let size = Slice(__opcode, 20, 2);
+    let Vn = Slice(__opcode, 16, 4);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 1);
+    let N = Slice(__opcode, 7, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VSUBL_T1enc_A_txt(U, D, size, Vn, Vd, op, N, M, Vm)
+}
+
+/** VCVT between floating and fixed point is UNDEFINED unless imm6<5> is
+ * 1 (imm6<5:3> 000 is other encodings): here its clauses fix imm6<5>, so
+ * a template does not split on the fields of the later clauses. */
+$relift drop_clause __DecodeA32_Unconditional decode_aarch32_instrs_VCVT_xs_A1enc_A_txt(
+$relift drop_clause __DecodeT32 decode_aarch32_instrs_VCVT_xs_T1enc_A_txt(
+
+function clause __DecodeA32_Unconditional ((pc, ([bitone, bitone, bitone, bitone, bitzero, bitzero, bitone, _, bitone, _, bitone, _, _, _, _, _, _, _, _, _, bitone, bitone, _, _, bitzero, _, _, bitone, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 24, 1);
+    let D = Slice(__opcode, 22, 1);
+    let imm6 = Slice(__opcode, 16, 6);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 2);
+    let Q = Slice(__opcode, 6, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VCVT_xs_A1enc_A_txt(U, D, imm6, Vd, op, Q, M, Vm)
+}
+
+function clause __DecodeT32 ((pc, ([bitone, bitone, bitone, _, bitone, bitone, bitone, bitone, bitone, _, bitone, _, _, _, _, _, _, _, _, _, bitone, bitone, _, _, bitzero, _, _, bitone, _, _, _, _] as __opcode))) = {
+    let U = Slice(__opcode, 28, 1);
+    let D = Slice(__opcode, 22, 1);
+    let imm6 = Slice(__opcode, 16, 6);
+    let Vd = Slice(__opcode, 12, 4);
+    let op = Slice(__opcode, 8, 2);
+    let Q = Slice(__opcode, 6, 1);
+    let M = Slice(__opcode, 5, 1);
+    let Vm = Slice(__opcode, 0, 4);
+    decode_aarch32_instrs_VCVT_xs_T1enc_A_txt(U, D, imm6, Vd, op, Q, M, Vm)
+}
+
 /** v7: ALU writes of the PC in ARM state interwork like BX; in Thumb state
  * they are plain branches. */
 function ALUWritePC address = {

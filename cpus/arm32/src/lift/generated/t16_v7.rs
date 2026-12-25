@@ -4005,67 +4005,9 @@ pub(super) fn ADD_SP_r_T2(word: u32, b: &mut Builder, st: &mut St) -> Result<(),
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     match word & 0x00000078 {
-        0x00000000 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000008 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000010 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000018 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000020 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000028 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000030 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000038 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000040 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000048 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000050 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000058 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000060 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000068 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000070 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000078 => {
+        0x00000000 | 0x00000008 | 0x00000010 | 0x00000018 | 0x00000020 | 0x00000028
+        | 0x00000030 | 0x00000038 | 0x00000040 | 0x00000048 | 0x00000050 | 0x00000058
+        | 0x00000060 | 0x00000068 | 0x00000070 | 0x00000078 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
@@ -4323,7 +4265,9 @@ pub(super) fn B_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     match word & 0x00000f00 {
-        0x00000000 => {
+        0x00000000 | 0x00000100 | 0x00000200 | 0x00000300 | 0x00000400 | 0x00000500
+        | 0x00000600 | 0x00000700 | 0x00000800 | 0x00000900 | 0x00000a00 | 0x00000b00
+        | 0x00000c00 | 0x00000d00 => {
             let s1: u128 = (w >> 0) & 0xff;
             st.cond_guard(b, ((w >> 8) & 0xf));
             st.it_guard(b);
@@ -4337,193 +4281,7 @@ pub(super) fn B_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
             Ok(())
         }
-        0x00000100 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000200 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000300 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000400 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000500 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000600 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000700 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000800 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000900 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000a00 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000b00 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000c00 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000d00 => {
-            let s1: u128 = (w >> 0) & 0xff;
-            st.cond_guard(b, ((w >> 8) & 0xf));
-            st.it_guard(b);
-            let s2: u128 = (s1 << 1) | 0x0u128;
-            let s3: u128 = rt::sext(s2, 9, 32);
-            let s6: u128 = (pc >> 0) & 0xffffffff;
-            let s7: u128 = s6.wrapping_add(0x4u128) & 0xffffffff;
-            let s8: u128 = s7.wrapping_add(s3) & 0xffffffff;
-            let s9: u128 = (s8 >> 1) & 0x7fffffff;
-            let s10: u128 = (s9 << 1) | 0x0u128;
-            st.branch(b, Target::Const(s10 as u64), Kind::Jump, None);
-            Ok(())
-        }
-        0x00000e00 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000f00 => {
+        0x00000e00 | 0x00000f00 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
@@ -5460,7 +5218,8 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(79u32);
             Ok(())
         }
-        0x00000050 => {
+        0x00000050 | 0x00000060 | 0x00000070 | 0x00000080 | 0x00000090 | 0x000000a0
+        | 0x000000b0 | 0x000000c0 | 0x000000d0 | 0x000000e0 | 0x000000f0 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
@@ -5524,10 +5283,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(95u32);
             Ok(())
         }
-        0x00000060 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00000061 => {
             st.it_set(97u32);
             Ok(())
@@ -5586,10 +5341,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         }
         0x0000006f => {
             st.it_set(111u32);
-            Ok(())
-        }
-        0x00000070 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00000071 => {
@@ -5652,10 +5403,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(127u32);
             Ok(())
         }
-        0x00000080 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00000081 => {
             st.it_set(129u32);
             Ok(())
@@ -5714,10 +5461,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         }
         0x0000008f => {
             st.it_set(143u32);
-            Ok(())
-        }
-        0x00000090 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00000091 => {
@@ -5780,10 +5523,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(159u32);
             Ok(())
         }
-        0x000000a0 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x000000a1 => {
             st.it_set(161u32);
             Ok(())
@@ -5842,10 +5581,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         }
         0x000000af => {
             st.it_set(175u32);
-            Ok(())
-        }
-        0x000000b0 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x000000b1 => {
@@ -5908,10 +5643,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(191u32);
             Ok(())
         }
-        0x000000c0 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x000000c1 => {
             st.it_set(193u32);
             Ok(())
@@ -5970,10 +5701,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         }
         0x000000cf => {
             st.it_set(207u32);
-            Ok(())
-        }
-        0x000000d0 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x000000d1 => {
@@ -6036,10 +5763,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
             st.it_set(223u32);
             Ok(())
         }
-        0x000000e0 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x000000e1 => {
             st.it_set(225u32);
             Ok(())
@@ -6098,10 +5821,6 @@ pub(super) fn IT_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftE
         }
         0x000000ef => {
             st.it_set(239u32);
-            Ok(())
-        }
-        0x000000f0 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x000000f1 => {
@@ -9031,27 +8750,8 @@ pub(super) fn MOV_rr_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     match word & 0x000003c0 {
-        0x00000000 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000040 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000080 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x000000c0 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000100 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x00000140 => {
+        0x00000000 | 0x00000040 | 0x00000080 | 0x000000c0 | 0x00000100 | 0x00000140
+        | 0x00000280 | 0x000002c0 | 0x00000380 => {
             return Err(LiftError::Undefined(ENC));
             Ok(())
         }
@@ -9326,14 +9026,6 @@ pub(super) fn MOV_rr_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             }
             Ok(())
         }
-        0x00000280 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
-        0x000002c0 => {
-            return Err(LiftError::Undefined(ENC));
-            Ok(())
-        }
         0x00000300 => {
             let s1: u128 = (w >> 3) & 0x7;
             let s2: u128 = (w >> 0) & 0x7;
@@ -9434,10 +9126,6 @@ pub(super) fn MOV_rr_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), L
             if s7 {
                 st.set(b, regs::Z, v33, None);
             }
-            Ok(())
-        }
-        0x00000380 => {
-            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x000003c0 => {

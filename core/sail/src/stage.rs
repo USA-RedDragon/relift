@@ -80,6 +80,11 @@ pub trait Stage: Cpu {
     /// Whether split arms with the same code become one arm with every
     /// pattern; the code each word runs is the same either way.
     const MERGE_ARMS: bool = false;
+    /// Whether this template merges its split arms; [`Stage::MERGE_ARMS`]
+    /// unless the CPU layer picks per template.
+    fn merge_arms() -> bool {
+        Self::MERGE_ARMS
+    }
     /// Checks a finished run; a CPU layer refuses a run that left work undone.
     fn finish_run(_g: &Gen<'_, Self>) -> Result<(), String> {
         Ok(())
@@ -449,12 +454,10 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
         } else {
             raw(&mut code, format!("match word & {split:#010x} {{"));
             let mut groups: Vec<(Vec<u64>, &Vec<Stmt>, Vec<String>)> = Vec::new();
+            let merge = C::merge_arms();
             for (val, lines) in &arms {
                 let text: Vec<String> = lines.iter().map(ToString::to_string).collect();
-                match groups
-                    .iter_mut()
-                    .find(|(_, _, t)| C::MERGE_ARMS && *t == text)
-                {
+                match groups.iter_mut().find(|(_, _, t)| merge && *t == text) {
                     Some((vals, _, _)) => vals.push(*val),
                     None => groups.push((vec![*val], lines, text)),
                 }

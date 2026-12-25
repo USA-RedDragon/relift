@@ -53,6 +53,8 @@ pub struct Mode {
     pub fz: Value,
     /// FPSCR.DN (bit 25).
     pub dn: Value,
+    /// FPSCR.AHP (bit 26): the alternative half-precision format.
+    pub ahp: Value,
 }
 
 impl Mode {
@@ -62,6 +64,7 @@ impl Mode {
             rmode: b.extract(fpscr, 22, Width::new(2)),
             fz: b.extract(fpscr, 24, Width::W1),
             dn: b.extract(fpscr, 25, Width::W1),
+            ahp: b.extract(fpscr, 26, Width::W1),
         }
     }
 
@@ -204,9 +207,10 @@ fn round_up(b: &mut Builder, m: Mode, sign: Value, lsb: Value, g: Value, rest: V
 }
 
 impl Vfp {
-    /// The format of `w` bits (32 or 64).
+    /// The format of `w` bits (16, 32 or 64).
     pub fn new(w: u32) -> Vfp {
         match w {
+            16 => Vfp { w, e: 5, f: 10 },
             32 => Vfp { w, e: 8, f: 23 },
             64 => Vfp { w, e: 11, f: 52 },
             _ => panic!("no VFP format of {w} bits"),
@@ -258,6 +262,12 @@ impl Vfp {
         let frac = b.extract(x, 0, Width::new(self.f));
         let exp_zero = is_zero(b, exp);
         let exp_ones = bit_is(b, exp, (1 << self.e) - 1);
+        let exp_ones = if self.w == 16 {
+            let ieee = b.not(m.ahp);
+            b.and(exp_ones, ieee)
+        } else {
+            exp_ones
+        };
         let frac_zero = is_zero(b, frac);
         let frac_nz = b.not(frac_zero);
         let quiet = b.extract(x, self.f - 1, Width::W1);
@@ -266,7 +276,11 @@ impl Vfp {
         let snan = b.and(nan, nq);
         let inf = b.and(exp_ones, frac_zero);
         let den = b.and(exp_zero, frac_nz);
-        let flushed = b.and(den, m.fz);
+        let flushed = if self.w == 16 {
+            b.konst(Width::W1, 0)
+        } else {
+            b.and(den, m.fz)
+        };
         fl.add(b, flushed, IDC);
         let z0 = b.and(exp_zero, frac_zero);
         let zero = b.or(z0, flushed);
@@ -335,6 +349,22 @@ impl Vfp {
         sig: Value,
         m: Mode,
     ) -> (Value, Value) {
+        self.round_pack_alt(b, sign, ex, sig, m, None)
+    }
+
+    /// [`Vfp::round_pack`]; with `alt` 1 the half-precision result is in
+    /// the alternative format, whose top exponent is a number and whose
+    /// overflow gives the largest magnitude, raising IOC alone. A
+    /// half-precision result is never flushed (FZ16 is 0).
+    fn round_pack_alt(
+        &self,
+        b: &mut Builder,
+        sign: Value,
+        ex: Value,
+        sig: Value,
+        m: Mode,
+        alt: Option<Value>,
+    ) -> (Value, Value) {
         let mut fl = Flags::new();
         let lz = b.un(UnOp::Clz, sig);
         let lz = b.trunc(lz, Width::W32);
@@ -377,6 +407,18 @@ impl Vfp {
         let ovf0 = b.cmp(CmpOp::Sle, max_e, biased);
         let nt = b.not(tiny);
         let overflow = b.and(ovf0, nt);
+        let (overflow, alt_ovf) = match alt {
+            Some(a) => {
+                let top = k32(b, 1 << self.e);
+                let o = b.cmp(CmpOp::Sle, top, biased);
+                let o = b.and(o, nt);
+                let ao = b.and(o, a);
+                let na = b.not(a);
+                let io = b.and(overflow, na);
+                (io, Some((ao, a)))
+            }
+            None => (overflow, None),
+        };
         let fmask = k128(b, (1 << self.f) - 1);
         let frac = b.and(m3, fmask);
         let frac = b.trunc(frac, self.width());
@@ -404,14 +446,28 @@ impl Vfp {
         let inf = self.signed(b, sign, self.inf_bits());
         let maxf = self.signed(b, sign, self.inf_bits() - 1);
         let ovf = b.select(to_inf, inf, maxf);
-        let flush = b.and(tiny, m.fz);
+        let flush = if self.w == 16 {
+            b.konst(Width::W1, 0)
+        } else {
+            b.and(tiny, m.fz)
+        };
         let r = b.select(tiny, denormal, normal);
         let r = b.select(overflow, ovf, r);
+        let (r, ao) = match alt_ovf {
+            Some((ao, _)) => {
+                let most = self.signed(b, sign, self.sign_bit() - 1);
+                (b.select(ao, most, r), ao)
+            }
+            None => (r, b.konst(Width::W1, 0)),
+        };
         let r = b.select(flush, zero_s, r);
         let nf = b.not(flush);
         let ixc = b.or(inexact, overflow);
         let ixc = b.and(ixc, nf);
+        let nao = b.not(ao);
+        let ixc = b.and(ixc, nao);
         fl.add(b, ixc, IXC);
+        fl.add(b, ao, IOC);
         fl.add(b, overflow, OFC);
         let uf = b.and(tiny, inexact);
         let uf = b.or(uf, flush);
@@ -728,7 +784,8 @@ impl Vfp {
         let fin = b.or(ux.zero, ux.inf);
         let fin = b.or(fin, ux.nan);
         let sig = b.select(fin, one, ux.sig);
-        let (packed, pf) = to.round_pack(b, ux.sign, ux.ex, sig, m);
+        let alt = (to.w == 16).then_some(m.ahp);
+        let (packed, pf) = to.round_pack_alt(b, ux.sign, ux.ex, sig, m, alt);
         let ns = b.not(fin);
         let z32 = k32(b, 0);
         let pf = b.select(ns, pf, z32);
@@ -738,6 +795,17 @@ impl Vfp {
         let r = b.select(ux.zero, zero, packed);
         let r = b.select(ux.inf, inf, r);
         let r = b.select(ux.nan, nan, r);
+        if to.w == 16 {
+            let zero = to.signed(b, ux.sign, 0);
+            let most = to.signed(b, ux.sign, to.sign_bit() - 1);
+            let an = b.and(m.ahp, ux.nan);
+            let ai = b.and(m.ahp, ux.inf);
+            let r = b.select(an, zero, r);
+            let r = b.select(ai, most, r);
+            let bad = b.or(an, ai);
+            fl.add(b, bad, IOC);
+            return (r, fl.value(b));
+        }
         (r, fl.value(b))
     }
 
@@ -888,4 +956,366 @@ impl Vfp {
         fl.add(b, ixc, IXC);
         (r, fl.value(b))
     }
+
+    /// `FPMax` (`max`) or `FPMin` for AArch32: the NaNs processed, else
+    /// the larger (smaller) operand, the zeros' signs combined.
+    pub fn max_min(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        y: Value,
+        max: bool,
+        m: Mode,
+    ) -> (Value, Value) {
+        let mut fl = Flags::new();
+        let ux = self.unpack(b, x, m, &mut fl);
+        let uy = self.unpack(b, y, m, &mut fl);
+        let (any_nan, nan) = self.nans(b, &[&ux, &uy], m, &mut fl);
+        let fx = self.flushed_bits(b, &ux);
+        let fy = self.flushed_bits(b, &uy);
+        let kx = self.order_key(b, fx);
+        let ky = self.order_key(b, fy);
+        let take_x = if max {
+            b.cmp(CmpOp::Ult, ky, kx)
+        } else {
+            b.cmp(CmpOp::Ult, kx, ky)
+        };
+        let r = b.select(take_x, fx, fy);
+        let both_zero = b.and(ux.zero, uy.zero);
+        let zs = if max {
+            b.and(ux.sign, uy.sign)
+        } else {
+            b.or(ux.sign, uy.sign)
+        };
+        let z = self.signed(b, zs, 0);
+        let r = b.select(both_zero, z, r);
+        let r = b.select(any_nan, nan, r);
+        (r, fl.value(b))
+    }
+
+    /// `FPCompareEQ` (`kind` 0), `FPCompareGE` (1) or `FPCompareGT` (2) as
+    /// one bit; a NaN compares false, raising IOC when signaling (EQ) or
+    /// always (GE, GT).
+    pub fn compare_op(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        y: Value,
+        kind: u32,
+        m: Mode,
+    ) -> (Value, Value) {
+        let (nzcv, fl) = self.compare(b, x, y, kind != 0, m);
+        let w4 = Width::new(4);
+        let eq_k = b.konst(w4, 0b0110);
+        let gt_k = b.konst(w4, 0b0010);
+        let eq = b.cmp(CmpOp::Eq, nzcv, eq_k);
+        let gt = b.cmp(CmpOp::Eq, nzcv, gt_k);
+        let r = match kind {
+            0 => eq,
+            1 => b.or(eq, gt),
+            _ => gt,
+        };
+        (r, fl)
+    }
+
+    /// The fraction widened to 52 bits and the biased exponent of `x`, as
+    /// 64-bit values.
+    fn unpack52(&self, b: &mut Builder, x: Value) -> (Value, Value) {
+        let x64 = if self.w == 64 {
+            x
+        } else {
+            b.zext(x, Width::W64)
+        };
+        let fm = b.konst(Width::W64, (1 << self.f) - 1);
+        let frac = b.and(x64, fm);
+        let sh = b.konst(Width::W64, u128::from(52 - self.f));
+        let frac = b.bin(BinOp::Shl, frac, sh);
+        let fs = b.konst(Width::W64, u128::from(self.f));
+        let e = b.bin(BinOp::LShr, x64, fs);
+        let em = b.konst(Width::W64, (1 << self.e) - 1);
+        (frac, b.and(e, em))
+    }
+
+    /// The value of sign `sign`, biased exponent `exp` and 52-bit fraction
+    /// `frac52` (64-bit values).
+    fn pack52(&self, b: &mut Builder, sign: Value, exp: Value, frac52: Value) -> Value {
+        let em = b.konst(Width::W64, (1 << self.e) - 1);
+        let e = b.and(exp, em);
+        let fs = b.konst(Width::W64, u128::from(self.f));
+        let e = b.bin(BinOp::Shl, e, fs);
+        let sh = b.konst(Width::W64, u128::from(52 - self.f));
+        let fr = b.bin(BinOp::LShr, frac52, sh);
+        let r = b.or(e, fr);
+        let r = if self.w == 64 {
+            r
+        } else {
+            b.trunc(r, self.width())
+        };
+        let s = self.signed(b, sign, 0);
+        b.or(r, s)
+    }
+
+    /// `FPRecipEstimate` without increased precision.
+    pub fn recip_estimate(&self, b: &mut Builder, x: Value, m: Mode) -> (Value, Value) {
+        let mut fl = Flags::new();
+        let ux = self.unpack(b, x, m, &mut fl);
+        let (_, nan) = self.nans(b, &[&ux], m, &mut fl);
+        let (frac, exp) = self.unpack52(b, x);
+        let z64 = b.konst(Width::W64, 0);
+        let e0 = b.cmp(CmpOp::Eq, exp, z64);
+        let top = b.extract(frac, 51, Width::W1);
+        let ka = b.konst(Width::W64, (1 << 50) - 1);
+        let fa = b.and(frac, ka);
+        let two = b.konst(Width::W64, 2);
+        let fa = b.bin(BinOp::Shl, fa, two);
+        let kb = b.konst(Width::W64, (1 << 51) - 1);
+        let fb = b.and(frac, kb);
+        let one = b.konst(Width::W64, 1);
+        let fb = b.bin(BinOp::Shl, fb, one);
+        let fsub = b.select(top, fb, fa);
+        let minus1 = b.konst(Width::W64, u128::from(u64::MAX));
+        let esub = b.select(top, z64, minus1);
+        let frac = b.select(e0, fsub, frac);
+        let exp = b.select(e0, esub, exp);
+        let k44 = b.konst(Width::W64, 44);
+        let hi = b.bin(BinOp::LShr, frac, k44);
+        let k256 = b.konst(Width::W64, 256);
+        let scaled = b.or(hi, k256);
+        let est = recip_est9(b, scaled);
+        let c = if self.w == 32 { 253 } else { 2045 };
+        let ck = b.konst(Width::W64, c);
+        let rexp = b.sub(ck, exp);
+        let kff = b.konst(Width::W64, 0xff);
+        let fr = b.and(est, kff);
+        let fr = b.bin(BinOp::Shl, fr, k44);
+        let f1 = b.bin(BinOp::LShr, fr, one);
+        let b51 = b.konst(Width::W64, 1 << 51);
+        let f1 = b.or(f1, b51);
+        let f2 = b.bin(BinOp::LShr, fr, two);
+        let b50 = b.konst(Width::W64, 1 << 50);
+        let f2 = b.or(f2, b50);
+        let r0 = b.cmp(CmpOp::Eq, rexp, z64);
+        let rm1 = b.cmp(CmpOp::Eq, rexp, minus1);
+        let fr = b.select(r0, f1, fr);
+        let fr = b.select(rm1, f2, fr);
+        let rexp = b.select(rm1, z64, rexp);
+        let normal = self.pack52(b, ux.sign, rexp, fr);
+        let mk = self.k(b, self.sign_bit() - 1);
+        let mag = b.and(x, mk);
+        let tiny_k = self.k(b, if self.w == 32 { 1 << 21 } else { 1 << 50 });
+        let tiny = b.cmp(CmpOp::Ult, mag, tiny_k);
+        let nz = b.not(ux.zero);
+        let tiny = b.and(tiny, nz);
+        let is_rn = bit_is(b, m.rmode, RN);
+        let is_rp = bit_is(b, m.rmode, RP);
+        let is_rm = bit_is(b, m.rmode, RM);
+        let pos = b.not(ux.sign);
+        let up = b.and(is_rp, pos);
+        let down = b.and(is_rm, ux.sign);
+        let to_inf = b.or(is_rn, up);
+        let to_inf = b.or(to_inf, down);
+        let inf = self.signed(b, ux.sign, self.inf_bits());
+        let maxf = self.signed(b, ux.sign, self.inf_bits() - 1);
+        let ovf = b.select(to_inf, inf, maxf);
+        let lim = self.k(b, ((1 << self.e) - 3) << self.f);
+        let large = b.cmp(CmpOp::Ule, lim, mag);
+        let infb = self.k(b, self.inf_bits());
+        let fin = b.cmp(CmpOp::Ult, mag, infb);
+        let large = b.and(large, fin);
+        let big = b.and(large, m.fz);
+        let zero = self.signed(b, ux.sign, 0);
+        let r = b.select(tiny, ovf, normal);
+        let r = b.select(big, zero, r);
+        let r = b.select(ux.zero, inf, r);
+        let r = b.select(ux.inf, zero, r);
+        let r = b.select(ux.nan, nan, r);
+        let nn = b.not(ux.nan);
+        let dz = b.and(ux.zero, nn);
+        fl.add(b, dz, DZC);
+        fl.add(b, tiny, OFC | IXC);
+        fl.add(b, big, UFC);
+        (r, fl.value(b))
+    }
+
+    /// `FPRSqrtEstimate` without increased precision.
+    pub fn rsqrt_estimate(&self, b: &mut Builder, x: Value, m: Mode) -> (Value, Value) {
+        let mut fl = Flags::new();
+        let ux = self.unpack(b, x, m, &mut fl);
+        let (_, nan) = self.nans(b, &[&ux], m, &mut fl);
+        let (frac, exp) = self.unpack52(b, x);
+        let z64 = b.konst(Width::W64, 0);
+        let e0 = b.cmp(CmpOp::Eq, exp, z64);
+        let lz = b.un(UnOp::Clz, frac);
+        let k12 = b.konst(Width::W64, 12);
+        let lz52 = b.sub(lz, k12);
+        let one = b.konst(Width::W64, 1);
+        let sh = b.add(lz52, one);
+        let fsub = b.bin(BinOp::Shl, frac, sh);
+        let fm = b.konst(Width::W64, (1 << 52) - 1);
+        let fsub = b.and(fsub, fm);
+        let esub = b.sub(z64, lz52);
+        let frac = b.select(e0, fsub, frac);
+        let exp = b.select(e0, esub, exp);
+        let odd = b.trunc(exp, Width::W1);
+        let k44 = b.konst(Width::W64, 44);
+        let k45 = b.konst(Width::W64, 45);
+        let se = b.bin(BinOp::LShr, frac, k44);
+        let k256 = b.konst(Width::W64, 256);
+        let se = b.or(se, k256);
+        let so = b.bin(BinOp::LShr, frac, k45);
+        let k128 = b.konst(Width::W64, 128);
+        let so = b.or(so, k128);
+        let a = b.select(odd, so, se);
+        let est = rsqrt_est9(b, a);
+        let c = if self.w == 32 { 380 } else { 3068 };
+        let ck = b.konst(Width::W64, c);
+        let d = b.sub(ck, exp);
+        let rexp = b.bin(BinOp::LShr, d, one);
+        let kff = b.konst(Width::W64, 0xff);
+        let fr = b.and(est, kff);
+        let fr = b.bin(BinOp::Shl, fr, k44);
+        let zs = b.konst(Width::W1, 0);
+        let normal = self.pack52(b, zs, rexp, fr);
+        let pz = self.k(b, 0);
+        let r = b.select(ux.inf, pz, normal);
+        let dn = self.default_nan(b);
+        let nz = b.not(ux.zero);
+        let neg = b.and(ux.sign, nz);
+        let r = b.select(neg, dn, r);
+        let inf = self.signed(b, ux.sign, self.inf_bits());
+        let r = b.select(ux.zero, inf, r);
+        let r = b.select(ux.nan, nan, r);
+        let nn = b.not(ux.nan);
+        let negnum = b.and(neg, nn);
+        fl.add(b, negnum, IOC);
+        let dz = b.and(ux.zero, nn);
+        fl.add(b, dz, DZC);
+        (r, fl.value(b))
+    }
+
+    /// `FPRecipStep` (`2 - x * y`) or `FPRSqrtStep` (`(3 - x * y) / 2`)
+    /// when `rsqrt`, each step rounded, an infinity times a zero giving a
+    /// product of +0.
+    pub fn step(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        y: Value,
+        rsqrt: bool,
+        m: Mode,
+    ) -> (Value, Value) {
+        let mut fl = Flags::new();
+        let ux = self.unpack(b, x, m, &mut fl);
+        let uy = self.unpack(b, y, m, &mut fl);
+        let (any_nan, nan) = self.nans(b, &[&ux, &uy], m, &mut fl);
+        let a = b.and(ux.inf, uy.zero);
+        let c = b.and(ux.zero, uy.inf);
+        let special = b.or(a, c);
+        let (p, pf) = self.mul(b, x, y, m);
+        let pz = self.k(b, 0);
+        let p = b.select(special, pz, p);
+        let z32 = k32(b, 0);
+        let pf = b.select(special, z32, pf);
+        let base = match (self.w, rsqrt) {
+            (32, false) => 0x4000_0000,
+            (32, true) => 0x4040_0000,
+            (_, false) => 0x4000_0000_0000_0000,
+            (_, true) => 0x4008_0000_0000_0000,
+        };
+        let kb = self.k(b, base);
+        let (r, sf) = self.add(b, kb, p, true, m);
+        let (r, hf) = if rsqrt {
+            let half = self.k(
+                b,
+                if self.w == 32 {
+                    0x3f00_0000
+                } else {
+                    0x3fe0_0000_0000_0000
+                },
+            );
+            self.mul(b, r, half, m)
+        } else {
+            (r, z32)
+        };
+        let nn = b.not(any_nan);
+        let f = b.or(pf, sf);
+        let f = b.or(f, hf);
+        let f = b.select(nn, f, z32);
+        fl.merge(b, f);
+        let r = b.select(any_nan, nan, r);
+        (r, fl.value(b))
+    }
+}
+
+/// `RecipEstimate` without increased precision: the 9-bit estimate for the
+/// 64-bit index `a` (256 to 511).
+fn recip_est9(b: &mut Builder, a: Value) -> Value {
+    let one = b.konst(Width::W64, 1);
+    let a2 = b.bin(BinOp::Shl, a, one);
+    let a2 = b.or(a2, one);
+    let num = b.konst(Width::W64, 1 << 19);
+    let q = b.bin(BinOp::UDiv, num, a2);
+    let q = b.add(q, one);
+    b.bin(BinOp::LShr, q, one)
+}
+
+/// `RecipSqrtEstimate` without increased precision: the 9-bit estimate for
+/// the 64-bit index `a` (128 to 511), the model's search for the largest
+/// `b` with `a * (b + 1)^2 < 2^28` done as a binary search.
+fn rsqrt_est9(b: &mut Builder, a: Value) -> Value {
+    let one = b.konst(Width::W64, 1);
+    let k256 = b.konst(Width::W64, 256);
+    let small = b.cmp(CmpOp::Ult, a, k256);
+    let a_s = b.bin(BinOp::Shl, a, one);
+    let a_s = b.or(a_s, one);
+    let not1 = b.konst(Width::W64, u128::from(!1u64));
+    let a_l = b.and(a, not1);
+    let a_l = b.add(a_l, one);
+    let a_l = b.bin(BinOp::Shl, a_l, one);
+    let a2 = b.select(small, a_s, a_l);
+    let mut lo = b.konst(Width::W64, 512);
+    let mut hi = b.konst(Width::W64, 1023);
+    let limit = b.konst(Width::W64, 1 << 28);
+    for _ in 0..10 {
+        let sum = b.add(lo, hi);
+        let mid = b.bin(BinOp::LShr, sum, one);
+        let m1 = b.add(mid, one);
+        let sq = b.bin(BinOp::Mul, m1, m1);
+        let prod = b.bin(BinOp::Mul, a2, sq);
+        let below = b.cmp(CmpOp::Ult, prod, limit);
+        let next_lo = b.add(mid, one);
+        lo = b.select(below, next_lo, lo);
+        hi = b.select(below, hi, mid);
+    }
+    let r = b.add(lo, one);
+    b.bin(BinOp::LShr, r, one)
+}
+
+/// `UnsignedRecipEstimate` of the 32-bit `x`.
+pub fn urecpe(b: &mut Builder, x: Value) -> Value {
+    unsigned_estimate(b, x, false)
+}
+
+/// `UnsignedRSqrtEstimate` of the 32-bit `x`.
+pub fn ursqrte(b: &mut Builder, x: Value) -> Value {
+    unsigned_estimate(b, x, true)
+}
+
+fn unsigned_estimate(b: &mut Builder, x: Value, rsqrt: bool) -> Value {
+    let x64 = b.zext(x, Width::W64);
+    let k23 = b.konst(Width::W64, 23);
+    let a = b.bin(BinOp::LShr, x64, k23);
+    let est = if rsqrt {
+        rsqrt_est9(b, a)
+    } else {
+        recip_est9(b, a)
+    };
+    let r = b.bin(BinOp::Shl, est, k23);
+    let r = b.trunc(r, Width::W32);
+    let kt = b.konst(Width::W64, if rsqrt { 30 } else { 31 });
+    let top = b.bin(BinOp::LShr, x64, kt);
+    let z = b.konst(Width::W64, 0);
+    let small = b.cmp(CmpOp::Eq, top, z);
+    let ones = b.konst(Width::W32, 0xffff_ffff);
+    b.select(small, ones, r)
 }

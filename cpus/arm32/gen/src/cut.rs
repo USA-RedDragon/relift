@@ -238,6 +238,10 @@ impl Stage for Arm32 {
         "st.fpscr(",
     ];
 
+    fn merge_arms() -> bool {
+        CONFIG.with(|c| c.borrow().v7)
+    }
+
     fn setup(g: &mut Gen<'_, Arm32>) {
         CONFIG.with(|c| {
             let c = c.borrow();
@@ -320,6 +324,7 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v6_CPS" | "__v6_ReturnFrom" if g.cpu.v6 => "PSR",
         "__v7_Barrier" if g.cpu.v6 => "CP",
         "__v7_InIT" | "__v7_LastInIT" | "__v7_IT" if g.cpu.v7 => "IT",
+        "__v7_DIn" | "__v7_SetQC" if g.cpu.v7 => "VFP",
         "__v6_SRead" | "__v6_SSet" | "__v6_DRead" | "__v6_DSet" | "__v6_FPSCR"
         | "__v6_SetFPSCR" | "__v6_FPEXC" | "__v6_SetFPEXC" | "__v6_VecLen" | "__v6_VecReg"
         | "__v6_VecRegM"
@@ -330,6 +335,22 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "FPAdd" | "FPSub" | "FPMul" | "FPDiv" | "FPSqrt" | "FPCompare" | "FPConvert__1"
         | "FPToFixed" | "FixedToFP"
             if g.cpu.v6 =>
+        {
+            g.used_cut.insert("FP");
+            return vfp_op(g, name, a).map(Some);
+        }
+        "FPMax"
+        | "FPMin"
+        | "FPCompareEQ"
+        | "FPCompareGE"
+        | "FPCompareGT"
+        | "FPRecipStep"
+        | "FPRSqrtStep"
+        | "FPRecipEstimate"
+        | "FPRSqrtEstimate"
+        | "UnsignedRecipEstimate"
+        | "UnsignedRSqrtEstimate"
+            if g.cpu.v7 =>
         {
             g.used_cut.insert("FP");
             return vfp_op(g, name, a).map(Some);
@@ -411,6 +432,15 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             V::Bool(true)
         }
         "__v7_InIT" => g.st(K::Bool, "st.in_it()", 0),
+        "__v7_DIn" => {
+            let n = reg_no(&a[0])?;
+            g.dy(K::Bits(64), format!("st.d_in(b, {n})"))
+        }
+        "__v7_SetQC" => {
+            let gd = g.gd();
+            g.effect(format!("st.set_qc(b, {gd});"));
+            V::Unit
+        }
         "__v7_LastInIT" => g.st(K::Bool, "st.last_in_it()", 0),
         "__v7_IT" => {
             let x = static_u32(g, &a[0])?;
@@ -727,23 +757,40 @@ fn flag(v: &V, what: &str) -> R<bool> {
     }
 }
 
+/// The Standard FPSCR value of the Advanced SIMD step functions, which
+/// take no FPSCR argument: DN and FZ set, round to nearest.
+const STANDARD_FPSCR: u128 = 0x0300_0000;
+
 /// The floating-point cut: `rt::St::vfp` computes the function for the
 /// FPSCR value the instruction passes and ORs the cumulative bits it
 /// raises into FPSCR (under the instruction's condition). Half precision
-/// (the model's size 01 forms) is UNDEFINED on the VFP11.
+/// (the model's size 01 forms) is UNDEFINED on the VFP11; ARMv7 has the
+/// half-precision conversions (`FPConvert` to and from 16 bits) and no
+/// other half-precision arithmetic.
 fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
-    if name != "FixedToFP" && a.first().and_then(|v| v.width()) == Some(16) {
+    let convert16 = g.cpu.v7 && name == "FPConvert__1";
+    if !convert16 && name != "FixedToFP" && a.first().and_then(|v| v.width()) == Some(16) {
         g.throw("Undefined")?;
         let out = if name == "FPCompare" { 4 } else { 16 };
         return Ok(V::Bits(out, 0));
     }
+    if g.cpu.v7 && a.first().and_then(|v| v.width()) == Some(8) {
+        g.throw("Undefined")?;
+        return Ok(if name.starts_with("FPCompare") {
+            V::Bool(false)
+        } else {
+            V::Bits(8, 0)
+        });
+    }
     let width = |v: &V| -> R<u32> {
         match v.width() {
             Some(w @ (32 | 64)) => Ok(w),
+            Some(16) if convert16 => Ok(16),
             w => fail(format!("{name} on {w:?} bits")),
         }
     };
     let mut xs = Vec::new();
+    let standard = V::Bits(32, STANDARD_FPSCR);
     let (op, w, out, nops, fpscr) = match name {
         "FPAdd" | "FPSub" | "FPMul" | "FPDiv" => {
             let op = match name {
@@ -759,6 +806,39 @@ fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
             let w = width(&g.bitify(&a[0])?)?;
             ("Sqrt".into(), w, w, 1, &a[1])
         }
+        "FPMax" | "FPMin" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let op = if name == "FPMax" { "Max" } else { "Min" };
+            (op.to_string(), w, w, 2, &a[2])
+        }
+        "FPCompareEQ" | "FPCompareGE" | "FPCompareGT" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let op = match name {
+                "FPCompareEQ" => "CmpEq",
+                "FPCompareGE" => "CmpGe",
+                _ => "CmpGt",
+            };
+            (op.to_string(), w, 1, 2, &a[2])
+        }
+        "FPRecipEstimate" | "FPRSqrtEstimate" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let op = if name == "FPRecipEstimate" {
+                "RecipEstimate"
+            } else {
+                "RSqrtEstimate"
+            };
+            (op.to_string(), w, w, 1, &a[1])
+        }
+        "FPRecipStep" | "FPRSqrtStep" | "UnsignedRecipEstimate" | "UnsignedRSqrtEstimate" => {
+            let w = width(&g.bitify(&a[0])?)?;
+            let (op, nops) = match name {
+                "FPRecipStep" => ("RecipStep", 2),
+                "FPRSqrtStep" => ("RSqrtStep", 2),
+                "UnsignedRecipEstimate" => ("URecipEstimate", 1),
+                _ => ("URSqrtEstimate", 1),
+            };
+            (op.to_string(), w, w, nops, &standard)
+        }
         "FPCompare" => {
             let w = width(&g.bitify(&a[0])?)?;
             let signal = flag(&a[2], "FPCompare signal")?;
@@ -767,14 +847,17 @@ fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
         "FPConvert__1" => {
             let w = width(&g.bitify(&a[0])?)?;
             let to = g.cint(&a[2])? as u32;
-            if to == 16 {
+            if to == 16 && !convert16 {
                 g.throw("Undefined")?;
                 return Ok(V::Bits(16, 0));
             }
             (format!("Convert({to})"), w, to, 1, &a[1])
         }
         "FPToFixed" | "FixedToFP" => {
-            let fbits = g.cint(&a[1])? as u32;
+            let fbits = match &a[1] {
+                V::S(K::Int, e, _) if g.cpu.v7 => format!("{e} as u32"),
+                v => format!("{}", g.cint(v)? as u32),
+            };
             let unsigned = flag(&a[2], "signedness")?;
             let r = match &a[4] {
                 V::Enum(_, i) => g.m.enums["FPRounding"][*i].as_str(),
@@ -790,7 +873,7 @@ fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
             let to = g.cint(&a[5])? as u32;
             let x = g.bitify(&a[0])?;
             let xw = x.width().unwrap_or(0);
-            let fixed = fbits != 0 || nearest || to == 16 || xw == 16;
+            let fixed = fbits != "0" || nearest || to == 16 || xw == 16;
             if to == 16 && name == "FixedToFP" {
                 g.throw("Undefined")?;
                 return Ok(V::Bits(16, 0));
@@ -850,17 +933,22 @@ fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
     }
     let f = fpscr_arg(g, fpscr)?;
     let gd = g.gd();
+    let k = if out == 1 { K::Bool } else { K::Bits(out) };
     let call = format!(
         "st.vfp(b, rt::VfpOp::{op}, {w}, &[{}], {f}, {gd})",
         xs.join(", ")
     );
     if g.guard.dead {
-        return Ok(V::Bits(out, 0));
+        return Ok(if out == 1 {
+            V::Bool(false)
+        } else {
+            V::Bits(out, 0)
+        });
     }
     Ok(match g.guard.s.clone() {
-        None => g.dy(K::Bits(out), call),
+        None => g.dy(k, call),
         Some((s, _)) => g.dy(
-            K::Bits(out),
+            k,
             format!("if {s} {{ {call} }} else {{ b.konst(Width::new({out}), 0) }}"),
         ),
     })

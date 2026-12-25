@@ -108,6 +108,28 @@ pub enum VfpOp {
         /// Round to nearest, ties to even (else by FPSCR.RMode).
         nearest: bool,
     },
+    /// `FPMax`.
+    Max,
+    /// `FPMin`.
+    Min,
+    /// `FPCompareEQ`, as one bit.
+    CmpEq,
+    /// `FPCompareGE`, as one bit.
+    CmpGe,
+    /// `FPCompareGT`, as one bit.
+    CmpGt,
+    /// `FPRecipEstimate`.
+    RecipEstimate,
+    /// `FPRSqrtEstimate`.
+    RSqrtEstimate,
+    /// `FPRecipStep` (Standard FPSCR value).
+    RecipStep,
+    /// `FPRSqrtStep` (Standard FPSCR value).
+    RSqrtStep,
+    /// `UnsignedRecipEstimate`.
+    URecipEstimate,
+    /// `UnsignedRSqrtEstimate`.
+    URSqrtEstimate,
 }
 
 /// Where a branch goes.
@@ -745,6 +767,24 @@ impl St {
         self.set(b, regs::FPSCR_STAT, s, g);
     }
 
+    /// D register `n` as the instruction found it (an Advanced SIMD
+    /// instruction's `Din`).
+    pub fn d_in(&mut self, b: &mut Builder, n: u32) -> Value {
+        if n >= 32 {
+            return b.konst(Width::W64, 0);
+        }
+        b.get(regs::d(n))
+    }
+
+    /// Sets FPSCR.QC (a saturation, ARMv7) when `g` is 1 (always without
+    /// `g`).
+    pub fn set_qc(&mut self, b: &mut Builder, g: Option<Value>) {
+        let old = self.get(b, regs::FPSCR_STAT);
+        let k = b.konst(Width::W32, u128::from(V7_QC));
+        let new = b.or(old, k);
+        self.set(b, regs::FPSCR_STAT, new, g);
+    }
+
     /// FPEXC, by the runtime's `arm.fpexc_read` hook.
     pub fn fpexc(&mut self, b: &mut Builder) -> Value {
         b.intrinsic("arm.fpexc_read", &[], Some(Width::W32))
@@ -824,6 +864,17 @@ impl St {
                 let m = m.toward_zero(b);
                 f.to_fixed(b, args[0], signed, fbits, size, m)
             }
+            VfpOp::Max => f.max_min(b, args[0], args[1], true, m),
+            VfpOp::Min => f.max_min(b, args[0], args[1], false, m),
+            VfpOp::CmpEq => f.compare_op(b, args[0], args[1], 0, m),
+            VfpOp::CmpGe => f.compare_op(b, args[0], args[1], 1, m),
+            VfpOp::CmpGt => f.compare_op(b, args[0], args[1], 2, m),
+            VfpOp::RecipEstimate => f.recip_estimate(b, args[0], m),
+            VfpOp::RSqrtEstimate => f.rsqrt_estimate(b, args[0], m),
+            VfpOp::RecipStep => f.step(b, args[0], args[1], false, m),
+            VfpOp::RSqrtStep => f.step(b, args[0], args[1], true, m),
+            VfpOp::URecipEstimate => (super::vfp::urecpe(b, args[0]), b.konst(Width::W32, 0)),
+            VfpOp::URSqrtEstimate => (super::vfp::ursqrte(b, args[0]), b.konst(Width::W32, 0)),
             VfpOp::FromFixed {
                 signed,
                 fbits,

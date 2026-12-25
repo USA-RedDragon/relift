@@ -36,9 +36,22 @@ is VFPv3-D32: D0 to D31, the fixed-point VCVT (rounding from fixed point
 by FPSCR.RMode, the ARMv7 rule), user-mode VMRS and VMSR of FPSCR only
 (FPSID, MVFR0, MVFR1 and FPEXC are UNDEFINED at PL0), FPSCR.QC and AHP
 kept, and the short vectors as on ARMv6K (the Cortex-A9's MVFR0.ShortVecs
-is 1). Not
-generated yet: LDRD (literal) in Thumb, the privileged RFE, SRS and CPS
-forms, the half-precision conversions and Advanced SIMD.
+is 1). Advanced SIMD (NEON v1) comes from the model's A32 condition-1111 and T32 clauses:
+Q registers are D register pairs, an instruction's inputs (`Din`, `Qin`)
+are the values before it (`st.d_in`), a saturation sets FPSCR.QC
+(`st.set_qc`), the floating-point lane operations take the Standard
+FPSCR value the model passes (flush to zero, default NaN, round to
+nearest), and the estimates and steps (`FPRecipEstimate`,
+`FPRSqrtEstimate`, `FPRecipStep`, `FPRSqrtStep`, `UnsignedRecipEstimate`,
+`UnsignedRSqrtEstimate`), `FPMax`, `FPMin` and the comparisons are cut
+functions computed by `lift::vfp` as the model defines them. Element and
+structure accesses take any address; a register list or table past D31,
+and VSWP, VTRN, VUZP or VZIP with one register for both operands, are
+UNPREDICTABLE (refused). The shift counts and fraction bits are run-time
+values of the word, and the V7 templates merge split arms with the same
+code, so a template splits only where the operation differs. Not generated yet: LDRD (literal) in
+Thumb, the privileged RFE, SRS and CPS forms and the half-precision
+conversions; fused multiply-add is not on the Cortex-A9.
 
 ## The overlays
 
