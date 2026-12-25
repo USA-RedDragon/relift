@@ -9,7 +9,7 @@ use relift_analyze::{Insn, Progress, discover_with};
 use relift_cpu_arm64::cpu::{Cpu, Va};
 use relift_cpu_arm64::decode::Features;
 use relift_cpu_arm64::frontend::Arm64;
-use relift_cpu_x86::X64;
+use relift_cpu_x86::{X64, X86};
 use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Module};
 use relift_ir::Op;
@@ -33,15 +33,29 @@ pub trait Target: Frontend + Sync {
     fn as_frontend(&self) -> &(dyn Frontend + Sync);
 }
 
+/// The first eight bytes of the x86 instruction at `pc`, big-endian.
+fn x86_raw(module: &Module, pc: u64) -> u64 {
+    module.bytes_at(pc).map_or(0, |b| {
+        let mut w = [0u8; 8];
+        let n = b.len().min(8);
+        w[..n].copy_from_slice(&b[..n]);
+        u64::from_be_bytes(w)
+    })
+}
+
 impl Target for X64 {
-    /// The first eight bytes of the instruction, big-endian.
     fn raw(&self, module: &Module, pc: u64) -> u64 {
-        module.bytes_at(pc).map_or(0, |b| {
-            let mut w = [0u8; 8];
-            let n = b.len().min(8);
-            w[..n].copy_from_slice(&b[..n]);
-            u64::from_be_bytes(w)
-        })
+        x86_raw(module, pc)
+    }
+
+    fn as_frontend(&self) -> &(dyn Frontend + Sync) {
+        self
+    }
+}
+
+impl Target for X86 {
+    fn raw(&self, module: &Module, pc: u64) -> u64 {
+        x86_raw(module, pc)
     }
 
     fn as_frontend(&self) -> &(dyn Frontend + Sync) {
@@ -66,9 +80,11 @@ impl Target for Arm64 {
 pub fn frontend(isa: Isa) -> &'static dyn Target {
     static X: X64 = X64::WIN64;
     static A: Arm64 = Arm64 { cpu: ARM64_CPU };
+    static I: X86 = X86;
     match isa {
         Isa::X64 => &X,
         Isa::Arm64 => &A,
+        Isa::X86 => &I,
     }
 }
 
@@ -471,5 +487,23 @@ mod tests {
         assert_eq!(l.instructions, 2);
         assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
         assert_eq!(frontend(Isa::Arm64).as_frontend().granule(), 4);
+    }
+
+    /// An i386 image lifts with the IA-32 frontend: its entry, the
+    /// function its relocated data points at and its `/SAFESEH` handler
+    /// are found, every instruction lifts, and the last two escape.
+    #[test]
+    fn an_i386_image_lifts_with_the_ia32_frontend() {
+        use crate::program::tests::{I386_CODE, i386_pe};
+        let img = Image::parse("a.exe", i386_pe(&I386_CODE, 6, 9)).expect("parses");
+        let l = lift_module(&img, 0, [0; 32], &|_, _| {});
+        assert_eq!(
+            l.entries.iter().copied().collect::<Vec<_>>(),
+            [0x40_1000, 0x40_1006, 0x40_1009]
+        );
+        assert_eq!(l.instructions, 5);
+        assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
+        assert!(l.escaping.contains(&0x40_1006) && l.escaping.contains(&0x40_1009));
+        assert!(!l.files.is_empty());
     }
 }

@@ -8,8 +8,19 @@ use std::collections::BTreeSet;
 use relift_guest::{Module, Pad, Root, RootKind, Section, SectionKind};
 use relift_objfile::pe::{self, Pe};
 
-/// `IMAGE_REL_BASED_DIR64`.
-const REL_DIR64: u8 = 10;
+/// The address a base relocation of type `ty` at offset `o` of `bytes`
+/// holds, with its size in bytes: 8 for `IMAGE_REL_BASED_DIR64`, 4 for
+/// `IMAGE_REL_BASED_HIGHLOW` (a 32-bit image's).
+fn reloc_value(bytes: &[u8], o: usize, ty: u8) -> Option<(u64, usize)> {
+    let n = match ty {
+        pe::REL_DIR64 => 8,
+        pe::REL_HIGHLOW => 4,
+        _ => return None,
+    };
+    let mut w = [0u8; 8];
+    w[..n].copy_from_slice(bytes.get(o..o.checked_add(n)?)?);
+    Some((u64::from_le_bytes(w), n))
+}
 
 /// One module of the program: the `.exe` or one of its own DLLs.
 #[derive(Clone, Debug)]
@@ -29,6 +40,9 @@ pub enum Isa {
     X64,
     /// A64 (`IMAGE_FILE_MACHINE_ARM64`), Windows on Arm.
     Arm64,
+    /// IA-32 (`IMAGE_FILE_MACHINE_I386`), a 32-bit program that runs under
+    /// WoW64.
+    X86,
 }
 
 impl Image {
@@ -36,13 +50,20 @@ impl Image {
     ///
     /// # Errors
     ///
-    /// Not a PE32+ image, or neither x86-64 nor ARM64 code.
+    /// Not a PE image, or neither x86-64 nor ARM64 code in a PE32+ image
+    /// nor i386 code in a PE32 image.
     pub fn parse(name: &str, file: Vec<u8>) -> Result<Image, String> {
         let pe = Pe::parse(&file).map_err(|e| format!("{name}: {e}"))?;
-        if pe.machine != pe::MACHINE_AMD64 && pe.machine != pe::MACHINE_ARM64 {
+        let fits = match pe.machine {
+            pe::MACHINE_AMD64 | pe::MACHINE_ARM64 => !pe.pe32,
+            pe::MACHINE_I386 => pe.pe32,
+            _ => false,
+        };
+        if !fits {
             return Err(format!(
-                "{name}: machine {:#06x}, relift lifts x86-64 (0x8664) and ARM64 (0xaa64) PE images",
-                pe.machine
+                "{name}: machine {:#06x} in a {} image, relift lifts x86-64 (0x8664) and ARM64 (0xaa64) PE32+ images and i386 (0x014c) PE32 images",
+                pe.machine,
+                if pe.pe32 { "PE32" } else { "PE32+" }
             ));
         }
         Ok(Image {
@@ -70,10 +91,13 @@ impl Image {
                 self.name
             ));
         }
+        if self.pe.pe32 && u32::try_from(base).is_err() {
+            return Err(format!(
+                "{}: a 32-bit image cannot move to {base:#x}",
+                self.name
+            ));
+        }
         for (rva, ty) in relocs {
-            if ty != REL_DIR64 {
-                continue;
-            }
             for s in &mut self.pe.sections {
                 let Some(off) = rva.checked_sub(s.rva) else {
                     continue;
@@ -82,25 +106,25 @@ impl Image {
                     continue;
                 }
                 let o = off as usize;
-                if let Some(w) = s.raw.get_mut(o..o + 8) {
-                    let v = u64::from_le_bytes(w.try_into().unwrap_or([0; 8]));
-                    w.copy_from_slice(&v.wrapping_add(delta).to_le_bytes());
+                if let Some((v, n)) = reloc_value(&s.raw, o, ty) {
+                    s.raw[o..o + n].copy_from_slice(&v.wrapping_add(delta).to_le_bytes()[..n]);
                     break;
                 }
             }
         }
-        let at = self.pe.opt_offset + 24;
-        self.pe.headers[at..at + 8].copy_from_slice(&base.to_le_bytes());
+        let at = self.pe.image_base_offset();
+        let n = self.pe.ptr_size() as usize;
+        self.pe.headers[at..at + n].copy_from_slice(&base.to_le_bytes()[..n]);
         self.pe.image_base = base;
         Ok(())
     }
 
     /// The instruction set of the image's code.
     pub fn isa(&self) -> Isa {
-        if self.pe.machine == pe::MACHINE_ARM64 {
-            Isa::Arm64
-        } else {
-            Isa::X64
+        match self.pe.machine {
+            pe::MACHINE_ARM64 => Isa::Arm64,
+            pe::MACHINE_I386 => Isa::X86,
+            _ => Isa::X64,
         }
     }
 
@@ -119,12 +143,36 @@ impl Image {
 
     /// The x64 exception table: the entries whose `UNWIND_INFO` this
     /// image's handlers, chains and landing pads are read from. An ARM64
-    /// image's table has another format and gives none here.
+    /// image's table has another format and a 32-bit image has none (its
+    /// handlers are registered at run time on the FS:\[0\] chain), so
+    /// neither gives any here.
     fn x64_functions(&self) -> Vec<pe::RuntimeFunction> {
         match self.isa() {
             Isa::X64 => self.pe.runtime_functions(),
-            Isa::Arm64 => Vec::new(),
+            Isa::Arm64 | Isa::X86 => Vec::new(),
         }
+    }
+
+    /// The handlers a 32-bit image's `/SAFESEH` table names, as virtual
+    /// addresses: the only functions of the image the system's dispatcher
+    /// calls as handlers of FS:\[0\] frames.
+    pub fn safe_seh_handlers(&self) -> Vec<u64> {
+        self.pe
+            .safe_seh_handlers()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|rva| self.base() + u64::from(rva))
+            .collect()
+    }
+
+    /// The values the image's base relocations patch in `bytes` (the
+    /// image as laid out): the addresses its relocated data holds.
+    fn relocated_values(&self, bytes: &[u8]) -> Vec<u64> {
+        self.pe
+            .relocations()
+            .into_iter()
+            .filter_map(|(rva, ty)| reloc_value(bytes, rva as usize, ty).map(|(v, _)| v))
+            .collect()
     }
 
     /// The language handlers the exception table names: `(UNWIND_INFO RVA,
@@ -483,14 +531,8 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
     }
     out.extend(scope_handlers(img).into_iter().map(|(_, va)| va));
     out.extend(cpp_funclets(img, &bytes));
-    for (rva, ty) in pe.relocations() {
-        let o = rva as usize;
-        if ty == REL_DIR64
-            && let Some(w) = bytes.get(o..o + 8)
-        {
-            out.insert(u64::from_le_bytes(w.try_into().unwrap_or([0; 8])));
-        }
-    }
+    out.extend(img.safe_seh_handlers());
+    out.extend(img.relocated_values(&bytes));
     out.retain(|&a| img.is_code(a));
     out
 }
@@ -582,15 +624,11 @@ pub fn module(img: &Image) -> Module {
     for addr in cpp_funclets(img, &bytes) {
         add(addr, RootKind::Pointer, None);
     }
-    for (rva, ty) in pe.relocations() {
-        if ty != REL_DIR64 {
-            continue;
-        }
-        let o = rva as usize;
-        if let Some(w) = bytes.get(o..o + 8) {
-            let v = u64::from_le_bytes(w.try_into().unwrap_or([0; 8]));
-            add(v, RootKind::Pointer, None);
-        }
+    for addr in img.safe_seh_handlers() {
+        add(addr, RootKind::Pointer, None);
+    }
+    for v in img.relocated_values(&bytes) {
+        add(v, RootKind::Pointer, None);
     }
     roots.sort_by_key(|r| (r.addr, r.kind));
     roots.dedup_by_key(|r| r.addr);
@@ -689,6 +727,106 @@ pub(crate) mod tests {
         assert_eq!(m.roots.first().map(|r| r.addr), Some(0x1_4000_1000));
         assert!(img.handlers().is_empty());
         assert!(chained_fragments(&img).is_empty());
+    }
+
+    /// An i386 PE32 (base 0x40_0000) whose code section at RVA 0x1000
+    /// holds `code` with the entry point at its start, a data section at
+    /// RVA 0x2000 whose first word is the address of the code at
+    /// `0x1000 + pointer` (a `HIGHLOW` relocation), and a `/SAFESEH` table
+    /// naming the code at `0x1000 + handler`.
+    pub(crate) fn i386_pe(code: &[u8], pointer: u32, handler: u32) -> Vec<u8> {
+        let mut f = vec![0u8; 0x600];
+        f[0] = b'M';
+        f[1] = b'Z';
+        f[0x3C] = 0x80;
+        f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let fh = 0x84;
+        f[fh..fh + 2].copy_from_slice(&pe::MACHINE_I386.to_le_bytes());
+        f[fh + 2..fh + 4].copy_from_slice(&2u16.to_le_bytes());
+        f[fh + 16..fh + 18].copy_from_slice(&224u16.to_le_bytes());
+        f[fh + 18..fh + 20].copy_from_slice(&0x0102u16.to_le_bytes());
+        let o = fh + 20;
+        let put =
+            |f: &mut Vec<u8>, at: usize, v: u32| f[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        f[o..o + 2].copy_from_slice(&0x10Bu16.to_le_bytes());
+        put(&mut f, o + 16, 0x1000);
+        put(&mut f, o + 28, 0x40_0000);
+        put(&mut f, o + 32, 0x1000);
+        put(&mut f, o + 36, 0x200);
+        put(&mut f, o + 56, 0x3000);
+        put(&mut f, o + 60, 0x200);
+        put(&mut f, o + 92, 16);
+        put(&mut f, o + 96 + 8 * pe::dir::BASERELOC, 0x2100);
+        put(&mut f, o + 100 + 8 * pe::dir::BASERELOC, 12);
+        put(&mut f, o + 96 + 8 * pe::dir::LOAD_CONFIG, 0x2140);
+        put(&mut f, o + 100 + 8 * pe::dir::LOAD_CONFIG, 0x48);
+        let st = o + 224;
+        for (i, (name, rva, off, ch)) in [
+            (&b".text"[..], 0x1000u32, 0x200u32, 0x6000_0020u32),
+            (&b".data"[..], 0x2000, 0x400, 0xC000_0040),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let s = st + 40 * i;
+            f[s..s + name.len()].copy_from_slice(name);
+            put(&mut f, s + 8, 0x200);
+            put(&mut f, s + 12, rva);
+            put(&mut f, s + 16, 0x200);
+            put(&mut f, s + 20, off);
+            put(&mut f, s + 36, ch);
+        }
+        f[0x200..0x200 + code.len()].copy_from_slice(code);
+        let data = |rva: u32| 0x400 + (rva - 0x2000) as usize;
+        put(&mut f, data(0x2000), 0x40_1000 + pointer);
+        put(&mut f, data(0x2100), 0x2000);
+        put(&mut f, data(0x2104), 12);
+        put(&mut f, data(0x2108), 0x3000);
+        put(&mut f, data(0x2140), 0x48);
+        put(&mut f, data(0x2180), 0x40_2190);
+        put(&mut f, data(0x2184), 1);
+        put(&mut f, data(0x2190), 0x1000 + handler);
+        f
+    }
+
+    /// `mov eax, 1; ret`, then `xor eax, eax; ret` and `ret`.
+    pub(crate) const I386_CODE: [u8; 10] = [0xB8, 1, 0, 0, 0, 0xC3, 0x31, 0xC0, 0xC3, 0xC3];
+
+    #[test]
+    fn an_i386_image_is_read_as_x86_with_its_pointers_and_safeseh_handlers_as_roots() {
+        let img = Image::parse("a.exe", i386_pe(&I386_CODE, 6, 9)).expect("parses");
+        assert_eq!(img.isa(), Isa::X86);
+        assert_eq!(img.base(), 0x40_0000);
+        assert_eq!(img.safe_seh_handlers(), [0x40_1009]);
+        let roots: Vec<u64> = module(&img).roots.iter().map(|r| r.addr).collect();
+        assert_eq!(roots, [0x40_1000, 0x40_1006, 0x40_1009]);
+        assert_eq!(
+            escapes(&img).into_iter().collect::<Vec<_>>(),
+            [0x40_1000, 0x40_1006, 0x40_1009]
+        );
+        assert!(img.handlers().is_empty());
+        assert!(chained_fragments(&img).is_empty());
+    }
+
+    #[test]
+    fn rebasing_an_i386_image_moves_its_highlow_relocations_and_base() {
+        let mut img = Image::parse("a.dll", i386_pe(&I386_CODE, 6, 9)).expect("parses");
+        img.rebase(0x1000_0000).expect("moves");
+        let data = img.pe.sections[1].raw[..4].try_into().expect("word");
+        assert_eq!(u32::from_le_bytes(data), 0x1000_1006);
+        let at = img.pe.image_base_offset();
+        assert_eq!(img.pe.headers[at..at + 4], 0x1000_0000u32.to_le_bytes());
+        assert_eq!(img.pe.headers[at + 4..at + 8], [0x00, 0x10, 0, 0]);
+        assert_eq!(module(&img).roots[1].addr, 0x1000_1006);
+        assert!(img.rebase(0x1_0000_0000).is_err());
+    }
+
+    #[test]
+    fn an_x64_machine_in_a_pe32_image_is_refused() {
+        let mut f = i386_pe(&I386_CODE, 0, 0);
+        f[0x84..0x86].copy_from_slice(&pe::MACHINE_AMD64.to_le_bytes());
+        let e = Image::parse("t.exe", f).expect_err("x64 code needs PE32+");
+        assert!(e.contains("0x8664 in a PE32 image"), "{e}");
     }
 
     #[test]
