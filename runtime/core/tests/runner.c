@@ -121,6 +121,57 @@ const char *t_tmpdir(void)
 }
 #endif
 
+#if defined(_WIN32)
+int t_remove_tree(const char *path)
+{
+    char pattern[MAX_PATH * 2];
+    snprintf(pattern, sizeof pattern, "%s\\*", path);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return -1;
+    int rc = 0;
+    do {
+        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
+            continue;
+        char child[MAX_PATH * 2];
+        snprintf(child, sizeof child, "%s\\%s", path, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ? t_remove_tree(child) != 0 : !RemoveDirectoryA(child))
+                rc = -1;
+        } else if (!DeleteFileA(child) && (SetFileAttributesA(child, FILE_ATTRIBUTE_NORMAL), !DeleteFileA(child))) {
+            rc = -1;
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    if (!RemoveDirectoryA(path))
+        rc = -1;
+    return rc;
+}
+#else
+int t_remove_tree(const char *path)
+{
+    DIR *d = opendir(path);
+    if (!d)
+        return -1;
+    int rc = 0;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+            continue;
+        char child[4096];
+        struct stat st;
+        snprintf(child, sizeof child, "%s/%s", path, e->d_name);
+        if (lstat(child, &st) != 0)
+            rc = -1;
+        else if (S_ISDIR(st.st_mode) ? t_remove_tree(child) != 0 : unlink(child) != 0)
+            rc = -1;
+    }
+    closedir(d);
+    return rmdir(path) == 0 ? rc : -1;
+}
+#endif
+
 static bool temp_path(char *path, size_t size, const char *base, const char *tmpl)
 {
     int n = snprintf(path, size, "%s/%s", base, tmpl);

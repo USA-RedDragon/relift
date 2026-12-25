@@ -49,6 +49,8 @@ const char *t_tmpdir(void);
 /** @brief Creates a private fixture directory; tmpl is a basename ending in XXXXXX. */
 bool t_mkdtemp(char *path, size_t size, const char *tmpl);
 bool t_fixture_mkdtemp(char *path, size_t size, const char *tmpl);
+/** @brief Removes a directory and everything under it; 0 on success. */
+int t_remove_tree(const char *path);
 /** @brief Creates a private fixture file; tmpl is a basename ending in XXXXXX. */
 int t_mkstemp(char *path, size_t size, const char *tmpl);
 

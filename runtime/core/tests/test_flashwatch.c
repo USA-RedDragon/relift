@@ -7,7 +7,6 @@
 
 #include "flashwatch.h"
 
-#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,20 +30,10 @@ static bool exists(const char *path)
     return stat(path, &st) == 0;
 }
 
-/** @brief Removes one entry of the scratch tree (system() is not available on iOS). */
-static int remove_entry(const char *path, const struct stat *sb, int type, struct FTW *ftw)
-{
-    (void)sb;
-    (void)type;
-    (void)ftw;
-    return remove(path);
-}
-
 TEST(flashwatch_writes_a_one_frame_flash_and_not_a_cut)
 {
     char dir[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(dir, sizeof dir, "%s/rl_flash_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    snprintf(dir, sizeof dir, "%s/rl_flash_XXXXXX", t_tmpdir());
     CHECK(mkdtemp(dir) != NULL);
     char spec[600];
     snprintf(spec, sizeof spec, "%s/out:10", dir);
@@ -73,5 +62,5 @@ TEST(flashwatch_writes_a_one_frame_flash_and_not_a_cut)
     CHECK_EQ(f.saved, 1);
     rl_flashwatch_close(&f);
     CHECK(!rl_flashwatch_on(&f));
-    CHECK_EQ(nftw(dir, remove_entry, 16, FTW_DEPTH | FTW_PHYS), 0);
+    CHECK_EQ(t_remove_tree(dir), 0);
 }
