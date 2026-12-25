@@ -65,7 +65,8 @@ fn original_slot(key: &str) -> bool {
         return false;
     };
     if table == "game" {
-        return matches!(field, "rom" | "program" | "disc" | "import_dir");
+        return matches!(field, "rom" | "program" | "disc" | "import_dir")
+            || (field == "disk" && crate::guests::GUESTS.iter().any(|g| g.companion));
     }
     (table == "library" || indexed(table, "library"))
         && (matches!(field, "root" | "abi" | "trust-roots") || indexed(field, "peers"))
@@ -556,6 +557,20 @@ mod original_tests {
         );
         assert!(Cli::try_parse_from(["relift", "build", "--original", "game.rom", "x"]).is_err());
         assert!(Cli::try_parse_from(["relift", "--original", "game.rom", "build"]).is_err());
+    }
+
+    #[test]
+    fn a_disk_original_is_accepted_for_a_guest_that_declares_it() {
+        let cli =
+            Cli::try_parse_from(["relift", "--original", "game.disk", "image.n64dd", "build"])
+                .unwrap();
+        assert_eq!(
+            cli.original_bindings().unwrap(),
+            BTreeMap::from([(
+                "game.disk".into(),
+                std::env::current_dir().unwrap().join("image.n64dd")
+            )])
+        );
     }
 
     #[test]
