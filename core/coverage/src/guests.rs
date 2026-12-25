@@ -235,7 +235,8 @@ pub fn check(root: &Path, guests: &[Guest]) -> Vec<String> {
 /// The CPU frontends a guest's crates depend on: the folder under `cpus/`
 /// of each `relift-cpu-*` dependency of a `Cargo.toml` under
 /// `guests/<guest>/`, sorted. With no CPU dependency, look for a frontend
-/// implemented by the guest itself.
+/// implemented by the guest itself. With no crate yet, the `cpus/*` rows of
+/// `components.tsv` mapped to the guest, the CPUs its bar already counts.
 pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
     let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
     // crate name -> path, from [workspace.dependencies] lines `name = { path = "..." }`.
@@ -284,6 +285,18 @@ pub fn cpus(root: &Path, sources: &Sources, guest: &str) -> Vec<String> {
             })
     {
         out.insert(guest.to_string());
+    }
+    if out.is_empty() {
+        let text = std::fs::read_to_string(root.join(crate::areas::COMPONENTS)).unwrap_or_default();
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            let mut f = line.split('\t');
+            if let (Some(path), Some(g)) = (f.next(), f.next())
+                && g == guest
+                && let Some(dir) = path.strip_prefix("cpus/")
+            {
+                out.insert(dir.split('/').next().unwrap_or(dir).to_string());
+            }
+        }
     }
     out.into_iter().collect()
 }
@@ -752,6 +765,26 @@ pub fn guests(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_guest_without_a_cpu_crate_names_the_cpus_its_bar_counts() {
+        let root = std::env::temp_dir().join(format!("relift-cpucol-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs/coverage")).unwrap();
+        relift_cache::write_if_changed(
+            &root.join(crate::areas::COMPONENTS),
+            "# c\npath\tguest\tarea\twhy\n\
+             cpus/m68k\tneo\tM68000 instructions\t\n\
+             runtime/cpus/m68k\tneo\tM68000 instructions\t\n\
+             cpus/z80\tother\tZ80 opcodes\t\n"
+                .as_bytes(),
+        )
+        .unwrap();
+        let sources = Sources::read(&root);
+        assert_eq!(cpus(&root, &sources, "neo"), vec!["m68k".to_string()]);
+        assert!(cpus(&root, &sources, "none").is_empty());
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn sections_fill_by_their_own_share() {
