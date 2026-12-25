@@ -1,0 +1,4 @@
+# title: V810 first halfwords per variant: 16-bit, 32-bit, format VII (sub-opcode in the second half), illegal; and decode rows
+# variant	short	long	ext	ext_subops	illegal	rows
+V810	37248	21504	1024	8192	5760	60
+Nvc	39296	21504	1024	12288	3712	66

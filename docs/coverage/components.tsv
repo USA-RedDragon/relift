@@ -50,6 +50,7 @@ cpus/sm83	gb	SM83 opcodes
 cpus/spu	ps3	CPU: SPU and PPU	
 cpus/spu	ps3	Cell SPU instructions	
 cpus/tlcs900h	ngp	TLCS-900/H opcodes	
+cpus/v810	-		the NEC V810 frontend, not yet used by a guest; it moves to the Virtual Boy and PC-FX guests' CPU areas when they land
 cpus/x86	linux	x86 opcodes	
 cpus/x86	macos	x86-64 opcodes	
 cpus/x86	windows	x86-64 opcodes	

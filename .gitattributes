@@ -66,3 +66,5 @@ guests/sms/formats/bios/*/LICENSE -text
 guests/sms/formats/bios/*/cbios.txt -text
 cpus/sh/src/decode/generated.rs linguist-generated=true
 cpus/sh/src/lift/generated.rs linguist-generated=true
+cpus/v810/src/decode/generated.rs linguist-generated=true
+cpus/v810/src/lift/generated.rs linguist-generated=true

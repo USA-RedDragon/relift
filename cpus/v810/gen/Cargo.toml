@@ -1,0 +1,18 @@
+[package]
+name = "relift-cpu-v810-gen"
+description = "Generates the NEC V810 decode table (`cpus/v810/src/decode/generated.rs`) and lifting templates (`cpus/v810/src/lift/generated.rs`) from our Sail models (`cpus/v810/sail/v810.sail` and the NVC overlay) over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-v810 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

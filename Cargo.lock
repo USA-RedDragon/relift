@@ -2251,6 +2251,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-v810"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-v810-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-v810",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-x86"
 version = "0.0.0"
 dependencies = [
