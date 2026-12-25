@@ -2053,6 +2053,7 @@ dependencies = [
  "relift-nds-stage",
  "relift-ngp-stage",
  "relift-objfile",
+ "relift-odyssey2-stage",
  "relift-patch",
  "relift-proc",
  "relift-progress",
@@ -3897,6 +3898,22 @@ dependencies = [
 [[package]]
 name = "relift-odyssey2-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-odyssey2-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-odyssey2",
+ "relift-odyssey2-analyze",
+ "relift-odyssey2-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-odyssey2-tools"

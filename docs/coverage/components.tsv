@@ -125,6 +125,7 @@ guests/flash/formats	-		SWF format reader and census: the flash guest has no lif
 guests/odyssey2/analyze	-		function discovery tool for lifting, no platform part
 guests/odyssey2/formats	odyssey2	Cartridge image	
 guests/odyssey2/guest	odyssey2	8048 (MCS-48) instructions	
+guests/odyssey2/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/odyssey2/tools	-		command line tool over the formats crate
 guests/channelf/analyze	-		function discovery tool for lifting, no platform part
 guests/channelf/formats	channelf	Cartridge image	
