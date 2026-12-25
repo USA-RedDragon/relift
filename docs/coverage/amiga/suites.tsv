@@ -1,0 +1,4 @@
+# title: Amiga and CD32 conformance suites
+# source: none fetched
+# scope: No public conformance suite for the image formats has been fetched and checked, so none is listed; the formats are tested against synthetic images. No amiga guest in relift yet.
+suite	source	license	status	runs	results	note

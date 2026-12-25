@@ -1,0 +1,31 @@
+# title: Amiga and CD32 input formats: floppy and hard disk images, filesystems, executables, ROMs and discs
+# source: ADF FAQ (Laurent Clevy); AmigaDOS Technical Reference Manual; Amiga ROM Kernel Reference Manual (Devices, Libraries); UAE extended ADF description; retrieved 2026-12-25
+# scope: The containers and on-disk structures a player's Amiga or CD32 input can be in; device behaviour (disk DMA, drive timing) belongs to the runtime tables.
+id	name	group
+adf.dd	ADF, double density (880 KiB)	Floppy images
+adf.hd	ADF, high density (1760 KiB)	Floppy images
+adf.cyl	ADF with 81 to 83 cylinders	Floppy images
+extadf.new	Extended ADF (UAE-1ADF)	Floppy images
+extadf.old	Extended ADF, old variant (UAE--ADF)	Floppy images
+dms	DMS-packed disk	Floppy images
+ipf	IPF (SPS) disk	Floppy images
+mfm.dos	AmigaDOS MFM track (trackdisk layout)	MFM
+mfm.custom	Custom-format MFM track (non-DOS sync)	MFM
+boot.block	Bootblock and checksum	Filesystems
+fs.ofs	Old File System	Filesystems
+fs.ffs	Fast File System	Filesystems
+fs.intl	International mode	Filesystems
+fs.dircache	Directory cache	Filesystems
+fs.longnames	Long-name filesystems (DOS6, DOS7)	Filesystems
+fs.links	Hard and soft links	Filesystems
+fs.bitmap	Allocation bitmap	Filesystems
+hunk.load	Hunk load file (CODE, DATA, BSS, END)	Executables
+hunk.reloc32	HUNK_RELOC32	Executables
+hunk.reloc32short	HUNK_RELOC32SHORT and HUNK_DREL32	Executables
+hunk.symbol	HUNK_SYMBOL and HUNK_DEBUG	Executables
+hunk.overlay	Overlaid load files	Executables
+hd.rdb	Hard disk image with Rigid Disk Block	Hard disks
+hd.bare	Bare partition image (HDF)	Hard disks
+rom.kickstart	Kickstart ROM identification	ROMs
+rom.extended	Extended ROM (CD32, CDTV)	ROMs
+cd.iso	CD32 and CDTV disc (ISO 9660, BIN/CUE)	Discs

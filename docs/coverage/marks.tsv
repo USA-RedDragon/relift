@@ -251,3 +251,11 @@ guests/c64/formats/src/d64.rs	coverage	c64/formats	d64.35 d64.40 d64.42 d64.erro
 guests/c64/formats/src/g64.rs	coverage	c64/formats	g64.header g64.speed g64.speedmap
 guests/c64/formats/src/gcr.rs	coverage	c64/formats	gcr.code gcr.sector
 guests/c64/formats/src/crt.rs	coverage	c64/formats	crt.header crt.chip crt.types
+guests/amiga/formats/src/adf.rs	coverage	amiga/formats	adf.dd adf.hd adf.cyl
+guests/amiga/formats/src/extadf.rs	coverage	amiga/formats	extadf.new extadf.old mfm.custom
+guests/amiga/formats/src/mfm.rs	coverage	amiga/formats	mfm.dos
+guests/amiga/formats/src/bootblock.rs	coverage	amiga/formats	boot.block
+guests/amiga/formats/src/fs.rs	coverage	amiga/formats	fs.ofs fs.ffs fs.intl fs.dircache fs.links fs.bitmap
+guests/amiga/formats/src/hunk.rs	coverage	amiga/formats	hunk.load hunk.reloc32 hunk.reloc32short hunk.symbol
+guests/amiga/formats/src/rdb.rs	coverage	amiga/formats	hd.rdb hd.bare
+guests/amiga/formats/src/kickstart.rs	coverage	amiga/formats	rom.kickstart rom.extended

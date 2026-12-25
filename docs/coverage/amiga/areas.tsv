@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of amiga feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000|M68EC020
+area	kind	table	groups
+Disks, files and ROMs	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+M68EC020 instructions (A1200, CD32)	cpu	-	-
+Graphics: Agnus, Denise and Lisa, Copper, Blitter	gpu	-	-
+Audio: Paula	audio	-	-
+Input: keyboard, mouse, joysticks, CD32 pad	input	-	-
+Hardware: CIAs, DMA, interrupts, Gayle, Akiko	registers	-	-
+Kickstart calls (HLE)	os	-	-

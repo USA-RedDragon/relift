@@ -104,6 +104,8 @@ guests/c64/formats	c64	Media images
 guests/c64/tools	-		command line tool over the formats crate
 guests/a8/formats	a8	Media images	
 guests/a8/tools	-		command line tool over the formats crate
+guests/amiga/formats	amiga	Disks, files and ROMs	
+guests/amiga/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
 guests/android/formats	android	Native ABIs	
 guests/atarist/formats	atarist	Boot, file system and program formats	

@@ -2033,6 +2033,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-amiga-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-amiga-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-amiga-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-analyze"
 version = "0.0.0"
 dependencies = [

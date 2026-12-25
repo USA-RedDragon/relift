@@ -1,0 +1,18 @@
+[package]
+name = "relift-amiga-formats"
+description = "Amiga and CD32 import formats: ADF and extended ADF floppy images, Amiga MFM tracks, OFS and FFS filesystems, the bootblock, AmigaDOS hunk executables, hard disk images with the Rigid Disk Block, and Kickstart ROM identification; reads bytes only, never ships or decrypts a ROM"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

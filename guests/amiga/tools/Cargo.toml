@@ -1,0 +1,34 @@
+[package]
+name = "relift-amiga-tools"
+description = "`relift-amiga`: `info` prints what an Amiga or CD32 input is (floppy, extended ADF, hard disk, hunk executable, ROM) as text or JSON; `files` lists a floppy's or partition's files; `cat` prints one file; `hunks` lists a load file's hunks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-amiga-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+relift-amiga-formats = { workspace = true }
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-amiga"
+path = "src/bin/relift-amiga.rs"
+test = false
