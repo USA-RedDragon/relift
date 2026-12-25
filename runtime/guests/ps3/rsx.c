@@ -58,7 +58,15 @@ enum {
     M_ELEMENT_U32 = 0x1810,
     M_VERTEX_BATCH = 0x1814,
     M_INLINE_ARRAY = 0x1818,
+    M_INDEX_OFFSET = 0x181c,
+    M_INDEX_FORMAT = 0x1820,
     M_INDEX_DRAW = 0x1824,
+    M_VTXFMT = 0x1740,
+    M_ATTR_4F = 0x1c00,
+    M_ATTR_4F_END = 0x1d00,
+    M_VP_CONST_ID = 0x1efc,
+    M_VP_CONST = 0x1f00,
+    M_VP_CONST_END = 0x1f80,
     M_SEMAPHORE_OFFSET = 0x1d6c,
     M_BACKEND_RELEASE = 0x1d70,
     M_TEXTURE_RELEASE = 0x1d74,
@@ -93,6 +101,15 @@ static struct {
     uint32_t vp_slot;
     uint32_t vp_word;
     uint32_t vp[512 * 4];
+    uint8_t written[NV4097_METHODS / 4];
+    float vp_consts[468][4];
+    uint32_t vc_word;
+    float attr[16][4];
+    uint32_t prim;
+    uint32_t *indices;
+    uint32_t count, cap;
+    uint32_t *inline_words;
+    uint32_t ninline, inline_cap;
     rl_ps3_frame_fn *frame_fn;
     void *frame_user;
     struct rl_window *window;
@@ -264,15 +281,118 @@ static void rsx_vp_upload(uint32_t data)
         g_rsx.vp[at] = data;
 }
 
-/** @brief The hook where a fragment program address lands (NV4097 shader program offset and location). */
+/** @brief The hook where a fragment program address lands (NV4097 shader program offset and location): rsx_vk.c
+ * reads the program from the address the state keeps when it draws. */
 static void rsx_fp_address(uint32_t data) { (void)data; }
 
-/** @brief The hook where a draw lands: primitive begin, vertex or index batches and inline arrays. */
+/** @brief Appends vertex index v to the draw's list. */
+static bool push_index(uint32_t v)
+{
+    if (g_rsx.count == g_rsx.cap) {
+        uint32_t cap = g_rsx.cap ? 2u * g_rsx.cap : 1024u;
+        uint32_t *p = realloc(g_rsx.indices, 4ull * cap);
+        if (!p) {
+            stop("RSX draw: out of host memory for %u indices", cap);
+            return false;
+        }
+        g_rsx.indices = p;
+        g_rsx.cap = cap;
+    }
+    g_rsx.indices[g_rsx.count++] = v;
+    return true;
+}
+
+/** @brief The indices of an index batch: count and first in data, the array at INDEX_ARRAY_ADDRESS and format. */
+static bool index_batch(uint32_t data)
+{
+    uint32_t first = data & 0xFFFFFFu, count = (data >> 24) + 1u, fmt = reg(M_INDEX_FORMAT);
+    uint32_t size = fmt & 0x10u ? 2u : 4u, ea = 0;
+    if (!surface_address(fmt & 1u ? 0xFEED0001u : 0xFEED0000u, reg(M_INDEX_OFFSET) + first * size,
+                         (uint64_t)count * size, &ea)) {
+        stop("RSX draw: the index array (offset 0x%08x, %u indices from %u) is outside its memory", reg(M_INDEX_OFFSET),
+             count, first);
+        return false;
+    }
+    const uint8_t *p = rl_ps3_mem() + ea;
+    for (uint32_t i = 0; i < count; i++, p += size)
+        if (!push_index(size == 2u ? (uint32_t)p[0] << 8 | p[1]
+                                   : (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]))
+            return false;
+    return true;
+}
+
+/** @brief Ends the primitive BEGIN_END opened: hands the draw to the Vulkan backend (rsx_vk.c). */
+static bool end_draw(void)
+{
+    uint32_t prim = g_rsx.prim;
+    g_rsx.prim = 0;
+    if (!prim)
+        return true;
+    if (g_rsx.ninline) {
+        uint32_t words = 0;
+        for (uint32_t a = 0; a < 16; a++)
+            words += (reg(M_VTXFMT + 4u * a) >> 4) & 0xFu;
+        if (!words) {
+            stop("RSX draw: an inline array with no attribute enabled");
+            return false;
+        }
+        for (uint32_t i = 0; i < g_rsx.ninline / words; i++)
+            if (!push_index(i))
+                return false;
+    }
+    rl_ps3_draw d = {.reg = g_rsx.reg, .written = g_rsx.written, .vp_slots = g_rsx.vp,
+                     .vp_consts = (const float(*)[4])g_rsx.vp_consts, .attr = (const float(*)[4])g_rsx.attr,
+                     .prim = prim, .indices = g_rsx.indices, .count = g_rsx.count,
+                     .inline_words = g_rsx.ninline ? g_rsx.inline_words : NULL, .ninline = g_rsx.ninline};
+    char why[640];
+    if (rl_ps3_rsx_vk_draw(&d, why, sizeof why) != 0) {
+        stop("%s", why);
+        return false;
+    }
+    return true;
+}
+
+/** @brief The hook where a draw lands: primitive begin and end, vertex or index batches and inline arrays. */
 static bool rsx_draw(uint32_t method, uint32_t data)
 {
-    stop("RSX draw: shader translation not yet wired (method 0x%04x data 0x%08x, primitive %u)", method, data,
-         reg(M_BEGIN_END));
-    return false;
+    if (method == M_BEGIN_END) {
+        if (!data)
+            return end_draw();
+        g_rsx.prim = data;
+        g_rsx.count = 0;
+        g_rsx.ninline = 0;
+        return true;
+    }
+    if (!g_rsx.prim) {
+        stop("RSX draw: method 0x%04x (data 0x%08x) outside BEGIN_END", method, data);
+        return false;
+    }
+    switch (method) {
+    case M_VERTEX_BATCH:
+        for (uint32_t i = 0; i <= data >> 24; i++)
+            if (!push_index((data & 0xFFFFFFu) + i))
+                return false;
+        return true;
+    case M_INDEX_DRAW:
+        return index_batch(data);
+    case M_ELEMENT_U16:
+        return push_index(data & 0xFFFFu) && push_index(data >> 16);
+    case M_ELEMENT_U32:
+        return push_index(data);
+    default:
+        if (g_rsx.ninline == g_rsx.inline_cap) {
+            uint32_t cap = g_rsx.inline_cap ? 2u * g_rsx.inline_cap : 1024u;
+            uint32_t *p = realloc(g_rsx.inline_words, 4ull * cap);
+            if (!p) {
+                stop("RSX draw: out of host memory for an inline array of %u words", cap);
+                return false;
+            }
+            g_rsx.inline_words = p;
+            g_rsx.inline_cap = cap;
+        }
+        g_rsx.inline_words[g_rsx.ninline++] = data;
+        return true;
+    }
 }
 
 /** @brief A clear of the bound colour target 0 and depth target with the clear values and the colour mask. */
@@ -438,7 +558,13 @@ static bool method(uint32_t subch, uint32_t m, uint32_t data)
         stop("RSX: subchannel %u method 0x%04x (data 0x%08x) is not modelled (2D classes come later)", subch, m, data);
         return false;
     }
+    if (g_rsx.prim && ((m >= 0x1500u && m < 0x1600u) || (m >= 0x1880u && m < 0x1a00u) ||
+                       (m >= M_ATTR_4F && m < M_ATTR_4F_END) || (m >= 0x0a80u && m < 0x0b00u))) {
+        stop("RSX draw: immediate vertex attribute method 0x%04x inside BEGIN_END is not yet modelled", m);
+        return false;
+    }
     g_rsx.reg[m / 4] = data;
+    g_rsx.written[m / 4] = 1;
     switch (m) {
     case M_NOP:
         return true;
@@ -462,7 +588,10 @@ static bool method(uint32_t subch, uint32_t m, uint32_t data)
         rsx_fp_address(data);
         return true;
     case M_BEGIN_END:
-        return !data || rsx_draw(m, data);
+        return rsx_draw(m, data);
+    case M_VP_CONST_ID:
+        g_rsx.vc_word = data * 4u;
+        return true;
     case M_ELEMENT_U16:
     case M_ELEMENT_U32:
     case M_VERTEX_BATCH:
@@ -472,6 +601,12 @@ static bool method(uint32_t subch, uint32_t m, uint32_t data)
     default:
         if (m >= M_VP_UPLOAD_INST && m < M_VP_UPLOAD_INST_END)
             rsx_vp_upload(data);
+        else if (m >= M_VP_CONST && m < M_VP_CONST_END) {
+            if (g_rsx.vc_word < 468u * 4u)
+                memcpy(&g_rsx.vp_consts[g_rsx.vc_word / 4][g_rsx.vc_word % 4], &data, 4);
+            g_rsx.vc_word++;
+        } else if (m >= M_ATTR_4F && m < M_ATTR_4F_END)
+            memcpy(&g_rsx.attr[(m - M_ATTR_4F) / 16][(m / 4) & 3u], &data, 4);
         return true;
     }
 }
@@ -578,6 +713,14 @@ void rl_ps3_rsx_reset(void)
     g_rsx.depth = 0;
     g_rsx.vp_slot = 0;
     g_rsx.vp_word = 0;
+    memset(g_rsx.written, 0, sizeof g_rsx.written);
+    memset(g_rsx.vp_consts, 0, sizeof g_rsx.vp_consts);
+    g_rsx.vc_word = 0;
+    for (unsigned a = 0; a < 16; a++)
+        memcpy(g_rsx.attr[a], (const float[4]){0, 0, 0, 1}, sizeof g_rsx.attr[a]);
+    g_rsx.prim = 0;
+    g_rsx.count = 0;
+    g_rsx.ninline = 0;
 }
 
 bool rl_ps3_rsx_init(uint32_t ea, uint32_t io_size, uint32_t put)
@@ -587,11 +730,14 @@ bool rl_ps3_rsx_init(uint32_t ea, uint32_t io_size, uint32_t put)
     if (!rl_ps3_map(RL_PS3_RSX_LOCAL_BASE, RL_PS3_RSX_LOCAL_SIZE) || !rl_ps3_map(RL_PS3_RSX_BASE, RL_PS3_RSX_SIZE) ||
         !rl_ps3_rsx_map_io(0, ea, (io_size + IO_PAGE - 1u) & ~(IO_PAGE - 1u)))
         return false;
+    rl_ps3_rsx_vk_require();
     astore(RL_PS3_RSX_CTRL, put);
     astore(RL_PS3_RSX_CTRL + 4u, put);
     astore(RL_PS3_RSX_CTRL + 8u, 0xFFFFFFFFu);
     rl_ps3_st32(RL_PS3_RSX_CALLBACK_DESC, RL_PS3_RSX_CALLBACK_CODE);
     rl_ps3_st32(RL_PS3_RSX_CALLBACK_DESC + 4u, 0);
+    for (unsigned a = 0; a < 16; a++)
+        memcpy(g_rsx.attr[a], (const float[4]){0, 0, 0, 1}, sizeof g_rsx.attr[a]);
     g_rsx.quit = false;
     if (pthread_create(&g_rsx.thread, NULL, puller, NULL) != 0)
         return false;

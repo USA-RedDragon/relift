@@ -105,6 +105,30 @@ bool rl_ps3_rsx_call(rl_ctx *c, uint64_t n, uint64_t *ret);
 /** @brief Whether the puller stopped the run with a named report. */
 bool rl_ps3_rsx_stopped(void);
 
+/**
+ * @brief One draw as the puller hands it to the Vulkan backend (rsx_vk.c) when BEGIN_END closes a primitive: the
+ * NV4097 method values (reg, indexed by method / 4) and which were ever written, the 512 vertex program upload slots
+ * (four words each), the 468 vertex constants, the immediate 4F attribute values, the primitive (BEGIN_END's value)
+ * and the vertex indices its batches gave, plus the words of an inline array when the draw is one.
+ */
+typedef struct rl_ps3_draw {
+    const uint32_t *reg;
+    const uint8_t *written;
+    const uint32_t *vp_slots;
+    const float (*vp_consts)[4];
+    const float (*attr)[4];
+    uint32_t prim;
+    const uint32_t *indices;
+    uint32_t count;
+    const uint32_t *inline_words;
+    uint32_t ninline;
+} rl_ps3_draw;
+
+/** @brief Asks the core for the Vulkan device features the RSX backend draws with (before the device is made). */
+void rl_ps3_rsx_vk_require(void);
+/** @brief Runs one draw on the host's Vulkan device; 0, or -1 with the named reason in why. */
+int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n);
+
 /** @brief The cellGcmSys import an FNID names, or NULL (gcm.c). */
 uint64_t (*rl_ps3_gcm_import(const char *library, uint32_t nid, const char **name))(rl_ctx *c);
 

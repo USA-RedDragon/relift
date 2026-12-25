@@ -1,0 +1,2 @@
+background 00204080 triangle 00ff8040
+quad 0000ffff size 1280

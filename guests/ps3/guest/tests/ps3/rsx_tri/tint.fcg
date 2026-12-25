@@ -1,0 +1,4 @@
+void main(float4 colour : COLOR0, uniform float4 tint, out float4 oColour : COLOR)
+{
+    oColour = tint;
+}

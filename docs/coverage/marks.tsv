@@ -192,3 +192,5 @@ runtime/guests/ps3/sysutil.c	coverage	ps3/modules	lib.cellSysutil
 runtime/guests/ps3/rsx.c	coverage	ps3/modules	rsx.fifo rsx.channel rsx.surface rsx.clear rsx.semaphore rsx.registers rsx.lmem
 guests/ios/formats/src/macho.rs	coverage	ios/platforms	2 6
 guests/vita/formats/src/reloc.rs	coverage	vita/relocations	0 2 3 10 28 29 38 40 41 42 43 44 47 48
+runtime/guests/ps3/rsx_vk.c	coverage	ps3/modules	rsx.viewport rsx.vertex-attrib rsx.vertex-program rsx.fragment-program rsx.blend rsx.draw
+gpus/nv40/src/translate.rs	coverage	ps3/modules	rsx.shaders

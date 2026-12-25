@@ -142,6 +142,11 @@ ifneq ($(R700_LIB),)
 LDLIBS += $(R700_LIB) $(if $(WINDOWS),-lunwind -lws2_32 -lntdll -luserenv -lbcrypt,-ldl)
 endif
 
+NV40_LIB ?=
+ifneq ($(NV40_LIB),)
+LDLIBS += $(NV40_LIB) $(if $(WINDOWS),-lunwind -lws2_32 -lntdll -luserenv -lbcrypt,-ldl)
+endif
+
 # The GameCube GPU front end (gpus/flipperc): FLIPPERC_LIB=<path to librelift_gpu_flipperc.a> links it into
 # gc_run_tests. Without it gcmain.c's weak references stay NULL, which ELF and PE linkers allow and Apple's does not.
 FLIPPERC_LIB ?=
@@ -181,7 +186,7 @@ R5900_INC := $(CORE_INC) -Icpus/r5900/include -Icpus/r5900
 PS2_INC = $(R5900_INC) -Iguests/ps2 -Iguests/ps2/include
 ALLEGREX_INC := $(CORE_INC) -Icpus/allegrex/include -Icpus/allegrex
 PSP_INC = $(ALLEGREX_INC) -Iguests/psp -Iguests/psp/include
-PS3_INC := $(PPC_INC) -Iguests/ps3
+PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV40 -I../gpus/nv40c/include)
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
 NDS_INC := $(ARM32_INC) -Iguests/nds

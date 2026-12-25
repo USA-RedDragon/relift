@@ -20,6 +20,7 @@ const SYNC_ELF: &[u8] = include_bytes!("ps3/spu_sync/spu_sync.elf");
 const THREADS_ELF: &[u8] = include_bytes!("ps3/threads/threads.elf");
 const RSX_CLEAR_ELF: &[u8] = include_bytes!("ps3/rsx_clear/rsx_clear.elf");
 const PAD_ELF: &[u8] = include_bytes!("ps3/pad/pad.elf");
+const RSX_TRI_ELF: &[u8] = include_bytes!("ps3/rsx_tri/rsx_tri.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -32,12 +33,46 @@ fn tmp(name: &str) -> PathBuf {
     d
 }
 
+/// The NV40 translator's static library (gpus/nv40c), built once per test process.
+fn nv40_lib() -> &'static Path {
+    static LIB: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
+        let target = tmp("ps3run-nv40c");
+        let out = relift_proc::command("cargo")
+            .arg("build")
+            .arg("--locked")
+            .arg("-q")
+            .arg("--manifest-path")
+            .arg(manifest().join("../../../gpus/nv40c/Cargo.toml"))
+            .arg("--target-dir")
+            .arg(&target)
+            .output()
+            .expect("runs cargo");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        target.join("debug/librelift_gpu_nv40c.a")
+    })
+}
+
 /// The runtime libraries the harness links, built once per test process.
 fn runtime_libs() -> &'static [PathBuf] {
     static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
-    LIBS.get_or_init(|| {
+    LIBS.get_or_init(|| runtime_libs_in("ps3run-rtb", None))
+}
+
+/// The runtime libraries with the RSX draws linked to the NV40 translator.
+fn runtime_libs_nv40() -> &'static [PathBuf] {
+    static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| runtime_libs_in("ps3run-rtb-nv40", Some(nv40_lib())))
+}
+
+fn runtime_libs_in(name: &str, nv40: Option<&Path>) -> Vec<PathBuf> {
+    {
         let rt = manifest().join("../../../runtime");
-        let build = tmp("ps3run-rtb");
+        let build = tmp(name);
         let libs: Vec<PathBuf> = [
             "librelift_ps3.a",
             "librelift_ppc.a",
@@ -47,31 +82,33 @@ fn runtime_libs() -> &'static [PathBuf] {
         .iter()
         .map(|n| build.join(n))
         .collect();
-        let mk = relift_proc::command("make")
-            .arg("-C")
+        let mut mk = relift_proc::command("make");
+        mk.arg("-C")
             .arg(&rt)
             .arg("-j8")
-            .arg(format!("BUILD={}", build.display()))
-            .args(&libs)
-            .output()
-            .expect("runs make");
+            .arg(format!("BUILD={}", build.display()));
+        if let Some(l) = nv40 {
+            mk.arg(format!("NV40_LIB={}", l.display()));
+        }
+        let mk = mk.args(&libs).output().expect("runs make");
         assert!(
             mk.status.success(),
             "{}",
             String::from_utf8_lossy(&mk.stderr)
         );
         libs
-    })
+    }
 }
 
-fn host_ldlibs() -> Vec<String> {
-    let out = relift_proc::command("make")
-        .arg("-s")
+fn host_ldlibs(nv40: Option<&Path>) -> Vec<String> {
+    let mut mk = relift_proc::command("make");
+    mk.arg("-s")
         .arg("-C")
-        .arg(manifest().join("../../../runtime"))
-        .arg("print-ldlibs")
-        .output()
-        .expect("runs make");
+        .arg(manifest().join("../../../runtime"));
+    if let Some(l) = nv40 {
+        mk.arg(format!("NV40_LIB={}", l.display()));
+    }
+    let out = mk.arg("print-ldlibs").output().expect("runs make");
     String::from_utf8_lossy(&out.stdout)
         .split_whitespace()
         .map(str::to_owned)
@@ -131,6 +168,11 @@ struct Run {
 /// Lifts the PPU ELF elf and its SPU images and links them with the runtime in a dir of its own named name; gives the
 /// harness binary and the ELF's path.
 fn build(name: &str, elf_bytes: &[u8]) -> (PathBuf, PathBuf) {
+    build_with(name, elf_bytes, false)
+}
+
+/// [`build`], with the RSX draws linked to the NV40 translator when `draws` is set.
+fn build_with(name: &str, elf_bytes: &[u8], draws: bool) -> (PathBuf, PathBuf) {
     let mut p = Program::load(elf_bytes).expect("a PPU ELF");
     p.name_imports(IMPORTS.lines());
     let l = lift(&p);
@@ -166,10 +208,14 @@ fn build(name: &str, elf_bytes: &[u8]) -> (PathBuf, PathBuf) {
     cc.arg(manifest().join("tests/harness.c"))
         .args(&ppu)
         .args(&spu_objs);
-    let libs = runtime_libs();
+    let (libs, nv40) = if draws {
+        (runtime_libs_nv40(), Some(nv40_lib()))
+    } else {
+        (runtime_libs(), None)
+    };
     cc.args(libs)
         .args(libs)
-        .args(host_ldlibs())
+        .args(host_ldlibs(nv40))
         .args(["-lpthread", "-lm", "-ldl", "-o"])
         .arg(&bin);
     let out = cc.output().expect("runs clang");
@@ -196,6 +242,7 @@ fn run_with(bin: &Path, elf: &Path, root: PathBuf, env: &[(&str, &str)]) -> Run 
         .arg(elf)
         .arg(&root)
         .env("RELIFT_AUDIO", "null")
+        .env("RELIFT_VK_DEVICE", "llvmpipe")
         .envs(env.iter().copied())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -399,5 +446,80 @@ fn rsx_clear_flips_three_cleared_frames_with_exact_pixels() {
     assert!(
         !r.dir.join("frames/frame-4.ppm").exists(),
         "exactly three flips"
+    );
+}
+
+/// The colours rsx_tri draws, as the presenter gets them (RGB): the clear, the triangle's vertex colour and the
+/// colour the PPU patched into the quad's fragment program.
+const RSX_TRI_BACKGROUND: [u8; 3] = [0x20, 0x40, 0x80];
+const RSX_TRI_TRIANGLE: [u8; 3] = [0xFF, 0x80, 0x40];
+const RSX_TRI_QUAD: [u8; 3] = [0x00, 0xFF, 0xFF];
+
+/// Which colour rsx_tri's frame has at the centre of pixel (x, y), or `None` within a pixel of an edge, where
+/// coverage is the host rasterizer's (Vulkan's top-left rule) and not checked. The triangle's corners in window
+/// coordinates are (320, 540), (960, 540), (640, 180); the quad covers x 64 to 192, y 36 to 108.
+fn rsx_tri_expected(x: usize, y: usize) -> Option<[u8; 3]> {
+    let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+    let corners = [(320.0, 540.0), (960.0, 540.0), (640.0, 180.0)];
+    let mut inside = true;
+    let mut near = false;
+    for i in 0..3 {
+        let (ax, ay) = corners[i];
+        let (bx, by) = corners[(i + 1) % 3];
+        let (ex, ey) = (bx - ax, by - ay);
+        let d = (ex * (py - ay) - ey * (px - ax)) / (ex * ex + ey * ey).sqrt();
+        near |= d.abs() < 1.0;
+        inside &= d < 0.0;
+    }
+    let qd = [px - 64.0, 192.0 - px, py - 36.0, 108.0 - py];
+    if qd.iter().all(|&d| d > 0.0) && !near {
+        return Some(RSX_TRI_QUAD);
+    }
+    if near || qd.iter().all(|&d| d > -1.0) {
+        return None;
+    }
+    Some(if inside {
+        RSX_TRI_TRIANGLE
+    } else {
+        RSX_TRI_BACKGROUND
+    })
+}
+
+#[test]
+fn rsx_tri_draws_a_triangle_and_a_patched_quad_with_exact_pixels() {
+    let (bin, elf) = build_with("rsx_tri", RSX_TRI_ELF, true);
+    let r = run_in(&bin, &elf, elf.with_file_name("root"));
+    if r.stderr.contains("no host Vulkan device") {
+        eprintln!("skipped: this host has no Vulkan device\n{}", r.stderr);
+        return;
+    }
+    let got = std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/rsx_tri.txt")).unwrap_or_else(|e| {
+        panic!(
+            "no output file ({e}); status {:?}; stderr:\n{}",
+            r.status, r.stderr
+        )
+    });
+    assert!(
+        got == include_str!("ps3/rsx_tri/expected.txt"),
+        "the file differs; stderr:\n{}\n{got}",
+        r.stderr
+    );
+    assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
+    let (w, h, rgb) = read_ppm(&r.dir.join("frames/frame-1.ppm"));
+    assert_eq!((w, h), (1280, 720));
+    let px = rgb.as_chunks::<3>().0;
+    let mut checked = 0;
+    for y in 0..h {
+        for x in 0..w {
+            if let Some(want) = rsx_tri_expected(x, y) {
+                assert_eq!(px[y * w + x], want, "pixel {x},{y}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > w * h * 99 / 100, "{checked} pixels checked");
+    assert!(
+        !r.dir.join("frames/frame-2.ppm").exists(),
+        "exactly one flip"
     );
 }

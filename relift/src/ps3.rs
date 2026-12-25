@@ -32,6 +32,7 @@ const INCLUDE: &[&str] = &[
     "cpus/spu/include",
     "cpus/spu",
     "guests/ps3",
+    "gpuapi/vk/gen",
 ];
 
 const LAYERS: Layers = Layers {

@@ -41,7 +41,8 @@ gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture
 gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper
 gpus/latte	wiiu	R700 shader instructions	
 gpus/nv	switch	Maxwell shader forms and operand variants	
-gpus/nv40	-		RSX vertex and fragment program translator, not yet called by the runtime; it moves to ps3 Graphics: RSX when draws use it
+gpus/nv40	ps3	Graphics: RSX	
+gpus/nv40c	ps3	Graphics: RSX	wraps gpus/nv40
 gpus/pica	3ds	PICA200 shader operations	
 gpus/pica	3ds	Graphics: GPU registers	
 gpus/picac	3ds	PICA200 shader operations	wraps gpus/pica
