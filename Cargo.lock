@@ -1847,9 +1847,8 @@ dependencies = [
  "relift-gb",
  "relift-gb-analyze",
  "relift-gb-formats",
- "relift-gba",
- "relift-gba-analyze",
  "relift-gba-formats",
+ "relift-gba-stage",
  "relift-gc",
  "relift-gc-formats",
  "relift-gpu-nv",
@@ -2838,6 +2837,23 @@ name = "relift-gba-formats"
 version = "0.0.0"
 dependencies = [
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-gba-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-gba",
+ "relift-gba-analyze",
+ "relift-gba-formats",
+ "relift-info",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

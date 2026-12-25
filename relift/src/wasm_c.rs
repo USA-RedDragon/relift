@@ -8,7 +8,7 @@ use crate::import::BoxError;
 use crate::settings::Settings;
 
 pub(crate) fn save_marker(guest: &str, rom: &[u8]) -> String {
-    let digest = relift_gba_formats::checksum::hex(&relift_switch_formats::sha256(rom));
+    let digest = relift_stage::hex(&relift_switch_formats::sha256(rom));
     format!(
         "__attribute__((export_name(\"relift_save_v1_{guest}_{digest}\"))) void rl_wasm_save_id(void) {{}}\n"
     )

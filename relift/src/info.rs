@@ -504,9 +504,9 @@ pub fn switch_document(
     Ok(info)
 }
 
-/// The document of a Game Boy, Game Boy Color or Game Boy Advance build:
-/// the save comes from the cartridge header, and so does the identity,
-/// unless a ROM hack gives the patched ROM's.
+/// The document of a Game Boy or Game Boy Color build: the save comes from
+/// the cartridge header, and so does the identity, unless a ROM hack gives
+/// the patched ROM's.
 ///
 /// # Errors
 ///
@@ -514,30 +514,20 @@ pub fn switch_document(
 pub fn handheld_document(
     name: &str,
     rom: &[u8],
-    gba: bool,
     settings: Vec<Setting>,
     ports: &PortSet,
     mods: Mods,
     hack: Option<&crate::mods::rom::RomHack>,
 ) -> Result<Info, BoxError> {
-    let (id, save) = if gba {
-        identity::from_gba(rom)?
-    } else {
-        identity::from_gb(rom)?
-    };
-    let mut info = Info::new(crate::cli::VERSION);
-    info.identity = hack.map_or(id, |h| h.identity.clone());
-    info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
-    info.identity.default_language = info.identity.first_language();
-    info.save = save;
-    info.mods = mods;
-    info.settings = if gba {
-        game_settings::section(settings)
-    } else {
-        game_settings::gb_section(settings)
-    };
-    info.input = relift_input::input_section(ports);
-    Ok(info)
+    Ok(relift_stage::handheld_document(
+        Info::new(crate::cli::VERSION),
+        name,
+        identity::from_gb(rom)?,
+        game_settings::gb_section(settings),
+        ports,
+        mods,
+        hack.map(|h| &h.identity),
+    ))
 }
 
 /// The document of a macOS program build: as [`linux_document`], with the
@@ -799,9 +789,11 @@ mod tests {
 
     #[test]
     fn a_handheld_document_lists_both_settings_and_the_ports() {
-        let mut rom = vec![0u8; 0x100];
-        rom[0xA0..0xA4].copy_from_slice(b"TEST");
-        rom[0xAC..0xB0].copy_from_slice(b"ATSE");
+        let mut id = Identity {
+            platform: "gba".into(),
+            ..Identity::default()
+        };
+        id.names.insert("default".into(), "TEST".into());
         let game =
             game_settings::parse("[settings.hud]\ntype = \"bool\"\ndefault = true\n").unwrap();
         let mut ports = relift_input::native_ports("gba").unwrap();
@@ -812,16 +804,15 @@ mod tests {
                 "[input.port.dial]\nkind = \"Rotary dial\"\n[input.port.dial.control.turn]\nkind = \"axis\"\n",
             )
             .unwrap();
-        let info = handheld_document(
+        let info = relift_stage::handheld_document(
+            Info::new(crate::cli::VERSION),
             "My Project",
-            &rom,
-            true,
-            game,
+            (id, relift_info::Save::default()),
+            game_settings::section(game),
             &ports,
             Mods::default(),
             None,
-        )
-        .unwrap();
+        );
         assert_eq!(info.identity.platform, "gba");
         assert_eq!(info.identity.names.len(), 1);
         assert_eq!(info.identity.title(&["French"]), Some("My Project"));

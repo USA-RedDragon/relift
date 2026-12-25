@@ -252,7 +252,7 @@ fn thumb(r: &Report) -> bool {
 
 /// The state of the code at the report's `<what>` (`site` or `at`): from
 /// the lifted function that holds it, whose host name says its state
-/// (`gba_t_...` Thumb, `gba_a_...` ARM; [`relift_gba::program::host_name`]),
+/// (`gba_t_...` Thumb, `gba_a_...` ARM, as the guest names them),
 /// else the CPU state at the stop.
 fn thumb_at(r: &Report, what: &str) -> bool {
     r.get(&format!("{what} function"))
@@ -841,26 +841,6 @@ fn switch_root(
     let Some((module, offset)) = target.module.clone() else {
         return Ok(Err(format!(
             "0x{:x} lies in no module; no hint added",
-            target.addr
-        )));
-    };
-    hint(project, Hint { module, offset }).map(Ok)
-}
-
-/// A GBA report's target as a hint, when it is in the cartridge ROM.
-pub(crate) fn gba_root(
-    _: &Report,
-    target: &Place,
-    project: &Path,
-    _: Option<&Path>,
-) -> Result<Rooted, BoxError> {
-    let Some((module, offset)) = target
-        .module
-        .clone()
-        .filter(|(m, _)| m == crate::gba::ROM_MODULE)
-    else {
-        return Ok(Err(format!(
-            "0x{:x} is not in the cartridge ROM; code in RAM is lifted from its copy, so no hint is added",
             target.addr
         )));
     };

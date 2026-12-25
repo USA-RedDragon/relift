@@ -172,7 +172,7 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
         globs: &["guests/nds/*.c"],
     };
     for (name, plan, shared) in [
-        ("gba", &crate::gba::WASI_RUNTIME, true),
+        ("gba", &relift_gba_stage::WASI_RUNTIME, true),
         ("n64", &crate::n64::WASI_RUNTIME, true),
         ("nds", &nds, false),
         ("linux", &crate::wasm_linux::WASI_RUNTIME, false),

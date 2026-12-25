@@ -123,6 +123,7 @@ guests/gba/analyze	-		function discovery tool for lifting, no platform part
 guests/gba/formats	gba	Cartridge and backup	
 guests/gba/formats	gba	Cartridge and backup	
 guests/gba/guest	gba	ARMv4T instructions	
+guests/gba/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/gba/tools	-		command line tool over the formats and analysis crates
 guests/gc/formats	gc	Hardware: EXI, DI, VI	
 guests/gc/formats	gc	Program formats	
