@@ -24,6 +24,9 @@ enum {
     OTYPE_THREAD = 1,
     OTYPE_TASK = 2,
     OTYPE_HOST = 3,
+    OTYPE_PSET_NAME = 7,
+    OTYPE_TIMER = 8,
+    OTYPE_IOMAIN = 19,
     OTYPE_SEMAPHORE = 23,
     OTYPE_CLOCK = 25,
     OTYPE_NAMED_ENTRY = 28,
@@ -406,6 +409,9 @@ static uint32_t otype(mac_ko ko)
     case MAC_KO_CLOCK: return OTYPE_CLOCK;
     case MAC_KO_SEMAPHORE: return OTYPE_SEMAPHORE;
     case MAC_KO_MEMENTRY: return OTYPE_NAMED_ENTRY;
+    case MAC_KO_PSET: return OTYPE_PSET_NAME;
+    case MAC_KO_IOMAIN: return OTYPE_IOMAIN;
+    case MAC_KO_TIMER: return OTYPE_TIMER;
     default: return 0xffffffffu;
     }
 }
@@ -484,7 +490,6 @@ static uint32_t service_info(req *q)
 }
 
 /** @brief mach_port_rename (3202) and mach_port_kernel_object (3225) are gone from the Mac's kernel: MIG_BAD_ID. */
-/// coverage: macos/mig 3202 3225
 static uint32_t gone(req *q) { return fail(q, MIG_BAD_ID); }
 
 /**

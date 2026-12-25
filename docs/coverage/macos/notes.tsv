@@ -24,13 +24,8 @@ bsd-syscalls	partial	527	Reading (no modes) is the host's own clock discipline; 
 bsd-syscalls	partial	310 311 528	On Windows hosts: no Unix sessions, no other process's Unix ids and no clock discipline (ENOSYS, named). Linux, Android and macOS hosts answer as the Mac.
 bsd-syscalls	partial	515 516 544	The shared forms (UL_COMPARE_AND_WAIT_SHARED, UL_COMPARE_AND_WAIT64_SHARED) key on the address, not the memory object, so they wake only within this process; no priority inheritance or handoff to the lock owner; a blocked wait is not interrupted by a signal (EINTR).
 bsd-syscalls	partial	301 302 303 304 305 306 307 308 312	Process-shared locks (PTHREAD_PROCESS_SHARED) key on the address, not the memory object, so they synchronise only within this process; no priority inheritance to a mutex owner (turnstiles); a blocked wait is not interrupted by a signal (EINTR); at most 1024 locks in use and 4096 waiters and preposts at once (ENOMEM past that).
-mach-traps	partial	35	Answers success and wakes no thread.
 mach-traps	partial	31 32 47	Messages between ports work in full except: on arm64 a legacy-trap send is killed, as the Mac kills a binary built with a current SDK (it allows SDK 12 and older; the layer cannot tell the SDK); vector mach_msg2 answers MACH_SEND_INVALID_OPTIONS; a voucher with a disposition answers MACH_SEND_INVALID_VOUCHER; out-of-line memory is copied, not shared copy-on-write; sender and audit trailers carry this process's own identity.
-mach-traps	partial	59	Returns at once without yielding.
-mach-traps	partial	61	Returns at once; the option and the timeout are ignored.
 mach-traps	n/a	88	Exclaves control: only on hardware with exclaves, and a user program on an M2 cannot reach it.
-mig	partial	200	Only the HOST_PRIORITY_INFO flavor; any other flavor gets MIG_BAD_ID and is named.
-mig	partial	1001	Only the resolution flavor (CLOCK_GET_TIME_RES, 10 ms as the Mac reports).
 mig	partial	8000	Ranges are validated and kept; no thread is ever restarted at a recovery address (GAPS.md).
 mig	partial	8001	Answers success and resets nothing (GAPS.md).
 mig	partial	3223 3235	The fields mean what they mean on the Mac, but the numbers are relift's: the table grows in powers of two from 64, the object column is an opaque tag and the hash column is 0.
@@ -58,3 +53,22 @@ mig	partial	4818 3830	Purgeable state is kept and reported; pages are emptied on
 mach-traps	partial	11	Purgeable state is kept and reported; pages are emptied only when the program sets EMPTY or purges all, never under pressure.
 mig	partial	4810 3811	Access hints are kept and reported; FREE, REUSABLE and the other action behaviors change nothing.
 mig	partial	4823 4826	Nothing is reclaimed and 0 bytes are reported.
+mig	n/a	3202 3225 214 223 224 1200 1201 4001 4002 4003 4004 4006 4007 4008 617200 617201 617202 617203 617204 617205 617206	Not served by macOS 26.4.1's kernel on any port: the Mac answers MIG_BAD_ID, and so does relift.
+mig	partial	207 209 221 225 228 231 232 233 234	Answered as the Mac answers an unprivileged process (not supported, failure, no access or invalid host: they need host_priv).
+mig	partial	3000 3001 3002 3003 3004 3005	A task holds no processor port (host_processors needs host_priv): each answers as on the Mac, KERN_INVALID_ARGUMENT, or KERN_FAILURE for processor_assign.
+mig	partial	4005 4010	Listing tasks needs the privileged processor set port: KERN_INVALID_ARGUMENT on the name port, as on the Mac.
+mig	partial	3236	KERN_NOT_SUPPORTED, as the release kernel answers.
+mig	partial	3240 3241	No service or connection ports exist without launchd: the Mac's answers for a plain port (KERN_INVALID_CAPABILITY, or KERN_INVALID_RIGHT for a send right).
+mig	partial	3815 4825	KERN_NOT_SUPPORTED, as the Mac answers an unprivileged process.
+mig	partial	3818 3819 3823 4827	KERN_FAILURE, as the Mac answers an unprivileged process.
+mig	partial	216 219	The counters are the host's own; expired-task and EXTMOD totals are 0, and a Windows host has no load average.
+mig	partial	204	The host's CPU ticks are folded onto the Mac's 8 CPUs; PROCESSOR_BASIC_INFO is the M2's, constant.
+mig	partial	218 220 227 235	Empty lists, where the Mac returns its own lock groups and zones.
+mig	partial	217	The registration is kept; no notification is ever sent, as relift never changes the host calendar.
+mig	partial	222	Only the empty recipe (no voucher); any other recipe answers KERN_INVALID_ARGUMENT, as relift keeps no vouchers.
+mig	partial	203 215	A fresh anonymous named entry; the pager port is ignored, as on the Mac.
+mig	partial	4000	Task and thread counts are relift's own; the load is the host's.
+mach-traps	partial	62 90	A signal does not cut the sleep short (the Mac answers KERN_ABORTED).
+mach-traps	partial	61	A handoff to a named thread is a yield, and depress is a yield with no priority change.
+mach-traps	partial	59 60	The return value is the Mac's fixed answer (TRUE on arm64, FALSE for x86_64); the call yields.
+mach-traps	partial	94	The reported deadline adds a modelled coalescing slop (half the time left, at most 10 ms, or the leeway), matching every case measured on the Mac.

@@ -6,8 +6,7 @@
  * name that no longer denotes a send right to the semaphore's port answers KERN_INVALID_NAME, as xnu's
  * port_name_to_semaphore does. Only the reply layout of semaphore_create comes from the Mac (mig.c).
  */
-#include "mac_priv.h"
-#include "mach_ipc.h"
+#include "mig_req.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -57,9 +56,17 @@ enum {
     KERN_INVALID_ARGUMENT = 4,
     KERN_RESOURCE_SHORTAGE = 6,
     KERN_INVALID_NAME = 15,
+    KERN_NOT_WAITING = 48,
     KERN_OPERATION_TIMED_OUT = 49,
     SEMS = 1024,
 };
+
+/** @brief A thread waiting on a semaphore: its thread table index, and whether semaphore_signal_thread woke it. */
+typedef struct waiter {
+    struct waiter *next;
+    uint64_t kid;
+    bool handed;
+} waiter;
 
 typedef struct sem {
     uint32_t port;
@@ -67,6 +74,7 @@ typedef struct sem {
     uint32_t waiters;
     bool initialized;
     sem_cond cond;
+    waiter *list;
 } sem;
 
 static sem_lock g_lock = SEM_LOCK_INIT;
@@ -142,6 +150,7 @@ uint32_t mac_sem_signal(uint32_t port, bool all)
 
 uint32_t mac_sem_wait(uint32_t port, int64_t timeout_ns)
 {
+    uint64_t kid = mac_thread_self_kid();
     lock(&g_lock);
     sem *s = find(port);
     if (!s) {
@@ -149,7 +158,10 @@ uint32_t mac_sem_wait(uint32_t port, int64_t timeout_ns)
         return KERN_INVALID_NAME;
     }
     uint32_t kr = KERN_SUCCESS;
-    while (s->count <= 0) {
+    waiter me = { s->list, kid, false };
+    if (s->count <= 0 && timeout_ns != 0)
+        s->list = &me;
+    while (s->count <= 0 && !me.handed) {
         if (timeout_ns == 0) {
             kr = KERN_OPERATION_TIMED_OUT;
             break;
@@ -161,12 +173,17 @@ uint32_t mac_sem_wait(uint32_t port, int64_t timeout_ns)
             kr = KERN_INVALID_NAME;
             break;
         }
-        if (!woke && s->count <= 0) {
+        if (!woke && s->count <= 0 && !me.handed) {
             kr = KERN_OPERATION_TIMED_OUT;
             break;
         }
     }
-    if (kr == KERN_SUCCESS)
+    for (waiter **at = &s->list; *at; at = &(*at)->next)
+        if (*at == &me) {
+            *at = me.next;
+            break;
+        }
+    if (kr == KERN_SUCCESS && !me.handed)
         s->count--;
     unlock(&g_lock);
     return kr;
@@ -188,4 +205,47 @@ int32_t mac_sem_waiters(uint32_t port)
     int32_t n = s ? (int32_t)s->waiters : -1;
     unlock(&g_lock);
     return n;
+}
+/**
+ * @brief semaphore_signal_thread_trap(semaphore, thread): the thread name must be a thread port (KERN_INVALID_ARGUMENT)
+ * or null, then the semaphore's (KERN_INVALID_NAME). A named thread waiting on the semaphore is woken alone, without
+ * the count changing; with no thread named, one waiter is woken. Nobody to wake is KERN_NOT_WAITING, and the signal is
+ * not kept, as xnu's semaphore_signal_internal does without SEMAPHORE_SIGNAL_PREPOST.
+ */
+/// coverage: macos/mach-traps 35
+uint64_t mac_t_sem_signal_thread(rl_ctx *c, const uint64_t a[8])
+{
+    (void)c;
+    uint32_t name = (uint32_t)a[1];
+    uint64_t kid = 0;
+    if (name && mac_ipc_kobject(name, &kid) != MAC_KO_THREAD)
+        return KERN_INVALID_ARGUMENT;
+    lock(&g_lock);
+    sem *s = find((uint32_t)a[0]);
+    uint32_t kr = s ? KERN_NOT_WAITING : KERN_INVALID_NAME;
+    if (s && name) {
+        for (waiter *w = s->list; w; w = w->next)
+            if (w->kid == kid && !w->handed) {
+                w->handed = true;
+                cond_broadcast(&s->cond);
+                kr = KERN_SUCCESS;
+                break;
+            }
+    } else if (s && (int64_t)s->waiters > (int64_t)s->count) {
+        s->count++;
+        cond_signal(&s->cond);
+        kr = KERN_SUCCESS;
+    }
+    unlock(&g_lock);
+    return kr;
+}
+
+/** @brief The semaphore routines of semaphore.defs (617200 to 617206): the Mac's kernel serves none of them, to a
+ * semaphore port or any other (libSystem calls the traps), so each is MIG_BAD_ID and its rights are destroyed. */
+uint32_t mac_mig_semaphore(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t *mr)
+{
+    req q;
+    if ((*mr = req_begin(&q, buf, len, local, id, rcv)) != 0)
+        return 0;
+    return fail(&q, MIG_BAD_ID);
 }

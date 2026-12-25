@@ -73,6 +73,9 @@ typedef enum mac_ko {
     MAC_KO_BOOTSTRAP,
     MAC_KO_OPAQUE,
     MAC_KO_MEMENTRY,
+    MAC_KO_PSET,
+    MAC_KO_IOMAIN,
+    MAC_KO_TIMER,
 } mac_ko;
 
 /** @brief The names the layer gives its kernel ports at start: the task and thread names the Mac gives a new
@@ -390,5 +393,63 @@ int mac_thread_point(rl_ctx *c, uint64_t *resume, bool *moved);
 
 /** @brief mach_msg2 to a kernel port: the MIG routines the layer answers (mig.c). */
 uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief mk_timer_create in the space: a new receive right whose port is a timer the kernel holds a send right to
+ * (mk_timer.c); *serial names the timer for the calls below. 0 when the space is full. */
+uint32_t mac_ipc_timer_create(uint64_t *serial);
+/** @brief The timer serial of the receive right name: KERN_INVALID_NAME, KERN_INVALID_RIGHT for no receive right,
+ * KERN_INVALID_ARGUMENT for a port that is no timer, as mk_timer's traps check. */
+int32_t mac_ipc_timer_lookup(uint32_t name, uint64_t *serial);
+/** @brief The timer serial expires: its port gets the expiry message (48 bytes, id 0, sent with the kernel's send
+ * right) unless the one before it is still queued. false when the timer's port is gone. */
+bool mac_ipc_timer_fire(uint64_t serial);
+/** @brief A message from the kernel to the right r (consumed): id, and blen bytes after the header. */
+void mac_ipc_kernel_msg(mac_right r, int32_t id, const void *body, uint32_t blen);
+/** @brief Whether the rights a and b are to the same live port. */
+bool mac_ipc_right_same(mac_right a, mac_right b);
+
+/** @brief The timer layer (mach_timer.c) forgets the timer serial whose port went, and every timer and alarm when the
+ * space is emptied. */
+void mac_timer_gone(uint64_t serial);
+void mac_timer_forget(void);
+/** @brief clock_alarm's pending alarm: at abs (mach_absolute_time units) the right r gets the reply message
+ * (mig_clock.c builds it) for an alarm of type. false when no alarm can be kept. */
+bool mac_timer_alarm(uint64_t abs, mac_right r, uint32_t type);
+/** @brief Sends clock_alarm's reply (clock_alarm_reply, id 3125107) to r: code, alarm type and the system clock's time. */
+void mac_clock_alarm_reply(mac_right r, int32_t code, uint32_t type);
+/** @brief mach_absolute_time now, and units of it as nanoseconds and back (24 MHz on arm64, nanoseconds on x86_64). */
+uint64_t mac_abs_now(void);
+uint64_t mac_abs_to_ns(uint64_t abs);
+uint64_t mac_ns_to_abs(uint64_t ns);
+/** @brief Sleeps the calling host thread until mach_absolute_time reaches abs. */
+void mac_sleep_until(uint64_t abs);
+
+/** @brief Answers mach_host (200 to 235), processor (3000 to 3005) and processor_set (4000 to 4010) routine id sent
+ * to a port of kind ko (mig_host.c); *mr as mac_mig_port's. */
+uint32_t mac_mig_host(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko, uint64_t kid,
+                      uint32_t *mr);
+/** @brief mig_host.c forgets the ports and registrations it holds, as the space is emptied. */
+void mac_mig_host_forget(void);
+/** @brief Answers clock (1000 to 1002) and clock_priv (1200, 1201) routine id (mig_clock.c). */
+uint32_t mac_mig_clock(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko, uint64_t kid,
+                       uint32_t *mr);
+/** @brief Answers semaphore routine id (617200 to 617206) as the Mac, which serves none of them (sem.c). */
+uint32_t mac_mig_semaphore(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t *mr);
+
+/** @brief The time and scheduling traps (mach_timer.c, mig_clock.c, sem.c). */
+uint64_t mac_t_swtch_pri(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_swtch(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_thread_switch(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_clock_sleep(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_wait_until(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_timer_create(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_timer_destroy(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_timer_arm(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_timer_cancel(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_timer_arm_leeway(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_sem_signal_thread(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief The table index of the calling thread's entry (its thread port's kernel object), UINT64_MAX for none. */
+uint64_t mac_thread_self_kid(void);
 
 #endif

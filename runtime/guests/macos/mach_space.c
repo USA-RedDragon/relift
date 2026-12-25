@@ -140,6 +140,7 @@ typedef struct kmsg {
     uint32_t dest;
     uint32_t dest_type;
     bool kernel;
+    bool timer;
     mac_msg m;
 } kmsg;
 
@@ -170,6 +171,7 @@ typedef struct port {
     uint32_t next_free;
     uint32_t pdrequest;
     uint32_t nsrequest;
+    uint64_t timer;
 } port;
 
 /** @brief A dead-name or send-possible request: the name it is on, the port the name denotes, the port the send-once
@@ -207,6 +209,7 @@ static request *g_req;
 static uint32_t g_nreq, g_capreq;
 static uint64_t g_stamp;
 static uint32_t g_waiters;
+static uint64_t g_timer_serial;
 
 #define UREFS(b) ((b) & 0xffffu)
 #define TYPE(b) ((b) & TYPE_MASK)
@@ -699,6 +702,11 @@ static void port_destroy(uint32_t pi)
         p = &g_p[pi];
     }
     kill_rights(pi);
+    if (g_p[pi].timer) {
+        mac_timer_gone(g_p[pi].timer);
+        g_p[pi].timer = 0;
+        release_send(pi);
+    }
     if (pd)
         sonce_drop(pd);
     if (ns)
@@ -964,6 +972,8 @@ static void clear_all(void)
 
 void mac_ipc_reset(void)
 {
+    mac_timer_forget();
+    mac_mig_host_forget();
     mac_mig_task_forget();
     mac_mig_thread_forget();
     mac_vm_reset();
@@ -2114,7 +2124,7 @@ int32_t mac_ipc_kobject_kind(uint32_t name, mac_ko *ko)
         return finish(MAC_KERN_INVALID_NAME);
     if (!(e->bits & (MAC_TYPE_SEND | MAC_TYPE_RECEIVE)))
         return finish(MAC_KERN_INVALID_RIGHT);
-    *ko = g_p[e->obj - 1].ko;
+    *ko = g_p[e->obj - 1].timer ? MAC_KO_TIMER : g_p[e->obj - 1].ko;
     return finish(MAC_KERN_SUCCESS);
 }
 
@@ -2720,3 +2730,99 @@ void mac_ipc_right_kill(mac_right r)
     right_destroy(pi, r.type);
     unlock();
 }
+
+uint32_t mac_ipc_timer_create(uint64_t *serial)
+{
+    lock();
+    uint32_t name = 0, pi = 0;
+    if (ready() && alloc_receive(&name, 0, &pi) == MAC_KERN_SUCCESS) {
+        port *p = &g_p[pi];
+        p->timer = *serial = ++g_timer_serial;
+        p->srights++;
+        p->mscount++;
+        p->refs++;
+    }
+    unlock();
+    return name;
+}
+
+int32_t mac_ipc_timer_lookup(uint32_t name, uint64_t *serial)
+{
+    lock();
+    uint32_t pi = 0;
+    int32_t kr = ready() ? translate_receive(name, &pi) : MAC_KERN_INVALID_NAME;
+    if (!kr && !g_p[pi].timer)
+        kr = MAC_KERN_INVALID_ARGUMENT;
+    if (!kr)
+        *serial = g_p[pi].timer;
+    return finish(kr);
+}
+
+/** @brief The port of the timer serial, or 0. */
+static uint32_t timer_port(uint64_t serial)
+{
+    for (uint32_t i = 1; i < g_np; i++)
+        if (g_p[i].used && g_p[i].active && g_p[i].timer == serial)
+            return i;
+    return 0;
+}
+
+bool mac_ipc_timer_fire(uint64_t serial)
+{
+    lock();
+    uint32_t pi = g_p ? timer_port(serial) : 0;
+    if (!pi) {
+        unlock();
+        return false;
+    }
+    port *p = &g_p[pi];
+    bool queued = false;
+    for (kmsg *k = p->head; k; k = k->next)
+        queued |= k->timer;
+    kmsg *k = queued ? NULL : calloc(1, sizeof *k);
+    uint8_t *body = k ? calloc(1, 24) : NULL;
+    if (k && body) {
+        p->srights++;
+        p->refs++;
+        k->dest = pi;
+        k->dest_type = MSGT_PORT_SEND;
+        k->kernel = true;
+        k->timer = true;
+        k->m.size = 48;
+        k->m.body = body;
+        k->m.blen = 24;
+        enqueue(pi, k);
+    } else {
+        free(k);
+    }
+    unlock();
+    return true;
+}
+
+void mac_ipc_kernel_msg(mac_right r, int32_t id, const void *body, uint32_t blen)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return;
+    lock();
+    kmsg *k = g_p[r.port].active ? calloc(1, sizeof *k) : NULL;
+    uint8_t *b = k && blen ? malloc(blen) : NULL;
+    if (!k || (blen && !b)) {
+        free(k);
+        right_destroy(r.port, r.type);
+        unlock();
+        return;
+    }
+    if (blen)
+        memcpy(b, body, blen);
+    k->dest = r.port;
+    k->dest_type = r.type;
+    k->kernel = true;
+    k->m.size = 24 + blen;
+    k->m.id = id;
+    k->m.body = b;
+    k->m.blen = blen;
+    enqueue(r.port, k);
+    unlock();
+}
+
+bool mac_ipc_right_same(mac_right a, mac_right b) { return a.port && a.port != PORT_DEAD && a.port == b.port; }

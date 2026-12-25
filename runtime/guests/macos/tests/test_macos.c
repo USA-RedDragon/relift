@@ -345,7 +345,7 @@ TEST(every_mach_trap_reaches_its_own_handler)
         CHECK(mac_mach_name(nr) != NULL);
         CHECK(strcmp(t->name, mac_mach_name(nr)) == 0);
     }
-    CHECK_EQ(answered, 37u);
+    CHECK_EQ(answered, 45u);
 }
 
 #ifndef _WIN32
@@ -505,7 +505,7 @@ TEST(timebase_copy_respects_the_full_guest_span)
     CHECK_EQ(observed[1], 3);
     memcpy(mac_host(at), initial, sizeof initial);
     CHECK_EQ(rl_vm_set(&mac.vm, page + MAC_PAGE, MAC_PAGE, RL_VM_R, 2, RL_VM_KEEP), 0);
-    CHECK_EQ(mac_mach(NULL, NULL, 89, args), 1);
+    CHECK_EQ(mac_mach(NULL, NULL, 89, args), 0);
     memcpy(observed, mac_host(at), sizeof observed);
     CHECK_EQ(observed[0], initial[0]);
     CHECK_EQ(observed[1], initial[1]);

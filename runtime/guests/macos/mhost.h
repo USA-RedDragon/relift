@@ -200,6 +200,23 @@ typedef struct mh_ntp {
 /** @brief Reads the host's clock discipline without changing it; the time state (TIME_OK 0 to TIME_ERROR 5). */
 int64_t mh_ntp_read(mh_ntp *out);
 
+/** @brief The host's load averages over 1, 5 and 15 minutes (mhost_m_*.c). */
+int64_t mh_load_avg(double out[3]);
+/** @brief CPU time per host CPU in hundredths of a second, user, system, idle and nice at ticks[4 * i], for at most
+ * max CPUs; the host's CPU count. */
+int64_t mh_cpu_ticks(uint64_t *ticks, uint32_t max);
+
+/** @brief The host's memory as vm_statistics64 counts it: the page queues in bytes, the events in counts (0 for what
+ * the host does not count). */
+typedef struct mh_vmstat {
+    uint64_t free, active, inactive, wired, speculative, purgeable, throttled, external, internal, compressor;
+    uint64_t zero_fill, reactivations, pageins, pageouts, faults, cow_faults, lookups, hits, purges;
+    uint64_t decompressions, compressions, swapins, swapouts, uncompressed, swapped;
+} mh_vmstat;
+
+/** @brief Fills out with the host's memory counters. */
+int64_t mh_vm_stats(mh_vmstat *out);
+
 /** @brief The host's mounted volumes, at most max; how many. */
 int64_t mh_volumes(mh_volume *v, size_t max);
 /** @brief The volume that holds host path path (the longest mount point above its real path). */

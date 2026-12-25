@@ -227,6 +227,14 @@ uint32_t mac_thread_self_name(void)
     return mac_ipc_copyout(mac_ipc_right_copy(e->port));
 }
 
+uint64_t mac_thread_self_kid(void)
+{
+    thr *e = cached_self();
+    if (!e)
+        e = self_entry();
+    return e ? (uint64_t)(e - g_thr) : UINT64_MAX;
+}
+
 uint32_t mac_thread_ports(mac_right *out, uint32_t max)
 {
     lock();

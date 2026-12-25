@@ -4,18 +4,16 @@
  * receive, as libSystem's MIG stubs make it. The request is read from the guest buffer and the reply written back
  * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
- * then a format-0 trailer of 8 bytes. host_get_clock_service hands out a system and a calendar clock port, which answer
- * clock_get_time and clock_get_attributes. The mach_port (mig_port.c), task (mig_task.c), thread_act (mig_thread.c),
- * mach_vm and vm_map (mig_vm.c) subsystems answer their own ranges. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
- * and is reported by name, so the next stop names itself.
+ * then a format-0 trailer of 8 bytes. The mach_port (mig_port.c), task (mig_task.c), thread_act (mig_thread.c),
+ * mach_vm and vm_map (mig_vm.c), mach_host, processor and processor_set (mig_host.c), clock and clock_priv
+ * (mig_clock.c) and semaphore (sem.c) subsystems answer their own ranges. A routine the layer does not answer gets the
+ * kernel's own MIG_BAD_ID reply and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
 #include "mach_ipc.h"
-#include "mhost.h"
 
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 enum {
     MSGH_HDR = 24,
@@ -24,28 +22,14 @@ enum {
     MACH_RCV_INVALID_DATA = 0x10004008,
     MACH_RCV_TOO_LARGE = 0x10004004,
     MACH_SEND_INVALID_DEST = 0x10000003,
-    /* coverage: macos/mig 200 */
-    HOST_INFO = 200,
-    /* coverage: macos/mig 206 */
-    HOST_GET_CLOCK_SERVICE = 206,
-    HOST_BASIC_INFO = 1,
-    HOST_PRIORITY_INFO = 5,
     RESTARTABLE_REGISTER = 8000,
     RESTARTABLE_SYNCHRONIZE = 8001,
-    KERN_FAILURE = 5,
     KERN_NOT_SUPPORTED = 46,
     KERN_RESOURCE_SHORTAGE = 6,
     RR_RANGES_MAX = 64,
     RR_OFFSET_MAX = 4096,
-    CLOCK_GET_TIME = 1000,
-    /* coverage: macos/mig 1001 */
-    CLOCK_GET_ATTRIBUTES = 1001,
-    CLOCK_GET_TIME_RES = 1,
     KERN_INVALID_ARGUMENT = 4,
 };
-
-/** @brief A clock's CLOCK_GET_TIME_RES on the Mac, in nanoseconds (migcap.c: both clocks). */
-#define MAC_CLOCK_RES_NS 10000000
 
 /** @brief The largest request or reply the layer handles: a thread state of THREAD_STATE_MAX (1296) words after the
  * header, NDR, flavor and count, with its trailer. */
@@ -53,25 +37,6 @@ enum {
 
 /** @brief NDR_record as the Mac's kernel writes it (migcap.c). */
 static const uint8_t g_ndr[8] = { 0, 0, 0, 0, 1, 0, 0, 0 };
-
-/** @brief host_info(HOST_PRIORITY_INFO) on the Mac: kernel, system, server, user, depress, idle, minimum, maximum. */
-static const int32_t g_host_priority[8] = { 0x50, 0x50, 0x40, 0x1f, 0, 0, 0, 0x4f };
-
-/**
- * @brief host_info(HOST_BASIC_INFO) on the Mac (runtime/tools/macos/hostbasic.c on Mac14,3, macOS 26.4.1): max and
- * available CPUs, memory_size (32-bit), cpu_type, cpu_subtype, cpu_threadtype, physical and logical CPUs and their
- * maxima, max_mem (64-bit). An x86_64 process is told an x86-64 CPU (CPU_TYPE_X86_64, CPU_SUBTYPE_X86_ARCH1),
- * an arm64 one the M2 (CPU_TYPE_ARM64, CPU_SUBTYPE_ARM64E).
- */
-static const int32_t g_host_basic[12] = {
-    8, 8, (int32_t)0xe0c54000u,
-#if defined(RL_MAC_X64)
-    0x00000007, 4,
-#else
-    0x0100000c, 2,
-#endif
-    0, 8, 8, 8, 8, 0, 2,
-};
 
 /** @brief Writes the reply header, NDR and return code for request id at buf; the reply body follows at 40. */
 static void reply_head(uint8_t *buf, uint32_t size, uint32_t local, int32_t id, int32_t ret)
@@ -97,38 +62,10 @@ static const char *port_name(mac_ko ko)
     case MAC_KO_CLOCK: return "clock";
     case MAC_KO_SEMAPHORE: return "semaphore";
     case MAC_KO_BOOTSTRAP: return "bootstrap";
+    case MAC_KO_PSET: return "processor set";
+    case MAC_KO_IOMAIN: return "IO main";
     default: return "kernel";
     }
-}
-
-/**
- * @brief A reply moving one send right to port (host_get_clock_service's and semaphore_create's on the Mac: a complex
- * message with one port descriptor, disposition 0x11, no NDR or return code). The right is the receiver's now: a new
- * user reference under the name the space already has for the port (mach_space.c).
- */
-static uint32_t send_right_reply(uint8_t *buf, uint32_t local, int32_t id, uint32_t name)
-{
-    uint32_t r[10] = { 0x80001200, 40, 0, local, 0, (uint32_t)(id + 100), 1, name, 0, 0x00110000 };
-    memcpy(buf, r, sizeof r);
-    return 40;
-}
-
-static uint32_t clock_service(uint8_t *buf, uint32_t local, int32_t id, uint32_t name)
-{
-    return send_right_reply(buf, local, id, mac_ipc_copyout_kernel_send(name));
-}
-
-/** @brief clock_get_time: the system clock counts from boot (the host's monotonic clock), the calendar clock is the
- * wall clock; a mach_timespec of 32-bit seconds and nanoseconds. */
-/* coverage: macos/mig 1000 */
-static uint32_t clock_time(uint8_t *buf, uint64_t clock, uint32_t local, int32_t id)
-{
-    struct timespec ts;
-    clock_gettime(clock == 0 ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts);
-    uint32_t t[2] = { (uint32_t)ts.tv_sec, (uint32_t)ts.tv_nsec };
-    reply_head(buf, 44, local, id, 0);
-    memcpy(buf + 36, t, sizeof t);
-    return 44;
 }
 
 /** @brief The restartable ranges the task registered (osfmk/kern/restartable.c), sorted by location. */
@@ -209,10 +146,10 @@ int32_t mac_rr_register_at(uint64_t buf)
     return restartable_register(msg);
 }
 
-/** @brief Answers MIG request id sent to the kernel port of kind ko (object kid); returns the reply's size. */
-static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32_t local)
+/** @brief Answers MIG request id sent to the kernel port of kind ko; returns the reply's size. */
+static uint32_t answer(uint8_t *buf, mac_ko ko, int32_t id, uint32_t local)
 {
-    bool task = ko == MAC_KO_TASK, host = ko == MAC_KO_HOST, clock = ko == MAC_KO_CLOCK;
+    bool task = ko == MAC_KO_TASK;
     if (task && id == RESTARTABLE_SYNCHRONIZE) {
         reply_head(buf, 36, local, id, restartable_synchronize());
         return 36;
@@ -221,63 +158,13 @@ static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32
         reply_head(buf, 36, local, id, restartable_register(buf));
         return 36;
     }
-    if (host && id == HOST_GET_CLOCK_SERVICE) {
-        int32_t which = -1;
-        memcpy(&which, buf + 32, 4);
-        if (which == 0)
-            return clock_service(buf, local, id, MAC_NAME_SYSTEM_CLOCK);
-        if (which == 1)
-            return clock_service(buf, local, id, MAC_NAME_CALENDAR_CLOCK);
-        reply_head(buf, 36, local, id, KERN_INVALID_ARGUMENT);
-        return 36;
-    }
-    if (clock && id == CLOCK_GET_TIME)
-        return clock_time(buf, kid, local, id);
-    if (clock && id == CLOCK_GET_ATTRIBUTES) {
-        int32_t flavor = 0;
-        memcpy(&flavor, buf + 32, 4);
-        if (flavor == CLOCK_GET_TIME_RES) {
-            uint32_t v[2] = { 1, MAC_CLOCK_RES_NS };
-            reply_head(buf, 44, local, id, 0);
-            memcpy(buf + 36, v, sizeof v);
-            return 44;
-        }
-        rl_report_unknown(0x434c4f434b000000ull ^ (uint64_t)flavor, "macos", "clock_get_attributes flavor %d is not answered (MIG_BAD_ID)",
-                          flavor);
-        reply_head(buf, 36, local, id, MIG_BAD_ID);
-        return 36;
-    }
-    if (host && id == HOST_INFO) {
-        int32_t flavor = 0;
-        uint32_t cnt = 0;
-        memcpy(&flavor, buf + 32, 4);
-        memcpy(&cnt, buf + 36, 4);
-        /* As xnu: a count below HOST_BASIC_INFO_COUNT but at least the old one (5) gets the old structure. */
-        if (flavor == HOST_BASIC_INFO && cnt >= 5) {
-            uint32_t n = cnt >= 12 ? 12 : 5;
-            reply_head(buf, 40 + 4 * n, local, id, 0);
-            memcpy(buf + 36, &n, 4);
-            memcpy(buf + 40, g_host_basic, 4 * n);
-            return 40 + 4 * n;
-        }
-        if (flavor == HOST_PRIORITY_INFO && cnt >= 8) {
-            uint32_t n = 8;
-            reply_head(buf, 72, local, id, 0);
-            memcpy(buf + 36, &n, 4);
-            memcpy(buf + 40, g_host_priority, sizeof g_host_priority);
-            return 72;
-        }
-        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
-                          "host_info flavor %d is not answered (MIG_BAD_ID)", flavor);
-    } else {
-        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)ko << 32) ^ (uint64_t)(uint32_t)id, "macos",
-                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(ko));
-        if (rl_cfg()->trace_os) {
-            uint32_t w[16] = { 0 };
-            memcpy(w, buf, sizeof w);
-            rl_log(RL_LOG_INFO, "macos", "  request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0],
-                   w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
-        }
+    rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)ko << 32) ^ (uint64_t)(uint32_t)id, "macos",
+                      "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(ko));
+    if (rl_cfg()->trace_os) {
+        uint32_t w[16] = { 0 };
+        memcpy(w, buf, sizeof w);
+        rl_log(RL_LOG_INFO, "macos", "  request %08x %08x %08x %08x %08x %08x | %08x %08x %08x %08x %08x %08x %08x %08x", w[0],
+               w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9], w[10], w[11], w[12], w[13]);
     }
     reply_head(buf, 36, local, id, MIG_BAD_ID);
     return 36;
@@ -334,8 +221,14 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
         size = mac_mig_task(msg, len, local, id, receive, ko, kid, &mr);
     else if ((id >= 4800 && id <= 4829) || (id >= 3800 && id <= 3833))
         size = mac_mig_vm(msg, len, local, id, receive, ko, &mr);
+    else if ((id >= 200 && id <= 235) || (id >= 3000 && id <= 3005) || (id >= 4000 && id <= 4010))
+        size = mac_mig_host(msg, len, local, id, receive, ko, kid, &mr);
+    else if ((id >= 1000 && id <= 1002) || id == 1200 || id == 1201)
+        size = mac_mig_clock(msg, len, local, id, receive, ko, kid, &mr);
+    else if (id >= 617200 && id <= 617206)
+        size = mac_mig_semaphore(msg, len, local, id, receive, &mr);
     else
-        size = answer(msg, ko, kid, id, local);
+        size = answer(msg, ko, id, local);
     if (mr)
         return mr;
     if (receive < size + 8)

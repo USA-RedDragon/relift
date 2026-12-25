@@ -220,14 +220,6 @@ void mac_commpage(void)
 
 #endif
 
-/** @brief A trap the layer answers with success and nothing else: the scheduling hints. */
-static uint64_t t_success(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    (void)a;
-    return 0;
-}
-
 static uint64_t t_sem_signal(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
@@ -280,10 +272,12 @@ static const uint32_t timebase[2] = { 1, 1 };
 static const uint32_t timebase[2] = { 125, 3 };
 #endif
 
+/** @brief The Mac answers KERN_SUCCESS even when the info address cannot be written (oracle timer1.c). */
 static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
-    return mac_copyout(a[0], timebase, sizeof timebase) ? 0 : 1;
+    mac_copyout(a[0], timebase, sizeof timebase);
+    return 0;
 }
 
 /** @brief The Mach traps the layer answers, by trap number: one handler per number, each entry naming the xnu trap it
@@ -333,8 +327,7 @@ static const mac_trap mach_traps[] = {
     [33] = { "semaphore_signal_trap", t_sem_signal },
     /* coverage: macos/mach-traps 34 */
     [34] = { "semaphore_signal_all_trap", t_sem_signal_all },
-    /* coverage: macos/mach-traps 35 */
-    [35] = { "semaphore_signal_thread_trap", t_success },
+    [35] = { "semaphore_signal_thread_trap", mac_t_sem_signal_thread },
     /* coverage: macos/mach-traps 36 */
     [36] = { "semaphore_wait_trap", t_sem_wait },
     /* coverage: macos/mach-traps 37 */
@@ -353,16 +346,22 @@ static const mac_trap mach_traps[] = {
     [47] = { "mach_msg2_trap", t_mach_msg2 },
     /* coverage: macos/mach-traps 50 */
     [50] = { "thread_get_special_reply_port", mac_t_special_reply_port },
-    /* coverage: macos/mach-traps 59 */
-    [59] = { "swtch_pri", t_success },
-    /* coverage: macos/mach-traps 61 */
-    [61] = { "thread_switch", t_success },
+    [59] = { "swtch_pri", mac_t_swtch_pri },
+    [60] = { "swtch", mac_t_swtch },
+    [61] = { "thread_switch", mac_t_thread_switch },
+    [62] = { "clock_sleep_trap", mac_t_clock_sleep },
     /// coverage: macos/mach-traps 76
     [76] = { "_kernelrpc_mach_port_type_trap", mac_t_port_type },
     /// coverage: macos/mach-traps 77
     [77] = { "_kernelrpc_mach_port_request_notification_trap", mac_t_port_request_notification },
     /* coverage: macos/mach-traps 89 */
     [89] = { "mach_timebase_info_trap", t_timebase_info },
+    [90] = { "mach_wait_until_trap", mac_t_wait_until },
+    [91] = { "mk_timer_create_trap", mac_t_timer_create },
+    [92] = { "mk_timer_destroy_trap", mac_t_timer_destroy },
+    [93] = { "mk_timer_arm_trap", mac_t_timer_arm },
+    [94] = { "mk_timer_cancel_trap", mac_t_timer_cancel },
+    [95] = { "mk_timer_arm_leeway_trap", mac_t_timer_arm_leeway },
 };
 
 const mac_trap *mac_mach_trap(uint32_t nr)
