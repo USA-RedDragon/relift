@@ -811,6 +811,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_select: return lx_io_call(lx_fs_select, c, mem, a);
     case X64_getdents: return lx_fs_getdents(c, mem, a);
     case X64_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
+    case X64_sysfs: return lx_fs_sysfs(c, mem, a);
     case X64_setfsuid: id = NR_setfsuid; break;
     case X64_setfsgid: id = NR_setfsgid; break;
     case X64_preadv: id = NR_preadv; break;
@@ -842,6 +843,19 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case X64_pidfd_open: id = NR_pidfd_open; break;
     case X64_pidfd_getfd: id = NR_pidfd_getfd; break;
+    case X64_pivot_root: id = NR_pivot_root; break;
+    case X64_quotactl: id = NR_quotactl; break;
+    case X64_quotactl_fd: id = NR_quotactl_fd; break;
+    case X64_mount: id = NR_mount; break;
+    case X64_umount2: id = NR_umount2; break;
+    case X64_swapon: id = NR_swapon; break;
+    case X64_swapoff: id = NR_swapoff; break;
+    case X64_move_mount: id = NR_move_mount; break;
+    case X64_fsopen: id = NR_fsopen; break;
+    case X64_fsconfig: id = NR_fsconfig; break;
+    case X64_fsmount: id = NR_fsmount; break;
+    case X64_fspick: id = NR_fspick; break;
+    case X64_mount_setattr: id = NR_mount_setattr; break;
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

@@ -1365,6 +1365,8 @@ lx_sys_fn *lx_sys_fs_call(uint32_t nr)
         aio = lx_sys_signalfd_call(nr);
     if (!aio)
         aio = lx_sys_pidfd_call(nr);
+    if (!aio)
+        aio = lx_sys_mount_call(nr);
     if (aio)
         return aio;
     switch (nr) {

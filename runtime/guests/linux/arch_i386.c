@@ -1232,6 +1232,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_statfs64: return lx_io_call(lx_fs_statfs64, c, mem, a);
     case I386_fstatfs64: return lx_io_call(lx_fs_fstatfs64, c, mem, a);
     case I386_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
+    case I386_umount: return lx_fs_umount(c, mem, a);
+    case I386_sysfs: return lx_fs_sysfs(c, mem, a);
+    case I386_statfs: return lx_io_call(lx_fs_statfs32, c, mem, a);
+    case I386_fstatfs: return lx_io_call(lx_fs_fstatfs32, c, mem, a);
     case I386_uselib: return lx_io_call(lx_fs_uselib, c, mem, a);
     case I386_readdir: return lx_fs_readdir(c, mem, a);
     case I386_getdents: return lx_fs_getdents(c, mem, a);
@@ -1289,6 +1293,29 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         break;
     case I386_pidfd_open: id = NR_pidfd_open; break;
     case I386_pidfd_getfd: id = NR_pidfd_getfd; break;
+    case I386_pivot_root: id = NR_pivot_root; break;
+    case I386_quotactl: id = NR_quotactl; break;
+    case I386_quotactl_fd: id = NR_quotactl_fd; break;
+    case I386_mount: id = NR_mount; break;
+    case I386_umount2: id = NR_umount2; break;
+    case I386_swapon: id = NR_swapon; break;
+    case I386_swapoff: id = NR_swapoff; break;
+    case I386_move_mount:
+        id = NR_move_mount;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case I386_fsopen: id = NR_fsopen; break;
+    case I386_fsconfig: id = NR_fsconfig; break;
+    case I386_fsmount: id = NR_fsmount; break;
+    case I386_fspick:
+        id = NR_fspick;
+        b[0] = sx(a[0]);
+        break;
+    case I386_mount_setattr:
+        id = NR_mount_setattr;
+        b[0] = sx(a[0]);
+        break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

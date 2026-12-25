@@ -24,6 +24,19 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_umount2 = 39,
+    NR_mount = 40,
+    NR_pivot_root = 41,
+    NR_swapon = 224,
+    NR_swapoff = 225,
+    NR_move_mount = 429,
+    NR_fsopen = 430,
+    NR_fsconfig = 431,
+    NR_fsmount = 432,
+    NR_fspick = 433,
+    NR_mount_setattr = 442,
+    NR_quotactl = 60,
+    NR_quotactl_fd = 443,
     NR_pidfd_open = 434,
     NR_pidfd_getfd = 438,
     NR_signalfd4 = 74,
@@ -60,6 +73,20 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_sysfs = 139,
+    X64_pivot_root = 155,
+    X64_mount = 165,
+    X64_umount2 = 166,
+    X64_swapon = 167,
+    X64_swapoff = 168,
+    X64_move_mount = 429,
+    X64_fsopen = 430,
+    X64_fsconfig = 431,
+    X64_fsmount = 432,
+    X64_fspick = 433,
+    X64_mount_setattr = 442,
+    X64_quotactl = 179,
+    X64_quotactl_fd = 443,
     X64_pidfd_open = 434,
     X64_pidfd_getfd = 438,
     X64_signalfd = 282,
@@ -135,6 +162,23 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_mount = 21,
+    I386_umount = 22,
+    I386_umount2 = 52,
+    I386_swapon = 87,
+    I386_statfs = 99,
+    I386_fstatfs = 100,
+    I386_swapoff = 115,
+    I386_sysfs = 135,
+    I386_pivot_root = 217,
+    I386_move_mount = 429,
+    I386_fsopen = 430,
+    I386_fsconfig = 431,
+    I386_fsmount = 432,
+    I386_fspick = 433,
+    I386_mount_setattr = 442,
+    I386_quotactl = 131,
+    I386_quotactl_fd = 443,
     I386_pidfd_open = 434,
     I386_pidfd_getfd = 438,
     I386_signalfd = 321,
@@ -257,6 +301,21 @@ void lx_pipe_made(int r, int w);
  * delivered before -EINTR returns, as rt_sigsuspend does it.
  */
 int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+
+/** @brief The handler of a mount family call of sys_mount.c by its neutral id, or NULL. */
+lx_sys_fn *lx_sys_mount_call(uint32_t nr);
+
+/** @brief i386's umount(2): umount2 without flags. */
+int64_t lx_fs_umount(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+
+/** @brief sysfs(2), the x86 file system type index calls, over the host's registered file systems. */
+int64_t lx_fs_sysfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+
+/** @brief i386's statfs(2) on its 32-bit struct statfs. */
+int64_t lx_fs_statfs32(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+
+/** @brief i386's fstatfs(2) on its 32-bit struct statfs. */
+int64_t lx_fs_fstatfs32(rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 
 /** @brief The handler of pidfd_open or pidfd_getfd (sys_pidfd.c) by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_pidfd_call(uint32_t nr);

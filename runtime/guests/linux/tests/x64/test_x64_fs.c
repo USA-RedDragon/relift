@@ -508,3 +508,20 @@ TEST(x64_pidfd_open_and_getfd_reach_the_shared_handlers)
     CHECK_EQ(S3(c, X64_pidfd_getfd, pf, 1, 1), -L_EINVAL);
     CHECK(S3(c, X64_pidfd_getfd, pf, 1, 0) >= 3);
 }
+
+TEST(x64_mount_family_and_sysfs_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(S2(c, X64_umount2, str(M, "nodir"), 0), -L_ENOENT);
+    CHECK_EQ(S2(c, X64_umount2, str(M, "nodir"), 0x100), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_mount, str(M + 0x40, "none"), str(M, "nodir"), str(M + 0x60, "tmpfs"), 0, 0, 0), -L_ENOENT);
+    CHECK_EQ(S2(c, X64_pivot_root, 8, 8), -L_EFAULT);
+    CHECK_EQ(S2(c, X64_swapon, str(M, "x"), 0x40000000), -L_EINVAL);
+    CHECK_EQ(S3(c, X64_fsmount, 0, 4, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_fsconfig, (uint64_t)-1, 6, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_mount_setattr, (uint64_t)-100, str(M, "."), 1, M + 0x100, 32, 0), -L_EINVAL);
+    CHECK(S3(c, X64_sysfs, 3, 0, 0) >= 3);
+    CHECK_EQ(S3(c, X64_sysfs, 9, 0, 0), -L_EINVAL);
+}

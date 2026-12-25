@@ -440,7 +440,20 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_ioprio_set:
     case NR_signalfd4:
     case NR_pidfd_open:
-    case NR_pidfd_getfd: return lx_sys_fs_call(nr);
+    case NR_pidfd_getfd:
+    case NR_mount:
+    case NR_umount2:
+    case NR_pivot_root:
+    case NR_swapon:
+    case NR_swapoff:
+    case NR_fsopen:
+    case NR_fspick:
+    case NR_fsconfig:
+    case NR_fsmount:
+    case NR_move_mount:
+    case NR_mount_setattr:
+    case NR_quotactl:
+    case NR_quotactl_fd: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

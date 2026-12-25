@@ -19,7 +19,10 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
+#include <sched.h>
+#include <stdio.h>
 #include <sys/uio.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <errno.h>
 
@@ -1024,5 +1027,245 @@ TEST(pidfd_open_and_pidfd_getfd_follow_the_kernel)
     CHECK_EQ(sys(c, NR_wait4, child, 0, 0, 0, 0), child);
     CHECK_EQ(S2(c, NR_pidfd_open, child, 0), -L_ESRCH);
 #endif
+}
+static void drop_caps(rl_ctx *c)
+{
+    uint32_t hdr[2] = { 0x20080522u, 0 };
+    uint32_t data[6] = { 0, 0, 0, 0, 0, 0 };
+    memcpy(at(M + 0xf00), hdr, 8);
+    memcpy(at(M + 0xf10), data, 24);
+    CHECK_EQ(S2(c, NR_capset, M + 0xf00, M + 0xf10), 0);
+}
+
+TEST(mount_family_answers_an_unprivileged_caller_as_the_kernel_does)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    drop_caps(c);
+    const uint64_t BAD = 8, DIR = str(M, "dir"), F = str(M + 0x20, "f"), NODIR = str(M + 0x40, "nodir"), NONE = str(M + 0x60, "none"), TMPFS = str(M + 0x80, "tmpfs"), EMPTY = str(M + 0xa0, "");
+    S4(c, NR_mkdirat, (uint64_t)-100, DIR, 0755, 0);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, NONE, NODIR, TMPFS, 0, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_mount, NONE, F, TMPFS, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, BAD, DIR, TMPFS, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, BAD, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_mount, NONE, BAD, TMPFS, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, TMPFS, 0, BAD), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, 0, DIR, 0, 0x20, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, TMPFS, 0x80000000u, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_mount, NONE, NODIR, TMPFS, 0x80000000u, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_mount, NONE, DIR, TMPFS, 0xC0ED0000u, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, NONE, EMPTY, TMPFS, 0, 0), -L_ENOENT);
+    CHECK_EQ(sys(c, NR_mount, NONE, str(M + 0xc0, "f/x"), TMPFS, 0, 0), -L_ENOTDIR);
+    CHECK_EQ(S2(c, NR_umount2, DIR, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_umount2, NODIR, 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_umount2, DIR, 0x100), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_umount2, NODIR, 0x100), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_umount2, DIR, 5), -L_EPERM);
+    CHECK_EQ(S2(c, NR_umount2, BAD, 0), -L_EFAULT);
+    CHECK_EQ(S2(c, NR_umount2, EMPTY, 0), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_pivot_root, str(M + 0xe0, "."), DIR), -L_EPERM);
+    CHECK_EQ(S2(c, NR_pivot_root, BAD, BAD), -L_EFAULT);
+    CHECK_EQ(S2(c, NR_pivot_root, NODIR, NODIR), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_pivot_root, F, DIR), -L_ENOTDIR);
+    CHECK_EQ(S2(c, NR_pivot_root, DIR, F), -L_ENOTDIR);
+    CHECK_EQ(S2(c, NR_pivot_root, NODIR, BAD), -L_ENOENT);
+    CHECK_EQ(S2(c, NR_swapon, F, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_swapon, F, 0x40000000), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_swapon, BAD, 0), -L_EPERM);
+    CHECK_EQ(S1(c, NR_swapoff, F), -L_EPERM);
+    CHECK_EQ(S1(c, NR_swapoff, BAD), -L_EPERM);
+    CHECK_EQ(S2(c, NR_fsopen, TMPFS, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_fsopen, TMPFS, 2), -L_EPERM);
+    CHECK_EQ(S2(c, NR_fsopen, BAD, 0), -L_EPERM);
+    int64_t ff = gopen(c, "f", L_O_RDONLY);
+    CHECK_EQ(sys(c, NR_fsconfig, (uint64_t)-1, 6, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsconfig, 999, 6, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_fsconfig, ff, 6, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsconfig, ff, 99, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(sys(c, NR_fsconfig, ff, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsconfig, ff, 1, F, F, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsmount, ff, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_fsmount, ff, 4, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsmount, ff, 4, 0x10000000, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_fsmount, ff, 0, 0x10000000, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_fspick, (uint64_t)-100, str(M + 0xe0, "."), 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_fspick, (uint64_t)-100, str(M + 0xe0, "."), 0x100, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, DIR, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, DIR, 0x1000), -L_EPERM);
+    uint64_t attr[4] = { 1, 0, 0, 0 };
+    memcpy(at(M + 0x200), attr, 32);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, str(M + 0xe0, "."), 0, M + 0x200, 32), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, str(M + 0xe0, "."), 1, M + 0x200, 32), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, str(M + 0xe0, "."), 0, M + 0x200, 8), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, str(M + 0xe0, "."), 0, M + 0x200, 8192), -L_E2BIG);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, NODIR, 0, M + 0x200, 32), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount_setattr, (uint64_t)-100, str(M + 0xe0, "."), 0, BAD, 32), -L_EPERM);
+    const uint32_t GETFMT = 0x800004u << 8, SYNC = 0x800001u << 8, GETQUOTA = 0x800007u << 8, QUOTAON = 0x800002u << 8;
+    CHECK_EQ(S4(c, NR_quotactl, SYNC, 0, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_quotactl, SYNC | 5, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT, NODIR, 0, M + 0x300), -L_ENOENT);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT, F, 0, M + 0x300), -15);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT, DIR, 0, M + 0x300), -15);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT | 7, F, 0, M + 0x300), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT, BAD, 0, M + 0x300), -L_EFAULT);
+    CHECK_EQ(S4(c, NR_quotactl, GETFMT, 0, 0, M + 0x300), -L_ENODEV);
+    int64_t dfd = gopen(c, ".", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK_EQ(S4(c, NR_quotactl_fd, 999, GETFMT, 0, M + 0x300), -L_EBADF);
+    CHECK_EQ(S4(c, NR_quotactl_fd, dfd, GETFMT | 7, 0, M + 0x300), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_quotactl_fd, dfd, QUOTAON, 2, 0), -L_EPERM);
+    CHECK_EQ(S4(c, NR_quotactl_fd, dfd, 0x800099u << 8, 0, M + 0x300), -L_EPERM);
+    if (lx_cred_cur()->euid != 0)
+        CHECK_EQ(S4(c, NR_quotactl_fd, dfd, GETQUOTA, 0, M + 0x300), -L_EPERM);
+    int64_t fmt = S4(c, NR_quotactl_fd, dfd, GETFMT, 0, M + 0x300);
+#if defined(__linux__)
+    CHECK(fmt == 0 || fmt == -L_ESRCH || fmt == -L_ENOSYS || fmt == -L_ENOTSUP);
+#else
+    CHECK_EQ(fmt, -L_ESRCH);
+#endif
+}
+
+#if defined(__linux__)
+/** @brief The whole of a host file into buf (NUL-ended): its length, or -1. */
+static long slurp(const char *path, char *buf, size_t cap)
+{
+    int f = open(path, O_RDONLY | O_CLOEXEC);
+    if (f < 0)
+        return -1;
+    size_t n = 0;
+    ssize_t r;
+    while (n + 1 < cap && (r = read(f, buf + n, cap - 1 - n)) > 0)
+        n += (size_t)r;
+    close(f);
+    buf[n] = 0;
+    return (long)n;
+}
+
+/** @brief Makes this (single-threaded, just forked) process root of a new user namespace with its own mount namespace: true, or false when the host allows no user namespaces. */
+static bool become_ns_root(void)
+{
+    uid_t uid = getuid();
+    gid_t gid = getgid();
+    if (unshare(CLONE_NEWUSER | CLONE_NEWNS) < 0)
+        return false;
+    char m[64];
+    int f = open("/proc/self/setgroups", O_WRONLY);
+    if (f >= 0) {
+        (void)!write(f, "deny", 4);
+        close(f);
+    }
+    snprintf(m, sizeof m, "0 %u 1", (unsigned)uid);
+    f = open("/proc/self/uid_map", O_WRONLY);
+    if (f < 0 || write(f, m, strlen(m)) < 0)
+        return false;
+    close(f);
+    snprintf(m, sizeof m, "0 %u 1", (unsigned)gid);
+    f = open("/proc/self/gid_map", O_WRONLY);
+    if (f < 0 || write(f, m, strlen(m)) < 0)
+        return false;
+    close(f);
+    return geteuid() == 0;
+}
+
+/** @brief In a child where relift itself is privileged: a guest with every capability runs the mount, swap and quota-set calls, and none changes the host. The exit status is the count of failed checks, 77 when user namespaces are off. */
+static int privileged_child(t_scoped_dir *d)
+{
+    if (!become_ns_root())
+        return 77;
+    static char before[1 << 16], after[1 << 16], swaps0[4096], swaps1[4096];
+    if (slurp("/proc/self/mountinfo", before, sizeof before) < 0)
+        return 90;
+    slurp("/proc/swaps", swaps0, sizeof swaps0);
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 91;
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    int bad = !lx_cred_capable(21);
+    fixture();
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "dir"), 0755, 0);
+    const uint64_t DIR = str(M, "dir"), ROOT = str(M + 0x20, "/"), TMPFS = str(M + 0x40, "tmpfs"), NONE = str(M + 0x60, "none"), F = str(M + 0x80, "f");
+    bad += sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != -L_EPERM;
+    bad += sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != -L_EPERM;
+    bad += sys(c, NR_mount, 0, ROOT, 0, 0x21, 0) != -L_EPERM;
+    bad += S2(c, NR_umount2, ROOT, 2) != -L_EPERM;
+    bad += S2(c, NR_pivot_root, DIR, DIR) != -L_EPERM;
+    bad += S2(c, NR_swapon, F, 0) != -L_EPERM;
+    bad += S1(c, NR_swapoff, F) != -L_EPERM;
+    bad += S2(c, NR_fsopen, TMPFS, 0) != -L_EPERM;
+    bad += sys(c, NR_fspick, (uint64_t)-100, ROOT, 0, 0, 0) != -L_EPERM;
+    bad += sys(c, NR_fsmount, 3, 0, 0, 0, 0) != -L_EPERM;
+    bad += sys(c, NR_move_mount, (uint64_t)-100, DIR, (uint64_t)-100, ROOT, 0) != -L_EPERM;
+    uint64_t attr[4] = { 1, 0, 0, 0 };
+    memcpy(at(M + 0x200), attr, 32);
+    bad += sys(c, NR_mount_setattr, (uint64_t)-100, ROOT, 0x8000, M + 0x200, 32) != -L_EPERM;
+    int64_t dfd = gopen(c, ".", L_O_RDONLY | L_O_DIRECTORY);
+    bad += S4(c, NR_quotactl_fd, dfd, 0x800002u << 8, 2, 0) != -L_EPERM;
+    bad += S4(c, NR_quotactl_fd, dfd, 0x800003u << 8, 0, 0) != -L_EPERM;
+    bad += S4(c, NR_quotactl_fd, dfd, 0x800008u << 8, 0, M + 0x300) != -L_EPERM;
+    bad += S4(c, NR_quotactl_fd, dfd, 0x800006u << 8, 0, M + 0x300) != -L_EPERM;
+    bad += S4(c, NR_quotactl_fd, dfd, 0x800099u << 8, 0, M + 0x300) != -L_EINVAL;
+    if (slurp("/proc/self/mountinfo", after, sizeof after) < 0)
+        return 92;
+    slurp("/proc/swaps", swaps1, sizeof swaps1);
+    bad += strcmp(before, after) != 0;
+    bad += strcmp(swaps0, swaps1) != 0;
+    return bad;
+}
+#endif
+
+TEST(mount_swap_and_quota_sets_never_reach_the_host_even_when_relift_is_root)
+{
+    T_SCOPED_DIR(d);
+#if defined(__linux__)
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0)
+        _exit(privileged_child(&d));
+    CHECK(p > 0);
+    int st = 0;
+    CHECK_EQ(waitpid(p, &st, 0), p);
+    CHECK(WIFEXITED(st));
+    if (WIFEXITED(st) && WEXITSTATUS(st) == 77)
+        fprintf(stderr, "  user namespaces are off on this host: checked the unprivileged paths only\n");
+    else
+        CHECK_EQ(WEXITSTATUS(st), 0);
+#else
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    fixture();
+    CHECK_EQ(sys(c, NR_mount, str(M + 0x60, "none"), str(M, "."), str(M + 0x40, "tmpfs"), 0, 0), -L_EPERM);
+    CHECK_EQ(S2(c, NR_swapon, str(M + 0x80, "f"), 0), -L_EPERM);
+#endif
+}
+
+TEST(sysfs_lists_the_registered_file_systems)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t a3[6] = { 3, 0, 0, 0, 0, 0 };
+    int64_t n = lx_fs_sysfs(c, NULL, a3);
+    CHECK(n >= 3);
+    uint64_t a2[6] = { 2, 0, M, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, a2), 0);
+    char name[64];
+    memcpy(name, at(M), sizeof name);
+    name[63] = 0;
+    uint64_t a1[6] = { 1, str(M + 0x100, name), 0, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, a1), 0);
+    uint64_t bad[6] = { 1, str(M + 0x100, "nosuchfs"), 0, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, bad), -L_EINVAL);
+    uint64_t past[6] = { 2, (uint64_t)n, M, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, past), -L_EINVAL);
+    uint64_t opt[6] = { 9, 0, 0, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, opt), -L_EINVAL);
+    uint64_t fault[6] = { 2, 0, 8, 0, 0, 0 };
+    CHECK_EQ(lx_fs_sysfs(c, NULL, fault), -L_EFAULT);
 }
 #endif

@@ -494,3 +494,27 @@ TEST(i386_pidfd_open_and_getfd_reach_the_shared_handlers)
     CHECK_EQ(S2(c, I386_pidfd_open, 0xffffffffu, 0), -L_EINVAL);
     CHECK(S3(c, I386_pidfd_getfd, pf, 1, 0) >= 3);
 }
+
+TEST(i386_statfs_umount_and_mount_use_the_32_bit_layouts)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    memset(at(M + 0x100), 0xee, 72);
+    CHECK_EQ(S2(c, I386_statfs, str(M, "."), M + 0x100), 0);
+    uint32_t w[16];
+    memcpy(w, at(M + 0x100), 64);
+    CHECK(w[1] > 0);
+    CHECK_EQ(w[12], 0);
+    CHECK_EQ(at(M + 0x100 + 64)[0], 0xee);
+    CHECK_EQ(S2(c, I386_statfs, str(M, "nofile"), M + 0x100), -L_ENOENT);
+    CHECK_EQ(S2(c, I386_statfs, 8, M + 0x100), -L_EFAULT);
+    CHECK_EQ(S2(c, I386_statfs, str(M, "."), 8), -L_EFAULT);
+    int64_t f = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK_EQ(S2(c, I386_fstatfs, f, M + 0x100), 0);
+    CHECK_EQ(S2(c, I386_fstatfs, 999, M + 0x100), -L_EBADF);
+    CHECK_EQ(S1(c, I386_umount, str(M, "nodir")), -L_ENOENT);
+    CHECK_EQ(S1(c, I386_umount, 8), -L_EFAULT);
+    CHECK_EQ(S2(c, I386_swapon, str(M, "f"), 0x40000000), -L_EINVAL);
+    CHECK(S3(c, I386_sysfs, 3, 0, 0) >= 3);
+}
