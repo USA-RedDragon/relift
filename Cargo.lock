@@ -3201,6 +3201,7 @@ name = "relift-palm-tools"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "png",
  "relift-cache",
  "relift-palm-formats",
  "relift-proc",

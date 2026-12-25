@@ -878,15 +878,21 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-palm-formats",
-        why: "Palm OS database files: the PDB, PRC and PQA header, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref); reads bytes only",
+        why: "Palm OS database files: the PDB, PRC and PQA header, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref), bitmap families and fonts; reads bytes only",
         normal: NONE,
         dev: NONE,
         build: NONE,
     },
     Charter {
         member: "relift-palm-tools",
-        why: "`relift-palmdb`: `info`, `records`, `resources` and `code` print a Palm OS database's header, entries and 68k app resources as text or JSON",
-        normal: &["clap", "relift-palm-formats", "serde_json"],
+        why: "`relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `bitmap` writes one bitmap as a PNG",
+        normal: &[
+            "clap",
+            "png",
+            "relift-cache",
+            "relift-palm-formats",
+            "serde_json",
+        ],
         dev: &[
             "relift-cache",
             "relift-palm-formats",

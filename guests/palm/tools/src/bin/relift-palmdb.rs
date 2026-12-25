@@ -1,13 +1,16 @@
-//! `relift-palmdb`: print the header, records, resources and 68k app
-//! resources of a Palm OS database (`.pdb`, `.prc`, `.pqa`).
+//! `relift-palmdb`: print the header, records, resources, 68k app
+//! resources, bitmap families and fonts of a Palm OS database (`.pdb`,
+//! `.prc`, `.pqa`), and write a bitmap as a PNG.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use relift_palm_formats::bitmap::Entry;
 use relift_palm_formats::{
-    App, Attributes, Code0, Data0, Database, JumpEntry, Kind, Layout, PqaHeader,
+    App, Attributes, Bitmap, Code0, Data0, Database, Family, FourCc, JumpEntry, Kind, Layout,
+    PqaHeader, app,
 };
 use relift_palm_tools::{BoxError, input, print_json, run};
 use serde_json::{Value, json};
@@ -40,6 +43,44 @@ enum Command {
     },
     /// List the resources of a resource database.
     Resources {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the bitmap families (`Tbmp`, `tAIB`) and their members.
+    Bitmaps {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write one bitmap of a family as a PNG (RGBA, the transparent colour
+    /// clear): the member drawn at --depth and --density, or --member.
+    Bitmap {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// The resource type, such as Tbmp or tAIB.
+        kind: String,
+        /// The resource id.
+        id: u16,
+        /// The PNG to write.
+        #[arg(long)]
+        out: PathBuf,
+        /// The member's index in the family, the dummy not counted.
+        #[arg(long, conflicts_with_all = ["depth", "density"])]
+        member: Option<usize>,
+        /// The window depth to choose for.
+        #[arg(long, default_value_t = 16)]
+        depth: u8,
+        /// The window density to choose for.
+        #[arg(long, default_value_t = 72)]
+        density: u16,
+    },
+    /// List the fonts (`NFNT`, `nfnt`) and their metrics.
+    Fonts {
         /// The database, or - for stdin.
         file: PathBuf,
         /// Print JSON.
@@ -132,6 +173,116 @@ fn main() -> ExitCode {
                 Ok(())
             }
         }
+        Command::Bitmaps { file, json } => {
+            let (_, db) = load(&file)?;
+            let fams = app::bitmaps(&db)
+                .map_err(|(k, id, e)| format!("{}: {k} {id}: {e}", file.display()))?;
+            let v: Vec<Value> = fams
+                .iter()
+                .map(|(k, id, f)| json!({"type": k.to_string(), "id": id, "members": members(f)}))
+                .collect();
+            if json {
+                print_json(&Value::Array(v))
+            } else {
+                let mut o = std::io::stdout().lock();
+                for f in &v {
+                    writeln!(o, "{} {}", f["type"].as_str().unwrap_or(""), f["id"])?;
+                    for m in f["members"].as_array().into_iter().flatten() {
+                        if m["dummy"].as_bool() == Some(true) {
+                            writeln!(o, "  dummy (end of the low-density chain)")?;
+                            continue;
+                        }
+                        writeln!(
+                            o,
+                            "  v{} {}x{} {} bpp density {} {} {}",
+                            m["version"],
+                            m["width"],
+                            m["height"],
+                            m["depth"],
+                            m["density"],
+                            m["compression"].as_str().unwrap_or(""),
+                            flags(&m["flags"])
+                        )?;
+                    }
+                }
+                Ok(())
+            }
+        }
+        Command::Bitmap {
+            file,
+            kind,
+            id,
+            out,
+            member,
+            depth,
+            density,
+        } => {
+            let (_, db) = load(&file)?;
+            let k = fourcc(&kind)?;
+            let r = db
+                .resource(k, id)
+                .ok_or_else(|| format!("{}: no resource {kind} {id}", file.display()))?;
+            let fam = Family::parse(&r.data)
+                .map_err(|e| format!("{}: {kind} {id}: {e}", file.display()))?;
+            let bm: &Bitmap = match member {
+                Some(i) => fam
+                    .bitmaps()
+                    .nth(i)
+                    .ok_or_else(|| format!("{kind} {id} has no member {i}"))?,
+                None => fam
+                    .best(depth, density)
+                    .ok_or_else(|| format!("{kind} {id} has no bitmap"))?,
+            };
+            let rgba = bm.rgba().map_err(|e| format!("{kind} {id}: {e}"))?;
+            write_png(&out, u32::from(bm.width), u32::from(bm.height), &rgba)
+        }
+        Command::Fonts { file, json } => {
+            let (_, db) = load(&file)?;
+            let fonts = app::fonts(&db)
+                .map_err(|(k, id, e)| format!("{}: {k} {id}: {e}", file.display()))?;
+            let v: Vec<Value> = fonts
+                .iter()
+                .map(|(k, id, f)| {
+                    json!({
+                        "type": k.to_string(),
+                        "id": id,
+                        "font_type": f.font_type,
+                        "first_char": f.first_char,
+                        "last_char": f.last_char,
+                        "max_width": f.max_width,
+                        "height": f.f_rect_height,
+                        "ascent": f.ascent,
+                        "descent": f.descent,
+                        "leading": f.leading,
+                        "glyphs": f.count(),
+                        "missing": f.widths.iter().filter(|w| w.width < 0).count(),
+                        "densities": f.strikes.iter().map(|s| s.density).collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            if json {
+                print_json(&Value::Array(v))
+            } else {
+                let mut o = std::io::stdout().lock();
+                for f in &v {
+                    writeln!(
+                        o,
+                        "{} {}: chars {}..{}, height {} (ascent {}, descent {}), max width {}, {} missing, densities {}",
+                        f["type"].as_str().unwrap_or(""),
+                        f["id"],
+                        f["first_char"],
+                        f["last_char"],
+                        f["height"],
+                        f["ascent"],
+                        f["descent"],
+                        f["max_width"],
+                        f["missing"],
+                        f["densities"]
+                    )?;
+                }
+                Ok(())
+            }
+        }
         Command::Code { file, json } => {
             let (_, db) = load(&file)?;
             let app = App::read(&db).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -139,6 +290,47 @@ fn main() -> ExitCode {
             if json { print_json(&v) } else { text_code(&v) }
         }
     })
+}
+
+fn fourcc(s: &str) -> Result<FourCc, BoxError> {
+    let b: [u8; 4] = s
+        .as_bytes()
+        .try_into()
+        .map_err(|_| format!("a resource type is four characters, not {s:?}"))?;
+    Ok(FourCc::new(&b))
+}
+
+fn members(f: &Family) -> Vec<Value> {
+    f.entries
+        .iter()
+        .map(|e| match e {
+            Entry::Dummy { .. } => json!({"dummy": true}),
+            Entry::Bitmap(b) => json!({
+                "version": b.version,
+                "width": b.width,
+                "height": b.height,
+                "depth": b.depth().ok(),
+                "density": b.density,
+                "compression": b.compression().ok().map(|c| c.name()),
+                "flags": b.flags.names(),
+                "color_table": b.color_table.as_ref().map(Vec::len),
+                "transparent": b.transparent_pixel(),
+            }),
+        })
+        .collect()
+}
+
+fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), BoxError> {
+    let mut bytes = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut bytes, width, height);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header()?;
+        w.write_image_data(rgba)?;
+    }
+    relift_cache::write_if_changed(path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(())
 }
 
 fn flags(v: &Value) -> String {
@@ -180,6 +372,10 @@ fn info(db: &Database, layout: &Layout, len: usize) -> Value {
                 "title": p.title_text(),
                 "icon_bytes": p.icon.len(),
                 "small_icon_bytes": p.small_icon.len(),
+                "icons": p.icons().ok().map(|(big, small)| json!({
+                    "icon": big.as_ref().map(members),
+                    "small_icon": small.as_ref().map(members),
+                })),
             })
         });
     json!({
@@ -305,6 +501,7 @@ fn code(a: &App) -> Result<Value, BoxError> {
         "name": a.name,
         "icons": a.icons,
         "bitmaps": a.bitmaps,
+        "fonts": a.fonts.iter().map(|(k, id)| json!({"type": k.to_string(), "id": id})).collect::<Vec<_>>(),
         "rloc": a.rloc,
         "arm": a.arm.iter().map(|(k, id, n)| json!({"type": k.to_string(), "id": id, "size": n})).collect::<Vec<_>>(),
     }))

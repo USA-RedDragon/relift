@@ -156,3 +156,89 @@ fn errors_exit_1() {
     let out = tool(&d, &["info", path(&d.join("missing.pdb"))]);
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[test]
+fn bitmaps_and_fonts_of_an_art_database() {
+    let d = dir("palmdb-art");
+    let f = put(&d, "art.prc", &synth::database(&synth::art("Art", b"ArtT")));
+    let v = json(&tool(&d, &["bitmaps", path(&f), "--json"]));
+    let fams = v.as_array().expect("families");
+    assert_eq!(fams.len(), 3);
+    assert_eq!(fams[0]["type"], "tAIB");
+    let m = fams[1]["members"].as_array().expect("members");
+    assert_eq!(m.len(), 7);
+    assert_eq!(m[4]["dummy"], true);
+    assert_eq!(m[5]["density"], 144);
+    assert_eq!(m[6]["depth"], 16);
+    assert_eq!(m[6]["compression"], "packbits");
+    assert_eq!(fams[2]["members"][0]["color_table"], 4);
+    let t = text(&tool(&d, &["bitmaps", path(&f)]));
+    assert!(t.contains("Tbmp 1000"), "{t}");
+    assert!(t.contains("v3 32x32 16 bpp density 144 packbits"), "{t}");
+
+    let png = d.join("out.png");
+    text(&tool(
+        &d,
+        &[
+            "bitmap",
+            path(&f),
+            "Tbmp",
+            "1000",
+            "--depth",
+            "8",
+            "--density",
+            "144",
+            "--out",
+            path(&png),
+        ],
+    ));
+    let b = std::fs::read(&png).expect("the PNG is written");
+    assert_eq!(&b[..8], b"\x89PNG\r\n\x1a\n");
+    assert_eq!(&b[16..24], &[0, 0, 0, 32, 0, 0, 0, 32]);
+    text(&tool(
+        &d,
+        &[
+            "bitmap",
+            path(&f),
+            "tAIB",
+            "1000",
+            "--member",
+            "0",
+            "--out",
+            path(&png),
+        ],
+    ));
+    let b = std::fs::read(&png).expect("the PNG is written");
+    assert_eq!(&b[16..24], &[0, 0, 0, 22, 0, 0, 0, 22]);
+    let bad = tool(&d, &["bitmap", path(&f), "Tbmp", "7", "--out", path(&png)]);
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("no resource Tbmp 7"));
+
+    let v = json(&tool(&d, &["fonts", path(&f), "--json"]));
+    let fonts = v.as_array().expect("fonts");
+    assert_eq!(fonts.len(), 2);
+    assert_eq!(fonts[0]["type"], "NFNT");
+    assert_eq!(fonts[0]["glyphs"], 20);
+    assert_eq!(fonts[0]["missing"], 4);
+    assert_eq!(fonts[1]["densities"], serde_json::json!([72, 144]));
+    let t = text(&tool(&d, &["fonts", path(&f)]));
+    assert!(t.contains("nfnt 129: chars 32..51, height 11"), "{t}");
+}
+
+#[test]
+fn pqa_info_decodes_the_icons() {
+    use relift_palm_formats::Family;
+    use relift_palm_formats::bitmap::Compression;
+    let d = dir("palmdb-pqa-icons");
+    let icon = Family::new(vec![synth::bitmap(1, 1, Compression::None, 32, 32)]).to_bytes();
+    let small = Family::new(vec![synth::bitmap(1, 1, Compression::ScanLine, 15, 9)]).to_bytes();
+    let launch = PqaHeader::new("1.0", "Clip", &icon, &small);
+    let f = put(
+        &d,
+        "c.pqa",
+        &synth::database(&synth::pqa("Clip", &launch, &[b"x"])),
+    );
+    let v = json(&tool(&d, &["info", path(&f), "--json"]));
+    assert_eq!(v["pqa"]["icons"]["icon"][0]["width"], 32);
+    assert_eq!(v["pqa"]["icons"]["small_icon"][0]["height"], 9);
+}

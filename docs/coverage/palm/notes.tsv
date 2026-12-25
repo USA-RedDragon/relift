@@ -2,6 +2,10 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
-resources	partial	tAIB Tbmp rloc ARMC armc	listed by id and size only: bitmaps are stage 1b, relocations and ARM code are read by discovery later
-formats	partial	pqa.icon pqa.small-icon	kept as bytes: Palm bitmaps are decoded in stage 1b
+resources	partial	rloc ARMC armc	listed by id and size only: relocations and ARM code are read by discovery later
 formats	partial	data0.xrefs	kept as bytes: the layout of the cross-reference sections is not public
+bitmaps	partial	flag.indirect flag.indirect-color-table	recognised and refused with a named error: a resource cannot hold the pointer these flags put in place of the bits or colour table
+bitmaps	partial	format.indexed-le	recognised and refused: the little-endian indexed layout is unpublished and the 68k OS never writes it
+bitmaps	partial	flag.for-screen flag.no-dither	read and named only: they steer the blitter, which arrives with the Window manager (stage 4)
+bitmaps	partial	family.select	the documented order for single and double density windows; 1.5x, triple and quadruple windows reuse the double-density rule, which the docs do not spell out
+fonts	partial	density.108	read like the others; no published 1.5x font to compare its scaled image size against

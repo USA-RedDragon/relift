@@ -1,6 +1,6 @@
 [package]
 name = "relift-palm-formats"
-description = "Palm OS database files: PDB, PRC and PQA headers, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref); reads bytes only"
+description = "Palm OS database files: PDB, PRC and PQA headers, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref), bitmap families and fonts; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

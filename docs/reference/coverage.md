@@ -86,9 +86,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ngp | video | 37 | 36 | 0 | 1 | 0 | 97% |
 | **ngp** | all | **74** | **64** | **0** | **10** | **0** | **86%** |
 | palm | attributes | 18 | 18 | 0 | 0 | 0 | 100% |
-| palm | formats | 51 | 47 | 3 | 1 | 0 | 92% |
-| palm | resources | 10 | 5 | 5 | 0 | 0 | 50% |
-| **palm** | all | **79** | **70** | **8** | **1** | **0** | **88%** |
+| palm | bitmaps | 54 | 48 | 6 | 0 | 0 | 88% |
+| palm | fonts | 25 | 24 | 1 | 0 | 0 | 96% |
+| palm | formats | 51 | 49 | 1 | 1 | 0 | 96% |
+| palm | resources | 12 | 9 | 3 | 0 | 0 | 75% |
+| **palm** | all | **160** | **148** | **11** | **1** | **0** | **92%** |
 | pce | formats | 5 | 0 | 0 | 5 | 0 | 0% |
 | **pce** | all | **5** | **0** | **0** | **5** | **0** | **0%** |
 | ps1 | modes | 434 | 276 | 71 | 78 | 9 | 64% |
@@ -422,7 +424,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
 | ngp | 74 | 64 | 0 | 10 | 0 / 0 / 1 | sound Z80 map: 5, sound TLCS-900H I/O: 3, formats Header: 1 |
-| palm | 79 | 70 | 8 | 1 | 0 / 0 / 0 | formats Web clipping: 1 |
+| palm | 160 | 148 | 11 | 1 | 0 / 0 / 0 | formats Web clipping: 1 |
 | pce | 5 | 0 | 0 | 5 | 0 / 0 / 0 | formats Formats: 5 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |

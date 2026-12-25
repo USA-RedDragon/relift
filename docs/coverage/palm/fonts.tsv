@@ -1,0 +1,29 @@
+# title: Palm OS font resources: NFNT (FontType) and extended nfnt (FontTypeV2)
+# source: Palm OS Programmer's API Reference, (68K) Fonts, https://palm.wiki/development/docs/601/PalmOSReference/Font.html (retrieved 2026-12-24; facts only); Palm OS SDK 5r4 Font.h, https://github.com/jichu4n/palm-os-sdk/blob/master/sdk-5r4/include/Core/System/Font.h (retrieved 2026-12-24; facts only)
+# scope: Every header field of both forms, the three tables, glyph extraction and the documented strike densities. The Constructor font family resource ('fnfm') is a build-time input converted by PalmRez and never on the device; it is not a row.
+id	name	group
+header.font-type	fontType	FontType
+header.first-char	firstChar	FontType
+header.last-char	lastChar	FontType
+header.max-width	maxWidth	FontType
+header.kern-max	kernMax (0)	FontType
+header.n-descent	nDescent (0)	FontType
+header.f-rect-width	fRectWidth	FontType
+header.f-rect-height	fRectHeight	FontType
+header.ow-t-loc	owTLoc: words from the field to the offset/width table	FontType
+header.ascent	ascent	FontType
+header.descent	descent	FontType
+header.leading	leading (0)	FontType
+header.row-words	rowWords: words per row of the font image	FontType
+table.image	font image: glyphs side by side, rowWords*2*fRectHeight bytes	Tables
+table.locations	bitmap location table: first column of each glyph, then the column after the last	Tables
+table.widths	offset/width table: offset and width bytes, -1 -1 for a missing glyph	Tables
+glyph.extract	a glyph as 1-bit pixels with its width	Glyphs
+glyph.missing	the missing-glyph symbol for absent codes	Glyphs
+extended.mask	fntExtendedFormatMask 0x0200: an extended font (nfnt)	FontTypeV2
+extended.version	version (1)	FontTypeV2
+extended.density-count	densityCount	FontTypeV2
+extended.densities	FontDensityType: density and glyphBitsOffset	FontTypeV2
+density.72	kDensityLow strike	FontTypeV2
+density.108	kDensityOneAndAHalf strike	FontTypeV2
+density.144	kDensityDouble strike	FontTypeV2

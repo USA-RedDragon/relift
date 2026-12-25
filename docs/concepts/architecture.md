@@ -385,8 +385,8 @@ each choice.
 | `relift-objfile` | `core/objfile` | lib |  | Executable and library file formats (ELF now, PE and Mach-O later): segments, sections, symbols, relocations, dynamic tags, entry, TLS, unwind tables and the code addresses a file names | 1 |
 | `relift-override` | `override/api` | lib | `relift-override-macros` | The Rust override API for game repos | 1 |
 | `relift-override-macros` | `override/macros` | proc-macro |  | Override attribute macros for game repos | 0 |
-| `relift-palm-formats` | `guests/palm/formats` | lib |  | Palm OS database files: PDB, PRC and PQA headers, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref); reads bytes only | 2 |
-| `relift-palm-tools` | `guests/palm/tools` | lib, bin | `relift-palm-formats` | `relift-palmdb`: `info`, `records`, `resources` and `code` print a Palm OS database's header, entries and 68k app resources as text or JSON | 2 |
+| `relift-palm-formats` | `guests/palm/formats` | lib |  | Palm OS database files: PDB, PRC and PQA headers, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref), bitmap families and fonts; reads bytes only | 2 |
+| `relift-palm-tools` | `guests/palm/tools` | lib, bin | `relift-cache`, `relift-palm-formats` | `relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `bitmap` writes one bitmap as a PNG | 2 |
 | `relift-patch` | `core/patch` | lib |  | Binary patch formats IPS, IPS32, UPS and BPS applied to a byte image, with the ranges each patch wrote | 0 |
 | `relift-proc` | `core/proc` | lib |  | The one subprocess runner | 0 |
 | `relift-progress` | `core/progress` | lib |  | Progress output for `build` and `import`: live lines on a terminal, throttled plain lines elsewhere, color rules (`--color`, `NO_COLOR`, `TERM=dumb`), time from an injected clock | 0 |

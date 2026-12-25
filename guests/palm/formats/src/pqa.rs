@@ -3,9 +3,10 @@
 //! signature, the header and encoding versions, then four length-prefixed
 //! fields, each a count of 16-bit words followed by that many words: the
 //! version string, the title, the large icon and the small icon (Palm
-//! bitmaps, kept as bytes here). The records hold the encoded web content,
+//! bitmaps without colour tables, decoded by [`PqaHeader::icons`]). The records hold the encoded web content,
 //! which this crate does not decode.
 
+use crate::bitmap::Family;
 use crate::error::{Error, Result};
 use crate::header::{be16, latin1};
 
@@ -54,7 +55,7 @@ fn pad(v: &[u8]) -> Vec<u8> {
 impl PqaHeader {
     /// Read the header at the start of an app info block; the rest follows it.
     ///
-    /// coverage: palm/formats pqa.signature pqa.hdr-version pqa.enc-version pqa.version-string pqa.title pqa.icon pqa.small-icon
+    /// coverage: palm/formats pqa.signature pqa.hdr-version pqa.enc-version pqa.version-string pqa.title
     ///
     /// # Errors
     ///
@@ -113,6 +114,19 @@ impl PqaHeader {
     #[must_use]
     pub fn title_text(&self) -> String {
         latin1(&self.title)
+    }
+
+    /// The large and small icons decoded as bitmap families; an empty
+    /// field gives `None`.
+    ///
+    /// coverage: palm/formats pqa.icon pqa.small-icon
+    ///
+    /// # Errors
+    ///
+    /// An icon is not a well-formed bitmap family.
+    pub fn icons(&self) -> Result<(Option<Family>, Option<Family>)> {
+        let one = |b: &[u8]| (!b.is_empty()).then(|| Family::parse(b)).transpose();
+        Ok((one(&self.icon)?, one(&self.small_icon)?))
     }
 
     /// The bytes of the header; every field is padded to a whole word.

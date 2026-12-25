@@ -5,3 +5,5 @@ area	kind	table	groups
 Database files	formats	formats	*
 Database files	formats	attributes	*
 App resources	formats	resources	*
+Bitmaps and fonts	formats	bitmaps	*
+Bitmaps and fonts	formats	fonts	*

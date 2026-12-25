@@ -1,0 +1,58 @@
+# title: Palm OS bitmaps: BitmapType versions 0-3, flags, colour, compression, densities and families
+# source: Palm OS Programmer's API Reference, (68K) Bitmaps, https://palm.wiki/development/docs/601/PalmOSReference/Bitmap.html (retrieved 2026-12-24; facts only); Palm OS Programmer's Companion, User Interface (Bitmap Families, High-Density Bitmap Families), https://palm.wiki/development/docs/601/PalmOSCompanion/UserInterface.html (retrieved 2026-12-24; facts only); Palm OS SDK 5r4 Bitmap.h, https://github.com/jichu4n/palm-os-sdk/blob/master/sdk-5r4/include/Core/System/Bitmap.h (retrieved 2026-12-24; facts only); netpbm palmcolormap.c (8-bit system palette table), https://sourceforge.net/p/netpbm/code/HEAD/tree/trunk/converter/other/pnmtopalm/palmcolormap.c (retrieved 2026-12-24; facts only)
+# scope: Every field of the four header versions, every flag, the colour table and direct info, the pixel formats, the system palettes, the depths, the compressions, the densities and the family chain and choice. BmpCompress's internal types End and Best are API arguments, never stored, and are not rows.
+id	name	group
+version.0	BitmapTypeV0: width, height, rowBytes, flags; pixelSize 0 means 1 bit	Versions
+version.1	BitmapTypeV1: pixelSize, version, nextDepthOffset	Versions
+version.2	BitmapTypeV2: nextDepthOffset, transparentIndex, compressionType	Versions
+version.3	BitmapTypeV3: size, pixelFormat, compressionType, density, transparentValue, nextBitmapOffset	Versions
+header.width	width (16 bits)	Header
+header.height	height (16 bits)	Header
+header.row-bytes	rowBytes: bytes per uncompressed row	Header
+header.pixel-size	pixelSize: bits per pixel	Header
+header.next-depth-offset	nextDepthOffset: 4-byte words to the next member (V1, V2)	Header
+header.transparent-index	transparentIndex (V2)	Header
+header.compression-type	compressionType (V2, V3)	Header
+header.v3-size	size: bytes of the V3 header (0x18)	Header
+header.pixel-format	pixelFormat (V3)	Header
+header.density	density (V3)	Header
+header.transparent-value	transparentValue: index or RGB565 (V3)	Header
+header.next-bitmap-offset	nextBitmapOffset: bytes to the next member (V3)	Header
+flag.compressed	compressed 0x8000	Flags
+flag.has-color-table	hasColorTable 0x4000	Flags
+flag.has-transparency	hasTransparency 0x2000	Flags
+flag.indirect	indirect 0x1000: bits behind a pointer	Flags
+flag.for-screen	forScreen 0x0800: system use	Flags
+flag.direct-color	directColor 0x0400	Flags
+flag.indirect-color-table	indirectColorTable 0x0200: colour table behind a pointer	Flags
+flag.no-dither	noDither 0x0100	Flags
+color-table	ColorTableType: numEntries and RGBColorType entries (index, r, g, b)	Colour
+direct-info	BitmapDirectInfoType: red, green, blue bits and the transparent colour (V2)	Colour
+format.indexed	pixelFormatIndexed	Colour
+format.565	pixelFormat565	Colour
+format.565le	pixelFormat565LE	Colour
+format.indexed-le	pixelFormatIndexedLE	Colour
+transparency	the transparent index or colour	Colour
+palette.1	1-bit system palette: white, black	Colour
+palette.2	2-bit system palette: white, light grey, dark grey, black	Colour
+palette.4	4-bit system palette: 16 greys	Colour
+palette.8	8-bit system palette (256 entries)	Colour
+depth.1	1 bit per pixel	Depths
+depth.2	2 bits per pixel	Depths
+depth.4	4 bits per pixel	Depths
+depth.8	8 bits per pixel	Depths
+depth.16	16 bits per pixel, RGB565	Depths
+compressed-size	compressed data size: 16 bits (V0-V2), 32 bits (V3)	Compression
+compression.scanline	BitmapCompressionTypeScanLine: per-8-byte change mask against the row above	Compression
+compression.rle	BitmapCompressionTypeRLE: count, byte pairs	Compression
+compression.packbits	BitmapCompressionTypePackBits on bytes	Compression
+compression.packbits16	BitmapCompressionTypePackBits on 16-bit words (16-bit pixels)	Compression
+compression.none	BitmapCompressionTypeNone	Compression
+density.72	kDensityLow 72	Densities
+density.108	kDensityOneAndAHalf 108	Densities
+density.144	kDensityDouble 144	Densities
+density.216	kDensityTriple 216	Densities
+density.288	kDensityQuadruple 288	Densities
+family.chain	bitmap family: members linked by the next offset, low density first, depths rising	Families
+family.dummy	dummy V1 header with pixelSize 0xFF before the high-density members	Families
+family.select	member chosen for a window depth and density (High-Density Display order)	Families

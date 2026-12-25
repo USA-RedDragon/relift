@@ -82,6 +82,67 @@ pub enum Error {
         /// Its length.
         len: usize,
     },
+    /// A bitmap ends inside the named part.
+    BitmapTruncated(&'static str),
+    /// A bitmap header version above 3.
+    BitmapVersion(u8),
+    /// A `pixelSize` other than 1, 2, 4, 8 or 16 (0 in version 0).
+    PixelSize(u8),
+    /// A version 3 density other than 72, 108, 144, 216 or 288.
+    Density(u16),
+    /// An unknown or unsupported `pixelFormat`.
+    PixelFormat(u8),
+    /// `rowBytes` holds fewer bits than a row of pixels.
+    RowBytes {
+        /// The `rowBytes` field.
+        row_bytes: u16,
+        /// The width.
+        width: u16,
+        /// Bits per pixel.
+        depth: u8,
+    },
+    /// The bits or colour table are stored as a pointer, which a resource
+    /// cannot hold.
+    Indirect(&'static str),
+    /// An unknown `compressionType`.
+    CompressionType(u8),
+    /// A compressed run writes past the end of its row.
+    Overrun {
+        /// The compression.
+        compression: &'static str,
+        /// The row.
+        row: usize,
+    },
+    /// The compressed stream ends inside a row.
+    Underrun {
+        /// The compression.
+        compression: &'static str,
+        /// The row.
+        row: usize,
+    },
+    /// An RLE run with count 0.
+    ZeroRun {
+        /// The row.
+        row: usize,
+    },
+    /// A bitmap family's chain points past the resource.
+    ChainOutOfRange {
+        /// The offset of the missing member.
+        offset: usize,
+    },
+    /// A bitmap or font cannot be built as asked.
+    Unsupported(&'static str),
+    /// A font ends inside the named part.
+    FontTruncated(&'static str),
+    /// `lastChar` is below `firstChar`.
+    FontChars {
+        /// `firstChar`.
+        first: i16,
+        /// `lastChar`.
+        last: i16,
+    },
+    /// The named font table does not fit between the header and `owTLoc`.
+    FontTables(&'static str),
 }
 
 /// The result type of the database reader.
@@ -155,6 +216,43 @@ impl fmt::Display for Error {
                 f,
                 "malformed: data 0 block of {len} bytes at A5{a5_offset:+} is outside the A5 world"
             ),
+            Error::BitmapTruncated(part) => write!(f, "malformed: the bitmap ends in {part}"),
+            Error::BitmapVersion(v) => write!(f, "malformed: bitmap version {v}"),
+            Error::PixelSize(v) => write!(f, "malformed: bitmap pixel size {v}"),
+            Error::Density(v) => write!(f, "malformed: bitmap density {v}"),
+            Error::PixelFormat(v) => write!(f, "unsupported: bitmap pixel format {v}"),
+            Error::RowBytes {
+                row_bytes,
+                width,
+                depth,
+            } => write!(
+                f,
+                "malformed: {row_bytes} bytes per row cannot hold {width} pixels of {depth} bits"
+            ),
+            Error::Indirect(part) => write!(f, "malformed: the bitmap's {part} is a pointer"),
+            Error::CompressionType(v) => write!(f, "malformed: bitmap compression type {v:#04x}"),
+            Error::Overrun { compression, row } => {
+                write!(f, "malformed: {compression} run overruns row {row}")
+            }
+            Error::Underrun { compression, row } => {
+                write!(f, "malformed: {compression} data ends in row {row}")
+            }
+            Error::ZeroRun { row } => write!(f, "malformed: RLE run of 0 bytes in row {row}"),
+            Error::ChainOutOfRange { offset } => write!(
+                f,
+                "malformed: the bitmap family member at {offset:#x} is past the end"
+            ),
+            Error::Unsupported(what) => write!(f, "unsupported: {what}"),
+            Error::FontTruncated(part) => write!(f, "malformed: the font ends in {part}"),
+            Error::FontChars { first, last } => {
+                write!(
+                    f,
+                    "malformed: font lastChar {last} is below firstChar {first}"
+                )
+            }
+            Error::FontTables(part) => {
+                write!(f, "malformed: the font's {part} does not fit its owTLoc")
+            }
         }
     }
 }

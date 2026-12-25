@@ -6,7 +6,8 @@
 //! matches its entries and whose unique ids fit 24 bits, and
 //! `database(&Database::parse(b)) == b` for any file in that layout.
 
-use crate::app::{ARMC_UPPER, CODE, DATA, PREF, RLOC, TAIB, TAIN, TBMP, TVER};
+use crate::app::{ARMC_UPPER, CODE, DATA, NFNT, NFNT_EXTENDED, PREF, RLOC, TAIB, TAIN, TBMP, TVER};
+use crate::bitmap::{Bitmap, Compression, Family, Pixels, Rgb};
 use crate::category::CategoryInfo;
 use crate::code::{Code0, JumpEntry, JumpTable, Pref};
 use crate::data0::Data0;
@@ -15,6 +16,7 @@ use crate::db::{
     APPL, CLPR, Database, Entries, PLACEHOLDER_LEN, PQA, RECORD_ENTRY_LEN, RESOURCE_ENTRY_LEN,
     Record, RecordAttributes, Resource,
 };
+use crate::font::Font;
 use crate::header::{self, Attributes, FourCc, HEADER_LEN, Header};
 use crate::pqa::PqaHeader;
 
@@ -210,7 +212,8 @@ pub fn app_pref() -> Pref {
 
 /// A 68k application `name` with creator `creator`: `code 0`, two code
 /// segments (each `rts`-padded, not real code), `data 0`, `pref 0`, `tver`,
-/// `tAIN`, a `tAIB` and a `Tbmp` (empty bytes), an `rloc` and an `ARMC`.
+/// `tAIN`, a `tAIB` and a `Tbmp` (empty bytes, see [`art`] for real ones),
+/// an `rloc` and an `ARMC`.
 #[must_use]
 pub fn app(name: &str, creator: &[u8; 4]) -> Database {
     let code0 = app_code0().to_bytes();
@@ -240,4 +243,171 @@ pub fn app(name: &str, creator: &[u8; 4]) -> Database {
     );
     db.header.version = 1;
     db
+}
+
+/// A `width` by `height` test pattern of `depth`-bit pixels from `seed`:
+/// stripes, a diagonal and runs, so every compression has repeats and
+/// literals to code.
+#[must_use]
+pub fn pattern(width: u16, height: u16, depth: u8, seed: u16) -> Pixels {
+    let mask = if depth == 16 {
+        u16::MAX
+    } else {
+        (1u16 << depth) - 1
+    };
+    let mut data = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let v = if x == y {
+                mask
+            } else if (x / 4) % 2 == 0 {
+                seed.wrapping_add(y)
+            } else {
+                seed.wrapping_mul(31).wrapping_add(x.wrapping_mul(7) ^ y)
+            };
+            data.push(v & mask);
+        }
+    }
+    Pixels {
+        width,
+        height,
+        depth,
+        data,
+    }
+}
+
+/// A bitmap of [`pattern`] pixels in `version` with `compression`.
+///
+/// # Panics
+///
+/// The version, depth and compression do not go together (see
+/// [`Bitmap::build`]).
+#[must_use]
+pub fn bitmap(version: u8, depth: u8, compression: Compression, width: u16, height: u16) -> Bitmap {
+    Bitmap::build(
+        &pattern(width, height, depth, u16::from(depth) + 3),
+        version,
+        compression,
+    )
+    .expect("a valid bitmap combination")
+}
+
+/// A version 1 bitmap with a four-entry colour table.
+#[must_use]
+pub fn bitmap_with_colors() -> Bitmap {
+    let mut b = bitmap(1, 2, Compression::None, 8, 4);
+    b.flags.0 |= crate::bitmap::BitmapFlags::HAS_COLOR_TABLE;
+    b.color_table = Some(
+        [(255, 0, 0), (0, 255, 0), (0, 0, 255), (9, 9, 9)]
+            .iter()
+            .enumerate()
+            .map(|(i, &(r, g, b))| Rgb {
+                index: i as u8,
+                r,
+                g,
+                b,
+            })
+            .collect(),
+    );
+    b
+}
+
+/// A high-density version 3 bitmap: `density` and the pattern scaled from
+/// a 16 by 16 low-density image.
+///
+/// # Panics
+///
+/// As [`bitmap`].
+#[must_use]
+pub fn bitmap_v3(depth: u8, compression: Compression, density: u16) -> Bitmap {
+    let side = u16::try_from(16 * usize::from(density) / 72).unwrap_or(16);
+    let mut b = bitmap(3, depth, compression, side, side);
+    b.density = density;
+    b
+}
+
+/// A full bitmap family: 1, 2, 4 and 8 bits at low density (versions 1,
+/// 1, 2 and 2), then the dummy and 8 and 16 bits at double density
+/// (version 3), mixing every compression.
+#[must_use]
+pub fn family() -> Family {
+    Family::new(vec![
+        bitmap(1, 1, Compression::ScanLine, 16, 16),
+        bitmap(1, 2, Compression::None, 16, 16),
+        bitmap(2, 4, Compression::Rle, 16, 16),
+        bitmap(2, 8, Compression::PackBits, 16, 16),
+        bitmap_v3(8, Compression::ScanLine, 144),
+        bitmap_v3(16, Compression::PackBits, 144),
+    ])
+}
+
+/// A glyph of `width` by `height` 1-bit pixels drawn from `code`: a frame
+/// with the code's bits down the middle column.
+#[must_use]
+pub fn glyph(code: u8, width: u16, height: u16) -> Pixels {
+    let mut data = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let edge = y == 0 || y + 1 == height || x == 0;
+            let mid = x == width / 2 && y >= 1 && (code >> ((y - 1) % 8)) & 1 == 1;
+            data.push(u16::from(edge || mid) * u16::from(x + 1 < width));
+        }
+    }
+    Pixels {
+        width,
+        height,
+        depth: 1,
+        data,
+    }
+}
+
+/// A font of characters `first..first+count`, glyph widths cycling 3 to 7,
+/// `height` rows, every fifth code missing; `densities` empty for `NFNT`,
+/// or the strikes of an `nfnt`.
+///
+/// # Panics
+///
+/// Never for counts and heights that fit a 16-bit location table.
+#[must_use]
+pub fn font(first: u8, count: u8, height: u16, densities: &[u16]) -> Font {
+    let glyphs: Vec<Option<Pixels>> = (0..count)
+        .map(|i| (i % 5 != 4).then(|| glyph(first.wrapping_add(i), 3 + u16::from(i % 5), height)))
+        .collect();
+    Font::build(
+        i16::from(first),
+        i16::try_from(height).unwrap_or(0) - 2,
+        &glyphs,
+        &glyph(0xFF, 5, height),
+        densities,
+    )
+    .expect("a valid synthetic font")
+}
+
+/// A resource database `name` with real art: `tAIB 1000` (a 1 and 8 bit
+/// icon family), `Tbmp 1000` ([`family`]), `Tbmp 1001` (one version 1
+/// bitmap with a colour table), `NFNT 128` and `nfnt 129` (low and double
+/// density).
+#[must_use]
+pub fn art(name: &str, creator: &[u8; 4]) -> Database {
+    let icon = Family::new(vec![
+        bitmap(1, 1, Compression::None, 22, 22),
+        bitmap(2, 8, Compression::Rle, 22, 22),
+    ])
+    .to_bytes();
+    let fam = family().to_bytes();
+    let one = Family::new(vec![bitmap_with_colors()]).to_bytes();
+    let nfnt = font(32, 20, 11, &[]).to_bytes();
+    let ext = font(32, 20, 11, &[72, 144]).to_bytes();
+    resources(
+        name,
+        &APPL.0,
+        creator,
+        &[
+            (&TAIB.0, 1000, &icon),
+            (&TBMP.0, 1000, &fam),
+            (&TBMP.0, 1001, &one),
+            (&NFNT.0, 128, &nfnt),
+            (&NFNT_EXTENDED.0, 129, &ext),
+        ],
+    )
 }
