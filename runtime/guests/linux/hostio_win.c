@@ -17,6 +17,7 @@
 
 #include "hostio.h"
 
+#include <winsock2.h>
 #include <direct.h>
 #include <fcntl.h>
 #include <io.h>
@@ -254,6 +255,56 @@ static int64_t unix_time_s(FILETIME ft, uint64_t *nsec)
     return (int64_t)(since_epoch / 10000000ull);
 }
 
+
+bool hio_win_socket(int fd, uintptr_t *sock)
+{
+    HANDLE h = handle_of(fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return false;
+    int type = 0, len = sizeof type;
+    if (getsockopt((SOCKET)(uintptr_t)h, SOL_SOCKET, SO_TYPE, (char *)&type, &len) != 0)
+        return false;
+    if (sock)
+        *sock = (uintptr_t)h;
+    return true;
+}
+
+int64_t hio_win_adopt_socket(uintptr_t sock)
+{
+    int fd = _open_osfhandle((intptr_t)sock, _O_BINARY | _O_NOINHERIT);
+    return fd < 0 ? -L_EMFILE : fd;
+}
+
+uint32_t hio_win_socket_ready(uintptr_t sock, uint32_t events, int64_t timeout_ns)
+{
+    fd_set rd, wr, ex;
+    FD_ZERO(&rd);
+    FD_ZERO(&wr);
+    FD_ZERO(&ex);
+    SOCKET s = (SOCKET)sock;
+    if (events & L_POLLIN)
+        FD_SET(s, &rd);
+    if (events & L_POLLOUT)
+        FD_SET(s, &wr);
+    FD_SET(s, &ex);
+    struct timeval tv = { 0, 0 };
+    if (timeout_ns > 0) {
+        tv.tv_sec = (long)(timeout_ns / 1000000000);
+        tv.tv_usec = (long)((timeout_ns % 1000000000) / 1000);
+    }
+    int n = select(0, &rd, &wr, &ex, timeout_ns < 0 ? NULL : &tv);
+    uint32_t out = 0;
+    if (n > 0) {
+        if (FD_ISSET(s, &rd))
+            out |= L_POLLIN;
+        if (FD_ISSET(s, &wr))
+            out |= L_POLLOUT;
+        if (FD_ISSET(s, &ex))
+            out |= L_POLLERR;
+    }
+    return out;
+}
+
 static int64_t stat_handle(HANDLE h, l_stat *st)
 {
     memset(st, 0, sizeof *st);
@@ -262,6 +313,12 @@ static int64_t stat_handle(HANDLE h, l_stat *st)
     st->st_blksize = 4096;
     if (type == FILE_TYPE_CHAR) {
         st->st_mode = L_S_IFCHR | 0620;
+        st->st_nlink = 1;
+        return 0;
+    }
+    int sock_type = 0, sock_len = sizeof sock_type;
+    if (getsockopt((SOCKET)(uintptr_t)h, SOL_SOCKET, SO_TYPE, (char *)&sock_type, &sock_len) == 0) {
+        st->st_mode = L_S_IFSOCK | 0777;
         st->st_nlink = 1;
         return 0;
     }
@@ -549,7 +606,13 @@ int64_t hio_nread(int fd, int32_t *n)
 {
     HANDLE h = handle_of(fd);
     DWORD avail = 0;
-    if (GetFileType(h) == FILE_TYPE_PIPE) {
+    uintptr_t sk;
+    if (hio_win_socket(fd, &sk)) {
+        u_long pending = 0;
+        if (ioctlsocket((SOCKET)sk, FIONREAD, &pending) != 0)
+            return -L_ENOTTY;
+        avail = (DWORD)pending;
+    } else if (GetFileType(h) == FILE_TYPE_PIPE) {
         if (!PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL))
             return last_error();
     } else {
@@ -587,6 +650,9 @@ int64_t hio_poll(int fd, uint32_t events, int64_t timeout_ns)
     HANDLE h = handle_of(fd);
     if (h == INVALID_HANDLE_VALUE)
         return L_POLLNVAL;
+    uintptr_t sk;
+    if (hio_win_socket(fd, &sk))
+        return hio_win_socket_ready(sk, events, timeout_ns);
     uint32_t out = events & L_POLLOUT;
     if (!(events & L_POLLIN))
         return out;
@@ -628,10 +694,16 @@ int64_t hio_wait(int fd, uint32_t events, int64_t timeout_ns, void *waker)
     HANDLE ev = (HANDLE)waker;
     ULONGLONG end = timeout_ns < 0 ? 0 : GetTickCount64() + (ULONGLONG)((timeout_ns + 999999) / 1000000);
     HANDLE h = fd >= 0 ? handle_of(fd) : INVALID_HANDLE_VALUE;
-    DWORD type = h != INVALID_HANDLE_VALUE ? GetFileType(h) : FILE_TYPE_UNKNOWN;
+    uintptr_t sk = 0;
+    bool is_sock = fd >= 0 && hio_win_socket(fd, &sk);
+    DWORD type = h != INVALID_HANDLE_VALUE && !is_sock ? GetFileType(h) : FILE_TYPE_UNKNOWN;
     uint32_t out = (fd >= 0) ? (events & L_POLLOUT) : 0;
     for (;;) {
-        if (fd >= 0 && (events & L_POLLIN)) {
+        if (is_sock) {
+            uint32_t r = hio_win_socket_ready(sk, events, 0);
+            if (r)
+                return r;
+        } else if (fd >= 0 && (events & L_POLLIN)) {
             if (type == FILE_TYPE_PIPE) {
                 DWORD avail = 0;
                 if (!PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL))
