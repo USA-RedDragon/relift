@@ -111,7 +111,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     };
     let exe = parse_boot(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let boot = &bytes[..HEADER + exe.text.len()];
-    let boot_sha = relift_stage::hex(&tk.sha256(boot));
+    let boot_sha = relift_stage::hex(&relift_stage::sha256(boot));
     let manifest = Path::new("relift.toml");
     let existing = if manifest.is_file() {
         tk.merged(manifest)?
@@ -234,13 +234,13 @@ pub fn build(
     let bytes = read_boot(&boot)
         .map_err(|e| format!("{}: {e}; run relift import again", boot.display()))?;
     if let Some(expected) = game.get("program_sha256").and_then(toml::Value::as_str)
-        && relift_stage::hex(&tk.sha256(&bytes)) != expected
+        && relift_stage::hex(&relift_stage::sha256(&bytes)) != expected
     {
         return Err("cached PS-EXE does not match relift.toml; run relift import again".into());
     }
     let exe = parse_boot(&bytes)?;
     let bytes = &bytes[..HEADER + exe.text.len()];
-    let digest = tk.sha256(bytes);
+    let digest = relift_stage::sha256(bytes);
     let id = format!("ps1-{:016x}", u64::from_be_bytes(digest[..8].try_into()?));
     let (name, out) = tk.project_out()?;
     let cdir = out.join("c");

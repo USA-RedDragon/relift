@@ -16,6 +16,7 @@ relift-guest = { workspace = true }
 relift-info = { workspace = true }
 relift-input = { workspace = true }
 relift-progress = { workspace = true }
+sha2 = { workspace = true }
 toml = { workspace = true }
 
 [lints]

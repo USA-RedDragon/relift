@@ -39,10 +39,6 @@ impl<'a> Session<'a> {
 }
 
 impl Toolkit for Session<'_> {
-    fn sha256(&self, data: &[u8]) -> [u8; 32] {
-        relift_liftcache::sha256(data)
-    }
-
     fn import_dir(&self, project: &Path) -> Result<PathBuf, BoxError> {
         crate::import::import_dir(self.settings, project)
     }

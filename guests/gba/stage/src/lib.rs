@@ -124,7 +124,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
     let source = relift_stage::canonical(path)?;
-    let sha = relift_stage::hex(&tk.sha256(&rom));
+    let sha = relift_stage::hex(&relift_stage::sha256(&rom));
     let text = format!(
         "# The project file, written by relift import.\n\n[game]\nguest = \"gba\"\ntitle = {}\ngame_code = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
         quote(&h.title),
@@ -235,7 +235,7 @@ pub fn build(
     let lifted = relift_gba::program::lift_with_hooks(
         &rom,
         &report,
-        tk.sha256(&rom),
+        relift_stage::sha256(&rom),
         (!mods.is_empty()).then_some(&hook_src as relift_emit::HookSource<'_>),
     );
     mods.check_placed()?;

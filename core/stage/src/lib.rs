@@ -28,6 +28,13 @@ pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 /// The progress reporter a stage writes to.
 pub type Ui = Reporter<Stderr>;
 
+/// The SHA-256 of `data`.
+#[must_use]
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    Sha256::digest(data).into()
+}
+
 /// `bytes` as lowercase hex digits.
 #[must_use]
 pub fn hex(bytes: &[u8]) -> String {
@@ -170,9 +177,6 @@ pub struct Cartridge {
 
 /// The command's services a stage builds with.
 pub trait Toolkit {
-    /// The SHA-256 of `data`.
-    fn sha256(&self, data: &[u8]) -> [u8; 32];
-
     /// The import directory of the project at `project`.
     ///
     /// # Errors

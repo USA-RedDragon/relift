@@ -107,11 +107,7 @@ fn cue_text(path: &Path) -> io::Result<String> {
 /// Hash the external source in full, including the exact CUE and every
 /// referenced file in CUE order. Fixed-width track digests frame the tracks.
 pub(super) fn content_sha(path: &Path) -> io::Result<String> {
-    use relift_stage::hex;
-    use sha2::{Digest as _, Sha256};
-    fn sha256(data: &[u8]) -> [u8; 32] {
-        Sha256::digest(data).into()
-    }
+    use relift_stage::{hex, sha256};
     fn file_sha(path: &Path) -> io::Result<[u8; 32]> {
         let mut digest = Sha256Writer::default();
         relift_cache::copy_stream(open_file(path)?, &mut digest)?;

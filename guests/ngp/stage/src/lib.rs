@@ -144,7 +144,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
     let source = relift_stage::canonical(path)?;
-    let sha = relift_stage::hex(&tk.sha256(&rom));
+    let sha = relift_stage::hex(&relift_stage::sha256(&rom));
     let title = if header.title.is_empty() {
         path.file_stem()
             .and_then(|s| s.to_str())
@@ -248,7 +248,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     let row = ui.row("rom");
     ui.begin(row, "lift");
     let (code, report) = discover(&p.rom);
-    let lifted = program::lift(&p.rom, &code, tk.sha256(&p.rom));
+    let lifted = program::lift(&p.rom, &code, relift_stage::sha256(&p.rom));
     let mut files = Vec::new();
     for u in std::iter::once(&lifted.entries).chain(&lifted.units) {
         let udir = cdir.join(&u.dir);
