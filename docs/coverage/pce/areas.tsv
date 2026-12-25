@@ -6,8 +6,9 @@
 area	kind	table	groups
 Cartridge image	formats	formats	*
 HuC6280 instructions	cpu	census:cpus/mos6502/census.tsv	huc6280
-Graphics: HuC6270 VDC and HuC6260 VCE	gpu	-	-
-Audio: PSG	audio	-	-
-Input	input	-	-
-Hardware and registers	registers	-	-
+Graphics: HuC6270 VDC and HuC6260 VCE	gpu	modes	VDC (HuC6270)|VCE (HuC6260)|SuperGrafx (HuC6202)
+Audio: PSG	audio	modes	PSG
+Input	input	modes	Input
+Cartridge image	formats	modes	Memory and mappers
+Hardware and registers	registers	modes	*
 BIOS calls: CD-ROM System Card	os	-	-

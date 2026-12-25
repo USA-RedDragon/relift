@@ -44,6 +44,7 @@ cpus/mos6502	bbc	65SC12 instructions (Master)
 cpus/mos6502	a8	6502C instructions	
 cpus/mos6502	nes	2A03 (6502) instructions	
 cpus/mos6502	lynx	65SC02 instructions	
+cpus/mos6502	pce	Hardware and registers	
 cpus/mos6502	supervision	65SC02 instructions	
 cpus/w65c816	-		the 65C816 frontend, not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
 cpus/spc700	-		the SPC700 frontend, not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
@@ -366,7 +367,11 @@ runtime/guests/a8	a8	Audio: POKEY
 runtime/guests/a8	a8	Cartridges: banking	
 runtime/guests/a8	a8	Graphics: ANTIC and GTIA	
 runtime/guests/a8	a8	Hardware: PIA, memory banking, SIO devices	
-runtime/guests/pce	-		PC Engine VDC, VCE, PSG, timer, interrupts, joypad and HuCard mappers: the guest has no spec tables yet, so no area measures them
+runtime/guests/pce	pce	Audio: PSG	
+runtime/guests/pce	pce	Cartridge image	
+runtime/guests/pce	pce	Graphics: HuC6270 VDC and HuC6260 VCE	
+runtime/guests/pce	pce	Hardware and registers	
+runtime/guests/pce	pce	Input	
 runtime/guests/a8	a8	Input: keyboard, joysticks, paddles	
 runtime/guests/c64	-		C64 memory, PLA banking, 6510 port and chip wiring: the c64 spec has no register or banking table yet, so no area measures them
 runtime/guests/channelf	-		Channel F VRAM, tone, ports, 3853 and cartridge devices: the guest has no spec tables yet, so no area measures them

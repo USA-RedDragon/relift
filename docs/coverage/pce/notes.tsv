@@ -2,3 +2,10 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+modes	partial	sgx.mix	the window and priority rules follow ares; not checked against hardware or a SuperGrafx test ROM
+modes	partial	psg.noise	noise is relift's own 15-bit LFSR at ares' rate; the bit pattern is not checked against hardware recordings
+modes	partial	psg.lfo	relift's own LFO; not checked against hardware recordings or a test ROM
+modes	partial	vce.gray	relift's own integer luminance; not checked against the console's output
+modes	partial	vce.rgb	each 3-bit level is scaled linearly to 8 bits; the encoder's real output levels are not measured
+modes	partial	cpu.speed	CSL and CSH cost 3 CPU cycles; the cost of the switch itself is not checked against hardware or a test ROM
+modes	partial	cpu.tma	with no MPR bit named, A is left unchanged: the CPU's internal latch is not modelled

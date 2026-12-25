@@ -1,0 +1,41 @@
+# title: PC Engine and SuperGrafx behaviors: HuC6280 CPU extras, timer and interrupts, PSG, HuC6270 VDC, HuC6260 VCE, HuC6202 VPC, memory map and HuCard mappers, joypad port
+# source: Hudson HuC6280 hardware and software manuals and the PC Engine CPU document (as cited in cpus/mos6502/README.md); ares pce/ (ISC), the port runtime/guests/pce records in its NOTICE, for the VDC, VCE, PSG and HuC6202 register behavior
+# scope: one row per behavior a game can observe; per-opcode detail is in cpus/mos6502/census.tsv. CD-ROM and Arcade Card rows come with stage 5b. No pce guest crate in relift yet: rows are marked where runtime/guests/pce and runtime/cpus/mos6502 handle them.
+id	name	group
+cpu.mmu	MPR0-7 map logical 8 KiB pages onto the 21-bit physical bus	CPU (HuC6280)
+cpu.tam	TAM writes A into every MPR named by the immediate	CPU (HuC6280)
+cpu.tma	TMA reads an MPR named by the immediate into A (with no bit named: the CPU's internal latch)	CPU (HuC6280)
+cpu.speed	CSL and CSH switch between 1.79 and 7.16 MHz, including the cycles the switch itself costs	CPU (HuC6280)
+cpu.st	ST0, ST1 and ST2 store to the VDC whatever the MPRs hold	CPU (HuC6280)
+cpu.block	TII, TDD, TIN, TIA and TAI block transfers (17 + 6n cycles, no interrupt inside)	CPU (HuC6280)
+cpu.set	SET makes the next ORA, AND, EOR or ADC operate on zero page at X	CPU (HuC6280)
+timer.count	7-bit timer counting down every 1024 CPU clocks at 7.16 MHz, reload on underflow	Timer and interrupts
+timer.irq	Timer underflow raises TIMER until a write to $1403	Timer and interrupts
+irq.disable	$1402 interrupt disable bits for IRQ2, IRQ1 and TIMER	Timer and interrupts
+irq.status	$1403 reads the raw interrupt lines	Timer and interrupts
+psg.wave	Six channels of 32-sample 5-bit wave RAM with 12-bit frequency	PSG
+psg.dda	Direct (DDA) mode on every channel	PSG
+psg.volume	Per-channel and main left and right volume	PSG
+psg.noise	Noise on channels 5 and 6 (bit pattern and rate)	PSG
+psg.lfo	LFO: channel 2 modulates channel 1's frequency	PSG
+vdc.regs	Register select and data ports, VRAM read and write with increment	VDC (HuC6270)
+vdc.bg	Background tile map in the virtual screen sizes, scroll per line	VDC (HuC6270)
+vdc.sprites	64 sprites from the SAT, 16 per line, sizes up to 32x64, flips and priority	VDC (HuC6270)
+vdc.timing	HSR, HDR, VSR, VDR, VCR display timing and burst mode	VDC (HuC6270)
+vdc.irq	VDC status and interrupts: collision, overflow, raster compare, vblank, DMA ends	VDC (HuC6270)
+vdc.dma	VRAM-to-VRAM DMA and SATB DMA	VDC (HuC6270)
+vce.cram	512-entry 9-bit color table with address and data ports	VCE (HuC6260)
+vce.clock	Dot clock select (5.37, 7.16, 10.74 MHz) and the extra line	VCE (HuC6260)
+vce.gray	Grayscale bit: the color table read as luminance	VCE (HuC6260)
+vce.rgb	The 3-bit color levels as the RGB the console's video encoder outputs	VCE (HuC6260)
+sgx.vdc2	SuperGrafx: second VDC at $1FE010	SuperGrafx (HuC6202)
+sgx.ram	SuperGrafx: 32 KiB work RAM	SuperGrafx (HuC6202)
+sgx.select	SuperGrafx: VPC register $0E picks the VDC that ST0, ST1 and ST2 reach	SuperGrafx (HuC6202)
+sgx.mix	SuperGrafx: VPC windows, per-window enables and priority mixing of the two VDCs	SuperGrafx (HuC6202)
+map.ram	8 KiB work RAM at page $F8 and its mirrors	Memory and mappers
+map.hucard	HuCard ROM up to 1 MiB, with the 384 KiB layout	Memory and mappers
+map.sf2	The 2.5 MiB SF2 mapper (bank latch at $1FF0-$1FF3)	Memory and mappers
+map.openbus	Reads of unmapped addresses and the I/O buffer	Memory and mappers
+input.pad	Joypad port: SEL and CLR, two-button pad	Input
+input.multitap	Multitap of five pads	Input
+input.region	Region and CD-unit bits of $1000	Input

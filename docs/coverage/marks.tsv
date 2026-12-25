@@ -316,3 +316,10 @@ runtime/guests/xbox/mm.c	coverage	xbox/kernel	14 15 17 23 165 166 167 171 172 17
 runtime/guests/xbox/ps.c	coverage	xbox/kernel	97 99 104 107 108 110 112 113 119 121 123 124 131 132 137 138 143 145 148 149 150 158 159 163 185 186 187 189 192 193 194 197 205 209 213 214 221 222 225 229 230 233 234 235 238 246 248 250 251 254 255 258
 runtime/guests/xbox/rtl.c	coverage	xbox/kernel	260 267 268 269 270 271 272 273 275 277 278 279 280 281 282 284 285 286 287 289 290 291 292 294 295 296 298 301 306 307 308 313 316 318 320 361 362 363 364
 runtime/guests/xbox/kernel.c	coverage	xbox/kernel	16 22 30 31 40 41 42 64 70 71 88 89 102 120 154 156 157 162 164 240 245 249 259 321 322 323 324 325 326 353 354 355 356 357
+cpus/mos6502/sail/mos6502.sail	coverage	pce/modes	cpu.mmu cpu.tam cpu.tma cpu.speed cpu.st cpu.block cpu.set
+runtime/guests/pce/hucio.c	coverage	pce/modes	timer.count timer.irq input.pad input.multitap input.region
+runtime/guests/pce/machine.c	coverage	pce/modes	irq.disable irq.status map.ram map.hucard map.sf2 map.openbus sgx.ram
+runtime/guests/pce/psg.c	coverage	pce/modes	psg.wave psg.dda psg.volume psg.noise psg.lfo
+runtime/guests/pce/vdc.c	coverage	pce/modes	vdc.regs vdc.bg vdc.sprites vdc.timing vdc.irq vdc.dma
+runtime/guests/pce/vce.c	coverage	pce/modes	vce.cram vce.clock vce.gray vce.rgb
+runtime/guests/pce/vpc.c	coverage	pce/modes	sgx.vdc2 sgx.select sgx.mix
