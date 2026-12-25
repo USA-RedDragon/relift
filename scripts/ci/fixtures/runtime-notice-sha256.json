@@ -171,7 +171,7 @@
     "MAME NEC uPD765 floppy controllers": {
       "runtime/chips/upd765/NOTICE": "6ded08bfa08368ced5f44a91a24429892a58b095e157ad697c1364f52a15d1de"
     },
-    "MAME Philips SAA1099": {
+    "SAASound Philips SAA1099": {
       "runtime/chips/saa1099/NOTICE": "67cadb84cfa55ca04b91626470388c34b207b0103d1b6ec7c2b8a35f7cd5d97f"
     },
     "MAME MC68901 multi-function peripheral": {
