@@ -11,11 +11,13 @@ powerpc-linux-*) arch=ppc; goarch= ;;
 arm-linux-*) arch=arm; goarch= ;;
 *) arch=aarch64; goarch=arm64 ;;
 esac
+has_main() { [ -f "$1/main.c" ] || [ -f "$1/main.cpp" ] || [ -f "$1/main.go" ]; }
 extra=
 [ "$arch" = i386 ] && extra="-mcpu=i686 -mno-sse -mno-sse2 -mno-mmx"
 [ "$arch" = x86_64 ] && extra="-mcpu=x86_64"
 [ "$arch" = arm ] && extra="-mcpu=mpcore -marm"
 for dir in "$here"/*/; do
+    has_main "$dir" || continue
     [ -n "${ONLY_DYNAMIC:-}" ] && break
     name=$(basename "$dir")
     case $arch in
@@ -55,6 +57,7 @@ gcc=${AARCH64_GCC:-}
 if [ -n "$gcc" ] && [ "$arch" = aarch64 ]; then
     gxx="${gcc%gcc}g++"
     for dir in "$here"/*/; do
+        has_main "$dir" || continue
         name=$(basename "$dir")
         [ -f "$dir/main.go" ] && continue
         [ -f "$dir/i386_only" ] && continue
@@ -93,6 +96,7 @@ fi
 if [ "$arch" = x86_64 ] && [ -z "${ONLY_STATIC:-}" ]; then
     glibc=${GLIBC_VERSION:-2.31}
     for dir in "$here"/*/; do
+        has_main "$dir" || continue
         name=$(basename "$dir")
         [ -f "$dir/main.go" ] && continue
         [ -f "$dir/aarch64_only" ] && continue
@@ -125,6 +129,7 @@ fi
 
 if [ "$arch" = ppc ] && [ -z "${ONLY_STATIC:-}" ]; then
     for dir in "$here"/*/; do
+        has_main "$dir" || continue
         name=$(basename "$dir")
         [ -f "$dir/main.go" ] && continue
         [ -f "$dir/aarch64_only" ] && continue
