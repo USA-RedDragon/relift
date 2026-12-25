@@ -606,6 +606,75 @@ static bool elf_symbol(const char *file, uintptr_t vaddr, char *out, uint32_t si
 }
 #endif
 
+#if defined(_WIN32)
+typedef struct {
+    ULONG SizeOfStruct;
+    ULONG TypeIndex;
+    ULONG64 Reserved[2];
+    ULONG Index;
+    ULONG Size;
+    ULONG64 ModBase;
+    ULONG Flags;
+    ULONG64 Value;
+    ULONG64 Address;
+    ULONG Register;
+    ULONG Scope;
+    ULONG Tag;
+    ULONG NameLen;
+    ULONG MaxNameLen;
+    CHAR Name[1];
+} win_sym_info;
+
+typedef BOOL(WINAPI *win_sym_init_fn)(HANDLE, PCSTR, BOOL);
+typedef BOOL(WINAPI *win_sym_from_fn)(HANDLE, DWORD64, PDWORD64, win_sym_info *);
+typedef DWORD(WINAPI *win_sym_options_fn)(DWORD);
+
+static pthread_mutex_t g_sym_lock = PTHREAD_MUTEX_INITIALIZER;
+static win_sym_from_fn g_sym_from;
+static bool g_sym_tried;
+
+static win_sym_from_fn win_sym_load(void)
+{
+    if (g_sym_tried)
+        return g_sym_from;
+    g_sym_tried = true;
+    HMODULE lib = LoadLibraryA("dbghelp.dll");
+    if (!lib)
+        return NULL;
+    win_sym_init_fn init = (win_sym_init_fn)(uintptr_t)GetProcAddress(lib, "SymInitialize");
+    win_sym_options_fn options = (win_sym_options_fn)(uintptr_t)GetProcAddress(lib, "SymSetOptions");
+    win_sym_from_fn from = (win_sym_from_fn)(uintptr_t)GetProcAddress(lib, "SymFromAddr");
+    if (!init || !options || !from)
+        return NULL;
+    options(0x2 | 0x4);
+    if (!init(GetCurrentProcess(), NULL, TRUE))
+        return NULL;
+    g_sym_from = from;
+    return from;
+}
+
+static bool win_symbol(uintptr_t at, char *out, uint32_t size)
+{
+    pthread_mutex_lock(&g_sym_lock);
+    win_sym_from_fn from = win_sym_load();
+    bool ok = false;
+    if (from) {
+        char buf[sizeof(win_sym_info) + 255];
+        win_sym_info *info = (win_sym_info *)buf;
+        memset(buf, 0, sizeof buf);
+        info->SizeOfStruct = sizeof(win_sym_info);
+        info->MaxNameLen = 255;
+        DWORD64 off = 0;
+        if (from(GetCurrentProcess(), (DWORD64)at, &off, info)) {
+            snprintf(out, size, "%s+0x%llx", info->Name, (unsigned long long)off);
+            ok = true;
+        }
+    }
+    pthread_mutex_unlock(&g_sym_lock);
+    return ok;
+}
+#endif
+
 bool rl_vkacct_symbol(uintptr_t at, char *out, uint32_t size)
 {
     if (!size)
@@ -631,7 +700,7 @@ bool rl_vkacct_symbol(uintptr_t at, char *out, uint32_t size)
 #endif
     (void)off;
 #else
-    (void)at;
+    return win_symbol(at, out, size);
 #endif
     return false;
 }
