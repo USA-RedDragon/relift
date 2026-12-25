@@ -213,6 +213,8 @@ guests/trs80/formats	trs80	Files: CMD, cassette and disk images
 guests/trs80/tools	-		command line tool over the formats crate
 guests/ticalc/formats	ticalc	Formats: link files	
 guests/ticalc/tools	-		command line tool over the formats crate
+guests/vectrex/formats	vectrex	Cartridge image	
+guests/vectrex/tools	-		command line tool over the formats crate
 guests/vita/formats	vita	Executable relocations	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	

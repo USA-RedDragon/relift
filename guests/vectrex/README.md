@@ -1,0 +1,21 @@
+# guests/vectrex
+
+The Vectrex format crates. They read `.vec`, `.bin` and `.gam` cartridge images and check a user-supplied system ROM; the guest itself (CPU, VIA, beam, runtime) is not here yet.
+
+| Crate | Folder | Does |
+|---|---|---|
+| `relift-vectrex-formats` | `formats` | The header the executive reads (copyright, music pointer, title lines), the code start, plain and 64 KiB PB6-banked images, the system ROM's size and vectors |
+| `relift-vectrex-tools` | `tools` | `relift-vecrom`: `info` prints a cartridge as text or JSON; `rom` checks a system ROM |
+
+A cartridge is a plain dump of the bytes at 0x0000. Its header starts with the copyright string `g GCE` and the year, ended by 0x80, then a big-endian pointer to the title music, then title lines (height, width, relative Y and X, text ended by 0x80) and a 0 byte; the code starts right after. Images up to 32 KiB map at 0x0000-0x7FFF; a 64 KiB image is two 32 KiB banks that the VIA's PB6 line switches.
+
+relift never ships the system ROM. A user who has one imports it like a game file; `rom` only checks that it is 8 KiB with its RESET vector inside the ROM.
+
+```sh
+cargo test -p relift-vectrex-formats -p relift-vectrex-tools
+relift-vecrom info game.vec
+relift-vecrom info --json game.bin
+relift-vecrom rom system.bin
+```
+
+Tests build their input with `synth`; no game data is used.

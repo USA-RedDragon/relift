@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of vectrex feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 6809
+area	kind	table	groups
+Cartridge image	formats	formats	*
+6809 instructions	cpu	-	-
+Graphics: vector beam and integrators	gpu	-	-
+Audio: AY-3-8912	audio	-	-
+Input: controllers and analog sticks	input	-	-
+Hardware: VIA 6522 and registers	registers	-	-
+System ROM calls (HLE)	os	-	-

@@ -1,0 +1,18 @@
+[package]
+name = "relift-vectrex-formats"
+description = "Vectrex cartridge format: the \"g GCE\" copyright header, music pointer and title lines, the code start, plain images up to 32 KiB and 64 KiB images switched by VIA PB6, and the size and vector checks of a user-supplied system ROM; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

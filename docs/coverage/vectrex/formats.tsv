@@ -1,0 +1,11 @@
+# title: Vectrex image: the cartridge header, banking and the system ROM checks
+# source: public Vectrex programming notes on the cartridge header and memory map (facts only), retrieved 2026-12-25
+# scope: The cartridge header fields, the two image layouts and the shape check of a user-supplied system ROM; the ROM itself is never shipped.
+id	name	group
+header.copyright	Copyright string "g GCE"	Formats
+header.music	Title music pointer	Formats
+header.titles	Title lines	Formats
+header.code	Code start after the header	Formats
+bank.plain	Plain image up to 32 KiB	Formats
+bank.pb6	64 KiB image, PB6 banks	Formats
+rom.system	User-supplied system ROM check	Formats

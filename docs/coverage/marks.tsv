@@ -241,3 +241,6 @@ guests/pc98/formats/src/partition.rs	coverage	pc98/formats	part.mid part.sid par
 guests/pc98/formats/src/fat.rs	coverage	pc98/formats	fat.fat12 fat.fat16 fat.chain fat.dirent.name fat.dirent.attr fat.dirent.time fat.dirent.cluster fat.root fat.subdir fat.label fat.lfn-skip fat.path fat.sector-sizes geom.2hd-1024 geom.2dd-640 geom.2dd-720 geom.144
 guests/pc98/formats/src/exe.rs	coverage	pc98/formats	mz.signature mz.sizes mz.relocation-count mz.header-paragraphs mz.alloc mz.stack mz.checksum mz.entry mz.relocation-table mz.overlay com.entry
 guests/pc98/formats/src/font.rs	coverage	pc98/formats	font.v98 font.cgrom font.bmp font.ank8x8 font.ank8x16 font.kanji16
+guests/vectrex/formats/src/header.rs	coverage	vectrex/formats	header.copyright header.music header.titles header.code
+guests/vectrex/formats/src/cartridge.rs	coverage	vectrex/formats	bank.plain bank.pb6
+guests/vectrex/formats/src/rom.rs	coverage	vectrex/formats	rom.system
