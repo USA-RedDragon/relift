@@ -3,6 +3,7 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/bin}
+target=${TARGET:-x86_64-windows-gnu}
 mkdir -p "$out"
 vkinc=$out/vkinc
 mkdir -p "$vkinc"
@@ -14,10 +15,10 @@ for src in "$here"/*.c; do
     d3d11) extra="-ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid" ;;
     *) extra= ;;
     esac
-    zig cc -target x86_64-windows-gnu -O1 -fms-extensions "$src" -o "$out/$name.exe" -lgdi32 -luser32 $extra
+    zig cc -target "$target" -O1 -fms-extensions "$src" -o "$out/$name.exe" -lgdi32 -luser32 $extra
 done
 for src in "$here"/*.cpp; do
     name=$(basename "$src" .cpp)
-    zig c++ -target x86_64-windows-gnu -O1 "$src" -o "$out/$name.exe"
+    zig c++ -target "$target" -O1 "$src" -o "$out/$name.exe"
 done
 rm -f "$out"/*.pdb
