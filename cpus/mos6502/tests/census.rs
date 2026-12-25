@@ -9,6 +9,7 @@ fn the_census_is_current() {
     let rows = [
         ("nmos", Variant::Nmos),
         ("6510", Variant::Mos6510),
+        ("rp2a03", Variant::Rp2a03),
         ("65sc02", Variant::Sc02),
         ("rockwell", Variant::Rockwell),
         ("wdc", Variant::Wdc),

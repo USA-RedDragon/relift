@@ -1,8 +1,8 @@
 # cpus/mos6502
 
 The MOS 6502 family frontend (`relift-cpu-mos6502`): the NMOS 6502 (and
-6507), the 65SC02, the Synertek, Rockwell and WDC 65C02 and the Hudson
-HuC6280, with the decoder
+6507), the Ricoh RP2A03 of the NES, the 65SC02, the Synertek, Rockwell and
+WDC 65C02 and the Hudson HuC6280, with the decoder
 that picks an instruction's template and the lifter to `relift-ir`. Every template is
 generated from our own Sail model `sail/mos6502.sail` (`gen/README.md`); the
 generated file is committed.
@@ -58,15 +58,20 @@ The 65C02 family is in the same model as the NMOS part, the way
 
 - The model's `Variant` register is fixed per template set, as `Page` is in
   the Z80 model (a lift-time value, not guest state): 0 NMOS and 6510, 1
-  65SC02 and Synertek, 2 Rockwell, 3 WDC, 4 HuC6280.
+  65SC02 and Synertek, 2 Rockwell, 3 WDC, 4 HuC6280, 5 RP2A03.
 - The 6510 (Commodore 64) runs the NMOS set: its I/O port at `$0000` and
   `$0001` (`Variant::io_port`) and the RDY/AEC stalls are the machine's
   bus, served by the guest's `IoMap` and its runtime, so the port's
   accesses are ordinary bus cycles of the NMOS templates. `tests/variant6510.rs`
   checks that every opcode and entry lifts to the NMOS block, so the 6502
   SST result holds for it.
-- `Step` decodes with `__Decode6502` (NMOS) or `__Decode65C02`, whose
-  clauses test the variant for the bit instructions, WAI and STP.
+- `Step` decodes with `__Decode6502` (NMOS, 6510 and RP2A03),
+  `__DecodeHuC6280` or `__Decode65C02`, whose clauses test the variant for the bit instructions,
+  WAI and STP.
+- The RP2A03 (and RP2A07) is the NMOS part whose ALU has no decimal mode:
+  `NmosDecimal` is false on it, so ADC, SBC and ARR are binary while D is
+  still kept in P and pushed; every other template is the NMOS one.
+  SST runs `nes6502` (`RELIFT_SST_NES6502`).
 - The generator writes every set into `src/lift/generated.rs` with
   `template(set, group, code)`, a template that sets share written once;
   the frontend takes the variant from `Options`.

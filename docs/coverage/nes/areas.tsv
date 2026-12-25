@@ -4,7 +4,7 @@
 # class: console
 # cpus: 2A03
 area	kind	table	groups
-2A03 (6502) instructions	cpu	census:cpus/mos6502/census.tsv	nmos
+2A03 (6502) instructions	cpu	census:cpus/mos6502/census.tsv	rp2a03
 CPU: 2A03 core and unofficial opcodes	cpu	modes	CPU (2A03|CPU unofficial
 Graphics: PPU	gpu	modes	PPU
 Audio: APU and expansion audio	audio	modes	APU|Expansion audio

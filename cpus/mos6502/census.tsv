@@ -2,6 +2,7 @@
 # profile	lifting	defined
 nmos	256	256
 6510	256	256
+rp2a03	256	256
 65sc02	256	256
 rockwell	256	256
 wdc	256	256

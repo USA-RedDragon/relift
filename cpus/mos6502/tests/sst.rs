@@ -1,5 +1,5 @@
-//! SingleStepTests 65x02 `6502`, `synertek65c02`, `rockwell65c02` and
-//! `wdc65c02` v1 on the IR interpreter: each case lifts the instruction at
+//! SingleStepTests 65x02 `6502`, `synertek65c02`, `rockwell65c02`,
+//! `wdc65c02` and `nes6502` v1 on the IR interpreter: each case lifts the instruction at
 //! PC with the generated templates of its CPU, runs it (and the blocks of
 //! the paths through its decisions) and compares A, X, Y, S, P and PC, the
 //! RAM the case lists, the cycle count, and the address, value and
@@ -9,7 +9,8 @@
 //! it by commit and sha256. Point `RELIFT_SST_6502` at the directory of
 //! the NMOS `00.json` to `ff.json`, and `RELIFT_SST_65C02` at the
 //! directory that holds the `synertek65c02`, `rockwell65c02` and
-//! `wdc65c02` directories of the same files, to run them;
+//! `wdc65c02` directories of the same files, and `RELIFT_SST_NES6502` at
+//! the directory of the RP2A03 files, to run them;
 //! `RELIFT_SST_6502_OPS` limits the runs to a comma-separated list of hex
 //! opcodes. An opcode whose file is missing or empty is reported as not
 //! tested (the data has no WDC WAI and STP). Without a variable its test
@@ -327,4 +328,14 @@ fn singlesteptests_65c02() {
         failing += suite(name, &format!("{dir}/{name}"), v, &[]).len();
     }
     assert_eq!(failing, 0, "{failing} opcodes fail");
+}
+
+#[test]
+fn singlesteptests_nes6502() {
+    let Ok(dir) = std::env::var("RELIFT_SST_NES6502") else {
+        eprintln!("RELIFT_SST_NES6502 is not set; skipped");
+        return;
+    };
+    let failing = suite("nes6502 (JAM excluded)", &dir, Variant::Rp2a03, &JAMS);
+    assert!(failing.is_empty(), "{} opcodes fail", failing.len());
 }

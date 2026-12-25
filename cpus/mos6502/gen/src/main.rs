@@ -13,7 +13,7 @@
 //! `SAIL_LIB` is the `lib` directory of the Sail compiler sources, as
 //! `cpus/arm64/gen/fetch-sail.sh` downloads it; `MODEL` is
 //! `cpus/mos6502/sail/mos6502.sail`. `SET` is a set name (`nmos`, `sc02`,
-//! `rockwell`, `wdc`, `huc`); `OPCODE` is a hex byte (`7d`) or an entry
+//! `rockwell`, `wdc`, `huc`, `rp2a03`); `OPCODE` is a hex byte (`7d`) or an entry
 //! (`irq0` IRQ, `irq1` NMI, `irq2` RESET; on `huc` also `irq3` TIMER and
 //! `irq4` IRQ2).
 
@@ -31,12 +31,13 @@ use relift_sail::stage::{self, Form};
 use cut::{GROUP, Mos6502, VARIANT};
 
 /// The template sets: a variant of each and the prefix of its templates.
-const SETS: [(Variant, &str); 5] = [
+const SETS: [(Variant, &str); 6] = [
     (Variant::Nmos, "Nmos"),
     (Variant::Sc02, "Sc02"),
     (Variant::Rockwell, "Rockwell"),
     (Variant::Wdc, "Wdc"),
     (Variant::HuC6280, "Huc"),
+    (Variant::Rp2a03, "Rp2a03"),
 ];
 
 /// The interrupt entries of a set: IRQ, NMI and RESET, and on the HuC6280
@@ -124,7 +125,7 @@ impl Form for Op {
 
     fn group(&self) -> Option<&'static str> {
         Some(match (self.group, SETS[self.set].0) {
-            (Group::Base, Variant::Nmos) => "__Decode6502",
+            (Group::Base, Variant::Nmos | Variant::Rp2a03) => "__Decode6502",
             (Group::Base, Variant::HuC6280) => "__DecodeHuC6280",
             (Group::Base, _) => "__Decode65C02",
             (Group::Accept, Variant::HuC6280) => "__HuC6280_Accept",

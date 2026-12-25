@@ -29,8 +29,9 @@ block of its own, so the taken path uses only registers (EA included),
 the instruction's bytes and PC, and the path not taken makes no bus
 access after it. JAM, Stop and Wait are the per-CPU layer's stops (JAM, WDC STP and
 WAI). Variant is the CPU, a lift-time value: `__Decode6502` is the NMOS
-6502 (and 6507), `__Decode65C02` the 65C02 family, whose clauses test it
-where the members differ.
+6502 (and 6507) and the RP2A03, whose ALU has no decimal mode,
+`__DecodeHuC6280` the HuC6280 and `__Decode65C02` the rest of the 65C02
+family, whose clauses test it where the members differ.
 
 The unstable opcodes follow SingleStepTests 65x02: ANE and LXA with the
 constant 0xEE, SHA SHX SHY TAS storing the value AND the high address byte
@@ -67,8 +68,22 @@ register MPR7 : bits(8)
 
 /** Lift-time value of the model: the CPU, fixed per template set. 0 NMOS
    6502, 1 65SC02 and Synertek 65C02, 2 Rockwell 65C02, 3 WDC 65C02, 4
-   HuC6280. */
+   HuC6280, 5 Ricoh RP2A03 and RP2A07 (the NES CPU: the NMOS 6502 without
+   decimal mode). */
 register Variant : bits(8)
+
+/** The NMOS opcode set: the 6502 and the RP2A03. */
+
+val Nmos : unit -> bool
+
+function Nmos () = Variant == 0x00 | Variant == 0x05
+
+/** Decimal mode of the NMOS ADC, SBC and ARR: D set, on a CPU whose ALU has
+   it. The RP2A03 keeps D in P but its ALU is always binary. */
+
+val NmosDecimal : unit -> bool
+
+function NmosDecimal () = FD == 0b1 & Variant != 0x05
 
 /** Lift-time value of the model: the address of the next instruction byte. */
 register FetchAddr : bits(16)
@@ -177,7 +192,7 @@ val Adc : bits(8) -> unit
 function Adc (m) = {
     let c : bits(9) = ZeroExtend(FC, 9);
     let bin : bits(9) = ZeroExtend(A, 9) + ZeroExtend(m, 9) + c;
-    if FD == 0b1 then {
+    if NmosDecimal() then {
         let lo0 : bits(8) = ZeroExtend(A[3 .. 0], 8) + ZeroExtend(m[3 .. 0], 8) + ZeroExtend(FC, 8);
         let lo : bits(8) = if unsigned(lo0) > 9 then lo0 + 0x06 else lo0;
         let hc : bits(8) = if unsigned(lo) > 15 then 0x01 else 0x00;
@@ -207,7 +222,7 @@ function Sbc (m) = {
     FC = not_vec([bin[8]]);
     FV = [(xor_vec(a, m) & xor_vec(a, r))[7]];
     SetNZ(r);
-    if FD == 0b1 then {
+    if NmosDecimal() then {
         let lo0 : bits(8) = ZeroExtend(a[3 .. 0], 8) - ZeroExtend(m[3 .. 0], 8) - b[7 .. 0];
         let neg = lo0[7] == bitone;
         let lo : bits(8) = if neg then lo0 - 0x06 else lo0;
@@ -297,7 +312,7 @@ val Arr : bits(8) -> unit
 function Arr (v) = {
     let t = A & v;
     let r = FC @ t[7 .. 1];
-    if FD == 0b1 then {
+    if NmosDecimal() then {
         FN = FC;
         FZ = Bit(r == 0x00);
         FV = [xor_vec(t, r)[6]];
@@ -657,7 +672,7 @@ function Interrupt (ret, b, vec, reset) = {
         S = S - 0x01
     };
     FI = 0b1;
-    if Variant != 0x00 then FD = 0b0;
+    if not_bool(Nmos()) then FD = 0b0;
     let lo = Rd(vec, 5);
     let hi = Rd(vec + 0x0001, 6);
     BranchTo(hi @ lo, BranchType_CALL);
@@ -3367,7 +3382,7 @@ val Step : unit -> unit
 function Step () = {
     Begin();
     let op = MemFetch(PC, 0);
-    if Variant == 0x00 then __Decode6502(op)
+    if Nmos() then __Decode6502(op)
     else if Variant == 0x04 then __DecodeHuC6280(op)
     else __Decode65C02(op)
 }

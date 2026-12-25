@@ -1201,6 +1201,68 @@ pub enum Encoding {
     HucIrq3,
     /// `HucIrq4`.
     HucIrq4,
+    /// `Rp2a03Op61`.
+    Rp2a03Op61,
+    /// `Rp2a03Op63`.
+    Rp2a03Op63,
+    /// `Rp2a03Op65`.
+    Rp2a03Op65,
+    /// `Rp2a03Op67`.
+    Rp2a03Op67,
+    /// `Rp2a03Op69`.
+    Rp2a03Op69,
+    /// `Rp2a03Op6B`.
+    Rp2a03Op6B,
+    /// `Rp2a03Op6D`.
+    Rp2a03Op6D,
+    /// `Rp2a03Op6F`.
+    Rp2a03Op6F,
+    /// `Rp2a03Op71`.
+    Rp2a03Op71,
+    /// `Rp2a03Op73`.
+    Rp2a03Op73,
+    /// `Rp2a03Op75`.
+    Rp2a03Op75,
+    /// `Rp2a03Op77`.
+    Rp2a03Op77,
+    /// `Rp2a03Op79`.
+    Rp2a03Op79,
+    /// `Rp2a03Op7B`.
+    Rp2a03Op7B,
+    /// `Rp2a03Op7D`.
+    Rp2a03Op7D,
+    /// `Rp2a03Op7F`.
+    Rp2a03Op7F,
+    /// `Rp2a03OpE1`.
+    Rp2a03OpE1,
+    /// `Rp2a03OpE3`.
+    Rp2a03OpE3,
+    /// `Rp2a03OpE5`.
+    Rp2a03OpE5,
+    /// `Rp2a03OpE7`.
+    Rp2a03OpE7,
+    /// `Rp2a03OpE9`.
+    Rp2a03OpE9,
+    /// `Rp2a03OpED`.
+    Rp2a03OpED,
+    /// `Rp2a03OpEF`.
+    Rp2a03OpEF,
+    /// `Rp2a03OpF1`.
+    Rp2a03OpF1,
+    /// `Rp2a03OpF3`.
+    Rp2a03OpF3,
+    /// `Rp2a03OpF5`.
+    Rp2a03OpF5,
+    /// `Rp2a03OpF7`.
+    Rp2a03OpF7,
+    /// `Rp2a03OpF9`.
+    Rp2a03OpF9,
+    /// `Rp2a03OpFB`.
+    Rp2a03OpFB,
+    /// `Rp2a03OpFD`.
+    Rp2a03OpFD,
+    /// `Rp2a03OpFF`.
+    Rp2a03OpFF,
 }
 
 /// `NmosOp00`.
@@ -50245,6 +50307,1929 @@ pub(super) fn HucIrq4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
     Ok(())
 }
 
+/// `Rp2a03Op61`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op61;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = b.konst(Width::new(8), 0x1);
+    let v15 = b.bin(BinOp::Add, v10, v14);
+    let v16 = b.konst(Width::new(8), 0x0);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    let v19 = b.concat(v18, v13);
+    let v20 = st.read(b, v19, 5, None);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.zext(v21, Width::new(9));
+    let v23 = st.get(b, regs::A);
+    let v24 = b.zext(v23, Width::new(9));
+    let v25 = b.zext(v20, Width::new(9));
+    let v26 = b.bin(BinOp::Add, v24, v25);
+    let v27 = b.bin(BinOp::Add, v26, v22);
+    let v31 = b.extract(v27, 0, Width::new(8));
+    let v32 = b.extract(v27, 8, Width::new(1));
+    st.set(b, regs::FC, v32, None);
+    let v33 = st.get(b, regs::A);
+    let v34 = b.bin(BinOp::Xor, v33, v20);
+    let v35 = b.not(v34);
+    let v36 = st.get(b, regs::A);
+    let v37 = b.bin(BinOp::Xor, v36, v31);
+    let v38 = b.bin(BinOp::And, v35, v37);
+    let v39 = b.extract(v38, 7, Width::new(1));
+    st.set(b, regs::FV, v39, None);
+    let v40 = b.extract(v31, 7, Width::new(1));
+    st.set(b, regs::FN, v40, None);
+    let v41 = b.konst(Width::new(8), 0x0);
+    let v42 = b.cmp(CmpOp::Eq, v31, v41);
+    let v44 = b.konst(Width::new(1), 0x1);
+    let v45 = b.konst(Width::new(1), 0x0);
+    let v46 = b.select(v42, v44, v45);
+    st.set(b, regs::FZ, v46, None);
+    st.set(b, regs::A, v31, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03Op63`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op63(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op63;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = b.konst(Width::new(8), 0x1);
+    let v15 = b.bin(BinOp::Add, v10, v14);
+    let v16 = b.konst(Width::new(8), 0x0);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    let v19 = b.concat(v18, v13);
+    let v20 = st.read(b, v19, 5, None);
+    st.write(b, v19, v20, 6, None);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.extract(v20, 1, Width::new(7));
+    let v23 = b.concat(v21, v22);
+    let v24 = b.extract(v20, 0, Width::new(1));
+    st.set(b, regs::FC, v24, None);
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = st.get(b, regs::A);
+    let v28 = b.zext(v27, Width::new(9));
+    let v29 = b.zext(v23, Width::new(9));
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.bin(BinOp::Add, v30, v26);
+    let v35 = b.extract(v31, 0, Width::new(8));
+    let v36 = b.extract(v31, 8, Width::new(1));
+    st.set(b, regs::FC, v36, None);
+    let v37 = st.get(b, regs::A);
+    let v38 = b.bin(BinOp::Xor, v37, v23);
+    let v39 = b.not(v38);
+    let v40 = st.get(b, regs::A);
+    let v41 = b.bin(BinOp::Xor, v40, v35);
+    let v42 = b.bin(BinOp::And, v39, v41);
+    let v43 = b.extract(v42, 7, Width::new(1));
+    st.set(b, regs::FV, v43, None);
+    let v44 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FN, v44, None);
+    let v45 = b.konst(Width::new(8), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v35, v45);
+    let v48 = b.konst(Width::new(1), 0x1);
+    let v49 = b.konst(Width::new(1), 0x0);
+    let v50 = b.select(v46, v48, v49);
+    st.set(b, regs::FZ, v50, None);
+    st.set(b, regs::A, v35, None);
+    st.write(b, v19, v23, 7, None);
+    st.cycles(b, 8, None);
+    Ok(())
+}
+
+/// `Rp2a03Op65`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op65(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op65;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::FC);
+    let v9 = b.zext(v8, Width::new(9));
+    let v10 = st.get(b, regs::A);
+    let v11 = b.zext(v10, Width::new(9));
+    let v12 = b.zext(v7, Width::new(9));
+    let v13 = b.bin(BinOp::Add, v11, v12);
+    let v14 = b.bin(BinOp::Add, v13, v9);
+    let v18 = b.extract(v14, 0, Width::new(8));
+    let v19 = b.extract(v14, 8, Width::new(1));
+    st.set(b, regs::FC, v19, None);
+    let v20 = st.get(b, regs::A);
+    let v21 = b.bin(BinOp::Xor, v20, v7);
+    let v22 = b.not(v21);
+    let v23 = st.get(b, regs::A);
+    let v24 = b.bin(BinOp::Xor, v23, v18);
+    let v25 = b.bin(BinOp::And, v22, v24);
+    let v26 = b.extract(v25, 7, Width::new(1));
+    st.set(b, regs::FV, v26, None);
+    let v27 = b.extract(v18, 7, Width::new(1));
+    st.set(b, regs::FN, v27, None);
+    let v28 = b.konst(Width::new(8), 0x0);
+    let v29 = b.cmp(CmpOp::Eq, v18, v28);
+    let v31 = b.konst(Width::new(1), 0x1);
+    let v32 = b.konst(Width::new(1), 0x0);
+    let v33 = b.select(v29, v31, v32);
+    st.set(b, regs::FZ, v33, None);
+    st.set(b, regs::A, v18, None);
+    st.cycles(b, 3, None);
+    Ok(())
+}
+
+/// `Rp2a03Op67`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op67;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = b.konst(Width::new(16), s5);
+    st.write(b, v8, v7, 3, None);
+    let v9 = st.get(b, regs::FC);
+    let v10 = b.extract(v7, 1, Width::new(7));
+    let v11 = b.concat(v9, v10);
+    let v12 = b.extract(v7, 0, Width::new(1));
+    st.set(b, regs::FC, v12, None);
+    let v13 = st.get(b, regs::FC);
+    let v14 = b.zext(v13, Width::new(9));
+    let v15 = st.get(b, regs::A);
+    let v16 = b.zext(v15, Width::new(9));
+    let v17 = b.zext(v11, Width::new(9));
+    let v18 = b.bin(BinOp::Add, v16, v17);
+    let v19 = b.bin(BinOp::Add, v18, v14);
+    let v23 = b.extract(v19, 0, Width::new(8));
+    let v24 = b.extract(v19, 8, Width::new(1));
+    st.set(b, regs::FC, v24, None);
+    let v25 = st.get(b, regs::A);
+    let v26 = b.bin(BinOp::Xor, v25, v11);
+    let v27 = b.not(v26);
+    let v28 = st.get(b, regs::A);
+    let v29 = b.bin(BinOp::Xor, v28, v23);
+    let v30 = b.bin(BinOp::And, v27, v29);
+    let v31 = b.extract(v30, 7, Width::new(1));
+    st.set(b, regs::FV, v31, None);
+    let v32 = b.extract(v23, 7, Width::new(1));
+    st.set(b, regs::FN, v32, None);
+    let v33 = b.konst(Width::new(8), 0x0);
+    let v34 = b.cmp(CmpOp::Eq, v23, v33);
+    let v36 = b.konst(Width::new(1), 0x1);
+    let v37 = b.konst(Width::new(1), 0x0);
+    let v38 = b.select(v34, v36, v37);
+    st.set(b, regs::FZ, v38, None);
+    st.set(b, regs::A, v23, None);
+    let v39 = b.konst(Width::new(16), s5);
+    st.write(b, v39, v11, 4, None);
+    st.cycles(b, 5, None);
+    Ok(())
+}
+
+/// `Rp2a03Op69`.
+///
+/// Cut: Cycles, MemFetch, STATE.
+pub(super) fn Rp2a03Op69(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op69;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let v5 = st.get(b, regs::FC);
+    let v6 = b.zext(v5, Width::new(9));
+    let v7 = st.get(b, regs::A);
+    let v8 = b.zext(v7, Width::new(9));
+    let v9 = b.konst(Width::new(9), s3);
+    let v10 = b.bin(BinOp::Add, v8, v9);
+    let v11 = b.bin(BinOp::Add, v10, v6);
+    let v15 = b.extract(v11, 0, Width::new(8));
+    let v16 = b.extract(v11, 8, Width::new(1));
+    st.set(b, regs::FC, v16, None);
+    let v17 = st.get(b, regs::A);
+    let v18 = b.konst(Width::new(8), s3);
+    let v19 = b.bin(BinOp::Xor, v17, v18);
+    let v20 = b.not(v19);
+    let v21 = st.get(b, regs::A);
+    let v22 = b.bin(BinOp::Xor, v21, v15);
+    let v23 = b.bin(BinOp::And, v20, v22);
+    let v24 = b.extract(v23, 7, Width::new(1));
+    st.set(b, regs::FV, v24, None);
+    let v25 = b.extract(v15, 7, Width::new(1));
+    st.set(b, regs::FN, v25, None);
+    let v26 = b.konst(Width::new(8), 0x0);
+    let v27 = b.cmp(CmpOp::Eq, v15, v26);
+    let v29 = b.konst(Width::new(1), 0x1);
+    let v30 = b.konst(Width::new(1), 0x0);
+    let v31 = b.select(v27, v29, v30);
+    st.set(b, regs::FZ, v31, None);
+    st.set(b, regs::A, v15, None);
+    st.cycles(b, 2, None);
+    Ok(())
+}
+
+/// `Rp2a03Op6B`.
+///
+/// Cut: Cycles, MemFetch, STATE.
+pub(super) fn Rp2a03Op6B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op6B;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let v5 = st.get(b, regs::A);
+    let v6 = b.konst(Width::new(8), s3);
+    let v7 = b.bin(BinOp::And, v5, v6);
+    let v8 = st.get(b, regs::FC);
+    let v9 = b.extract(v7, 1, Width::new(7));
+    let v10 = b.concat(v8, v9);
+    let v14 = b.extract(v10, 7, Width::new(1));
+    st.set(b, regs::FN, v14, None);
+    let v15 = b.konst(Width::new(8), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v10, v15);
+    let v18 = b.konst(Width::new(1), 0x1);
+    let v19 = b.konst(Width::new(1), 0x0);
+    let v20 = b.select(v16, v18, v19);
+    st.set(b, regs::FZ, v20, None);
+    let v21 = b.extract(v10, 6, Width::new(1));
+    st.set(b, regs::FC, v21, None);
+    let v22 = b.extract(v10, 6, Width::new(1));
+    let v23 = b.extract(v10, 5, Width::new(1));
+    let v24 = b.bin(BinOp::Xor, v22, v23);
+    st.set(b, regs::FV, v24, None);
+    st.set(b, regs::A, v10, None);
+    st.cycles(b, 2, None);
+    Ok(())
+}
+
+/// `Rp2a03Op6D`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op6D;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let s7: u128 = (s5 << 8) | s3;
+    let v8 = b.konst(Width::new(16), s7);
+    let v9 = st.read(b, v8, 3, None);
+    let v10 = st.get(b, regs::FC);
+    let v11 = b.zext(v10, Width::new(9));
+    let v12 = st.get(b, regs::A);
+    let v13 = b.zext(v12, Width::new(9));
+    let v14 = b.zext(v9, Width::new(9));
+    let v15 = b.bin(BinOp::Add, v13, v14);
+    let v16 = b.bin(BinOp::Add, v15, v11);
+    let v20 = b.extract(v16, 0, Width::new(8));
+    let v21 = b.extract(v16, 8, Width::new(1));
+    st.set(b, regs::FC, v21, None);
+    let v22 = st.get(b, regs::A);
+    let v23 = b.bin(BinOp::Xor, v22, v9);
+    let v24 = b.not(v23);
+    let v25 = st.get(b, regs::A);
+    let v26 = b.bin(BinOp::Xor, v25, v20);
+    let v27 = b.bin(BinOp::And, v24, v26);
+    let v28 = b.extract(v27, 7, Width::new(1));
+    st.set(b, regs::FV, v28, None);
+    let v29 = b.extract(v20, 7, Width::new(1));
+    st.set(b, regs::FN, v29, None);
+    let v30 = b.konst(Width::new(8), 0x0);
+    let v31 = b.cmp(CmpOp::Eq, v20, v30);
+    let v33 = b.konst(Width::new(1), 0x1);
+    let v34 = b.konst(Width::new(1), 0x0);
+    let v35 = b.select(v31, v33, v34);
+    st.set(b, regs::FZ, v35, None);
+    st.set(b, regs::A, v20, None);
+    st.cycles(b, 4, None);
+    Ok(())
+}
+
+/// `Rp2a03Op6F`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op6F;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let s7: u128 = (s5 << 8) | s3;
+    let v8 = b.konst(Width::new(16), s7);
+    let v9 = st.read(b, v8, 3, None);
+    let v10 = b.konst(Width::new(16), s7);
+    st.write(b, v10, v9, 4, None);
+    let v11 = st.get(b, regs::FC);
+    let v12 = b.extract(v9, 1, Width::new(7));
+    let v13 = b.concat(v11, v12);
+    let v14 = b.extract(v9, 0, Width::new(1));
+    st.set(b, regs::FC, v14, None);
+    let v15 = st.get(b, regs::FC);
+    let v16 = b.zext(v15, Width::new(9));
+    let v17 = st.get(b, regs::A);
+    let v18 = b.zext(v17, Width::new(9));
+    let v19 = b.zext(v13, Width::new(9));
+    let v20 = b.bin(BinOp::Add, v18, v19);
+    let v21 = b.bin(BinOp::Add, v20, v16);
+    let v25 = b.extract(v21, 0, Width::new(8));
+    let v26 = b.extract(v21, 8, Width::new(1));
+    st.set(b, regs::FC, v26, None);
+    let v27 = st.get(b, regs::A);
+    let v28 = b.bin(BinOp::Xor, v27, v13);
+    let v29 = b.not(v28);
+    let v30 = st.get(b, regs::A);
+    let v31 = b.bin(BinOp::Xor, v30, v25);
+    let v32 = b.bin(BinOp::And, v29, v31);
+    let v33 = b.extract(v32, 7, Width::new(1));
+    st.set(b, regs::FV, v33, None);
+    let v34 = b.extract(v25, 7, Width::new(1));
+    st.set(b, regs::FN, v34, None);
+    let v35 = b.konst(Width::new(8), 0x0);
+    let v36 = b.cmp(CmpOp::Eq, v25, v35);
+    let v38 = b.konst(Width::new(1), 0x1);
+    let v39 = b.konst(Width::new(1), 0x0);
+    let v40 = b.select(v36, v38, v39);
+    st.set(b, regs::FZ, v40, None);
+    st.set(b, regs::A, v25, None);
+    let v41 = b.konst(Width::new(16), s7);
+    st.write(b, v41, v13, 5, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03Op71`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op71(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op71;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let s8: u128 = s3.wrapping_add(0x1u128) & 0xff;
+    let s9: u128 = (0x0u128 << 8) | s8;
+    let v10 = b.konst(Width::new(16), s9);
+    let v11 = st.read(b, v10, 3, None);
+    let v12 = b.concat(v11, v7);
+    let v13 = st.get(b, regs::Y);
+    let v14 = b.zext(v13, Width::new(16));
+    let v15 = b.bin(BinOp::Add, v12, v14);
+    st.set(b, regs::EA, v15, None);
+    let v16 = b.zext(v7, Width::new(9));
+    let v17 = st.get(b, regs::Y);
+    let v18 = b.zext(v17, Width::new(9));
+    let v19 = b.bin(BinOp::Add, v16, v18);
+    let v20 = b.extract(v19, 0, Width::new(8));
+    let v21 = b.concat(v11, v20);
+    let v22 = st.read(b, v21, 4, None);
+    let v23 = b.extract(v19, 8, Width::new(1));
+    let v24 = b.konst(Width::new(1), 0x1);
+    let v25 = b.cmp(CmpOp::Eq, v23, v24);
+    let v26 = st.decide(b, v25);
+    let v27 = st.get(b, regs::EA);
+    let v28 = st.read(b, v27, 5, Some(v26));
+    let v29 = st.get(b, regs::FC);
+    let v30 = b.zext(v29, Width::new(9));
+    let v31 = st.get(b, regs::A);
+    let v32 = b.zext(v31, Width::new(9));
+    let v33 = b.zext(v28, Width::new(9));
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.bin(BinOp::Add, v34, v30);
+    let v39 = b.extract(v35, 0, Width::new(8));
+    let v40 = b.extract(v35, 8, Width::new(1));
+    st.set(b, regs::FC, v40, Some(v26));
+    let v41 = st.get(b, regs::A);
+    let v42 = b.bin(BinOp::Xor, v41, v28);
+    let v43 = b.not(v42);
+    let v44 = st.get(b, regs::A);
+    let v45 = b.bin(BinOp::Xor, v44, v39);
+    let v46 = b.bin(BinOp::And, v43, v45);
+    let v47 = b.extract(v46, 7, Width::new(1));
+    st.set(b, regs::FV, v47, Some(v26));
+    let v48 = b.extract(v39, 7, Width::new(1));
+    st.set(b, regs::FN, v48, Some(v26));
+    let v49 = b.konst(Width::new(8), 0x0);
+    let v50 = b.cmp(CmpOp::Eq, v39, v49);
+    let v54 = b.konst(Width::new(1), 0x1);
+    let v55 = b.konst(Width::new(1), 0x0);
+    let v56 = b.select(v50, v54, v55);
+    st.set(b, regs::FZ, v56, Some(v26));
+    st.set(b, regs::A, v39, Some(v26));
+    st.cycles(b, 6, Some(v26));
+    let v57 = b.not(v26);
+    let v58 = st.get(b, regs::FC);
+    let v59 = b.zext(v58, Width::new(9));
+    let v60 = st.get(b, regs::A);
+    let v61 = b.zext(v60, Width::new(9));
+    let v62 = b.zext(v22, Width::new(9));
+    let v63 = b.bin(BinOp::Add, v61, v62);
+    let v64 = b.bin(BinOp::Add, v63, v59);
+    let v68 = b.extract(v64, 0, Width::new(8));
+    let v69 = b.extract(v64, 8, Width::new(1));
+    st.set(b, regs::FC, v69, Some(v57));
+    let v70 = st.get(b, regs::A);
+    let v71 = b.bin(BinOp::Xor, v70, v22);
+    let v72 = b.not(v71);
+    let v73 = st.get(b, regs::A);
+    let v74 = b.bin(BinOp::Xor, v73, v68);
+    let v75 = b.bin(BinOp::And, v72, v74);
+    let v76 = b.extract(v75, 7, Width::new(1));
+    st.set(b, regs::FV, v76, Some(v57));
+    let v77 = b.extract(v68, 7, Width::new(1));
+    st.set(b, regs::FN, v77, Some(v57));
+    let v78 = b.konst(Width::new(8), 0x0);
+    let v79 = b.cmp(CmpOp::Eq, v68, v78);
+    let v83 = b.konst(Width::new(1), 0x1);
+    let v84 = b.konst(Width::new(1), 0x0);
+    let v85 = b.select(v79, v83, v84);
+    st.set(b, regs::FZ, v85, Some(v57));
+    st.set(b, regs::A, v68, Some(v57));
+    st.cycles(b, 5, Some(v57));
+    Ok(())
+}
+
+/// `Rp2a03Op73`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op73(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op73;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let s8: u128 = s3.wrapping_add(0x1u128) & 0xff;
+    let s9: u128 = (0x0u128 << 8) | s8;
+    let v10 = b.konst(Width::new(16), s9);
+    let v11 = st.read(b, v10, 3, None);
+    let v12 = st.get(b, regs::Y);
+    let v13 = b.bin(BinOp::Add, v7, v12);
+    let v14 = b.concat(v11, v13);
+    let v15 = st.read(b, v14, 4, None);
+    let v16 = b.concat(v11, v7);
+    let v17 = st.get(b, regs::Y);
+    let v18 = b.zext(v17, Width::new(16));
+    let v19 = b.bin(BinOp::Add, v16, v18);
+    let v20 = st.read(b, v19, 5, None);
+    st.write(b, v19, v20, 6, None);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.extract(v20, 1, Width::new(7));
+    let v23 = b.concat(v21, v22);
+    let v24 = b.extract(v20, 0, Width::new(1));
+    st.set(b, regs::FC, v24, None);
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = st.get(b, regs::A);
+    let v28 = b.zext(v27, Width::new(9));
+    let v29 = b.zext(v23, Width::new(9));
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.bin(BinOp::Add, v30, v26);
+    let v35 = b.extract(v31, 0, Width::new(8));
+    let v36 = b.extract(v31, 8, Width::new(1));
+    st.set(b, regs::FC, v36, None);
+    let v37 = st.get(b, regs::A);
+    let v38 = b.bin(BinOp::Xor, v37, v23);
+    let v39 = b.not(v38);
+    let v40 = st.get(b, regs::A);
+    let v41 = b.bin(BinOp::Xor, v40, v35);
+    let v42 = b.bin(BinOp::And, v39, v41);
+    let v43 = b.extract(v42, 7, Width::new(1));
+    st.set(b, regs::FV, v43, None);
+    let v44 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FN, v44, None);
+    let v45 = b.konst(Width::new(8), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v35, v45);
+    let v48 = b.konst(Width::new(1), 0x1);
+    let v49 = b.konst(Width::new(1), 0x0);
+    let v50 = b.select(v46, v48, v49);
+    st.set(b, regs::FZ, v50, None);
+    st.set(b, regs::A, v35, None);
+    st.write(b, v19, v23, 7, None);
+    st.cycles(b, 8, None);
+    Ok(())
+}
+
+/// `Rp2a03Op75`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op75(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op75;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = st.get(b, regs::FC);
+    let v15 = b.zext(v14, Width::new(9));
+    let v16 = st.get(b, regs::A);
+    let v17 = b.zext(v16, Width::new(9));
+    let v18 = b.zext(v13, Width::new(9));
+    let v19 = b.bin(BinOp::Add, v17, v18);
+    let v20 = b.bin(BinOp::Add, v19, v15);
+    let v24 = b.extract(v20, 0, Width::new(8));
+    let v25 = b.extract(v20, 8, Width::new(1));
+    st.set(b, regs::FC, v25, None);
+    let v26 = st.get(b, regs::A);
+    let v27 = b.bin(BinOp::Xor, v26, v13);
+    let v28 = b.not(v27);
+    let v29 = st.get(b, regs::A);
+    let v30 = b.bin(BinOp::Xor, v29, v24);
+    let v31 = b.bin(BinOp::And, v28, v30);
+    let v32 = b.extract(v31, 7, Width::new(1));
+    st.set(b, regs::FV, v32, None);
+    let v33 = b.extract(v24, 7, Width::new(1));
+    st.set(b, regs::FN, v33, None);
+    let v34 = b.konst(Width::new(8), 0x0);
+    let v35 = b.cmp(CmpOp::Eq, v24, v34);
+    let v37 = b.konst(Width::new(1), 0x1);
+    let v38 = b.konst(Width::new(1), 0x0);
+    let v39 = b.select(v35, v37, v38);
+    st.set(b, regs::FZ, v39, None);
+    st.set(b, regs::A, v24, None);
+    st.cycles(b, 4, None);
+    Ok(())
+}
+
+/// `Rp2a03Op77`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op77;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    st.write(b, v12, v13, 4, None);
+    let v14 = st.get(b, regs::FC);
+    let v15 = b.extract(v13, 1, Width::new(7));
+    let v16 = b.concat(v14, v15);
+    let v17 = b.extract(v13, 0, Width::new(1));
+    st.set(b, regs::FC, v17, None);
+    let v18 = st.get(b, regs::FC);
+    let v19 = b.zext(v18, Width::new(9));
+    let v20 = st.get(b, regs::A);
+    let v21 = b.zext(v20, Width::new(9));
+    let v22 = b.zext(v16, Width::new(9));
+    let v23 = b.bin(BinOp::Add, v21, v22);
+    let v24 = b.bin(BinOp::Add, v23, v19);
+    let v28 = b.extract(v24, 0, Width::new(8));
+    let v29 = b.extract(v24, 8, Width::new(1));
+    st.set(b, regs::FC, v29, None);
+    let v30 = st.get(b, regs::A);
+    let v31 = b.bin(BinOp::Xor, v30, v16);
+    let v32 = b.not(v31);
+    let v33 = st.get(b, regs::A);
+    let v34 = b.bin(BinOp::Xor, v33, v28);
+    let v35 = b.bin(BinOp::And, v32, v34);
+    let v36 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FV, v36, None);
+    let v37 = b.extract(v28, 7, Width::new(1));
+    st.set(b, regs::FN, v37, None);
+    let v38 = b.konst(Width::new(8), 0x0);
+    let v39 = b.cmp(CmpOp::Eq, v28, v38);
+    let v41 = b.konst(Width::new(1), 0x1);
+    let v42 = b.konst(Width::new(1), 0x0);
+    let v43 = b.select(v39, v41, v42);
+    st.set(b, regs::FZ, v43, None);
+    st.set(b, regs::A, v28, None);
+    st.write(b, v12, v16, 5, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03Op79`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op79(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op79;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    let v3 = st.get(b, regs::Y);
+    st.fetched(s2, 1, None);
+    let s4: u128 = st.fetch(s2);
+    let s5: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s5, 2, None);
+    let s6: u128 = st.fetch(s5);
+    let v8 = b.zext(v3, Width::new(9));
+    let v9 = b.konst(Width::new(9), s4);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let s11: u128 = (s6 << 8) | s4;
+    let v12 = b.zext(v3, Width::new(16));
+    let v13 = b.konst(Width::new(16), s11);
+    let v14 = b.bin(BinOp::Add, v13, v12);
+    st.set(b, regs::EA, v14, None);
+    let v15 = b.extract(v10, 0, Width::new(8));
+    let v16 = b.konst(Width::new(8), s6);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 3, None);
+    let v19 = b.extract(v10, 8, Width::new(1));
+    let v20 = b.konst(Width::new(1), 0x1);
+    let v21 = b.cmp(CmpOp::Eq, v19, v20);
+    let v22 = st.decide(b, v21);
+    let v23 = st.get(b, regs::EA);
+    let v24 = st.read(b, v23, 4, Some(v22));
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = st.get(b, regs::A);
+    let v28 = b.zext(v27, Width::new(9));
+    let v29 = b.zext(v24, Width::new(9));
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.bin(BinOp::Add, v30, v26);
+    let v35 = b.extract(v31, 0, Width::new(8));
+    let v36 = b.extract(v31, 8, Width::new(1));
+    st.set(b, regs::FC, v36, Some(v22));
+    let v37 = st.get(b, regs::A);
+    let v38 = b.bin(BinOp::Xor, v37, v24);
+    let v39 = b.not(v38);
+    let v40 = st.get(b, regs::A);
+    let v41 = b.bin(BinOp::Xor, v40, v35);
+    let v42 = b.bin(BinOp::And, v39, v41);
+    let v43 = b.extract(v42, 7, Width::new(1));
+    st.set(b, regs::FV, v43, Some(v22));
+    let v44 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FN, v44, Some(v22));
+    let v45 = b.konst(Width::new(8), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v35, v45);
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.konst(Width::new(1), 0x0);
+    let v52 = b.select(v46, v50, v51);
+    st.set(b, regs::FZ, v52, Some(v22));
+    st.set(b, regs::A, v35, Some(v22));
+    st.cycles(b, 5, Some(v22));
+    let v53 = b.not(v22);
+    let v54 = st.get(b, regs::FC);
+    let v55 = b.zext(v54, Width::new(9));
+    let v56 = st.get(b, regs::A);
+    let v57 = b.zext(v56, Width::new(9));
+    let v58 = b.zext(v18, Width::new(9));
+    let v59 = b.bin(BinOp::Add, v57, v58);
+    let v60 = b.bin(BinOp::Add, v59, v55);
+    let v64 = b.extract(v60, 0, Width::new(8));
+    let v65 = b.extract(v60, 8, Width::new(1));
+    st.set(b, regs::FC, v65, Some(v53));
+    let v66 = st.get(b, regs::A);
+    let v67 = b.bin(BinOp::Xor, v66, v18);
+    let v68 = b.not(v67);
+    let v69 = st.get(b, regs::A);
+    let v70 = b.bin(BinOp::Xor, v69, v64);
+    let v71 = b.bin(BinOp::And, v68, v70);
+    let v72 = b.extract(v71, 7, Width::new(1));
+    st.set(b, regs::FV, v72, Some(v53));
+    let v73 = b.extract(v64, 7, Width::new(1));
+    st.set(b, regs::FN, v73, Some(v53));
+    let v74 = b.konst(Width::new(8), 0x0);
+    let v75 = b.cmp(CmpOp::Eq, v64, v74);
+    let v79 = b.konst(Width::new(1), 0x1);
+    let v80 = b.konst(Width::new(1), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    st.set(b, regs::FZ, v81, Some(v53));
+    st.set(b, regs::A, v64, Some(v53));
+    st.cycles(b, 4, Some(v53));
+    Ok(())
+}
+
+/// `Rp2a03Op7B`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op7B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op7B;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let v7 = st.get(b, regs::Y);
+    let v8 = b.konst(Width::new(8), s3);
+    let v9 = b.bin(BinOp::Add, v8, v7);
+    let v10 = b.konst(Width::new(8), s5);
+    let v11 = b.concat(v10, v9);
+    let v12 = st.read(b, v11, 3, None);
+    let s13: u128 = (s5 << 8) | s3;
+    let v14 = st.get(b, regs::Y);
+    let v15 = b.zext(v14, Width::new(16));
+    let v16 = b.konst(Width::new(16), s13);
+    let v17 = b.bin(BinOp::Add, v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    st.write(b, v17, v18, 5, None);
+    let v19 = st.get(b, regs::FC);
+    let v20 = b.extract(v18, 1, Width::new(7));
+    let v21 = b.concat(v19, v20);
+    let v22 = b.extract(v18, 0, Width::new(1));
+    st.set(b, regs::FC, v22, None);
+    let v23 = st.get(b, regs::FC);
+    let v24 = b.zext(v23, Width::new(9));
+    let v25 = st.get(b, regs::A);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = b.zext(v21, Width::new(9));
+    let v28 = b.bin(BinOp::Add, v26, v27);
+    let v29 = b.bin(BinOp::Add, v28, v24);
+    let v33 = b.extract(v29, 0, Width::new(8));
+    let v34 = b.extract(v29, 8, Width::new(1));
+    st.set(b, regs::FC, v34, None);
+    let v35 = st.get(b, regs::A);
+    let v36 = b.bin(BinOp::Xor, v35, v21);
+    let v37 = b.not(v36);
+    let v38 = st.get(b, regs::A);
+    let v39 = b.bin(BinOp::Xor, v38, v33);
+    let v40 = b.bin(BinOp::And, v37, v39);
+    let v41 = b.extract(v40, 7, Width::new(1));
+    st.set(b, regs::FV, v41, None);
+    let v42 = b.extract(v33, 7, Width::new(1));
+    st.set(b, regs::FN, v42, None);
+    let v43 = b.konst(Width::new(8), 0x0);
+    let v44 = b.cmp(CmpOp::Eq, v33, v43);
+    let v46 = b.konst(Width::new(1), 0x1);
+    let v47 = b.konst(Width::new(1), 0x0);
+    let v48 = b.select(v44, v46, v47);
+    st.set(b, regs::FZ, v48, None);
+    st.set(b, regs::A, v33, None);
+    st.write(b, v17, v21, 6, None);
+    st.cycles(b, 7, None);
+    Ok(())
+}
+
+/// `Rp2a03Op7D`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03Op7D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op7D;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    let v3 = st.get(b, regs::X);
+    st.fetched(s2, 1, None);
+    let s4: u128 = st.fetch(s2);
+    let s5: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s5, 2, None);
+    let s6: u128 = st.fetch(s5);
+    let v8 = b.zext(v3, Width::new(9));
+    let v9 = b.konst(Width::new(9), s4);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let s11: u128 = (s6 << 8) | s4;
+    let v12 = b.zext(v3, Width::new(16));
+    let v13 = b.konst(Width::new(16), s11);
+    let v14 = b.bin(BinOp::Add, v13, v12);
+    st.set(b, regs::EA, v14, None);
+    let v15 = b.extract(v10, 0, Width::new(8));
+    let v16 = b.konst(Width::new(8), s6);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 3, None);
+    let v19 = b.extract(v10, 8, Width::new(1));
+    let v20 = b.konst(Width::new(1), 0x1);
+    let v21 = b.cmp(CmpOp::Eq, v19, v20);
+    let v22 = st.decide(b, v21);
+    let v23 = st.get(b, regs::EA);
+    let v24 = st.read(b, v23, 4, Some(v22));
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = st.get(b, regs::A);
+    let v28 = b.zext(v27, Width::new(9));
+    let v29 = b.zext(v24, Width::new(9));
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.bin(BinOp::Add, v30, v26);
+    let v35 = b.extract(v31, 0, Width::new(8));
+    let v36 = b.extract(v31, 8, Width::new(1));
+    st.set(b, regs::FC, v36, Some(v22));
+    let v37 = st.get(b, regs::A);
+    let v38 = b.bin(BinOp::Xor, v37, v24);
+    let v39 = b.not(v38);
+    let v40 = st.get(b, regs::A);
+    let v41 = b.bin(BinOp::Xor, v40, v35);
+    let v42 = b.bin(BinOp::And, v39, v41);
+    let v43 = b.extract(v42, 7, Width::new(1));
+    st.set(b, regs::FV, v43, Some(v22));
+    let v44 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FN, v44, Some(v22));
+    let v45 = b.konst(Width::new(8), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v35, v45);
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.konst(Width::new(1), 0x0);
+    let v52 = b.select(v46, v50, v51);
+    st.set(b, regs::FZ, v52, Some(v22));
+    st.set(b, regs::A, v35, Some(v22));
+    st.cycles(b, 5, Some(v22));
+    let v53 = b.not(v22);
+    let v54 = st.get(b, regs::FC);
+    let v55 = b.zext(v54, Width::new(9));
+    let v56 = st.get(b, regs::A);
+    let v57 = b.zext(v56, Width::new(9));
+    let v58 = b.zext(v18, Width::new(9));
+    let v59 = b.bin(BinOp::Add, v57, v58);
+    let v60 = b.bin(BinOp::Add, v59, v55);
+    let v64 = b.extract(v60, 0, Width::new(8));
+    let v65 = b.extract(v60, 8, Width::new(1));
+    st.set(b, regs::FC, v65, Some(v53));
+    let v66 = st.get(b, regs::A);
+    let v67 = b.bin(BinOp::Xor, v66, v18);
+    let v68 = b.not(v67);
+    let v69 = st.get(b, regs::A);
+    let v70 = b.bin(BinOp::Xor, v69, v64);
+    let v71 = b.bin(BinOp::And, v68, v70);
+    let v72 = b.extract(v71, 7, Width::new(1));
+    st.set(b, regs::FV, v72, Some(v53));
+    let v73 = b.extract(v64, 7, Width::new(1));
+    st.set(b, regs::FN, v73, Some(v53));
+    let v74 = b.konst(Width::new(8), 0x0);
+    let v75 = b.cmp(CmpOp::Eq, v64, v74);
+    let v79 = b.konst(Width::new(1), 0x1);
+    let v80 = b.konst(Width::new(1), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    st.set(b, regs::FZ, v81, Some(v53));
+    st.set(b, regs::A, v64, Some(v53));
+    st.cycles(b, 4, Some(v53));
+    Ok(())
+}
+
+/// `Rp2a03Op7F`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03Op7F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03Op7F;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let v7 = st.get(b, regs::X);
+    let v8 = b.konst(Width::new(8), s3);
+    let v9 = b.bin(BinOp::Add, v8, v7);
+    let v10 = b.konst(Width::new(8), s5);
+    let v11 = b.concat(v10, v9);
+    let v12 = st.read(b, v11, 3, None);
+    let s13: u128 = (s5 << 8) | s3;
+    let v14 = st.get(b, regs::X);
+    let v15 = b.zext(v14, Width::new(16));
+    let v16 = b.konst(Width::new(16), s13);
+    let v17 = b.bin(BinOp::Add, v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    st.write(b, v17, v18, 5, None);
+    let v19 = st.get(b, regs::FC);
+    let v20 = b.extract(v18, 1, Width::new(7));
+    let v21 = b.concat(v19, v20);
+    let v22 = b.extract(v18, 0, Width::new(1));
+    st.set(b, regs::FC, v22, None);
+    let v23 = st.get(b, regs::FC);
+    let v24 = b.zext(v23, Width::new(9));
+    let v25 = st.get(b, regs::A);
+    let v26 = b.zext(v25, Width::new(9));
+    let v27 = b.zext(v21, Width::new(9));
+    let v28 = b.bin(BinOp::Add, v26, v27);
+    let v29 = b.bin(BinOp::Add, v28, v24);
+    let v33 = b.extract(v29, 0, Width::new(8));
+    let v34 = b.extract(v29, 8, Width::new(1));
+    st.set(b, regs::FC, v34, None);
+    let v35 = st.get(b, regs::A);
+    let v36 = b.bin(BinOp::Xor, v35, v21);
+    let v37 = b.not(v36);
+    let v38 = st.get(b, regs::A);
+    let v39 = b.bin(BinOp::Xor, v38, v33);
+    let v40 = b.bin(BinOp::And, v37, v39);
+    let v41 = b.extract(v40, 7, Width::new(1));
+    st.set(b, regs::FV, v41, None);
+    let v42 = b.extract(v33, 7, Width::new(1));
+    st.set(b, regs::FN, v42, None);
+    let v43 = b.konst(Width::new(8), 0x0);
+    let v44 = b.cmp(CmpOp::Eq, v33, v43);
+    let v46 = b.konst(Width::new(1), 0x1);
+    let v47 = b.konst(Width::new(1), 0x0);
+    let v48 = b.select(v44, v46, v47);
+    st.set(b, regs::FZ, v48, None);
+    st.set(b, regs::A, v33, None);
+    st.write(b, v17, v21, 6, None);
+    st.cycles(b, 7, None);
+    Ok(())
+}
+
+/// `Rp2a03OpE1`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpE1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpE1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = b.konst(Width::new(8), 0x1);
+    let v15 = b.bin(BinOp::Add, v10, v14);
+    let v16 = b.konst(Width::new(8), 0x0);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    let v19 = b.concat(v18, v13);
+    let v20 = st.read(b, v19, 5, None);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.not(v21);
+    let v23 = b.zext(v22, Width::new(9));
+    let v24 = st.get(b, regs::A);
+    let v25 = b.zext(v24, Width::new(9));
+    let v26 = b.zext(v20, Width::new(9));
+    let v27 = b.bin(BinOp::Sub, v25, v26);
+    let v28 = b.bin(BinOp::Sub, v27, v23);
+    let v29 = b.extract(v28, 0, Width::new(8));
+    let v30 = st.get(b, regs::A);
+    let v31 = b.extract(v28, 8, Width::new(1));
+    let v32 = b.not(v31);
+    st.set(b, regs::FC, v32, None);
+    let v33 = b.bin(BinOp::Xor, v30, v20);
+    let v34 = b.bin(BinOp::Xor, v30, v29);
+    let v35 = b.bin(BinOp::And, v33, v34);
+    let v36 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FV, v36, None);
+    let v37 = b.extract(v29, 7, Width::new(1));
+    st.set(b, regs::FN, v37, None);
+    let v38 = b.konst(Width::new(8), 0x0);
+    let v39 = b.cmp(CmpOp::Eq, v29, v38);
+    let v41 = b.konst(Width::new(1), 0x1);
+    let v42 = b.konst(Width::new(1), 0x0);
+    let v43 = b.select(v39, v41, v42);
+    st.set(b, regs::FZ, v43, None);
+    st.set(b, regs::A, v29, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03OpE3`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpE3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpE3;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = b.konst(Width::new(8), 0x1);
+    let v15 = b.bin(BinOp::Add, v10, v14);
+    let v16 = b.konst(Width::new(8), 0x0);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    let v19 = b.concat(v18, v13);
+    let v20 = st.read(b, v19, 5, None);
+    st.write(b, v19, v20, 6, None);
+    let v21 = b.konst(Width::new(8), 0x1);
+    let v22 = b.bin(BinOp::Add, v20, v21);
+    let v23 = st.get(b, regs::FC);
+    let v24 = b.not(v23);
+    let v25 = b.zext(v24, Width::new(9));
+    let v26 = st.get(b, regs::A);
+    let v27 = b.zext(v26, Width::new(9));
+    let v28 = b.zext(v22, Width::new(9));
+    let v29 = b.bin(BinOp::Sub, v27, v28);
+    let v30 = b.bin(BinOp::Sub, v29, v25);
+    let v31 = b.extract(v30, 0, Width::new(8));
+    let v32 = st.get(b, regs::A);
+    let v33 = b.extract(v30, 8, Width::new(1));
+    let v34 = b.not(v33);
+    st.set(b, regs::FC, v34, None);
+    let v35 = b.bin(BinOp::Xor, v32, v22);
+    let v36 = b.bin(BinOp::Xor, v32, v31);
+    let v37 = b.bin(BinOp::And, v35, v36);
+    let v38 = b.extract(v37, 7, Width::new(1));
+    st.set(b, regs::FV, v38, None);
+    let v39 = b.extract(v31, 7, Width::new(1));
+    st.set(b, regs::FN, v39, None);
+    let v40 = b.konst(Width::new(8), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v31, v40);
+    let v43 = b.konst(Width::new(1), 0x1);
+    let v44 = b.konst(Width::new(1), 0x0);
+    let v45 = b.select(v41, v43, v44);
+    st.set(b, regs::FZ, v45, None);
+    st.set(b, regs::A, v31, None);
+    st.write(b, v19, v22, 7, None);
+    st.cycles(b, 8, None);
+    Ok(())
+}
+
+/// `Rp2a03OpE5`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpE5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpE5;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::FC);
+    let v9 = b.not(v8);
+    let v10 = b.zext(v9, Width::new(9));
+    let v11 = st.get(b, regs::A);
+    let v12 = b.zext(v11, Width::new(9));
+    let v13 = b.zext(v7, Width::new(9));
+    let v14 = b.bin(BinOp::Sub, v12, v13);
+    let v15 = b.bin(BinOp::Sub, v14, v10);
+    let v16 = b.extract(v15, 0, Width::new(8));
+    let v17 = st.get(b, regs::A);
+    let v18 = b.extract(v15, 8, Width::new(1));
+    let v19 = b.not(v18);
+    st.set(b, regs::FC, v19, None);
+    let v20 = b.bin(BinOp::Xor, v17, v7);
+    let v21 = b.bin(BinOp::Xor, v17, v16);
+    let v22 = b.bin(BinOp::And, v20, v21);
+    let v23 = b.extract(v22, 7, Width::new(1));
+    st.set(b, regs::FV, v23, None);
+    let v24 = b.extract(v16, 7, Width::new(1));
+    st.set(b, regs::FN, v24, None);
+    let v25 = b.konst(Width::new(8), 0x0);
+    let v26 = b.cmp(CmpOp::Eq, v16, v25);
+    let v28 = b.konst(Width::new(1), 0x1);
+    let v29 = b.konst(Width::new(1), 0x0);
+    let v30 = b.select(v26, v28, v29);
+    st.set(b, regs::FZ, v30, None);
+    st.set(b, regs::A, v16, None);
+    st.cycles(b, 3, None);
+    Ok(())
+}
+
+/// `Rp2a03OpE7`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpE7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpE7;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = b.konst(Width::new(16), s5);
+    st.write(b, v8, v7, 3, None);
+    let v9 = b.konst(Width::new(8), 0x1);
+    let v10 = b.bin(BinOp::Add, v7, v9);
+    let v11 = st.get(b, regs::FC);
+    let v12 = b.not(v11);
+    let v13 = b.zext(v12, Width::new(9));
+    let v14 = st.get(b, regs::A);
+    let v15 = b.zext(v14, Width::new(9));
+    let v16 = b.zext(v10, Width::new(9));
+    let v17 = b.bin(BinOp::Sub, v15, v16);
+    let v18 = b.bin(BinOp::Sub, v17, v13);
+    let v19 = b.extract(v18, 0, Width::new(8));
+    let v20 = st.get(b, regs::A);
+    let v21 = b.extract(v18, 8, Width::new(1));
+    let v22 = b.not(v21);
+    st.set(b, regs::FC, v22, None);
+    let v23 = b.bin(BinOp::Xor, v20, v10);
+    let v24 = b.bin(BinOp::Xor, v20, v19);
+    let v25 = b.bin(BinOp::And, v23, v24);
+    let v26 = b.extract(v25, 7, Width::new(1));
+    st.set(b, regs::FV, v26, None);
+    let v27 = b.extract(v19, 7, Width::new(1));
+    st.set(b, regs::FN, v27, None);
+    let v28 = b.konst(Width::new(8), 0x0);
+    let v29 = b.cmp(CmpOp::Eq, v19, v28);
+    let v31 = b.konst(Width::new(1), 0x1);
+    let v32 = b.konst(Width::new(1), 0x0);
+    let v33 = b.select(v29, v31, v32);
+    st.set(b, regs::FZ, v33, None);
+    st.set(b, regs::A, v19, None);
+    let v37 = b.konst(Width::new(16), s5);
+    st.write(b, v37, v10, 4, None);
+    st.cycles(b, 5, None);
+    Ok(())
+}
+
+/// `Rp2a03OpE9`.
+///
+/// Cut: Cycles, MemFetch, STATE.
+pub(super) fn Rp2a03OpE9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpE9;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let v5 = st.get(b, regs::FC);
+    let v6 = b.not(v5);
+    let v7 = b.zext(v6, Width::new(9));
+    let v8 = st.get(b, regs::A);
+    let v9 = b.zext(v8, Width::new(9));
+    let v10 = b.konst(Width::new(9), s3);
+    let v11 = b.bin(BinOp::Sub, v9, v10);
+    let v12 = b.bin(BinOp::Sub, v11, v7);
+    let v13 = b.extract(v12, 0, Width::new(8));
+    let v14 = st.get(b, regs::A);
+    let v15 = b.extract(v12, 8, Width::new(1));
+    let v16 = b.not(v15);
+    st.set(b, regs::FC, v16, None);
+    let v17 = b.konst(Width::new(8), s3);
+    let v18 = b.bin(BinOp::Xor, v14, v17);
+    let v19 = b.bin(BinOp::Xor, v14, v13);
+    let v20 = b.bin(BinOp::And, v18, v19);
+    let v21 = b.extract(v20, 7, Width::new(1));
+    st.set(b, regs::FV, v21, None);
+    let v22 = b.extract(v13, 7, Width::new(1));
+    st.set(b, regs::FN, v22, None);
+    let v23 = b.konst(Width::new(8), 0x0);
+    let v24 = b.cmp(CmpOp::Eq, v13, v23);
+    let v26 = b.konst(Width::new(1), 0x1);
+    let v27 = b.konst(Width::new(1), 0x0);
+    let v28 = b.select(v24, v26, v27);
+    st.set(b, regs::FZ, v28, None);
+    st.set(b, regs::A, v13, None);
+    st.cycles(b, 2, None);
+    Ok(())
+}
+
+/// `Rp2a03OpED`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpED(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpED;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let s7: u128 = (s5 << 8) | s3;
+    let v8 = b.konst(Width::new(16), s7);
+    let v9 = st.read(b, v8, 3, None);
+    let v10 = st.get(b, regs::FC);
+    let v11 = b.not(v10);
+    let v12 = b.zext(v11, Width::new(9));
+    let v13 = st.get(b, regs::A);
+    let v14 = b.zext(v13, Width::new(9));
+    let v15 = b.zext(v9, Width::new(9));
+    let v16 = b.bin(BinOp::Sub, v14, v15);
+    let v17 = b.bin(BinOp::Sub, v16, v12);
+    let v18 = b.extract(v17, 0, Width::new(8));
+    let v19 = st.get(b, regs::A);
+    let v20 = b.extract(v17, 8, Width::new(1));
+    let v21 = b.not(v20);
+    st.set(b, regs::FC, v21, None);
+    let v22 = b.bin(BinOp::Xor, v19, v9);
+    let v23 = b.bin(BinOp::Xor, v19, v18);
+    let v24 = b.bin(BinOp::And, v22, v23);
+    let v25 = b.extract(v24, 7, Width::new(1));
+    st.set(b, regs::FV, v25, None);
+    let v26 = b.extract(v18, 7, Width::new(1));
+    st.set(b, regs::FN, v26, None);
+    let v27 = b.konst(Width::new(8), 0x0);
+    let v28 = b.cmp(CmpOp::Eq, v18, v27);
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.konst(Width::new(1), 0x0);
+    let v32 = b.select(v28, v30, v31);
+    st.set(b, regs::FZ, v32, None);
+    st.set(b, regs::A, v18, None);
+    st.cycles(b, 4, None);
+    Ok(())
+}
+
+/// `Rp2a03OpEF`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpEF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let s7: u128 = (s5 << 8) | s3;
+    let v8 = b.konst(Width::new(16), s7);
+    let v9 = st.read(b, v8, 3, None);
+    let v10 = b.konst(Width::new(16), s7);
+    st.write(b, v10, v9, 4, None);
+    let v11 = b.konst(Width::new(8), 0x1);
+    let v12 = b.bin(BinOp::Add, v9, v11);
+    let v13 = st.get(b, regs::FC);
+    let v14 = b.not(v13);
+    let v15 = b.zext(v14, Width::new(9));
+    let v16 = st.get(b, regs::A);
+    let v17 = b.zext(v16, Width::new(9));
+    let v18 = b.zext(v12, Width::new(9));
+    let v19 = b.bin(BinOp::Sub, v17, v18);
+    let v20 = b.bin(BinOp::Sub, v19, v15);
+    let v21 = b.extract(v20, 0, Width::new(8));
+    let v22 = st.get(b, regs::A);
+    let v23 = b.extract(v20, 8, Width::new(1));
+    let v24 = b.not(v23);
+    st.set(b, regs::FC, v24, None);
+    let v25 = b.bin(BinOp::Xor, v22, v12);
+    let v26 = b.bin(BinOp::Xor, v22, v21);
+    let v27 = b.bin(BinOp::And, v25, v26);
+    let v28 = b.extract(v27, 7, Width::new(1));
+    st.set(b, regs::FV, v28, None);
+    let v29 = b.extract(v21, 7, Width::new(1));
+    st.set(b, regs::FN, v29, None);
+    let v30 = b.konst(Width::new(8), 0x0);
+    let v31 = b.cmp(CmpOp::Eq, v21, v30);
+    let v33 = b.konst(Width::new(1), 0x1);
+    let v34 = b.konst(Width::new(1), 0x0);
+    let v35 = b.select(v31, v33, v34);
+    st.set(b, regs::FZ, v35, None);
+    st.set(b, regs::A, v21, None);
+    let v39 = b.konst(Width::new(16), s7);
+    st.write(b, v39, v12, 5, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03OpF1`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpF1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let s8: u128 = s3.wrapping_add(0x1u128) & 0xff;
+    let s9: u128 = (0x0u128 << 8) | s8;
+    let v10 = b.konst(Width::new(16), s9);
+    let v11 = st.read(b, v10, 3, None);
+    let v12 = b.concat(v11, v7);
+    let v13 = st.get(b, regs::Y);
+    let v14 = b.zext(v13, Width::new(16));
+    let v15 = b.bin(BinOp::Add, v12, v14);
+    st.set(b, regs::EA, v15, None);
+    let v16 = b.zext(v7, Width::new(9));
+    let v17 = st.get(b, regs::Y);
+    let v18 = b.zext(v17, Width::new(9));
+    let v19 = b.bin(BinOp::Add, v16, v18);
+    let v20 = b.extract(v19, 0, Width::new(8));
+    let v21 = b.concat(v11, v20);
+    let v22 = st.read(b, v21, 4, None);
+    let v23 = b.extract(v19, 8, Width::new(1));
+    let v24 = b.konst(Width::new(1), 0x1);
+    let v25 = b.cmp(CmpOp::Eq, v23, v24);
+    let v26 = st.decide(b, v25);
+    let v27 = st.get(b, regs::EA);
+    let v28 = st.read(b, v27, 5, Some(v26));
+    let v29 = st.get(b, regs::FC);
+    let v30 = b.not(v29);
+    let v31 = b.zext(v30, Width::new(9));
+    let v32 = st.get(b, regs::A);
+    let v33 = b.zext(v32, Width::new(9));
+    let v34 = b.zext(v28, Width::new(9));
+    let v35 = b.bin(BinOp::Sub, v33, v34);
+    let v36 = b.bin(BinOp::Sub, v35, v31);
+    let v37 = b.extract(v36, 0, Width::new(8));
+    let v38 = st.get(b, regs::A);
+    let v39 = b.extract(v36, 8, Width::new(1));
+    let v40 = b.not(v39);
+    st.set(b, regs::FC, v40, Some(v26));
+    let v41 = b.bin(BinOp::Xor, v38, v28);
+    let v42 = b.bin(BinOp::Xor, v38, v37);
+    let v43 = b.bin(BinOp::And, v41, v42);
+    let v44 = b.extract(v43, 7, Width::new(1));
+    st.set(b, regs::FV, v44, Some(v26));
+    let v45 = b.extract(v37, 7, Width::new(1));
+    st.set(b, regs::FN, v45, Some(v26));
+    let v46 = b.konst(Width::new(8), 0x0);
+    let v47 = b.cmp(CmpOp::Eq, v37, v46);
+    let v51 = b.konst(Width::new(1), 0x1);
+    let v52 = b.konst(Width::new(1), 0x0);
+    let v53 = b.select(v47, v51, v52);
+    st.set(b, regs::FZ, v53, Some(v26));
+    st.set(b, regs::A, v37, Some(v26));
+    st.cycles(b, 6, Some(v26));
+    let v57 = b.not(v26);
+    let v58 = st.get(b, regs::FC);
+    let v59 = b.not(v58);
+    let v60 = b.zext(v59, Width::new(9));
+    let v61 = st.get(b, regs::A);
+    let v62 = b.zext(v61, Width::new(9));
+    let v63 = b.zext(v22, Width::new(9));
+    let v64 = b.bin(BinOp::Sub, v62, v63);
+    let v65 = b.bin(BinOp::Sub, v64, v60);
+    let v66 = b.extract(v65, 0, Width::new(8));
+    let v67 = st.get(b, regs::A);
+    let v68 = b.extract(v65, 8, Width::new(1));
+    let v69 = b.not(v68);
+    st.set(b, regs::FC, v69, Some(v57));
+    let v70 = b.bin(BinOp::Xor, v67, v22);
+    let v71 = b.bin(BinOp::Xor, v67, v66);
+    let v72 = b.bin(BinOp::And, v70, v71);
+    let v73 = b.extract(v72, 7, Width::new(1));
+    st.set(b, regs::FV, v73, Some(v57));
+    let v74 = b.extract(v66, 7, Width::new(1));
+    st.set(b, regs::FN, v74, Some(v57));
+    let v75 = b.konst(Width::new(8), 0x0);
+    let v76 = b.cmp(CmpOp::Eq, v66, v75);
+    let v80 = b.konst(Width::new(1), 0x1);
+    let v81 = b.konst(Width::new(1), 0x0);
+    let v82 = b.select(v76, v80, v81);
+    st.set(b, regs::FZ, v82, Some(v57));
+    st.set(b, regs::A, v66, Some(v57));
+    st.cycles(b, 5, Some(v57));
+    Ok(())
+}
+
+/// `Rp2a03OpF3`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpF3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpF3;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let s8: u128 = s3.wrapping_add(0x1u128) & 0xff;
+    let s9: u128 = (0x0u128 << 8) | s8;
+    let v10 = b.konst(Width::new(16), s9);
+    let v11 = st.read(b, v10, 3, None);
+    let v12 = st.get(b, regs::Y);
+    let v13 = b.bin(BinOp::Add, v7, v12);
+    let v14 = b.concat(v11, v13);
+    let v15 = st.read(b, v14, 4, None);
+    let v16 = b.concat(v11, v7);
+    let v17 = st.get(b, regs::Y);
+    let v18 = b.zext(v17, Width::new(16));
+    let v19 = b.bin(BinOp::Add, v16, v18);
+    let v20 = st.read(b, v19, 5, None);
+    st.write(b, v19, v20, 6, None);
+    let v21 = b.konst(Width::new(8), 0x1);
+    let v22 = b.bin(BinOp::Add, v20, v21);
+    let v23 = st.get(b, regs::FC);
+    let v24 = b.not(v23);
+    let v25 = b.zext(v24, Width::new(9));
+    let v26 = st.get(b, regs::A);
+    let v27 = b.zext(v26, Width::new(9));
+    let v28 = b.zext(v22, Width::new(9));
+    let v29 = b.bin(BinOp::Sub, v27, v28);
+    let v30 = b.bin(BinOp::Sub, v29, v25);
+    let v31 = b.extract(v30, 0, Width::new(8));
+    let v32 = st.get(b, regs::A);
+    let v33 = b.extract(v30, 8, Width::new(1));
+    let v34 = b.not(v33);
+    st.set(b, regs::FC, v34, None);
+    let v35 = b.bin(BinOp::Xor, v32, v22);
+    let v36 = b.bin(BinOp::Xor, v32, v31);
+    let v37 = b.bin(BinOp::And, v35, v36);
+    let v38 = b.extract(v37, 7, Width::new(1));
+    st.set(b, regs::FV, v38, None);
+    let v39 = b.extract(v31, 7, Width::new(1));
+    st.set(b, regs::FN, v39, None);
+    let v40 = b.konst(Width::new(8), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v31, v40);
+    let v43 = b.konst(Width::new(1), 0x1);
+    let v44 = b.konst(Width::new(1), 0x0);
+    let v45 = b.select(v41, v43, v44);
+    st.set(b, regs::FZ, v45, None);
+    st.set(b, regs::A, v31, None);
+    st.write(b, v19, v22, 7, None);
+    st.cycles(b, 8, None);
+    Ok(())
+}
+
+/// `Rp2a03OpF5`.
+///
+/// Cut: Cycles, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpF5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpF5;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    let v14 = st.get(b, regs::FC);
+    let v15 = b.not(v14);
+    let v16 = b.zext(v15, Width::new(9));
+    let v17 = st.get(b, regs::A);
+    let v18 = b.zext(v17, Width::new(9));
+    let v19 = b.zext(v13, Width::new(9));
+    let v20 = b.bin(BinOp::Sub, v18, v19);
+    let v21 = b.bin(BinOp::Sub, v20, v16);
+    let v22 = b.extract(v21, 0, Width::new(8));
+    let v23 = st.get(b, regs::A);
+    let v24 = b.extract(v21, 8, Width::new(1));
+    let v25 = b.not(v24);
+    st.set(b, regs::FC, v25, None);
+    let v26 = b.bin(BinOp::Xor, v23, v13);
+    let v27 = b.bin(BinOp::Xor, v23, v22);
+    let v28 = b.bin(BinOp::And, v26, v27);
+    let v29 = b.extract(v28, 7, Width::new(1));
+    st.set(b, regs::FV, v29, None);
+    let v30 = b.extract(v22, 7, Width::new(1));
+    st.set(b, regs::FN, v30, None);
+    let v31 = b.konst(Width::new(8), 0x0);
+    let v32 = b.cmp(CmpOp::Eq, v22, v31);
+    let v34 = b.konst(Width::new(1), 0x1);
+    let v35 = b.konst(Width::new(1), 0x0);
+    let v36 = b.select(v32, v34, v35);
+    st.set(b, regs::FZ, v36, None);
+    st.set(b, regs::A, v22, None);
+    st.cycles(b, 4, None);
+    Ok(())
+}
+
+/// `Rp2a03OpF7`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpF7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpF7;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s5: u128 = (0x0u128 << 8) | s3;
+    let v6 = b.konst(Width::new(16), s5);
+    let v7 = st.read(b, v6, 2, None);
+    let v8 = st.get(b, regs::X);
+    let v9 = b.konst(Width::new(8), s3);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let v11 = b.konst(Width::new(8), 0x0);
+    let v12 = b.concat(v11, v10);
+    let v13 = st.read(b, v12, 3, None);
+    st.write(b, v12, v13, 4, None);
+    let v14 = b.konst(Width::new(8), 0x1);
+    let v15 = b.bin(BinOp::Add, v13, v14);
+    let v16 = st.get(b, regs::FC);
+    let v17 = b.not(v16);
+    let v18 = b.zext(v17, Width::new(9));
+    let v19 = st.get(b, regs::A);
+    let v20 = b.zext(v19, Width::new(9));
+    let v21 = b.zext(v15, Width::new(9));
+    let v22 = b.bin(BinOp::Sub, v20, v21);
+    let v23 = b.bin(BinOp::Sub, v22, v18);
+    let v24 = b.extract(v23, 0, Width::new(8));
+    let v25 = st.get(b, regs::A);
+    let v26 = b.extract(v23, 8, Width::new(1));
+    let v27 = b.not(v26);
+    st.set(b, regs::FC, v27, None);
+    let v28 = b.bin(BinOp::Xor, v25, v15);
+    let v29 = b.bin(BinOp::Xor, v25, v24);
+    let v30 = b.bin(BinOp::And, v28, v29);
+    let v31 = b.extract(v30, 7, Width::new(1));
+    st.set(b, regs::FV, v31, None);
+    let v32 = b.extract(v24, 7, Width::new(1));
+    st.set(b, regs::FN, v32, None);
+    let v33 = b.konst(Width::new(8), 0x0);
+    let v34 = b.cmp(CmpOp::Eq, v24, v33);
+    let v36 = b.konst(Width::new(1), 0x1);
+    let v37 = b.konst(Width::new(1), 0x0);
+    let v38 = b.select(v34, v36, v37);
+    st.set(b, regs::FZ, v38, None);
+    st.set(b, regs::A, v24, None);
+    st.write(b, v12, v15, 5, None);
+    st.cycles(b, 6, None);
+    Ok(())
+}
+
+/// `Rp2a03OpF9`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpF9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpF9;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    let v3 = st.get(b, regs::Y);
+    st.fetched(s2, 1, None);
+    let s4: u128 = st.fetch(s2);
+    let s5: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s5, 2, None);
+    let s6: u128 = st.fetch(s5);
+    let v8 = b.zext(v3, Width::new(9));
+    let v9 = b.konst(Width::new(9), s4);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let s11: u128 = (s6 << 8) | s4;
+    let v12 = b.zext(v3, Width::new(16));
+    let v13 = b.konst(Width::new(16), s11);
+    let v14 = b.bin(BinOp::Add, v13, v12);
+    st.set(b, regs::EA, v14, None);
+    let v15 = b.extract(v10, 0, Width::new(8));
+    let v16 = b.konst(Width::new(8), s6);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 3, None);
+    let v19 = b.extract(v10, 8, Width::new(1));
+    let v20 = b.konst(Width::new(1), 0x1);
+    let v21 = b.cmp(CmpOp::Eq, v19, v20);
+    let v22 = st.decide(b, v21);
+    let v23 = st.get(b, regs::EA);
+    let v24 = st.read(b, v23, 4, Some(v22));
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.not(v25);
+    let v27 = b.zext(v26, Width::new(9));
+    let v28 = st.get(b, regs::A);
+    let v29 = b.zext(v28, Width::new(9));
+    let v30 = b.zext(v24, Width::new(9));
+    let v31 = b.bin(BinOp::Sub, v29, v30);
+    let v32 = b.bin(BinOp::Sub, v31, v27);
+    let v33 = b.extract(v32, 0, Width::new(8));
+    let v34 = st.get(b, regs::A);
+    let v35 = b.extract(v32, 8, Width::new(1));
+    let v36 = b.not(v35);
+    st.set(b, regs::FC, v36, Some(v22));
+    let v37 = b.bin(BinOp::Xor, v34, v24);
+    let v38 = b.bin(BinOp::Xor, v34, v33);
+    let v39 = b.bin(BinOp::And, v37, v38);
+    let v40 = b.extract(v39, 7, Width::new(1));
+    st.set(b, regs::FV, v40, Some(v22));
+    let v41 = b.extract(v33, 7, Width::new(1));
+    st.set(b, regs::FN, v41, Some(v22));
+    let v42 = b.konst(Width::new(8), 0x0);
+    let v43 = b.cmp(CmpOp::Eq, v33, v42);
+    let v47 = b.konst(Width::new(1), 0x1);
+    let v48 = b.konst(Width::new(1), 0x0);
+    let v49 = b.select(v43, v47, v48);
+    st.set(b, regs::FZ, v49, Some(v22));
+    st.set(b, regs::A, v33, Some(v22));
+    st.cycles(b, 5, Some(v22));
+    let v53 = b.not(v22);
+    let v54 = st.get(b, regs::FC);
+    let v55 = b.not(v54);
+    let v56 = b.zext(v55, Width::new(9));
+    let v57 = st.get(b, regs::A);
+    let v58 = b.zext(v57, Width::new(9));
+    let v59 = b.zext(v18, Width::new(9));
+    let v60 = b.bin(BinOp::Sub, v58, v59);
+    let v61 = b.bin(BinOp::Sub, v60, v56);
+    let v62 = b.extract(v61, 0, Width::new(8));
+    let v63 = st.get(b, regs::A);
+    let v64 = b.extract(v61, 8, Width::new(1));
+    let v65 = b.not(v64);
+    st.set(b, regs::FC, v65, Some(v53));
+    let v66 = b.bin(BinOp::Xor, v63, v18);
+    let v67 = b.bin(BinOp::Xor, v63, v62);
+    let v68 = b.bin(BinOp::And, v66, v67);
+    let v69 = b.extract(v68, 7, Width::new(1));
+    st.set(b, regs::FV, v69, Some(v53));
+    let v70 = b.extract(v62, 7, Width::new(1));
+    st.set(b, regs::FN, v70, Some(v53));
+    let v71 = b.konst(Width::new(8), 0x0);
+    let v72 = b.cmp(CmpOp::Eq, v62, v71);
+    let v76 = b.konst(Width::new(1), 0x1);
+    let v77 = b.konst(Width::new(1), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    st.set(b, regs::FZ, v78, Some(v53));
+    st.set(b, regs::A, v62, Some(v53));
+    st.cycles(b, 4, Some(v53));
+    Ok(())
+}
+
+/// `Rp2a03OpFB`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpFB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpFB;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let v7 = st.get(b, regs::Y);
+    let v8 = b.konst(Width::new(8), s3);
+    let v9 = b.bin(BinOp::Add, v8, v7);
+    let v10 = b.konst(Width::new(8), s5);
+    let v11 = b.concat(v10, v9);
+    let v12 = st.read(b, v11, 3, None);
+    let s13: u128 = (s5 << 8) | s3;
+    let v14 = st.get(b, regs::Y);
+    let v15 = b.zext(v14, Width::new(16));
+    let v16 = b.konst(Width::new(16), s13);
+    let v17 = b.bin(BinOp::Add, v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    st.write(b, v17, v18, 5, None);
+    let v19 = b.konst(Width::new(8), 0x1);
+    let v20 = b.bin(BinOp::Add, v18, v19);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.not(v21);
+    let v23 = b.zext(v22, Width::new(9));
+    let v24 = st.get(b, regs::A);
+    let v25 = b.zext(v24, Width::new(9));
+    let v26 = b.zext(v20, Width::new(9));
+    let v27 = b.bin(BinOp::Sub, v25, v26);
+    let v28 = b.bin(BinOp::Sub, v27, v23);
+    let v29 = b.extract(v28, 0, Width::new(8));
+    let v30 = st.get(b, regs::A);
+    let v31 = b.extract(v28, 8, Width::new(1));
+    let v32 = b.not(v31);
+    st.set(b, regs::FC, v32, None);
+    let v33 = b.bin(BinOp::Xor, v30, v20);
+    let v34 = b.bin(BinOp::Xor, v30, v29);
+    let v35 = b.bin(BinOp::And, v33, v34);
+    let v36 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FV, v36, None);
+    let v37 = b.extract(v29, 7, Width::new(1));
+    st.set(b, regs::FN, v37, None);
+    let v38 = b.konst(Width::new(8), 0x0);
+    let v39 = b.cmp(CmpOp::Eq, v29, v38);
+    let v41 = b.konst(Width::new(1), 0x1);
+    let v42 = b.konst(Width::new(1), 0x0);
+    let v43 = b.select(v39, v41, v42);
+    st.set(b, regs::FZ, v43, None);
+    st.set(b, regs::A, v29, None);
+    st.write(b, v17, v20, 6, None);
+    st.cycles(b, 7, None);
+    Ok(())
+}
+
+/// `Rp2a03OpFD`.
+///
+/// Cut: Cycles, Decide, MemFetch, MemRead, STATE.
+pub(super) fn Rp2a03OpFD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpFD;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    let v3 = st.get(b, regs::X);
+    st.fetched(s2, 1, None);
+    let s4: u128 = st.fetch(s2);
+    let s5: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s5, 2, None);
+    let s6: u128 = st.fetch(s5);
+    let v8 = b.zext(v3, Width::new(9));
+    let v9 = b.konst(Width::new(9), s4);
+    let v10 = b.bin(BinOp::Add, v9, v8);
+    let s11: u128 = (s6 << 8) | s4;
+    let v12 = b.zext(v3, Width::new(16));
+    let v13 = b.konst(Width::new(16), s11);
+    let v14 = b.bin(BinOp::Add, v13, v12);
+    st.set(b, regs::EA, v14, None);
+    let v15 = b.extract(v10, 0, Width::new(8));
+    let v16 = b.konst(Width::new(8), s6);
+    let v17 = b.concat(v16, v15);
+    let v18 = st.read(b, v17, 3, None);
+    let v19 = b.extract(v10, 8, Width::new(1));
+    let v20 = b.konst(Width::new(1), 0x1);
+    let v21 = b.cmp(CmpOp::Eq, v19, v20);
+    let v22 = st.decide(b, v21);
+    let v23 = st.get(b, regs::EA);
+    let v24 = st.read(b, v23, 4, Some(v22));
+    let v25 = st.get(b, regs::FC);
+    let v26 = b.not(v25);
+    let v27 = b.zext(v26, Width::new(9));
+    let v28 = st.get(b, regs::A);
+    let v29 = b.zext(v28, Width::new(9));
+    let v30 = b.zext(v24, Width::new(9));
+    let v31 = b.bin(BinOp::Sub, v29, v30);
+    let v32 = b.bin(BinOp::Sub, v31, v27);
+    let v33 = b.extract(v32, 0, Width::new(8));
+    let v34 = st.get(b, regs::A);
+    let v35 = b.extract(v32, 8, Width::new(1));
+    let v36 = b.not(v35);
+    st.set(b, regs::FC, v36, Some(v22));
+    let v37 = b.bin(BinOp::Xor, v34, v24);
+    let v38 = b.bin(BinOp::Xor, v34, v33);
+    let v39 = b.bin(BinOp::And, v37, v38);
+    let v40 = b.extract(v39, 7, Width::new(1));
+    st.set(b, regs::FV, v40, Some(v22));
+    let v41 = b.extract(v33, 7, Width::new(1));
+    st.set(b, regs::FN, v41, Some(v22));
+    let v42 = b.konst(Width::new(8), 0x0);
+    let v43 = b.cmp(CmpOp::Eq, v33, v42);
+    let v47 = b.konst(Width::new(1), 0x1);
+    let v48 = b.konst(Width::new(1), 0x0);
+    let v49 = b.select(v43, v47, v48);
+    st.set(b, regs::FZ, v49, Some(v22));
+    st.set(b, regs::A, v33, Some(v22));
+    st.cycles(b, 5, Some(v22));
+    let v53 = b.not(v22);
+    let v54 = st.get(b, regs::FC);
+    let v55 = b.not(v54);
+    let v56 = b.zext(v55, Width::new(9));
+    let v57 = st.get(b, regs::A);
+    let v58 = b.zext(v57, Width::new(9));
+    let v59 = b.zext(v18, Width::new(9));
+    let v60 = b.bin(BinOp::Sub, v58, v59);
+    let v61 = b.bin(BinOp::Sub, v60, v56);
+    let v62 = b.extract(v61, 0, Width::new(8));
+    let v63 = st.get(b, regs::A);
+    let v64 = b.extract(v61, 8, Width::new(1));
+    let v65 = b.not(v64);
+    st.set(b, regs::FC, v65, Some(v53));
+    let v66 = b.bin(BinOp::Xor, v63, v18);
+    let v67 = b.bin(BinOp::Xor, v63, v62);
+    let v68 = b.bin(BinOp::And, v66, v67);
+    let v69 = b.extract(v68, 7, Width::new(1));
+    st.set(b, regs::FV, v69, Some(v53));
+    let v70 = b.extract(v62, 7, Width::new(1));
+    st.set(b, regs::FN, v70, Some(v53));
+    let v71 = b.konst(Width::new(8), 0x0);
+    let v72 = b.cmp(CmpOp::Eq, v62, v71);
+    let v76 = b.konst(Width::new(1), 0x1);
+    let v77 = b.konst(Width::new(1), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    st.set(b, regs::FZ, v78, Some(v53));
+    st.set(b, regs::A, v62, Some(v53));
+    st.cycles(b, 4, Some(v53));
+    Ok(())
+}
+
+/// `Rp2a03OpFF`.
+///
+/// Cut: Cycles, MemFetch, MemRead, MemWrite, STATE.
+pub(super) fn Rp2a03OpFF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Rp2a03OpFF;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fetched(st.pc(), 0, None);
+    let s2: u128 = st.pc().wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s2, 1, None);
+    let s3: u128 = st.fetch(s2);
+    let s4: u128 = s2.wrapping_add(0x1u128) & 0xffff;
+    st.fetched(s4, 2, None);
+    let s5: u128 = st.fetch(s4);
+    let v7 = st.get(b, regs::X);
+    let v8 = b.konst(Width::new(8), s3);
+    let v9 = b.bin(BinOp::Add, v8, v7);
+    let v10 = b.konst(Width::new(8), s5);
+    let v11 = b.concat(v10, v9);
+    let v12 = st.read(b, v11, 3, None);
+    let s13: u128 = (s5 << 8) | s3;
+    let v14 = st.get(b, regs::X);
+    let v15 = b.zext(v14, Width::new(16));
+    let v16 = b.konst(Width::new(16), s13);
+    let v17 = b.bin(BinOp::Add, v16, v15);
+    let v18 = st.read(b, v17, 4, None);
+    st.write(b, v17, v18, 5, None);
+    let v19 = b.konst(Width::new(8), 0x1);
+    let v20 = b.bin(BinOp::Add, v18, v19);
+    let v21 = st.get(b, regs::FC);
+    let v22 = b.not(v21);
+    let v23 = b.zext(v22, Width::new(9));
+    let v24 = st.get(b, regs::A);
+    let v25 = b.zext(v24, Width::new(9));
+    let v26 = b.zext(v20, Width::new(9));
+    let v27 = b.bin(BinOp::Sub, v25, v26);
+    let v28 = b.bin(BinOp::Sub, v27, v23);
+    let v29 = b.extract(v28, 0, Width::new(8));
+    let v30 = st.get(b, regs::A);
+    let v31 = b.extract(v28, 8, Width::new(1));
+    let v32 = b.not(v31);
+    st.set(b, regs::FC, v32, None);
+    let v33 = b.bin(BinOp::Xor, v30, v20);
+    let v34 = b.bin(BinOp::Xor, v30, v29);
+    let v35 = b.bin(BinOp::And, v33, v34);
+    let v36 = b.extract(v35, 7, Width::new(1));
+    st.set(b, regs::FV, v36, None);
+    let v37 = b.extract(v29, 7, Width::new(1));
+    st.set(b, regs::FN, v37, None);
+    let v38 = b.konst(Width::new(8), 0x0);
+    let v39 = b.cmp(CmpOp::Eq, v29, v38);
+    let v41 = b.konst(Width::new(1), 0x1);
+    let v42 = b.konst(Width::new(1), 0x0);
+    let v43 = b.select(v39, v41, v42);
+    st.set(b, regs::FZ, v43, None);
+    st.set(b, regs::A, v29, None);
+    st.write(b, v17, v20, 6, None);
+    st.cycles(b, 7, None);
+    Ok(())
+}
+
 /// The template of `code` in group `group` (0 opcode, 1 interrupt entry) of
 /// template set `set` (`Variant::set`).
 pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
@@ -51546,6 +53531,265 @@ pub(super) fn template(set: u8, group: u8, code: u8) -> Option<super::GenFn> {
         (4, 1, 0x02) => HucIrq2,
         (4, 1, 0x03) => HucIrq3,
         (4, 1, 0x04) => HucIrq4,
+        (5, 0, 0x00) => NmosOp00,
+        (5, 0, 0x01) => NmosOp01,
+        (5, 0, 0x02) => NmosOp02,
+        (5, 0, 0x03) => NmosOp03,
+        (5, 0, 0x04) => NmosOp04,
+        (5, 0, 0x05) => NmosOp05,
+        (5, 0, 0x06) => NmosOp06,
+        (5, 0, 0x07) => NmosOp07,
+        (5, 0, 0x08) => NmosOp08,
+        (5, 0, 0x09) => NmosOp09,
+        (5, 0, 0x0a) => NmosOp0A,
+        (5, 0, 0x0b) => NmosOp0B,
+        (5, 0, 0x0c) => NmosOp0C,
+        (5, 0, 0x0d) => NmosOp0D,
+        (5, 0, 0x0e) => NmosOp0E,
+        (5, 0, 0x0f) => NmosOp0F,
+        (5, 0, 0x10) => NmosOp10,
+        (5, 0, 0x11) => NmosOp11,
+        (5, 0, 0x12) => NmosOp02,
+        (5, 0, 0x13) => NmosOp13,
+        (5, 0, 0x14) => NmosOp14,
+        (5, 0, 0x15) => NmosOp15,
+        (5, 0, 0x16) => NmosOp16,
+        (5, 0, 0x17) => NmosOp17,
+        (5, 0, 0x18) => NmosOp18,
+        (5, 0, 0x19) => NmosOp19,
+        (5, 0, 0x1a) => NmosOp1A,
+        (5, 0, 0x1b) => NmosOp1B,
+        (5, 0, 0x1c) => NmosOp1C,
+        (5, 0, 0x1d) => NmosOp1D,
+        (5, 0, 0x1e) => NmosOp1E,
+        (5, 0, 0x1f) => NmosOp1F,
+        (5, 0, 0x20) => NmosOp20,
+        (5, 0, 0x21) => NmosOp21,
+        (5, 0, 0x22) => NmosOp02,
+        (5, 0, 0x23) => NmosOp23,
+        (5, 0, 0x24) => NmosOp24,
+        (5, 0, 0x25) => NmosOp25,
+        (5, 0, 0x26) => NmosOp26,
+        (5, 0, 0x27) => NmosOp27,
+        (5, 0, 0x28) => NmosOp28,
+        (5, 0, 0x29) => NmosOp29,
+        (5, 0, 0x2a) => NmosOp2A,
+        (5, 0, 0x2b) => NmosOp0B,
+        (5, 0, 0x2c) => NmosOp2C,
+        (5, 0, 0x2d) => NmosOp2D,
+        (5, 0, 0x2e) => NmosOp2E,
+        (5, 0, 0x2f) => NmosOp2F,
+        (5, 0, 0x30) => NmosOp30,
+        (5, 0, 0x31) => NmosOp31,
+        (5, 0, 0x32) => NmosOp02,
+        (5, 0, 0x33) => NmosOp33,
+        (5, 0, 0x34) => NmosOp14,
+        (5, 0, 0x35) => NmosOp35,
+        (5, 0, 0x36) => NmosOp36,
+        (5, 0, 0x37) => NmosOp37,
+        (5, 0, 0x38) => NmosOp38,
+        (5, 0, 0x39) => NmosOp39,
+        (5, 0, 0x3a) => NmosOp1A,
+        (5, 0, 0x3b) => NmosOp3B,
+        (5, 0, 0x3c) => NmosOp1C,
+        (5, 0, 0x3d) => NmosOp3D,
+        (5, 0, 0x3e) => NmosOp3E,
+        (5, 0, 0x3f) => NmosOp3F,
+        (5, 0, 0x40) => NmosOp40,
+        (5, 0, 0x41) => NmosOp41,
+        (5, 0, 0x42) => NmosOp02,
+        (5, 0, 0x43) => NmosOp43,
+        (5, 0, 0x44) => NmosOp04,
+        (5, 0, 0x45) => NmosOp45,
+        (5, 0, 0x46) => NmosOp46,
+        (5, 0, 0x47) => NmosOp47,
+        (5, 0, 0x48) => NmosOp48,
+        (5, 0, 0x49) => NmosOp49,
+        (5, 0, 0x4a) => NmosOp4A,
+        (5, 0, 0x4b) => NmosOp4B,
+        (5, 0, 0x4c) => NmosOp4C,
+        (5, 0, 0x4d) => NmosOp4D,
+        (5, 0, 0x4e) => NmosOp4E,
+        (5, 0, 0x4f) => NmosOp4F,
+        (5, 0, 0x50) => NmosOp50,
+        (5, 0, 0x51) => NmosOp51,
+        (5, 0, 0x52) => NmosOp02,
+        (5, 0, 0x53) => NmosOp53,
+        (5, 0, 0x54) => NmosOp14,
+        (5, 0, 0x55) => NmosOp55,
+        (5, 0, 0x56) => NmosOp56,
+        (5, 0, 0x57) => NmosOp57,
+        (5, 0, 0x58) => NmosOp58,
+        (5, 0, 0x59) => NmosOp59,
+        (5, 0, 0x5a) => NmosOp1A,
+        (5, 0, 0x5b) => NmosOp5B,
+        (5, 0, 0x5c) => NmosOp1C,
+        (5, 0, 0x5d) => NmosOp5D,
+        (5, 0, 0x5e) => NmosOp5E,
+        (5, 0, 0x5f) => NmosOp5F,
+        (5, 0, 0x60) => NmosOp60,
+        (5, 0, 0x61) => Rp2a03Op61,
+        (5, 0, 0x62) => NmosOp02,
+        (5, 0, 0x63) => Rp2a03Op63,
+        (5, 0, 0x64) => NmosOp04,
+        (5, 0, 0x65) => Rp2a03Op65,
+        (5, 0, 0x66) => NmosOp66,
+        (5, 0, 0x67) => Rp2a03Op67,
+        (5, 0, 0x68) => NmosOp68,
+        (5, 0, 0x69) => Rp2a03Op69,
+        (5, 0, 0x6a) => NmosOp6A,
+        (5, 0, 0x6b) => Rp2a03Op6B,
+        (5, 0, 0x6c) => NmosOp6C,
+        (5, 0, 0x6d) => Rp2a03Op6D,
+        (5, 0, 0x6e) => NmosOp6E,
+        (5, 0, 0x6f) => Rp2a03Op6F,
+        (5, 0, 0x70) => NmosOp70,
+        (5, 0, 0x71) => Rp2a03Op71,
+        (5, 0, 0x72) => NmosOp02,
+        (5, 0, 0x73) => Rp2a03Op73,
+        (5, 0, 0x74) => NmosOp14,
+        (5, 0, 0x75) => Rp2a03Op75,
+        (5, 0, 0x76) => NmosOp76,
+        (5, 0, 0x77) => Rp2a03Op77,
+        (5, 0, 0x78) => NmosOp78,
+        (5, 0, 0x79) => Rp2a03Op79,
+        (5, 0, 0x7a) => NmosOp1A,
+        (5, 0, 0x7b) => Rp2a03Op7B,
+        (5, 0, 0x7c) => NmosOp1C,
+        (5, 0, 0x7d) => Rp2a03Op7D,
+        (5, 0, 0x7e) => NmosOp7E,
+        (5, 0, 0x7f) => Rp2a03Op7F,
+        (5, 0, 0x80) => NmosOp80,
+        (5, 0, 0x81) => NmosOp81,
+        (5, 0, 0x82) => NmosOp80,
+        (5, 0, 0x83) => NmosOp83,
+        (5, 0, 0x84) => NmosOp84,
+        (5, 0, 0x85) => NmosOp85,
+        (5, 0, 0x86) => NmosOp86,
+        (5, 0, 0x87) => NmosOp87,
+        (5, 0, 0x88) => NmosOp88,
+        (5, 0, 0x89) => NmosOp80,
+        (5, 0, 0x8a) => NmosOp8A,
+        (5, 0, 0x8b) => NmosOp8B,
+        (5, 0, 0x8c) => NmosOp8C,
+        (5, 0, 0x8d) => NmosOp8D,
+        (5, 0, 0x8e) => NmosOp8E,
+        (5, 0, 0x8f) => NmosOp8F,
+        (5, 0, 0x90) => NmosOp90,
+        (5, 0, 0x91) => NmosOp91,
+        (5, 0, 0x92) => NmosOp02,
+        (5, 0, 0x93) => NmosOp93,
+        (5, 0, 0x94) => NmosOp94,
+        (5, 0, 0x95) => NmosOp95,
+        (5, 0, 0x96) => NmosOp96,
+        (5, 0, 0x97) => NmosOp97,
+        (5, 0, 0x98) => NmosOp98,
+        (5, 0, 0x99) => NmosOp99,
+        (5, 0, 0x9a) => NmosOp9A,
+        (5, 0, 0x9b) => NmosOp9B,
+        (5, 0, 0x9c) => NmosOp9C,
+        (5, 0, 0x9d) => NmosOp9D,
+        (5, 0, 0x9e) => NmosOp9E,
+        (5, 0, 0x9f) => NmosOp9F,
+        (5, 0, 0xa0) => NmosOpA0,
+        (5, 0, 0xa1) => NmosOpA1,
+        (5, 0, 0xa2) => NmosOpA2,
+        (5, 0, 0xa3) => NmosOpA3,
+        (5, 0, 0xa4) => NmosOpA4,
+        (5, 0, 0xa5) => NmosOpA5,
+        (5, 0, 0xa6) => NmosOpA6,
+        (5, 0, 0xa7) => NmosOpA7,
+        (5, 0, 0xa8) => NmosOpA8,
+        (5, 0, 0xa9) => NmosOpA9,
+        (5, 0, 0xaa) => NmosOpAA,
+        (5, 0, 0xab) => NmosOpAB,
+        (5, 0, 0xac) => NmosOpAC,
+        (5, 0, 0xad) => NmosOpAD,
+        (5, 0, 0xae) => NmosOpAE,
+        (5, 0, 0xaf) => NmosOpAF,
+        (5, 0, 0xb0) => NmosOpB0,
+        (5, 0, 0xb1) => NmosOpB1,
+        (5, 0, 0xb2) => NmosOp02,
+        (5, 0, 0xb3) => NmosOpB3,
+        (5, 0, 0xb4) => NmosOpB4,
+        (5, 0, 0xb5) => NmosOpB5,
+        (5, 0, 0xb6) => NmosOpB6,
+        (5, 0, 0xb7) => NmosOpB7,
+        (5, 0, 0xb8) => NmosOpB8,
+        (5, 0, 0xb9) => NmosOpB9,
+        (5, 0, 0xba) => NmosOpBA,
+        (5, 0, 0xbb) => NmosOpBB,
+        (5, 0, 0xbc) => NmosOpBC,
+        (5, 0, 0xbd) => NmosOpBD,
+        (5, 0, 0xbe) => NmosOpBE,
+        (5, 0, 0xbf) => NmosOpBF,
+        (5, 0, 0xc0) => NmosOpC0,
+        (5, 0, 0xc1) => NmosOpC1,
+        (5, 0, 0xc2) => NmosOp80,
+        (5, 0, 0xc3) => NmosOpC3,
+        (5, 0, 0xc4) => NmosOpC4,
+        (5, 0, 0xc5) => NmosOpC5,
+        (5, 0, 0xc6) => NmosOpC6,
+        (5, 0, 0xc7) => NmosOpC7,
+        (5, 0, 0xc8) => NmosOpC8,
+        (5, 0, 0xc9) => NmosOpC9,
+        (5, 0, 0xca) => NmosOpCA,
+        (5, 0, 0xcb) => NmosOpCB,
+        (5, 0, 0xcc) => NmosOpCC,
+        (5, 0, 0xcd) => NmosOpCD,
+        (5, 0, 0xce) => NmosOpCE,
+        (5, 0, 0xcf) => NmosOpCF,
+        (5, 0, 0xd0) => NmosOpD0,
+        (5, 0, 0xd1) => NmosOpD1,
+        (5, 0, 0xd2) => NmosOp02,
+        (5, 0, 0xd3) => NmosOpD3,
+        (5, 0, 0xd4) => NmosOp14,
+        (5, 0, 0xd5) => NmosOpD5,
+        (5, 0, 0xd6) => NmosOpD6,
+        (5, 0, 0xd7) => NmosOpD7,
+        (5, 0, 0xd8) => NmosOpD8,
+        (5, 0, 0xd9) => NmosOpD9,
+        (5, 0, 0xda) => NmosOp1A,
+        (5, 0, 0xdb) => NmosOpDB,
+        (5, 0, 0xdc) => NmosOp1C,
+        (5, 0, 0xdd) => NmosOpDD,
+        (5, 0, 0xde) => NmosOpDE,
+        (5, 0, 0xdf) => NmosOpDF,
+        (5, 0, 0xe0) => NmosOpE0,
+        (5, 0, 0xe1) => Rp2a03OpE1,
+        (5, 0, 0xe2) => NmosOp80,
+        (5, 0, 0xe3) => Rp2a03OpE3,
+        (5, 0, 0xe4) => NmosOpE4,
+        (5, 0, 0xe5) => Rp2a03OpE5,
+        (5, 0, 0xe6) => NmosOpE6,
+        (5, 0, 0xe7) => Rp2a03OpE7,
+        (5, 0, 0xe8) => NmosOpE8,
+        (5, 0, 0xe9) => Rp2a03OpE9,
+        (5, 0, 0xea) => NmosOp1A,
+        (5, 0, 0xeb) => Rp2a03OpE9,
+        (5, 0, 0xec) => NmosOpEC,
+        (5, 0, 0xed) => Rp2a03OpED,
+        (5, 0, 0xee) => NmosOpEE,
+        (5, 0, 0xef) => Rp2a03OpEF,
+        (5, 0, 0xf0) => NmosOpF0,
+        (5, 0, 0xf1) => Rp2a03OpF1,
+        (5, 0, 0xf2) => NmosOp02,
+        (5, 0, 0xf3) => Rp2a03OpF3,
+        (5, 0, 0xf4) => NmosOp14,
+        (5, 0, 0xf5) => Rp2a03OpF5,
+        (5, 0, 0xf6) => NmosOpF6,
+        (5, 0, 0xf7) => Rp2a03OpF7,
+        (5, 0, 0xf8) => NmosOpF8,
+        (5, 0, 0xf9) => Rp2a03OpF9,
+        (5, 0, 0xfa) => NmosOp1A,
+        (5, 0, 0xfb) => Rp2a03OpFB,
+        (5, 0, 0xfc) => NmosOp1C,
+        (5, 0, 0xfd) => Rp2a03OpFD,
+        (5, 0, 0xfe) => NmosOpFE,
+        (5, 0, 0xff) => Rp2a03OpFF,
+        (5, 1, 0x00) => NmosIrq0,
+        (5, 1, 0x01) => NmosIrq1,
+        (5, 1, 0x02) => NmosIrq2,
         _ => return None,
     })
 }

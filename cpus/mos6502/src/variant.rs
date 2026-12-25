@@ -29,11 +29,15 @@ pub enum Variant {
     /// block transfers, the VDC port stores, the T flag and its own
     /// instructions.
     HuC6280,
+    /// The Ricoh RP2A03 of the NES and Famicom (and the RP2A07 of the PAL
+    /// NES): the NMOS 6502 whose ALU has no decimal mode. D is kept in P
+    /// and pushed, but ADC, SBC and ARR are always binary.
+    Rp2a03,
 }
 
 impl Variant {
     /// Every variant.
-    pub const ALL: [Variant; 7] = [
+    pub const ALL: [Variant; 8] = [
         Variant::Nmos,
         Variant::Mos6510,
         Variant::Sc02,
@@ -41,11 +45,12 @@ impl Variant {
         Variant::Rockwell,
         Variant::Wdc,
         Variant::HuC6280,
+        Variant::Rp2a03,
     ];
 
     /// The generated template set: 0 NMOS and 6510, 1 65SC02 and Synertek, 2
-    /// Rockwell, 3 WDC, 4 HuC6280. It is the value of the model's `Variant`
-    /// register.
+    /// Rockwell, 3 WDC, 4 HuC6280, 5 RP2A03. It is the value of the model's
+    /// `Variant` register.
     pub fn set(self) -> u8 {
         match self {
             Variant::Nmos | Variant::Mos6510 => 0,
@@ -53,12 +58,13 @@ impl Variant {
             Variant::Rockwell => 2,
             Variant::Wdc => 3,
             Variant::HuC6280 => 4,
+            Variant::Rp2a03 => 5,
         }
     }
 
-    /// A CMOS part (every variant but the NMOS 6502 and the 6510).
+    /// A CMOS part (every variant but the NMOS 6502, the 6510 and the RP2A03).
     pub fn cmos(self) -> bool {
-        !matches!(self, Variant::Nmos | Variant::Mos6510)
+        !matches!(self, Variant::Nmos | Variant::Mos6510 | Variant::Rp2a03)
     }
 
     /// The addresses of the on-chip I/O port (direction, then data), for
