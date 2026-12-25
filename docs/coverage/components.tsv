@@ -244,6 +244,7 @@ guests/switch/tools	-		command line tools over the formats crate
 guests/vb/analyze	-		function discovery tool for lifting, no platform part
 guests/vb/formats	vb	Cartridge image	
 guests/vb/guest	vb	V810 instructions	
+guests/vb/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/vb/tools	-		command line tool over the formats crate
 guests/trs80/formats	trs80	Files: CMD, cassette and disk images	
 guests/trs80/tools	-		command line tool over the formats crate

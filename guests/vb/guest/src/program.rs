@@ -245,12 +245,14 @@ pub fn rom_c(rom: &[u8]) -> String {
     s
 }
 
-/// `program.c`: the unit table and `main`, which runs the headless main of
+/// `program.c`: the unit table and `main`, which answers `--relift-info`
+/// with the build's self-description (`relift_info_main`, from the info
+/// file of the build) and otherwise runs the headless main of
 /// `runtime/guests/vb` (`rl_vb_main`).
 #[must_use]
 pub fn program_c(title: &str, l: &Lifted) -> String {
     let mut s = String::from(
-        "#include <stddef.h>\n#include <stdint.h>\n#include <relift/finish.h>\n#include \"vbrun.h\"\n",
+        "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"vbrun.h\"\n",
     );
     for u in l.units() {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
@@ -260,10 +262,10 @@ pub fn program_c(title: &str, l: &Lifted) -> String {
     for u in l.units() {
         let _ = writeln!(s, "    &{},", u.symbol);
     }
-    s.push_str("};\n");
+    s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let _ = write!(
         s,
-        "int main(int argc, char **argv)\n{{\n    rl_vb_program prog = {{ {}, rl_vb_rom, rl_vb_rom_len, units, {}u }};\n    return rl_finish_main(rl_vb_main(&prog, argc, argv));\n}}\n",
+        "int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    rl_vb_program prog = {{ {}, rl_vb_rom, rl_vb_rom_len, units, {}u }};\n    return rl_finish_main(rl_vb_main(&prog, argc, argv));\n}}\n",
         relift_guest::c_string(title),
         l.units().count()
     );

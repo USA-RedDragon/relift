@@ -77,6 +77,10 @@ fn build(name: &str, rom: &[u8]) -> Option<(PathBuf, String, usize)> {
     for (n, t) in [
         ("rom.c", program::rom_c(rom)),
         ("program.c", program::program_c("synth", &l)),
+        (
+            "info.c",
+            "int relift_info_main(void) { return 0; }\n".into(),
+        ),
     ] {
         let p = dir.join(n);
         relift_cache::write_if_changed(&p, t.as_bytes()).expect("writes");

@@ -131,6 +131,8 @@ relift-jaguar-formats = { path = "guests/jaguar/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
 relift-vb-formats = { path = "guests/vb/formats" }
 relift-vb-analyze = { path = "guests/vb/analyze" }
+relift-vb = { path = "guests/vb/guest" }
+relift-vb-stage = { path = "guests/vb/stage" }
 relift-pcfx-formats = { path = "guests/pcfx/formats" }
 relift-vectrex-formats = { path = "guests/vectrex/formats" }
 relift-pokemini-formats = { path = "guests/pokemini/formats" }

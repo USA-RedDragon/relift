@@ -2070,6 +2070,8 @@ dependencies = [
  "relift-switch-formats",
  "relift-switch-shaders",
  "relift-testguest",
+ "relift-vb-formats",
+ "relift-vb-stage",
  "relift-wasm",
  "relift-wasm-formats",
  "relift-windows",
@@ -4505,6 +4507,22 @@ name = "relift-vb-formats"
 version = "0.0.0"
 dependencies = [
  "encoding_rs",
+]
+
+[[package]]
+name = "relift-vb-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-vb",
+ "relift-vb-analyze",
+ "relift-vb-formats",
+ "toml",
 ]
 
 [[package]]
