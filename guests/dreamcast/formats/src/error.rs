@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-/// A failure to read a disc, a sheet or a boot file.
+/// A failure to read a disc, a sheet, a boot file, a boot ROM or a flash.
 #[derive(Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
@@ -46,6 +46,20 @@ pub enum Error {
     Chd(String),
     /// The file is not an SH-4 ELF executable; a reason is attached.
     Elf(&'static str),
+    /// The boot ROM is not 2 MiB; its length is attached.
+    RomSize(usize),
+    /// The boot ROM is one repeated byte.
+    RomBlank,
+    /// The boot ROM's first halfword cannot start a program; it is attached.
+    RomEntry(u16),
+    /// The flash image is not 128 KiB; its length is attached.
+    FlashSize(usize),
+    /// A flash partition is damaged or cannot be built; its number and a
+    /// reason are attached.
+    FlashPartition(u8, &'static str),
+    /// A flash block payload is longer than 60 bytes; its length is
+    /// attached.
+    FlashBlock(usize),
 }
 
 /// The result type of the disc and boot readers.
@@ -76,6 +90,14 @@ impl fmt::Display for Error {
             Error::EmptyBoot => write!(f, "malformed: the boot file is empty"),
             Error::Chd(why) => write!(f, "malformed: CHD {why}"),
             Error::Elf(why) => write!(f, "unsupported: ELF {why}"),
+            Error::RomSize(n) => write!(f, "malformed: boot ROM is {n} bytes, not 2097152"),
+            Error::RomBlank => write!(f, "malformed: boot ROM is one repeated byte"),
+            Error::RomEntry(w) => write!(f, "malformed: boot ROM starts with {w:#06x}"),
+            Error::FlashSize(n) => write!(f, "malformed: flash is {n} bytes, not 131072"),
+            Error::FlashPartition(p, why) => write!(f, "malformed: flash partition {p}: {why}"),
+            Error::FlashBlock(n) => {
+                write!(f, "malformed: flash block payload is {n} bytes, over 60")
+            }
         }
     }
 }

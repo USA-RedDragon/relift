@@ -322,3 +322,77 @@ pub fn elf(machine: u16, entry: u32, segments: &[ElfSegment]) -> Vec<u8> {
     }
     out
 }
+
+/// A synthetic, structurally valid boot ROM: 2 MiB of a made-up
+/// pseudo-random pattern whose first halfword is a plausible instruction,
+/// with `banner` (when given) placed as a text line at offset 0x1000.
+/// Nothing in it is, or derives from, a real ROM.
+pub fn boot_rom(banner: Option<&str>) -> Vec<u8> {
+    let mut state = 0x1234_5678u32;
+    let mut rom: Vec<u8> = (0..crate::bootrom::ROM_LEN)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    rom[..2].copy_from_slice(&0xE001u16.to_le_bytes());
+    if let Some(text) = banner {
+        rom[0x1000..0x1000 + text.len()].copy_from_slice(text.as_bytes());
+        rom[0x1000 + text.len()] = 0;
+    }
+    rom
+}
+
+/// What a synthetic flash holds.
+#[derive(Clone, Debug)]
+pub struct FlashSpec {
+    /// The first five bytes of partition 0.
+    pub region_code: [u8; 5],
+    /// The version byte of the block allocated partitions.
+    pub version: u8,
+    /// Blocks as (partition, logical id, payload), allocated in order.
+    pub blocks: Vec<(u8, u16, Vec<u8>)>,
+}
+
+impl Default for FlashSpec {
+    fn default() -> FlashSpec {
+        FlashSpec {
+            region_code: *b"00110",
+            version: 0,
+            blocks: vec![
+                (
+                    2,
+                    5,
+                    vec![0, 0, 0, 0, 0xFF, 1, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF],
+                ),
+                (3, 0x40, b"synthetic settings".to_vec()),
+                (3, 0x40, b"newer synthetic settings".to_vec()),
+            ],
+        }
+    }
+}
+
+/// A synthetic 128 KiB flash image of `spec`.
+///
+/// # Panics
+///
+/// A payload is over 60 bytes or a block names a partition that is not 2
+/// to 4.
+pub fn flash(spec: &FlashSpec) -> Vec<u8> {
+    use crate::flash::{PARTITIONS, assemble, block, partition};
+    let mut parts = Vec::new();
+    let mut p0 = vec![0xFFu8; PARTITIONS[0].size];
+    p0[..5].copy_from_slice(&spec.region_code);
+    parts.push((0, p0));
+    parts.push((1, vec![0u8; PARTITIONS[1].size]));
+    for id in 2..=4u8 {
+        let blocks: Vec<_> = spec
+            .blocks
+            .iter()
+            .filter(|(p, _, _)| *p == id)
+            .map(|(_, bid, data)| block(*bid, data).expect("payload fits"))
+            .collect();
+        parts.push((id, partition(id, spec.version, &blocks).expect("partition")));
+    }
+    assemble(&parts).expect("assemble")
+}

@@ -503,3 +503,200 @@ fn chd_errors() {
         Err(Error::Chd(_))
     ));
 }
+
+mod bios_flash {
+    use relift_dreamcast_formats::bootrom::{self, ROM_LEN};
+    use relift_dreamcast_formats::flash::{self, FLASH_LEN, PARTITIONS};
+    use relift_dreamcast_formats::synth::{self, FlashSpec};
+    use relift_dreamcast_formats::{BootRom, Error, Flash, Language, Region, Settings};
+
+    #[test]
+    fn rom_checks_and_reads_its_banner() {
+        let rom = synth::boot_rom(Some("Version 0.00x 2000/01/01 00:00 Synthetic"));
+        let info = BootRom::check(&rom).expect("rom");
+        assert_eq!(
+            info.version.as_deref(),
+            Some("Version 0.00x 2000/01/01 00:00 Synthetic")
+        );
+        assert_eq!(
+            BootRom::check(&synth::boot_rom(None)).expect("rom").version,
+            None
+        );
+    }
+
+    #[test]
+    fn rom_errors() {
+        let rom = synth::boot_rom(None);
+        assert_eq!(
+            BootRom::check(&rom[..ROM_LEN - 1]),
+            Err(Error::RomSize(ROM_LEN - 1))
+        );
+        assert_eq!(BootRom::check(&[]), Err(Error::RomSize(0)));
+        assert_eq!(BootRom::check(&vec![0xFF; ROM_LEN]), Err(Error::RomBlank));
+        assert_eq!(BootRom::check(&vec![0; ROM_LEN]), Err(Error::RomBlank));
+        let mut zero_entry = rom.clone();
+        zero_entry[..2].fill(0);
+        assert_eq!(BootRom::check(&zero_entry), Err(Error::RomEntry(0)));
+        let mut erased_entry = rom;
+        erased_entry[..2].fill(0xFF);
+        assert_eq!(BootRom::check(&erased_entry), Err(Error::RomEntry(0xFFFF)));
+    }
+
+    #[test]
+    fn rom_reset_maps_to_offset_zero() {
+        assert_eq!(bootrom::offset_of(bootrom::RESET_ADDRESS), Some(0));
+        assert_eq!(bootrom::offset_of(0x8000_1234), Some(0x1234));
+        assert_eq!(bootrom::offset_of(0x001F_FFFF), Some(ROM_LEN - 1));
+        assert_eq!(bootrom::offset_of(0xA020_0000), None);
+        assert_eq!(bootrom::offset_of(0xC000_0000), None);
+        assert_eq!(bootrom::offset_of(0x8C00_0000), None);
+    }
+
+    #[test]
+    fn crc_matches_the_check_value() {
+        assert_eq!(flash::crc16(b"123456789"), 0xD64E);
+    }
+
+    #[test]
+    fn partitions_tile_the_flash() {
+        let mut covered = vec![0u8; FLASH_LEN];
+        for p in PARTITIONS {
+            covered[p.offset..p.offset + p.size]
+                .iter_mut()
+                .for_each(|b| *b += 1);
+        }
+        assert!(covered.iter().all(|b| *b == 1));
+    }
+
+    #[test]
+    fn synthetic_flash_parses_and_newest_block_wins() {
+        let image = synth::flash(&FlashSpec::default());
+        let f = Flash::parse(&image).expect("flash");
+        assert_eq!(f.region, Region::Usa);
+        assert_eq!(&f.region_code, b"00110");
+        let cfg = f.syscfg.expect("syscfg");
+        assert_eq!(cfg.language, 1);
+        assert!(cfg.stereo && cfg.autostart);
+        assert_eq!(f.partitions.len(), 3);
+        assert_eq!((f.partitions[1].allocated, f.partitions[1].valid), (2, 2));
+        let b = f.block(3, 0x40).expect("block");
+        assert!(b[2..].starts_with(b"newer synthetic settings"));
+        assert!(f.block(3, 0x41).is_none());
+        assert!(f.block(0, 5).is_none());
+    }
+
+    #[test]
+    fn flash_ignores_a_block_with_a_bad_crc() {
+        let mut image = synth::flash(&FlashSpec::default());
+        let p3 = PARTITIONS[3].offset;
+        image[p3 + 64 * 2 + 5] ^= 1;
+        let f = Flash::parse(&image).expect("flash");
+        assert_eq!((f.partitions[1].allocated, f.partitions[1].valid), (2, 1));
+        assert!(f.block(3, 0x40).expect("older").starts_with(&[0x40, 0]));
+        assert!(f.block(3, 0x40).expect("older")[2..].starts_with(b"synthetic settings"));
+    }
+
+    #[test]
+    fn flash_versions_zero_and_one_parse() {
+        for version in [0, 1] {
+            let spec = FlashSpec {
+                version,
+                ..FlashSpec::default()
+            };
+            assert!(Flash::parse(&synth::flash(&spec)).is_ok());
+        }
+    }
+
+    #[test]
+    fn flash_errors() {
+        let image = synth::flash(&FlashSpec::default());
+        assert_eq!(
+            Flash::parse(&image[..FLASH_LEN - 1]).unwrap_err(),
+            Error::FlashSize(FLASH_LEN - 1)
+        );
+        let mut no_magic = image.clone();
+        no_magic[PARTITIONS[4].offset] = b'X';
+        assert_eq!(
+            Flash::parse(&no_magic).unwrap_err(),
+            Error::FlashPartition(4, "no magic cookie")
+        );
+        let mut wrong_id = image.clone();
+        wrong_id[PARTITIONS[3].offset + 16] = 4;
+        assert_eq!(
+            Flash::parse(&wrong_id).unwrap_err(),
+            Error::FlashPartition(3, "wrong partition number")
+        );
+        let mut version = image.clone();
+        version[PARTITIONS[2].offset + 17] = 2;
+        assert_eq!(
+            Flash::parse(&version).unwrap_err(),
+            Error::FlashPartition(2, "unknown version")
+        );
+        assert!(Flash::parse(&vec![0xFF; FLASH_LEN]).is_err());
+        let spec = FlashSpec {
+            region_code: *b"99999",
+            ..FlashSpec::default()
+        };
+        assert_eq!(
+            Flash::parse(&synth::flash(&spec)).expect("flash").region,
+            Region::Unknown
+        );
+        assert_eq!(
+            flash::block(1, &[0; 61]).unwrap_err(),
+            Error::FlashBlock(61)
+        );
+        assert!(flash::partition(1, 0, &[]).is_err());
+        assert!(flash::partition(2, 0, &vec![[0xFF; 64]; 300]).is_err());
+        assert!(flash::assemble(&[(2, vec![0; 3])]).is_err());
+        assert!(flash::assemble(&[(9, vec![])]).is_err());
+    }
+
+    #[test]
+    fn default_flash_has_the_chosen_settings_and_nothing_else() {
+        for (region, code) in [
+            (Region::Japan, b"00000"),
+            (Region::Usa, b"00110"),
+            (Region::Europe, b"00211"),
+        ] {
+            let image = flash::generate(&Settings::for_region(region)).expect("default");
+            assert_eq!(image.len(), FLASH_LEN);
+            let f = Flash::parse(&image).expect("parse");
+            assert_eq!((f.region, &f.region_code), (region, code));
+            let p0 = &image[PARTITIONS[0].offset..PARTITIONS[0].offset + PARTITIONS[0].size];
+            assert!(p0[5..].iter().all(|b| *b == 0xFF));
+            let p1 = &image[PARTITIONS[1].offset..PARTITIONS[1].offset + PARTITIONS[1].size];
+            assert!(p1.iter().all(|b| *b == 0));
+            assert_eq!(f.partitions[0].allocated, 2);
+            assert_eq!(
+                (f.partitions[1].allocated, f.partitions[2].allocated),
+                (0, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn default_flash_follows_the_users_settings() {
+        let s = Settings {
+            region: Region::Europe,
+            language: Language::German,
+            stereo: false,
+            autostart: false,
+        };
+        let image = flash::generate(&s).expect("default");
+        let cfg = Flash::parse(&image).expect("parse").syscfg.expect("syscfg");
+        assert_eq!(Language::from_code(cfg.language), Some(Language::German));
+        assert!(!cfg.stereo && !cfg.autostart);
+        assert_eq!(cfg.clock_set, 0);
+        assert_eq!(flash::generate(&s).expect("again"), image);
+        assert_eq!(
+            Settings::for_region(Region::Japan).language,
+            Language::Japanese
+        );
+        assert_eq!(
+            Settings::for_region(Region::Usa).language,
+            Language::English
+        );
+        assert_eq!(Language::from_code(9), None);
+        assert!(flash::generate(&Settings::for_region(Region::Unknown)).is_err());
+    }
+}
