@@ -4,3 +4,10 @@
 table	status	ids	note
 formats	partial	tap.v2 crt.types	TAP v2 half waves are read as pulse lengths without pairing them; CRT hardware types are named, the banking of each type comes with the runtime
 formats	partial	g64.speedmap	per-byte speed maps are kept as offsets, not read
+sid	partial	wave.ts wave.tp wave.sp wave.tsp	combined waveforms are fitted to published real-chip data (Breadbin466 6581R4AR); OSC3 bytes equal to reSIDfp: 6581 T+S 95.7%, T+P 93.8%, S+P 98.6%, T+S+P 99.9%; 8580 T+S 10.7%, T+P 51.4%, S+P 52.9%, T+S+P 91.3%; 6581 combined audio level has the wrong polarity or level (fitted gain -0.16)
+sid	partial	filter.6581	max deviation from reSIDfp over 30 Hz-12 kHz: LP 2-13 dB (median 0.9-3.5), BP 5-28 dB, HP 6-23 dB, notch 2.5-17 dB; passband about 3.5 dB high and BP/HP fall off above about 7 kHz
+sid	partial	filter.8580	own approximations, not measurements: max deviation from reSIDfp LP 0.6-4.9 dB, BP 18-39 dB, HP 39-41 dB, notch 2.3-11.7 dB
+sid	partial	dac.8580	8580 ladder ratios from the SID_schematics facts; other 8580 analog parameters are own approximations, not measurements
+sid	partial	read.bus	the data bus fade times are the measured 6581 values, used for both models; the 8580 fade is not modelled
+sid	partial	env.gate	ENV3 matches reSIDfp per cycle on all 80 ADSR scripts and random seeds 1, 2 and 4 (3M cycles each); random seed 3 diverges from cycle 1,260,968 on both models after a 1-cycle gate pulse during release
+sid	partial	filter.routing	the external audio input is not modelled

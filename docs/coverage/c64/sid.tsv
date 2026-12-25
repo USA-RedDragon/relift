@@ -1,0 +1,32 @@
+# title: Commodore 64 SID (MOS 6581 and CSG 8580) behaviours
+# source: Commodore 64 Programmer's Reference Guide, appendix O (SID chip specifications), and the published SID research it rests on (Dag Lem's reSID notes on chip behaviour, facts only); retrieved 2026-12-25
+# scope: the SID's oscillators, waveforms, envelope, readback, filter and analog output, per behaviour; register-level rows are left out (each behaviour row covers its registers)
+id	name	group
+osc.accumulator	24-bit phase accumulator and frequency registers	Oscillator
+osc.sync	Hard sync	Oscillator
+osc.ring	Ring modulation	Oscillator
+osc.test	TEST bit	Oscillator
+wave.triangle	Triangle waveform	Waveforms
+wave.sawtooth	Sawtooth waveform	Waveforms
+wave.pulse	Pulse waveform and pulse width	Waveforms
+wave.noise	Noise LFSR	Waveforms
+wave.ts	Combined triangle+sawtooth	Waveforms
+wave.tp	Combined triangle+pulse	Waveforms
+wave.sp	Combined sawtooth+pulse	Waveforms
+wave.tsp	Combined triangle+sawtooth+pulse	Waveforms
+wave.noise-combined	Noise combined with other waveforms (LFSR write-back)	Waveforms
+env.adsr	ADSR rate counter and rate periods	Envelope
+env.exponential	Exponential decay and release counter	Envelope
+env.delay-bug	ADSR delay bug (rate counter wrap)	Envelope
+env.gate	Gate edge handling and short gate pulses	Envelope
+read.osc3	OSC3 readback ($1B)	Readback
+read.env3	ENV3 readback ($1C)	Readback
+read.pot	POTX/POTY paddles ($19/$1A)	Readback
+read.bus	Write-only register reads (data bus fade)	Readback
+filter.6581	6581 nonlinear filter (cutoff, resonance, LP/BP/HP/notch)	Filter
+filter.8580	8580 linear filter (cutoff, resonance, LP/BP/HP/notch)	Filter
+filter.routing	Voice routing, voice 3 off, external input	Filter
+dac.6581	6581 waveform and envelope DAC nonlinearity and voice DC offset	Analog
+dac.8580	8580 DACs	Analog
+volume.dac	Master volume and $D418 digi output	Analog
+model.select	6581 and 8580 model selection	Analog

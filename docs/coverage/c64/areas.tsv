@@ -7,7 +7,7 @@ area	kind	table	groups
 Media images	formats	formats	*
 6510 instructions	cpu	census:cpus/mos6502/census.tsv	nmos
 Graphics: VIC-II	gpu	-	-
-Audio: SID	audio	-	-
+Audio: SID	audio	sid	*
 Input: keyboard, joysticks, paddles	input	-	-
 Hardware: CIAs, PLA banking, 1541 drive	registers	-	-
 KERNAL and BASIC calls (HLE)	os	-	-
