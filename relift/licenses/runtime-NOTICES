@@ -3192,6 +3192,56 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+===== MAME TRS-80 devices =====
+Group: Other game notices
+License: BSD 3-Clause
+Link: MAME TRS-80 driver source | https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/mame/trs
+Source in relift: runtime/guests/trs80/NOTICE
+
+Provenance of the TRS-80 devices (runtime/guests/trs80)
+
+trs80.c, video.c and cassette.c follow the structure of MAME's TRS-80
+drivers (port and memory handlers, interrupt latches, the screen update
+loops and the CAS tape timing):
+  src/mame/trs/trs80.cpp, trs80.h, trs80_m.cpp, trs80_v.cpp
+  src/mame/trs/trs80m3.cpp, trs80m3.h, trs80m3_m.cpp, trs80m3_v.cpp
+  src/lib/formats/trs_cas.cpp
+from MAME (https://github.com/mamedev/mame) at commit
+a8572262e93dbc7125d34ba01ce05440044c5beb, copyright Juergen Buchmueller,
+Robbbert and Wilbert Pol, used under the BSD-3-Clause license below (MAME's
+docs/legal/BSD-3-Clause text at that commit, with the copyright holders
+filled in). font.c is relift's own design. No ROM is included: the system
+ROM and character generator are supplied by the user.
+
+Copyright (c) Juergen Buchmueller, Robbbert, Wilbert Pol
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ===== dav1d =====
 Group: Other game notices
 License: BSD 2-Clause

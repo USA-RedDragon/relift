@@ -156,6 +156,9 @@
     "MAME NEC uPD765 floppy controllers": {
       "runtime/chips/upd765/NOTICE": "6ded08bfa08368ced5f44a91a24429892a58b095e157ad697c1364f52a15d1de"
     },
+    "MAME TRS-80 devices": {
+      "runtime/guests/trs80/NOTICE": "7ff4bb454817789ddddfddb955bf44fb0a93830cbda5d1e2702a423c8d17fba2"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
