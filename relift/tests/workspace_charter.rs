@@ -190,6 +190,7 @@ const STANDALONE: &[&str] = &[
     "relift-vb-tools",
     "relift-vb-analyze",
     "relift-vb",
+    "relift-pokemini-analyze",
     "relift-pokemini-formats",
     "relift-pokemini-tools",
     "relift-sms-analyze",
@@ -1540,6 +1541,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-pokemini-analyze",
+        why: "build-time Pokémon Mini code discovery over the lifted S1C88 IR: the cartridge's vector slots, the code banks through NB and CB, BIOS calls as HLE boundaries, bounded jump tables and code copied to RAM; analysis only",
+        normal: &["relift-cpu-s1c88", "relift-ir", "relift-pokemini-formats"],
+        dev: &["relift-pokemini-formats"],
         build: NONE,
     },
     Charter {

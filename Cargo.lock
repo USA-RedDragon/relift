@@ -4044,6 +4044,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pokemini-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-s1c88",
+ "relift-ir",
+ "relift-pokemini-formats",
+]
+
+[[package]]
 name = "relift-pokemini-formats"
 version = "0.0.0"
 

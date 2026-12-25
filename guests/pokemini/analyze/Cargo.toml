@@ -1,0 +1,25 @@
+[package]
+name = "relift-pokemini-analyze"
+description = "Pokémon Mini code discovery over the lifted S1C88 IR: value sets of registers and memory from the cartridge's vector slots, the code banks through NB and CB, BIOS calls as HLE boundaries, bounded jump tables and code copied to RAM; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-s1c88 = { workspace = true }
+relift-ir = { workspace = true }
+relift-pokemini-formats = { workspace = true }
+
+[dev-dependencies]
+relift-pokemini-formats = { workspace = true }
+
+[lints]
+workspace = true
