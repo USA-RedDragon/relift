@@ -10,7 +10,8 @@
 //! checking every offset and length; malformed input gives an error, never a
 //! panic. [`Tracks::to_d88`] turns sector tracks back into the sector model
 //! for write-back to the original format; a track the runtime rewrote as
-//! cells is reported, not decoded.
+//! cells is reported there, and [`decode_cells`] reads its sectors back from
+//! the flux. [`SectorTrack::standard`] lays out a track with the usual gaps.
 
 use std::fmt;
 
@@ -315,6 +316,28 @@ fn sector_from_d88(s: &D88Sector, track_mfm: bool) -> Sector {
         read_time: extra.map_or(0, |e| e.read_time),
         st1: extra.and_then(|e| e.st1).unwrap_or(0),
         st2: extra.and_then(|e| e.st2).unwrap_or(0),
+    }
+}
+
+impl SectorTrack {
+    /// A sector track with the IBM gaps and filler: 80, 50, 22 and 84 bytes
+    /// of 0x4E on MFM, 40, 26, 11 and 27 bytes of 0xFF on FM, and no raw
+    /// Read Track bytes.
+    #[must_use]
+    pub fn standard(mfm: bool, cell: u32, sectors: Vec<Sector>) -> SectorTrack {
+        let (gaps, filler) = if mfm {
+            ([80, 50, 22, 84], 0x4E)
+        } else {
+            ([40, 26, 11, 27], 0xFF)
+        };
+        SectorTrack {
+            mfm,
+            cell,
+            gaps,
+            filler,
+            sectors,
+            raw: None,
+        }
     }
 }
 
@@ -908,4 +931,169 @@ fn slice<'a>(
     at.checked_add(len)
         .and_then(|end| data.get(at..end))
         .ok_or(TracksError::OutOfRange { what })
+}
+
+/// A sector read back from a track of flux cells.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecodedSector {
+    /// The ID field C, H, R and N as read.
+    pub id: [u8; 4],
+    /// [`FLAG_ID_CRC`], [`FLAG_DATA_CRC`], [`FLAG_DELETED`] or
+    /// [`FLAG_NO_DAM`].
+    pub flags: u8,
+    /// `128 << (N & 7)` bytes, empty with [`FLAG_NO_DAM`].
+    pub data: Vec<u8>,
+}
+
+fn bits_from_cells(cells: &[u32], cell: u32, max: usize) -> Vec<u8> {
+    let mut bits = Vec::with_capacity(max);
+    let mut prev = 0u32;
+    for &c in cells {
+        if bits.len() >= max {
+            break;
+        }
+        if c >> 28 != 0 {
+            continue;
+        }
+        let pos = c & 0x0FFF_FFFF;
+        let n = (pos.wrapping_sub(prev).wrapping_add(cell / 2) / cell).max(1);
+        for _ in 1..n {
+            if bits.len() >= max {
+                break;
+            }
+            bits.push(0);
+        }
+        if bits.len() < max {
+            bits.push(1);
+        }
+        prev = pos;
+    }
+    bits
+}
+
+fn bit_at(bits: &[u8], at: usize) -> u16 {
+    u16::from(bits.get(at).copied().unwrap_or(0))
+}
+
+fn window16(bits: &[u8], at: usize) -> u16 {
+    (0..16).fold(0, |v, i| (v << 1) | bit_at(bits, at + i))
+}
+
+fn data_byte(bits: &[u8], at: usize) -> u8 {
+    (0..8).fold(0, |v, i| (v << 1) | bit_at(bits, at + 2 * i + 1) as u8)
+}
+
+fn crc_step(mut crc: u16, b: u8) -> u16 {
+    crc ^= u16::from(b) << 8;
+    for _ in 0..8 {
+        crc = if crc & 0x8000 != 0 {
+            (crc << 1) ^ 0x1021
+        } else {
+            crc << 1
+        };
+    }
+    crc
+}
+
+fn crc_start(fm: bool, mark: u8) -> u16 {
+    let mut crc = 0xFFFF;
+    if !fm {
+        for _ in 0..3 {
+            crc = crc_step(crc, 0xA1);
+        }
+    }
+    crc_step(crc, mark)
+}
+
+fn find_mark(bits: &[u8], fm: bool, at: &mut usize, limit: usize) -> Option<u8> {
+    let mut i = *at;
+    while i + 16 <= bits.len() && i < limit {
+        if fm {
+            let w = window16(bits, i);
+            let mut clock = 0u8;
+            let mut data = 0u8;
+            for k in 0..8 {
+                clock = (clock << 1) | ((w >> (15 - 2 * k)) & 1) as u8;
+                data = (data << 1) | ((w >> (14 - 2 * k)) & 1) as u8;
+            }
+            if clock == 0xC7 && matches!(data, 0xFE | 0xFB | 0xF8 | 0xF9 | 0xFA) {
+                *at = i + 16;
+                return Some(data);
+            }
+        } else if window16(bits, i) == 0x4489
+            && window16(bits, i + 16) == 0x4489
+            && window16(bits, i + 32) == 0x4489
+        {
+            *at = i + 64;
+            return Some(data_byte(bits, i + 48));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Reads the sectors of a track of flux cells back for write-back, as the
+/// runtime's `rl_floppy_track_sectors` does: transitions become bits at
+/// `cell` rotation units each, FM marks are found by their C7 clock and MFM
+/// marks after three 4489 syncs, every ID mark gives a sector, and a data
+/// mark within 30 (FM) or 43 (MFM) bytes gives its data; CRCs are CCITT
+/// preset FFFF, over A1 A1 A1 first on MFM. Empty when `cells` is empty or
+/// `cell` is 0.
+#[must_use]
+pub fn decode_cells(cells: &[u32], mfm: bool, cell: u32) -> Vec<DecodedSector> {
+    let mut out = Vec::new();
+    if cells.is_empty() || cell == 0 {
+        return out;
+    }
+    let bits = bits_from_cells(cells, cell, (ROTATION / cell + 64) as usize);
+    let fm = !mfm;
+    let mut at = 0usize;
+    while let Some(mark) = find_mark(&bits, fm, &mut at, bits.len()) {
+        if mark != 0xFE {
+            continue;
+        }
+        let mut crc = crc_start(fm, 0xFE);
+        let mut id = [0u8; 4];
+        for (k, v) in id.iter_mut().enumerate() {
+            *v = data_byte(&bits, at + 16 * k);
+            crc = crc_step(crc, *v);
+        }
+        let got = u16::from(data_byte(&bits, at + 64)) << 8 | u16::from(data_byte(&bits, at + 80));
+        let mut s = DecodedSector {
+            id,
+            flags: if got == crc { 0 } else { FLAG_ID_CRC },
+            data: Vec::new(),
+        };
+        at += 96;
+        let look = at + if fm { 30 } else { 43 } * 16;
+        let mut dat = at;
+        let dmark = match find_mark(&bits, fm, &mut dat, look) {
+            Some(m) if m != 0xFE => m,
+            _ => {
+                s.flags |= FLAG_NO_DAM;
+                out.push(s);
+                continue;
+            }
+        };
+        let size = 128usize << (id[3] & 7);
+        if dmark == 0xF8 || dmark == 0xF9 {
+            s.flags |= FLAG_DELETED;
+        }
+        let mut crc = crc_start(fm, dmark);
+        s.data = (0..size)
+            .map(|k| {
+                let v = data_byte(&bits, dat + 16 * k);
+                crc = crc_step(crc, v);
+                v
+            })
+            .collect();
+        let got = u16::from(data_byte(&bits, dat + 16 * size)) << 8
+            | u16::from(data_byte(&bits, dat + 16 * size + 16));
+        if got != crc {
+            s.flags |= FLAG_DATA_CRC;
+        }
+        at = dat + 16 * (size + 2);
+        out.push(s);
+    }
+    out
 }

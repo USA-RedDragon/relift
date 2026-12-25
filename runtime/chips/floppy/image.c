@@ -156,7 +156,7 @@ bool rl_floppy_image_load(rl_floppy_image *img, const uint8_t *bytes, size_t len
         if (t->kind == RL_FLOPPY_TRACK_CELLS) {
             uint32_t off = rd32(e + 8);
             uint32_t cnt = rd32(e + 12);
-            if (!in_range(len, off, (uint64_t)cnt * 4) || (off & 3)) {
+            if (!in_range(len, off, (uint64_t)cnt * 4)) {
                 rl_floppy_image_free(img);
                 return false;
             }
@@ -202,7 +202,7 @@ static size_t track_payload(const rl_floppy_track *t)
         const rl_floppy_sector *s = &t->sec.sectors[i];
         n += (size_t)s->length * s->copies + (s->fuzzy ? s->length : 0);
     }
-    return (n + 3) & ~(size_t)3;
+    return n;
 }
 
 size_t rl_floppy_image_size(const rl_floppy_image *img)
@@ -289,7 +289,6 @@ size_t rl_floppy_image_save(const rl_floppy_image *img, uint8_t *out, size_t len
                 at += x->length;
             }
         }
-        at = (at + 3) & ~(size_t)3;
     }
     return need;
 }

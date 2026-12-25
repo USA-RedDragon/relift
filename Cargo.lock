@@ -2794,6 +2794,7 @@ name = "relift-diskimg"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "relift-cache",
  "serde_json",
 ]
 

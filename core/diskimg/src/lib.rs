@@ -57,4 +57,4 @@ pub use image::{Image, ImageError, ImageKind, detect_image, load_image};
 pub use msa::MsaExtra;
 pub use nfd::{NfdExtra, NfdRevision};
 pub use stx::{Stx, StxError, StxSector, StxTrack};
-pub use tracks::{Tracks, TracksError};
+pub use tracks::{DecodedSector, Tracks, TracksError, decode_cells};

@@ -217,7 +217,7 @@ const CHARTERS: &[Charter] = &[
         member: "relift-diskimg",
         why: "floppy and hard disk image formats as one track and sector model for every disk-booting guest: D88, D77, FDI, HDM, NFD, 2D, DIM, XDF, raw IMG, DSK and Extended DSK, HDI, NHD, THD and raw hard disks with lossless writers, the runtime's RLFLOPPY track file and the `relift-diskimg` tool; reads bytes only, no CPU and no guest",
         normal: &["clap", "serde_json"],
-        dev: NONE,
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
