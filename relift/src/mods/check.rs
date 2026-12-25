@@ -948,6 +948,7 @@ pub fn run_verify(
             crate::import::Source {
                 path: dump,
                 guest: None,
+                disk: None,
             },
             None,
             None,

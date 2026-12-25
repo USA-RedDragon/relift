@@ -147,6 +147,25 @@ pub enum DiskFormat {
     Physical,
 }
 
+/// Whether `bytes` are a 64DD disk image: an NDD, D64 or physical image
+/// that parses.
+#[must_use]
+pub fn is_disk_image(bytes: &[u8]) -> bool {
+    DiskFormat::detect(bytes).is_ok() && Disk::parse(bytes).is_ok()
+}
+
+/// Whether the file at `path` is a 64DD disk image; its size is checked
+/// before it is read.
+#[must_use]
+pub fn is_disk_file(path: &std::path::Path) -> bool {
+    let sized = std::fs::metadata(path)
+        .ok()
+        .and_then(|m| usize::try_from(m.len()).ok())
+        .and_then(DiskFormat::from_len)
+        .is_some();
+    sized && std::fs::read(path).is_ok_and(|b| is_disk_image(&b))
+}
+
 impl DiskFormat {
     /// The format a size can be, without looking at the content; a D64 size
     /// is only a candidate here, [`DiskFormat::detect`] checks it.

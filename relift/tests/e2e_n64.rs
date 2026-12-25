@@ -433,3 +433,54 @@ fn the_rdp_and_vi_draw_the_picture_ares_draws() {
     assert!(err.contains("misses 0"), "{err}");
     assert!(stdout.contains(VI_ARES), "{stdout}{err}");
 }
+
+/// A disk-only title whose boot code stores `0x42` at `0x80300000` and
+/// spins: imported, built and run headless; the store shows in RDRAM.
+#[test]
+fn a_disk_only_title_imports_builds_and_boots() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let words = [
+        lui(T4, 0x8030),
+        ori(T5, 0, 0x42),
+        sw(T5, 0, T4),
+        NOP,
+        bne(0, T4, -1),
+        NOP,
+    ];
+    let boot: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+    let disk = synth::disk(0, 0x8000_1000, &boot);
+    let root = tiny::scratch("e2e-n64-disk");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("title.ndd");
+    relift_cache::write_if_changed(&image, &disk).expect("the disk is writable");
+    let cache = root.join("cache").display().to_string();
+    let image = image.display().to_string();
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let toml = std::fs::read_to_string(project.join("relift.toml")).expect("relift.toml");
+    assert!(toml.contains("disk_sha256"), "{toml}");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    let host = root.join("cache/projects/sample/build/host");
+    let dump = root.join("dump").display().to_string();
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "3", "--dump", &dump])
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rdram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    assert_eq!(&rdram[0x30_0000..0x30_0004], &0x42u32.to_be_bytes());
+}

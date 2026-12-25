@@ -584,13 +584,16 @@ fn c_literal_preserves_combining_mark_and_trigraph() {
 
 use relift_guest::c_string;
 
-/// `rom.c`, which embeds `rom.bin` (the big-endian ROM) and its build digest.
+/// `rom.c`, which embeds `rom.bin` (the big-endian ROM, empty for a title
+/// that is a disk alone) and its build digest.
 #[must_use]
 pub fn rom_c(rom: &[u8], sha256: [u8; 32]) -> String {
     let mut t = relift_guest::blob::blob_c("rl_n64_rom", "c/rom.bin", rom);
     t.push_str("#include \"n64.h\"\nextern const size_t rl_n64_rom_len;\nextern const rl_n64_rom_identity rl_n64_embedded_rom;\n");
     let _ = writeln!(t, "const size_t rl_n64_rom_len = {}u;", rom.len());
-    let crcs = rom[0x10..0x18]
+    let crcs = rom
+        .get(0x10..0x18)
+        .unwrap_or(&[0; 8])
         .iter()
         .map(|b| format!("0x{b:02x}"))
         .collect::<Vec<_>>()

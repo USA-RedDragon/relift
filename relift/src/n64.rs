@@ -11,8 +11,9 @@
 use std::path::{Path, PathBuf};
 
 use relift_build::Compile;
-use relift_n64_formats::{ByteOrder, Rom};
+use relift_n64_formats::{self as formats, ByteOrder, Disk, DiskFormat, Rom};
 use relift_progress::{Line, Paint, duration, noun};
+use relift_switch_formats::sha256;
 
 use crate::cross;
 use crate::gb::Built;
@@ -21,9 +22,8 @@ use crate::layers::{Layers, RuntimeCtx, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-use relift_n64::LIFTED_OPT;
-
-use relift_n64::RSP_OPT;
+use relift_n64::{LIFTED_OPT, RSP_OPT, program as prog, rsp as rsp_lift};
+use relift_n64_analyze as analyze;
 
 /// Whether the lifted C file at `src` holds RSP code (`c/rsp<k>/...`).
 fn rsp_unit(src: &Path, cdir: &Path) -> bool {
@@ -55,8 +55,7 @@ const LAYERS: [&str; 5] = [
 /// orders.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    use relift_n64_formats::ByteOrder;
-    crate::guests::header::<{ relift_n64_formats::header::SIZE }>(path).is_some_and(|(b, len)| {
+    crate::guests::header::<{ formats::header::SIZE }>(path).is_some_and(|(b, len)| {
         match ByteOrder::detect(&b) {
             Ok(ByteOrder::Z64) => true,
             Ok(ByteOrder::V64) => len.is_multiple_of(2),
@@ -81,53 +80,121 @@ fn title_of(rom: &Rom) -> String {
     rom.header().name_text().trim().to_string()
 }
 
-/// `relift import` of the ROM at `path` into the project in the working
-/// directory.
+/// Whether `path` is this guest's input: a cartridge ROM or a 64DD disk
+/// image.
+#[must_use]
+pub fn is_input(path: &Path) -> bool {
+    is_rom(path) || formats::disk::is_disk_file(path)
+}
+
+/// The disk's file name in the import directory (the physical image).
+const DISK_FILE: &str = "disk.n64dd";
+
+fn hex(sha: &[u8; 32]) -> String {
+    sha.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// `relift import` of the ROM or 64DD disk at `path` into the project in
+/// the working directory; `disk` is the disk of a cartridge title. A disk
+/// is stored as its physical image, [`DISK_FILE`].
 ///
 /// # Errors
 ///
-/// The ROM cannot be read or is no N64 image, or the import directory or
-/// `relift.toml` cannot be written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let rom = Rom::new(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+/// The ROM or disk cannot be read or is no N64 image, or the import
+/// directory or `relift.toml` cannot be written.
+pub fn import(
+    settings: &Settings,
+    path: &Path,
+    disk: Option<&Path>,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
+    let bytes = read(path)?;
+    let (rom, disk_path) = match Rom::new(&bytes) {
+        Ok(rom) => (Some(rom), disk),
+        Err(e) if disk.is_some() => return Err(format!("{}: {e}", path.display()).into()),
+        Err(e) => {
+            if DiskFormat::detect(&bytes).is_err() {
+                return Err(format!("{}: {e}", path.display()).into());
+            }
+            (None, Some(path))
+        }
+    };
+    let parsed = disk_path
+        .map(|p| {
+            let b = if disk.is_some() {
+                read(p)?
+            } else {
+                bytes.clone()
+            };
+            Disk::parse(&b).map_err(|e| format!("{}: {e}", p.display()))
+        })
+        .transpose()?;
     let out = crate::import::import_dir(settings, Path::new("."))?;
     std::fs::create_dir_all(&out)?;
-    relift_cache::write_if_changed(&out.join(ROM_FILE), &rom.bytes)?;
-    let source = crate::paths::canonical(path)?;
-    let sha: String = relift_switch_formats::sha256(&rom.bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let h = rom.header();
-    let title = title_of(&rom);
-    let game_id: String = h
-        .game_id
-        .iter()
-        .map(|b| relift_n64_formats::Header::printable(*b))
-        .collect::<String>()
-        .trim()
-        .to_string();
-    let cic = rom.cic().map_or("unknown", |c| c.name());
-    let text = format!(
-        "# The project file, written by relift import.\n\n[game]\nguest = \"n64\"\ntitle = {}\ngame_id = {}\nversion = {}\nboot = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
+    let mut text =
+        String::from("# The project file, written by relift import.\n\n[game]\nguest = \"n64\"\n");
+    let (title, game_id, boot, version, what);
+    if let Some(rom) = &rom {
+        relift_cache::write_if_changed(&out.join(ROM_FILE), &rom.bytes)?;
+        let h = rom.header();
+        title = title_of(rom);
+        game_id = h
+            .game_id
+            .iter()
+            .map(|b| formats::Header::printable(*b))
+            .collect::<String>()
+            .trim()
+            .to_string();
+        boot = rom.cic().map_or("unknown", |c| c.name()).to_string();
+        version = h.version;
+        what = format!("{} bytes", rom.bytes.len());
+    } else {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        title = stem.trim().to_string();
+        game_id = parsed.as_ref().map_or_else(String::new, |d| {
+            d.id.iter().map(|b| format!("{b:02x}")).collect()
+        });
+        boot = "64dd".to_string();
+        version = 0;
+        what = "disk only".to_string();
+    }
+    text.push_str(&format!(
+        "title = {}\ngame_id = {}\nversion = {version}\nboot = {}\nimport_dir = {}\n",
         quote(&title),
         quote(&game_id),
-        h.version,
-        quote(cic),
+        quote(&boot),
         quote(&out.display().to_string()),
-        quote(&source.display().to_string()),
-    );
+    ));
+    if let Some(rom) = &rom {
+        let source = crate::paths::canonical(path)?;
+        text.push_str(&format!(
+            "rom = {}\nrom_sha256 = \"{}\"\n",
+            quote(&source.display().to_string()),
+            hex(&sha256(&rom.bytes))
+        ));
+    }
+    let mut disk_note = String::new();
+    if let (Some(d), Some(p)) = (&parsed, disk_path) {
+        relift_cache::write_if_changed(&out.join(DISK_FILE), &d.physical)?;
+        let source = crate::paths::canonical(p)?;
+        text.push_str(&format!(
+            "disk = {}\ndisk_sha256 = \"{}\"\n",
+            quote(&source.display().to_string()),
+            hex(&sha256(&d.physical))
+        ));
+        disk_note = format!(", 64DD disk type {}", d.disk_type);
+    }
     let manifest = Path::new("relift.toml");
     let wrote = crate::projectfile::write_stub(manifest, &text)?;
-    let order = match rom.order {
-        ByteOrder::Z64 => "big-endian",
-        ByteOrder::V64 => "byte-swapped",
-        ByteOrder::N64 => "little-endian",
+    let order = match rom.as_ref().map(|r| r.order) {
+        Some(ByteOrder::Z64) => " big-endian",
+        Some(ByteOrder::V64) => " byte-swapped",
+        Some(ByteOrder::N64) => " little-endian",
+        None => "",
     };
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
-        " {title} ({game_id}, {} bytes {order}, boot {cic}, Nintendo 64), into {}{}, {}",
-        rom.bytes.len(),
+        " {title} ({game_id}, {what}{order}, boot {boot}{disk_note}, Nintendo 64), into {}{}, {}",
         out.display(),
         if wrote { "; wrote relift.toml" } else { "" },
         duration(ui.elapsed())
@@ -136,17 +203,52 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
 }
 
 pub(crate) fn check_original() -> Result<(), BoxError> {
-    project_rom().map(drop)
+    project().map(drop)
 }
 
-fn project_rom() -> Result<(Rom, String, PathBuf), BoxError> {
+/// The project's cartridge, disk and names.
+struct Project {
+    rom: Option<Rom>,
+    disk: Option<Disk>,
+    disk_file: PathBuf,
+    title: String,
+    source: PathBuf,
+}
+
+fn project() -> Result<Project, BoxError> {
     let t = crate::cartridge::manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
-    let rom = Rom::new(&input.bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
-    input.verify(&rom.bytes)?;
-    Ok((rom, s("title").unwrap_or_default(), input.source))
+    let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
+    let (rom, mut source) = if g.get("rom_sha256").is_some() || s("disk").is_none() {
+        let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+        let rom = Rom::new(&input.bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
+        input.verify(&rom.bytes)?;
+        (Some(rom), input.source)
+    } else {
+        (None, PathBuf::new())
+    };
+    let disk_file = dir.join(DISK_FILE);
+    let disk = if let Some(pin) = s("disk_sha256") {
+        let bytes =
+            std::fs::read(&disk_file).map_err(|e| format!("{}: {e}", disk_file.display()))?;
+        if !pin.eq_ignore_ascii_case(&hex(&sha256(&bytes))) {
+            return Err("disk does not match game.disk_sha256".into());
+        }
+        if rom.is_none() {
+            source = PathBuf::from(s("disk").unwrap_or_default());
+        }
+        Some(Disk::parse(&bytes).map_err(|e| format!("{DISK_FILE}: {e}"))?)
+    } else {
+        None
+    };
+    Ok(Project {
+        rom,
+        disk,
+        disk_file,
+        title: s("title").unwrap_or_default(),
+        source,
+    })
 }
 
 /// `relift build` of the Nintendo 64 project in the working directory, for
@@ -187,9 +289,22 @@ fn build_for(
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo 64 ROMs yet".into());
     }
-    let (rom, project_title, source) = project_rom()?;
-    let save_marker = wasi.then(|| crate::wasm_c::save_marker("n64", &rom.bytes));
+    let Project {
+        rom,
+        disk,
+        disk_file,
+        title: project_title,
+        source,
+    } = project()?;
+    let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
+    let ident: &[u8] = disk
+        .as_ref()
+        .filter(|_| rom.is_none())
+        .map_or(rom_bytes, |d| &d.physical);
+    let save_marker = wasi.then(|| crate::wasm_c::save_marker("n64", ident));
     let rom_path = source.to_string_lossy();
+    let disk_path = disk_file.to_string_lossy();
+    let disk_data = disk.as_ref().map(analyze::disk_data).unwrap_or_default();
     let (name, host_out) = crate::build::project_out(settings)?;
     let host_out = if wasi {
         host_out.with_file_name("wasm32-wasip1")
@@ -207,8 +322,8 @@ fn build_for(
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!(
         "relift build: {name} ({}, {} KiB, {})",
-        title_of(&rom),
-        rom.bytes.len() / 1024,
+        rom.as_ref().map_or(project_title.clone(), title_of),
+        ident.len() / 1024,
         cross.as_ref().map_or_else(
             || if wasi {
                 "wasm32-wasip1".to_string()
@@ -220,7 +335,11 @@ fn build_for(
     ));
     let row = ui.row("rom");
     let report = crate::ui::discover(ui, row, "analyze", "in ROM", |_| {
-        relift_n64_analyze::analyze(&rom.bytes)
+        analyze::analyze_disk(
+            rom.as_ref().map(|r| r.bytes.as_slice()),
+            disk.as_ref(),
+            analyze::Options::default(),
+        )
     })
     .map_err(|e| format!("analyze: {e}"))?;
     ui.done(
@@ -252,11 +371,17 @@ fn build_for(
             (module == "rdram" && off < MAX_RDRAM).then_some(RDRAM.wrapping_add(off))
         })
     };
-    let rom_sha256 = relift_switch_formats::sha256(&rom.bytes);
-    let lifted = relift_n64::program::lift_with_hooks(
-        &rom.bytes,
+    let rom_sha256 = sha256(rom_bytes);
+    let image_id = match (&rom, &disk) {
+        (Some(_), Some(d)) => sha256(&[rom_sha256, sha256(&d.physical)].concat()),
+        (None, Some(d)) => sha256(&d.physical),
+        _ => rom_sha256,
+    };
+    let lifted = prog::lift_with_disk(
+        rom_bytes,
+        &disk_data,
         &report,
-        rom_sha256,
+        image_id,
         (!mods.is_empty()).then_some(&hook_src as relift_emit::HookSource<'_>),
     );
     mods.check_placed()?;
@@ -278,7 +403,7 @@ fn build_for(
     }
     let rrow = ui.row("rsp");
     ui.begin(rrow, "lift");
-    let rsp = relift_n64::rsp::lift(&rom.bytes, &report, rom_sha256);
+    let rsp = rsp_lift::lift_with_disk(rom_bytes, &disk_data, &report, image_id);
     for im in &rsp.images {
         let udir = cdir.join(&im.dir);
         std::fs::create_dir_all(&udir)?;
@@ -328,9 +453,9 @@ fn build_for(
             rsp.unlifted.len()
         )),
     );
-    relift_cache::write_if_changed(&cdir.join("rom.bin"), &rom.bytes)?;
+    relift_cache::write_if_changed(&cdir.join("rom.bin"), rom_bytes)?;
     let title = if project_title.is_empty() {
-        title_of(&rom)
+        rom.as_ref().map_or_else(String::new, title_of)
     } else {
         project_title
     };
@@ -346,26 +471,31 @@ fn build_for(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("{RDP_VARIANTS}: {e}").into()),
     };
+    let dd = disk
+        .as_ref()
+        .map(|d| prog::dd_boot(d, if wasi { "" } else { &disk_path }))
+        .transpose()
+        .map_err(|e| format!("disk boot: {e}"))?;
     let mut prog = Vec::new();
     for (n, text) in [
-        ("rom.c", relift_n64::program::rom_c(&rom.bytes, rom_sha256)),
-        ("rsp_images.c", relift_n64::rsp::images_c(&rsp.images)),
+        ("rom.c", prog::rom_c(rom_bytes, rom_sha256)),
+        ("rsp_images.c", rsp_lift::images_c(&rsp.images)),
         (
             "program.c",
-            relift_n64::program::program_c_with_mods(
-                &relift_n64::program::Program {
+            prog::program_c_with_mods(
+                &prog::Program {
                     title: &title,
                     rom_path: if wasi { "" } else { &rom_path },
                     units: &symbols,
                     code: &lifted.code,
-                    cic: relift_n64::program::cic_number(report.boot),
+                    cic: prog::cic_number(report.boot),
                     entry: report.entry,
                     picture: &picture,
                     rdp_variants: &rdp_variants,
                     launch: cross
                         .as_ref()
                         .map_or(relift_guest::Entry::Main, cross::Build::entry),
-                    dd: None,
+                    dd,
                 },
                 !mods.is_empty(),
             ),
@@ -401,7 +531,13 @@ fn build_for(
         });
     }
     let ports = relift_input::native_ports("n64")?;
-    let mut doc = crate::info::n64_document(&title, &rom, game_settings.clone(), &picture, &ports);
+    let mut doc = crate::info::n64_document(
+        &title,
+        rom.as_ref(),
+        game_settings.clone(),
+        &picture,
+        &ports,
+    );
     doc.mods.bundled = mods.bundled_keys();
     let defaults =
         crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
@@ -680,14 +816,44 @@ pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use formats::disk::is_disk_image;
 
     #[test]
     fn bytes_without_a_magic_are_not_a_rom() {
         assert!(!is_rom_image(&[0u8; 0x1000]));
         assert!(!is_rom_image(&[0x80, 0x37, 0x12, 0x40]));
-        let rom = relift_n64_formats::synth::rom(&relift_n64_formats::synth::Spec::default());
+        let rom = formats::synth::rom(&formats::synth::Spec::default());
         assert!(is_rom_image(&rom));
         let v64 = ByteOrder::V64.encode(&rom).expect("encodes");
         assert!(is_rom_image(&v64));
+    }
+
+    fn boot() -> Vec<u8> {
+        0x0800_0000u32.to_be_bytes().repeat(8)
+    }
+
+    #[test]
+    fn ndd_and_d64_disks_are_detected_and_stored_physical() {
+        use formats::disk::PHYSICAL_SIZE;
+        let ndd = formats::synth::disk(0, 0x8000_1000, &boot());
+        let d64 = formats::synth::d64(0, 0x8000_1000, &boot());
+        for bytes in [&ndd, &d64] {
+            assert!(is_disk_image(bytes));
+            assert!(!is_rom_image(bytes));
+            assert_eq!(
+                Disk::parse(bytes).expect("parses").physical.len(),
+                PHYSICAL_SIZE
+            );
+        }
+        let physical = Disk::parse(&ndd).expect("parses").physical;
+        assert!(is_disk_image(&physical));
+        assert_eq!(Disk::parse(&physical).expect("parses").physical, physical);
+    }
+
+    #[test]
+    fn a_rom_is_no_disk() {
+        let rom = formats::synth::rom(&formats::synth::Spec::default());
+        assert!(!is_disk_image(&rom));
+        assert!(!is_disk_image(&[0u8; 0x1000]));
     }
 }

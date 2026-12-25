@@ -206,6 +206,7 @@ pub fn import_dir(settings: &Settings, project: &Path) -> Result<PathBuf, BoxErr
 pub struct Source<'a> {
     pub path: &'a Path,
     pub guest: Option<&'a str>,
+    pub disk: Option<&'a Path>,
 }
 
 /// Console system files supplied as part of import.
@@ -225,7 +226,11 @@ pub struct SystemData<'a> {
 /// line.
 pub fn run(
     settings: &Settings,
-    Source { path: dump, guest }: Source<'_>,
+    Source {
+        path: dump,
+        guest,
+        disk,
+    }: Source<'_>,
     update: Option<&str>,
     program: Option<&str>,
     system_data: Option<SystemData<'_>>,
@@ -245,7 +250,11 @@ pub fn run(
             Some(guest)
         }
     };
-    if sysroot.is_some() && !guest.is_some_and(|g| g.sysroot) {
+    if disk.is_some() && !guest.is_some_and(|g| g.companion) {
+        return Err("--disk is for a cartridge ROM whose title also uses a disk".into());
+    }
+    let sysroot = disk.or(sysroot);
+    if sysroot.is_some() && disk.is_none() && !guest.is_some_and(|g| g.sysroot) {
         return Err("--sysroot is for a dynamically linked Linux program".into());
     }
     if system_data.as_ref().is_some_and(|data| data.replace)

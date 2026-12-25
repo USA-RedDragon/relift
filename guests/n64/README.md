@@ -122,6 +122,16 @@ relift-n64rom functions --disk disk.ndd            # a disk-only title
 relift-n64rom functions --disk disk.ndd rom.z64    # cartridge and disk
 ```
 
+`relift` imports a disk by its content, not its extension, and stores it as the
+physical image `disk.n64dd` in the import directory (no IPL is read or
+shipped):
+
+```sh
+relift import disk.ndd                  # a disk-only title (.ndd, .d64 or physical)
+relift import rom.z64 --disk disk.ndd   # cartridge and disk
+relift build && relift run
+```
+
 Code on the disk is lifted ahead of time like the cartridge's. The analysis
 takes the disk's ROM area in LBA order (from LBA 24) as one more code source.
 It runs the same region scan, `JAL` link-address vote, segment tables,

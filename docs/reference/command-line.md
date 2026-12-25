@@ -241,7 +241,7 @@ Import a supported executable, library or console input into a project.
 
 Executables include supported Linux ELF, Windows PE, macOS Mach-O and WebAssembly inputs. Library import uses --as library with an explicit --abi interface. Support depends on the source platform, input format and runtime interfaces; import is not a compatibility guarantee.
 
-For Switch, the input is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file. A GameCube disc is imported into the cache with its DOL and apploader. For Wii, supply an extracted game partition or an RVZ/WIA with plaintext partition data.
+For Switch, the input is a .nup file, or a directory holding base/{exefs,romfs}, updates/<version>/{exefs,romfs} and dlc/<title id>/<index>/romfs (or exefs/ and romfs/ directly). The romfs is not extracted: a .nup's is read in place (keep the .nup where it is), a tree's becomes one image file. Encrypted dumps are refused: convert them with a separate tool first. A Game Boy or Game Boy Color cartridge ROM (.gb, .gbc) is imported as it is; its battery save stays next to it as a .sav file. A GameCube disc is imported into the cache with its DOL and apploader. A Nintendo 64 cartridge ROM is imported as it is; a 64DD disk image (.ndd, .d64 or a physical image) is imported as a disk-only title, and `--disk` adds one to a cartridge ROM. No 64DD IPL is read or needed. For Wii, supply an extracted game partition or an RVZ/WIA with plaintext partition data.
 
 Usage: relift import [OPTIONS] <INPUT>
 
@@ -273,6 +273,9 @@ Options:
           Add one JSON line to stderr per progress event, alongside diagnostics
           
           [possible values: json]
+
+      --disk <DISK>
+          For a Nintendo 64 cartridge ROM: a 64DD disk image (.ndd, .d64 or the physical image) that the title also uses. A disk given as INPUT alone is a disk-only title
 
       --update <VERSION|base>
           The update version to apply, or `base` for the base alone (default: the newest update)

@@ -165,12 +165,14 @@ fn main() -> ExitCode {
             replace_system_data,
             sysroot,
             extra,
+            disk,
             ..
         } => relift::import::run(
             &settings,
             relift::import::Source {
                 path: dump,
                 guest: guest.as_deref(),
+                disk: disk.as_deref(),
             },
             update.as_deref(),
             program.as_deref(),

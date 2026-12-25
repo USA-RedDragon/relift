@@ -3253,7 +3253,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("mods/preview.rs", 6),
     ("mods/stage.rs", 4),
     ("mods/user.rs", 3),
-    ("n64.rs", 54),
+    ("n64.rs", 40),
     ("n64_picture.rs", 20),
     ("nds.rs", 83),
     ("parallel_rdp.rs", 4),

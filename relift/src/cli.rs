@@ -122,7 +122,10 @@ pub enum Command {
     /// separate tool first. A Game Boy or Game Boy Color
     /// cartridge ROM (.gb, .gbc) is imported as it is; its battery save
     /// stays next to it as a .sav file. A GameCube disc is imported into
-    /// the cache with its DOL and apploader. For Wii, supply an extracted
+    /// the cache with its DOL and apploader. A Nintendo 64 cartridge ROM is
+    /// imported as it is; a 64DD disk image (.ndd, .d64 or a physical
+    /// image) is imported as a disk-only title, and `--disk` adds one to a
+    /// cartridge ROM. No 64DD IPL is read or needed. For Wii, supply an extracted
     /// game partition or an RVZ/WIA with plaintext partition data.
     Import {
         /// Import an AArch64 ELF shared object or x64 PE DLL as a library.
@@ -140,6 +143,11 @@ pub enum Command {
         /// A supported executable, library or decrypted console input.
         #[arg(value_name = "INPUT")]
         dump: PathBuf,
+        /// For a Nintendo 64 cartridge ROM: a 64DD disk image (.ndd, .d64 or
+        /// the physical image) that the title also uses. A disk given as
+        /// INPUT alone is a disk-only title.
+        #[arg(long, value_name = "DISK")]
+        disk: Option<PathBuf>,
         /// The update version to apply, or `base` for the base alone
         /// (default: the newest update).
         #[arg(long, value_name = "VERSION|base")]

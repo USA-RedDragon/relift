@@ -580,21 +580,23 @@ pub fn sms_document(name: &str, platform: &str, settings: Vec<Setting>, ports: &
 #[must_use]
 pub fn n64_document(
     name: &str,
-    rom: &relift_n64_formats::Rom,
+    rom: Option<&relift_n64_formats::Rom>,
     settings: Vec<Setting>,
     picture: &[String],
     ports: &PortSet,
 ) -> Info {
-    let h = rom.header();
     let mut info = Info::new(crate::cli::VERSION);
     info.identity.platform = "n64".into();
-    info.identity.title_id = Some(
-        h.game_id
-            .iter()
-            .map(|b| relift_n64_formats::Header::printable(*b))
-            .collect(),
-    );
-    info.identity.version = Some(h.version.to_string());
+    if let Some(rom) = rom {
+        let h = rom.header();
+        info.identity.title_id = Some(
+            h.game_id
+                .iter()
+                .map(|b| relift_n64_formats::Header::printable(*b))
+                .collect(),
+        );
+        info.identity.version = Some(h.version.to_string());
+    }
     info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
     info.identity.default_language = info.identity.first_language();
     info.save = Save {
