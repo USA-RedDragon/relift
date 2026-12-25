@@ -1,10 +1,13 @@
-//! PE32+ images (Windows executables and DLLs) as their loader sees them:
-//! headers, sections at their relative virtual addresses, and the data
-//! directories a lifter or an image writer needs (imports, delay imports,
-//! exports, base relocations, TLS, the exception table, resources).
+//! PE32 and PE32+ images (Windows executables and DLLs) as their loader
+//! sees them: headers, sections at their relative virtual addresses, and
+//! the data directories a lifter or an image writer needs (imports, delay
+//! imports, exports, base relocations, TLS, the exception table, the
+//! `/SAFESEH` handler table, resources).
 //!
-//! Only 64-bit images are read. Addresses are relative to the image base
-//! (RVAs) unless a field says it is a virtual address.
+//! A 32-bit (PE32) image's pointer-sized fields (the image base, import
+//! thunks, TLS addresses, the stack and heap sizes) are read as 32-bit
+//! values and widened. Addresses are relative to the image base (RVAs)
+//! unless a field says it is a virtual address.
 
 use crate::{Error, err};
 
@@ -12,6 +15,12 @@ use crate::{Error, err};
 pub const MACHINE_AMD64: u16 = 0x8664;
 /// `IMAGE_FILE_MACHINE_ARM64`.
 pub const MACHINE_ARM64: u16 = 0xAA64;
+/// `IMAGE_FILE_MACHINE_I386`.
+pub const MACHINE_I386: u16 = 0x014C;
+/// `IMAGE_REL_BASED_HIGHLOW`: a 32-bit address.
+pub const REL_HIGHLOW: u8 = 3;
+/// `IMAGE_REL_BASED_DIR64`: a 64-bit address.
+pub const REL_DIR64: u8 = 10;
 /// `IMAGE_FILE_DLL` in the file header's characteristics.
 pub const FILE_DLL: u16 = 0x2000;
 /// `IMAGE_SCN_CNT_CODE`.
@@ -688,11 +697,14 @@ fn arm64x_blocks(b: &[u8], out: &mut Vec<Arm64xReloc>) {
     }
 }
 
-/// A PE32+ image.
+/// A PE32 or PE32+ image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pe {
     /// `IMAGE_FILE_MACHINE_*`.
     pub machine: u16,
+    /// Whether the optional header is PE32 (32-bit pointers) rather than
+    /// PE32+.
+    pub pe32: bool,
     /// The file header's characteristics.
     pub characteristics: u16,
     /// The preferred base.
@@ -744,11 +756,12 @@ pub fn is_pe(bytes: &[u8]) -> bool {
 }
 
 impl Pe {
-    /// Reads a PE32+ image.
+    /// Reads a PE32 or PE32+ image.
     ///
     /// # Errors
     ///
-    /// Not a PE file, not PE32+, or a header points outside the file.
+    /// Not a PE file, neither PE32 nor PE32+, or a header points outside
+    /// the file.
     pub fn parse(b: &[u8]) -> Result<Pe, Error> {
         let bad = || Error("truncated PE header".into());
         if !is_pe(b) {
@@ -763,29 +776,40 @@ impl Pe {
         let opt = fh + 20;
         let st = opt.checked_add(opt_size).ok_or_else(bad)?;
         let header = b.get(opt..st).ok_or_else(bad)?;
-        if u16_at(header, 0) != Some(0x20B) {
-            return err("not a PE32+ (64-bit) image");
-        }
+        let pe32 = match u16_at(header, 0) {
+            Some(0x20B) => false,
+            Some(0x10B) => true,
+            _ => return err("neither a PE32 nor a PE32+ image"),
+        };
+        let word = |o: usize| -> Option<u64> {
+            if pe32 {
+                u32_at(header, o).map(u64::from)
+            } else {
+                u64_at(header, o)
+            }
+        };
         let entry = u32_at(header, 16).ok_or_else(bad)?;
-        let image_base = u64_at(header, 24).ok_or_else(bad)?;
+        let image_base = if pe32 { word(28) } else { word(24) }.ok_or_else(bad)?;
         let section_alignment = u32_at(header, 32).ok_or_else(bad)?;
         let file_alignment = u32_at(header, 36).ok_or_else(bad)?;
         let size_of_image = u32_at(header, 56).ok_or_else(bad)?;
         let size_of_headers = u32_at(header, 60).ok_or_else(bad)?;
         let subsystem = u16_at(header, 68).ok_or_else(bad)?;
         let dll_characteristics = u16_at(header, 70).ok_or_else(bad)?;
+        let size = if pe32 { 4 } else { 8 };
         let mut stack_heap = [0u64; 4];
         for (i, v) in stack_heap.iter_mut().enumerate() {
-            *v = u64_at(header, 72 + 8 * i).ok_or_else(bad)?;
+            *v = word(72 + size * i).ok_or_else(bad)?;
         }
-        let ndirs = u32_at(header, 108).ok_or_else(bad)? as usize;
-        if ndirs > (header.len() - 112) / 8 {
+        let dirs_at = 72 + 4 * size + 8;
+        let ndirs = u32_at(header, dirs_at - 4).ok_or_else(bad)? as usize;
+        if ndirs > (header.len() - dirs_at) / 8 {
             return Err(bad());
         }
         let mut dirs = Vec::with_capacity(16);
         for i in 0..16 {
             if i < ndirs {
-                let o = 112 + 8 * i;
+                let o = dirs_at + 8 * i;
                 dirs.push((
                     u32_at(header, o).ok_or_else(bad)?,
                     u32_at(header, o + 4).ok_or_else(bad)?,
@@ -826,6 +850,7 @@ impl Pe {
         let hsize = (size_of_headers as usize).min(b.len());
         Ok(Pe {
             machine,
+            pe32,
             characteristics,
             image_base,
             size_of_image,
@@ -884,6 +909,25 @@ impl Pe {
         u64_at(self.at(rva)?, 0)
     }
 
+    /// The size of a pointer in the image: 4 for PE32, 8 for PE32+.
+    pub fn ptr_size(&self) -> u32 {
+        if self.pe32 { 4 } else { 8 }
+    }
+
+    /// The offset of the image base field in [`Pe::headers`].
+    pub fn image_base_offset(&self) -> usize {
+        self.opt_offset + if self.pe32 { 28 } else { 24 }
+    }
+
+    /// The pointer-sized value at `rva`, widened to 64 bits.
+    pub fn ptr_rva(&self, rva: u32) -> Option<u64> {
+        if self.pe32 {
+            self.u32_rva(rva).map(u64::from)
+        } else {
+            self.u64_rva(rva)
+        }
+    }
+
     fn str_rva(&self, rva: u32) -> Option<String> {
         let b = self.at(rva)?;
         let n = b.iter().position(|&c| c == 0)?;
@@ -898,14 +942,16 @@ impl Pe {
     fn thunk_list(&self, lookup: u32, iat: u32) -> Vec<ImportEntry> {
         let mut out = Vec::new();
         let first = if lookup != 0 { lookup } else { iat };
+        let step = self.ptr_size();
+        let ordinal = 1u64 << (8 * step - 1);
         for i in 0u32.. {
-            let Some(v) = self.u64_rva(first + 8 * i) else {
+            let Some(v) = self.ptr_rva(first + step * i) else {
                 break;
             };
             if v == 0 {
                 break;
             }
-            let name = if v >> 63 != 0 {
+            let name = if v & ordinal != 0 {
                 ImportName::Ordinal((v & 0xFFFF) as u16)
             } else {
                 let r = (v & 0x7FFF_FFFF) as u32;
@@ -913,7 +959,7 @@ impl Pe {
                 ImportName::Name(hint, self.str_rva(r + 2).unwrap_or_default())
             };
             out.push(ImportEntry {
-                iat: iat + 8 * i,
+                iat: iat + step * i,
                 name,
             });
         }
@@ -1044,13 +1090,14 @@ impl Pe {
         if rva == 0 {
             return None;
         }
-        let q = |o| self.u64_rva(rva + o).unwrap_or(0);
-        let callbacks_va = q(24);
+        let p = self.ptr_size();
+        let q = |i: u32| self.ptr_rva(rva + p * i).unwrap_or(0);
+        let callbacks_va = q(3);
         let mut callbacks = Vec::new();
         if callbacks_va != 0 {
             let r = self.rva_of(callbacks_va);
             for i in 0u32..256 {
-                match self.u64_rva(r + 8 * i) {
+                match self.ptr_rva(r + p * i) {
                     Some(0) | None => break,
                     Some(v) => callbacks.push(v),
                 }
@@ -1058,13 +1105,36 @@ impl Pe {
         }
         Some(Tls {
             start: q(0),
-            end: q(8),
-            index: q(16),
+            end: q(1),
+            index: q(2),
             callbacks_va,
             callbacks,
-            zero_fill: self.u32_rva(rva + 32).unwrap_or(0),
-            characteristics: self.u32_rva(rva + 36).unwrap_or(0),
+            zero_fill: self.u32_rva(rva + 4 * p).unwrap_or(0),
+            characteristics: self.u32_rva(rva + 4 * p + 4).unwrap_or(0),
         })
+    }
+
+    /// The `/SAFESEH` table of a 32-bit image's load configuration: the
+    /// RVAs of the only functions the system's dispatcher accepts as SEH
+    /// handlers (`SEHandlerTable`, `SEHandlerCount`). `None` when the image
+    /// is not PE32 or its load configuration has no table, which the
+    /// dispatcher reads as "any handler in the image".
+    pub fn safe_seh_handlers(&self) -> Option<Vec<u32>> {
+        let (rva, _) = self.dirs[dir::LOAD_CONFIG];
+        if !self.pe32 || rva == 0 {
+            return None;
+        }
+        let size = self.u32_rva(rva)?;
+        if size < 0x48 {
+            return None;
+        }
+        let table = self.u32_rva(rva + 0x40)?;
+        let count = self.u32_rva(rva + 0x44)?;
+        if table == 0 || count > 0x10_0000 {
+            return None;
+        }
+        let at = self.rva_of(u64::from(table));
+        (0..count).map(|i| self.u32_rva(at + 4 * i)).collect()
     }
 
     /// The exception table. For an image whose table holds ARM64 entries
@@ -1549,6 +1619,140 @@ mod tests {
         put32(&mut f, 0x2404, 12);
         put32(&mut f, 0x2408, 0x0000_A050);
         f
+    }
+
+    /// A minimal PE32 (i386) image at base 0x40_0000: one code section with
+    /// `ret`, an import of `k.dll!F` and one by ordinal 7, a TLS directory
+    /// with one callback, a `/SAFESEH` table naming one handler and one
+    /// `HIGHLOW` base relocation.
+    pub(crate) fn tiny32() -> Vec<u8> {
+        let mut f = vec![0u8; 0xC00];
+        f[0] = b'M';
+        f[1] = b'Z';
+        f[0x3C] = 0x80;
+        f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let fh = 0x84;
+        f[fh..fh + 2].copy_from_slice(&MACHINE_I386.to_le_bytes());
+        f[fh + 2..fh + 4].copy_from_slice(&2u16.to_le_bytes());
+        f[fh + 16..fh + 18].copy_from_slice(&224u16.to_le_bytes());
+        f[fh + 18..fh + 20].copy_from_slice(&0x0102u16.to_le_bytes());
+        let o = fh + 20;
+        f[o..o + 2].copy_from_slice(&0x10Bu16.to_le_bytes());
+        f[o + 16..o + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 28..o + 32].copy_from_slice(&0x40_0000u32.to_le_bytes());
+        f[o + 32..o + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 36..o + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 56..o + 60].copy_from_slice(&0x3000u32.to_le_bytes());
+        f[o + 60..o + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 68..o + 70].copy_from_slice(&3u16.to_le_bytes());
+        f[o + 72..o + 76].copy_from_slice(&0x20_0000u32.to_le_bytes());
+        f[o + 76..o + 80].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 92..o + 96].copy_from_slice(&16u32.to_le_bytes());
+        let d = |f: &mut Vec<u8>, i: usize, rva: u32, size: u32| {
+            f[o + 96 + 8 * i..o + 100 + 8 * i].copy_from_slice(&rva.to_le_bytes());
+            f[o + 100 + 8 * i..o + 104 + 8 * i].copy_from_slice(&size.to_le_bytes());
+        };
+        d(&mut f, dir::IMPORT, 0x2000, 40);
+        d(&mut f, dir::TLS, 0x2200, 24);
+        d(&mut f, dir::BASERELOC, 0x2400, 12);
+        d(&mut f, dir::LOAD_CONFIG, 0x2500, 0x48);
+        let st = o + 224;
+        let sec = |f: &mut Vec<u8>, i: usize, name: &[u8], rva: u32, off: u32, ch: u32| {
+            let s = st + 40 * i;
+            f[s..s + name.len()].copy_from_slice(name);
+            f[s + 8..s + 12].copy_from_slice(&0x1000u32.to_le_bytes());
+            f[s + 12..s + 16].copy_from_slice(&rva.to_le_bytes());
+            f[s + 16..s + 20]
+                .copy_from_slice(&(if i == 0 { 0x200u32 } else { 0x800 }).to_le_bytes());
+            f[s + 20..s + 24].copy_from_slice(&off.to_le_bytes());
+            f[s + 36..s + 40].copy_from_slice(&ch.to_le_bytes());
+        };
+        sec(
+            &mut f,
+            0,
+            b".text",
+            0x1000,
+            0x200,
+            SCN_CODE | SCN_EXEC | SCN_READ,
+        );
+        sec(&mut f, 1, b".rdata", 0x2000, 0x400, SCN_READ | SCN_WRITE);
+        f[0x200] = 0xC3;
+        f[0x201] = 0xC3;
+        let put32 = |f: &mut Vec<u8>, rva: u32, v: u32| {
+            let a = (rva - 0x2000 + 0x400) as usize;
+            f[a..a + 4].copy_from_slice(&v.to_le_bytes());
+        };
+        let puts = |f: &mut Vec<u8>, rva: u32, s: &[u8]| {
+            let a = (rva - 0x2000 + 0x400) as usize;
+            f[a..a + s.len()].copy_from_slice(s);
+        };
+        put32(&mut f, 0x2000, 0x2040);
+        put32(&mut f, 0x2000 + 12, 0x2060);
+        put32(&mut f, 0x2000 + 16, 0x2050);
+        put32(&mut f, 0x2040, 0x2070);
+        put32(&mut f, 0x2044, 0x8000_0007);
+        put32(&mut f, 0x2050, 0x2070);
+        put32(&mut f, 0x2054, 0x8000_0007);
+        puts(&mut f, 0x2060, b"k.dll\0");
+        puts(&mut f, 0x2072, b"F\0");
+        put32(&mut f, 0x2200, 0x40_2280);
+        put32(&mut f, 0x2204, 0x40_2288);
+        put32(&mut f, 0x2208, 0x40_2290);
+        put32(&mut f, 0x220C, 0x40_22A0);
+        put32(&mut f, 0x2210, 0x10);
+        put32(&mut f, 0x22A0, 0x40_1001);
+        put32(&mut f, 0x2400, 0x2000);
+        put32(&mut f, 0x2404, 12);
+        put32(&mut f, 0x2408, 0x0000_3050);
+        put32(&mut f, 0x2500, 0x48);
+        put32(&mut f, 0x2540, 0x40_2560);
+        put32(&mut f, 0x2544, 1);
+        put32(&mut f, 0x2560, 0x1001);
+        f
+    }
+
+    #[test]
+    fn reads_every_directory_of_a_small_pe32_image() {
+        let pe = Pe::parse(&tiny32()).expect("parses");
+        assert!(pe.pe32);
+        assert_eq!(pe.ptr_size(), 4);
+        assert_eq!(pe.machine, MACHINE_I386);
+        assert_eq!(pe.image_base, 0x40_0000);
+        assert_eq!(pe.image_base_offset(), pe.opt_offset + 28);
+        assert_eq!(pe.entry, 0x1000);
+        assert_eq!(pe.stack_heap[..2], [0x20_0000, 0x1000]);
+        assert_eq!(pe.dirs[dir::BASERELOC], (0x2400, 12));
+        let imp = pe.imports();
+        assert_eq!(imp.len(), 1);
+        assert_eq!(imp[0].dll, "k.dll");
+        assert_eq!(imp[0].entries.len(), 2);
+        assert_eq!(imp[0].entries[0].iat, 0x2050);
+        assert_eq!(imp[0].entries[0].name, ImportName::Name(0, "F".into()));
+        assert_eq!(imp[0].entries[1].iat, 0x2054);
+        assert_eq!(imp[0].entries[1].name, ImportName::Ordinal(7));
+        let tls = pe.tls().expect("tls");
+        assert_eq!(tls.start, 0x40_2280);
+        assert_eq!(tls.index, 0x40_2290);
+        assert_eq!(tls.callbacks, vec![0x40_1001]);
+        assert_eq!(tls.zero_fill, 0x10);
+        assert_eq!(pe.relocations(), vec![(0x2050, REL_HIGHLOW)]);
+        assert_eq!(pe.safe_seh_handlers(), Some(vec![0x1001]));
+        assert!(pe.runtime_functions().is_empty());
+    }
+
+    #[test]
+    fn a_pe32_plus_image_has_no_safeseh_table() {
+        let pe = Pe::parse(&tiny()).expect("parses");
+        assert!(!pe.pe32);
+        assert_eq!(pe.safe_seh_handlers(), None);
+        assert_eq!(pe.image_base_offset(), pe.opt_offset + 24);
+    }
+
+    #[test]
+    fn an_unknown_optional_header_magic_is_refused() {
+        let mut f = tiny32();
+        f[0x98..0x9A].copy_from_slice(&0x107u16.to_le_bytes());
+        assert!(Pe::parse(&f).is_err());
     }
 
     #[test]
