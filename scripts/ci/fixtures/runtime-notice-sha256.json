@@ -168,6 +168,9 @@
     "MAME MOS 6526 CIA": {
       "runtime/chips/cia/NOTICE": "cae8e574ff0987028f2511b7b93858304adf5c11b2b0f8110abd50f474114af7"
     },
+    "MAME Commodore 64H156 gate array": {
+      "runtime/chips/gcr1541/NOTICE": "4187df30d452972becd7748e2edce239bf12a8076e8b09ecb70c98f9cdaec8ed"
+    },
     "MAME MOS 6566 VIC-II": {
       "runtime/chips/vic2/NOTICE": "dd8d76f6b6a449a250f45f85721e54618c1e657ba358119b6840f2ac13b04576"
     },
