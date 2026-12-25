@@ -92,6 +92,9 @@ relift-sms = { path = "guests/sms/guest" }
 relift-sms-analyze = { path = "guests/sms/analyze" }
 relift-sms-formats = { path = "guests/sms/formats" }
 relift-lynx-formats = { path = "guests/lynx/formats" }
+relift-trs80-formats = { path = "guests/trs80/formats" }
+relift-samcoupe-formats = { path = "guests/samcoupe/formats" }
+relift-enterprise-formats = { path = "guests/enterprise/formats" }
 relift-jaguar-formats = { path = "guests/jaguar/formats" }
 relift-pce-formats = { path = "guests/pce/formats" }
 relift-emit = { path = "core/emit" }

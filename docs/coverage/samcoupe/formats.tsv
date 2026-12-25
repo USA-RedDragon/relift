@@ -1,0 +1,25 @@
+# title: SAM Coupé disk and file formats
+# source: SAMdisk (MIT) src/types/mgt.cpp, sad.cpp, sbt.cpp and include/SAMCoupe.h, and mgtdisklib (MIT), Simon Owen, retrieved 2026-12-25; the SAM Technical Manual's DOS file header as quoted there (facts only)
+# scope: The disk image containers relift reads, the SAMDOS/MasterDOS/BDOS directory, file headers and chains, the boot sector and SBT files. EDSK and TZX images of SAM media come through the shared CPCEMU DSK and TZX readers once they are on main; ROM images are identified, never shipped.
+id	name	group
+mgt.image	MGT image: 80 tracks, 2 sides interleaved, 10 x 512-byte sectors	Disk images
+img.image	IMG image: side 0 then side 1	Disk images
+sad.header	SAD 22-byte header (signature, sides, tracks, sectors, size/64)	Disk images
+sad.image	SAD sector data	Disk images
+edsk.image	Extended DSK image of a SAM disk	Disk images
+dir.entry	256-byte directory entry: type, name, sectors, first sector, sector map	Directory
+dir.samdos	SAMDOS directory of 4 tracks	Directory
+dir.masterdos	MasterDOS label and extra directory tracks	Directory
+dir.bdos	BDOS signature and label	Directory
+dir.subdir	MasterDOS subdirectory entries (type 21)	Directory
+file.header	9-byte file header (type, length, offset, pages, start page)	Files
+file.chain	Sector chain: 510 data bytes and the next track/sector	Files
+file.code	CODE: start, length and execution address	Files
+file.basic	SAM BASIC: length and auto-run line	Files
+file.zx	Spectrum (+D) file types: length, start, execution	Files
+file.screen	SCREEN$ with its mode	Files
+file.compressed	MasterDOS compressed save modes 2 and 3	Files
+boot.signature	BOOT signature at byte 256 of track 4 sector 1	Boot
+sbt.file	SBT bootable code file loaded at 0x8000	Boot
+tape.wav	SAM ROM tape loading from audio	Tape
+tape.tzx	TZX images of SAM tapes	Tape

@@ -1,0 +1,35 @@
+# title: TRS-80 Model I, III and 4 files: CMD load modules, CAS cassette images, JV1, JV3 and DMK disk images
+# source: trs-80.com tape and file format pages (https://www.trs-80.com/sub-tips-file-formats.htm), the Radio Shack TRS-80 Technical Reference Handbook cassette chapter, and MAME (BSD-3-Clause, facts only) src/lib/formats/trs_cas.cpp, src/lib/formats/trs80_dsk.cpp, src/lib/formats/dmk_dsk.cpp and src/mame/trs/trs80_quik.cpp at master, retrieved 2026-12-24
+# scope: the record types of a CMD file, the cassette speeds and tape layouts, the JV1 geometry, the JV3 header entries and flags, the DMK header, pointer table and fields, and the CRC and machine guess shared by them. Left out: HFE, IMD and TD0 images, hard disk images (HDV), and the DMK real-disk specification file (no track data)
+id	name	group
+cmd.load	CMD load block (type 01, lengths 0-2 = 256-258)	Formats
+cmd.transfer	CMD transfer address (type 02)	Formats
+cmd.module	CMD load module header name (type 05)	Formats
+cmd.pds	CMD partitioned data set records (types 04, 06, 0C, 0E)	Formats
+cmd.patch	CMD patch name header (type 07)	Formats
+cmd.isam	CMD ISAM directory entry and end (types 08, 0A)	Formats
+cmd.yanked	CMD yanked load block (type 10)	Formats
+cmd.copyright	CMD copyright block (type 1F)	Formats
+cmd.comment	CMD other record types skipped by length	Formats
+cmd.memory	CMD merged memory image of the load blocks	Formats
+cas.low	CAS 250/500 baud: zero leader, A5 sync, unframed bytes	Tape images
+cas.high	CAS 1500 baud: 55 leader, 7F sync, start-bit framed bytes	Tape images
+cas.unaligned	CAS bit streams not aligned to the file's bytes	Tape images
+cas.system	CAS SYSTEM tape: 55, name, 3C blocks with checksum, 78 entry	Tape images
+cas.basic	CAS BASIC tape: D3 D3 D3 and a one-character name	Tape images
+cas.source	CAS editor/assembler source tape: D3 and a six-character name	Tape images
+cas.level1	CAS Level I tape: big-endian start and end, data, checksum	Tape images
+jv1.geometry	JV1: 256-byte sectors, 10 per track, one side, single density	Disk images
+jv1.directory	JV1: directory track 17 read with the deleted data mark	Disk images
+jv3.header	JV3: 2901 three-byte entries and the write-protect byte	Disk images
+jv3.size	JV3: size code xor 1 for used entries, xor 2 for free ones	Disk images
+jv3.flags	JV3: density, DAM, side, CRC error and non-IBM flags	Disk images
+jv3.second	JV3: a second header block after the data of the first	Disk images
+dmk.header	DMK: 16-byte header, write protect, tracks, track length, options	Disk images
+dmk.realdisk	DMK: the 12345678 real-disk flag	Disk images
+dmk.idam	DMK: 64 IDAM pointers with the density bit and 14-bit offset	Disk images
+dmk.fm	DMK: single density bytes stored twice or once by option	Disk images
+dmk.fields	DMK: ID fields and data fields with the F8-FB marks	Disk images
+disk.crc	CRC-16-CCITT of ID and data fields (A1 A1 A1 for MFM)	Disk images
+disk.lookup	Sector lookup by track, side and sector	Disk images
+machine.guess	Model I, III or 4 guess from speed, density and load address	Formats

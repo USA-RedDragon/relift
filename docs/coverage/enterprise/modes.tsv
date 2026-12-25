@@ -1,0 +1,29 @@
+# title: Enterprise 64/128 hardware: CPU, Nick video, Dave sound and memory, input, EXOS and EXDOS
+# source: Enterprise Technical Description (1985), EXOS 2.1 Kernel Specification and MAME's BSD-3 nick.cpp, dave.cpp and exdos.cpp as facts, retrieved 2026-12-25
+# scope: Every part of the machine a program can reach. Nothing is handled yet: there is no Enterprise runtime or guest, so every row reads missing until the code lands.
+id	name	group
+cpu.z80	Z80A at 4 MHz, lifted ahead of time	CPU
+cpu.wait	Nick wait states on video RAM and Dave's optional wait states (port BF)	CPU
+nick.lpt	Line parameter table: scanlines, mode, margins, line data pointers (ports 82, 83)	Graphics
+nick.vsync	VSYNC lines	Graphics
+nick.pixel	PIXEL mode	Graphics
+nick.lpixel	LPIXEL mode	Graphics
+nick.attribute	ATTRIBUTE mode	Graphics
+nick.ch256	CH256 character mode	Graphics
+nick.ch128	CH128 character mode	Graphics
+nick.ch64	CH64 character mode	Graphics
+nick.colours	2, 4, 16 and 256 colour modes, the palette and FIXBIAS (port 80)	Graphics
+nick.border	Border colour (port 81)	Graphics
+nick.vint	Video interrupt from the LPT	Graphics
+dave.tone	Three tone channels with ring modulation and filters (ports A0-A5)	Audio
+dave.noise	Noise channel and polynomial counters (port A6)	Audio
+dave.dac	Stereo 6-bit amplitude and D/A mode (ports A7-AB)	Audio
+dave.int	1 Hz, 50 Hz/1 kHz/tone and external interrupts (ports A7, B4)	Hardware
+dave.paging	Four 16 KB page registers selecting 256 segments (ports B0-B3)	Hardware
+input.keyboard	Keyboard matrix rows through port B5, read at B5	Input
+input.joystick	Internal joystick and external joysticks (port B6)	Input
+io.tape	Cassette motor, level and input (port B5, B6)	Hardware
+io.printer	Printer and serial/network (port B6, B7)	Hardware
+fdc.wd1770	EXDOS WD1770/1772 and drive select (ports 10-13, 18)	Hardware
+exos.hle	EXOS function calls (RST 30h) without a user ROM	System software
+exos.devices	EXOS devices: VIDEO, KEYBOARD, EDITOR, SOUND, TAPE, DISK	System software

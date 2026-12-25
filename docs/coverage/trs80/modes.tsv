@@ -1,0 +1,38 @@
+# title: TRS-80 Model I, III and 4 modes and behaviors: video, keyboard, cassette, floppy, real-time clock, interrupts, memory maps, sound
+# source: Radio Shack TRS-80 Micro Computer Technical Reference Handbook (Model I), the TRS-80 Model III and Model 4 Technical Reference Manuals (facts only), and MAME (BSD-3-Clause, facts only) src/mame/trs/trs80.cpp, trs80m3.cpp and trs80_m.cpp at master, retrieved 2026-12-24
+# scope: the machine behaviors a program sees through the registers of registers.tsv, one row per mode. Left out: the Model II, 12 and 16, the Model 4P boot, third-party graphics and memory add-ons, and the printer and RS-232 line timing
+id	name	group
+video.64x16	64x16 text	Video
+video.32x16	32x16 wide characters	Video
+video.80x24	Model 4 80x24 text	Video
+video.40x24	Model 4 40x24 wide characters	Video
+video.inverse	Model 4 inverse video	Video
+video.altchars	Model III/4 alternate character set	Video
+video.blocks	2x3 block graphics characters 80-BF	Video
+video.lowercase	Lower case (Model I modification; Model III/4 standard)	Video
+video.chargen	Character generator ROM glyphs	Video
+keyboard.matrix	Keyboard matrix read through 3800-3BFF	Keyboard
+keyboard.shift	Shift and the Model 4 control, caps and function keys	Keyboard
+cassette.250	Level I 250 baud cassette	Cassette
+cassette.500	Level II 500 baud cassette	Cassette
+cassette.1500	Model III/4 1500 baud cassette	Cassette
+cassette.motor	Cassette motor relay	Cassette
+cassette.sound	Cassette output used as sound	Sound
+fdc.sd	FD1771 / FD179x single density (FM)	Floppy
+fdc.dd	FD179x double density (MFM)	Floppy
+fdc.side	Second side select (Model III/4)	Floppy
+fdc.wait	Model III/4 FDC wait states (F4 bit 6)	Floppy
+fdc.irq	FDC interrupt on completion (NMI on Model III/4)	Floppy
+rtc.40	Model I 40 Hz heartbeat interrupt	Interrupts
+rtc.30	Model III 30 Hz heartbeat interrupt	Interrupts
+rtc.60	Model 4 60 Hz heartbeat interrupt	Interrupts
+irq.mask	Model III/4 interrupt mask and status	Interrupts
+nmi.reset	Reset button NMI	Interrupts
+map.model1	Model I memory map	Memory map
+map.model3	Model III memory map (Model 4 mode 0)	Memory map
+map.model4.1	Model 4 memory map 1: ROM out, video and keyboard at 3800	Memory map
+map.model4.2	Model 4 memory map 2: 64K RAM, video and keyboard at F400	Memory map
+map.model4.3	Model 4 memory map 3: all RAM	Memory map
+map.bank	Model 4 128K upper bank select	Memory map
+cpu.speed	Model 4 2 MHz / 4 MHz clock	Memory map
+sound.port90	Model 4 one-bit sound port	Sound

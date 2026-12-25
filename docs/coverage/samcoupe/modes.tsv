@@ -1,0 +1,29 @@
+# title: SAM Coupé hardware: CPU, ASIC video modes, sound, input, memory paging and I/O ports
+# source: SAM Coupé Technical Manual (MGT, 1989) and MAME's BSD-3 notes as facts; port numbers and modes as documented there, retrieved 2026-12-25
+# scope: Every part of the machine a program can reach. Nothing is handled yet: there is no SAM runtime or guest, so every row reads missing until the code lands.
+id	name	group
+cpu.z80b	Z80B at 6 MHz, lifted ahead of time	CPU
+cpu.contention	ASIC memory contention outside the border	CPU
+cpu.interrupts	Frame, line, MIDI in and MIDI out interrupts (port 249 status)	CPU
+video.mode1	Mode 1: Spectrum layout, 256x192 with 32x24 attributes	Graphics
+video.mode2	Mode 2: 256x192 with 32x192 attributes	Graphics
+video.mode3	Mode 3: 512x192, 4 colours	Graphics
+video.mode4	Mode 4: 256x192, 16 colours	Graphics
+video.clut	16 CLUT entries from 128 colours (ports 248 + 0xF0..)	Graphics
+video.border	Border colour and screen off (port 254)	Graphics
+video.line	Line interrupt register (port 249)	Graphics
+video.hpen	HPEN and LPEN position registers	Graphics
+audio.saa1099	SAA1099: 6 tone, 2 noise, 2 envelope generators (ports 255, 511)	Audio
+audio.beeper	Beeper through port 254 bit 4	Audio
+input.keyboard	Keyboard matrix through ports 254 and 249 high bytes	Input
+input.joystick	Two joysticks on the keyboard matrix	Input
+input.mouse	SAM mouse on port 254 high read	Input
+mem.lmpr	LMPR (port 250): low memory page, ROM 0 off, write protect	Hardware
+mem.hmpr	HMPR (port 251): high memory page, ROM 1 on, external memory	Hardware
+mem.vmpr	VMPR (port 252): screen page and mode	Hardware
+mem.ext	External 1 MB memory paging (ports 128, 129)	Hardware
+fdc.vl1772	VL1772 floppy controller, drive 1 (ports 224-231) and drive 2 (240-247)	Hardware
+io.tape	Tape EAR/MIC through port 254	Hardware
+io.midi	MIDI in and out (port 253)	Hardware
+io.printer	Printer port (232, 233)	Hardware
+rom.hle	ROM 3.0 entry points without a user ROM	System software

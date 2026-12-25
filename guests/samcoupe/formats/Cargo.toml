@@ -1,0 +1,18 @@
+[package]
+name = "relift-samcoupe-formats"
+description = "SAM Coupé disk formats: MGT, IMG and SAD images, the SAMDOS and MasterDOS directory, file chains and headers, the boot sector, and SBT bootable files; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

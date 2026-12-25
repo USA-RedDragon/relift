@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of samcoupe feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Z80
+area	kind	table	groups
+Hardware: CPU timing and interrupts	hardware	modes	CPU
+Graphics: ASIC video	gpu	modes	Graphics
+Audio: SAA1099 and beeper	audio	modes	Audio
+Input	input	modes	Input
+Hardware: memory, disk and I/O	hardware	modes	Hardware
+System software: ROM	os	modes	System software
+Disk and file formats	formats	formats	*
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80

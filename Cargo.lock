@@ -2655,6 +2655,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-enterprise-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-enterprise-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-enterprise-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-esp32-formats"
 version = "0.0.0"
 dependencies = [
@@ -3463,6 +3478,21 @@ name = "relift-sail"
 version = "0.0.0"
 
 [[package]]
+name = "relift-samcoupe-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-samcoupe-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-samcoupe-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-saturn-formats"
 version = "0.0.0"
 dependencies = [
@@ -3619,6 +3649,21 @@ name = "relift-testguest"
 version = "0.0.0"
 dependencies = [
  "relift-ir",
+]
+
+[[package]]
+name = "relift-trs80-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-trs80-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-trs80-formats",
+ "serde_json",
 ]
 
 [[package]]

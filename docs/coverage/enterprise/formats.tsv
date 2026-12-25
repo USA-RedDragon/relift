@@ -1,0 +1,26 @@
+# title: Enterprise 64/128 file and disk formats
+# source: EXOS 2.1 Kernel Specification, chapter 10 "Enterprise File Format & EXOS Loading Functions" (Intelligent Software), and the MS-DOS FAT12 on-disk layout EXDOS uses, retrieved 2026-12-25 (facts only)
+# scope: Every module type of the EXOS file format, the relocatable bit stream, and the FAT12 volumes of EXDOS disks. BASIC, editor and Lisp module bodies are language-specific and only located. ROM images are identified, never shipped.
+id	name	group
+exos.header	16-byte module header: zero, type, parameters, version	EXOS modules
+exos.ascii	Type 0: ASCII file	EXOS modules
+exos.rel	Type 2: user relocatable module, size and initialisation offset	EXOS modules
+exos.xbas	Type 3: multiple BASIC programs, located	EXOS modules
+exos.bas	Type 4: single BASIC program, located	EXOS modules
+exos.app	Type 5: new applications program loaded and started at 0x0100	EXOS modules
+exos.xabs	Type 6: absolute system extension loaded at 0xC00A	EXOS modules
+exos.xrel	Type 7: relocatable system extension	EXOS modules
+exos.edit	Type 8: editor document, located	EXOS modules
+exos.lisp	Type 9: Lisp memory image, located	EXOS modules
+exos.eof	Type 10: end of file module	EXOS modules
+reloc.byte	Relocatable stream: absolute byte	Relocatable stream
+reloc.word	Relocatable stream: relocatable word	Relocatable stream
+reloc.page	Relocatable stream: set and restore the run time page	Relocatable stream
+reloc.lc	Relocatable stream: set new location counter	Relocatable stream
+reloc.end	Relocatable stream: end of module	Relocatable stream
+fat.bpb	FAT12 boot sector parameters	EXDOS disks
+fat.media	Geometry from size and media byte without a boot sector	EXDOS disks
+fat.root	Root directory entries and volume label	EXDOS disks
+fat.chain	FAT12 cluster chains	EXDOS disks
+fat.subdir	Subdirectories	EXDOS disks
+tape.exos	EXOS cassette blocks	Tape

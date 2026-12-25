@@ -1,0 +1,18 @@
+[package]
+name = "relift-trs80-formats"
+description = "TRS-80 file formats: CMD load modules, CAS cassette images (500 and 1500 baud, SYSTEM, BASIC and Level I), JV1, JV3 and DMK disk images with sector lookup and CRC checks; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

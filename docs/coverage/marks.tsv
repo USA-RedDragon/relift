@@ -210,3 +210,17 @@ guests/a8/formats/src/cas.rs	coverage	a8/formats	cas.fuji cas.baud cas.data cas.
 guests/a8/formats/src/car.rs	coverage	a8/formats	car.header car.checksum car.size car.type.1 car.type.2 car.type.3 car.type.4 car.type.5 car.type.6 car.type.7 car.type.8 car.type.9 car.type.10 car.type.11 car.type.12 car.type.13 car.type.14 car.type.15 car.type.16 car.type.17 car.type.18 car.type.19 car.type.20 car.type.21 car.type.22 car.type.23 car.type.24 car.type.25 car.type.26 car.type.27 car.type.28 car.type.29 car.type.30 car.type.31 car.type.32 car.type.33 car.type.34 car.type.35 car.type.36 car.type.37 car.type.38 car.type.39 car.type.40 car.type.41 car.type.42 car.type.43 car.type.44 car.type.45 car.type.46 car.type.47 car.type.48 car.type.49 car.type.50 car.type.51 car.type.52 car.type.53 car.type.54 car.type.55 car.type.56 car.type.57 car.type.58 car.type.59 car.type.60 car.type.61 car.type.62 car.type.63 car.type.64 car.type.65 car.type.66 car.type.67 car.type.68 car.type.69 car.type.70 car.type.71 car.type.72 car.type.73 car.type.74 car.type.75 car.type.76 car.type.77 car.type.78 car.type.79 car.type.80 car.type.81 car.type.82 car.type.83 car.type.84 car.type.85 car.type.86 car.type.87 car.type.88 car.type.89 car.type.90 car.type.91 car.type.92 car.type.93 car.type.94 car.type.95 car.type.96 car.type.97 car.type.98 car.type.99 car.type.100 car.type.101 car.type.102 car.type.103 car.type.104 car.type.105 car.type.106 car.type.107 car.type.108 car.type.109 car.type.110 car.type.111 car.type.112 car.type.159 car.type.160 rom.size
 guests/a8/formats/src/atx.rs	coverage	a8/formats	atx.header atx.track atx.sectorlist atx.data atx.weak atx.extended atx.status atx.timing atx.duplicates
 guests/a8/formats/src/detect.rs	coverage	a8/formats	detect.magic detect.extension
+guests/samcoupe/formats/src/image.rs	coverage	samcoupe/formats	mgt.image img.image sad.header sad.image boot.signature
+guests/samcoupe/formats/src/dir.rs	coverage	samcoupe/formats	dir.entry dir.samdos dir.masterdos dir.bdos file.header file.chain file.code file.basic file.zx
+guests/samcoupe/formats/src/sbt.rs	coverage	samcoupe/formats	sbt.file
+guests/enterprise/formats/src/exos.rs	coverage	enterprise/formats	exos.header exos.ascii exos.rel exos.xbas exos.bas exos.app exos.xabs exos.xrel exos.edit exos.lisp exos.eof
+guests/enterprise/formats/src/reloc.rs	coverage	enterprise/formats	reloc.byte reloc.word reloc.page reloc.lc reloc.end
+guests/enterprise/formats/src/fat.rs	coverage	enterprise/formats	fat.bpb fat.media fat.root fat.chain
+guests/trs80/formats/src/cmd.rs	coverage	trs80/formats	cmd.load cmd.transfer cmd.module cmd.pds cmd.patch cmd.isam cmd.yanked cmd.copyright cmd.comment cmd.memory
+guests/trs80/formats/src/cas.rs	coverage	trs80/formats	cas.low cas.high cas.unaligned cas.system cas.basic cas.source cas.level1
+guests/trs80/formats/src/jv1.rs	coverage	trs80/formats	jv1.geometry jv1.directory
+guests/trs80/formats/src/jv3.rs	coverage	trs80/formats	jv3.header jv3.size jv3.flags jv3.second
+guests/trs80/formats/src/dmk.rs	coverage	trs80/formats	dmk.header dmk.realdisk dmk.idam dmk.fm dmk.fields
+guests/trs80/formats/src/crc.rs	coverage	trs80/formats	disk.crc
+guests/trs80/formats/src/disk.rs	coverage	trs80/formats	disk.lookup
+guests/trs80/formats/src/image.rs	coverage	trs80/formats	machine.guess

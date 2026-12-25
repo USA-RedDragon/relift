@@ -1,0 +1,18 @@
+[package]
+name = "relift-enterprise-formats"
+description = "Enterprise 64/128 formats: EXOS module headers and files of modules, the relocatable bit stream, and EXDOS FAT12 disk images with their boot sector, root directory and cluster chains; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

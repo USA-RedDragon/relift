@@ -61,6 +61,9 @@ cpus/z80	genesis	Z80 opcodes
 cpus/z80	segacd	Z80 opcodes	
 cpus/z80	neogeo	Z80 opcodes	
 cpus/z80	ngp	Z80 opcodes	
+cpus/z80	trs80	Z80 opcodes	
+cpus/z80	samcoupe	Z80 opcodes	
+cpus/z80	enterprise	Z80 opcodes	
 gpus/apigen	-		generator of the Vulkan forwarding tables, a tool
 gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture	
 gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper
@@ -103,6 +106,8 @@ guests/channelf/formats	channelf	Cartridge image
 guests/channelf/tools	-		command line tool over the formats crate
 guests/supervision/formats	supervision	Cartridge image	
 guests/supervision/tools	-		command line tool over the formats crate
+guests/enterprise/formats	enterprise	File and disk formats	
+guests/enterprise/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	
@@ -170,6 +175,8 @@ guests/ps3/guest	ps3	Cell PPE instructions
 guests/ps3/guest	ps3	Cell SPU instructions	
 guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only
 guests/psp/guest	psp	Allegrex instructions	
+guests/samcoupe/formats	samcoupe	Disk and file formats	
+guests/samcoupe/tools	-		command line tool over the formats crate
 guests/saturn/formats	-		disc image import, no spec table for Saturn yet
 guests/saturn/tools	-		command line tool over the disc formats crate
 guests/sms/analyze	-		function discovery tool for lifting, no platform part
@@ -181,6 +188,8 @@ guests/switch/formats	-		Switch formats reader: the Switch reference lists servi
 guests/switch/guest	switch	A64 encodings (Cortex-A57)	
 guests/switch/shaders	-		shader scanner tool: finds programs in packages, the GPU area counts the translator
 guests/switch/tools	-		command line tools over the formats crate
+guests/trs80/formats	trs80	Files: CMD, cassette and disk images	
+guests/trs80/tools	-		command line tool over the formats crate
 guests/vita/formats	vita	Executable relocations	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	

@@ -1,0 +1,37 @@
+# title: TRS-80 Model I, III and 4 memory-mapped and port I/O
+# source: Radio Shack TRS-80 Micro Computer Technical Reference Handbook (Model I), the TRS-80 Model III and Model 4 Technical Reference Manuals (facts only), and MAME (BSD-3-Clause, facts only) src/mame/trs/trs80.cpp, trs80m3.cpp and trs80_m.cpp at master, retrieved 2026-12-24
+# scope: one row per memory-mapped range or I/O port a program touches on the Model I (with Expansion Interface), the Model III and the Model 4 (ports listed once with the models that have them in the name). Left out: the Model 4P boot ROM port, the Model II and 12/16 machines, the Model I Doubler and other third-party add-ons, and the hard disk controller ports (C0-CF)
+id	name	group
+mem:0x0000	ROM, 0000-2FFF (Model I, III; Model 4 in Model III map)	Memory map
+mem:0x3000	Model III/4 ROM continuation 3000-37FF	Memory map
+mem:0x37E0	Model I interrupt latch and drive select (37E0-37E3)	Interrupts
+mem:0x37E4	Model I cassette select (37E4-37E7)	Cassette
+mem:0x37E8	Model I printer status and data (37E8-37EB)	Printer
+mem:0x37EC	Model I FD1771 command and status	Floppy
+mem:0x37ED	Model I FD1771 track register	Floppy
+mem:0x37EE	Model I FD1771 sector register	Floppy
+mem:0x37EF	Model I FD1771 data register	Floppy
+mem:0x3800	Keyboard matrix 3800-3BFF (rows by address lines A0-A7)	Keyboard
+mem:0x3C00	Video RAM 3C00-3FFF, 64x16 (Model I, III)	Video
+mem:0xF800	Model 4 video RAM F800-FFFF in its own map, 80x24	Video
+mem:0x4000	RAM from 4000 (16K-48K; Model 4 64K-128K banked)	Memory map
+io:0x84	Model 4 memory map, page and video page select (OPREG)	Memory map
+io:0x88	Model 4 CRTC address register (88, 8A)	Video
+io:0x89	Model 4 CRTC data register (89, 8B)	Video
+io:0x8C	Model 4 graphics board ports (8C-8F)	Video
+io:0x90	Model 4 sound output	Sound
+io:0x94	Model 4P/4 boot ROM and miscellaneous (94)	Memory map
+io:0xE0	Model III/4 maskable interrupt status (read) and mask (write)	Interrupts
+io:0xE4	Model III/4 non-maskable interrupt status and mask (E4-E7)	Interrupts
+io:0xE8	Model III/4 RS-232 status and modem control (E8)	Serial
+io:0xE9	Model III/4 RS-232 baud rate (E9)	Serial
+io:0xEA	Model III/4 RS-232 UART control and status (EA)	Serial
+io:0xEB	Model III/4 RS-232 data (EB)	Serial
+io:0xEC	Model III/4 RTC interrupt clear, cassette motor, video modes (EC-EF)	Video
+io:0xF0	Model III/4 FDC command and status	Floppy
+io:0xF1	Model III/4 FDC track register	Floppy
+io:0xF2	Model III/4 FDC sector register	Floppy
+io:0xF3	Model III/4 FDC data register	Floppy
+io:0xF4	Model III/4 drive select, side, density, wait	Floppy
+io:0xF8	Model III/4 printer status and data (F8-FB)	Printer
+io:0xFF	Cassette output, motor and video mode (Model I; III/4 cassette and modes)	Cassette
