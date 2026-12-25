@@ -207,7 +207,7 @@ CIA_CHIPS_INC := $(CORE_INC) -Ichips/cia
 GCR1541_CHIPS_INC := $(CORE_INC) -Ichips/floppy -Ichips/gcr1541
 SID_CHIPS_INC := $(CORE_INC) -Ichips/sid
 VIA_CHIPS_INC := $(CORE_INC) -Ichips/via6522
-BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Iguests/sms
+BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Iguests/sms -Icpus/mos6502/include -Ichips/floppy -Ichips/wd
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
 ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ithird_party/emu2149
@@ -327,7 +327,7 @@ CIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/cia/*.h)
 GCR1541_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/floppy/*.h chips/gcr1541/*.h)
 SID_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/sid/*.h)
 VIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/via6522/*.h)
-BBC_HDRS := $(CORE_HDRS) $(wildcard guests/bbc/*.h) chips/via6522/via6522.h guests/sms/psg.h
+BBC_HDRS := $(CORE_HDRS) $(wildcard guests/bbc/*.h) chips/via6522/via6522.h guests/sms/psg.h $(wildcard chips/floppy/*.h chips/wd/*.h) $(MOS6502_HDRS)
 VIC2_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/vic2/*.h)
 MFP_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mfp68901/*.h)
 ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h third_party/emu2149/*.h)
@@ -1936,7 +1936,7 @@ $(CIA_CHIPS_TESTS): $(CIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CIA_CHI
 $(GCR1541_CHIPS_TESTS): $(GCR1541_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GCR1541_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(SID_CHIPS_TESTS): $(SID_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SID_CHIPS_OBJS)
 $(VIA_CHIPS_TESTS): $(VIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIA_CHIPS_OBJS)
-$(BBC_TESTS): $(BBC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(BBC_OBJS) $(call obj,chips/via6522/via6522.c guests/sms/psg.c)
+$(BBC_TESTS): $(BBC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(BBC_OBJS) $(FLOPPY_CHIPS_OBJS) $(call obj,chips/via6522/via6522.c guests/sms/psg.c)
 $(VIC2_CHIPS_TESTS): $(VIC2_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIC2_CHIPS_OBJS)
 $(MFP_CHIPS_TESTS): $(MFP_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MFP_CHIPS_OBJS)
 $(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)

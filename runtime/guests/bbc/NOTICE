@@ -22,7 +22,7 @@ vidula.c    the video ULA registers, screen address wiring, line serialisers
 
 The 6522 VIA is runtime/chips/via6522 (its own NOTICE).
 
-The keyboard matrix and the slow bus are relift's own code. The teletext glyph table is relift's own, written from the
+The keyboard matrix, the slow bus and the machine layer (machine.c: memory map, paging, SHEILA, the 1 MHz stretch, the interrupt wiring) are relift's own code; the address maps, the paging registers and the clock-slowing ranges follow MAME src/mame/acorn/bbcb.cpp, bbcbp.cpp, bbcm.cpp and bbc_m.cpp as facts only. The teletext glyph table is relift's own, written from the
 SAA5050 datasheet's character matrix; the chip's character ROM is not
 shipped. The SN76489 is runtime/guests/sms/psg.c.
 
