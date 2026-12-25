@@ -63,6 +63,35 @@ typedef void (*rl_j_code)(void);
 #define RL_J_ARRAY_DATA 16u
 
 /** @brief Class flags (rl_j_class.flags). */
+/**
+ * @brief How a class library's java.lang.String holds its characters (rl_j_library.string_layout). jobj reads and
+ * writes strings only through this description, so one runtime serves libraries with different layouts and none of
+ * them is patched. Every String jobj creates (rl_j_string constants, rl_j_string_utf16, rl_j_string_mutf8, interned
+ * strings) follows the library's layout, and the compact form is used whenever the content allows it, so a constant
+ * and an equal string the program computed have the same representation and compare equal in library code.
+ */
+enum rl_j_string_layout {
+    /**
+     * @brief A char[] in string_value, with optional int offset and count fields (Java ME's CLDC classes and older
+     * class libraries). The zero value, so a library that names no layout gets this one.
+     */
+    RL_J_STRING_CHARS = 0,
+    /**
+     * @brief A byte[] in string_value and a byte coder at string_coder: coder 0 holds one Latin-1 byte per character,
+     * coder 1 two bytes per UTF-16 unit in host byte order (OpenJDK 9 and later with compact strings, as java.base
+     * has). jobj writes coder 0 whenever every unit is at most 0xFF. string_hash_zero names the boolean hashIsZero
+     * field when the library has one.
+     */
+    RL_J_STRING_BYTES_CODER = 1,
+    /**
+     * @brief The characters inside the String object itself, from byte string_data of the object (ART, as Android's
+     * libcore expects): the int at string_count holds length << 1, with bit 0 set when the characters are UTF-16
+     * units and clear when they are Latin-1 bytes. Such a String is a variable-size object of string_data plus its
+     * character bytes; string_value, when the library declares it, stays null.
+     */
+    RL_J_STRING_INLINE = 2,
+};
+
 enum rl_j_class_flag {
     RL_J_CLASS_INTERFACE = 1u << 0,
     RL_J_CLASS_ABSTRACT = 1u << 1,
@@ -158,7 +187,10 @@ typedef struct rl_j_library {
     const rl_j_class *object, *string, *klass, *thread, *throwable;
     const rl_j_class *weak_reference;
     const rl_j_class *array_z, *array_b, *array_c, *array_s, *array_i, *array_j, *array_f, *array_d;
-    /** @brief java.lang.String: char[] value, int offset, int count, int hash (offset 0 marks an absent field). */
+    /**
+     * @brief java.lang.String's field offsets: value, offset, count and hash, read as string_layout says (offset 0
+     * marks an absent field).
+     */
     uint32_t string_value, string_offset, string_count, string_hash;
     /** @brief java.lang.Throwable: String detailMessage; java.lang.ref.Reference: referent. */
     uint32_t throwable_message, reference_referent;
@@ -171,6 +203,13 @@ typedef struct rl_j_library {
         *out_of_memory, *illegal_monitor_state, *interrupted, *illegal_thread_state, *class_not_found,
         *no_class_def_found, *no_such_field, *no_such_method, *abstract_method, *incompatible_class_change,
         *illegal_access, *instantiation, *exception_in_initializer, *stack_overflow;
+    /** @brief enum rl_j_string_layout of java.lang.String. */
+    uint32_t string_layout;
+    /**
+     * @brief Further String offsets the layout uses (0 when absent): the byte coder and the boolean hashIsZero of
+     * RL_J_STRING_BYTES_CODER, and the first character byte of RL_J_STRING_INLINE.
+     */
+    uint32_t string_coder, string_hash_zero, string_data;
 } rl_j_library;
 
 /** @brief The program the build lifted: its class table, string table and library. */
@@ -402,8 +441,23 @@ RL_RUNTIME_API rl_j_ref rl_j_string_utf16(rl_j_env *e, const uint16_t *chars, ui
 RL_RUNTIME_API rl_j_ref rl_j_string_mutf8(rl_j_env *e, const char *bytes, uint32_t length);
 /** @brief String.intern. */
 RL_RUNTIME_API rl_j_ref rl_j_string_intern(rl_j_env *e, rl_j_ref s);
-/** @brief The UTF-16 units of s: a pointer into its char[] (valid until the next allocation) and the count. */
+/**
+ * @brief The UTF-16 units of s when the library's layout keeps them as UTF-16 in place: a pointer into its storage
+ * (valid until the next allocation) and the count. Returns NULL with the count set when s holds Latin-1 bytes or
+ * the layout keeps no char[]; use rl_j_string_length and rl_j_string_copy then, which work for every layout.
+ */
 RL_RUNTIME_API const uint16_t *rl_j_string_chars(rl_j_ref s, uint32_t *count);
+/** @brief The number of UTF-16 units of s (String.length), for every layout. */
+RL_RUNTIME_API uint32_t rl_j_string_length(rl_j_ref s);
+/** @brief Unit i of s (String.charAt without the bounds check: the caller checks i against rl_j_string_length). */
+RL_RUNTIME_API uint16_t rl_j_string_char_at(rl_j_ref s, uint32_t i);
+/**
+ * @brief Copies count units of s from unit start into dst (the caller checks the range); for every layout. It never
+ * allocates, so it is safe between safepoints and does not move or free s.
+ */
+RL_RUNTIME_API void rl_j_string_copy(rl_j_ref s, uint32_t start, uint32_t count, uint16_t *dst);
+/** @brief Whether s holds only Latin-1 units in compact form (always false for RL_J_STRING_CHARS). */
+RL_RUNTIME_API bool rl_j_string_latin1(rl_j_ref s);
 /** @brief Writes s as modified UTF-8 with a terminating NUL into buf of size cap; returns the full length. */
 RL_RUNTIME_API size_t rl_j_string_mutf8_into(rl_j_ref s, char *buf, size_t cap);
 /** @} */
