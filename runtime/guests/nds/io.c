@@ -2,7 +2,7 @@
  * @file io.c
  * @brief The I/O registers of both CPUs as one scheduler device: the word
  * dispatch with byte lanes to the interrupt controllers (irq.c), IPC
- * (ipc.c), the timers (timer.c), DMA (dma.c), the ARM9's math unit (math.c),
+ * (ipc.c), the timers (timer.c), DMA (dma.c) and the DSi's NDMA (ndma.c), the ARM9's math unit (math.c),
  * the display timing (lcd.c), the
  * system registers (EXMEMCNT and EXMEMSTAT,
  * WRAMCNT and WRAMSTAT, VRAMCNT, POSTFLG, HALTCNT) and register file stubs
@@ -60,6 +60,8 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 {
     if (m->dsi.on && nds_scfg_has(off))
         return nds_scfg_read(m, cpu, off);
+    if (m->dsi.on && nds_ndma_has(off))
+        return nds_ndma_read(m, cpu, off);
     if (m->dsi.on && (off == 0x218 || off == 0x21C))
         return cpu == RL_NDS_ARM7 ? nds_irq_read(m, cpu, off) : 0;
     if (nds_disp_reg(cpu, off))
@@ -123,6 +125,10 @@ static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
 {
     if (m->dsi.on && nds_scfg_has(off)) {
         nds_scfg_write(m, cpu, off, v, mask);
+        return;
+    }
+    if (m->dsi.on && nds_ndma_has(off)) {
+        nds_ndma_write(m, cpu, off, v, mask, now);
         return;
     }
     if (m->dsi.on && (off == 0x218 || off == 0x21C)) {
@@ -286,6 +292,7 @@ void nds_io_reset(rl_nds *m)
     nds_ipc_reset(m);
     nds_timer_reset(m);
     nds_dma_reset(m);
+    nds_ndma_reset(m);
     nds_sys_reset(m);
     nds_snd_reset(m);
     nds_cart_reset(m);

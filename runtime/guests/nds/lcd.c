@@ -32,8 +32,10 @@ static bool dma_edge(const rl_nds *m, unsigned line, unsigned dot)
 {
     if (dot == E_LINE)
         return line == NDS_VISIBLE &&
-               (nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_VBLANK) || nds_dma_waits(m, RL_NDS_ARM7, NDS_DMA7_VBLANK));
-    return line < NDS_VISIBLE && nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_HBLANK);
+               (nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_VBLANK) || nds_dma_waits(m, RL_NDS_ARM7, NDS_DMA7_VBLANK) ||
+                nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_VBLANK) || nds_ndma_waits(m, RL_NDS_ARM7, NDS_NDMA_VBLANK));
+    return line < NDS_VISIBLE &&
+           (nds_dma_waits(m, RL_NDS_ARM9, NDS_DMA9_HBLANK) || nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_HBLANK));
 }
 
 /** @brief The interrupts cpu's edge (line, dot) requests. */
@@ -91,8 +93,14 @@ static void fire(rl_sched *s, rl_event *e, uint64_t when)
     if (dot == E_LINE && line == NDS_VISIBLE) {
         nds_dma_start(m, RL_NDS_ARM9, NDS_DMA9_VBLANK, when);
         nds_dma_start(m, RL_NDS_ARM7, NDS_DMA7_VBLANK, when);
+        if (m->dsi.on) {
+            nds_ndma_start(m, RL_NDS_ARM9, NDS_NDMA_VBLANK, when);
+            nds_ndma_start(m, RL_NDS_ARM7, NDS_NDMA_VBLANK, when);
+        }
     } else if (dot == E_HBLANK && line < NDS_VISIBLE) {
         nds_dma_start(m, RL_NDS_ARM9, NDS_DMA9_HBLANK, when);
+        if (m->dsi.on)
+            nds_ndma_start(m, RL_NDS_ARM9, NDS_NDMA_HBLANK, when);
     }
     repost_from(m, when);
 }

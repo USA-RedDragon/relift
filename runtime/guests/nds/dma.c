@@ -139,7 +139,7 @@ static int pick(const nds_dma *d, uint64_t t)
 }
 
 /** @brief One access's end tick: from t, at the cost of the region, with main RAM's busy time; extra ticks are added to the cost. */
-static uint64_t access(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, bool seq, bool main, uint64_t t, unsigned extra)
+uint64_t nds_dma_access(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, bool seq, bool main, uint64_t t, unsigned extra)
 {
     unsigned r = addr >> 24;
     unsigned c = r >= 8 && r <= 0xA ? nds_cost(m, cpu, RL_NDS_DATA, addr, size, seq)
@@ -196,12 +196,12 @@ static uint64_t unit(rl_nds *m, nds_dma *d, unsigned i, uint64_t t)
                 rextra = 2;
         }
         c->half = true;
-        return access(m, cpu, s, rsize, seq, smain, t, rextra);
+        return nds_dma_access(m, cpu, s, rsize, seq, smain, t, rextra);
     }
     c->half = false;
     nds_bus_store(m, cpu, a, size, c->latch, t, &dmain);
     uint64_t wait = cpu == RL_NDS_ARM9 ? nds_gx_stall(m) : 0;
-    t = access(m, cpu, a, size, seq, dmain, t, 0);
+    t = nds_dma_access(m, cpu, a, size, seq, dmain, t, 0);
     if ((s >> 24) == (a >> 24) && !smain)
         t += 2;
     if (wait > t)

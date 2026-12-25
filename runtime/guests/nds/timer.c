@@ -125,6 +125,8 @@ static void overflow(rl_nds *m, nds_timer *t, uint64_t c)
         t->load = NDS_NEVER;
     if (t->ctl & 0x40)
         nds_irq_set(m, t->cpu, RL_NDS_IRQ_TIMER0 << t->n, 2 * (c + 1));
+    if (m->dsi.on)
+        nds_ndma_start(m, t->cpu, NDS_NDMA_TIMER0 + t->n, 2 * (c + 1));
     if (t->n < 3)
         cascade(m, t + 1, c);
     post(m, t);

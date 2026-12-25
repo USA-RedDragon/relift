@@ -257,6 +257,34 @@ typedef struct nds_dma {
     uint8_t cpu;
 } nds_dma;
 
+/** @brief One NDMA channel of the DSi: the registers as written and the state of the transfer. */
+typedef struct nds_ndma_ch {
+    uint32_t sad, dad, tcnt, wcnt, bcnt, fdata, cnt;
+    /** @brief The working source and destination addresses. */
+    uint32_t src, dst;
+    /** @brief Words left of the whole transfer (repeat until TCNT) and of the current logical block. */
+    uint32_t total, block;
+    /** @brief The tick from which the next physical block may run. */
+    uint64_t ready;
+    /** @brief Enabled and waiting for its start source. */
+    bool armed;
+    /** @brief A logical block is being transferred. */
+    bool active;
+} nds_ndma_ch;
+
+/** @brief The four NDMA channels of one CPU, their arbitration and the engine that runs them one physical block at a time. */
+typedef struct nds_ndma {
+    uint32_t gcnt;
+    nds_ndma_ch ch[4];
+    rl_event ev;
+    /** @brief The tick the engine's bus time has reached. */
+    uint64_t at;
+    /** @brief The channel served last (round robin). */
+    uint8_t last;
+    rl_nds *m;
+    uint8_t cpu;
+} nds_ndma;
+
 /** @brief What an address decodes to. */
 typedef enum nds_kind {
     /** @brief Nothing: reads 0, writes are dropped. */
@@ -475,6 +503,7 @@ struct rl_nds {
     nds_lcd lcd;
     nds_disp disp;
     nds_dma dma[2];
+    nds_ndma ndma[2];
     nds_keypad pad;
     nds_cart cart;
     /** @brief Optional AUXSPI backend; its lifetime spans cartridge resets. */
@@ -826,6 +855,29 @@ static inline bool nds_dma_live(const rl_nds *m, unsigned cpu)
             return true;
     return false;
 }
+
+/** @brief One access's end tick, as a DMA transfer is charged it (dma.c). */
+uint64_t nds_dma_access(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, bool seq, bool main, uint64_t t, unsigned extra);
+
+/** @brief SCFG_EXT9 and SCFG_EXT7 bit 16: the CPU may use the NDMA registers. */
+#define NDS_EXT_NDMA 0x10000u
+
+/** @brief NDMA start modes that have a source in the machine (the same numbers on both CPUs; HBLANK is the ARM9's). */
+enum { NDS_NDMA_TIMER0 = 0, NDS_NDMA_CARD = 4, NDS_NDMA_VBLANK = 6, NDS_NDMA_HBLANK = 7, NDS_NDMA_GXFIFO = 0xA };
+
+static inline bool nds_ndma_has(uint32_t off) { return off >= 0x4100u && off < 0x4174u; }
+/** @brief Power-on state of both NDMA engines. */
+void nds_ndma_reset(rl_nds *m);
+/** @brief Starts the engines' clocks at the CPUs' current ticks. */
+void nds_ndma_attach(rl_nds *m);
+/** @brief An NDMA register (word offset off, 0x4100 to 0x4170) as cpu reads it; 0 unless DSi mode and its SCFG_EXT bit 16. */
+uint32_t nds_ndma_read(rl_nds *m, unsigned cpu, uint32_t off);
+/** @brief A write of the mask bits of v to an NDMA register at tick now. */
+void nds_ndma_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now);
+/** @brief The start source mode of cpu fires at tick: every armed channel of that mode runs one logical block. */
+void nds_ndma_start(rl_nds *m, unsigned cpu, unsigned mode, uint64_t tick);
+/** @brief True when a channel of cpu is enabled with start mode mode. */
+bool nds_ndma_waits(const rl_nds *m, unsigned cpu, unsigned mode);
 
 /** @brief Start timings of the DMA channels (the channel's mode bits), per CPU (GBATEK "DS DMA Transfers"). */
 enum {

@@ -78,8 +78,11 @@ static void levels(rl_nds *m, uint64_t t)
     nds_gx *g = &m->gx;
     if (irq_cond(g))
         nds_irq_set(m, RL_NDS_ARM9, RL_NDS_IRQ_GXFIFO, t);
-    if (g->fifo_n < NDS_GX_FIFO / 2)
+    if (g->fifo_n < NDS_GX_FIFO / 2) {
         nds_dma_start(m, RL_NDS_ARM9, NDS_DMA9_GXFIFO, t);
+        if (m->dsi.on)
+            nds_ndma_start(m, RL_NDS_ARM9, NDS_NDMA_GXFIFO, t);
+    }
 }
 
 /** @brief The tick of the next VBlank start at or after t. */
@@ -172,6 +175,7 @@ static void repost(rl_nds *m)
         const nds_dma_ch *c = &m->dma[RL_NDS_ARM9].ch[i];
         dma |= (c->cnt & 0x80000000u) && ((c->cnt >> 27) & 7u) == NDS_DMA9_GXFIFO;
     }
+    dma |= nds_ndma_waits(m, RL_NDS_ARM9, NDS_NDMA_GXFIFO);
     uint64_t next = (dma || (g->stat >> 30)) ? head_start(g) : NDS_NEVER;
     if (next != NDS_NEVER && next <= g->t)
         next = g->t + 1;
@@ -424,8 +428,11 @@ void nds_gx_write(rl_nds *m, uint32_t off, uint32_t v, uint32_t mask, uint64_t n
 void nds_gx_dma_check(rl_nds *m, uint64_t now)
 {
     nds_gx_run(m, now);
-    if (m->gx.fifo_n < NDS_GX_FIFO / 2)
+    if (m->gx.fifo_n < NDS_GX_FIFO / 2) {
         nds_dma_start(m, RL_NDS_ARM9, NDS_DMA9_GXFIFO, now);
+        if (m->dsi.on)
+            nds_ndma_start(m, RL_NDS_ARM9, NDS_NDMA_GXFIFO, now);
+    }
     repost(m);
 }
 

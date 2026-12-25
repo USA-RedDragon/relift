@@ -152,8 +152,11 @@ static void finish(nds_cart *c, uint64_t t)
 void nds_cart_poke(rl_nds *m, uint64_t t)
 {
     nds_cart *c = &m->cart;
-    if (c->busy && c->produced > c->consumed)
+    if (c->busy && c->produced > c->consumed) {
         nds_dma_start(m, owner(m), card_timing(owner(m)), t);
+        if (m->dsi.on)
+            nds_ndma_start(m, owner(m), NDS_NDMA_CARD, t);
+    }
 }
 
 static void produce(nds_cart *c, uint64_t t)
