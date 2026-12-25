@@ -2512,6 +2512,8 @@ vk-present-offscreen: export RELIFT_DEMO_FRAMES := 12
 
 # Each object also depends on every header its compile read (the -MMD lists
 # next to it), so a header outside a rule's *_HDRS still rebuilds it.
+include tests/multicpu/rules.mk
+
 -include $(sort $(patsubst %.o,%.d,$(foreach v,$(filter %_OBJS,$(.VARIABLES)),$(filter %.o,$($(v))))))
 
 .PHONY: check-hid-snapshot
