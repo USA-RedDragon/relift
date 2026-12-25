@@ -124,6 +124,7 @@ const STANDALONE: &[&str] = &[
     "relift-neogeo-formats",
     "relift-ios",
     "relift-ios-formats",
+    "relift-wince",
     "relift-wince-formats",
     "relift-neogeo-tools",
     "relift-ngp-formats",
@@ -2090,6 +2091,20 @@ const CHARTERS: &[Charter] = &[
         why: "the Windows CE and Windows Mobile program files: CE PE32 images, CAB installers, the .000 and _setup.xml setup files and the replay of an install into an object store folder; reads bytes only",
         normal: &["cab", "object", "relift-cache", "roxmltree"],
         dev: &["relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-wince",
+        why: "the Windows CE guest: a CE ARM program as a module at its preferred base with its imports bound to HLE ids, discovered over the ARMv4T and ARMv5TE function discovery and lifted over the 32-bit Arm frontend into C; not yet reached from the relift binary",
+        normal: &[
+            "relift-cpu-arm32",
+            "relift-cpu-arm32-analyze",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-wince-formats",
+        ],
+        dev: &["relift-cache", "relift-proc", "serde_json"],
         build: NONE,
     },
     Charter {

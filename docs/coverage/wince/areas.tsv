@@ -2,11 +2,12 @@
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
 # class: os
-# cpus: ARM|MIPS|SH
+# cpus: ARMv5TE|ARMv4T|MIPS|SH
 area	kind	table	groups
 Machines and setup CPUs	formats	machines	*
 Resources: dialogs, menus, bitmaps, icons and version info	formats	resources	*
-ARM instructions (ARMv4, ARMv4T, ARMv5TE)	cpu	-	-
+ARMv5TE instructions	cpu	census:cpus/arm32/census.tsv	armv5te
+ARMv4T instructions	cpu	census:cpus/arm32/census.tsv	armv4t
 MIPS instructions (R3000, R4000, MIPS16)	cpu	-	-
 SH instructions (SH-3, SH-3 DSP, SH-4)	cpu	-	-
 Kernel calls: coredll kernel	os	-	-	Kernel calls

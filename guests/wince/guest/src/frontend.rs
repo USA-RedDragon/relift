@@ -1,0 +1,479 @@
+//! The frontend of a Windows CE ARM program in user mode.
+//!
+//! Lifting is `relift-cpu-arm32`'s with [`Profile::V4t`] or [`Profile::V5te`]
+//! (the program's profile), reshaped for the runtime's CE layer
+//! (`runtime/guests/wince`, a later stage):
+//!
+//! - loads and stores reach guest memory directly: a process sees the
+//!   32 MB slot the loader maps for it; the runtime's bus calls
+//!   ([`IO_READ`], [`IO_WRITE`]) serve the addresses the map sends to
+//!   devices, none for a CE process;
+//! - an instruction that transfers through an import slot (`ldr pc,[slot]`
+//!   after the thunk's `ldr ip,[pc,#k]`, `mov lr,pc` then `ldr pc,[slot]`,
+//!   `bx` of a loaded slot) is a call of the HLE import with the id of the
+//!   slot: a trap carrying the id ([`Wince::trap`], `rl_wince_import`) when
+//!   the instruction is a call, and the same call without a resume point
+//!   followed by a return through LR ([`IMPORT`], `rl_wince_import_tail`)
+//!   when it is a thunk's jump;
+//! - SWI, the coprocessor transfers and the exclusives do not lift, with
+//!   the reason: CE user code uses none of them;
+//! - the second half of a Thumb `BL` or `BLX` pair calls the constant its
+//!   first half puts in LR;
+//! - a call opens a host frame for its return address (`rl_arm32_call`);
+//! - the lifter's cycle counts and sync points are dropped: there is no
+//!   cycle-accurate clock.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use relift_cpu_arm32::decode::Profile;
+use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError};
+use relift_cpu_arm32::regs;
+use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure};
+use relift_ir::{
+    BinOp, Block, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Konst, Next, Op, Reg, RegFile, Value,
+    Width,
+};
+
+/// Set in the raw instruction unit of a Thumb instruction, above its
+/// halfword, so the slow paths know the state.
+pub const RAW_THUMB: u64 = 1 << 32;
+
+/// The intrinsic a call ends with: its return address, for the runtime's
+/// stack of open host frames.
+pub const CALL: &str = "arm32.call";
+
+/// The intrinsic of a jump through an import slot: the import's id. The
+/// block goes on by returning through LR.
+pub const IMPORT: &str = "wince.import";
+
+/// The C function a device read calls.
+pub const IO_READ: &str = "rl_wince_read";
+
+/// The C function a device write calls.
+pub const IO_WRITE: &str = "rl_wince_write";
+
+static INTRINSICS: &[IntrinsicSig] = &[
+    IntrinsicSig {
+        name: CALL,
+        args: 1,
+        result: false,
+    },
+    IntrinsicSig {
+        name: IMPORT,
+        args: 1,
+        result: false,
+    },
+];
+
+/// The address map: all of a process's address space is memory.
+#[must_use]
+pub fn memory_map() -> IoMap {
+    IoMap::memory()
+}
+
+fn failure(word: u32, e: &LiftError) -> LiftFailure {
+    LiftFailure {
+        insn: u64::from(word),
+        message: e.to_string(),
+    }
+}
+
+fn unit(image: &[u8], base: u32, pc: u32, thumb: bool) -> Option<u32> {
+    let off = usize::try_from(pc.checked_sub(base)?).ok()?;
+    let n = if thumb { 2 } else { 4 };
+    let b = image.get(off..off + n)?;
+    Some(if thumb {
+        u32::from(u16::from_le_bytes([b[0], b[1]]))
+    } else {
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    })
+}
+
+/// The target of the Thumb pair whose second half is `lo` at `pc` and first
+/// half `hi` at `pc - 2`, and whether it is in Thumb state: `BL` stays in
+/// Thumb, `BLX` goes to the word-aligned ARM target. `None` when the halves
+/// are no pair.
+#[must_use]
+pub fn pair_target(hi: u32, lo: u32, pc: u32) -> Option<(u32, bool)> {
+    if hi & 0xF800 != 0xF000 {
+        return None;
+    }
+    let thumb = match lo & 0xF800 {
+        0xF800 => true,
+        0xE800 if lo & 1 == 0 => false,
+        _ => return None,
+    };
+    let off = ((hi & 0x7FF) << 21) as i32 >> 9;
+    let lr = pc.wrapping_add(2).wrapping_add(off as u32);
+    let t = lr.wrapping_add((lo & 0x7FF) << 1);
+    Some(if thumb {
+        (t & !1, true)
+    } else {
+        (t & !3, false)
+    })
+}
+
+fn push(b: &mut Block, op: Op, width: Option<Width>) -> Value {
+    b.insts.push(Inst { op, width });
+    Value((b.insts.len() - 1) as u32)
+}
+
+fn konst(b: &mut Block, w: Width, v: u64) -> Value {
+    push(b, Op::Const(Konst::new(u128::from(v))), Some(w))
+}
+
+fn keep(b: &mut Block, want: impl Fn(&Op) -> bool) {
+    let old = std::mem::take(&mut b.insts);
+    let mut map: Vec<Value> = Vec::with_capacity(old.len());
+    for inst in old {
+        if !want(&inst.op) {
+            map.push(Value(u32::MAX));
+            continue;
+        }
+        let orphan = std::cell::Cell::new(false);
+        let op = inst.op.map_values(&|v: &Value| {
+            let m = map[v.index()];
+            orphan.set(orphan.get() || m.0 == u32::MAX);
+            m
+        });
+        if orphan.get() {
+            map.push(Value(u32::MAX));
+            continue;
+        }
+        b.insts.push(Inst {
+            op,
+            width: inst.width,
+        });
+        map.push(Value((b.insts.len() - 1) as u32));
+    }
+    let m = |v: Value| map[v.index()];
+    b.exit.next = match b.exit.next {
+        Next::Dynamic(v) => Next::Dynamic(m(v)),
+        Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } => Next::Select {
+            cond: m(cond),
+            taken,
+            not_taken,
+        },
+        next => next,
+    };
+}
+
+fn untimed(b: &mut Block) {
+    keep(b, |op| {
+        !matches!(op, Op::Tick(_) | Op::TickIf(..) | Op::Sync)
+    });
+}
+
+fn reason(b: &Block) -> Option<&'static str> {
+    b.insts.iter().find_map(|i| match &i.op {
+        Op::Intrinsic(c) if c.name == "arm.cp_read" || c.name == "arm.cp_write" => {
+            Some("coprocessor register transfer: CE user code has no coprocessor")
+        }
+        Op::Intrinsic(c) if c.name == "arm.cp_read64" || c.name == "arm.cp_write64" => {
+            Some("coprocessor register pair transfer: CE user code has no coprocessor")
+        }
+        Op::Intrinsic(c) if c.name.starts_with("arm.") => {
+            Some("not available to CE user code on this profile")
+        }
+        Op::LoadExclusive { .. } | Op::StoreExclusive { .. } | Op::ClearExclusive => {
+            Some("exclusive access: not an ARMv4T or ARMv5TE operation")
+        }
+        _ => None,
+    })
+}
+
+/// The block of a transfer through an import slot: the instruction's
+/// condition check and nothing else of its effects, then the import `id`;
+/// a call goes on at `fall`, a jump returns through LR.
+fn import_block(b: &Block, id: u32, call: bool, fall: u64) -> Block {
+    let mut out = b.clone();
+    keep(&mut out, |op| {
+        !matches!(
+            op,
+            Op::Set(..)
+                | Op::Store { .. }
+                | Op::Load { .. }
+                | Op::Intrinsic(_)
+                | Op::IoStore { .. }
+        )
+    });
+    if call {
+        out.exit = Exit {
+            next: Next::Const(fall),
+            flow: Flow::Trap(id),
+        };
+        return out;
+    }
+    let n = konst(&mut out, Width::W32, u64::from(id));
+    push(&mut out, Op::intrinsic(IMPORT, vec![n]), None);
+    let lr = push(&mut out, Op::Get(regs::r(14)), Some(Width::W32));
+    let thumb = push(&mut out, Op::Extract(lr, 0), Some(Width::W1));
+    push(&mut out, Op::Set(regs::T, thumb), None);
+    let mask = konst(&mut out, Width::W32, 0xFFFF_FFFE);
+    let next = push(&mut out, Op::Bin(BinOp::And, lr, mask), Some(Width::W32));
+    out.exit = Exit {
+        next: Next::Dynamic(next),
+        flow: Flow::Jump,
+    };
+    out
+}
+
+/// The frontend of a CE ARM program.
+#[derive(Clone, Debug)]
+pub struct Wince {
+    profile: Profile,
+    calls: BTreeSet<u32>,
+    imports: BTreeMap<u32, u32>,
+}
+
+impl Wince {
+    /// The frontend for `profile`.
+    #[must_use]
+    pub fn new(profile: Profile) -> Wince {
+        Wince {
+            profile,
+            calls: BTreeSet::new(),
+            imports: BTreeMap::new(),
+        }
+    }
+
+    /// The frontend, with the computed jumps at `calls` lifted as calls and
+    /// the transfers at `imports` (by address) lifted as calls of the
+    /// import with that id.
+    #[must_use]
+    pub fn with_sites(
+        profile: Profile,
+        calls: BTreeSet<u32>,
+        imports: BTreeMap<u32, u32>,
+    ) -> Wince {
+        Wince {
+            profile,
+            calls,
+            imports,
+        }
+    }
+
+    /// The profile.
+    #[must_use]
+    pub fn profile(&self) -> Profile {
+        self.profile
+    }
+
+    /// Lifts the instruction at `pc` in Thumb (`thumb`) or ARM state from
+    /// `image`, loaded at `base`.
+    ///
+    /// # Errors
+    ///
+    /// The address is outside the image, the instruction does not lift on
+    /// the profile, or it is one CE user code does not run (SWI, a
+    /// coprocessor transfer).
+    pub fn lift_at(
+        &self,
+        image: &[u8],
+        base: u32,
+        pc: u32,
+        thumb: bool,
+    ) -> Result<Block, LiftFailure> {
+        let word = unit(image, base, pc, thumb).ok_or_else(|| LiftFailure {
+            insn: 0,
+            message: format!("{pc:#010x} is outside the image"),
+        })?;
+        let l = lift::lift_for(word, pc, thumb, self.profile).map_err(|e| failure(word, &e))?;
+        let mut b = l.block;
+        let len = if thumb { 2u64 } else { 4 };
+        let fall = u64::from(pc) + len;
+        if thumb
+            && b.exit.flow == (Flow::Call { ret: fall })
+            && let Next::Dynamic(_) = b.exit.next
+            && let Some(hi) = pc.checked_sub(2).and_then(|p| unit(image, base, p, true))
+            && let Some((t, _)) = pair_target(hi, word, pc)
+        {
+            b.exit.next = Next::Const(u64::from(t));
+        }
+        if b.exit.flow == (Flow::Call { ret: fall }) && b.exit.next == Next::Const(0x08) {
+            return Err(LiftFailure {
+                insn: u64::from(word),
+                message: "SWI: CE user code makes no supervisor calls".into(),
+            });
+        }
+        if let Some(why) = reason(&b) {
+            return Err(LiftFailure {
+                insn: u64::from(word),
+                message: why.into(),
+            });
+        }
+        if let Some(&id) = self.imports.get(&pc) {
+            let call = matches!(b.exit.flow, Flow::Call { .. }) || self.calls.contains(&pc);
+            let mut out = import_block(&b, id, call, fall);
+            untimed(&mut out);
+            return Ok(out);
+        }
+        if b.exit.flow == Flow::Return {
+            b.exit.flow = Flow::Jump;
+        }
+        if b.exit.flow == Flow::Jump
+            && matches!(b.exit.next, Next::Dynamic(_))
+            && self.calls.contains(&pc)
+        {
+            b.exit.flow = Flow::Call { ret: fall };
+        }
+        untimed(&mut b);
+        if let Flow::Call { ret } = b.exit.flow {
+            let r = konst(&mut b, Width::W32, ret);
+            push(&mut b, Op::intrinsic(CALL, vec![r]), None);
+        }
+        Ok(b)
+    }
+}
+
+fn field(r: Reg) -> String {
+    let i = r.index();
+    match i {
+        0..=14 => format!("c->r[{i}]"),
+        15 => "c->n".into(),
+        16 => "c->z".into(),
+        17 => "c->c".into(),
+        18 => "c->v".into(),
+        19 => "c->t".into(),
+        20 => "c->m".into(),
+        21 => "c->i".into(),
+        22 => "c->f".into(),
+        23 => "c->psr_rsvd".into(),
+        24..=28 => format!("c->spsr[{}]", i - 24),
+        29..=35 => format!("c->bank_usr[{}]", i - 29),
+        36..=42 => format!("c->bank_fiq[{}]", i - 36),
+        43 | 44 => format!("c->bank_irq[{}]", i - 43),
+        45 | 46 => format!("c->bank_svc[{}]", i - 45),
+        47 | 48 => format!("c->bank_abt[{}]", i - 47),
+        _ => format!("c->bank_und[{}]", i - 49),
+    }
+}
+
+impl Frontend for Wince {
+    fn granule(&self) -> u64 {
+        2
+    }
+
+    fn regs(&self) -> RegFile {
+        regs::regs_for(self.profile)
+    }
+
+    fn stack_pointer(&self) -> Option<Reg> {
+        Some(regs::r(13))
+    }
+
+    fn preserved(&self) -> Vec<Reg> {
+        (4..12).chain([13]).map(regs::r).collect()
+    }
+
+    /// Lifts in ARM state at a word-aligned `pc` and in Thumb state
+    /// otherwise; the build lifts through [`Wince::lift_at`], which is told
+    /// the state.
+    fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
+        let pc32 = pc as u32;
+        self.lift_at(bytes, pc32, pc32, pc32 & 3 != 0)
+    }
+
+    fn abi_headers(&self) -> &'static [&'static str] {
+        &["relift/arm32/abi.h", "relift/wince/run.h"]
+    }
+
+    fn home(&self, reg: Reg) -> Home {
+        Home::Field(field(reg))
+    }
+
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        Some(match (name, args) {
+            (IMPORT, [id]) => format!("rl_wince_import_tail(c, mem, (uint32_t)({id}))"),
+            (CALL, [r]) => format!("rl_arm32_call(c, (uint32_t)({r}))"),
+            _ => return None,
+        })
+    }
+
+    fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
+        INTRINSICS
+    }
+
+    fn trap(&self, code: u32) -> String {
+        format!("rl_wince_import(c, mem, {code:#x}u)")
+    }
+
+    fn undefined(&self, pc: u64, insn: u64) -> String {
+        format!(
+            "rl_undefined(c, mem, UINT64_C({pc:#x}), {:#x}u)",
+            insn as u32
+        )
+    }
+
+    fn monitor(&self) -> &'static str {
+        "0"
+    }
+
+    fn preempt_clock(&self) -> Option<&'static str> {
+        Some("c->time")
+    }
+
+    fn io_calls(&self) -> (&'static str, &'static str) {
+        (IO_READ, IO_WRITE)
+    }
+
+    fn fp(
+        &self,
+        _op: FpOp,
+        _from: Width,
+        _to: Width,
+        _args: &[String],
+        _reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        None
+    }
+
+    fn crypto(&self, _op: CryptoOp, _arg: &str) -> Option<String> {
+        None
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        Vec::new()
+    }
+
+    fn guard_state(&self, _code: u32) -> Option<Reg> {
+        None
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        (code == COND_FAIL).then(|| {
+            format!(
+                "rl_wince_cond_fail(c, mem, UINT64_C({:#x}))",
+                pc + if insn & RAW_THUMB != 0 { 2 } else { 4 }
+            )
+        })
+    }
+}
+
+/// The raw instruction unit of the instruction at `pc` in `image`, with
+/// [`RAW_THUMB`] set in Thumb state.
+#[must_use]
+pub fn raw(image: &[u8], base: u32, pc: u32, thumb: bool) -> u64 {
+    let v = u64::from(unit(image, base, pc, thumb).unwrap_or(0));
+    if thumb { v | RAW_THUMB } else { v }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pair_of_a_bl_and_a_blx_names_its_target() {
+        assert_eq!(
+            pair_target(0xF000, 0xF80E, 0x1002),
+            Some((0x1002 + 2 + 0x1C, true))
+        );
+        assert_eq!(pair_target(0xF000, 0xE802, 0x1002), Some((0x1008, false)));
+        assert_eq!(pair_target(0xF000, 0xE803, 0x1002), None);
+        assert_eq!(pair_target(0x1234, 0xF800, 0x1002), None);
+    }
+}

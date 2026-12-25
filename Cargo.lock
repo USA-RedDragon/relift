@@ -4540,6 +4540,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-wince"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-arm32",
+ "relift-cpu-arm32-analyze",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "relift-wince-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-wince-formats"
 version = "0.0.0"
 dependencies = [
