@@ -186,8 +186,8 @@
     "MAME MOS 6526 CIA": {
       "runtime/chips/cia/NOTICE": "cae8e574ff0987028f2511b7b93858304adf5c11b2b0f8110abd50f474114af7"
     },
-    "floooh chips m6581 SID": {
-      "runtime/chips/sid/NOTICE": "8136cd6de2f6d171630d391c7adde62988212d99369cb773b7a909ef33b8b0f3"
+    "Breadbin466 6581 SID": {
+      "runtime/chips/sid/NOTICE": "6e7f1917861073c6790a330679f264bd6c77decad4080a2f80ea4a393f86d4c1"
     },
     "MAME Commodore 64H156 gate array": {
       "runtime/chips/gcr1541/NOTICE": "4187df30d452972becd7748e2edce239bf12a8076e8b09ecb70c98f9cdaec8ed"

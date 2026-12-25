@@ -3889,76 +3889,124 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-===== floooh chips m6581 SID =====
+===== Breadbin466 6581 SID =====
 Group: Other game notices
-License: zlib and Unlicense
-Link: floooh chips m6581 source | https://github.com/floooh/chips/blob/7ef8776f637a/chips/m6581.h
+License: MIT
+Link: Breadbin466 SID source | https://github.com/Breadbin466/Breadbin466/tree/5abc15b2d5b1841e4a2afeaf15322618401fc905/src/sid
 Source in relift: runtime/chips/sid/NOTICE
 
-Provenance of the MOS 6581 SID (runtime/chips/sid)
+Provenance of the MOS 6581 / CSG 8580 SID (runtime/chips/sid)
 
-sid.c and sid.h are an altered C port of floooh's single-header MOS 6581
-emulator:
-  chips/m6581.h
-from https://github.com/floooh/chips at commit 7ef8776f637a
-(https://github.com/floooh/chips/blob/7ef8776f637a/chips/m6581.h),
-Copyright (c) 2018 Andre Weissflog, used under the zlib/libpng licence below.
+sid.c and sid.h are relift code (MIT, see the relift licence) that contains a
+C translation of parts of Breadbin466's MOS 6581R4AR SID, used under the MIT
+licence below. No code from floooh/chips, reSID, reSIDfp, libsidplayfp, VICE or
+cRSID remains or was used.
 
-This is an altered source version, plainly marked as such: the pin masks, the
-CHIPS_IMPL and CHIPS_ASSERT macros and the all-in-one tick function are
-replaced by rl_sid_* functions over a plain state struct and a sample ring, and
-POTX and POTY read board-supplied values. The sound arithmetic is unchanged.
-It is not the original software and must not be taken for it.
+1. Breadbin466 (MIT)
 
-m6581.h is itself based on tedplay (c) 2012 Attila Grosz, used under the
-Unlicense (http://unlicense.org/), whose text follows the zlib licence.
+   Source: https://github.com/Breadbin466/Breadbin466
+   Pinned commit: 5abc15b2d5b1841e4a2afeaf15322618401fc905 ("0.99.0 - Your Turn: ready for community
+   testing", 2026-09-26), files src/sid/*.rs.
 
----- zlib/libpng license of floooh/chips (LICENSE at commit 7ef8776f637a) ----
+   Translated from Rust to C, with relift's own structure around them:
+   - envelope.rs: the envelope generator (gate sampling pipeline, R0 and
+     count-direction delays, 15-bit rate counter phase and comparator, rate
+     periods 9 ... 31251, exponential divider breakpoints $FF/$5D/$36/$1A/
+     $0E/$06/$00 with periods 1/2/4/8/16/30, floor hold at $00, the
+     power-up level $AA);
+   - oscillator.rs: the phase accumulator (power-up phase $555555), the
+     latched pulse comparator, the 23-stage noise register with its delayed
+     two-step shift, test-bit charge relaxation and release shift, noise
+     write-back from combined waveforms, pulse-node coupling under test, the
+     floating waveform lines (hold 1137140 cycles, then leakage);
+   - sid.rs: the clock order and the hard sync rule;
+   - bus.rs and constants.rs: the per-bit data bus hold times
+     (12, 26624, 34816, 38912, 7680, 11264, 15360, 43008 cycles);
+   - waveforms.rs and constants.rs: the combined-waveform line coupling
+     network and its 6581 parameters (coupling, distance decay, skew,
+     driver loads, retention thresholds, loading scales);
+   - tables.rs and constants.rs: the 6581 R-2R ladder solve (2R/R 2.02,
+     waveform MSB trims, leakage 0.007085218, source follower lift and
+     compression, envelope VCA compression), waveform zero at code 866,
+     voice DC level, the filter cutoff DAC ladder (2R/R 1.879, MSB tied
+     high), the logistic cutoff law (257.11612 Hz floor, 20199.891 Hz
+     saturation, centre 908, width 145, scale 0.88), the operating-point
+     mobility of the cutoff, the resonance damping law (0.39 ... 1.84,
+     exponent 1.08) and the non-binary volume DAC branch weights.
 
-zlib/libpng license
+   Breadbin466 characterised these against one physical 6581R4AR (date
+   code 2286); its bibliography (SOURCES.toml) cites the Commodore
+   documentation, the libsidplayfp/SID_schematics die reconstruction and
+   the VICE-testprogs hardware measurements.
 
-Copyright (c) 2018 Andre Weissflog
-This software is provided 'as-is', without any express or implied warranty.
-In no event will the authors be held liable for any damages arising from the
-use of this software.
-Permission is granted to anyone to use this software for any purpose,
-including commercial applications, and to alter it and redistribute it
-freely, subject to the following restrictions:
-    1. The origin of this software must not be misrepresented; you must not
-    claim that you wrote the original software. If you use this software in a
-    product, an acknowledgment in the product documentation would be
-    appreciated but is not required.
-    2. Altered source versions must be plainly marked as such, and must not
-    be misrepresented as being the original software.
-    3. This notice may not be removed or altered from any source
-    distribution. 
+   Provenance check (2026-12-25): the repository has 8 commits by one
+   author. LICENSE (MIT, "Copyright (c) 2025-2026 The Breadbin466 Team")
+   first appears in 4c4ae16 ("Hardware accuracy fixes and MIT licensing",
+   2026-09-11, release 0.12.1, whose notes say the project is now MIT); the
+   pinned 0.99.0 commit 5abc15b2 carries the same LICENSE, so MIT covers the
+   code taken. The first commit bfb3b9d had no licence and nothing was
+   taken from it. The SID sources and history name no reSID, reSIDfp,
+   libsidplayfp or VICE code as their basis ("based on"/"port of" appear
+   only for the physical chip), and their structure is their own: an
+   iterative line-coupling model for combined waveforms instead of
+   sampled tables, a logistic inverter filter model, event-driven rate,
+   bus and leakage counters, and constants whose comments tie them to
+   measurements. No reSID/reSIDfp/VICE function layout, constant or table
+   was found. Result: passed. Only the MIT SID code was taken, never the
+   Commodore ROMs (which Breadbin466 ships under a separate ROM-LICENSE).
 
----- Unlicense of tedplay (https://unlicense.org/UNLICENSE) ----
+2. relift's own additions (MIT, relift)
 
-This is free and unencumbered software released into the public domain.
+   - The CSG 8580 model: terminated R-2R ladders with 2R/R 1.986
+     (waveform) and 1.979 (envelope), no voice DC, a binary volume DAC, a
+     linear state-variable filter with a linear cutoff from 30 Hz to 12 kHz
+     and resonance damping sqrt(2) * 2^(-res/8), and the 6581 line coupling
+     network scaled by 0.45. The ladder ratios and the 8580's latched
+     triangle and sawtooth outputs are facts from the SID_schematics
+     reconstruction (no licence; facts only, nothing copied). The other
+     8580 parameters are relift's own approximations, not measurements.
+   - The state-variable filter integration, the C64 board output stage
+     (16 kHz RC low pass, 1.6 Hz DC blocker) and the box-average resampler.
+   - Digital timing facts found by running libresidfp v1.3.1
+     (b01667d1, GPL-2.0-or-later) unmodified as a black box and comparing
+     OSC3 and ENV3 readback only: one rate counter match is pending after
+     reset; the 8580's triangle and sawtooth reach OSC3 one cycle after the
+     6581's; the sustain comparator holds only while GATE is set; a GATE
+     rise that meets a rate counter match during decay or release steps the
+     counter up early; a GATE pulse shorter than the R0 pipeline clears the
+     exponential divider count. No reSIDfp source was read and no output sample or table
+     from it is stored here or in the tests; the analog parameters were not
+     fitted to it.
 
-Anyone is free to copy, modify, publish, use, compile, sell, or
-distribute this software, either in source code form or as a compiled
-binary, for any purpose, commercial or non-commercial, and by any
-means.
+3. Not used
 
-In jurisdictions that recognize copyright laws, the author or authors
-of this software dedicate any and all copyright interest in the
-software to the public domain. We make this dedication for the benefit
-of the public at large and to the detriment of our heirs and
-successors. We intend this dedication to be an overt act of
-relinquishment in perpetuity of all present and future rights to this
-software under copyright law.
+   cRSID (WTFPL), sidera (MIT), reDIP-SID (CERN-OHL-S), the
+   libsidplayfp/combined-waveforms data (GPL-2.0) and reSID/reSIDfp source
+   (GPL) were not used.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
-IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
-OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
-ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-OTHER DEALINGS IN THE SOFTWARE.
+---- MIT licence of Breadbin466 (LICENSE at commit 5abc15b2) ----
 
-For more information, please refer to <https://unlicense.org/>
+MIT License
+
+Copyright (c) 2025-2026 The Breadbin466 Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ===== MAME Commodore 64H156 gate array =====
 Group: Other game notices

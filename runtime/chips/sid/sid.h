@@ -1,39 +1,38 @@
 /**
  * @file sid.h
- * @brief MOS 6581 sound interface device (SID), a C port of floooh's m6581.h
- * (https://github.com/floooh/chips at commit 7ef8776f637a, Copyright (c) 2018
- * Andre Weissflog, zlib licence), which is itself based on tedplay (c) 2012
- * Attila Grosz, used under the Unlicense; see NOTICE. This is an altered
- * source version of that header: the pin masks, the CHIPS_IMPL and
- * CHIPS_ASSERT macros and the all-in-one tick function are replaced by
- * rl_sid_run, rl_sid_read, rl_sid_peek, rl_sid_write and rl_sid_samples over a
- * plain state struct, and the arithmetic is unchanged, so the samples are the
- * same as floooh's for the same register writes at the same cycles.
+ * @brief MOS 6581 and CSG 8580 sound interface device (SID), cycle stepped,
+ * with the two chip models selectable at run time.
  *
- * It is not cycle-exact reSID-class sound. Modelled as floooh models them: the
- * three voices' 24-bit phase accumulators with triangle, sawtooth, pulse and
- * noise waveforms, ring modulation and hard sync, the 15-bit LFSR envelope rate
- * counters with the exponential decay and release steps, and a two-integrator
- * state-variable filter (low, band and high pass, resonance, voice routing,
- * voice 3 mute) with a fixed polynomial cutoff curve, then the master volume.
- * Each phi2 cycle makes one output value and the samples are the mean of those
- * values over each output period.
+ * The digital side is modelled cycle by cycle from the published die
+ * reconstruction facts (see NOTICE): the 24-bit phase accumulators with test,
+ * hard sync and ring modulation, the latched pulse comparator, the 23-bit
+ * noise LFSR with its two-phase shift one cycle after accumulator bit 19
+ * rises, the test-bit shift and the slow test reset, noise write-back from
+ * combined waveforms, the floating waveform DAC when no waveform is selected,
+ * the envelope generator's 15-bit rate LFSR (and so the ADSR delay bug when a
+ * rate is lowered below the running count), the 5-bit exponential divider
+ * with its breakpoints at $FF, $5D, $36, $1A, $0E, $06 and $00, the one-cycle
+ * R0 and two-cycle count-direction pipeline (and so the wrong rate in the
+ * first cycle of attack and decay), the sustain comparator, the counter wrap
+ * when the gate toggles before the counter is clocked, OSC3 and ENV3 readback,
+ * the paddle registers and the fading data bus.
  *
- * Missing: combined waveforms are the crude bit-and approximations of
- * floooh (and the triangle plus sawtooth plus pulse mix keeps floooh's logical
- * and), not the measured analog tables; there is no 6581 against 8580
- * difference (one filter curve, no DC offset, no voice DC, no filter
- * distortion, no external audio input); the noise waveform has no test-bit
- * lock-up behaviour beyond the few bits floooh clears; the output has no
- * DAC nonlinearity and is not resampled with a band limited filter (a box
- * average). POTX and POTY are read from the values the
- * board sets with rl_sid_set_pot, which floooh leaves at 0.
+ * The analog side differs per model. Combined waveforms come from a per-model
+ * line coupling network solved once into tables, waveform and envelope DACs
+ * from per-model R-2R ladders (the 6581's unterminated with leakage, the
+ * 8580's terminated), each voice adds its DC level (large on the 6581, which
+ * makes $D418 sample playback loud, none on the 8580), the 6581 filter is a
+ * state-variable filter with its measured sigmoid cutoff curve, resonance
+ * damping law and a level-dependent cutoff (distortion), the 8580 filter a
+ * linear one, the 6581 volume DAC is non-binary, and the board output runs
+ * through the C64's 16 kHz RC low pass and DC-blocking high pass.
  *
  * Time is the SID's phi2 cycle, a monotonic uint64_t, as in runtime/chips/cia.
  * Every register access must be preceded by rl_sid_run(s, cycle); an access at
  * cycle N happens after N cycles of the chip have completed and before cycle
  * N+1 does. The board picks the output rate at rl_sid_init and drains the mono
- * samples with rl_sid_samples.
+ * samples with rl_sid_samples; each sample is the mean of the per-cycle output
+ * over its output period.
  */
 #ifndef RELIFT_CHIPS_SID_H
 #define RELIFT_CHIPS_SID_H
@@ -103,66 +102,114 @@ enum {
     RL_SID_FILTER_3OFF = 1 << 3
 };
 
+/** @brief The chip model. */
+typedef enum rl_sid_model {
+    RL_SID_MODEL_6581 = 0,
+    RL_SID_MODEL_8580 = 1
+} rl_sid_model;
+
 /** @brief Samples the ring holds before the oldest are dropped. */
 #define RL_SID_RING 8192u
 
-/** @brief An envelope generator's state. */
-typedef enum rl_sid_env_state {
-    RL_SID_ENV_FROZEN,
-    RL_SID_ENV_ATTACK,
-    RL_SID_ENV_DECAY,
-    RL_SID_ENV_RELEASE
-} rl_sid_env_state;
+/** @brief Waveform selections that combine two or more of triangle, sawtooth, pulse and noise. */
+#define RL_SID_COMBINED 11
 
-/** @brief One voice: wave generator and envelope generator. */
+/** @brief The envelope's counting motion. */
+typedef enum rl_sid_motion {
+    RL_SID_RISING,
+    RL_SID_FALLING_TO_SUSTAIN,
+    RL_SID_FALLING_TO_ZERO
+} rl_sid_motion;
+
+/** @brief One voice: oscillator, noise register, floating waveform lines and envelope generator. */
 typedef struct rl_sid_voice {
-    bool muted;
+    uint64_t cycle;
+    uint32_t acc;
+    uint32_t acc_prev;
     uint16_t freq;
-    uint16_t pulse_width;
-    uint8_t ctrl;
+    uint16_t pw;
+    uint8_t wave;
     bool sync;
-    uint32_t noise_shift;
-    uint32_t wav_accum;
-    uint32_t wav_output;
-    rl_sid_env_state env_state;
-    uint32_t env_attack_add;
-    uint32_t env_decay_sub;
-    uint32_t env_sustain_level;
-    uint32_t env_release_sub;
-    uint32_t env_cur_level;
-    uint32_t env_counter;
-    uint32_t env_exp_counter;
-    uint32_t env_counter_compare;
+    bool ring;
+    bool test;
+    bool msb_rising;
+    uint16_t last_sample;
+    uint16_t pulse_out;
+    uint16_t readback;
+    uint32_t noise;
+    uint16_t noise_visible;
+    uint32_t noise_captured;
+    uint64_t noise_transfer_at;
+    uint64_t noise_normal_transfer_at;
+    uint64_t noise_next_leak;
+    uint16_t noise_charge[23];
+    uint16_t noise_captured_charge[23];
+    uint16_t float_value;
+    uint16_t float_charge[12];
+    uint64_t float_hold_until;
+    uint64_t float_next_leak;
+    uint8_t env;
+    uint8_t env_readback;
+    uint8_t attack;
+    uint8_t decay;
+    uint8_t sustain;
+    uint8_t release;
+    bool gate_in;
+    bool gate_a;
+    bool gate_b;
+    rl_sid_motion motion;
+    rl_sid_motion requested;
+    uint8_t motion_delay;
+    uint16_t rate_phase;
+    uint16_t rate_target;
+    bool rate_matched;
+    uint8_t amp_delay;
+    bool amp_up;
+    uint8_t curve_delay;
+    uint8_t curve_count;
+    uint8_t curve_div;
+    uint8_t queued_div;
+    bool floor_hold;
 } rl_sid_voice;
 
-/** @brief The filter and master volume. */
-typedef struct rl_sid_filter {
-    uint16_t cutoff;
-    uint8_t resonance;
-    uint8_t voices;
-    uint8_t mode;
-    uint8_t volume;
-    int nyquist_freq;
-    int resonance_coeff_div_1024;
-    int w0;
-    int v_hp;
-    int v_bp;
-    int v_lp;
-} rl_sid_filter;
+/** @brief The analog state: filter integrators, the board filter and the per-model tables. */
+typedef struct rl_sid_analog {
+    float wave_dac[4096];
+    float env_dac[256];
+    float wave_zero;
+    float voice_dc;
+    float vol_gain[16];
+    float cutoff_w[2048];
+    float damping[16];
+    float mobility[16];
+    float level_scale;
+    float vbp;
+    float vlp;
+    float ext_lp;
+    float ext_hp;
+    float ext_lp_k;
+    float ext_hp_k;
+    float out_scale;
+    uint16_t combined[RL_SID_COMBINED][4096];
+} rl_sid_analog;
 
 /** @brief The whole chip; a board saves it by copying. */
 typedef struct rl_sid {
     uint64_t cycle;
+    int clock_hz;
     int sound_hz;
+    rl_sid_model model;
+    uint8_t regs[RL_SID_NUM_REGS];
     uint8_t bus_value;
-    uint16_t bus_decay;
+    uint64_t bus_cycle;
     uint8_t pot_x, pot_y;
     rl_sid_voice voice[3];
-    rl_sid_filter filter;
-    int sample_period;
-    int sample_counter;
-    float sample_accum;
-    float sample_accum_count;
+    uint16_t wave_now[3];
+    rl_sid_analog an;
+    float last_out;
+    uint64_t rate_phase;
+    double sample_accum;
+    uint32_t sample_accum_count;
     float sample_mag;
     float ring[RL_SID_RING];
     size_t ring_head, ring_len;
@@ -170,26 +217,29 @@ typedef struct rl_sid {
 } rl_sid;
 
 /**
- * @brief Starts a chip clocked at clock_hz phi2 cycles per second making
- * rate output samples per second, each scaled by magnitude (floooh's
- * magnitude, 0 for silence to 1 for full volume). The output period is
- * clock_hz * 16 / rate in integer arithmetic, as in floooh, so the true rate
- * is the requested one only to that rounding.
+ * @brief Starts a 6581 clocked at clock_hz phi2 cycles per second making rate
+ * output samples per second, each scaled by magnitude (0 for silence; at 1 a
+ * single full-scale voice at volume 15 reaches about 0.33). Sample k covers
+ * the phi2 cycles c with floor(c * rate / clock_hz) == k exactly, with no
+ * rounding of the period.
  */
 void rl_sid_init(rl_sid *s, int clock_hz, int rate, float magnitude);
-/** @brief Resets the voices, the filter and the sample accumulator, as floooh's m6581_reset. */
+/** @brief Selects the chip model, rebuilding its tables; the digital state is kept. */
+void rl_sid_set_model(rl_sid *s, rl_sid_model model);
+/** @brief Resets the chip as the RES pin does: registers, oscillators, envelopes and filter state cleared. */
 void rl_sid_reset(rl_sid *s);
 /** @brief Runs the chip one phi2 cycle at a time until s->cycle is cycle; earlier cycles do nothing. */
 void rl_sid_run(rl_sid *s, uint64_t cycle);
 /** @brief Writes a register (the address is masked to five bits). */
 void rl_sid_write(rl_sid *s, unsigned reg, uint8_t value);
 /**
- * @brief Reads a register: POTX, POTY, OSC3 and ENV3 are readable and clear the
- * bus value; every other address returns the last value written to any
- * register while it has not decayed (about 0x2000 cycles), else 0.
+ * @brief Reads a register: POTX, POTY, OSC3 and ENV3 are readable and put
+ * their value on the data bus; every other address returns the data bus, the
+ * last value read or written, each bit of which fades to zero after its own
+ * hold time.
  */
 uint8_t rl_sid_read(rl_sid *s, unsigned reg);
-/** @brief rl_sid_read without its side effect on the bus value. */
+/** @brief rl_sid_read without its side effect on the data bus. */
 uint8_t rl_sid_peek(const rl_sid *s, unsigned reg);
 /** @brief Sets the values POTX and POTY read. */
 void rl_sid_set_pot(rl_sid *s, uint8_t x, uint8_t y);

@@ -1,553 +1,1049 @@
 /**
  * @file sid.c
- * @brief MOS 6581 SID: a C port of floooh's m6581.h (floooh/chips at commit
- * 7ef8776f637a, zlib, based on tedplay under the Unlicense), an altered source
- * version; see NOTICE and sid.h.
+ * @brief MOS 6581 and CSG 8580 SID; see sid.h for the model and NOTICE for
+ * where each fact and parameter comes from.
  */
 #include "sid.h"
 
+#include <math.h>
 #include <string.h>
 
-#define SID_FIXEDPOINT_SCALE 16
-#define SID_BIT(val, bitnr) (((val) >> (bitnr)) & 1)
+#define ACC_MASK 0xFFFFFFu
+#define ACC_MSB 0x800000u
+#define ACC_BIT19 0x080000u
+#define NOISE_MASK 0x7FFFFFu
+#define SID_PI 3.14159265358979323846
 
-static const uint32_t rate_count_period[16] = {
-    0x7F00, 0x0006, 0x003C, 0x0330, 0x20C0, 0x6755, 0x3800, 0x500E,
-    0x1212, 0x0222, 0x1848, 0x59B8, 0x3840, 0x77E2, 0x7625, 0x0A93
+/** @brief Cycles per envelope rate step for the sixteen rate codes. */
+static const uint16_t rate_period[16] = {
+    9, 32, 63, 95, 149, 220, 267, 313, 392, 977, 1954, 3126, 3907, 11720, 19532, 31251
 };
 
-static const uint8_t env_gen_dr_divisors[256] = {
-    30,30,30,30,30,30,16,16,16,16,16,16,16,16,8,8,
-    8,8,8,8,8,8,8,8,8,8,4,4,4,4,4,4,
-    4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,
-    4,4,4,4,4,4,2,2,2,2,2,2,2,2,2,2,
-    2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,
-    2,2,2,2,2,2,2,2,2,2,2,2,2,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+/** @brief Per-bit data bus hold times in cycles, measured on a 6581 and used for both models. */
+static const uint32_t bus_hold[8] = { 12, 26624, 34816, 38912, 7680, 11264, 15360, 43008 };
+
+/** @brief Waveform selections (control bits 4 to 7) that combine two or more waveforms, in table order. */
+static const uint8_t combined_selection[RL_SID_COMBINED] = { 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15 };
+
+/** @brief Index into an.combined for each waveform selection, or -1 for a single waveform or none. */
+static const int8_t combined_index[16] = { -1, -1, -1, 0, -1, 1, 2, 3, -1, 4, 5, 6, 7, 8, 9, 10 };
+
+/** @brief The per-model parameters of the combined waveform line coupling network. */
+typedef struct line_params {
+    double coupling;
+    double skew[16];
+    double decay[16];
+    double threshold[16];
+    double loading[16];
+    double tri_load;
+    double saw_load;
+    double pulse_load;
+    double noise_load;
+    double interaction;
+} line_params;
+
+/** @brief The 6581 network, measured on a physical 6581R4AR (Breadbin466, MIT). */
+static const line_params line_6581 = {
+    0.05931141,
+    { 0.09584916, 0.09584916, 0.09584916, -0.40, 0.09584916, -0.0385, 0.09584916, 0.09584916,
+      0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916 },
+    { 0.8333164, 0.8333164, 0.8333164, 0.37161743, 0.8333164, 0.83625, 0.8333164, 0.8333164,
+      0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164 },
+    { 0.23039357, 0.23039357, 0.23039357, 0.39408336, 0.23039357, 0.23039357, 0.29368378, 0.28520789,
+      0.23039357, 0.29799863, 0.27780770, 0.28648792, 0.33473923, 0.32701850, 0.31776808, 0.32491357 },
+    { 1.0, 1.0, 1.0, 1.31175965, 1.0, 0.8125, 1.36, 2.75, 1.0, 2.30, 2.05, 2.55, 2.20, 2.60, 2.45, 2.70 },
+    0.08020278,
+    0.02190812,
+    0.04016286,
+    0.00355965,
+    1.10
 };
 
-static float cutoff_freq(unsigned i)
+/** @brief The 8580 network: the 6581 structure with weaker line coupling (no published 8580 measurement yet). */
+static const line_params line_8580 = {
+    0.05931141 * 0.45,
+    { 0.09584916, 0.09584916, 0.09584916, -0.40, 0.09584916, -0.0385, 0.09584916, 0.09584916,
+      0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916, 0.09584916 },
+    { 0.8333164, 0.8333164, 0.8333164, 0.37161743, 0.8333164, 0.83625, 0.8333164, 0.8333164,
+      0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164, 0.8333164 },
+    { 0.23039357, 0.23039357, 0.23039357, 0.39408336, 0.23039357, 0.23039357, 0.29368378, 0.28520789,
+      0.23039357, 0.29799863, 0.27780770, 0.28648792, 0.33473923, 0.32701850, 0.31776808, 0.32491357 },
+    { 1.0, 1.0, 1.0, 1.31175965, 1.0, 0.8125, 1.36, 2.75, 1.0, 2.30, 2.05, 2.55, 2.20, 2.60, 2.45, 2.70 },
+    0.08020278 * 0.45,
+    0.02190812 * 0.45,
+    0.04016286 * 0.45,
+    0.00355965 * 0.45,
+    1.10
+};
+
+/** @brief Fills the line-to-line coupling of one combined selection. */
+static void line_coupling(const line_params *p, unsigned sel, double coupling[12][12])
 {
-    float x = (float)i / 8.0f;
-    float cf = -0.0156f * x * x + 48.473f * x - 45.074f;
-    return cf <= 0 ? 0 : cf;
-}
-
-static void init_voice(rl_sid_voice *v)
-{
-    memset(v, 0, sizeof(*v));
-    v->noise_shift = 0x007FFFFC;
-    v->env_state = RL_SID_ENV_FROZEN;
-    v->env_counter = 0x7FFF;
-}
-
-static void set_filter_cutoff(rl_sid_filter *f)
-{
-    const float freq_domain_div_coeff = 2.0f * 3.14159265358979323846f * 1.048576f;
-    f->w0 = (int)(cutoff_freq(f->cutoff) * freq_domain_div_coeff);
-    const float nyquist_freq = (float)f->nyquist_freq;
-    const float max_cutoff = nyquist_freq > 16000.0f ? 16000.0f : nyquist_freq;
-    const int w0_max_dt = (int)(max_cutoff * freq_domain_div_coeff);
-    if (f->w0 > w0_max_dt) {
-        f->w0 = w0_max_dt;
-    }
-}
-
-static void set_resonance(rl_sid_filter *f)
-{
-    f->resonance_coeff_div_1024 = (int)(1024.0f / (0.707f + 1.9f * ((float)f->resonance) / 15.0f) + 0.5f);
-}
-
-static void init_filter(rl_sid_filter *f, int sound_hz)
-{
-    memset(f, 0, sizeof(*f));
-    f->nyquist_freq = sound_hz / 2;
-    set_filter_cutoff(f);
-    set_resonance(f);
-}
-
-void rl_sid_init(rl_sid *s, int clock_hz, int rate, float magnitude)
-{
-    memset(s, 0, sizeof(*s));
-    s->sound_hz = rate;
-    s->sample_period = (clock_hz * SID_FIXEDPOINT_SCALE) / rate;
-    s->sample_counter = s->sample_period;
-    s->sample_mag = magnitude;
-    s->sample_accum_count = 1.0f;
-    for (int i = 0; i < 3; i++) {
-        init_voice(&s->voice[i]);
-    }
-    init_filter(&s->filter, s->sound_hz);
-}
-
-void rl_sid_reset(rl_sid *s)
-{
-    s->bus_value = 0;
-    s->bus_decay = 0x2000;
-    for (int i = 0; i < 3; i++) {
-        init_voice(&s->voice[i]);
-    }
-    init_filter(&s->filter, s->sound_hz);
-    s->sample_counter = s->sample_period;
-    s->sample_accum = 0.0f;
-    s->sample_accum_count = 1.0f;
-}
-
-static void set_freq_lo(rl_sid_voice *v, uint8_t data)
-{
-    v->freq = (uint16_t)((v->freq & 0xFF00) | data);
-}
-
-static void set_freq_hi(rl_sid_voice *v, uint8_t data)
-{
-    v->freq = (uint16_t)((data << 8) | (v->freq & 0x00FF));
-}
-
-static void set_pw_lo(rl_sid_voice *v, uint8_t data)
-{
-    v->pulse_width = (uint16_t)((v->pulse_width & 0x0F00) | data);
-}
-
-static void set_pw_hi(rl_sid_voice *v, uint8_t data)
-{
-    v->pulse_width = (uint16_t)(((data & 0x0F) << 8) | (v->pulse_width & 0x00FF));
-}
-
-static void set_atkdec(rl_sid_voice *v, uint8_t data)
-{
-    v->env_attack_add = data >> 4;
-    v->env_decay_sub = data & 0x0F;
-    if (v->env_state == RL_SID_ENV_ATTACK) {
-        v->env_counter_compare = v->env_attack_add;
-    } else if (v->env_state == RL_SID_ENV_DECAY) {
-        v->env_counter_compare = v->env_decay_sub;
-    }
-}
-
-static void set_susrel(rl_sid_voice *v, uint8_t data)
-{
-    v->env_sustain_level = (uint32_t)(data >> 4) * 0x11;
-    v->env_release_sub = data & 0x0F;
-    if (v->env_state == RL_SID_ENV_RELEASE) {
-        v->env_counter_compare = v->env_release_sub;
-    }
-}
-
-static void set_ctrl(rl_sid_voice *v, uint8_t data)
-{
-    if ((data & RL_SID_CTRL_TEST) && !(v->ctrl & RL_SID_CTRL_TEST)) {
-        v->wav_accum = 0;
-        uint32_t bit19 = (v->noise_shift >> 19) & 1;
-        v->noise_shift = (v->noise_shift & 0x007FFFFD) | ((bit19 ^ 1) << 1);
-    } else if (!(data & RL_SID_CTRL_TEST) && (v->ctrl & RL_SID_CTRL_TEST)) {
-        uint32_t bit0 = ((v->noise_shift >> 22) ^ (v->noise_shift >> 17)) & 0x01;
-        v->noise_shift <<= 1;
-        v->noise_shift &= 0x007FFFFF;
-        v->noise_shift |= bit0;
-    }
-
-    if ((data & RL_SID_CTRL_GATE) && !(v->ctrl & RL_SID_CTRL_GATE)) {
-        v->env_state = RL_SID_ENV_ATTACK;
-        v->env_counter_compare = v->env_attack_add;
-    } else if (!(data & RL_SID_CTRL_GATE) && (v->ctrl & RL_SID_CTRL_GATE)) {
-        v->env_state = RL_SID_ENV_RELEASE;
-        v->env_counter_compare = v->env_release_sub;
-    }
-
-    if ((data & 0xF0) > 0x80) {
-        v->noise_shift &= 0x007FFFFF ^ (1 << 22) ^ (1 << 20) ^ (1 << 16) ^ (1 << 13) ^ (1 << 11) ^ (1 << 7) ^
-                          (1 << 4) ^ (1 << 2);
-    }
-
-    v->ctrl = data;
-}
-
-static uint32_t wavnone(rl_sid_voice *v)
-{
-    if (v->wav_accum) {
-        uint32_t sm = (v->wav_accum >> 12);
-        v->wav_accum >>= 1;
-        return sm;
-    }
-    return 0;
-}
-
-static uint32_t triangle(const rl_sid_voice *v, const rl_sid_voice *v_sync)
-{
-    const bool ring = 0 != (v->ctrl & RL_SID_CTRL_RINGMOD);
-    uint32_t msb = (ring ? v->wav_accum ^ v_sync->wav_accum : v->wav_accum) & 0x00800000;
-    return ((msb ? ~v->wav_accum : v->wav_accum) >> 11) & 0x0FFF;
-}
-
-static uint32_t sawtooth(const rl_sid_voice *v)
-{
-    return v->wav_accum >> 12;
-}
-
-static uint32_t pulse(const rl_sid_voice *v)
-{
-    if (v->ctrl & RL_SID_CTRL_TEST) {
-        return 0x0FFF;
-    }
-    if ((v->wav_accum >> 12) >= v->pulse_width) {
-        return 0x0FFF;
-    }
-    return 0x0000;
-}
-
-static uint32_t trisaw(const rl_sid_voice *v, const rl_sid_voice *v_sync)
-{
-    uint32_t sm = triangle(v, v_sync) & sawtooth(v);
-    return (sm >> 1) & (sm << 1);
-}
-
-static uint32_t tripulse(const rl_sid_voice *v, const rl_sid_voice *v_sync)
-{
-    uint32_t sm = triangle(v, v_sync) & pulse(v);
-    return (sm >> 1) & (sm << 1);
-}
-
-static uint32_t sawpulse(const rl_sid_voice *v)
-{
-    uint32_t sm = sawtooth(v) & pulse(v);
-    return (sm >> 1) & (sm << 1);
-}
-
-static uint32_t trisawpulse(const rl_sid_voice *v, const rl_sid_voice *v_sync)
-{
-    uint32_t sm = triangle(v, v_sync) & sawtooth(v) & pulse(v);
-    return (sm >> 1) && (sm << 1);
-}
-
-static uint32_t noise(const rl_sid_voice *v)
-{
-    uint32_t s = v->noise_shift;
-    return (SID_BIT(s, 22) << 11) | (SID_BIT(s, 20) << 10) | (SID_BIT(s, 16) << 9) | (SID_BIT(s, 13) << 8) |
-           (SID_BIT(s, 11) << 7) | (SID_BIT(s, 7) << 6) | (SID_BIT(s, 4) << 5) | (SID_BIT(s, 2) << 4);
-}
-
-static void voice_tick(rl_sid *s, int voice_index)
-{
-    rl_sid_voice *v = &s->voice[voice_index];
-
-    if (0 == (v->ctrl & RL_SID_CTRL_TEST)) {
-        uint32_t prev_accum = v->wav_accum;
-        v->wav_accum = (v->wav_accum + v->freq) & 0x00FFFFFF;
-        if ((v->wav_accum & 0x00080000) && !(prev_accum & 0x00080000)) {
-            uint32_t n = v->noise_shift;
-            uint32_t new_bit = ((n >> 22) ^ (n >> 17)) & 1;
-            v->noise_shift = ((n << 1) | new_bit) & 0x007FFFFF;
+    for (int d = 0; d < 12; d++) {
+        for (int src = 0; src < 12; src++) {
+            if (d == src) {
+                coupling[d][src] = 0.0;
+                continue;
+            }
+            int sd = src - d;
+            int dist = sd < 0 ? -sd : sd;
+            double dir = sd < 0 ? -1.0 : 1.0;
+            coupling[d][src] = p->coupling * pow(p->decay[sel], (double)(dist - 1)) * (1.0 + dir * p->skew[sel]);
         }
-        v->sync = (v->wav_accum & 0x00800000) && !(prev_accum & 0x00800000);
     }
-    const rl_sid_voice *v_sync = &s->voice[(voice_index + 2) % 3];
-    uint32_t sm;
-    switch ((v->ctrl >> 4) & 0x0F) {
-    case 0:
-        sm = wavnone(v);
-        break;
-    case 1:
-        sm = triangle(v, v_sync);
-        break;
-    case 2:
-        sm = sawtooth(v);
-        break;
-    case 3:
-        sm = trisaw(v, v_sync);
-        break;
-    case 4:
-        sm = pulse(v);
-        break;
-    case 5:
-        sm = tripulse(v, v_sync);
-        break;
-    case 6:
-        sm = sawpulse(v);
-        break;
-    case 7:
-        sm = trisawpulse(v, v_sync);
-        break;
-    case 8:
-        sm = noise(v);
-        break;
-    default:
-        sm = 0;
-        break;
-    }
-    v->wav_output = sm;
+}
 
-    uint32_t lfsr = v->env_counter;
-    if (lfsr != rate_count_period[v->env_counter_compare & 0x0F]) {
-        const uint32_t feedback = ((lfsr >> 14) ^ (lfsr >> 13)) & 1;
-        lfsr = ((lfsr << 1) | feedback) & 0x7FFF;
-        v->env_counter = lfsr;
+/** @brief Settles the twelve waveform lines of one combined selection driven with value and returns the lines left high. */
+static uint16_t line_settle(const line_params *p, unsigned sel, double coupling[12][12], uint16_t value)
+{
+    double load = ((sel & 1) ? p->tri_load : 0.0) + ((sel & 2) ? p->saw_load : 0.0)
+        + ((sel & 4) ? p->pulse_load : 0.0) + ((sel & 8) ? p->noise_load : 0.0);
+    double charge[12];
+    for (int b = 0; b < 12; b++) {
+        charge[b] = (double)((value >> b) & 1);
+    }
+    unsigned sources = (sel & 1) + ((sel >> 1) & 1) + ((sel >> 2) & 1) + ((sel >> 3) & 1);
+    double excess = sources > 2 ? (double)(sources - 2) : 0.0;
+    double interaction = 1.0 + p->interaction * excess * excess;
+    for (int it = 0; it < 3; it++) {
+        double prev[12];
+        memcpy(prev, charge, sizeof prev);
+        for (int d = 0; d < 12; d++) {
+            if (prev[d] <= 0.0) {
+                continue;
+            }
+            double discharge = load;
+            for (int src = 0; src < 12; src++) {
+                discharge += (1.0 - prev[src]) * coupling[d][src];
+            }
+            double c = prev[d] - discharge * interaction * p->loading[sel];
+            charge[d] = c < 0.0 ? 0.0 : (c > 1.0 ? 1.0 : c);
+        }
+    }
+    uint16_t out = 0;
+    for (int b = 0; b < 12; b++) {
+        if (charge[b] >= p->threshold[sel]) {
+            out = (uint16_t)(out | (1u << b));
+        }
+    }
+    return out;
+}
+
+/** @brief Solves an n-bit R-2R ladder (2R/R ratio two_r, terminated or open at the LSB) into each bit's share of the output. */
+static void ladder_weights(int n, double two_r, bool terminated, double *w)
+{
+    double lower[12], diag[12], upper[12], rhs[12], c[12], d[12], v[12];
+    for (int active = 0; active < n; active++) {
+        for (int i = 0; i < n; i++) {
+            diag[i] = 1.0 / two_r;
+            lower[i] = 0.0;
+            upper[i] = 0.0;
+            rhs[i] = i == active ? 1.0 / two_r : 0.0;
+            if (i == 0 && terminated) {
+                diag[i] += 1.0 / two_r;
+            }
+            if (i > 0) {
+                diag[i] += 1.0;
+                lower[i] = -1.0;
+            }
+            if (i + 1 < n) {
+                diag[i] += 1.0;
+                upper[i] = -1.0;
+            }
+        }
+        c[0] = upper[0] / diag[0];
+        d[0] = rhs[0] / diag[0];
+        for (int i = 1; i < n; i++) {
+            double den = diag[i] - lower[i] * c[i - 1];
+            c[i] = i + 1 < n ? upper[i] / den : 0.0;
+            d[i] = (rhs[i] - lower[i] * d[i - 1]) / den;
+        }
+        v[n - 1] = d[n - 1];
+        for (int i = n - 2; i >= 0; i--) {
+            v[i] = d[i] - c[i] * v[i + 1];
+        }
+        w[active] = v[n - 1];
+    }
+}
+
+/** @brief The ladder output for code, with off bits leaking leak of their weight. */
+static double ladder_value(unsigned code, int n, const double *w, double leak)
+{
+    double sum = 0.0;
+    for (int b = 0; b < n; b++) {
+        sum += ((code >> b) & 1) ? w[b] : leak * w[b];
+    }
+    return sum;
+}
+
+/** @brief The 6581 filter's logistic inverter transfer (Breadbin466 measurement). */
+static double inverter_out(double vin)
+{
+    const double vmin = 0.8227756, vmax = 10.412254, vq = 4.4323606, steep = 2.9448798;
+    double mid = vq - log((vmax - vmin) / (vq - vmin) - 1.0) / steep;
+    return vmin + (vmax - vmin) / (1.0 + exp(steep * (vin - mid)));
+}
+
+/** @brief The 6581 inverter's small-signal slope at vin. */
+static double inverter_slope(double vin)
+{
+    const double vmin = 0.8227756, vmax = 10.412254, steep = 2.9448798;
+    double r = inverter_out(vin);
+    return steep * (vmax - r) * (r - vmin) / (vmax - vmin);
+}
+
+/** @brief The 6581 cutoff in Hz at operating level op (0 to 1) for a cutoff DAC position (0 to 2047). */
+static double cutoff_6581(double position, double op)
+{
+    const double floor_hz = 257.11612, sat_hz = 20199.891, centre = 908.0, width = 145.0;
+    double zero = 1.0 / (1.0 + exp(centre / width));
+    double cur = 1.0 / (1.0 + exp(-(position - centre) / width));
+    double norm = (cur - zero) / (1.0 - zero);
+    norm = norm < 0.0 ? 0.0 : (norm > 1.0 ? 1.0 : norm);
+    double base = floor_hz + (sat_hz - floor_hz) * norm;
+    double bias = 4.4323606 + (10.412254 - 4.4323606) * 0.246 * op;
+    double slope = inverter_slope(bias);
+    slope = slope < 0.08 ? 0.08 : (slope > 6.0 ? 6.0 : slope);
+    double mob = 1.0 - 0.105 * op - 0.025 * op * op + 0.016 * slope;
+    mob = mob < 0.76 ? 0.76 : (mob > 1.12 ? 1.12 : mob);
+    double f = base * mob * 0.88;
+    return f < 18.0 ? 18.0 : (f > 19800.0 ? 19800.0 : f);
+}
+
+/** @brief Builds the per-model tables. */
+static void build_tables(rl_sid *s)
+{
+    rl_sid_analog *a = &s->an;
+    bool m6581 = s->model == RL_SID_MODEL_6581;
+    double clock = s->clock_hz > 0 ? (double)s->clock_hz : 985248.0;
+    double ww[12], we[8];
+    if (m6581) {
+        static const double trim[12] = { 1, 1, 1, 1, 1, 1, 1, 1.077, 1.080, 1.05771782, 1.0471115, 1.034347076 };
+        ladder_weights(12, 2.02, false, ww);
+        for (int b = 0; b < 12; b++) {
+            ww[b] *= trim[b];
+        }
+        ladder_weights(8, 2.02, false, we);
     } else {
-        v->env_counter = 0x7FFF;
-        if ((v->env_state == RL_SID_ENV_ATTACK) ||
-            (++v->env_exp_counter == env_gen_dr_divisors[v->env_cur_level & 0xFF])) {
-            v->env_exp_counter = 0;
-            switch (v->env_state) {
-            case RL_SID_ENV_ATTACK:
-                if (((++v->env_cur_level) & 0xFF) == 0xFF) {
-                    v->env_state = RL_SID_ENV_DECAY;
-                    v->env_counter_compare = v->env_decay_sub;
-                }
-                break;
-            case RL_SID_ENV_DECAY:
-                if (v->env_cur_level != v->env_sustain_level) {
-                    v->env_cur_level = (v->env_cur_level - 1) & 0xFF;
-                    if (0 == v->env_cur_level) {
-                        v->env_state = RL_SID_ENV_FROZEN;
-                    }
-                }
-                break;
-            case RL_SID_ENV_RELEASE:
-                v->env_cur_level = (v->env_cur_level - 1) & 0xFF;
-                if (0 == v->env_cur_level) {
-                    v->env_state = RL_SID_ENV_FROZEN;
-                }
-                break;
-            case RL_SID_ENV_FROZEN:
-                v->env_cur_level = 0;
-                break;
+        ladder_weights(12, 1.986, true, ww);
+        ladder_weights(8, 1.979, true, we);
+    }
+    double leak = m6581 ? 0.007085218 : 0.0;
+    double wfull = ladder_value(0xFFF, 12, ww, leak);
+    double wzero = ladder_value(0, 12, ww, leak);
+    for (unsigned c = 0; c < 4096; c++) {
+        double x = (ladder_value(c, 12, ww, leak) - wzero) / (wfull - wzero);
+        if (m6581) {
+            double h = 1.0 - x;
+            x = x + 0.0543 * x * h - 0.018 * x * x * h;
+        }
+        a->wave_dac[c] = (float)x;
+    }
+    double efull = ladder_value(0xFF, 8, we, leak);
+    double ezero = ladder_value(0, 8, we, leak);
+    for (unsigned c = 0; c < 256; c++) {
+        double x = (ladder_value(c, 8, we, leak) - ezero) / (efull - ezero);
+        if (m6581) {
+            x -= 1.0047823 * pow(x, 4.3164767) * (1.0 - x);
+            x = x < 0.0 ? 0.0 : x;
+        }
+        a->env_dac[c] = (float)x;
+    }
+    if (m6581) {
+        a->wave_zero = a->wave_dac[866];
+        a->voice_dc = (float)((5.146194 - 4.4323606) / 1.4398776);
+    } else {
+        a->wave_zero = a->wave_dac[0x800];
+        a->voice_dc = 0.0f;
+    }
+    if (m6581) {
+        static const double vw[4] = { 1.0, 2.0406976, 4.179677, 8.836269 };
+        double total = vw[0] + vw[1] + vw[2] + vw[3];
+        for (unsigned v = 0; v < 16; v++) {
+            double g = 0.0;
+            for (int b = 0; b < 4; b++) {
+                g += ((v >> b) & 1) ? vw[b] : 0.0;
+            }
+            a->vol_gain[v] = (float)(g / total);
+        }
+    } else {
+        for (unsigned v = 0; v < 16; v++) {
+            a->vol_gain[v] = (float)v / 15.0f;
+        }
+    }
+    if (m6581) {
+        double fw[12];
+        ladder_weights(12, 1.879, false, fw);
+        double z = ladder_value(0x800, 12, fw, leak);
+        double f = ladder_value(0xFFF, 12, fw, leak);
+        for (unsigned fc = 0; fc < 2048; fc++) {
+            double pos = (ladder_value(0x800 | fc, 12, fw, leak) - z) / (f - z) * 2047.0;
+            a->cutoff_w[fc] = (float)(2.0 * sin(SID_PI * cutoff_6581(pos, 0.0) / clock));
+        }
+        for (unsigned r = 0; r < 16; r++) {
+            double inv = 1.0 - (double)r / 15.0;
+            a->damping[r] = (float)(0.39 + (1.84 - 0.39) * pow(inv, 1.08));
+        }
+        double f0 = cutoff_6581(1024.0, 0.0);
+        for (unsigned l = 0; l < 16; l++) {
+            a->mobility[l] = (float)(cutoff_6581(1024.0, (double)l / 15.0) / f0);
+        }
+        a->level_scale = 15.0f;
+    } else {
+        for (unsigned fc = 0; fc < 2048; fc++) {
+            double hz = 30.0 + (12000.0 - 30.0) * (double)fc / 2047.0;
+            a->cutoff_w[fc] = (float)(2.0 * sin(SID_PI * hz / clock));
+        }
+        for (unsigned r = 0; r < 16; r++) {
+            a->damping[r] = (float)(sqrt(2.0) * pow(2.0, -(double)r / 8.0));
+        }
+        for (unsigned l = 0; l < 16; l++) {
+            a->mobility[l] = 1.0f;
+        }
+        a->level_scale = 0.0f;
+    }
+    a->ext_lp_k = (float)(1.0 - exp(-2.0 * SID_PI * 16000.0 / clock));
+    a->ext_hp_k = (float)(1.0 - exp(-2.0 * SID_PI * 1.6 / clock));
+    a->out_scale = 1.0f / 3.0f;
+    const line_params *lp = m6581 ? &line_6581 : &line_8580;
+    for (int i = 0; i < RL_SID_COMBINED; i++) {
+        unsigned sel = combined_selection[i];
+        double coupling[12][12];
+        line_coupling(lp, sel, coupling);
+        for (unsigned v = 0; v < 4096; v++) {
+            a->combined[i][v] = v ? line_settle(lp, sel, coupling, (uint16_t)v) : 0;
+        }
+    }
+}
+
+#define NEVER UINT64_MAX
+#define CHARGE_MAX 65535u
+#define NOISE_LOGIC 32768u
+#define NOISE_LEAK_CYCLES 65536u
+#define NOISE_PULSE_DIVISOR 14u
+#define NOISE_PULSE_RETAINED (0x0FFFu & ~0x0070u)
+#define FLOAT_LEAK_CYCLES 8192u
+#define FLOAT_THRESHOLD 18000u
+
+/** @brief Noise register stages (numbered in shift-right order) feeding waveform lines 11 down to 4. */
+static const uint8_t noise_taps[8] = { 2, 4, 8, 11, 13, 17, 20, 22 };
+
+/** @brief Cycles the waveform lines hold their level once no waveform is selected, by model. */
+static const uint32_t float_hold[2] = { 1137140u, 4548560u };
+
+/** @brief The waveform lines the noise register drives. */
+static uint16_t noise_project(uint32_t n)
+{
+    uint16_t out = 0;
+    for (int i = 0; i < 8; i++) {
+        out = (uint16_t)(out | (((n >> noise_taps[i]) & 1u) << (11 - i)));
+    }
+    return out;
+}
+
+/** @brief Resets the noise register to its power-up state. */
+static void noise_init(rl_sid_voice *v)
+{
+    v->noise = 0x3FFFFFu;
+    for (int i = 0; i < 23; i++) {
+        v->noise_charge[i] = ((v->noise >> i) & 1u) ? CHARGE_MAX : 0;
+    }
+    memcpy(v->noise_captured_charge, v->noise_charge, sizeof v->noise_charge);
+    v->noise_visible = noise_project(v->noise);
+    v->noise_captured = v->noise;
+    v->noise_transfer_at = NEVER;
+    v->noise_normal_transfer_at = NEVER;
+    v->noise_next_leak = NEVER;
+}
+
+/** @brief TEST set: shifting stops and the stage charges start to relax. */
+static void noise_enter_test(rl_sid_voice *v)
+{
+    v->noise_captured = v->noise;
+    v->noise_transfer_at = NEVER;
+    v->noise_normal_transfer_at = NEVER;
+    memcpy(v->noise_captured_charge, v->noise_charge, sizeof v->noise_charge);
+    v->noise_next_leak = v->cycle + NOISE_LEAK_CYCLES;
+}
+
+/** @brief TEST cleared: the surviving charges become logic levels and one shift follows with the feedback forced. */
+static void noise_leave_test(rl_sid_voice *v)
+{
+    uint32_t sampled = 0;
+    for (int i = 0; i < 23; i++) {
+        if (v->noise_charge[i] >= NOISE_LOGIC) {
+            sampled |= 1u << i;
+        }
+    }
+    v->noise = sampled & NOISE_MASK;
+    v->noise_visible = noise_project(v->noise);
+    v->noise_captured = v->noise | 1u;
+    memcpy(v->noise_captured_charge, v->noise_charge, sizeof v->noise_charge);
+    v->noise_captured_charge[0] = CHARGE_MAX;
+    v->noise_transfer_at = v->cycle + 1;
+    v->noise_next_leak = NEVER;
+}
+
+/** @brief Captures the register when accumulator bit 19 rises; the shift lands two cycles later. */
+static void noise_clock(rl_sid_voice *v, uint32_t rising)
+{
+    if (!(rising & ACC_BIT19) || v->noise_transfer_at != NEVER) {
+        return;
+    }
+    v->noise_captured = v->noise;
+    memcpy(v->noise_captured_charge, v->noise_charge, sizeof v->noise_charge);
+    v->noise_transfer_at = v->cycle + 2;
+    v->noise_normal_transfer_at = v->noise_transfer_at;
+}
+
+/** @brief Completes a pending shift. */
+static void noise_transfer(rl_sid_voice *v)
+{
+    if (v->noise_transfer_at == NEVER || v->cycle < v->noise_transfer_at) {
+        return;
+    }
+    uint32_t fb = (v->noise_captured ^ (v->noise_captured >> 5)) & 1u;
+    for (int i = 0; i < 22; i++) {
+        v->noise_charge[i] = v->noise_captured_charge[i + 1];
+    }
+    v->noise_charge[22] = fb ? CHARGE_MAX : 0;
+    v->noise = ((v->noise_captured >> 1) | (fb << 22)) & NOISE_MASK;
+    v->noise_visible = noise_project(v->noise);
+    v->noise_transfer_at = NEVER;
+}
+
+/** @brief Under TEST the stage charges slowly rise until they read as ones. */
+static void noise_relax(rl_sid_voice *v)
+{
+    if (v->noise_next_leak == NEVER || v->cycle < v->noise_next_leak) {
+        return;
+    }
+    uint64_t steps = (v->cycle - v->noise_next_leak) / NOISE_LEAK_CYCLES + 1;
+    v->noise_next_leak += steps * NOISE_LEAK_CYCLES;
+    bool changed = false;
+    for (uint64_t k = 0; k < steps; k++) {
+        for (int i = 0; i < 23; i++) {
+            uint16_t q = v->noise_charge[i];
+            if (q < CHARGE_MAX) {
+                unsigned inc = (CHARGE_MAX - q) / 23u;
+                inc = inc ? inc : 1u;
+                unsigned nq = q + inc;
+                v->noise_charge[i] = (uint16_t)(nq > CHARGE_MAX ? CHARGE_MAX : nq);
+            }
+            if (v->noise_charge[i] >= NOISE_LOGIC && !(v->noise & (1u << i))) {
+                v->noise |= 1u << i;
+                changed = true;
             }
         }
     }
+    if (changed) {
+        v->noise_visible = noise_project(v->noise);
+        if (v->noise_transfer_at == NEVER) {
+            v->noise_captured = v->noise;
+            memcpy(v->noise_captured_charge, v->noise_charge, sizeof v->noise_charge);
+        }
+    }
 }
 
-static void voice_sync(rl_sid *s, int voice_index)
+/** @brief Under TEST a grounded line coupled through the pulse node partly discharges its stage. */
+static void noise_pulse_coupling(rl_sid_voice *v, uint16_t wave)
 {
-    const rl_sid_voice *v = &s->voice[voice_index];
-    rl_sid_voice *v_sync = &s->voice[(voice_index + 2) % 3];
-    if (v->sync && (v_sync->ctrl & RL_SID_CTRL_SYNC)) {
-        v_sync->wav_accum = 0;
+    for (int i = 0; i < 8; i++) {
+        if (!(wave & (1u << (11 - i)))) {
+            uint16_t *q = &v->noise_charge[noise_taps[i]];
+            unsigned d = *q / NOISE_PULSE_DIVISOR;
+            d = d ? d : 1u;
+            *q = (uint16_t)(*q > d ? *q - d : 0);
+        }
     }
 }
 
-static int filter_output(rl_sid_filter *f, int vi)
+/** @brief Combined waveforms pull low the noise stages whose lines read low. */
+static void noise_pull_down(rl_sid_voice *v, uint16_t wave)
 {
-    int w0_dt = f->w0 / (1 << 6);
-    vi = vi / (1 << 7);
-
-    int d_vlp = (w0_dt * f->v_bp) / (1 << 14);
-    f->v_lp -= d_vlp;
-    int d_vbp = (w0_dt * f->v_hp) / (1 << 14);
-    f->v_bp -= d_vbp;
-    f->v_hp = ((f->v_bp * f->resonance_coeff_div_1024) / (1 << 10)) - f->v_lp - vi;
-
-    int vf = 0;
-    if (f->mode & RL_SID_FILTER_LP) {
-        vf += f->v_lp;
+    bool capture = v->noise_transfer_at != NEVER && v->noise_transfer_at <= v->cycle + 1;
+    for (int i = 0; i < 8; i++) {
+        if (wave & (1u << (11 - i))) {
+            continue;
+        }
+        unsigned st = noise_taps[i];
+        v->noise_charge[st] = 0;
+        v->noise &= ~(1u << st);
+        if (capture) {
+            v->noise_captured_charge[st] = 0;
+            v->noise_captured &= ~(1u << st);
+        }
     }
-    if (f->mode & RL_SID_FILTER_BP) {
-        vf += f->v_bp;
-    }
-    if (f->mode & RL_SID_FILTER_HP) {
-        vf += f->v_hp;
-    }
-    return vf * (1 << 7);
+    v->noise &= NOISE_MASK;
+    v->noise_captured &= NOISE_MASK;
+    v->noise_visible = noise_project(v->noise);
 }
 
-static void ring_push(rl_sid *s, float sample)
+/** @brief No waveform selected: the lines keep the last code for the hold time and then leak away. */
+static void float_capture(rl_sid *s, rl_sid_voice *v)
+{
+    v->float_value = v->last_sample & 0xFFFu;
+    for (int b = 0; b < 12; b++) {
+        v->float_charge[b] = (v->float_value >> b) & 1u ? CHARGE_MAX : 0;
+    }
+    v->float_hold_until = v->cycle + float_hold[s->model];
+    v->float_next_leak = v->float_hold_until + FLOAT_LEAK_CYCLES;
+}
+
+/** @brief A selected waveform drives the lines again. */
+static void float_clear(rl_sid_voice *v)
+{
+    v->float_value = 0;
+    memset(v->float_charge, 0, sizeof v->float_charge);
+    v->float_hold_until = NEVER;
+    v->float_next_leak = NEVER;
+}
+
+/** @brief The floating lines' code this cycle. */
+static uint16_t float_sample(rl_sid_voice *v)
+{
+    if (!v->float_value || v->cycle < v->float_hold_until || v->cycle < v->float_next_leak) {
+        return v->float_value;
+    }
+    uint64_t steps = (v->cycle - v->float_next_leak) / FLOAT_LEAK_CYCLES + 1;
+    v->float_next_leak += steps * FLOAT_LEAK_CYCLES;
+    for (uint64_t k = 0; k < steps; k++) {
+        for (int b = 0; b < 12; b++) {
+            unsigned q = v->float_charge[b];
+            unsigned d = q / 12u;
+            d = d ? d : 1u;
+            v->float_charge[b] = (uint16_t)(q > d ? q - d : 0);
+        }
+    }
+    uint16_t kept = 0;
+    for (int b = 0; b < 12; b++) {
+        if (v->float_charge[b] >= FLOAT_THRESHOLD) {
+            kept = (uint16_t)(kept | (1u << b));
+        }
+    }
+    v->float_value = kept;
+    if (!kept) {
+        v->float_next_leak = NEVER;
+    }
+    return kept;
+}
+
+/** @brief Whether R0 selects the attack rate this cycle. */
+static bool env_rising_rate(const rl_sid_voice *v)
+{
+    return v->motion_delay == 1 ? v->requested == RL_SID_RISING : v->motion == RL_SID_RISING;
+}
+
+/** @brief Selects the rate comparator from R0 and GATE. */
+static void env_refresh_rate(rl_sid_voice *v)
+{
+    uint8_t rate = env_rising_rate(v) ? v->attack : (v->gate_in ? v->decay : v->release);
+    v->rate_target = (uint16_t)(rate_period[rate] - 1u);
+}
+
+/** @brief Queues the exponential divider change at the breakpoint codes. */
+static void env_select_divider(rl_sid_voice *v)
+{
+    switch (v->env) {
+    case 0xFF:
+    case 0x00:
+        v->queued_div = 1;
+        break;
+    case 0x5D:
+        v->queued_div = 2;
+        break;
+    case 0x36:
+        v->queued_div = 4;
+        break;
+    case 0x1A:
+        v->queued_div = 8;
+        break;
+    case 0x0E:
+        v->queued_div = 16;
+        break;
+    case 0x06:
+        v->queued_div = 30;
+        break;
+    default:
+        v->queued_div = 0;
+        break;
+    }
+}
+
+/** @brief Advances the 15-bit rate counter, flagging a comparator match. */
+static void env_rate_step(rl_sid_voice *v)
+{
+    if (v->rate_phase == v->rate_target) {
+        v->rate_matched = true;
+    } else {
+        v->rate_phase++;
+        if (v->rate_phase == 32767u) {
+            v->rate_phase = 0;
+        }
+    }
+}
+
+/** @brief One phi2 cycle of a voice's envelope generator. */
+static void envelope_clock(rl_sid_voice *v)
+{
+    v->env_readback = v->env;
+    if (!v->queued_div && v->gate_in == v->gate_a && v->gate_a == v->gate_b && !v->motion_delay && !v->amp_delay
+        && !v->curve_delay && !v->rate_matched) {
+        env_rate_step(v);
+        return;
+    }
+    if (v->queued_div) {
+        v->curve_div = v->queued_div;
+        v->queued_div = 0;
+    }
+    bool rose = !v->gate_b && v->gate_a;
+    bool fell = v->gate_b && !v->gate_a;
+    v->gate_b = v->gate_a;
+    v->gate_a = v->gate_in;
+    if (rose) {
+        v->requested = RL_SID_RISING;
+        v->motion_delay = 2;
+    } else if (fell) {
+        if (v->requested == RL_SID_RISING && v->motion_delay) {
+            v->curve_count = 0;
+        }
+        v->requested = RL_SID_FALLING_TO_ZERO;
+        v->motion_delay = v->motion == RL_SID_RISING ? 2 : 1;
+    }
+    if (v->motion_delay) {
+        v->motion_delay--;
+        if (!(v->requested == RL_SID_RISING && v->motion_delay == 1) && v->motion_delay == 0) {
+            v->motion = v->requested;
+        }
+        env_refresh_rate(v);
+    }
+    if (v->amp_delay) {
+        v->amp_delay--;
+        bool up = v->amp_up && !v->amp_delay;
+        if (!v->amp_delay) {
+            v->amp_up = false;
+        }
+        if (!v->amp_delay && !v->floor_hold) {
+            if (v->motion == RL_SID_RISING || up) {
+                v->env++;
+                if (v->env == 0xFF) {
+                    v->requested = RL_SID_FALLING_TO_SUSTAIN;
+                    v->motion_delay = 3;
+                }
+                env_select_divider(v);
+            } else if (v->motion == RL_SID_FALLING_TO_SUSTAIN && v->gate_in) {
+                if (v->env != v->sustain) {
+                    v->env--;
+                    v->floor_hold = v->env == 0;
+                    env_select_divider(v);
+                }
+            } else {
+                v->env--;
+                v->floor_hold = v->env == 0;
+                env_select_divider(v);
+            }
+        }
+    }
+    bool early = !env_rising_rate(v) && v->gate_a && !v->gate_b;
+    if (v->curve_delay) {
+        v->curve_delay--;
+        if (early && v->curve_delay) {
+            v->amp_delay = v->curve_delay;
+            v->amp_up = true;
+            v->curve_delay = 0;
+            v->curve_count = 0;
+        } else if (!v->curve_delay) {
+            v->curve_count = 0;
+            if (v->motion != RL_SID_FALLING_TO_SUSTAIN || !v->gate_in || v->env != v->sustain) {
+                v->amp_delay = 1;
+            }
+        }
+    }
+    if (v->rate_matched) {
+        v->rate_matched = false;
+        v->rate_phase = 0;
+        if (env_rising_rate(v)) {
+            v->curve_count = 0;
+            v->amp_delay = 2;
+        } else if (early) {
+            v->curve_count = 0;
+            v->amp_delay = v->curve_div == 1 ? 1 : 3;
+            v->amp_up = true;
+        } else if (!v->floor_hold) {
+            v->curve_count++;
+            if (v->curve_count == v->curve_div) {
+                v->curve_delay = v->curve_div == 1 ? 1 : 2;
+            }
+        }
+    }
+    env_rate_step(v);
+}
+
+/** @brief The accumulator step of one voice. */
+static void wave_clock(rl_sid_voice *v)
+{
+    v->cycle++;
+    v->acc_prev = v->acc;
+    if (v->test) {
+        v->acc = 0;
+        v->msb_rising = false;
+        noise_relax(v);
+        return;
+    }
+    noise_transfer(v);
+    uint32_t old = v->acc;
+    v->acc = (old + v->freq) & ACC_MASK;
+    uint32_t rising = ~old & v->acc;
+    v->msb_rising = (rising & ACC_MSB) != 0;
+    noise_clock(v, rising);
+}
+
+/** @brief Evaluates, feeds back and latches the waveform lines of one voice; mod is the modulating voice's accumulator. */
+static uint16_t wave_output(rl_sid *s, rl_sid_voice *v, uint32_t mod)
+{
+    uint16_t phase = (uint16_t)((v->acc >> 12) & 0xFFFu);
+    uint16_t shown = s->model == RL_SID_MODEL_8580 ? (uint16_t)((v->acc_prev >> 12) & 0xFFFu) : phase;
+    unsigned sel = v->wave & 15u;
+    uint16_t out;
+    if (!sel) {
+        out = float_sample(v);
+    } else {
+        bool ring = v->ring && (sel & 1u) && !(sel & 2u);
+        uint16_t tp = ring && !(mod & ACC_MSB) ? (uint16_t)(shown ^ 0x800u) : shown;
+        uint16_t tri = (uint16_t)(((tp & 0x800u) ? ~tp : tp) << 1) & 0xFFFu;
+        uint16_t pulse = v->test ? 0xFFFu : v->pulse_out;
+        out = 0xFFF;
+        if (sel & 1u) {
+            out &= tri;
+        }
+        if (sel & 2u) {
+            out &= shown;
+        }
+        if (sel & 4u) {
+            out &= pulse;
+        }
+        if (sel & 8u) {
+            out &= v->noise_visible;
+        }
+        int ci = combined_index[sel];
+        if (ci >= 0 && sel != 9u) {
+            out = s->an.combined[ci][out];
+        }
+    }
+    v->pulse_out = phase >= v->pw ? 0xFFFu : 0;
+    out &= 0xFFFu;
+    if (s->model == RL_SID_MODEL_6581 && (sel & 2u) && combined_index[sel] >= 0 && !(out & 0x800u)) {
+        v->acc &= ~ACC_MSB;
+        v->msb_rising = false;
+    }
+    if (v->test && (sel & 0xCu) == 0xCu && (sel & 3u)) {
+        noise_pulse_coupling(v, out);
+    }
+    bool aperture = v->noise_normal_transfer_at != NEVER && v->cycle <= v->noise_normal_transfer_at
+        && v->cycle + 1 >= v->noise_normal_transfer_at;
+    bool driven = (sel & 8u) && (sel & 7u) && !v->test;
+    if (driven && (sel != 0xCu || aperture)) {
+        noise_pull_down(v, out);
+    }
+    v->last_sample = out;
+    v->readback = out;
+    return out;
+}
+
+/** @brief One phi2 cycle of the analog side; returns the board output. */
+static float analog_clock(rl_sid *s)
+{
+    rl_sid_analog *a = &s->an;
+    float vo[3];
+    for (int i = 0; i < 3; i++) {
+        const rl_sid_voice *v = &s->voice[i];
+        vo[i] = (a->wave_dac[s->wave_now[i]] - a->wave_zero) * a->env_dac[v->env] + a->voice_dc;
+    }
+    uint8_t filt = s->regs[RL_SID_RES_FILT];
+    uint8_t mv = s->regs[RL_SID_MODE_VOL];
+    unsigned mode = mv >> 4;
+    float vi = 0.0f, vnf = 0.0f;
+    for (int i = 0; i < 3; i++) {
+        if (filt & (1u << i)) {
+            vi += vo[i];
+        } else if (i != 2 || !(mode & RL_SID_FILTER_3OFF)) {
+            vnf += vo[i];
+        }
+    }
+    unsigned fc = ((unsigned)s->regs[RL_SID_FC_HI] << 3) | (s->regs[RL_SID_FC_LO] & 7u);
+    float w = a->cutoff_w[fc];
+    if (a->level_scale > 0.0f) {
+        float lvl = (a->vlp < 0.0f ? -a->vlp : a->vlp) * a->level_scale;
+        unsigned li = lvl >= 15.0f ? 15u : (unsigned)lvl;
+        w *= a->mobility[li];
+    }
+    float damp = a->damping[filt >> 4];
+    float vhp = a->vbp * damp - a->vlp - vi;
+    a->vbp -= w * vhp;
+    a->vlp -= w * a->vbp;
+    float vf = 0.0f;
+    if (mode & RL_SID_FILTER_LP) {
+        vf += a->vlp;
+    }
+    if (mode & RL_SID_FILTER_BP) {
+        vf += a->vbp;
+    }
+    if (mode & RL_SID_FILTER_HP) {
+        vf += vhp;
+    }
+    float mix = (vnf + vf) * a->vol_gain[mv & 15u] * a->out_scale;
+    a->ext_lp += a->ext_lp_k * (mix - a->ext_lp);
+    a->ext_hp += a->ext_hp_k * (a->ext_lp - a->ext_hp);
+    return a->ext_lp - a->ext_hp;
+}
+
+/** @brief One phi2 cycle of the whole chip. */
+static float chip_clock(rl_sid *s)
+{
+    rl_sid_voice *v = s->voice;
+    for (int i = 0; i < 3; i++) {
+        wave_clock(&v[i]);
+    }
+    for (int i = 0; i < 3; i++) {
+        envelope_clock(&v[i]);
+    }
+    for (int i = 0; i < 3; i++) {
+        const rl_sid_voice *m = &v[(i + 2) % 3];
+        s->wave_now[i] = wave_output(s, &v[i], s->model == RL_SID_MODEL_8580 ? m->acc_prev : m->acc);
+    }
+    bool rising[3] = { v[0].msb_rising, v[1].msb_rising, v[2].msb_rising };
+    for (int i = 0; i < 3; i++) {
+        int src = (i + 2) % 3;
+        int srcsrc = (i + 1) % 3;
+        if (rising[src] && v[i].sync && !(v[src].sync && rising[srcsrc])) {
+            v[i].acc = 0;
+            v[i].msb_rising = false;
+        }
+    }
+    return analog_clock(s);
+}
+
+/** @brief Appends one output sample to the ring. */
+static void push_sample(rl_sid *s, float x)
 {
     if (s->ring_len == RL_SID_RING) {
         s->ring_head = (s->ring_head + 1) % RL_SID_RING;
         s->ring_len--;
         s->dropped++;
     }
-    s->ring[(s->ring_head + s->ring_len) % RL_SID_RING] = sample;
+    s->ring[(s->ring_head + s->ring_len) % RL_SID_RING] = x;
     s->ring_len++;
 }
 
-static void tick(rl_sid *s)
+/** @brief Puts a voice in its power-up state. */
+static void voice_power_up(rl_sid_voice *v)
 {
-    if (s->bus_decay > 0) {
-        if (--s->bus_decay == 0) {
-            s->bus_value = 0;
-        }
-    }
+    memset(v, 0, sizeof *v);
+    v->acc = 0x555555u;
+    v->acc_prev = v->acc;
+    v->pulse_out = 0xFFF;
+    v->env = 0xAA;
+    v->env_readback = 0xAA;
+    v->motion = RL_SID_FALLING_TO_ZERO;
+    v->requested = RL_SID_FALLING_TO_ZERO;
+    v->rate_target = (uint16_t)(rate_period[0] - 1u);
+    v->curve_div = 1;
+    v->rate_matched = true;
+    v->float_hold_until = NEVER;
+    v->float_next_leak = NEVER;
+    noise_init(v);
+}
 
+void rl_sid_init(rl_sid *s, int clock_hz, int rate, float magnitude)
+{
+    memset(s, 0, sizeof *s);
+    s->clock_hz = clock_hz;
+    s->sound_hz = rate;
+    s->sample_mag = magnitude;
+    s->model = RL_SID_MODEL_6581;
+    s->pot_x = 0xFF;
+    s->pot_y = 0xFF;
+    build_tables(s);
     for (int i = 0; i < 3; i++) {
-        voice_tick(s, i);
+        voice_power_up(&s->voice[i]);
     }
-    for (int i = 0; i < 3; i++) {
-        voice_sync(s, i);
-    }
-    int sum_filtered_outp = 0;
-    int sum_outp = 0;
-    for (int i = 0; i < 3; i++) {
-        const rl_sid_voice *v = &s->voice[i];
-        int wav_out = (int)v->wav_output;
-        int env_out = (int)v->env_cur_level;
-        if (s->filter.voices & (1 << i)) {
-            sum_filtered_outp += wav_out * env_out;
-        } else if (v->muted) {
-            sum_outp += 0;
-        } else {
-            sum_outp += wav_out * env_out;
-        }
-    }
-    int accu = (sum_outp + filter_output(&s->filter, sum_filtered_outp)) * s->filter.volume;
-    int sample = accu / (1 << 12);
-    s->sample_accum += ((float)sample / 16384.0f);
-    s->sample_accum_count += 1.0f;
+    rl_sid_reset(s);
+}
 
-    s->sample_counter -= SID_FIXEDPOINT_SCALE;
-    if (s->sample_counter <= 0) {
-        s->sample_counter += s->sample_period;
-        float mean = s->sample_accum / s->sample_accum_count;
-        ring_push(s, s->sample_mag * mean);
-        s->sample_accum = 0.0f;
-        s->sample_accum_count = 0.0f;
+void rl_sid_set_model(rl_sid *s, rl_sid_model model)
+{
+    s->model = model == RL_SID_MODEL_8580 ? RL_SID_MODEL_8580 : RL_SID_MODEL_6581;
+    build_tables(s);
+}
+
+void rl_sid_reset(rl_sid *s)
+{
+    memset(s->regs, 0, sizeof s->regs);
+    for (int i = 0; i < 3; i++) {
+        rl_sid_voice *v = &s->voice[i];
+        uint32_t acc = v->acc;
+        uint8_t env = v->env;
+        uint16_t phase = v->rate_phase;
+        bool matched = v->rate_matched;
+        uint64_t cycle = v->cycle;
+        voice_power_up(v);
+        v->cycle = cycle;
+        v->acc = acc;
+        v->acc_prev = acc;
+        v->env = env;
+        v->env_readback = env;
+        v->rate_phase = phase;
+        v->rate_matched = matched;
+        v->floor_hold = env == 0;
+        s->wave_now[i] = 0;
     }
+    s->bus_value = 0;
+    s->bus_cycle = s->cycle;
+    s->an.vbp = 0.0f;
+    s->an.vlp = 0.0f;
+    s->an.ext_lp = 0.0f;
+    s->an.ext_hp = 0.0f;
+    s->last_out = 0.0f;
+    s->rate_phase = 0;
+    s->sample_accum = 0.0;
+    s->sample_accum_count = 0;
 }
 
 void rl_sid_run(rl_sid *s, uint64_t cycle)
 {
     while (s->cycle < cycle) {
-        tick(s);
+        float x = chip_clock(s);
+        s->last_out = x;
+        s->sample_accum += (double)x;
+        s->sample_accum_count++;
         s->cycle++;
+        if (s->sound_hz > 0 && s->clock_hz > 0) {
+            s->rate_phase += (uint64_t)s->sound_hz;
+            if (s->rate_phase >= (uint64_t)s->clock_hz) {
+                s->rate_phase -= (uint64_t)s->clock_hz;
+                push_sample(s, (float)(s->sample_accum / (double)s->sample_accum_count) * s->sample_mag);
+                s->sample_accum = 0.0;
+                s->sample_accum_count = 0;
+            }
+        }
     }
+}
+
+/** @brief Applies a control register write to voice i. */
+static void write_ctrl(rl_sid_voice *v, uint8_t value)
+{
+    bool old_test = v->test;
+    uint8_t old_wave = v->wave;
+    v->sync = (value & RL_SID_CTRL_SYNC) != 0;
+    v->ring = (value & RL_SID_CTRL_RINGMOD) != 0;
+    v->test = (value & RL_SID_CTRL_TEST) != 0;
+    v->wave = value >> 4;
+    if (!old_test && v->test) {
+        noise_enter_test(v);
+    } else if (old_test && !v->test) {
+        uint8_t cont = old_wave & v->wave;
+        if (cont & 8u) {
+            if (cont & 3u) {
+                noise_pull_down(v, v->last_sample);
+            } else if ((cont & 4u) && (old_wave & 3u)) {
+                noise_pull_down(v, (uint16_t)(v->last_sample | NOISE_PULSE_RETAINED));
+            }
+        }
+        noise_leave_test(v);
+    }
+    bool gate = (value & RL_SID_CTRL_GATE) != 0;
+    if (gate && !v->gate_in) {
+        v->floor_hold = false;
+    }
+    v->gate_in = gate;
+    env_refresh_rate(v);
+}
+
+void rl_sid_write(rl_sid *s, unsigned reg, uint8_t value)
+{
+    reg &= 31u;
+    s->bus_value = value;
+    s->bus_cycle = s->cycle;
+    if (reg >= RL_SID_POT_X) {
+        return;
+    }
+    s->regs[reg] = value;
+    if (reg <= RL_SID_V3_SUSREL) {
+        rl_sid_voice *v = &s->voice[reg / 7u];
+        switch (reg % 7u) {
+        case 0:
+            v->freq = (uint16_t)((v->freq & 0xFF00u) | value);
+            break;
+        case 1:
+            v->freq = (uint16_t)((v->freq & 0x00FFu) | ((unsigned)value << 8));
+            break;
+        case 2:
+            v->pw = (uint16_t)((v->pw & 0x0F00u) | value);
+            break;
+        case 3:
+            v->pw = (uint16_t)((v->pw & 0x00FFu) | (((unsigned)value & 15u) << 8));
+            break;
+        case 4:
+            if (!(value >> 4) && v->wave) {
+                float_capture(s, v);
+            } else if ((value >> 4) && !v->wave) {
+                float_clear(v);
+            }
+            write_ctrl(v, value);
+            break;
+        case 5:
+            v->attack = value >> 4;
+            v->decay = value & 15u;
+            env_refresh_rate(v);
+            break;
+        default:
+            v->sustain = (uint8_t)((value & 0xF0u) | (value >> 4));
+            v->release = value & 15u;
+            env_refresh_rate(v);
+            break;
+        }
+    }
+}
+
+uint8_t rl_sid_peek(const rl_sid *s, unsigned reg)
+{
+    switch (reg & 31u) {
+    case RL_SID_POT_X:
+        return s->pot_x;
+    case RL_SID_POT_Y:
+        return s->pot_y;
+    case RL_SID_OSC3:
+        return (uint8_t)(s->voice[2].readback >> 4);
+    case RL_SID_ENV3:
+        return s->voice[2].env_readback;
+    default:
+        break;
+    }
+    uint64_t age = s->cycle - s->bus_cycle;
+    uint8_t v = 0;
+    for (int b = 0; b < 8; b++) {
+        if (((s->bus_value >> b) & 1) && age < bus_hold[b]) {
+            v = (uint8_t)(v | (1u << b));
+        }
+    }
+    return v;
+}
+
+uint8_t rl_sid_read(rl_sid *s, unsigned reg)
+{
+    uint8_t v = rl_sid_peek(s, reg);
+    unsigned r = reg & 31u;
+    if (r >= RL_SID_POT_X && r <= RL_SID_ENV3) {
+        s->bus_value = v;
+        s->bus_cycle = s->cycle;
+    }
+    return v;
 }
 
 void rl_sid_set_pot(rl_sid *s, uint8_t x, uint8_t y)
 {
     s->pot_x = x;
     s->pot_y = y;
-}
-
-uint8_t rl_sid_peek(const rl_sid *s, unsigned reg)
-{
-    switch (reg & 0x1F) {
-    case RL_SID_POT_X:
-        return s->pot_x;
-    case RL_SID_POT_Y:
-        return s->pot_y;
-    case RL_SID_OSC3:
-        return (uint8_t)(s->voice[2].wav_output >> 4);
-    case RL_SID_ENV3:
-        return (uint8_t)s->voice[2].env_cur_level;
-    default:
-        return s->bus_value;
-    }
-}
-
-uint8_t rl_sid_read(rl_sid *s, unsigned reg)
-{
-    uint8_t data = rl_sid_peek(s, reg);
-    switch (reg & 0x1F) {
-    case RL_SID_POT_X:
-    case RL_SID_POT_Y:
-    case RL_SID_OSC3:
-    case RL_SID_ENV3:
-        s->bus_value = 0;
-        break;
-    default:
-        break;
-    }
-    return data;
-}
-
-void rl_sid_write(rl_sid *s, unsigned reg, uint8_t data)
-{
-    s->bus_value = data;
-    s->bus_decay = 0x2000;
-    switch (reg & 0x1F) {
-    case RL_SID_V1_FREQ_LO:
-        set_freq_lo(&s->voice[0], data);
-        break;
-    case RL_SID_V1_FREQ_HI:
-        set_freq_hi(&s->voice[0], data);
-        break;
-    case RL_SID_V1_PW_LO:
-        set_pw_lo(&s->voice[0], data);
-        break;
-    case RL_SID_V1_PW_HI:
-        set_pw_hi(&s->voice[0], data);
-        break;
-    case RL_SID_V1_CTRL:
-        set_ctrl(&s->voice[0], data);
-        break;
-    case RL_SID_V1_ATKDEC:
-        set_atkdec(&s->voice[0], data);
-        break;
-    case RL_SID_V1_SUSREL:
-        set_susrel(&s->voice[0], data);
-        break;
-    case RL_SID_V2_FREQ_LO:
-        set_freq_lo(&s->voice[1], data);
-        break;
-    case RL_SID_V2_FREQ_HI:
-        set_freq_hi(&s->voice[1], data);
-        break;
-    case RL_SID_V2_PW_LO:
-        set_pw_lo(&s->voice[1], data);
-        break;
-    case RL_SID_V2_PW_HI:
-        set_pw_hi(&s->voice[1], data);
-        break;
-    case RL_SID_V2_CTRL:
-        set_ctrl(&s->voice[1], data);
-        break;
-    case RL_SID_V2_ATKDEC:
-        set_atkdec(&s->voice[1], data);
-        break;
-    case RL_SID_V2_SUSREL:
-        set_susrel(&s->voice[1], data);
-        break;
-    case RL_SID_V3_FREQ_LO:
-        set_freq_lo(&s->voice[2], data);
-        break;
-    case RL_SID_V3_FREQ_HI:
-        set_freq_hi(&s->voice[2], data);
-        break;
-    case RL_SID_V3_PW_LO:
-        set_pw_lo(&s->voice[2], data);
-        break;
-    case RL_SID_V3_PW_HI:
-        set_pw_hi(&s->voice[2], data);
-        break;
-    case RL_SID_V3_CTRL:
-        set_ctrl(&s->voice[2], data);
-        break;
-    case RL_SID_V3_ATKDEC:
-        set_atkdec(&s->voice[2], data);
-        break;
-    case RL_SID_V3_SUSREL:
-        set_susrel(&s->voice[2], data);
-        break;
-    case RL_SID_FC_LO:
-        if ((data ^ s->filter.cutoff) & 7) {
-            s->filter.cutoff = (uint16_t)((s->filter.cutoff & 0x7F8) | (data & 7));
-            set_filter_cutoff(&s->filter);
-        }
-        break;
-    case RL_SID_FC_HI:
-        s->filter.cutoff = (uint16_t)((data << 3) | (s->filter.cutoff & 7));
-        set_filter_cutoff(&s->filter);
-        break;
-    case RL_SID_RES_FILT:
-        s->filter.voices = data & 7;
-        s->filter.resonance = data >> 4;
-        set_resonance(&s->filter);
-        break;
-    case RL_SID_MODE_VOL:
-        s->filter.volume = data & 0x0F;
-        s->filter.mode = data >> 4;
-        s->voice[2].muted = 0 != (s->filter.mode & RL_SID_FILTER_3OFF);
-        break;
-    default:
-        break;
-    }
 }
 
 size_t rl_sid_samples(rl_sid *s, float *out, size_t max)
