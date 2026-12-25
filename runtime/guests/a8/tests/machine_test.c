@@ -34,7 +34,7 @@ static void boot(rl_a8_model model, uint32_t ram_kib)
     roms();
     bool xl = rl_a8_model_is_xl(model);
     rl_a8_config cfg = { model, RL_ATARI_NTSC, ram_kib, false, false, xl ? os16 : os10, xl ? sizeof os16 : sizeof os10,
-                         basic, game, NULL, NULL };
+                         basic, game };
     CHECK(rl_a8_power_on(&m, &cfg));
 }
 
@@ -49,9 +49,9 @@ static void portb(uint8_t v)
 TEST(machine_rejects_wrong_rom_and_ram_sizes)
 {
     roms();
-    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, os10, sizeof os10, NULL, NULL, NULL, NULL };
+    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, os10, sizeof os10, NULL, NULL };
     CHECK(!rl_a8_power_on(&m, &cfg));
-    rl_a8_config c2 = { RL_A8_800, RL_ATARI_NTSC, 52, false, false, NULL, 0, NULL, NULL, NULL, NULL };
+    rl_a8_config c2 = { RL_A8_800, RL_ATARI_NTSC, 52, false, false, NULL, 0, NULL, NULL };
     CHECK(!rl_a8_power_on(&m, &c2));
 }
 
@@ -174,7 +174,7 @@ TEST(machine_register_mirrors_and_stereo_pokey)
     rl_a8_write(&m, 0xD4F4, 0x03, 103);
     CHECK_EQ(m.antic.s.hscrol, 0x03);
     roms();
-    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, true, false, os16, sizeof os16, basic, NULL, NULL, NULL };
+    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, true, false, os16, sizeof os16, basic, NULL };
     CHECK(rl_a8_power_on(&m, &cfg));
     rl_a8_write(&m, 0xD210, 0x66, 101);
     rl_a8_write(&m, 0xD200, 0x11, 102);
@@ -217,10 +217,10 @@ TEST(machine_wsync_holds_the_cpu_to_the_end_of_the_line)
     CHECK((t + 1u + wait) % 114u >= 104u);
 }
 
-TEST(machine_os_hle_mode_reads_ff_in_the_os_range)
+TEST(machine_without_os_reads_ff_in_the_os_range)
 {
     roms();
-    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL, NULL, NULL };
+    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL };
     CHECK(rl_a8_power_on(&m, &cfg));
     CHECK_EQ(rl_a8_read(&m, 0xE456, 1), 0xFF);
     CHECK(m.cfg.os == NULL);

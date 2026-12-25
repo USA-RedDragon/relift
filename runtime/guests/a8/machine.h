@@ -35,8 +35,8 @@
  *
  * ROM images are the caller's buffers: OS (10 KB for the 400/800 at
  * $D800, 16 KB for the XL/XE at $C000), BASIC (8 KB), XEGS game (8 KB).
- * A NULL OS selects OS high level emulation: the OS range reads $FF and
- * the os_hle hook is kept for the CPU runtime to call.
+ * A NULL OS (the machine alone, for its own tests) reads $FF in the OS
+ * range; a guest always runs a real OS ROM, lifted like any other code.
  *
  * CPU window (rl_a8_window): lifted code loads and stores memory straight
  * in a 64 KiB buffer, so the machine can keep one that always shows the
@@ -67,9 +67,6 @@ typedef enum rl_a8_model {
 } rl_a8_model;
 
 struct rl_a8_machine;
-
-/** @brief An OS call trap for OS high level emulation: true when it handled the call at pc. */
-typedef bool (*rl_a8_os_hle)(void *user, struct rl_a8_machine *m, uint16_t pc);
 
 /** @brief What a CPU address shows, for bank-aware dispatch (rl_a8_code_source). */
 typedef enum rl_a8_source {
@@ -103,8 +100,6 @@ typedef struct rl_a8_config {
     size_t os_size;
     const uint8_t *basic;
     const uint8_t *game;
-    rl_a8_os_hle os_hle;
-    void *os_hle_user;
 } rl_a8_config;
 
 /** @brief The machine. */

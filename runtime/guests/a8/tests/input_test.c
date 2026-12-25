@@ -11,7 +11,7 @@ static rl_a8_machine m;
 
 static void boot(rl_a8_model model)
 {
-    rl_a8_config cfg = { model, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL, NULL, NULL };
+    rl_a8_config cfg = { model, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL };
     CHECK(rl_a8_power_on(&m, &cfg));
     rl_a8_write(&m, 0xD20F, 0x03, 10);
     rl_a8_write(&m, 0xD302, 0x3C, 11);

@@ -20,7 +20,7 @@ static size_t n_got;
 
 static void boot(void)
 {
-    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL, NULL, NULL };
+    rl_a8_config cfg = { RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL };
     CHECK(rl_a8_power_on(&m, &cfg));
     for (size_t i = 0; i < sizeof disk; i++)
         disk[i] = (uint8_t)((i / 128u) * 7u + i);

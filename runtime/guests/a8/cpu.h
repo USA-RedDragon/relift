@@ -107,8 +107,8 @@ int rl_a8_cpu_init(rl_a8_cpu *h, rl_a8_machine *m, const rl_unit *const *units, 
                    const rl_a8_code *code, size_t code_count);
 /**
  * @brief Runs the guest from pc: RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET
- * boots through the OS's RESET vector; with no OS (high level emulation)
- * the caller passes the cartridge's or program's run address. Returns RL_OK
+ * boots through the lifted OS ROM's RESET vector, as a guest always does;
+ * a test of the machine alone may pass any lifted address. Returns RL_OK
  * or RL_PENDING (a stop).
  */
 int rl_a8_cpu_run(rl_a8_cpu *h, uint64_t pc);

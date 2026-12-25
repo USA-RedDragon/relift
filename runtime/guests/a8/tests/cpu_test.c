@@ -137,7 +137,7 @@ static rl_unit unit;
 static void boot_with(rl_a8_model model, const rl_a8_code *code, size_t n)
 {
     memset(&g, 0, sizeof g);
-    rl_a8_config cfg = {model, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL, NULL, NULL};
+    rl_a8_config cfg = {model, RL_ATARI_NTSC, 0, false, false, NULL, 0, NULL, NULL};
     CHECK(rl_a8_power_on(&m, &cfg));
     memset(&unit, 0, sizeof unit);
     unit.abi_version = RL_ABI_VERSION;
@@ -452,7 +452,7 @@ TEST(a8_cpu_rom_writes_are_dropped_and_ram_writes_land)
     static uint8_t os[0x4000];
     memset(os, 0xC5, sizeof os);
     memset(&g, 0, sizeof g);
-    rl_a8_config cfg = {RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, os, sizeof os, NULL, NULL, NULL, NULL};
+    rl_a8_config cfg = {RL_A8_800XL, RL_ATARI_NTSC, 0, false, false, os, sizeof os, NULL, NULL};
     CHECK(rl_a8_power_on(&m, &cfg));
     memset(&unit, 0, sizeof unit);
     unit.abi_version = RL_ABI_VERSION;

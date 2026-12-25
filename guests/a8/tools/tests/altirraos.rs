@@ -1,6 +1,7 @@
 //! `relift-a8img check-os` and `build-os` over the vendored AltirraOS
 //! sources: the notice check, the loud failure without MADS, and (only when
-//! MADS is given, as an ignored test otherwise) the exact image sizes.
+//! MADS is given, as an ignored test otherwise) the exact image sizes and
+//! the sha256 of each image MADS 2.1.9 makes.
 
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
@@ -164,8 +165,8 @@ fn build_without_mads_fails_loudly() {
 }
 
 #[test]
-#[ignore = "needs MADS: set RELIFT_MADS to the MADS executable and run with --ignored"]
-fn build_with_mads_makes_exact_sizes() {
+#[ignore = "needs MADS 2.1.9: set RELIFT_MADS to the MADS executable and run with --ignored"]
+fn build_with_mads_makes_the_pinned_images() {
     let mads = altirraos::find_mads(None).expect("MADS is needed for this test");
     let out_dir = dir("a8os-build");
     let built =
@@ -184,6 +185,35 @@ fn build_with_mads_makes_exact_sizes() {
             ("altirraos-xl.rom", 16384),
             ("altirraos-800.rom", 10240),
             ("atbasic.rom", 8192),
+        ]
+    );
+    let digests: Vec<(&str, String)> = built
+        .iter()
+        .map(|b| {
+            use sha2::Digest;
+            let bytes = std::fs::read(&b.path).expect("built");
+            let hex = sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect::<String>();
+            (b.image.name, hex)
+        })
+        .collect();
+    assert_eq!(
+        digests,
+        [
+            (
+                "altirraos-xl.rom",
+                "b037d8741ee489f7cf92486e2d483b565323abad6c01b25b7ca0cfb97abe07fc".to_string()
+            ),
+            (
+                "altirraos-800.rom",
+                "0c8cf40f8101a5330d0618993f1d17c9b937fad4f6a58450ad6f378919fa3eb2".to_string()
+            ),
+            (
+                "atbasic.rom",
+                "19fd64377895eb5d4414319855322dd3f860c21fdc1df9adc0e98ab72c540913".to_string()
+            ),
         ]
     );
 }

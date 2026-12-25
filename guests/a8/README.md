@@ -21,7 +21,7 @@ Tests build their input with `synth`; no program, tape, disk or cartridge of any
 
 ## AltirraOS and Altirra BASIC
 
-The guest's planned default OS ROM is AltirraOS, Avery Lee's replacement for Atari's OS, with Altirra BASIC as the default BASIC; neither holds a byte of Atari's firmware. Until a ROM is wired in, the runtime keeps its high-level OS path.
+The guest's default OS ROM is AltirraOS, Avery Lee's replacement for Atari's OS, with Altirra BASIC as the default BASIC; neither holds a byte of Atari's firmware. relift has no high-level OS: the OS ROM, AltirraOS built here or the user's own Atari OS ROM imported like a game file, is lifted ahead of time with the program, like any other code.
 
 The sources are vendored, not fetched: `tools/altirraos` holds `Kernel/source/main.xasm`, `ATBasic/source/atbasic.s` and the 57 files they include, at their paths under `src/` of the Altirra 4.40 source archive (`https://www.virtualdub.org/downloads/Altirra-4.40-src.7z`, SHA-256 `77ff8057e92c17127cc1f5b70084f11ac13d56d6c896d2439b52574deec961ca`), byte for byte with their CRLF line ends, listed with digests in `SHA256SUMS`. This follows the C-BIOS and ColecoJam BIOS beside the MSX guest: a permissive replacement firmware lives in the tree with its `NOTICE`, pinned in the runtime notice collection, so a build needs no network and the license screen can show it. Each of these files carries the FSF all-permissive notice and its own copyright line; the two font images and the generated drive bitmap carry none and are covered by the files that include them (`NOTICE` says which). The rest of Altirra is GPL-2 and is not in relift; the upstream makefiles were read only for the MADS command lines.
 
@@ -41,4 +41,10 @@ RELIFT_MADS=/path/to/mads relift-a8img build-os --json
 RELIFT_MADS=/path/to/mads cargo test -p relift-a8-tools --test altirraos -- --ignored
 ```
 
-The size test needs MADS and is marked ignored, so a run without MADS reports it as ignored, not passed.
+The image test needs MADS and is marked ignored, so a run without MADS reports it as ignored, not passed. With MADS 2.1.9 it checks each image's size and SHA-256:
+
+| Image | SHA-256 (MADS 2.1.9) |
+|---|---|
+| `altirraos-xl.rom` | `b037d8741ee489f7cf92486e2d483b565323abad6c01b25b7ca0cfb97abe07fc` |
+| `altirraos-800.rom` | `0c8cf40f8101a5330d0618993f1d17c9b937fad4f6a58450ad6f378919fa3eb2` |
+| `atbasic.rom` | `19fd64377895eb5d4414319855322dd3f860c21fdc1df9adc0e98ab72c540913` |
