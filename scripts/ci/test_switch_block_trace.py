@@ -41,6 +41,7 @@ struct hos_thread {
     hos_thread *mutex_owner;
     rl_result wait_result;
     bool woken;
+    int park, sleeping, host_wait_depth;
     int64_t deadline, block_ns;
 ''' + fields + r'''
 };
@@ -48,7 +49,7 @@ enum { HW_NONE, HW_SYNC, HW_MUTEX, HW_CONDVAR, HW_ARBITER, HW_SLEEP };
 #define WAKE_QUEUE 4
 static struct { int depth, n; hos_thread *q[WAKE_QUEUE]; } g_wq;
 static struct { struct { bool free, fixed; } sched; } hos = {{true, false}};
-static uint64_t g_wakes;
+static uint64_t g_wakes, g_host_wakes;
 static int64_t now, delivered;
 static hos_thread *current;
 static hos_thread *hos_current(void) { return current; }
@@ -71,7 +72,7 @@ static void tline_put(const char *format, ...)
     va_end(ap);
 }
 static void (*hos_block_span)(int64_t, int64_t, int64_t);
-''' + between(kobj, "static void signal_thread(", "void hos_unlock(") + between(kobj, "void hos_signal(hos_thread", "void hos_cv_wait(") + between(kobj, "void hos_wake(hos_thread", "static bool wait_woken(") + r'''
+''' + between(kobj, "static void signal_thread(", "void hos_unlock(") + between(kobj, "void hos_signal(hos_thread", "void hos_cv_wait(") + between(kobj, "void hos_wake(hos_thread", "static void spin_hint(") + r'''
 static bool wait_woken(hos_thread *t, int64_t timeout_ns)
 {
     if (timeout_ns == 0) {
@@ -82,6 +83,7 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
     static thread_runtime rt = {.ctx = &ctx};
     static hos_thread waker = {.id = 9, .rt = &rt};
     t->mutex_owner = &waker;
+    t->sleeping = 1;
     current = &waker;
     now = 20;
     g_wq.depth = 1;
@@ -92,7 +94,8 @@ static bool wait_woken(hos_thread *t, int64_t timeout_ns)
     assert(delivered == 0 && g_wq.n == 1);
     now = 30;
     hos_signal_now();
-    assert(delivered == 30);
+    assert(delivered == 30 && t->park == 1);
+    t->sleeping = 0;
     g_wq.depth = 0;
     now = 40;
     current = t;
