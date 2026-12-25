@@ -15,7 +15,7 @@ rl_j_ref rl_j_array_new(rl_j_env *e, const rl_j_class *cls, int32_t length)
     }
     uint64_t bytes = jobj_array_bytes(cls, (uint64_t)length);
     if (bytes > jobj_g.limit) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return 0;
     }
     rl_j_ref a = jobj_alloc(e, cls, bytes);

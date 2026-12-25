@@ -29,7 +29,7 @@ slot) pairs.
 | `monitor.c` | Thin and inflated monitors, `wait`/`notify`/`notifyAll`, identity hashes, interrupts |
 | `sync.c` | The lock and park layer every wait, monitor and handshake goes through, on core's `rl_mutex` and `rl_cond` |
 | `class.c` | Class initialization (JLS 12.4.2), `rl_j_new`, `instanceof`/`checkcast`, virtual and interface dispatch, `Class` mirrors, `forName`, `newInstance`, `clone` |
-| `exc.c` | Throwing, the exceptions jobj makes, catch matching, stack traces from the CPU layer's walker, resources |
+| `exc.c` | Throwing, the exceptions jobj makes, catch matching, stack traces (sites and the CPU layer's walker), their printed form, resources |
 | `string.c` | Modified UTF-8 in and out, string constants, the intern table |
 | `array.c` | Array creation (one and many dimensions), checked reference stores, `System.arraycopy`, fill-array-data |
 | `threads.c` | Java threads, `rl_j_attach`/`rl_j_detach`, the post queue, suspend, resume and stop of all threads, the clock |
@@ -45,7 +45,7 @@ collector never moves an object.
 - Roots: the reference slots of every class's statics, every class's `Class` mirror, the program's string constants,
   global roots (`rl_j_root_add`), the preallocated OutOfMemoryError, and per thread its pending exception, its
   `Thread` object, the references jobj's own C code holds across an allocation, and what `cfg->scanner` reports from
-  its lifted frames. The scanner is conservative: a word counts only when it is the start of an allocated object
+  its lifted frames, and the words of its frame range (`rl_j_frame_range`). Both are conservative: a word counts only when it is the start of an allocated object
   (the object-start bitmap says so); interior pointers do not keep an object.
 - Tracing is precise: `rl_j_class.refs` for instances, every element of an array whose element class is not
   primitive. A class with `RL_J_CLASS_WEAK` does not trace `lib->reference_referent`; referents nothing else reached
@@ -58,6 +58,44 @@ collector never moves an object.
   lowers it instead. `rl_j_heap_free` and `rl_j_heap_total` stay exact, reserved bytes included.
 - Handshake: a collection sets `e->poll` on every other registered thread and waits until each is at
   `rl_j_safepoint` or outside Java code (`rl_j_leave_java`); `rl_j_enter_java` waits while a collection runs.
+
+## Stack traces
+
+Every Throwable has a trace in jobj's side map, kept in host memory beside the object and freed by the sweep with it.
+A trace is open from the time the exception is created until a handler takes it, and closed after.
+
+- Sites: lifted code passes constant `rl_j_site` data (a `rl_j_method_info` and a position in the method's own code
+  units). A site's line is the last pair of the method's line table at or before its position, -1 when the method has
+  no table or the position lies before its first pair.
+- `rl_j_throw_at` throws (NullPointerException for null) and appends its site to an open trace. `rl_j_unwind_site`
+  appends to the pending exception's open trace; an exception jobj raised inside a call (checkcast, array stores,
+  OutOfMemoryError, class initialization) starts empty, so the first unwind site is its origin. The preallocated
+  OutOfMemoryError gets a new open, empty trace each time it is raised. On a closed trace (a rethrow) nothing changes.
+- `rl_j_catch_site` takes the exception. It appends its own site only when the trace is empty or its newest frame is
+  another method: every activation records its own site before a handler runs (its throw, or the call that returned
+  pending), so that frame already names the handler's method at the Java line, and one activation is one frame
+  (recursion stays right: the outer activation recorded its call). It then appends the walker's frames less the
+  innermost (the handler's own method) and closes the trace.
+- `rl_j_fill_stack_trace` (Throwable.fillInStackTrace) replaces the trace with the walker's frames and closes it;
+  without a walker it leaves the trace open and empty. Exceptions jobj makes itself are not filled at creation; their
+  sites build them.
+- A trace keeps at most 1024 frames (the Java default); an unwind or a walker frame past that, or one host memory
+  cannot hold, is dropped without throwing.
+- The walker may name frames below the top with line -1: portable C has no return addresses, so a CPU layer names its
+  frames by storing the method's `rl_j_method_info` once per call into a reserved frame slot. That store belongs to the
+  CPU layer and is always on, with no build option.
+- Printing (the default uncaught-exception log): the Throwable's `toString` line (class name, then `: message` when it
+  has one), then one `\tat ` line per frame in OpenJDK's `StackTraceElement.toString` form without the module part:
+  `pkg.Cls.method(File.java:12)`, `pkg.Cls.method(File.java)` when the line is unknown, `pkg.Cls.method(Unknown
+  Source)` when the file is, and `(Native Method)` for line -2.
+
+## Frame range
+
+`rl_j_frame_range(e, lo, top)` gives the collector e's frame storage: it scans every 4-byte-aligned 32-bit word from
+`lo` up to `*top`, read at collection time while e is stopped at a safepoint or outside Java code, conservatively
+(only object starts count). Slots above the live top are dead frames and are not scanned. `lo` NULL clears it; a range
+whose top lies below `lo` is ignored (a warning once in a build with `RL_CHECKS`). `cfg->scanner` still runs when both
+are set.
 
 ## Monitors
 

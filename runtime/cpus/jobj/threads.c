@@ -92,26 +92,28 @@ void jobj_reap(void)
     }
 }
 
+/** @brief The thread an uncaught exception's lines are logged for: its handle, and whether the first line is done. */
+typedef struct uncaught_log {
+    unsigned handle;
+    bool started;
+} uncaught_log;
+
+static void log_line(void *user, const char *text)
+{
+    uncaught_log *u = user;
+    if (u->started)
+        rl_log(RL_LOG_WARN, "jobj", "%s", text);
+    else
+        rl_log(RL_LOG_WARN, "jobj", "Exception in thread %u: %s", u->handle, text);
+    u->started = true;
+}
+
 static void log_uncaught(rl_j_env *e, rl_j_ref thread, rl_j_ref exc)
 {
     (void)e;
-    char name[256], msg[256] = "";
-    jobj_dotted_name(rl_j_class_of(exc), name, sizeof name);
-    uint32_t off = jobj_g.lib->throwable_message;
-    rl_j_ref m = off ? jobj_get32(exc, off) : 0;
-    if (m)
-        rl_j_string_mutf8_into(m, msg, sizeof msg);
     uint32_t handle = jobj_g.lib->thread_handle ? jobj_get32(thread, jobj_g.lib->thread_handle) : 0;
-    rl_log(RL_LOG_WARN, "jobj", "Exception in thread %u: %s%s%s", (unsigned)handle, name, m ? ": " : "", msg);
-    const jobj_trace *t = jobj_stack_trace(exc);
-    for (uint32_t i = 0; t && i < t->count; i++) {
-        const jobj_frame *f = &t->frames[i];
-        char cname[256] = "?";
-        if (f->cls)
-            jobj_dotted_name(f->cls, cname, sizeof cname);
-        rl_log(RL_LOG_WARN, "jobj", "\tat %s.%s(%s:%d)", cname, f->method ? f->method : "?",
-               f->file ? f->file : "Unknown Source", (int)f->line);
-    }
+    uncaught_log u = { (unsigned)handle, false };
+    jobj_print_trace(exc, log_line, &u);
 }
 
 /** @brief Hands an exception no handler caught to cfg->uncaught (default: the log); e is in Java code. */

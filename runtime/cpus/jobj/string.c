@@ -107,7 +107,7 @@ rl_j_ref rl_j_string_utf16(rl_j_env *e, const uint16_t *chars, uint32_t count)
 {
     const rl_j_library *l = jobj_g.lib;
     if (count > INT32_MAX) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return 0;
     }
     rl_j_ref a = rl_j_array_new(e, l->array_c, (int32_t)count);
@@ -133,7 +133,7 @@ rl_j_ref rl_j_string_mutf8(rl_j_env *e, const char *bytes, uint32_t length)
     uint16_t small[128];
     uint16_t *u = length <= 128 ? small : malloc((size_t)length * 2);
     if (!u) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return 0;
     }
     uint32_t n = jobj_mutf8_decode(bytes, length, u);
@@ -190,7 +190,7 @@ static rl_j_ref intern_find(const uint16_t *c, uint32_t n, uint32_t *slot)
 static bool intern_room(rl_j_env *e)
 {
     if ((jobj_g.intern_count + 1) * 2 > jobj_g.intern_cap && !intern_grow()) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return false;
     }
     return true;
@@ -233,7 +233,7 @@ rl_j_ref rl_j_string(rl_j_env *e, uint32_t id)
     uint16_t small[128];
     uint16_t *u = length <= 128 ? small : malloc((size_t)length * 2);
     if (!u) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return 0;
     }
     uint32_t n = jobj_mutf8_decode(p->strings[id], length, u), slot;

@@ -62,17 +62,26 @@ typedef struct jobj_map {
     uint32_t count;
 } jobj_map;
 
-/** @brief One frame of a stack trace the walker reported. */
+/** @brief The most frames a stack trace keeps (the Java default); frames past it are dropped. */
+#define JOBJ_TRACE_MAX 1024u
+
+/** @brief One frame of a stack trace: from a site (info set, line from its table) or from the walker (info NULL). */
 typedef struct jobj_frame {
     const rl_j_class *cls;
     const char *method;
     const char *file;
     int32_t line;
+    const rl_j_method_info *info;
 } jobj_frame;
 
-/** @brief A throwable's stack trace, kept in host memory beside the object. */
+/**
+ * @brief A throwable's stack trace, kept in host memory beside the object. Open (sites append) from the throwable's
+ * creation until a handler takes it, closed after. A throwable with no entry has an open, empty trace.
+ */
 typedef struct jobj_trace {
     uint32_t count;
+    uint32_t cap;
+    bool closed;
     jobj_frame frames[];
 } jobj_trace;
 
@@ -157,6 +166,9 @@ struct rl_j_thread {
     uint32_t starting;
     /** @brief The main thread only: rl_j_post queued a task; its next Object.wait returns (a spurious wakeup). */
     uint32_t post_wake;
+    /** @brief The frame range of rl_j_frame_range: the first word and the CPU layer's pointer to the live top. */
+    const void *frame_lo;
+    const void *const *frame_top;
     uint32_t pin_count;
     rl_j_ref pins[JOBJ_PINS];
 };
@@ -361,8 +373,14 @@ void jobj_dotted_name(const rl_j_class *cls, char *buf, size_t cap);
 void jobj_throw_fmt(rl_j_env *e, const rl_j_class *cls, const char *fmt, ...);
 /** @brief The exception its <clinit> threw for an ExceptionInInitializerError, 0 when none is known. */
 rl_j_ref jobj_init_cause(rl_j_ref eiie);
-/** @brief The stack trace rl_j_fill_stack_trace kept for throwable t, NULL when none. */
+/** @brief The stack trace kept for throwable t, NULL when none (an open, empty trace). */
 const jobj_trace *jobj_stack_trace(rl_j_ref t);
+/** @brief Raises the preallocated OutOfMemoryError on e with a new open, empty trace. */
+void jobj_throw_oome(rl_j_env *e);
+/** @brief Writes frame f as OpenJDK's StackTraceElement.toString does (without the module part) into buf. */
+void jobj_frame_text(const jobj_frame *f, char *buf, size_t cap);
+/** @brief Prints throwable t as printStackTrace does: its toString line, then one "\tat " line per frame. */
+void jobj_print_trace(rl_j_ref t, void (*line)(void *user, const char *text), void *user);
 
 /** @brief Reads and writes a u32 or reference field at byte offset off of object r. */
 static inline uint32_t jobj_get32(rl_j_ref r, uint32_t off)

@@ -639,14 +639,17 @@ TEST(jobj_stack_trace_from_walker)
     rl_j_env *e = boot();
     CHECK(e != NULL);
     rl_j_throw_npe(e);
-    const jobj_trace *t = jobj_stack_trace(e->exc);
+    CHECK(jobj_stack_trace(e->exc) == NULL);
+    rl_j_ref x = rl_j_exception_take(e);
+    rl_j_fill_stack_trace(e, x);
+    const jobj_trace *t = jobj_stack_trace(x);
     CHECK(t != NULL);
     CHECK_EQ(t->count, 2);
+    CHECK(t->closed);
     CHECK(t->frames[0].cls == &cls[C_BASE]);
     CHECK(strcmp(t->frames[0].method, "inner") == 0);
     CHECK(strcmp(t->frames[1].file, "Derived.java") == 0);
     CHECK_EQ(t->frames[1].line, 20);
-    rl_j_ref x = rl_j_exception_take(e);
     rl_j_fill_stack_trace(e, x);
     CHECK_EQ(jobj_stack_trace(x)->count, 2);
     jobj_g.cfg.walker = NULL;
@@ -1596,15 +1599,20 @@ TEST(jobj_gc_free_and_total_exact)
     (void)keep;
 }
 
+static const rl_j_method_info method_shrink = { .name = "shrink", .descriptor = "()V" };
+static const rl_j_site site_shrink = { &method_shrink, 0 };
+
 TEST(jobj_gc_side_maps_shrink)
 {
     rl_j_env *e = boot();
     CHECK(e != NULL);
     for (int i = 0; i < 5; i++) {
         rl_j_throw_npe(e);
+        rl_j_unwind_site(e, &site_shrink);
         e->exc = 0;
     }
     rl_j_throw_npe(e);
+    rl_j_unwind_site(e, &site_shrink);
     rl_j_ref kept_exc = hold(rl_j_exception_take(e));
     CHECK_EQ(jobj_g.traces.count, 6);
     rl_j_class_init(e, &cls[C_INITFAIL]);
@@ -1630,9 +1638,9 @@ TEST(jobj_gc_side_maps_shrink)
     int32_t h2 = rl_j_identity_hash(hashed2);
     rl_j_monitor_enter(e, hashed2);
     CHECK_EQ(jobj_g.mon_live, 2);
-    CHECK_EQ(jobj_g.traces.count, 8);
+    CHECK_EQ(jobj_g.traces.count, 6);
     rl_j_gc(e);
-    CHECK_EQ(jobj_g.traces.count, 3);
+    CHECK_EQ(jobj_g.traces.count, 1);
     CHECK(jobj_stack_trace(kept_exc) != NULL);
     CHECK_EQ(jobj_g.causes.count, 1);
     CHECK_EQ(jobj_init_cause(eiie), cause);
@@ -2607,4 +2615,437 @@ TEST(jobj_det_attach_returns_null)
     rl_thread_join(h);
     CHECK_EQ(ld(&det_attach_result), 1);
     CHECK_EQ(rl_j_thread_count(), 1);
+}
+
+static const uint32_t lines_run[6] = { 0, 10, 5, 12, 9, 15 };
+static const uint32_t lines_early[2] = { 4, 20 };
+static const rl_j_method_info m_run = { &cls[C_BASE], "run", "()V", "Base.java", lines_run, 3 };
+static const rl_j_method_info m_early = { &cls[C_BASE], "early", "()V", "Base.java", lines_early, 1 };
+static const rl_j_method_info m_nolines = { &cls[C_DERIVED], "plain", "(I)V", "Derived.java", NULL, 0 };
+static const rl_j_method_info m_inner = { &cls[C_NODE], "inner", "()V", "Node.java", lines_run, 3 };
+static const rl_j_method_info m_mid = { &cls[C_DERIVED], "mid", "()V", "Derived.java", lines_early, 1 };
+static const rl_j_method_info m_outer = { &cls[C_BASE], "outer", "()V", NULL, lines_run, 3 };
+
+static const rl_j_site s_run0 = { &m_run, 0 }, s_run3 = { &m_run, 3 }, s_run5 = { &m_run, 5 },
+                       s_run7 = { &m_run, 7 }, s_run100 = { &m_run, 100 }, s_early2 = { &m_early, 2 },
+                       s_early4 = { &m_early, 4 }, s_plain = { &m_nolines, 4 };
+static const rl_j_site s_inner = { &m_inner, 6 }, s_mid = { &m_mid, 8 }, s_outer_call = { &m_outer, 5 },
+                       s_outer_handler = { &m_outer, 9 };
+
+static uint32_t tcount(rl_j_ref x)
+{
+    const jobj_trace *t = jobj_stack_trace(x);
+    return t ? t->count : 0;
+}
+
+static bool tclosed(rl_j_ref x)
+{
+    const jobj_trace *t = jobj_stack_trace(x);
+    return t && t->closed;
+}
+
+static const jobj_frame *tframe(rl_j_ref x, uint32_t i)
+{
+    const jobj_trace *t = jobj_stack_trace(x);
+    return t && i < t->count ? &t->frames[i] : NULL;
+}
+
+static bool frame_is(rl_j_ref x, uint32_t i, const rl_j_method_info *m, int32_t line)
+{
+    const jobj_frame *f = tframe(x, i);
+    return f && f->info == m && f->cls == m->cls && f->method == m->name && f->file == m->file && f->line == line;
+}
+
+static void walker3(rl_j_env *e, void (*each)(void *, const rl_j_class *, const char *, const char *, int32_t),
+                    void *user)
+{
+    (void)e;
+    each(user, &cls[C_BASE], "outer", NULL, -1);
+    each(user, &cls[C_DERIVED], "call", "Derived.java", -1);
+    each(user, &cls[C_NODE], "main", NULL, -1);
+}
+
+static rl_j_env *boot_trace(rl_j_stack_walker *w)
+{
+    rl_j_config c = config(1u << 20);
+    c.walker = w;
+    return boot_with(c);
+}
+
+TEST(jobj_trace_throw_at_maps_lines)
+{
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    static const struct {
+        const rl_j_site *s;
+        int32_t line;
+    } cases[] = {
+        { &s_run0, 10 }, { &s_run3, 10 }, { &s_run5, 12 }, { &s_run7, 12 }, { &s_run100, 15 },
+        { &s_early2, -1 }, { &s_early4, 20 }, { &s_plain, -1 },
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+        CHECK(x != 0);
+        rl_j_throw_at(e, x, cases[i].s);
+        CHECK_EQ(e->exc, x);
+        CHECK_EQ(tcount(x), 1);
+        CHECK(frame_is(x, 0, cases[i].s->method, cases[i].line));
+        CHECK(!tclosed(x));
+        e->exc = 0;
+    }
+}
+
+TEST(jobj_trace_unwind_then_catch_closes)
+{
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_throw_at(e, x, &s_inner);
+    rl_j_unwind_site(e, &s_mid);
+    rl_j_unwind_site(e, &s_outer_call);
+    CHECK_EQ(tcount(x), 3);
+    CHECK(!tclosed(x));
+    CHECK_EQ(rl_j_catch_site(e, &s_outer_handler), x);
+    CHECK(e->exc == 0);
+    CHECK(tclosed(x));
+    CHECK_EQ(tcount(x), 3);
+    CHECK(frame_is(x, 0, &m_inner, 12));
+    CHECK(frame_is(x, 1, &m_mid, 20));
+    CHECK(frame_is(x, 2, &m_outer, 12));
+    rl_j_throw_at(e, x, &s_run3);
+    CHECK_EQ(e->exc, x);
+    rl_j_unwind_site(e, &s_mid);
+    CHECK_EQ(tcount(x), 3);
+    CHECK(frame_is(x, 2, &m_outer, 12));
+    CHECK(rl_j_catch_site(e, &s_run0) == x);
+    CHECK_EQ(tcount(x), 3);
+    CHECK(rl_j_catch_site(e, &s_run0) == 0);
+}
+
+TEST(jobj_trace_catch_in_own_method)
+{
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_throw_at(e, x, &s_run5);
+    CHECK_EQ(rl_j_catch_site(e, &s_run100), x);
+    CHECK_EQ(tcount(x), 1);
+    CHECK(frame_is(x, 0, &m_run, 12));
+    CHECK(tclosed(x));
+}
+
+TEST(jobj_trace_recursive_catch)
+{
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_throw_at(e, x, &s_run0);
+    rl_j_unwind_site(e, &s_run5);
+    CHECK_EQ(rl_j_catch_site(e, &s_run100), x);
+    CHECK_EQ(tcount(x), 2);
+    CHECK(frame_is(x, 0, &m_run, 10));
+    CHECK(frame_is(x, 1, &m_run, 12));
+}
+
+TEST(jobj_trace_empty_at_catch_takes_site)
+{
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    rl_j_checkcast(e, rl_j_new(e, &cls[C_OBJECT]), &cls[C_STRING]);
+    CHECK(exc_is(e, C_CCE));
+    rl_j_ref x = e->exc;
+    CHECK_EQ(tcount(x), 0);
+    CHECK_EQ(rl_j_catch_site(e, &s_run7), x);
+    CHECK_EQ(tcount(x), 1);
+    CHECK(frame_is(x, 0, &m_run, 12));
+    CHECK(tclosed(x));
+}
+
+TEST(jobj_trace_jobj_raised_then_unwind)
+{
+    rl_j_env *e = boot_trace(walker3);
+    CHECK(e != NULL);
+    rl_j_checkcast(e, rl_j_new(e, &cls[C_OBJECT]), &cls[C_STRING]);
+    CHECK(exc_is(e, C_CCE));
+    CHECK_EQ(tcount(e->exc), 0);
+    rl_j_unwind_site(e, &s_run5);
+    CHECK_EQ(tcount(e->exc), 1);
+    CHECK(frame_is(e->exc, 0, &m_run, 12));
+    e->exc = 0;
+    rl_j_ref a = rl_j_array_new(e, &cls[C_ASTRING], 1);
+    rl_j_astore_ref(e, a, 0, rl_j_new(e, &cls[C_OBJECT]));
+    CHECK(exc_is(e, C_ASE));
+    rl_j_unwind_site(e, &s_plain);
+    rl_j_unwind_site(e, &s_mid);
+    CHECK_EQ(tcount(e->exc), 2);
+    CHECK(frame_is(e->exc, 0, &m_nolines, -1));
+    CHECK(frame_is(e->exc, 1, &m_mid, 20));
+    e->exc = 0;
+    rl_j_throw_at(e, 0, &s_early4);
+    CHECK(exc_is(e, C_NPE));
+    CHECK_EQ(tcount(e->exc), 1);
+    CHECK(frame_is(e->exc, 0, &m_early, 20));
+    e->exc = 0;
+}
+
+TEST(jobj_trace_oome_from_new_starts_at_unwind)
+{
+    held_n = 0;
+    rl_j_config c = config(4096);
+    c.walker = NULL;
+    rl_j_env *e = boot_with(c);
+    CHECK(e != NULL);
+    while (hold(rl_j_new(e, &cls[C_NODE])))
+        ;
+    CHECK(exc_is(e, C_OOME));
+    rl_j_ref oome = e->exc;
+    CHECK_EQ(tcount(oome), 0);
+    rl_j_unwind_site(e, &s_inner);
+    CHECK(frame_is(oome, 0, &m_inner, 12));
+    CHECK_EQ(rl_j_catch_site(e, &s_outer_handler), oome);
+    CHECK(tclosed(oome));
+    CHECK(rl_j_new(e, &cls[C_NODE]) == 0);
+    CHECK_EQ(e->exc, oome);
+    CHECK(!tclosed(oome));
+    CHECK_EQ(tcount(oome), 0);
+    rl_j_unwind_site(e, &s_mid);
+    CHECK_EQ(tcount(oome), 1);
+    CHECK(frame_is(oome, 0, &m_mid, 20));
+    e->exc = 0;
+    held_n = 0;
+}
+
+TEST(jobj_trace_fill_with_and_without_walker)
+{
+    rl_j_env *e = boot_trace(walker3);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_fill_stack_trace(e, x);
+    CHECK_EQ(tcount(x), 3);
+    CHECK(tclosed(x));
+    CHECK(tframe(x, 0)->cls == &cls[C_BASE] && tframe(x, 0)->line == -1 && tframe(x, 0)->info == NULL);
+    CHECK(strcmp(tframe(x, 2)->method, "main") == 0);
+    rl_j_throw_at(e, x, &s_run3);
+    rl_j_unwind_site(e, &s_mid);
+    CHECK_EQ(rl_j_catch_site(e, &s_run0), x);
+    CHECK_EQ(tcount(x), 3);
+    CHECK(strcmp(tframe(x, 1)->method, "call") == 0);
+    jobj_g.cfg.walker = NULL;
+    rl_j_ref y = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_fill_stack_trace(e, y);
+    CHECK(jobj_stack_trace(y) == NULL);
+    rl_j_fill_stack_trace(e, x);
+    CHECK(jobj_stack_trace(x) == NULL);
+    rl_j_throw_at(e, y, &s_run3);
+    CHECK_EQ(tcount(y), 1);
+    CHECK(!tclosed(y));
+    e->exc = 0;
+}
+
+TEST(jobj_trace_catch_completes_from_walker)
+{
+    rl_j_env *e = boot_trace(walker3);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_throw_at(e, x, &s_inner);
+    rl_j_unwind_site(e, &s_outer_call);
+    CHECK_EQ(rl_j_catch_site(e, &s_outer_handler), x);
+    CHECK_EQ(tcount(x), 4);
+    CHECK(frame_is(x, 0, &m_inner, 12));
+    CHECK(frame_is(x, 1, &m_outer, 12));
+    CHECK(tframe(x, 2)->cls == &cls[C_DERIVED] && strcmp(tframe(x, 2)->method, "call") == 0);
+    CHECK(tframe(x, 2)->line == -1 && tframe(x, 2)->info == NULL);
+    CHECK(tframe(x, 3)->cls == &cls[C_NODE] && tframe(x, 3)->file == NULL);
+    CHECK(tclosed(x));
+    rl_j_ref y = rl_j_new(e, &cls[C_RUNTIME]);
+    e->exc = y;
+    CHECK_EQ(rl_j_catch_site(e, &s_run5), y);
+    CHECK_EQ(tcount(y), 3);
+    CHECK(frame_is(y, 0, &m_run, 12));
+}
+
+TEST(jobj_trace_depth_bound)
+{
+    rl_j_env *e = boot_trace(walker3);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]);
+    rl_j_throw_at(e, x, &s_inner);
+    for (uint32_t i = 0; i < JOBJ_TRACE_MAX + 100; i++)
+        rl_j_unwind_site(e, &s_mid);
+    CHECK_EQ(e->exc, x);
+    CHECK_EQ(tcount(x), JOBJ_TRACE_MAX);
+    CHECK(frame_is(x, 0, &m_inner, 12));
+    CHECK(frame_is(x, JOBJ_TRACE_MAX - 1, &m_mid, 20));
+    CHECK_EQ(rl_j_catch_site(e, &s_run0), x);
+    CHECK_EQ(tcount(x), JOBJ_TRACE_MAX);
+    CHECK(tclosed(x));
+    CHECK(e->exc == 0);
+}
+
+TEST(jobj_trace_freed_with_exception)
+{
+    held_n = 0;
+    rl_j_env *e = boot_trace(NULL);
+    CHECK(e != NULL);
+    rl_j_ref x = rl_j_new(e, &cls[C_RUNTIME]), y = hold(rl_j_new(e, &cls[C_RUNTIME]));
+    rl_j_throw_at(e, x, &s_run3);
+    rl_j_catch_site(e, &s_run3);
+    rl_j_throw_at(e, y, &s_run5);
+    rl_j_unwind_site(e, &s_mid);
+    rl_j_catch_site(e, &s_mid);
+    CHECK_EQ(jobj_g.traces.count, 2);
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.traces.count, 1);
+    CHECK(!jobj_is_object(x));
+    CHECK_EQ(tcount(y), 2);
+    held_n = 0;
+    rl_j_gc(e);
+    CHECK_EQ(jobj_g.traces.count, 0);
+}
+
+static char print_buf[8][160];
+static int print_n;
+
+static void print_line(void *user, const char *text)
+{
+    (void)user;
+    if (print_n < 8)
+        snprintf(print_buf[print_n++], sizeof print_buf[0], "%s", text);
+}
+
+TEST(jobj_trace_print_format)
+{
+    rl_j_env *e = boot_trace(walker3);
+    CHECK(e != NULL);
+    rl_j_throw_new(e, &cls[C_RUNTIME], "boom");
+    rl_j_ref x = e->exc;
+    rl_j_unwind_site(e, &s_plain);
+    rl_j_unwind_site(e, &s_run5);
+    rl_j_unwind_site(e, &s_outer_call);
+    CHECK_EQ(rl_j_catch_site(e, &s_outer_handler), x);
+    print_n = 0;
+    jobj_print_trace(x, print_line, NULL);
+    CHECK_EQ(print_n, 6);
+    CHECK(strcmp(print_buf[0], "java.lang.RuntimeException: boom") == 0);
+    CHECK(strcmp(print_buf[1], "\tat test.Derived.plain(Derived.java)") == 0);
+    CHECK(strcmp(print_buf[2], "\tat test.Base.run(Base.java:12)") == 0);
+    CHECK(strcmp(print_buf[3], "\tat test.Base.outer(Unknown Source)") == 0);
+    CHECK(strcmp(print_buf[4], "\tat test.Derived.call(Derived.java)") == 0);
+    CHECK(strcmp(print_buf[5], "\tat test.Node.main(Unknown Source)") == 0);
+    rl_j_ref y = rl_j_new(e, &cls[C_ARITH]);
+    print_n = 0;
+    jobj_print_trace(y, print_line, NULL);
+    CHECK_EQ(print_n, 1);
+    CHECK(strcmp(print_buf[0], "java.lang.ArithmeticException") == 0);
+    jobj_frame f = { &cls[C_NODE], "m", "Node.java", 7, NULL };
+    char buf[64];
+    jobj_frame_text(&f, buf, sizeof buf);
+    CHECK(strcmp(buf, "test.Node.m(Node.java:7)") == 0);
+    f.file = NULL;
+    jobj_frame_text(&f, buf, sizeof buf);
+    CHECK(strcmp(buf, "test.Node.m(Unknown Source)") == 0);
+}
+
+static uint32_t frame_words[64];
+static const void *frame_top;
+
+TEST(jobj_frame_range_scans_live_words)
+{
+    held_n = 0;
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    memset(frame_words, 0, sizeof frame_words);
+    rl_j_ref a = node(e, 0, 0), b = node(e, 0, 0), c = node(e, 0, 0), d = node(e, 0, 0), u = node(e, 0, 0);
+    frame_words[3] = a;
+    frame_words[5] = c;
+    frame_words[6] = d + 4;
+    frame_words[10] = b;
+    memcpy((uint8_t *)&frame_words[20] + 2, &u, sizeof u);
+    frame_top = &frame_words[8];
+    rl_j_frame_range(e, frame_words, &frame_top);
+    rl_j_gc(e);
+    CHECK(jobj_is_object(a));
+    CHECK(jobj_is_object(c));
+    CHECK(!jobj_is_object(d));
+    CHECK(!jobj_is_object(b));
+    frame_top = &frame_words[24];
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(u));
+    frame_top = &frame_words[4];
+    rl_j_gc(e);
+    CHECK(jobj_is_object(a));
+    CHECK(!jobj_is_object(c));
+    frame_top = &frame_words[0];
+    rl_j_frame_range(e, &frame_words[2], &frame_top);
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(a));
+    rl_j_ref k = node(e, 0, 0);
+    frame_words[1] = k;
+    frame_top = &frame_words[2];
+    rl_j_frame_range(e, frame_words, &frame_top);
+    jobj_g.cfg.scanner = scanner;
+    rl_j_ref h = hold(node(e, 0, 0));
+    rl_j_gc(e);
+    CHECK(jobj_is_object(k) && jobj_is_object(h));
+    rl_j_frame_range(e, NULL, NULL);
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(k));
+    CHECK(jobj_is_object(h));
+    held_n = 0;
+}
+
+static uint32_t env2_words[8];
+static const void *env2_top;
+
+TEST(jobj_frame_range_of_thread_outside_java)
+{
+    held_n = 0;
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(add_env2());
+    rl_j_ref x = node(e, 0, 0);
+    env2_words[2] = x;
+    env2_top = &env2_words[4];
+    rl_j_frame_range(&env2, env2_words, &env2_top);
+    rl_j_gc(e);
+    CHECK(jobj_is_object(x));
+    env2_top = &env2_words[1];
+    rl_j_gc(e);
+    CHECK(!jobj_is_object(x));
+    jobj_env_remove(&env2);
+}
+
+static int fr_ready, fr_go;
+static rl_j_ref fr_obj;
+
+static void body_frame_range(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    uint32_t words[4] = { 0 };
+    const void *top = &words[3];
+    rl_j_frame_range(e, words, &top);
+    words[1] = node(e, 0, 0);
+    fr_obj = words[1];
+    st_(&fr_ready, 1);
+    while (!ld(&fr_go))
+        rl_j_safepoint(e);
+    st_(&fr_ready, jobj_is_object(words[1]) ? 2 : 3);
+    rl_j_frame_range(e, NULL, NULL);
+}
+
+TEST(jobj_frame_range_of_thread_at_safepoint)
+{
+    held_n = 0;
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_frame_range);
+    rl_j_thread_start(e, t);
+    WAIT_FOR(e, ld(&fr_ready) == 1);
+    CHECK_EQ(ld(&fr_ready), 1);
+    rl_j_gc(e);
+    rl_j_gc(e);
+    CHECK(jobj_is_object(fr_obj));
+    st_(&fr_go, 1);
+    rl_j_thread_join(e, t, 0);
+    CHECK_EQ(ld(&fr_ready), 2);
 }

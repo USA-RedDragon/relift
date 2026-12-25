@@ -231,7 +231,7 @@ rl_j_ref rl_j_class_object(rl_j_env *e, const rl_j_class *cls)
     if (!ok || have)
         jobj_free(m);
     if (!ok) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return 0;
     }
     return have ? have : m;
@@ -257,7 +257,7 @@ const rl_j_class *rl_j_class_for_name(rl_j_env *e, rl_j_ref name)
     size_t len = rl_j_string_mutf8_into(name, NULL, 0);
     char *buf = malloc(len + 1);
     if (!buf) {
-        e->exc = jobj_g.oome;
+        jobj_throw_oome(e);
         return NULL;
     }
     rl_j_string_mutf8_into(name, buf, len + 1);

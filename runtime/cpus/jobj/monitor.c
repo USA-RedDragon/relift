@@ -142,7 +142,7 @@ static jobj_monitor *inflated(rl_j_env *e, rl_j_ref r)
             return m;
         if (oom) {
             if (e)
-                e->exc = jobj_g.oome;
+                jobj_throw_oome(e);
             return NULL;
         }
     }

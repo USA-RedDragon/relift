@@ -5,8 +5,9 @@
  *
  * Roots: the reference slots of every class's statics, every class's mirror, the program's string constants (the
  * string cache), the global roots, the preallocated OutOfMemoryError, and per environment its pending exception, its
- * Thread object, the references jobj's own C code pinned, and what cfg->scanner reports from its lifted frames. The
- * scanner is conservative: a word is taken as a reference only when it is the start of an allocated object.
+ * Thread object, the references jobj's own C code pinned, the words of its frame range (rl_j_frame_range) and what
+ * cfg->scanner reports from its lifted frames. Both are conservative: a word is taken as a reference only when it is
+ * the start of an allocated object.
  *
  * Tracing is precise: an instance's reference fields are rl_j_class.refs, an array's elements are traced when its
  * element class is not primitive. A class with RL_J_CLASS_WEAK does not trace lib->reference_referent; after marking,
@@ -231,6 +232,38 @@ static void drain(void)
     }
 }
 
+void rl_j_frame_range(rl_j_env *e, const void *lo, const void *const *top)
+{
+    e->priv->frame_lo = lo;
+    e->priv->frame_top = lo ? top : NULL;
+}
+
+/** @brief Marks the words of e's frame range [lo, *top) that are object starts; a range whose top is below lo is
+ * ignored (logged once in a build with RL_CHECKS). */
+static void mark_frame_range(rl_j_env *e)
+{
+    const uint8_t *lo = e->priv->frame_lo;
+    const void *const *top = e->priv->frame_top;
+    if (!lo || !top)
+        return;
+    const uint8_t *hi = *top;
+    if (hi < lo) {
+#if defined(RL_CHECKS)
+        static bool warned;
+        if (!warned)
+            rl_log(RL_LOG_WARN, "jobj", "frame range top below its start, ignored");
+        warned = true;
+#endif
+        return;
+    }
+    uintptr_t p = ((uintptr_t)lo + 3u) & ~(uintptr_t)3u;
+    for (; p + 4u <= (uintptr_t)hi; p += 4u) {
+        uint32_t w;
+        memcpy(&w, (const void *)p, sizeof w);
+        mark(w);
+    }
+}
+
 static void mark_roots(void)
 {
     const rl_j_program *p = jobj_g.prog;
@@ -261,6 +294,7 @@ static void mark_roots(void)
         mark(e->thread);
         for (uint32_t k = 0; k < e->priv->pin_count; k++)
             mark(e->priv->pins[k]);
+        mark_frame_range(e);
         if (jobj_g.cfg.scanner)
             jobj_g.cfg.scanner(e, mark);
     }

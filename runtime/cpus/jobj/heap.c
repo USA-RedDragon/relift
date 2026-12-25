@@ -306,7 +306,7 @@ rl_j_ref jobj_alloc(rl_j_env *e, const rl_j_class *cls, uint64_t size)
     }
     if (!r) {
         if (e)
-            e->exc = jobj_g.oome;
+            jobj_throw_oome(e);
         return 0;
     }
     return r;
@@ -352,7 +352,7 @@ bool rl_j_heap_reserve(rl_j_env *e, uint64_t bytes)
     jobj_collect(e);
     if (try_reserve(bytes))
         return true;
-    e->exc = jobj_g.oome;
+    jobj_throw_oome(e);
     return false;
 }
 
