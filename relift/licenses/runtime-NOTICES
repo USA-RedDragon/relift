@@ -3679,21 +3679,24 @@ Provenance of the Enterprise 64/128 devices (runtime/guests/enterprise)
 
 nick.c follows the structure of MAME's Nick driver (the line parameter
 table walk, the LPH forced reload, VRES and the character font addressing,
-the margin, MSBALT/LSBALT and ALTIND handling and the per-colour-mode pixel
-expansion); ep.c follows MAME's Dave, Enterprise and EXDOS drivers for the
-port wiring (B0-B4 paging and interrupt status, B5-B7 keyboard, printer,
-cassette and serial bits, the EXDOS WD1770 at 10-13 and its latch at 18):
+the margins and the per-colour-mode pixel expansion); ep.c follows MAME's
+Dave, Enterprise and EXDOS drivers for the port wiring (B0-B4 paging and
+interrupt status, B5-B7 keyboard, printer, cassette and serial bits, the
+EXDOS WD1770 at 10-13 and its latch at 18):
   src/mame/enterprise/nick.cpp, nick.h
   src/mame/enterprise/dave.cpp, dave.h
   src/mame/enterprise/ep64.cpp
   src/devices/bus/ep64/exdos.cpp, exdos.h
 from MAME (https://github.com/mamedev/mame) at commit
 a8572262e93dbc7125d34ba01ce05440044c5beb, copyright Curt Coder, used under
-the BSD-3-Clause license below (MAME's docs/legal/BSD-3-Clause text at that
-commit, with the copyright holder filled in). The sound generator model,
-the interrupt timing and the wait states are relift's own, from the Dave
-and Nick hardware documents. No ROM is included: EXOS, BASIC, EXDOS and
-any other ROM are supplied by the user.
+the BSD-3-Clause license below (MAME's docs/legal/BSD-3-Clause text at
+that commit, with the copyright holder filled in). The sound generator,
+the interrupt timers, the alternate colours and the wait states are
+relift's own code, from the Dave and Nick hardware documents and Istvan
+Varga's notes on DAVE (ep128.hu/Ep_Konyv/Exos.htm#242a); their output is
+checked against ep128emu (GPL-2.0-or-later, run as a separate program by
+check/oracle; none of its code is in relift). No ROM is included: EXOS,
+BASIC, EXDOS and any other ROM are supplied by the user.
 
 Copyright (c) Curt Coder
 

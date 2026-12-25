@@ -20,30 +20,65 @@
  *
  * Time is the CPU's T-state count at 4 MHz since reset; every access names
  * the T-state it happens at, non-decreasing. Reset starts everything at
- * T-state 0 relative to the reset time: Dave's sound clock ticks every 16
- * T-states (250 kHz); the 1 kHz, 50 Hz and 1 Hz interrupts come every
- * 4000, 80000 and 4000000 T-states, each toggling its divider bit on port
- * B4 (a square wave at half the interrupt rate) and setting its latch; a
- * tone channel selected as the interrupt source does the same on each of
- * its counter's underflows (250000 / (n + 1) Hz). A Nick scanline is 64 us
- * (256 T-states) of 57 slots; slot k of the frame starts at T-state
- * ceil(k * 256 / 57). Nick reads the line parameter block and draws the
- * line at the start of the line, from the video RAM at that moment.
+ * T-state 0 relative to the reset time. Dave's sound clock ticks every 16
+ * T-states (250 kHz); a port access at a tick's T-state comes after that
+ * tick. A Nick scanline is 64 us (256 T-states) of 57 slots; slot k of the
+ * frame starts at T-state ceil(k * 256 / 57). Nick reads the line
+ * parameter block and draws the line at the start of the line, from the
+ * video RAM at that moment.
  *
- * Model of the sound generator (the documents give the wiring, not the
- * gates): a tone channel's 12-bit counter counts the 250 kHz clock and
- * underflows every n + 1 ticks; a pure tone toggles on each underflow, a
- * distorted one takes the selected polynomial counter's output instead.
- * The polynomial counters are maximal-length shift registers (4: x^4+x^3+1,
- * 5: x^5+x^3+1, 7: x^7+x^6+1, 9: x^9+x^5+1, 11: x^11+x^9+1, 15: x^15+x^14+1,
- * 17: x^17+x^14+1) clocked by the 250 kHz clock, except the one feeding
- * the noise channel, which is clocked by the noise clock (31.25 kHz or a
- * tone channel's rising edge). A high-pass filter is a latch of the
- * channel's output taken on the rising edge of its clock channel,
- * exclusive-ored with the output; the noise low-pass filter is a latch
- * taken on the rising edge of tone channel 2; a ring modulator exclusive-ors
- * the other channel's unfiltered output. Each channel adds its 6-bit
- * amplitude to its side while its output is high.
+ * Sources for the sound generator and timers, by section:
+ * [D] DPC/Dave/1 Issue 5 (Intelligent Software 1984), "Register
+ * Descriptions" R0-R7 and R20; [V] Istvan Varga, "Nehany kiegeszites a DAVE
+ * dokumentaciojahoz" (additions to the DAVE documentation, Hungarian),
+ * sections "A0h-A5h port", "A6h port", "Polinom szamlalok", "A7h port"
+ * and "B4h port", ep128.hu/Ep_Konyv/Exos.htm#242a; [E] ep128emu commit 9054a7bc
+ * (GPL-2.0), whose output check/oracle/ep128emu compares sample for sample
+ * (relift copies no code from it). Where [D] says nothing, relift follows
+ * [V] and [E], which agree; no hardware recording was found.
+ *
+ * Every 250 kHz tick, in this order:
+ * - the 4- and 5-bit polynomial counters step, and the 7-bit one (or the
+ *   9/11/15/17-bit one with R6 bit 4 set) [D][V]; the other of those two
+ *   steps on a falling edge of the noise clock, which is a 31.25 kHz square
+ *   wave (toggling every 4 ticks) or a tone channel's final output as it
+ *   was after the previous tick [V][E]. A counter of n bits shifts left
+ *   and takes bits (n-1) xor t in at bit 0, t = 2, 2, 5, 4, 8, 13, 13 for
+ *   n = 4, 5, 7, 9, 11, 15, 17; its output is bit n-1 before the shift
+ *   [V] "Polinom szamlalok" [E]; every counter starts all ones, and the
+ *   variable counter keeps its distance from the end of its sequence when
+ *   R6 changes its length [E];
+ * - the timer dividers count: 250 ticks make the 1 kHz divider, 20 of
+ *   those the 50 Hz one, 50 of those the 1 Hz one, all starting at reset
+ *   so their first underflow is at tick 1; the selected interrupt source
+ *   (1 kHz, 50 Hz, or tone channel 0 or 1's counter underflow) toggles B4
+ *   bit 0 and the 1 Hz divider bit 2; each toggle, either direction, sets
+ *   the latch (bit 1 or 3) only while that interrupt is enabled, and a
+ *   disabled interrupt holds its latch clear [V] "B4h port", [E]; the
+ *   50 Hz source is exactly 80000 T-states, not the video rate [V];
+ * - the noise output: the low-pass latch takes the counter output on a
+ *   falling edge of tone channel 2's final output (otherwise it follows
+ *   the counter at each step), a falling edge of channel 0's final output
+ *   clears it (high-pass), and the ring modulator xnors channel 1's final
+ *   output [V] "A6h port", [E];
+ * - tone channels 2, 1, 0 in that order, each seeing the others' newest
+ *   outputs: the 12-bit counter runs unless synced and on underflow
+ *   reloads (n + 1 ticks a period) and toggles the oscillator, or with
+ *   distortion samples the 4-, 5- or 7-bit (or swapped variable) counter
+ *   [D][V]; a falling edge of the high-pass clock channel's final output
+ *   clears the oscillator; the ring modulator xnors the other channel's
+ *   final output [V] "A0h-A5h port", [E]. A sync bit stops the counter,
+ *   clears the oscillator and, when released, reloads the counter [V]
+ *   "A7h port";
+ * - the outputs: each channel adds its 6-bit amplitude to its side while
+ *   its final output is high; a side in D/A mode outputs four times R8 or
+ *   R12 [V] "A7h port", [E].
+ *
+ * INT1 is Nick's VIRQ: B4 bit 4 reads the VINT bit of the current mode
+ * line, and its latch sets when VINT goes high, at the start of the mode
+ * line, as the Nick Chip Programmers Guide section 11 says and MAME does;
+ * [V] and [E] set it when VINT goes low (notes.tsv). INT2 is the serial
+ * data input; its latch sets on the falling edge [D].
  *
  * ROMs are the user's: init copies the given segments, NULL or none leaves
  * every non-RAM segment reading FF.
@@ -67,6 +102,10 @@
 #define RL_EP_KHZ_T 4000u
 #define RL_EP_50HZ_T 80000u
 #define RL_EP_1HZ_T 4000000u
+#define RL_EP_1KHZ_TICKS 250
+#define RL_EP_50HZ_DIV 20
+#define RL_EP_1HZ_DIV 50
+#define RL_EP_POLYS 7
 #define RL_EP_SAMPLE_SCALE 64
 
 #define RL_EP_INT_TIMER 0x01u
@@ -127,11 +166,18 @@ typedef void (*rl_ep_sound_fn)(void *user, uint64_t cycle, const int16_t *lr, si
 /** A byte strobed to the printer at T-state cycle. */
 typedef void (*rl_ep_printer_fn)(void *user, uint64_t cycle, uint8_t byte);
 
+/** A channel output after its filters and ring modulator, and its value
+ * one sound tick earlier (a falling edge is out < prv). */
 typedef struct {
-    uint16_t count;
     uint8_t out;
-    uint8_t raw;
-    uint8_t hp;
+    uint8_t prv;
+} rl_ep_line;
+
+typedef struct {
+    int16_t phase;
+    bool run;
+    uint8_t osc;
+    rl_ep_line line;
 } rl_ep_tone;
 
 typedef struct rl_ep {
@@ -154,13 +200,19 @@ typedef struct rl_ep {
 
     uint64_t epoch;
     uint64_t cycle;
-    uint64_t next_tick, next_line, next_timer, next_1hz;
+    uint64_t next_tick, next_line;
 
     rl_ep_tone tone[3];
-    uint8_t noise_raw, noise_out, noise_hp, noise_lp;
-    uint8_t poly4, poly5, poly7;
-    uint32_t polyn;
-    unsigned noise_div;
+    rl_ep_line noise;
+    uint8_t noise_in, noise_held, noise_clk;
+    uint8_t clk31;
+    int8_t clk31_phase;
+    int16_t c1000;
+    int8_t c50, c1;
+    uint8_t *poly_bits;
+    uint32_t poly_off[RL_EP_POLYS];
+    uint32_t poly_pos[4];
+    uint8_t poly_out[4];
     unsigned sample_ticks;
     uint32_t acc[2];
     uint64_t sample_cycle;

@@ -86,7 +86,7 @@ TEST(int_1khz_latch_divider_and_reset)
     CHECK(rl_ep_init(&m, RL_EP_128, NULL, 0, 0));
     rl_ep_out(&m, 0x00B4, 0x01, 0);
     uint64_t t = next_irq(&m, 1, 100000);
-    CHECK_EQ(t, (uint64_t)RL_EP_CPU_HZ / 1000u);
+    CHECK_EQ(t, (uint64_t)RL_EP_TICK_T);
     CHECK_EQ(rl_ep_in(&m, 0x00B4, t) & 0x03, 0x03);
     rl_ep_out(&m, 0x00B4, 0x03, t);
     CHECK(!rl_ep_int(&m, t));
@@ -96,7 +96,9 @@ TEST(int_1khz_latch_divider_and_reset)
     CHECK_EQ(rl_ep_in(&m, 0x00B4, t2) & 0x03, 0x02);
     rl_ep_out(&m, 0x00B4, 0x00, t2);
     CHECK(!rl_ep_int(&m, t2));
-    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2) & 0x02, 0x02);
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2) & 0x02, 0x00);
+    CHECK(next_irq(&m, t2 + 1, t2 + 20000) >= t2 + 20000);
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2 + 20000) & 0x02, 0x00);
     rl_ep_free(&m);
 }
 
@@ -105,19 +107,19 @@ TEST(int_50hz_and_1hz)
     rl_ep m;
     CHECK(rl_ep_init(&m, RL_EP_128, NULL, 0, 0));
     rl_ep_out(&m, 0x00A7, 0x20, 0);
-    rl_ep_out(&m, 0x00B4, 0x03, 0);
-    uint64_t t = next_irq(&m, 1, 1000000);
-    CHECK_EQ(t, (uint64_t)RL_EP_CPU_HZ / 50u);
+    rl_ep_out(&m, 0x00B4, 0x03, 20);
+    uint64_t t = next_irq(&m, 21, 1000000);
+    CHECK_EQ(t, RL_EP_TICK_T + (uint64_t)RL_EP_CPU_HZ / 50u);
     rl_ep_out(&m, 0x00B4, 0x03, t);
     uint64_t t2 = next_irq(&m, t + 1, 1000000);
     CHECK_EQ(t2 - t, (uint64_t)RL_EP_CPU_HZ / 50u);
     rl_ep_out(&m, 0x00B4, 0x0E, t2);
     uint64_t t3 = next_irq(&m, t2 + 1, 10000000);
-    CHECK_EQ(t3, (uint64_t)RL_EP_CPU_HZ);
-    CHECK_EQ(rl_ep_in(&m, 0x00B4, t3) & 0x0C, 0x0C);
+    CHECK_EQ(t3, RL_EP_TICK_T + (uint64_t)RL_EP_CPU_HZ);
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t3) & 0x0C, 0x08);
     rl_ep_out(&m, 0x00B4, 0x0C, t3);
     CHECK(!rl_ep_int(&m, t3));
-    CHECK_EQ(rl_ep_in(&m, 0x00B4, t3) & 0x0C, 0x04);
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t3) & 0x0C, 0x00);
     rl_ep_free(&m);
 }
 
@@ -168,9 +170,12 @@ TEST(int1_vint_edge_and_int2)
     rl_ep_out(&m, 0x00B4, 0x70, t2);
     rl_ep_out(&m, 0x00B4, 0x40, t2);
     rl_ep_serial_in(&m, true, false, t2 + 3);
-    CHECK(rl_ep_int(&m, t2 + 3));
-    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2 + 3) & 0xC0, 0xC0);
+    CHECK(!rl_ep_int(&m, t2 + 3));
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2 + 3) & 0xC0, 0x40);
     CHECK_EQ(rl_ep_in(&m, 0x00B6, t2 + 3) & 0x30, 0x10);
+    rl_ep_serial_in(&m, false, false, t2 + 4);
+    CHECK(rl_ep_int(&m, t2 + 4));
+    CHECK_EQ(rl_ep_in(&m, 0x00B4, t2 + 4) & 0xC0, 0x80);
     rl_ep_free(&m);
 }
 

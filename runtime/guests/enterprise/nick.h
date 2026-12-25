@@ -7,7 +7,18 @@
  * 16 and 256 colours, the FIXBIAS (port 80) upper palette, the border
  * (port 81), and the VINT output. The walk follows MAME's nick.cpp (Curt
  * Coder, BSD-3-Clause, see NOTICE); colours follow the Nick Chip
- * Programmers Guide's formulas.
+ * Programmers Guide's formulas (section 12), which ep128emu (commit
+ * 9054a7bc) also uses. The alternate colours follow the guide's sections 7
+ * and 8 and, where they say nothing, ep128emu's output: in every mode and
+ * colour depth ALTIND0 adds 4 to the palette index when bit 6 of the
+ * character code (in PIXEL and LPIXEL modes, of the data byte) is set,
+ * ALTIND1 adds 2 for bit 7, LSBALT clears bit 0 of the data byte and adds
+ * 4 when it was set, MSBALT clears bit 7 and adds 2; 256-colour bytes take
+ * no alternate colours. ATTRIBUTE in 4, 16 and 256 colours shows the top
+ * 4, top 2 or the whole byte of the bitmap as 4, 8 or 16 pixel wide
+ * pixels. check/oracle/ep128emu compares every scanline; the differences
+ * left (margins outside slots 8-54, the first VSYNC line) are in
+ * docs/coverage/enterprise/notes.tsv.
  *
  * Nick sees the 64K of video RAM (segments FC-FF) at its own addresses
  * 0000-FFFF. A scanline is 57 slots: 8 for the line parameter block, 46 for

@@ -2,9 +2,10 @@
  * @file sound_test.c
  * @brief Dave's sound generator against its register description: tone
  * frequency 125000 / (n + 1) Hz, sync, the 4-, 5- and 7-bit polynomial
- * distortions, ring modulators and high-pass filters, the noise channel's
- * clock sources, counter lengths, 7/17 swap and filters, the 6-bit stereo
- * amplitudes, D/A mode, and the 31250 Hz samples sent to the sink.
+ * distortions, ring modulators (XNOR) and high-pass filters, the noise
+ * channel's clock sources, counter lengths and 7/17 swap, the 6-bit stereo
+ * amplitudes, D/A mode (four times R8/R12), and the 31250 Hz samples sent
+ * to the sink. oracle_test.c holds the sample-exact comparison.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -33,26 +34,26 @@ TEST(tone_frequency_and_sync)
     rl_ep_out(&m, 0x00A1, (uint8_t)(n >> 8), 0);
     uint64_t t = 0;
     unsigned toggles = 0;
-    uint8_t last = m.tone[0].raw;
+    uint8_t last = m.tone[0].osc;
     unsigned ticks = 250000u / 5u;
     for (unsigned i = 0; i < ticks; i++) {
         t = tick(&m, t);
-        if (m.tone[0].raw != last)
+        if (m.tone[0].osc != last)
             toggles++;
-        last = m.tone[0].raw;
+        last = m.tone[0].osc;
     }
     unsigned hz = 125000u / (n + 1u);
     CHECK(toggles / 2u >= hz / 5u - 1u && toggles / 2u <= hz / 5u + 1u);
     rl_ep_out(&m, 0x00A7, 0x01, t);
     for (unsigned i = 0; i < 2000; i++) {
         t = tick(&m, t);
-        CHECK_EQ(m.tone[0].raw, 0);
+        CHECK_EQ(m.tone[0].osc, 0);
     }
     rl_ep_out(&m, 0x00A7, 0x00, t);
     unsigned first = 0;
     for (unsigned i = 1; i < 2000 && !first; i++) {
         t = tick(&m, t);
-        if (m.tone[0].raw)
+        if (m.tone[0].osc)
             first = i;
     }
     CHECK_EQ(first, n + 1u);
@@ -72,7 +73,7 @@ static void poly_period(unsigned dist, unsigned bits)
     t = tick(&m, t);
     for (unsigned i = 0; i < 2u * period; i++) {
         t = tick(&m, t);
-        seq[i] = m.tone[0].raw;
+        seq[i] = m.tone[0].osc;
     }
     unsigned ones = 0;
     for (unsigned i = 0; i < period; i++) {
@@ -111,31 +112,24 @@ TEST(tone_ring_modulator_and_high_pass)
     uint64_t t = 0;
     for (unsigned i = 0; i < 1000; i++) {
         t = tick(&m, t);
-        CHECK_EQ(m.tone[0].out, (uint8_t)(m.tone[0].raw ^ m.tone[2].raw));
+        CHECK_EQ(m.tone[0].line.out, (uint8_t)(m.tone[0].osc ^ m.tone[2].line.out ^ 1u));
     }
     rl_ep_out(&m, 0x00A1, 0x40, t);
     rl_ep_out(&m, 0x00A2, 30, t);
-    uint8_t latch = m.tone[0].hp, prev1 = m.tone[1].raw;
     unsigned edges = 0;
     for (unsigned i = 0; i < 2000; i++) {
         t = tick(&m, t);
-        if (m.tone[1].raw && !prev1) {
-            latch = m.tone[0].raw;
+        if (m.tone[1].line.out < m.tone[1].line.prv) {
+            CHECK_EQ(m.tone[0].osc, 0);
             edges++;
         }
-        prev1 = m.tone[1].raw;
-        CHECK_EQ(m.tone[0].out, (uint8_t)(m.tone[0].raw ^ latch));
+        CHECK_EQ(m.tone[0].line.out, m.tone[0].osc);
     }
     CHECK(edges > 10);
-    rl_ep_out(&m, 0x00A5, 0x80, t);
-    for (unsigned i = 0; i < 500; i++) {
-        t = tick(&m, t);
-        CHECK_EQ(m.tone[2].out, (uint8_t)(m.tone[2].raw ^ m.tone[0].raw));
-    }
     rl_ep_out(&m, 0x00A3, 0x80, t);
     for (unsigned i = 0; i < 500; i++) {
         t = tick(&m, t);
-        CHECK_EQ(m.tone[1].out, (uint8_t)(m.tone[1].raw ^ m.noise_raw));
+        CHECK_EQ(m.tone[1].line.out, (uint8_t)(m.tone[1].osc ^ m.noise.out ^ 1u));
     }
     rl_ep_free(&m);
 }
@@ -152,13 +146,14 @@ static void noise_period(unsigned len_sel, unsigned bits)
     for (unsigned i = 0; i < 8; i++)
         t = tick(&m, t);
     for (unsigned i = 0; i < 2u * period; i++) {
-        uint8_t v = m.noise_raw;
+        unsigned changes = 0;
         for (unsigned k = 0; k < 8; k++) {
+            uint8_t v = m.noise_in;
             t = tick(&m, t);
-            if (k < 7)
-                CHECK_EQ(m.noise_raw, v);
+            changes += m.noise_in != v;
         }
-        seq[i] = m.noise_raw;
+        CHECK(changes <= 1u);
+        seq[i] = m.noise_in;
     }
     unsigned ones = 0;
     for (unsigned i = 0; i < period; i++) {
@@ -190,7 +185,7 @@ TEST(noise_17_bit_and_swap_with_7_bit)
     for (unsigned i = 0; i < 2 * 127; i++) {
         for (unsigned k = 0; k < 8; k++)
             t = tick(&m, t);
-        seq[i] = m.noise_raw;
+        seq[i] = m.noise_in;
     }
     unsigned ones = 0;
     for (unsigned i = 0; i < 127; i++) {
@@ -201,54 +196,28 @@ TEST(noise_17_bit_and_swap_with_7_bit)
     rl_ep_free(&m);
 }
 
-TEST(noise_clocked_by_tone_and_filters)
+TEST(noise_clocked_by_tone_falling_edge)
 {
     rl_ep m;
     CHECK(open_ep(&m));
     rl_ep_out(&m, 0x00A0, 10, 0);
-    rl_ep_out(&m, 0x00A4, 7, 0);
     rl_ep_out(&m, 0x00A6, 0x01, 0);
     uint64_t t = 0;
-    uint8_t prev0 = m.tone[0].raw;
-    unsigned changes = 0, rises = 0;
-    uint8_t last = m.noise_raw;
+    unsigned steps = 0, falls = 0;
+    bool fell_before = false;
+    uint32_t pos = m.poly_pos[3];
     for (unsigned i = 0; i < 5000; i++) {
         t = tick(&m, t);
-        bool rise = m.tone[0].raw && !prev0;
-        rises += rise;
-        if (m.noise_raw != last) {
-            CHECK(rise);
-            changes++;
+        if (m.poly_pos[3] != pos) {
+            CHECK(fell_before);
+            steps++;
         }
-        last = m.noise_raw;
-        prev0 = m.tone[0].raw;
+        pos = m.poly_pos[3];
+        fell_before = m.tone[0].line.out < m.tone[0].line.prv;
+        falls += fell_before;
     }
-    CHECK(rises > 50);
-    CHECK(changes > 10);
-    rl_ep_out(&m, 0x00A6, 0x20, t);
-    uint8_t lp = m.noise_lp, prev2 = m.tone[2].raw;
-    for (unsigned i = 0; i < 3000; i++) {
-        t = tick(&m, t);
-        if (m.tone[2].raw && !prev2)
-            lp = m.noise_raw;
-        prev2 = m.tone[2].raw;
-        CHECK_EQ(m.noise_out, lp);
-    }
-    rl_ep_out(&m, 0x00A6, 0x80, t);
-    for (unsigned i = 0; i < 1000; i++) {
-        t = tick(&m, t);
-        CHECK_EQ(m.noise_out, (uint8_t)(m.noise_raw ^ m.tone[1].raw));
-    }
-    rl_ep_out(&m, 0x00A6, 0x40, t);
-    uint8_t hp = m.noise_hp;
-    prev0 = m.tone[0].raw;
-    for (unsigned i = 0; i < 3000; i++) {
-        t = tick(&m, t);
-        if (m.tone[0].raw && !prev0)
-            hp = m.noise_raw;
-        prev0 = m.tone[0].raw;
-        CHECK_EQ(m.noise_out, (uint8_t)(m.noise_raw ^ hp));
-    }
+    CHECK(falls > 50);
+    CHECK(steps == falls || steps + 1u == falls);
     rl_ep_free(&m);
 }
 
@@ -261,10 +230,10 @@ TEST(amplitudes_and_dac_mode)
         rl_ep_out(&m, (uint16_t)(0x00A8 + i), (uint8_t)(0xC0 | (10 + i)), 0);
         rl_ep_out(&m, (uint16_t)(0x00AC + i), (uint8_t)(20 + i), 0);
     }
-    m.tone[0].out = 1;
-    m.tone[1].out = 0;
-    m.tone[2].out = 1;
-    m.noise_out = 1;
+    m.tone[0].line.out = 1;
+    m.tone[1].line.out = 0;
+    m.tone[2].line.out = 1;
+    m.noise.out = 1;
     rl_ep_levels(&m, &l, &r);
     CHECK_EQ(l, 10u + 12u + 13u);
     CHECK_EQ(r, 20u + 22u + 23u);
@@ -272,7 +241,7 @@ TEST(amplitudes_and_dac_mode)
         rl_ep_out(&m, (uint16_t)(0x00A8 + i), 0x3F, 0);
         rl_ep_out(&m, (uint16_t)(0x00AC + i), 0x3F, 0);
     }
-    m.tone[0].out = m.tone[1].out = m.tone[2].out = m.noise_out = 1;
+    m.tone[0].line.out = m.tone[1].line.out = m.tone[2].line.out = m.noise.out = 1;
     rl_ep_levels(&m, &l, &r);
     CHECK_EQ(l, 4u * 63u);
     CHECK_EQ(r, 4u * 63u);
@@ -281,10 +250,10 @@ TEST(amplitudes_and_dac_mode)
     rl_ep_out(&m, 0x00AC, 0x15, 0);
     rl_ep_out(&m, 0x00A7, 0x0F, 0);
     rl_ep_levels(&m, &l, &r);
-    CHECK_EQ(l, 0x2Au);
+    CHECK_EQ(l, 4u * 0x2Au);
     rl_ep_out(&m, 0x00A7, 0x1F, 0);
     rl_ep_levels(&m, &l, &r);
-    CHECK_EQ(r, 0x15u);
+    CHECK_EQ(r, 4u * 0x15u);
     rl_ep_free(&m);
 }
 
@@ -317,8 +286,8 @@ TEST(samples_to_sink)
     CHECK_EQ(got_frames, 31250u / 100u);
     CHECK_EQ(got_first, (uint64_t)RL_EP_SAMPLE_T);
     for (size_t i = 0; i < got_frames; i++) {
-        CHECK_EQ(got[i * 2], 0x20 * RL_EP_SAMPLE_SCALE);
-        CHECK_EQ(got[i * 2 + 1], 0x05 * RL_EP_SAMPLE_SCALE);
+        CHECK_EQ(got[i * 2], 4 * 0x20 * RL_EP_SAMPLE_SCALE);
+        CHECK_EQ(got[i * 2 + 1], 4 * 0x05 * RL_EP_SAMPLE_SCALE);
     }
     got_frames = 0;
     rl_ep_out(&m, 0x00A7, 0x00, RL_EP_CPU_HZ / 100u);

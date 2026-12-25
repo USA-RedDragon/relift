@@ -106,42 +106,61 @@ static void two_colour(const rl_nick *n, rl_nick_pen *p, unsigned pen0, unsigned
         put(p, (data & 0x80u) ? c1 : c0, w);
 }
 
-static void pixels(const rl_nick *n, rl_nick_pen *p, uint8_t data, uint8_t code, unsigned scale, bool chars)
+static void pixels(const rl_nick *n, rl_nick_pen *p, uint8_t data, uint8_t code, unsigned scale)
 {
-    unsigned mode = (n->lpb.mb >> 5) & 3u;
     unsigned offs = 0;
-    if (mode == RL_NICK_2_COLOUR) {
-        if (n->lpb.lm & 0x80u) {
-            if (data & 0x80u)
-                offs |= 2u;
-            data &= 0x7Fu;
-        }
-        if (n->lpb.lm & 0x40u) {
-            if (data & 0x01u)
-                offs |= 4u;
-            data &= 0xFEu;
-        }
-        if (chars) {
-            if ((n->lpb.rm & 0x40u) && (code & 0x80u))
-                offs |= 2u;
-            if ((n->lpb.rm & 0x80u) && (code & 0x40u))
-                offs |= 4u;
-        }
-        two_colour(n, p, offs, offs | 1u, data, scale);
-        return;
+    if ((n->lpb.rm & 0x80u) && (code & 0x40u))
+        offs |= 4u;
+    if ((n->lpb.rm & 0x40u) && (code & 0x80u))
+        offs |= 2u;
+    if ((n->lpb.lm & 0x40u) && (data & 0x01u)) {
+        data &= 0xFEu;
+        offs |= 4u;
     }
-    if (n->lpb.lm & 0x80u)
+    if ((n->lpb.lm & 0x80u) && (data & 0x80u)) {
         data &= 0x7Fu;
+        offs |= 2u;
+    }
+    switch ((n->lpb.mb >> 5) & 3u) {
+    case RL_NICK_2_COLOUR:
+        two_colour(n, p, offs, offs | 1u, data, scale);
+        break;
+    case RL_NICK_4_COLOUR:
+        for (unsigned i = 0; i < 4; i++, data = (uint8_t)(data << 1))
+            put(p, colour_index(n, pen4(data) | offs), 2u * scale);
+        break;
+    case RL_NICK_16_COLOUR:
+        for (unsigned i = 0; i < 2; i++, data = (uint8_t)(data << 1))
+            put(p, colour_index(n, pen16(data) | offs), 4u * scale);
+        break;
+    default:
+        put(p, data, 8u * scale);
+        break;
+    }
+}
+
+static void attribute(const rl_nick *n, rl_nick_pen *p, uint8_t attr, uint8_t data)
+{
     if (n->lpb.lm & 0x40u)
         data &= 0xFEu;
-    if (mode == RL_NICK_4_COLOUR) {
-        for (unsigned i = 0; i < 4; i++, data = (uint8_t)(data << 1))
-            put(p, n->lpb.col[pen4(data)], 2u * scale);
-    } else if (mode == RL_NICK_16_COLOUR) {
-        for (unsigned i = 0; i < 2; i++, data = (uint8_t)(data << 1))
-            put(p, colour_index(n, pen16(data)), 4u * scale);
-    } else {
-        put(p, data, 8u * scale);
+    if (n->lpb.lm & 0x80u)
+        data &= 0x7Fu;
+    uint8_t c[2] = {colour_index(n, attr >> 4), colour_index(n, attr & 0x0Fu)};
+    switch ((n->lpb.mb >> 5) & 3u) {
+    case RL_NICK_2_COLOUR:
+        two_colour(n, p, attr >> 4, attr & 0x0Fu, data, 2);
+        break;
+    case RL_NICK_4_COLOUR:
+        for (unsigned i = 0; i < 4; i++)
+            put(p, c[(data >> (7u - i)) & 1u], 4);
+        break;
+    case RL_NICK_16_COLOUR:
+        for (unsigned i = 0; i < 2; i++)
+            put(p, c[(data >> (7u - i)) & 1u], 8);
+        break;
+    default:
+        put(p, data, RL_NICK_SLOT_PIXELS);
+        break;
     }
 }
 
@@ -154,32 +173,32 @@ static void display(rl_nick *n, rl_nick_pen *p, int slots)
         case RL_NICK_PIXEL:
             a = vr(n, n->ld1++);
             b = vr(n, n->ld1++);
-            pixels(n, p, a, a, 1, false);
-            pixels(n, p, b, b, 1, false);
+            pixels(n, p, a, a, 1);
+            pixels(n, p, b, b, 1);
             break;
         case RL_NICK_LPIXEL:
             a = vr(n, n->ld1++);
-            pixels(n, p, a, a, 2, false);
+            pixels(n, p, a, a, 2);
             break;
         case RL_NICK_ATTRIBUTE:
             a = vr(n, n->ld1++);
             b = vr(n, n->ld2++);
-            two_colour(n, p, (a >> 4) & 0x0Fu, a & 0x0Fu, b, 2);
+            attribute(n, p, a, b);
             break;
         case RL_NICK_CH256:
             a = vr(n, n->ld1++);
             b = vr(n, (uint16_t)(((n->ld2 & 0xFFu) << 8) | a));
-            pixels(n, p, b, a, 2, true);
+            pixels(n, p, b, a, 2);
             break;
         case RL_NICK_CH128:
             a = vr(n, n->ld1++);
             b = vr(n, (uint16_t)(((n->ld2 & 0x1FFu) << 7) | (a & 0x7Fu)));
-            pixels(n, p, b, a, 2, true);
+            pixels(n, p, b, a, 2);
             break;
         case RL_NICK_CH64:
             a = vr(n, n->ld1++);
             b = vr(n, (uint16_t)(((n->ld2 & 0x3FFu) << 6) | (a & 0x3Fu)));
-            pixels(n, p, b, a, 2, true);
+            pixels(n, p, b, a, 2);
             break;
         default:
             put(p, n->border, RL_NICK_SLOT_PIXELS);

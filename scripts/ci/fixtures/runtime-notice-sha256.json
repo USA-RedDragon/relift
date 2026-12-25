@@ -175,7 +175,7 @@
       "runtime/guests/trs80/NOTICE": "7ff4bb454817789ddddfddb955bf44fb0a93830cbda5d1e2702a423c8d17fba2"
     },
     "MAME Enterprise devices": {
-      "runtime/guests/enterprise/NOTICE": "1921b291292f4a6a88344196cd681907a03986b57346782a1cc44b8bf1d3a7d2"
+      "runtime/guests/enterprise/NOTICE": "8e60a54fbbbc11043109e26f357d4ae416a060fdf96fc0d011cf7a34044edd9e"
     },
     "MAME MOS 6526 CIA": {
       "runtime/chips/cia/NOTICE": "cae8e574ff0987028f2511b7b93858304adf5c11b2b0f8110abd50f474114af7"

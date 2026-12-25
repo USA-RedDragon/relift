@@ -51,3 +51,47 @@ others.
 
 Reads are not compared: the bit-string templates read the next source word
 even where MAME does not.
+
+## Enterprise DAVE and NICK (ep-step)
+
+`ep-step` runs MAME's DAVE and NICK devices (`src/mame/enterprise/dave.cpp`,
+`dave.h`, `nick.cpp`, `nick.h`, BSD-3-Clause, Curt Coder) and the resistor
+network helper they use (`src/emu/video/resnet.cpp`, `resnet.h`,
+`src/devices/machine/rescap.h`, BSD-3-Clause), wired as MAME's ep64 driver
+wires them (8 MHz clocks, NICK's VIRQ on DAVE's INT1). They are fetched from
+MAME commit `a8572262e93dbc7125d34ba01ce05440044c5beb`, each checked against
+its SHA-256 in `ep-sources.txt`, and built unmodified. `ep/emu.h`,
+`ep/screen.h`, `ep/logmacro.h` (the device, timer, memory, sound and screen
+pieces the devices use; MAME's timers become an ordered list fired by
+attoseconds) and `ep/ep-step.cpp` are MIT and contain no MAME code.
+`ep/relift-step.c` runs relift's `runtime/guests/enterprise` on the same
+script; `ep-scripts.py` writes the 48 scripts (port writes and reads at
+T-states, video RAM contents) and `ep-compare.py` compares two outputs:
+D/A levels on the 16 T-state sound grid, D/A and IRQ edge times, IN
+results, and every scanline's 736 colour bytes. The script and output
+formats are in the header of `ep/ep-step.cpp`.
+
+    check/oracle/mame/build-ep.sh [cache dir]
+    check/oracle/mame/ep-run.sh [cache dir] [test...]
+
+Needs curl, sha256sum, clang and clang++ (`CC`, `CXX`). `ep-run.sh` builds
+`relift-step`, writes the scripts to `<cache>/ep-run/scripts`, the outputs
+to `<cache>/ep-run/out` and prints one comparison line per test.
+
+### Results (relift at the commit adding this section)
+
+| Tests | Compared | Result |
+|---|---|---|
+| nick_pixel, nick_lpixel, nick_attribute, nick_ch256, nick_ch128, nick_ch64, nick_margins, nick_vres_off, nick_lpt_reload | colour byte of every pixel of every scanline, 2-3 frames | 4,376,256 pixels, 0 differing; row placement equal |
+| nick_altind, nick_fuzz_a/b/c | the same | 243,452 of 1,842,944 differ: MSBALT/LSBALT and ALTIND outside 2-colour PIXEL and character modes, and ATTRIBUTE in 4/16/256 colours, where relift follows ep128emu (MAME clears the bits without the alternate colours and always draws ATTRIBUTE in 2 colours) |
+| nick_vint_irq | IRQ edges from VINT on INT1 | 8/8 edges, 0 T-states off |
+| all | NICK palette RGB | 248/256 colours differ, max 16/255 per component, mean 4.83 (MAME: resistor network; relift: the Nick guide's formula) |
+| tone_pure, tone_period_change, tone_volume, tone_max_period | D/A levels per 250 kHz tick | 0 of 65,607 ticks differ |
+| int_tone0, int_tone1 | IRQ edges | 68/68, 0 T-states off |
+| tone_sync | D/A levels | 367 of 12,474 ticks differ (max 63, mean 1.85): MAME restarts a released channel's timer from the write's time; relift and ep128emu reload the counter and count from the next 250 kHz tick |
+| int_1khz, int_50hz, int_1hz, int_switch, fuzz_timers | IRQ edges, B4 reads | edge times off by up to 1,984 / 40,448 / 20,000 T-states; B4 reads mostly differ: MAME runs its dividers from its own start time, sets a latch only on a rising divider edge and keeps latches while an interrupt is disabled |
+| dist_*, noise_*, hp_*, ring_*, dac_mode, fuzz_sound_*, fuzz_effects | D/A levels | 41-74% of ticks differ (single-feature scripts), 94-98% (random register runs), max 63 per channel: MAME's DAVE ignores R6 and the distortion, filter and ring modulator bits, and its D/A mode outputs R8/R12 once, not four times |
+
+Where MAME does not model a part, relift follows Istvan Varga's DAVE notes
+and is checked against ep128emu (`check/oracle/ep128emu`), where every sound
+and timer script above is exact.
