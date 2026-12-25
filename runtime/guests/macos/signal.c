@@ -14,36 +14,36 @@
 #include <string.h>
 enum {
     NSIG_MAC = 32,
-    S_ILL = 4,
-    S_TRAP = 5,
-    S_KILL = 9,
-    S_ALRM = 14,
-    S_STOP = 17,
-    S_TSTP = 18,
-    S_CONT = 19,
-    S_CHLD = 20,
-    S_TTIN = 21,
-    S_TTOU = 22,
-    SA_ONSTACK = 0x1,
-    SA_RESTART = 0x2,
-    SA_DISABLE = 0x4,
-    SA_RESETHAND = 0x4,
-    SA_NOCLDSTOP = 0x8,
-    SA_NODEFER = 0x10,
-    SA_NOCLDWAIT = 0x20,
-    SA_SIGINFO = 0x40,
-    SA_USERSPACE_MASK = 0x7f,
-    SS_ONSTACK = 0x1,
-    OLDMINSIGSTKSZ = 8 * 1024,
-    UC_TRAD = 1,
-    UC_FLAVOR = 30,
-    E_PERM = 1,
-    E_SRCH = 3,
-    E_INTR = 4,
-    E_NOMEM = 12,
-    E_FAULT = 14,
-    E_INVAL = 22,
-    E_NOSYS = 78,
+    D_S_ILL = 4,
+    D_S_TRAP = 5,
+    D_S_KILL = 9,
+    D_S_ALRM = 14,
+    D_S_STOP = 17,
+    D_S_TSTP = 18,
+    D_S_CONT = 19,
+    D_S_CHLD = 20,
+    D_S_TTIN = 21,
+    D_S_TTOU = 22,
+    D_SA_ONSTACK = 0x1,
+    D_SA_RESTART = 0x2,
+    D_SA_DISABLE = 0x4,
+    D_SA_RESETHAND = 0x4,
+    D_SA_NOCLDSTOP = 0x8,
+    D_SA_NODEFER = 0x10,
+    D_SA_NOCLDWAIT = 0x20,
+    D_SA_SIGINFO = 0x40,
+    D_SA_USERSPACE_MASK = 0x7f,
+    D_SS_ONSTACK = 0x1,
+    D_OLDMINSIGSTKSZ = 8 * 1024,
+    D_UC_TRAD = 1,
+    D_UC_FLAVOR = 30,
+    D_E_PERM = 1,
+    D_E_SRCH = 3,
+    D_E_INTR = 4,
+    D_E_NOMEM = 12,
+    D_E_FAULT = 14,
+    D_E_INVAL = 22,
+    D_E_NOSYS = 78,
 };
 
 enum { P_KILL = 1, P_CORE = 2, P_IGNORE = 4, P_STOP = 8, P_CONT = 16 };
@@ -84,7 +84,7 @@ static const uint8_t g_prop[NSIG_MAC] = {
 
 static uint32_t bit(int sig) { return 1u << (sig - 1); }
 
-#define CANTMASK ((1u << (S_KILL - 1)) | (1u << (S_STOP - 1)))
+#define CANTMASK ((1u << (D_S_KILL - 1)) | (1u << (D_S_STOP - 1)))
 
 static struct {
     bool init;
@@ -94,8 +94,8 @@ static struct {
     uint32_t ignore, catch_;
     bool nocldstop, nocldwait;
 
-    int32_t si_pid, si_status, si_code;
-    uint32_t si_uid;
+    int32_t info_pid, info_status, info_code;
+    uint32_t info_uid;
 
     uint32_t list, suspend_mask;
     bool suspended;
@@ -121,9 +121,9 @@ static void signal_init(void)
         return;
     S.init = true;
     for (int i = 1; i < NSIG_MAC; i++)
-        if ((g_prop[i] & P_IGNORE) && i != S_CONT)
+        if ((g_prop[i] & P_IGNORE) && i != D_S_CONT)
             S.ignore |= bit(i);
-    S.ss_flags = SA_DISABLE;
+    S.ss_flags = D_SA_DISABLE;
 }
 
 void mac_signal_reset(void)
@@ -143,14 +143,14 @@ static void signal_post(int sig, int32_t pid, uint32_t uid)
     if (S.ignore & m)
         return;
     if (g_prop[sig] & P_CONT)
-        S.list &= ~(bit(S_STOP) | bit(S_TSTP) | bit(S_TTIN) | bit(S_TTOU));
+        S.list &= ~(bit(D_S_STOP) | bit(D_S_TSTP) | bit(D_S_TTIN) | bit(D_S_TTOU));
     if (g_prop[sig] & P_STOP)
-        S.list &= ~bit(S_CONT);
-    if (!(mac.signal_mask & m) && (S.catch_ & m) && sig != S_CHLD) {
-        S.si_pid = pid;
-        S.si_status = sig << 8;
-        S.si_uid = uid;
-        S.si_code = 0;
+        S.list &= ~bit(D_S_CONT);
+    if (!(mac.signal_mask & m) && (S.catch_ & m) && sig != D_S_CHLD) {
+        S.info_pid = pid;
+        S.info_status = sig << 8;
+        S.info_uid = uid;
+        S.info_code = 0;
     }
     S.list |= m;
     ready_update();
@@ -166,7 +166,7 @@ static void mac_signal_post(int sig, int32_t pid, uint32_t uid)
 static void drain_timer(void)
 {
     if (mac_timer_take())
-        signal_post(S_ALRM, 0, 0);
+        signal_post(D_S_ALRM, 0, 0);
 }
 
 static uint32_t my_uid(void)
@@ -220,7 +220,7 @@ static void fill_ucontext(uint8_t uc[MAC_UCONTEXT_BYTES], uint32_t onstack, uint
     wr32(uc + 4, mask);
     wr64(uc + 8, ss_sp);
     wr64(uc + 16, ss_size);
-    wr32(uc + 24, onstack ? SS_ONSTACK : 0);
+    wr32(uc + 24, onstack ? D_SS_ONSTACK : 0);
     wr64(uc + 40, mcsize);
     wr64(uc + 48, mctx);
 }
@@ -417,31 +417,31 @@ static int deliver(rl_ctx *c, uint64_t resume)
         mac.signal_mask |= S.catchmask[sig];
         if (!(S.signodefer & m))
             mac.signal_mask |= m;
-        g.infostyle = (S.siginfo & m) ? UC_FLAVOR : UC_TRAD;
+        g.infostyle = (S.siginfo & m) ? D_UC_FLAVOR : D_UC_TRAD;
         g.onstack_sig = (S.sigonstack & m) != 0;
-        if (sig != S_ILL && sig != S_TRAP && (S.sigreset & m)) {
-            if (sig != S_CONT && (g_prop[sig] & P_IGNORE))
+        if (sig != D_S_ILL && sig != D_S_TRAP && (S.sigreset & m)) {
+            if (sig != D_S_CONT && (g_prop[sig] & P_IGNORE))
                 S.ignore |= m;
             S.handler[sig] = 0;
             S.siginfo &= ~m;
             S.signodefer &= ~m;
         }
-        g.pid = S.si_pid;
-        g.uid = S.si_uid;
-        g.code = S.si_code;
-        g.status = (S.si_status >> 8) & 0xff;
-        S.si_pid = S.si_status = S.si_code = 0;
-        S.si_uid = 0;
+        g.pid = S.info_pid;
+        g.uid = S.info_uid;
+        g.code = S.info_code;
+        g.status = (S.info_status >> 8) & 0xff;
+        S.info_pid = S.info_status = S.info_code = 0;
+        S.info_uid = 0;
         ready_update();
         int rc = sendsig(c, &g, resume);
         if (rc != 0) {
-            S.handler[S_ILL] = 0;
-            S.ignore &= ~bit(S_ILL);
-            S.catch_ &= ~bit(S_ILL);
-            mac.signal_mask &= ~bit(S_ILL);
+            S.handler[D_S_ILL] = 0;
+            S.ignore &= ~bit(D_S_ILL);
+            S.catch_ &= ~bit(D_S_ILL);
+            mac.signal_mask &= ~bit(D_S_ILL);
             rl_log(RL_LOG_ERROR, "macos", "signal %d: no room for its frame below sp 0x%llx", sig,
                    (unsigned long long)ctx_sp(c));
-            return die(c, S_ILL);
+            return die(c, D_S_ILL);
         }
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "macos", "signal %d to its handler 0x%llx through 0x%llx (style %u), resuming 0x%llx",
@@ -481,16 +481,16 @@ static int do_sigaction(const uint64_t a[8])
 {
     int sig = (int)(int32_t)a[0];
     uint64_t nsa = a[1], osa = a[2];
-    if (sig <= 0 || sig >= NSIG_MAC || sig == S_KILL || sig == S_STOP)
-        return E_INVAL;
+    if (sig <= 0 || sig >= NSIG_MAC || sig == D_S_KILL || sig == D_S_STOP)
+        return D_E_INVAL;
     uint8_t n[24];
     uint32_t nflags = 0;
     if (nsa) {
         if (!mac_signal_span(nsa, sizeof n, RL_VM_R))
-            return E_FAULT;
+            return D_E_FAULT;
         rl_vm_kernel_read(&mac.vm, n, nsa, sizeof n);
         nflags = rd32(n + 20);
-        nflags &= SA_USERSPACE_MASK;
+        nflags &= D_SA_USERSPACE_MASK;
     }
     signal_init();
     uint32_t m = bit(sig);
@@ -498,22 +498,22 @@ static int do_sigaction(const uint64_t a[8])
         uint8_t o[16];
         uint32_t flags = 0;
         if (S.sigonstack & m)
-            flags |= SA_ONSTACK;
+            flags |= D_SA_ONSTACK;
         if (!(S.sigintr & m))
-            flags |= SA_RESTART;
+            flags |= D_SA_RESTART;
         if (S.siginfo & m)
-            flags |= SA_SIGINFO;
+            flags |= D_SA_SIGINFO;
         if (S.signodefer & m)
-            flags |= SA_NODEFER;
-        if (sig == S_CHLD && S.nocldstop)
-            flags |= SA_NOCLDSTOP;
-        if (sig == S_CHLD && S.nocldwait)
-            flags |= SA_NOCLDWAIT;
+            flags |= D_SA_NODEFER;
+        if (sig == D_S_CHLD && S.nocldstop)
+            flags |= D_SA_NOCLDSTOP;
+        if (sig == D_S_CHLD && S.nocldwait)
+            flags |= D_SA_NOCLDWAIT;
         wr64(o, S.handler[sig]);
         wr32(o + 8, S.catchmask[sig]);
         wr32(o + 12, flags);
         if (!mac_signal_span(osa, sizeof o, RL_VM_W)) {
-            return E_FAULT;
+            return D_E_FAULT;
         }
         rl_vm_kernel_write(&mac.vm, osa, o, sizeof o);
     }
@@ -524,19 +524,19 @@ static int do_sigaction(const uint64_t a[8])
         S.tramp[sig] = rd64(n + 8) & ((1ull << MAC_VA_BITS) - 1);
         S.catchmask[sig] = rd32(n + 16) & ~CANTMASK;
 #define SETBIT(field, on) (S.field = (on) ? (S.field | m) : (S.field & ~m))
-        SETBIT(siginfo, nflags & SA_SIGINFO);
-        SETBIT(sigintr, !(nflags & SA_RESTART));
-        SETBIT(sigonstack, nflags & SA_ONSTACK);
-        SETBIT(sigreset, nflags & SA_RESETHAND);
-        SETBIT(signodefer, nflags & SA_NODEFER);
+        SETBIT(siginfo, nflags & D_SA_SIGINFO);
+        SETBIT(sigintr, !(nflags & D_SA_RESTART));
+        SETBIT(sigonstack, nflags & D_SA_ONSTACK);
+        SETBIT(sigreset, nflags & D_SA_RESETHAND);
+        SETBIT(signodefer, nflags & D_SA_NODEFER);
 #undef SETBIT
-        if (sig == S_CHLD) {
-            S.nocldstop = (nflags & SA_NOCLDSTOP) != 0;
-            S.nocldwait = (nflags & SA_NOCLDWAIT) || h == 1;
+        if (sig == D_S_CHLD) {
+            S.nocldstop = (nflags & D_SA_NOCLDSTOP) != 0;
+            S.nocldwait = (nflags & D_SA_NOCLDWAIT) || h == 1;
         }
         if (h == 1 || ((g_prop[sig] & P_IGNORE) && h == 0)) {
             S.list &= ~m;
-            if (sig != S_CONT)
+            if (sig != D_S_CONT)
                 S.ignore |= m;
             S.catch_ &= ~m;
         } else {
@@ -561,7 +561,7 @@ static int do_sigmask(uint32_t nr, const uint64_t a[8])
     if (set) {
         uint32_t n = 0;
         if (!mac_signal_span(set, 4, RL_VM_R)) {
-            err = E_FAULT;
+            err = D_E_FAULT;
         } else {
             rl_vm_kernel_read(&mac.vm, &n, set, 4);
             switch (how) {
@@ -575,7 +575,7 @@ static int do_sigmask(uint32_t nr, const uint64_t a[8])
                 mac.signal_mask = n & ~CANTMASK;
                 break;
             default:
-                err = E_INVAL;
+                err = D_E_INVAL;
                 break;
             }
         }
@@ -591,40 +591,40 @@ static int do_sigaltstack(const uint64_t a[8])
     uint64_t nss = a[0], oss = a[1];
     signal_init();
     if (!S.altstack)
-        S.ss_flags |= SA_DISABLE;
+        S.ss_flags |= D_SA_DISABLE;
     bool onstack = (mac_on_alt_stack()) != 0;
     int err = 0;
     if (oss) {
         uint8_t o[24] = {0};
         wr64(o, S.ss_sp);
         wr64(o + 8, S.ss_size);
-        wr32(o + 16, S.ss_flags | (onstack ? SS_ONSTACK : 0));
+        wr32(o + 16, S.ss_flags | (onstack ? D_SS_ONSTACK : 0));
         if (mac_signal_span(oss, sizeof o, RL_VM_W))
             rl_vm_kernel_write(&mac.vm, oss, o, sizeof o);
         else
-            err = E_FAULT;
+            err = D_E_FAULT;
     }
     if (!err && nss) {
         uint8_t n[24];
         if (!mac_signal_span(nss, sizeof n, RL_VM_R)) {
-            err = E_FAULT;
+            err = D_E_FAULT;
         } else {
             rl_vm_kernel_read(&mac.vm, n, nss, sizeof n);
             uint64_t sp = rd64(n), size = rd64(n + 8);
             uint32_t flags = rd32(n + 16);
-            if (flags & ~(uint32_t)SA_DISABLE) {
-                err = E_INVAL;
-            } else if (flags & SA_DISABLE) {
+            if (flags & ~(uint32_t)D_SA_DISABLE) {
+                err = D_E_INVAL;
+            } else if (flags & D_SA_DISABLE) {
                 if (mac_on_alt_stack()) {
-                    err = E_INVAL;
+                    err = D_E_INVAL;
                 } else {
                     S.altstack = false;
                     S.ss_flags = flags;
                 }
             } else if (onstack) {
-                err = E_PERM;
-            } else if (size < OLDMINSIGSTKSZ) {
-                err = E_NOMEM;
+                err = D_E_PERM;
+            } else if (size < D_OLDMINSIGSTKSZ) {
+                err = D_E_NOMEM;
             } else {
                 S.altstack = true;
                 S.ss_sp = sp;
@@ -645,14 +645,14 @@ static int do_sigsuspend(uint32_t mask)
         mac_timer_wait();
         drain_timer();
     }
-    return E_INTR;
+    return D_E_INTR;
 }
 
 static int do_sigwait(const uint64_t a[8])
 {
     uint32_t set;
     if (!mac_signal_span(a[0], sizeof set, RL_VM_R) || !mac_signal_span(a[1], sizeof set, RL_VM_W))
-        return E_FAULT;
+        return D_E_FAULT;
     rl_vm_kernel_read(&mac.vm, &set, a[0], sizeof set);
     set &= ~CANTMASK;
     for (;;) {
@@ -665,7 +665,7 @@ static int do_sigwait(const uint64_t a[8])
             return 0;
         }
         if (S.list & ~mac.signal_mask)
-            return E_INTR;
+            return D_E_INTR;
         mac_timer_wait();
         drain_timer();
     }
@@ -685,7 +685,7 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
     case 52: {
         uint32_t l = S.list;
         if (!mac_signal_span(a[0], 4, RL_VM_W))
-            return E_FAULT;
+            return D_E_FAULT;
         rl_vm_kernel_write(&mac.vm, a[0], &l, 4);
         return 0;
     }
@@ -695,11 +695,11 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
         int32_t pid = (int32_t)a[0];
         int sig = (int)(int32_t)a[1];
         if ((uint32_t)sig >= NSIG_MAC)
-            return E_INVAL;
+            return D_E_INVAL;
         if (pid <= 0 || (uint32_t)pid != mh_pid()) {
             rl_report_unknown(0x4b494c4c00000000ull | (uint32_t)sig, "macos",
                               "kill of pid %d (another process or a group) is not sent (ENOSYS)", pid);
-            return E_NOSYS;
+            return D_E_NOSYS;
         }
         if (sig)
             mac_signal_post(sig, (int32_t)mh_pid(), my_uid());
@@ -710,9 +710,9 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
 
         uint32_t thread = (uint32_t)a[0];
         if (thread != 0x103u && thread != 0x203u)
-            return E_SRCH;
+            return D_E_SRCH;
         if ((uint32_t)sig >= NSIG_MAC)
-            return E_INVAL;
+            return D_E_INVAL;
         if (sig)
             mac_signal_post(sig, (int32_t)mh_pid(), my_uid());
         return 0;
@@ -724,6 +724,6 @@ int mac_signal_call(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
     case 422:
         return do_sigwait(a);
     default:
-        return E_NOSYS;
+        return D_E_NOSYS;
     }
 }
