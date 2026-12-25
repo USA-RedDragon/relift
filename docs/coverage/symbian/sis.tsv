@@ -1,0 +1,53 @@
+# title: EKA1 SIS installer (before Symbian OS 9.1): header, records, options, types, lines, file types, conditions and file data
+# source: Alexander Thoukydides, SIS File Format 1.19 (riscos-psifs), https://thoukydides.github.io/riscos-psifs/sis.html, retrieved 2026-12-25 (GFDL-1.1: facts only)
+# scope: Every header field group, record, option, installer type, line type, file type and condition type of the format; the language code list and the machine attribute list are values, not structure, and are left out; signatures are read for their presence only and never verified; SISX installers (Symbian OS 9.1 and later) are recognised by UID1 and refused with a named error
+id	name	group
+header.uid2.0x10003A12	UID2 of an EPOC release 6 installer	header
+header.uid2.0x1000006D	UID2 of an EPOC release 3, 4 or 5 installer	header
+header.uid4	UID 4: checksum of UIDs 1 to 3	header
+header.checksum	Checksum: CRC16 of the file but the field and the signature block	header
+record.languages	Language records	records
+record.requisites	Requisite records	records
+record.component-name	Component name record	records
+record.capabilities	Capabilities record	records
+record.certificates	Certificates record	records
+option.0x0001	IU IsUnicode	options
+option.0x0002	ID IsDistributable	options
+option.0x0008	NC NoCompress	options
+option.0x0010	SH ShutdownApps	options
+type.0	SA SISAPP	types
+type.1	SY SISSYSTEM	types
+type.2	SO SISOPTION	types
+type.3	SC SISCONFIG	types
+type.4	SP SISPATCH	types
+type.5	SU SISUPGRADE	types
+line.0	Simple file line	lines
+line.1	Multiple language files line	lines
+line.2	Options line	lines
+line.3	If line	lines
+line.4	ElseIf line	lines
+line.5	Else line	lines
+line.6	EndIf line	lines
+file.0	FF FILE standard file	file types
+file.1	FT FILETEXT text file	file types
+file.2	SIS component file	file types
+file.3	FR FILERUN file to run	file types
+file.4	FN FILENULL file created later	file types
+file.5	FM FILEMIME file to open	file types
+expr.0	attribute = value	conditions
+expr.1	attribute <> value	conditions
+expr.2	attribute > value	conditions
+expr.3	attribute < value	conditions
+expr.4	attribute >= value	conditions
+expr.5	attribute <= value	conditions
+expr.6	AND	conditions
+expr.7	OR	conditions
+expr.8	exists(filename)	conditions
+expr.9	devcap(capability)	conditions
+expr.10	appcap(uid, capability)	conditions
+expr.11	NOT	conditions
+expr.12	string	conditions
+expr.13	attribute	conditions
+expr.14	number	conditions
+data.stored	file data stored uncompressed	file data
+data.deflate	file data compressed with zlib (release 6 without NC)	file data

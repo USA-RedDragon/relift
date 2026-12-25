@@ -1,0 +1,26 @@
+# title: EKA1 E32 image (Symbian OS 6.0 to 8.0a): header sections, checks, UIDs, flags, CPUs and relocation types
+# source: ngagesdk/ngage-toolchain python/ngage/e32image.py (MIT), https://github.com/ngagesdk/ngage-toolchain, commit 568f9d01d7d521c51d68f5b6dce62ac17045f8f3
+# scope: Every part of an uncompressed EKA1 image the loader reads; EKA2 headers (Symbian OS 8.1b and 9.x, J and V formats) are recognised by their format bits and refused with a named error, so they are left out until the EKA2 stage; compressed EKA1 images (7.0 and later) are left out too
+id	name	group
+section.header	E32ImageHeader (124 bytes)	sections
+section.code	code section: text, import address table, constant data, export directory	sections
+section.data	initialised data section	sections
+section.imports	import section: E32ImportBlock per DLL (name offset, ordinal count, ordinals)	sections
+section.exports	export directory: one code offset per ordinal	sections
+section.code-relocs	code relocation section: 4 KiB page blocks of 16-bit entries	sections
+section.data-relocs	data relocation section: 4 KiB page blocks of 16-bit entries	sections
+check.uid	UID checksum (TCheckedUid: CRC-16-CCITT over interleaved UID bytes)	checks
+check.code	code checksum (word sum)	checks
+check.data	data checksum (word sum)	checks
+uid.0x1000007A	KExecutableImageUid (UID1 of an .exe)	uids
+uid.0x10000079	KDynamicLibraryUid (UID1 of a .dll or .app)	uids
+uid.0x100039CE	KUidApp (UID2 of an application DLL)	uids
+flag.0x01	KImageDll	flags
+flag.0x02	KImageNoCallEntryPoint	flags
+flag.0x04	KImageFixedAddressExe	flags
+cpu.0x1000	ECpuX86	cpus
+cpu.0x2000	ECpuArmV4 (ECpuArm)	cpus
+cpu.0x2001	ECpuArmV5	cpus
+reloc.0x1000	KTextRelocType	relocations
+reloc.0x2000	KDataRelocType	relocations
+reloc.0x3000	KInferredRelocType	relocations

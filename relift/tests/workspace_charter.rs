@@ -130,6 +130,7 @@ const STANDALONE: &[&str] = &[
     "relift-wince",
     "relift-wince-formats",
     "relift-neogeo-tools",
+    "relift-symbian-formats",
     "relift-ngp-formats",
     "relift-ngp-tools",
     "relift-diskimg",
@@ -2047,6 +2048,13 @@ const CHARTERS: &[Charter] = &[
             "write-fonts",
         ],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-symbian-formats",
+        why: "the Symbian OS files (first device the Nokia N-Gage): EKA1 E32 images with checksums, imports, exports and relocations, pre-9.1 SIS installers with conditions and zlib file data, and extracted drive trees, refusing EKA2 images and SISX installers by name; reads bytes only; not wired into relift yet",
+        normal: &["flate2"],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

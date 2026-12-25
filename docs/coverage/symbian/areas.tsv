@@ -1,0 +1,15 @@
+# title: which area of the meter each group of each table of symbian feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: ARMv4T
+area	kind	table	groups
+E32 images	formats	e32	*
+SIS installers	formats	sis	*
+Drive trees and resources	formats	drive	*
+ARMv4T instructions (ARM920T)	cpu	census:cpus/arm32/census.tsv	armv4t
+Kernel calls: EKA1 executive calls	os	-	-	Kernel calls
+Symbian OS libraries: EUSER, file server, app framework	os	-	-	OS libraries and frameworks
+Graphics API: window server, FBSERV and BITGDI	gpu	-	-
+Audio: media server and audio streams	audio	-	-
+Input: keypad and key events	input	-	-

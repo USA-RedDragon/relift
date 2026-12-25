@@ -1,0 +1,9 @@
+# title: An extracted Symbian memory card or drive tree (the N-Gage's MMC card first): application folders, paths and resource files
+# source: ngagesdk/ngage-toolchain cmake/NGageHelpers.cmake and python/ngage/{rcomp,png2mbm}.py (MIT), https://github.com/ngagesdk/ngage-toolchain, commit 568f9d01d7d521c51d68f5b6dce62ac17045f8f3
+# scope: The layout of an installed application and the resource file kinds it carries; decoding .rsc, .aif and .mbm is stage 2 of the Symbian plan, so the reader only classifies them by name
+id	name	group
+drive.apps	system/apps/<name>/<name>.app application folders, found by application UID	tree
+drive.paths	case-insensitive Symbian paths (drive letter or !, backslashes) on a host folder	tree
+res.rsc	compiled resource files (.rsc, .rNN)	resources
+res.aif	application information files (.aif)	resources
+res.mbm	multi-bitmap files (.mbm)	resources
