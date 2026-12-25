@@ -1,0 +1,20 @@
+[package]
+name = "relift-cpu-jvm-testkit"
+description = "Test support for the JVM frontend's oracles: the fixture class tables and a fake resolver over them; a dev-dependency only, linked by nothing that ships"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-jvm = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

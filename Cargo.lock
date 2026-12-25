@@ -2475,6 +2475,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-jvm"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-jvm-testkit",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-jvm-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-jvm",
+ "relift-cpu-jvm-testkit",
+ "relift-proc",
+ "relift-sail",
+]
+
+[[package]]
+name = "relift-cpu-jvm-testkit"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-jvm",
+]
+
+[[package]]
 name = "relift-cpu-m6809"
 version = "0.0.0"
 dependencies = [

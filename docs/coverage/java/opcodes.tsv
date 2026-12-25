@@ -1,6 +1,6 @@
 # title: JVM instruction set: every opcode of the Java Virtual Machine
 # source: The Java Virtual Machine Specification, Java SE 25 Edition, chapter 7 (Opcode Mnemonics by Opcode), https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-7.html (retrieved 2026-12-25)
-# scope: The 202 opcodes 0x00 to 0xc9, grouped as chapter 7 groups them. The reserved opcodes breakpoint, impdep1 and impdep2 never appear in class files and are left out. Measured from cpus/jvm once it lands; until then every row reads missing. notes.tsv marks the opcodes a preverified CLDC class cannot hold.
+# scope: The 202 opcodes 0x00 to 0xc9, grouped as chapter 7 groups them. The reserved opcodes breakpoint, impdep1 and impdep2 never appear in class files and are left out. Measured from the coverage marks of cpus/jvm (src/lib.rs). notes.tsv marks the opcodes a preverified CLDC class cannot hold.
 id	name	group
 0x00	nop	constants
 0x01	aconst_null	constants

@@ -77,6 +77,8 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-z80",
     "relift-cpu-avm2",
     "relift-cpu-dalvik",
+    "relift-cpu-jvm",
+    "relift-cpu-jvm-testkit",
     "relift-cpu-tlcs900h",
     "relift-cpu-mcs48",
     "relift-cpu-f8",
@@ -706,6 +708,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Dalvik bytecode decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-jvm",
+        why: "the JVM bytecode decoder, stack pass, lifter and frontend over the templates generated from our Sail model, resolving object references at build time through the guest's resolver; no guest uses it yet",
+        normal: &["relift-guest", "relift-ir"],
+        dev: &["relift-cache", "relift-cpu-jvm-testkit"],
         build: NONE,
     },
     Charter {
@@ -2634,6 +2643,20 @@ const CHARTERS: &[Charter] = &[
         why: "the Dalvik template generator over the lifter's template groups and the Sail frontend, run by hand, with the dexdump decode oracle test (which starts dexdump through relift-proc); nothing links it",
         normal: &["relift-cpu-dalvik", "relift-sail"],
         dev: &["relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-jvm-gen",
+        why: "the JVM template generator over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
+        normal: &["relift-cpu-jvm", "relift-sail"],
+        dev: &["relift-cpu-jvm-testkit", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-jvm-testkit",
+        why: "test support for the JVM frontend's oracles: the fixture class tables and a fake resolver, shared by the semantics test of relift-cpu-jvm and the javap test of relift-cpu-jvm-gen; a dev-dependency only",
+        normal: &["relift-cpu-jvm"],
+        dev: NONE,
         build: NONE,
     },
     Charter {
