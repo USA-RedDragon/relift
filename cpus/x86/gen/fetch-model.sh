@@ -10,6 +10,8 @@ if [ ! -d "$dest/.git" ]; then
     git init -q "$dest"
     git -C "$dest" remote add origin https://github.com/shina-lab/sail-x86
 fi
-git -C "$dest" fetch -q --depth 1 origin "$commit"
-git -C "$dest" checkout -q --detach "$commit"
+if ! git -C "$dest" cat-file -e "$commit^{commit}" 2>/dev/null; then
+    git -C "$dest" fetch -q --depth 1 origin "$commit"
+fi
+git -C "$dest" checkout -q -f --detach "$commit"
 echo "$dest/model"

@@ -11,7 +11,7 @@ git ls-files -z | rsync -a --delete --from0 --files-from=- "$ROOT/" "$src/"
 cd "$src"
 export CARGO_TARGET_DIR="$CI_WORK/generated-target"
 
-[ -d "$CI_WORK/sail/lib" ] || cpus/arm64/gen/fetch-sail.sh "$CI_WORK/sail"
+cpus/arm64/gen/fetch-sail.sh "$CI_WORK/sail" >/dev/null
 cpus/arm64/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail/model"
 cpus/sm83/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/z80/gen/regen.sh "$CI_WORK/sail/lib"
@@ -23,14 +23,14 @@ cpus/f8/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/s1c88/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/ppc/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/spu/gen/regen.sh "$CI_WORK/sail/lib"
-[ -d "$CI_WORK/sail-arm32/lib" ] || cpus/arm32/gen/fetch-sail.sh "$CI_WORK/sail-arm32"
+cpus/arm32/gen/fetch-sail.sh "$CI_WORK/sail-arm32" >/dev/null
 cpus/arm32/gen/regen.sh "$CI_WORK/sail-arm32/lib" "$CI_WORK/sail-arm32/model"
-[ -d "$CI_WORK/sail-mips/lib" ] || cpus/mips/gen/fetch-sail.sh "$CI_WORK/sail-mips"
+cpus/mips/gen/fetch-sail.sh "$CI_WORK/sail-mips" >/dev/null
 cpus/mips/gen/regen.sh "$CI_WORK/sail-mips/lib" "$CI_WORK/sail-mips/model"
 cpus/rsp/gen/regen.sh "$CI_WORK/sail-mips/lib" "$CI_WORK/sail-mips/model"
 cpus/x86/gen/fetch-model.sh "$CI_WORK/sail-x86" >/dev/null
 cpus/x86/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-x86/model"
-[ -d "$CI_WORK/sail-m68k/model" ] || cpus/m68k/gen/fetch-sail.sh "$CI_WORK/sail-m68k" >/dev/null
+cpus/m68k/gen/fetch-sail.sh "$CI_WORK/sail-m68k" >/dev/null
 cpus/m68k/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-m68k/model"
 cpus/sh/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/v810/gen/regen.sh "$CI_WORK/sail/lib"

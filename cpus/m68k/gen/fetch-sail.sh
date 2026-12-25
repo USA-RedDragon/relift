@@ -12,7 +12,11 @@ while read -r repo path sum; do
         m68k-sail) url="https://raw.githubusercontent.com/pappadf/m68k-sail/$m68k_sail/$path"; out="$dest/${path}" ;;
         *) echo "unknown repository $repo" >&2; exit 1 ;;
     esac
-    curl -fsSL --retry 3 -o "$out" "$url"
-    echo "$sum  $out" | sha256sum -c --quiet -
+    if [ -f "$out" ] && echo "$sum  $out" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        continue
+    fi
+    curl -fsSL --retry 3 -o "$out.part" "$url"
+    echo "$sum  $out.part" | sha256sum -c --quiet -
+    mv "$out.part" "$out"
 done < cpus/m68k/gen/sources.txt
 echo "$dest/model"

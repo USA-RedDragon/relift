@@ -14,7 +14,11 @@ while read -r repo path sum; do
         sail-cheri-mips) url="https://raw.githubusercontent.com/CTSRD-CHERI/sail-cheri-mips/$sail_cheri_mips/$path"; out="$dest/model/${path#mips/}" ;;
         *) echo "unknown repository $repo" >&2; exit 1 ;;
     esac
-    curl -fsSL --retry 3 -o "$out" "$url"
-    echo "$sum  $out" | sha256sum -c --quiet -
+    if [ -f "$out" ] && echo "$sum  $out" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        continue
+    fi
+    curl -fsSL --retry 3 -o "$out.part" "$url"
+    echo "$sum  $out.part" | sha256sum -c --quiet -
+    mv "$out.part" "$out"
 done < cpus/mips/gen/sources.txt
 echo "$dest/lib $dest/model"

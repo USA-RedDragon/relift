@@ -14,7 +14,11 @@ while read -r repo path sum; do
         sail-arm) url="https://raw.githubusercontent.com/rems-project/sail-arm/$sail_arm/$path"; out="$dest/model/${path#arm-v9.4-a/src/}" ;;
         *) echo "unknown repository $repo" >&2; exit 1 ;;
     esac
-    curl -fsSL --retry 3 -o "$out" "$url"
-    echo "$sum  $out" | sha256sum -c --quiet -
+    if [ -f "$out" ] && echo "$sum  $out" | sha256sum -c --quiet - >/dev/null 2>&1; then
+        continue
+    fi
+    curl -fsSL --retry 3 -o "$out.part" "$url"
+    echo "$sum  $out.part" | sha256sum -c --quiet -
+    mv "$out.part" "$out"
 done < cpus/arm32/gen/sources.txt
 echo "$dest/lib $dest/model"
