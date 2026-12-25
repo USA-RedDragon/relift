@@ -9,6 +9,8 @@ frame-by-frame runs compare against (see `sega/README.md`).
 `ngp/build.sh` builds the Neo Geo Pocket frame and audio oracle that
 `ngp/parity.py` compares relift's builds of local cartridges against (see
 `ngp/README.md`).
+`fc/build.sh` builds the Famicom, NES and Famicom Disk System frame and instruction
+oracle the NES guest's runs compare against (see `fc/README.md`).
 
 ## VR4300 oracle (n64-oracle)
 

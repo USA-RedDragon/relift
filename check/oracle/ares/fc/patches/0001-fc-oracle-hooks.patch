@@ -1,0 +1,275 @@
+Oracle hooks for the ares Famicom core: a hook struct (every hook null
+unless the harness sets it) with CPU instruction, interrupt and write
+hooks, a PPU frame hook and a per-line hook, a CPU cycle counter, and PRG
+ROM offset, mapper register and bank state queries on the NROM, SxROM
+(MMC1), UxROM, CNROM, AxROM and TxROM (MMC3) boards.
+
+ares (https://github.com/ares-emulator/ares) is ISC licensed:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+--- a/ares/ares/ares.hpp
++++ b/ares/ares/ares.hpp
+@@ -94,3 +94,15 @@
+ #include <ares/memory/fixed-allocator.hpp>
+ #include <ares/memory/readable.hpp>
+ #include <ares/memory/writable.hpp>
++
++namespace ares {
++  struct OracleHooks {
++    void (*cpuInsn)(unsigned pc) = nullptr;
++    void (*interrupt)(const char* kind, unsigned pc) = nullptr;
++    void (*cpuWrite)(unsigned address, unsigned data) = nullptr;
++    void (*frameReady)() = nullptr;
++    void (*ppuLine)(unsigned line) = nullptr;
++    unsigned long long cycles = 0;
++  };
++  inline OracleHooks oracleHooks;
++}
+--- a/ares/fc/cartridge/board/board.hpp
++++ b/ares/fc/cartridge/board/board.hpp
+@@ -30,6 +30,11 @@
+ 
+   virtual auto serialize(serializer&) -> void {}
+ 
++  virtual auto oracleOffset(n16 address) -> s64 { return -2; }
++  virtual auto oracleIsMapperReg(n16 address) -> bool { return false; }
++  virtual auto oracleBanks() -> string { return {}; }
++  virtual auto oracleMemory(u32 kind, u32& size) -> const n8* { size = 0; return nullptr; }
++
+ protected:
+   auto load(Memory::Readable<n8>& memory, string name) -> bool;
+   auto load(Memory::Writable<n8>& memory, string name) -> bool;
+--- a/ares/fc/cartridge/board/hvc-axrom.cpp
++++ b/ares/fc/cartridge/board/hvc-axrom.cpp
+@@ -53,6 +53,18 @@
+     if(characterRAM) return characterRAM.write(address, data);
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = 0; return nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address < 0x8000) return -3;
++    return (programBank << 15 | (n15)address) & programROM.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x8000; }
++  auto oracleBanks() -> string override { return {"prg=", hex(programBank, 1L), " mirror=", mirror}; }
++
+   auto power() -> void override {
+     programBank = 0x0f;
+   }
+--- a/ares/fc/cartridge/board/hvc-cnrom.cpp
++++ b/ares/fc/cartridge/board/hvc-cnrom.cpp
+@@ -76,6 +76,19 @@
+     }
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = programRAM.size(); return programRAM ? programRAM.data() : nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address < 0x6000) return -3;
++    if(address < 0x8000) return programRAM ? -1 : -3;
++    return (n15)address & programROM.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x8000; }
++  auto oracleBanks() -> string override { return {"chr=", hex(characterBank, 1L)}; }
++
+   auto serialize(serializer& s) -> void override {
+     s(programRAM);
+     s(characterRAM);
+--- a/ares/fc/cartridge/board/hvc-nrom.cpp
++++ b/ares/fc/cartridge/board/hvc-nrom.cpp
+@@ -55,6 +55,17 @@
+     if(characterRAM) return characterRAM.write(address, data);
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = programRAM.size(); return programRAM ? programRAM.data() : nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address < 0x6000) return -3;
++    if(address < 0x8000) return programRAM ? -1 : -3;
++    return address & programROM.mask();
++  }
++
+   auto power() -> void override {
+   }
+ 
+--- a/ares/fc/cartridge/board/hvc-sxrom.cpp
++++ b/ares/fc/cartridge/board/hvc-sxrom.cpp
+@@ -195,6 +195,27 @@
+     }
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = programRAM.size(); return programRAM ? programRAM.data() : nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if((address & 0xe000) == 0x6000) {
++      if(revision == Revision::SNROM && characterBank[0].bit(4)) return -3;
++      if(!programRAM || ramDisable) return -3;
++      return -1;
++    }
++    if(address & 0x8000) return addressProgramROM(address) & programROM.mask();
++    return -3;
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x8000; }
++  auto oracleBanks() -> string override {
++    return {"pmode=", programMode, " psize=", programSize, " pbank=", hex(programBank, 1L), " cmode=", characterMode,
++            " c0=", hex(characterBank[0], 2L), " c1=", hex(characterBank[1], 2L), " mirror=", mirrorMode, " ramoff=", ramDisable,
++            " shift=", shiftCount};
++  }
++
+   auto readCHR(n32 address, n8 data) -> n8 override {
+     if(address & 0x2000) return ppu.readCIRAM(addressCIRAM(address));
+     if(characterROM) return characterROM.read(addressCHR(address));
+--- a/ares/fc/cartridge/board/hvc-txrom.cpp
++++ b/ares/fc/cartridge/board/hvc-txrom.cpp
+@@ -94,6 +94,37 @@
+     return programROM.read(address);
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = programRAM.size(); return programRAM ? programRAM.data() : nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address < 0x6000) return -3;
++    if(address < 0x8000) return (!ramEnable || !programRAM) ? -3 : -1;
++    n6 bank;
++    switch(address >> 13 & 3) {
++    case 0: bank = (programMode == 0 ? programBank[0] : (n6)0x3e); break;
++    case 1: bank = programBank[1]; break;
++    case 2: bank = (programMode == 1 ? programBank[0] : (n6)0x3e); break;
++    case 3: bank = 0x3f; break;
++    }
++    n32 a = bank << 13 | (n13)address;
++    if(revision == Revision::NESQJ) a = outerBank.bit(0) << 17 | (n17)a;
++    if(revision == Revision::PALZZ) {
++      n1 a16 = (a.bit(16) & outerBank.bit(2)) | (outerBank.bit(1) & outerBank.bit(0));
++      a = outerBank.bit(2) << 17 | a16 << 16 | (n16)a;
++    }
++    return a & programROM.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x8000; }
++  auto oracleBanks() -> string override {
++    return {"sel=", bankSelect, " pmode=", programMode, " cmode=", characterMode, " p0=", hex(programBank[0], 2L), " p1=", hex(programBank[1], 2L),
++            " c0=", hex(characterBank[0], 2L), " c1=", hex(characterBank[1], 2L), " c2=", hex(characterBank[2], 2L), " c3=", hex(characterBank[3], 2L),
++            " c4=", hex(characterBank[4], 2L), " c5=", hex(characterBank[5], 2L), " mirror=", mirror, " ram=", ramEnable, ramWritable,
++            " irq=", hex(irqLatch, 2L), "/", irqEnable};
++  }
++
+   auto writePRG(n32 address, n8 data) -> void override {
+     if(address < 0x6000) return;
+ 
+--- a/ares/fc/cartridge/board/hvc-uxrom.cpp
++++ b/ares/fc/cartridge/board/hvc-uxrom.cpp
+@@ -72,6 +72,24 @@
+     if(characterRAM) return characterRAM.write(address, data);
+   }
+ 
++  auto oracleMemory(u32 kind, u32& size) -> const n8* override {
++    if(kind == 1) { size = programRAM.size(); return programRAM ? programRAM.data() : nullptr; }
++    size = characterRAM.size();
++    return characterRAM ? characterRAM.data() : nullptr;
++  }
++  auto oracleOffset(n16 address) -> s64 override {
++    if(address < 0x6000) return -3;
++    if(address < 0x8000) return programRAM ? -1 : -3;
++    n8 bank;
++    switch(address >> 14 & 1) {
++    case 0: bank = (revision == Revision::UNROMA ? (n8)0x00 : programBank); break;
++    case 1: bank = (revision == Revision::UNROMA ? programBank : (n8)0xff); break;
++    }
++    return (bank << 14 | (n14)address) & programROM.mask();
++  }
++  auto oracleIsMapperReg(n16 address) -> bool override { return address >= 0x8000; }
++  auto oracleBanks() -> string override { return {"bank=", hex(programBank, 2L)}; }
++
+   auto power() -> void override {
+   }
+ 
+--- a/ares/fc/cpu/cpu.cpp
++++ b/ares/fc/cpu/cpu.cpp
+@@ -25,18 +25,22 @@
+ auto CPU::main() -> void {
+   if(io.interruptPending) {
+     if(io.resetPending) {
++      if(oracleHooks.interrupt) oracleHooks.interrupt("reset", PC);
+       debugger.interrupt("Reset");
+       reset();
+       io.resetPending = 0;
+     } else if(io.nmiPending) {
++      if(oracleHooks.interrupt) oracleHooks.interrupt("nmi", PC);
+       debugger.interrupt("NMI");
+       interrupt();
+     } else {
++      if(oracleHooks.interrupt) oracleHooks.interrupt("irq", PC);
+       debugger.interrupt("IRQ");
+       interrupt();
+     }
+   }
+ 
++  if(oracleHooks.cpuInsn) oracleHooks.cpuInsn(PC);
+   debugger.instruction();
+   instruction();
+ }
+@@ -44,6 +48,7 @@
+ auto CPU::step(u32 clocks) -> void {
+   assert(clocks == rate());
+   io.oddCycle ^= 1;
++  oracleHooks.cycles++;
+   Thread::step(clocks);
+   Thread::synchronize();
+ }
+--- a/ares/fc/cpu/timing.cpp
++++ b/ares/fc/cpu/timing.cpp
+@@ -12,6 +12,7 @@
+ auto CPU::write(n16 address, n8 data) -> void {
+   io.rwLine = 1;
+   writeBus(address, data);
++  if(oracleHooks.cpuWrite) oracleHooks.cpuWrite(address, data);
+   io.openBus = data;
+   step(rate());
+   io.rwLine = 0;
+--- a/ares/fc/ppu/ppu.cpp
++++ b/ares/fc/ppu/ppu.cpp
+@@ -91,6 +91,7 @@
+     io.mdr = 0; // io.mdr decays after approx 1 frame
+   }
+   cartridge.scanline(io.ly);
++  if(oracleHooks.ppuLine) oracleHooks.ppuLine(io.ly);
+ }
+ 
+ auto PPU::frame() -> void {
+@@ -105,6 +106,7 @@
+     screen->setViewport(raster.viewportX, raster.viewportY, raster.viewportWidth, raster.viewportHeight);
+   }
+ 
++  if(oracleHooks.frameReady) oracleHooks.frameReady();
+   screen->frame();
+   scheduler.exit(Event::Frame);
+ }

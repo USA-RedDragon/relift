@@ -1,0 +1,9 @@
+# Scripted input for the corpus runs: Start, A and B at fixed frames; random buttons from --rand-from on.
+120 start 4
+240 a 4
+360 b 4
+480 start 4
+600 a 4
+900 start 4
+1200 a 4
+1500 b 4
