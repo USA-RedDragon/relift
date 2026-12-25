@@ -127,7 +127,10 @@ using device_type = const char *;
 struct running_machine
 {
 	u32 sample_rate() const { return 48000; }
+	const char *describe_context() const { return ""; }
 };
+
+#define STRUCT_MEMBER(s, m) s, #m
 
 class device_t
 {
@@ -152,6 +155,7 @@ public:
 protected:
 	virtual void device_start() {}
 	virtual void device_reset() {}
+	virtual void device_clock_changed() {}
 
 private:
 	u32 m_clock;
@@ -219,12 +223,25 @@ private:
 	address_space m_spaces[4];
 };
 
+/// A stream the caller fills: set m_samples, call the device's update, read
+/// m_out (one vector per output, values put_int was given); with no
+/// m_samples set it makes nothing.
 class sound_stream
 {
 public:
+	int m_samples = 0;
+	std::vector<s32> m_out[2];
 	void update() {}
-	int samples() const { return 0; }
-	void put_int(int, int, s32, s32) {}
+	int samples() const { return m_samples; }
+	void set_sample_rate(u32) {}
+	void put_int(int o, int i, s32 v, s32)
+	{
+		if (o < 0 || o > 1 || i < 0)
+			return;
+		if (m_out[o].size() <= size_t(i))
+			m_out[o].resize(size_t(i) + 1);
+		m_out[o][size_t(i)] = v;
+	}
 };
 
 class device_sound_interface

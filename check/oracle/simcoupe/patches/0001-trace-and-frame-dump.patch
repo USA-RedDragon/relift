@@ -1,0 +1,185 @@
+--- a/Base/CPU.cpp
++++ b/Base/CPU.cpp
+@@ -46,9 +46,71 @@
+ #include "Options.h"
+ #include "Tape.h"
+ #include "UI.h"
++#include "FrameBuffer.h"
+ 
+ sam_cpu cpu;
+ 
++namespace Frame { extern std::unique_ptr<FrameBuffer> pFrameBuffer; }
++
++namespace RelifTrace
++{
++FILE* trace;
++uint64_t origin;
++uint64_t total;
++static int frames_seen;
++static int frames_left = -1;
++static FILE* frames_out;
++
++static void frame_end()
++{
++    const char* prog = getenv("RELIFT_PROG");
++    if (!prog)
++        return;
++    ++frames_seen;
++    if (frames_left < 0 && frames_seen == 5)
++    {
++        std::ifstream f(prog, std::ios::binary);
++        std::vector<char> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
++        IO::Out(0x00fa, 0x20);
++        IO::Out(0x00fb, 0x02);
++        for (size_t i = 0; i < bytes.size(); ++i)
++            Memory::Write(static_cast<uint16_t>(0x8000 + i), static_cast<uint8_t>(bytes[i]));
++        cpu.set_pc(0x8000);
++        cpu.set_sp(0xfff0);
++        cpu.set_iff1(false);
++        cpu.set_iff2(false);
++        cpu.set_is_halted(false);
++        const char* n = getenv("RELIFT_FRAMES");
++        frames_left = n ? atoi(n) : 4;
++        trace = fopen(getenv("RELIFT_TRACE"), "w");
++        frames_out = fopen(getenv("RELIFT_FRAMEDUMP"), "wb");
++        origin = 0;
++        total = CPU::frame_cycles % CPU_CYCLES_PER_FRAME;
++        InitEvents();
++        AddEvent(EventType::FrameInterrupt, CPU_CYCLES_PER_FRAME);
++        AddEvent(EventType::InputUpdate, CPU_CYCLES_PER_FRAME * 3 / 4);
++        IO::State().status = 0xff;
++        IO::State().line = 0xff;
++        return;
++    }
++    if (frames_left > 0)
++    {
++        auto& fb = *Frame::pFrameBuffer;
++        fprintf(trace, "f %llu %d %d %u %d\n", (unsigned long long)total, fb.Width(), fb.Height(), CPU::frame_cycles, IO::flash_phase ? 1 : 0);
++        for (int y = 0; y < fb.Height(); ++y)
++            fwrite(fb.GetLine(y), 1, fb.Width(), frames_out);
++        origin += CPU_CYCLES_PER_FRAME;
++        if (!--frames_left)
++        {
++            fclose(trace);
++            fclose(frames_out);
++            trace = nullptr;
++            g_fQuit = true;
++        }
++    }
++}
++}
++
+ ////////////////////////////////////////////////////////////////////////////////
+ //  H E L P E R   M A C R O S
+ 
+@@ -167,6 +229,7 @@
+ 
+             IO::FrameUpdate();
+             Debug::FrameEnd();
++            RelifTrace::frame_end();
+             Frame::Flyback();
+ 
+             CPU::frame_cycles %= CPU_CYCLES_PER_FRAME;
+--- a/Base/CPU.h
++++ b/Base/CPU.h
+@@ -64,6 +64,14 @@
+ extern uint8_t last_in_val, last_out_val;
+ }
+ 
++namespace RelifTrace
++{
++extern FILE* trace;
++extern uint64_t origin;
++extern uint64_t total;
++inline uint64_t now() { return total; }
++}
++
+ extern bool g_fBreak, g_fPaused;
+ extern bool g_fQuit;
+ extern int g_nTurbo;
+@@ -81,17 +89,24 @@
+ 
+     void on_tick(unsigned t)
+     {
++        RelifTrace::total += t;
+         CPU::frame_cycles += t;
+     }
+ 
+     void on_mreq_wait(z80::fast_u16 addr)
+     {
+-        on_tick(Memory::WaitStates(CPU::frame_cycles, addr));
++        auto w = Memory::WaitStates(CPU::frame_cycles, addr);
++        if (RelifTrace::trace)
++            fprintf(RelifTrace::trace, "m %llu %04x %d %u\n", (unsigned long long)(RelifTrace::now() - 2), (unsigned)addr, w, CPU::frame_cycles - 2);
++        on_tick(w);
+     }
+ 
+     void on_iorq_wait(z80::fast_u16 port)
+     {
+-        on_tick(IO::WaitStates(CPU::frame_cycles, port));
++        auto w = IO::WaitStates(CPU::frame_cycles, port);
++        if (RelifTrace::trace)
++            fprintf(RelifTrace::trace, "w %llu %04x %d %u\n", (unsigned long long)(RelifTrace::now() - 3), (unsigned)port, w, CPU::frame_cycles - 3);
++        on_tick(w);
+     }
+ 
+     z80::fast_u8 on_read(z80::fast_u16 addr)
+@@ -101,6 +116,8 @@
+ 
+     void on_write(z80::fast_u16 addr, z80::fast_u8 val)
+     {
++        if (RelifTrace::trace)
++            fprintf(RelifTrace::trace, "W %llu %04x %02x %u\n", (unsigned long long)RelifTrace::now(), (unsigned)addr, (unsigned)val, CPU::frame_cycles);
+         Memory::Write(addr, val);
+     }
+ 
+@@ -108,6 +125,8 @@
+     {
+         CPU::last_in_port = port;
+         CPU::last_in_val = IO::In(port);
++        if (RelifTrace::trace)
++            fprintf(RelifTrace::trace, "i %llu %04x %02x %u\n", (unsigned long long)RelifTrace::now(), (unsigned)port, (unsigned)CPU::last_in_val, CPU::frame_cycles);
+         return CPU::last_in_val;
+     }
+ 
+@@ -115,6 +134,8 @@
+     {
+         CPU::last_out_port = port;
+         CPU::last_out_val = val;
++        if (RelifTrace::trace)
++            fprintf(RelifTrace::trace, "o %llu %04x %02x %u\n", (unsigned long long)RelifTrace::now(), (unsigned)port, (unsigned)val, CPU::frame_cycles);
+         IO::Out(port, val);
+     }
+ 
+--- a/Base/Events.cpp
++++ b/Base/Events.cpp
+@@ -77,6 +77,8 @@
+ 
+ void ExecuteEvent(const CPU_EVENT& event)
+ {
++    if (RelifTrace::trace)
++        fprintf(RelifTrace::trace, "e %llu %d %u %u\n", (unsigned long long)RelifTrace::now(), static_cast<int>(event.type), event.due_time, CPU::frame_cycles);
+     switch (event.type)
+     {
+     case EventType::FrameInterrupt:
+--- a/Base/Sound.cpp
++++ b/Base/Sound.cpp
+@@ -233,6 +233,8 @@
+ 
+ void BeeperDevice::Out(uint16_t /*wPort_*/, uint8_t bVal_)
+ {
++    if (RelifTrace::trace)
++        fprintf(RelifTrace::trace, "b %llu %d %u\n", (unsigned long long)RelifTrace::now(), (bVal_ & BORDER_BEEP_MASK) ? 1 : 0, CPU::frame_cycles);
+     if (pDAC)
+         pDAC->Output((bVal_ & BORDER_BEEP_MASK) ? 0x30 : 0x00);
+ }
+--- a/SDL/UI.cpp
++++ b/SDL/UI.cpp
+@@ -202,6 +202,7 @@
+ void UI::ShowMessage(MsgType type, const std::string& str)
+ {
+     constexpr auto caption = "SimCoupe";
++    if (getenv("RELIFT_PROG")) { fprintf(stderr, "message: %s\n", str.c_str()); return; }
+ 
+     if (type == MsgType::Info)
+         GUI::Start(new MsgBox(nullptr, str, caption, mbInformation));

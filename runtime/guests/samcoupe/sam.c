@@ -4,6 +4,7 @@
  * sound and floppy wiring.
  */
 #include "sam.h"
+#include "video.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -81,11 +82,19 @@ static bool screen_on(const rl_sam *m)
     return !(mode >= 2 && (m->border & RL_SAM_BORDER_SOFF));
 }
 
-static bool over_screen(const rl_sam *m, uint64_t now)
+static bool contended_slot(const rl_sam *m, uint64_t now)
 {
+    if (!screen_on(m))
+        return false;
     unsigned line, t;
     rl_sam_beam(now, &line, &t);
-    return screen_on(m) && line < RL_SAM_SCREEN_LINES && t < RL_SAM_SCREEN_T;
+    bool screen = (t < RL_SAM_CONTEND_END && line < RL_SAM_SCREEN_LINES) ||
+                  (t >= RL_SAM_CONTEND_START && (line == RL_SAM_LINES - 1u || line + 1u < RL_SAM_SCREEN_LINES));
+    if (screen)
+        return true;
+    if ((m->vmpr >> 5) & 3u)
+        return false;
+    return !(((t + RL_SAM_CONTEND_PHASE) % RL_SAM_LINE_T) & 0x40u);
 }
 
 unsigned rl_sam_mem_wait(const rl_sam *m, uint16_t addr, uint64_t now)
@@ -93,9 +102,8 @@ unsigned rl_sam_mem_wait(const rl_sam *m, uint16_t addr, uint64_t now)
     const uint8_t *base;
     if (map(m, addr, &base) != SRC_RAM)
         return 0;
-    if (over_screen(m, now))
-        return (unsigned)((8u - now % 8u) % 8u);
-    return (unsigned)((4u - now % 4u) % 4u);
+    unsigned mask = contended_slot(m, now) ? 7u : 3u;
+    return mask - (unsigned)((now + 4u) & mask);
 }
 
 unsigned rl_sam_io_wait(const rl_sam *m, uint16_t port, uint64_t now)
@@ -103,7 +111,7 @@ unsigned rl_sam_io_wait(const rl_sam *m, uint16_t port, uint64_t now)
     (void)m;
     if ((port & 0xFFu) < 0xF8u)
         return 0;
-    return (unsigned)((8u - now % 8u) % 8u);
+    return 7u - (unsigned)((now + 5u) & 7u);
 }
 
 uint8_t rl_sam_peek(const rl_sam *m, uint16_t addr)
@@ -161,7 +169,7 @@ uint8_t rl_sam_status(rl_sam *m, uint64_t now)
     uint8_t s = 0x1Fu;
     if (m->line_int < RL_SAM_SCREEN_LINES && pulse(now, line_event(m->line_int)))
         s &= (uint8_t)~RL_SAM_STATUS_LINE;
-    if (pulse(now, (uint64_t)RL_SAM_SCREEN_LINES * RL_SAM_LINE_T))
+    if (pulse(now, RL_SAM_FRAME_INT_AT))
         s &= (uint8_t)~RL_SAM_STATUS_FRAME;
     if (m->midi_int_from != UINT64_MAX && now >= m->midi_int_from && now - m->midi_int_from < RL_SAM_INT_T)
         s &= (uint8_t)~RL_SAM_STATUS_MIDIOUT;
@@ -198,7 +206,7 @@ static uint64_t next_edge(uint64_t now, uint64_t at)
 uint64_t rl_sam_next_event(rl_sam *m, uint64_t now)
 {
     rl_sam_catch_up(m, now);
-    uint64_t best = next_edge(now, (uint64_t)RL_SAM_SCREEN_LINES * RL_SAM_LINE_T);
+    uint64_t best = next_edge(now, RL_SAM_FRAME_INT_AT);
     if (m->line_int < RL_SAM_SCREEN_LINES) {
         uint64_t e = next_edge(now, line_event(m->line_int));
         if (e < best)
@@ -305,13 +313,25 @@ uint8_t rl_sam_in(rl_sam *m, uint16_t port, uint64_t now)
     }
     switch (low) {
     case 0xF8: {
+        midi_run(m, now);
         unsigned line, t;
         rl_sam_beam(now, &line, &t);
-        midi_run(m, now);
+        if (screen_on(m)) {
+            unsigned next = t < RL_SAM_SCREEN_T ? line : line + 1u;
+            m->hpen = (uint8_t)(next < RL_SAM_SCREEN_LINES ? next : RL_SAM_SCREEN_LINES);
+            if (line < RL_SAM_SCREEN_LINES && t < RL_SAM_SCREEN_T) {
+                m->lpen = (uint8_t)(t & 0xFCu);
+                m->lpen_bcd1 = rl_sam_cell_bcd1(m, line, t >> 3);
+            } else {
+                m->lpen = 0;
+                m->lpen_bcd1 = m->border & 1u;
+            }
+        } else {
+            m->lpen_bcd1 = m->border & 1u;
+        }
         if (high & 1u)
-            return (uint8_t)(line < RL_SAM_SCREEN_LINES ? line : RL_SAM_SCREEN_LINES);
-        uint8_t x = (uint8_t)(t < RL_SAM_SCREEN_T ? t & 0xFCu : 0u);
-        return (uint8_t)(x | (m->midi_busy ? 2u : 0u));
+            return m->hpen;
+        return (uint8_t)(m->lpen | m->lpen_bcd1 | (m->midi_busy ? 2u : 0u));
     }
     case 0xF9: {
         uint8_t k = key_rows(m, high, &rdmsel);
@@ -323,12 +343,12 @@ uint8_t rl_sam_in(rl_sam *m, uint16_t port, uint64_t now)
     case 0xFB:
         return m->hmpr;
     case 0xFC:
-        return (uint8_t)(m->vmpr & 0x7Fu);
+        return (uint8_t)(0x80u | (m->vmpr & 0x7Fu));
     case 0xFD:
         return m->midi_in;
     case 0xFE: {
         uint8_t k = key_rows(m, high, &rdmsel);
-        return (uint8_t)((~k & 0x1Fu) | 0x20u | (m->border & RL_SAM_BORDER_SOFF));
+        return (uint8_t)((~k & 0x1Fu) | RL_SAM_KEY_EAR | (m->border & RL_SAM_BORDER_SOFF));
     }
     default:
         return 0xFFu;

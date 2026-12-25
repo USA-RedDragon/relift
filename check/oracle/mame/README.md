@@ -139,3 +139,19 @@ byte (only the count and result bytes of such a read are compared), and fills
 a missing data field with gap bytes of its length where relift's floppy model
 leaves it out (that sector is last on its track).
 
+## SAA1099 (saa-step)
+
+`ep/saa-step.cpp` (MIT, no MAME code) runs MAME's `saa1099_device`
+(src/devices/sound/saa1099.cpp, BSD-3-Clause, built unmodified from the
+files hashed in `saa-sources.txt`) at 8 MHz through the `ep/emu.h` shim
+(its `sound_stream` now collects what `put_int` is given) and prints the
+integer it hands its stream for each 31,250 Hz sample. It is built and run
+by `check/oracle/saa1099/build.sh` and `run.sh`, beside SAASound and relift.
+
+| Comparison | Scripts | Result |
+|---|---|---|
+| MAME vs SAASound | 40 | every script differs: 2,161,304 of 2,743,656 values, max 2400, mean 305.5 (SAASound raw units, 480 = one full channel) |
+| relift (now a SAASound port) vs MAME | 40 | the same |
+
+relift follows SAASound, which implements Hooper's real-chip measurements
+and Jepael's noise recording (check/oracle/saa1099/README.md).

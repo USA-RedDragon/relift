@@ -11,17 +11,29 @@
  *
  * Facts from the SAM Coupe Technical Manual 3.0 (MGT, 1990), the Entropy
  * unofficial technical manual (CLUT brightness, mode 3/4 even screen page,
- * screen off), and published measurements of the contention rules.
+ * screen off), and the timings Dave Laundon measured on a real machine as
+ * SimCoupe (GPL-2.0, commit 1f966036, run unmodified as an oracle by
+ * check/oracle/simcoupe) reproduces them: contention slots, interrupt
+ * position and length, and the HPEN and LPEN counters.
  *
  * Time is the CPU's T-state count since reset at 6 MHz; every access names
- * the T-state it happens at, non-decreasing. Reset starts a frame. A frame
- * is 312 lines of 384 T-states; on lines 0-191 the first 256 T-states draw
- * the screen (one mode 1, 2 or 4 pixel or two mode 3 pixels per T-state)
- * and the rest is border and blanking; lines 192-311 are border and
- * blanking. The line interrupt for line n is raised at T-state 256 of line
- * n - 1 (line 311 for n = 0), the start of the right-hand border; the frame
- * interrupt at the start of line 192. Each status bit stays low for
- * RL_SAM_INT_T T-states (about 20 us).
+ * the T-state it starts at (memory and I/O wait states) or the T-state its
+ * value is taken at (IN), non-decreasing. Reset starts a frame. A frame is
+ * 312 lines of 384 T-states; on lines 0-191 the first 256 T-states draw the
+ * screen (one mode 1, 2 or 4 pixel or two mode 3 pixels per T-state) and
+ * the rest is border and blanking; lines 192-311 are border and blanking.
+ * The line interrupt for line n is raised at T-state 256 of line n - 1
+ * (line 311 for n = 0), the start of the right-hand border, as the manual
+ * says; the frame interrupt 68 lines and 128 T-states before the first
+ * screen pixel, at T-state 256 of line 243. Each status bit stays low for
+ * RL_SAM_INT_T T-states.
+ *
+ * Internal RAM waits for the next 8 T-state slot from T-state 378 of the
+ * line before a screen line to T-state 250 of the screen line, and for the
+ * next 4 T-state slot elsewhere; in mode 1 the border also waits for 8
+ * T-state slots in alternate 64 T-state blocks. The wait for an access
+ * starting at T is mask - ((T + 4) & mask). ASIC ports F8-FF wait
+ * 7 - ((T + 5) & 7).
  *
  * The ROM is the user's: init copies up to 32K of ROM bytes, NULL leaves
  * both ROM halves reading FF.
@@ -44,9 +56,14 @@
 #define RL_SAM_FRAME_T (RL_SAM_LINE_T * RL_SAM_LINES)
 #define RL_SAM_SCREEN_LINES 192u
 #define RL_SAM_SCREEN_T 256u
-#define RL_SAM_INT_T 120u
+#define RL_SAM_INT_T 128u
+#define RL_SAM_FRAME_INT_AT (243u * RL_SAM_LINE_T + RL_SAM_SCREEN_T)
+#define RL_SAM_CONTEND_END 250u
+#define RL_SAM_CONTEND_START 378u
+#define RL_SAM_CONTEND_PHASE 134u
 #define RL_SAM_MIDI_T 1920u
 #define RL_SAM_SAMPLE_T 192u
+#define RL_SAM_FLASH_FRAMES 16u
 
 #define RL_SAM_ROM_SIZE 0x8000u
 #define RL_SAM_PAGE 0x4000u
@@ -65,6 +82,7 @@
 #define RL_SAM_BORDER_MIC 0x08u
 #define RL_SAM_BORDER_BEEP 0x10u
 #define RL_SAM_BORDER_SOFF 0x80u
+#define RL_SAM_KEY_EAR 0x40u
 
 /** Full frame drawn by rl_sam_render: the 512x192 screen (modes 1, 2 and
  * 4 pixels doubled) inside 64 pixels of border left and right and 24 lines
@@ -126,6 +144,7 @@ typedef struct rl_sam {
     uint8_t lmpr, hmpr, vmpr, lepr, hepr;
     uint8_t border;
     uint8_t line_int;
+    uint8_t hpen, lpen, lpen_bcd1;
     uint8_t clut[16];
     uint8_t keys[9];
     uint8_t joy[2];
@@ -173,13 +192,11 @@ void rl_sam_out(rl_sam *m, uint16_t port, uint8_t value, uint64_t now);
 uint8_t rl_sam_peek(const rl_sam *m, uint16_t addr);
 
 /** Wait states the ASIC adds to a memory access at addr starting at
- * T-state now: internal RAM waits for the next 8-T-state slot over the
- * screen and the next 4-T-state slot over the border (the whole frame
- * counts as border with the screen off in modes 3 and 4); ROM and external
- * RAM do not wait. */
+ * T-state now (see above; the whole frame counts as border with the screen
+ * off in modes 3 and 4); ROM and external RAM do not wait. */
 unsigned rl_sam_mem_wait(const rl_sam *m, uint16_t addr, uint64_t now);
-/** Wait states for an I/O access: ASIC ports F8-FF wait for the next
- * 8-T-state slot, other ports do not. */
+/** Wait states for an I/O access starting at T-state now: ASIC ports
+ * F8-FF wait for their 8 T-state slot, other ports do not. */
 unsigned rl_sam_io_wait(const rl_sam *m, uint16_t port, uint64_t now);
 
 /** Run every device to now. */

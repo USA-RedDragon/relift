@@ -1,152 +1,392 @@
 /**
  * @file saa1099.c
- * @brief Philips SAA1099 sound generator, ported from MAME's saa1099.cpp.
+ * @brief Philips SAA1099 sound generator, ported from SAASound's device
+ * (SAADevice, SAAFreq, SAANoise, SAAEnv, SAAAmp).
  */
 #include "saa1099.h"
 
 #include <string.h>
 
-#define LEFT 0
-#define RIGHT 1
+#define THRESHOLD 128000000u
+#define NOISE_ADD 128000000u
 
-static const uint16_t AMPLITUDE[16] = {
-    0 * 32767 / 16,  1 * 32767 / 16,  2 * 32767 / 16,  3 * 32767 / 16, 4 * 32767 / 16,  5 * 32767 / 16,
-    6 * 32767 / 16,  7 * 32767 / 16,  8 * 32767 / 16,  9 * 32767 / 16, 10 * 32767 / 16, 11 * 32767 / 16,
-    12 * 32767 / 16, 13 * 32767 / 16, 14 * 32767 / 16, 15 * 32767 / 16,
+static const uint8_t ENV_PHASES[8] = {1, 1, 1, 1, 2, 2, 1, 1};
+static const bool ENV_LOOP[8] = {false, true, false, true, false, true, false, true};
+
+static const uint8_t PDM[8][16] = {
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8},
+    {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+    {0, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 21, 23},
+    {0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30},
+    {0, 3, 5, 8, 10, 13, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38},
+    {0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39, 42, 45},
+    {0, 4, 7, 11, 14, 18, 21, 25, 28, 32, 35, 39, 42, 46, 49, 53},
 };
 
-static uint8_t envelope_value(unsigned mode, unsigned step)
+static int env_shape(unsigned mode, unsigned phase, unsigned pos)
 {
-    unsigned phase = step & 15u, quarter = step >> 4;
-    unsigned down = 15u - phase, up = phase;
+    int up = (int)pos, down = 15 - (int)pos;
     switch (mode) {
     case 0:
         return 0;
     case 1:
         return 15;
     case 2:
-        return quarter == 0 ? (uint8_t)down : 0;
     case 3:
-        return (uint8_t)down;
+        return phase == 0 ? down : 0;
     case 4:
-        return quarter == 0 ? (uint8_t)up : quarter == 1 ? (uint8_t)down : 0;
     case 5:
-        return (quarter & 1u) ? (uint8_t)down : (uint8_t)up;
-    case 6:
-        return quarter == 0 ? (uint8_t)up : 0;
+        return phase == 0 ? up : down;
     default:
-        return (uint8_t)up;
+        return phase == 0 ? up : 0;
+    }
+}
+
+static int env_level(const rl_saa1099_env *e)
+{
+    int v = env_shape(e->mode, e->phase, e->position);
+    if (e->resolution == 2)
+        v &= ~1;
+    return v;
+}
+
+static void env_set_levels(rl_saa1099_env *e)
+{
+    int top = e->resolution == 2 ? 14 : 15;
+    if (e->ended && !e->looping)
+        e->left = 0;
+    else
+        e->left = env_level(e);
+    e->right = e->invert_right ? top - e->left : e->left;
+}
+
+static void env_set_new_data(rl_saa1099_env *e, uint8_t data)
+{
+    e->phase = 0;
+    e->position = 0;
+    e->mode = (data >> 1) & 7u;
+    e->invert_right = data & 1u;
+    e->external = (data & 0x20u) != 0;
+    e->phases = ENV_PHASES[e->mode];
+    e->looping = ENV_LOOP[e->mode];
+    e->resolution = (data & 0x10u) ? 2 : 1;
+    e->enabled = (data & 0x80u) != 0;
+    if (e->enabled) {
+        e->ended = false;
+    } else {
+        e->ended = true;
+        e->phase = 0;
+        e->position = 0;
+    }
+    env_set_levels(e);
+}
+
+static void env_control(rl_saa1099_env *e, uint8_t data)
+{
+    bool enabled = (data & 0x80u) != 0;
+    if (!enabled && !e->enabled)
+        return;
+    e->enabled = enabled;
+    if (!enabled) {
+        e->ended = true;
+        return;
+    }
+    uint8_t res = (data & 0x10u) ? 2 : 1;
+    if (e->resolution == 1 && res == 2)
+        e->position &= 0x0Eu;
+    else if (e->resolution == 2 && res == 1)
+        e->position |= 0x01u;
+    e->resolution = res;
+    if (e->ended) {
+        env_set_new_data(e, data);
+        e->new_data = false;
+    } else {
+        env_set_levels(e);
+        e->new_data = true;
+        e->next_data = data;
+    }
+}
+
+static void env_tick(rl_saa1099_env *e)
+{
+    if (!e->enabled) {
+        e->ended = true;
+        e->phase = 0;
+        e->position = 0;
+        return;
+    }
+    if (e->ended)
+        return;
+    e->position = (uint8_t)(e->position + e->resolution);
+    bool process = false;
+    if (e->position >= 16) {
+        e->phase++;
+        if (e->phase == e->phases) {
+            if (!e->looping) {
+                e->ended = true;
+                process = true;
+            } else {
+                e->ended = false;
+                e->phase = 0;
+                e->position = (uint8_t)(e->position - 16);
+                process = true;
+            }
+        } else {
+            e->ended = false;
+            e->position = (uint8_t)(e->position - 16);
+        }
+    } else {
+        e->ended = false;
+    }
+    if (e->new_data && process) {
+        e->new_data = false;
+        env_set_new_data(e, e->next_data);
+    } else {
+        env_set_levels(e);
+    }
+}
+
+static void noise_shift(rl_saa1099_noise *n)
+{
+    if (n->rand & 1u)
+        n->rand = (n->rand >> 1) ^ 0x20400u;
+    else
+        n->rand >>= 1;
+}
+
+static void noise_tick(rl_saa1099_noise *n)
+{
+    if (n->sync || n->source == 3)
+        return;
+    n->counter += n->add;
+    while (n->counter >= THRESHOLD) {
+        n->counter -= THRESHOLD;
+        noise_shift(n);
+    }
+}
+
+static uint64_t freq_add(unsigned octave, unsigned offset)
+{
+    return ((uint64_t)THRESHOLD << octave) / (511u - offset);
+}
+
+static void freq_set_add(rl_saa1099_freq *f)
+{
+    f->add = freq_add(f->cur_octave, f->cur_offset);
+}
+
+static void freq_update(rl_saa1099_freq *f)
+{
+    if (!f->new_data)
+        return;
+    f->cur_octave = f->next_octave;
+    if (!f->ignore_offset) {
+        f->cur_offset = f->next_offset;
+        f->new_data = false;
+    }
+    f->ignore_offset = false;
+    freq_set_add(f);
+}
+
+static void freq_offset(rl_saa1099_freq *f, uint8_t v)
+{
+    if (!f->sync) {
+        f->next_offset = v;
+        f->new_data = true;
+        if (f->next_octave == f->cur_octave)
+            f->ignore_offset = true;
+    } else {
+        f->new_data = false;
+        f->ignore_offset = false;
+        f->cur_offset = v;
+        f->next_offset = v;
+        f->cur_octave = f->next_octave;
+        freq_set_add(f);
+    }
+}
+
+static void freq_octave(rl_saa1099_freq *f, uint8_t v)
+{
+    if (!f->sync) {
+        f->next_octave = v;
+        f->new_data = true;
+        f->ignore_offset = false;
+    } else {
+        f->new_data = false;
+        f->ignore_offset = false;
+        f->cur_octave = v;
+        f->next_octave = v;
+        f->cur_offset = f->next_offset;
+        freq_set_add(f);
+    }
+}
+
+static int freq_tick(rl_saa1099 *s, unsigned ch)
+{
+    rl_saa1099_freq *f = &s->freq[ch];
+    if (f->sync)
+        return 1;
+    f->counter += f->add;
+    while (f->counter >= THRESHOLD) {
+        f->counter -= THRESHOLD;
+        f->level = 1 - f->level;
+        if (ch == 1 || ch == 4) {
+            rl_saa1099_env *e = &s->env[ch / 3u];
+            if (e->enabled && !e->external)
+                env_tick(e);
+        } else if (ch == 0 || ch == 3) {
+            rl_saa1099_noise *n = &s->noise[ch / 3u];
+            if (n->source == 3)
+                noise_shift(n);
+        }
+        freq_update(f);
+    }
+    return f->level;
+}
+
+static void amp_out(rl_saa1099 *s, unsigned ch, unsigned *l, unsigned *r)
+{
+    rl_saa1099_amp *a = &s->amp[ch];
+    if (a->sync) {
+        *l = *r = 0;
+        return;
+    }
+    int level = freq_tick(s, ch);
+    int noise = (int)(s->noise[ch / 3u].rand & 1u);
+    switch (a->mix) {
+    case 0:
+        a->intermediate = 0;
+        break;
+    case 1:
+        a->intermediate = level * 2;
+        break;
+    case 2:
+        a->intermediate = noise * 2;
+        break;
+    default:
+        a->intermediate = level * (2 - noise);
+        break;
+    }
+    const rl_saa1099_env *e = &s->env[ch / 3u];
+    if (a->mute) {
+        *l = *r = 0;
+    } else if ((ch == 2 || ch == 5) && e->enabled) {
+        *l = PDM[a->left >> 1][e->left] * 4u * (unsigned)(2 - a->intermediate);
+        *r = PDM[a->right >> 1][e->right] * 4u * (unsigned)(2 - a->intermediate);
+    } else {
+        *l = a->left * (unsigned)a->intermediate * 16u;
+        *r = a->right * (unsigned)a->intermediate * 16u;
     }
 }
 
 uint32_t rl_saa1099_tone_period(const rl_saa1099 *s, unsigned ch)
 {
-    const rl_saa1099_channel *c = &s->channels[ch];
-    return (511u - c->frequency) << (8u - c->octave);
+    const rl_saa1099_freq *f = &s->freq[ch];
+    return (511u - f->cur_offset) << (8u - f->cur_octave);
 }
 
 void rl_saa1099_reset(rl_saa1099 *s)
 {
     memset(s, 0, sizeof *s);
-    s->noise[0].level = 0xFFFFFFFFu;
-    s->noise[1].level = 0xFFFFFFFFu;
-}
-
-static void envelope_w(rl_saa1099 *s, unsigned ch)
-{
-    rl_saa1099_channel *c = &s->channels[ch * 3u];
-    if (s->env_enable[ch]) {
-        unsigned mode = s->env_mode[ch];
-        unsigned step = ((s->env_step[ch] + 1u) & 0x3Fu) | (s->env_step[ch] & 0x20u);
-        s->env_step[ch] = (uint8_t)step;
-        unsigned mask = s->env_bits[ch] ? 14u : 15u;
-        uint8_t v = envelope_value(mode, step);
-        uint8_t l = (uint8_t)(v & mask);
-        uint8_t r = s->env_reverse_right[ch] ? (uint8_t)((15u - v) & mask) : l;
-        for (unsigned i = 0; i < 3; i++) {
-            c[i].envelope[LEFT] = l;
-            c[i].envelope[RIGHT] = r;
-        }
-    } else {
-        for (unsigned i = 0; i < 3; i++) {
-            c[i].envelope[LEFT] = 16;
-            c[i].envelope[RIGHT] = 16;
-        }
+    for (unsigned i = 0; i < 6; i++) {
+        s->freq[i].level = 1;
+        freq_set_add(&s->freq[i]);
+        s->amp[i].mute = true;
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        s->noise[i].rand = 0xFFFFFFFFu;
+        s->noise[i].add = NOISE_ADD;
+        s->env[i].ended = true;
+        s->env[i].resolution = 1;
     }
 }
 
 void rl_saa1099_control_w(rl_saa1099 *s, uint8_t data)
 {
     s->selected_reg = data & 0x1Fu;
-    if (s->selected_reg == 0x18 || s->selected_reg == 0x19) {
-        if (s->env_clock[0])
-            envelope_w(s, 0);
-        if (s->env_clock[1])
-            envelope_w(s, 1);
+    if (s->selected_reg == 24 || s->selected_reg == 25) {
+        rl_saa1099_env *e = &s->env[s->selected_reg - 24u];
+        if (e->external && e->enabled)
+            env_tick(e);
     }
 }
 
 void rl_saa1099_data_w(rl_saa1099 *s, uint8_t data)
 {
-    unsigned reg = s->selected_reg, ch;
+    unsigned reg = s->selected_reg;
     switch (reg) {
-    case 0x00:
-    case 0x01:
-    case 0x02:
-    case 0x03:
-    case 0x04:
-    case 0x05:
-        ch = reg & 7u;
-        s->channels[ch].amplitude[LEFT] = AMPLITUDE[data & 0x0Fu];
-        s->channels[ch].amplitude[RIGHT] = AMPLITUDE[(data >> 4) & 0x0Fu];
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+        s->amp[reg].left = data & 0x0Fu;
+        s->amp[reg].right = (data >> 4) & 0x0Fu;
         break;
-    case 0x08:
-    case 0x09:
-    case 0x0A:
-    case 0x0B:
-    case 0x0C:
-    case 0x0D:
-        s->channels[reg & 7u].frequency = data;
+    case 8:
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 13:
+        freq_offset(&s->freq[reg - 8u], data);
         break;
-    case 0x10:
-    case 0x11:
-    case 0x12:
-        ch = (reg - 0x10u) << 1;
-        s->channels[ch].octave = data & 7u;
-        s->channels[ch + 1].octave = (data >> 4) & 7u;
+    case 16:
+    case 17:
+    case 18:
+        freq_octave(&s->freq[(reg - 16u) * 2u], data & 7u);
+        freq_octave(&s->freq[(reg - 16u) * 2u + 1u], (data >> 4) & 7u);
         break;
-    case 0x14:
-        for (ch = 0; ch < 6; ch++)
-            s->channels[ch].freq_enable = (data >> ch) & 1u;
+    case 20:
+        for (unsigned ch = 0; ch < 6; ch++)
+            s->amp[ch].mix = (uint8_t)((s->amp[ch].mix & 2u) | ((data >> ch) & 1u));
         break;
-    case 0x15:
-        for (ch = 0; ch < 6; ch++)
-            s->channels[ch].noise_enable = (data >> ch) & 1u;
+    case 21:
+        for (unsigned ch = 0; ch < 6; ch++)
+            s->amp[ch].mix = (uint8_t)((s->amp[ch].mix & 1u) | (((data >> ch) & 1u) << 1));
         break;
-    case 0x16:
-        s->noise_params[0] = data & 3u;
-        s->noise_params[1] = (data >> 4) & 3u;
-        break;
-    case 0x18:
-    case 0x19:
-        ch = reg - 0x18u;
-        s->env_reverse_right[ch] = data & 1u;
-        s->env_mode[ch] = (data >> 1) & 7u;
-        s->env_bits[ch] = (data >> 4) & 1u;
-        s->env_clock[ch] = (data >> 5) & 1u;
-        s->env_enable[ch] = (data >> 7) & 1u;
-        s->env_step[ch] = 0;
-        break;
-    case 0x1C:
-        s->all_ch_enable = data & 1u;
-        s->sync_state = (data >> 1) & 1u;
-        if (data & 2u) {
-            for (ch = 0; ch < 6; ch++) {
-                s->channels[ch].level = 0;
-                s->channels[ch].counter = (int32_t)rl_saa1099_tone_period(s, ch);
-            }
+    case 22:
+        for (unsigned i = 0; i < 2; i++) {
+            s->noise[i].source = (data >> (4u * i)) & 3u;
+            s->noise[i].add = NOISE_ADD >> s->noise[i].source;
         }
         break;
+    case 24:
+    case 25:
+        env_control(&s->env[reg - 24u], data);
+        break;
+    case 28: {
+        bool sync = (data & 2u) != 0;
+        if (sync != s->sync) {
+            for (unsigned ch = 0; ch < 6; ch++) {
+                rl_saa1099_freq *f = &s->freq[ch];
+                f->sync = sync;
+                if (sync) {
+                    f->counter = 0;
+                    f->level = 1;
+                    f->cur_octave = f->next_octave;
+                    f->cur_offset = f->next_offset;
+                    freq_set_add(f);
+                }
+                s->amp[ch].sync = sync;
+            }
+            for (unsigned i = 0; i < 2; i++) {
+                if (sync)
+                    s->noise[i].counter = 0;
+                s->noise[i].sync = sync;
+            }
+            s->sync = sync;
+        }
+        bool en = (data & 1u) != 0;
+        if (en != s->output_enabled) {
+            for (unsigned ch = 0; ch < 6; ch++)
+                s->amp[ch].mute = !en;
+            s->output_enabled = en;
+        }
+        break;
+    }
     default:
         break;
     }
@@ -154,57 +394,17 @@ void rl_saa1099_data_w(rl_saa1099 *s, uint8_t data)
 
 void rl_saa1099_generate(rl_saa1099 *s, int16_t *out, size_t frames)
 {
-    if (!s->all_ch_enable) {
-        memset(out, 0, frames * 2 * sizeof *out);
-        return;
-    }
-    for (unsigned ch = 0; ch < 2; ch++) {
-        if (s->noise_params[ch] < 3)
-            s->noise[ch].freq = 256 << s->noise_params[ch];
-        else
-            s->noise[ch].freq = (int32_t)rl_saa1099_tone_period(s, ch * 3u);
-    }
     for (size_t j = 0; j < frames; j++) {
-        int32_t out_l = 0, out_r = 0;
+        noise_tick(&s->noise[0]);
+        noise_tick(&s->noise[1]);
+        unsigned sl = 0, sr = 0;
         for (unsigned ch = 0; ch < 6; ch++) {
-            rl_saa1099_channel *c = &s->channels[ch];
-            while (c->counter <= 0) {
-                c->counter += (int32_t)rl_saa1099_tone_period(s, ch);
-                c->level ^= 1u;
-                if (ch == 1 && !s->env_clock[0])
-                    envelope_w(s, 0);
-                if (ch == 4 && !s->env_clock[1])
-                    envelope_w(s, 1);
-            }
-            c->counter -= RL_SAA1099_CLOCK_DIVIDER;
-            unsigned level = 0;
-            unsigned noise_out = s->noise[ch / 3u].level & 1u;
-            unsigned tone_out = c->level & 1u;
-            if (c->noise_enable) {
-                if (c->freq_enable)
-                    level = noise_out ? tone_out << 1 : tone_out;
-                else
-                    level = noise_out;
-            } else if (c->freq_enable) {
-                level = tone_out;
-            }
-            if (level > 0) {
-                out_l += (int32_t)c->amplitude[LEFT] * c->envelope[LEFT] / 16 / (int32_t)level;
-                out_r += (int32_t)c->amplitude[RIGHT] * c->envelope[RIGHT] / 16 / (int32_t)level;
-            }
+            unsigned l, r;
+            amp_out(s, ch, &l, &r);
+            sl += l;
+            sr += r;
         }
-        for (unsigned ch = 0; ch < 2; ch++) {
-            rl_saa1099_noise *n = &s->noise[ch];
-            while (n->counter <= 0) {
-                n->counter += n->freq;
-                if (((n->level & 0x20000u) == 0) != ((n->level & 0x0400u) == 0))
-                    n->level = (n->level << 1) | 1u;
-                else
-                    n->level <<= 1;
-            }
-            n->counter -= RL_SAA1099_CLOCK_DIVIDER;
-        }
-        out[2 * j] = (int16_t)(out_l / 6);
-        out[2 * j + 1] = (int16_t)(out_r / 6);
+        out[2 * j] = (int16_t)(sl * RL_SAA1099_OUT_SCALE);
+        out[2 * j + 1] = (int16_t)(sr * RL_SAA1099_OUT_SCALE);
     }
 }

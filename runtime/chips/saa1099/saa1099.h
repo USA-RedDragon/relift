@@ -2,15 +2,23 @@
  * @file saa1099.h
  * @brief Philips SAA1099 stereo sound generator: six square-wave tone
  * generators in two groups of three, two noise generators, two envelope
- * generators and per-channel left and right amplitude. A C port of MAME's
- * saa1099_device (src/devices/sound/saa1099.cpp, Juergen Buchmueller and
- * Manuel Abadia, BSD-3-Clause, see NOTICE): the same register map, square
- * wave counters, 18-bit noise polynomial, envelope tables and mixing.
+ * generators and per-channel left and right amplitude. A C port of the
+ * device in SAASound (Dave Hooper and Simon Owen, BSD-3-Clause, see NOTICE),
+ * whose behaviour comes from Dave Hooper's measurements of a real chip
+ * (Vogons "CMS/GameBlaster emulation thread", 2018, and SAASound's README)
+ * and Jepael's recording of a real SAA1099P's noise generator (Vogons
+ * viewtopic.php?f=9&t=51695: an 18-bit Galois shifter, x^18 + x^11 + x,
+ * verified against the recorded noise), set against the Philips SAA1099
+ * data sheets (1984, 1986): the 18-bit Galois noise
+ * shifter, envelopes that act only on channels 2 and 5 through the chip's
+ * pulse-density amplitude table, frequency and octave writes that take
+ * effect at the next half-cycle, the sync bit that holds and silences every
+ * generator, and the enable bit that only mutes the output.
  *
  * The chip makes one stereo sample every 256 input clocks (31250 Hz at the
- * SAM Coupe's 8 MHz). A sample is the sum of the six channels, each
- * amplitude * envelope / 16 (halved when tone and noise are both on and the
- * noise is high), scaled by 1/6 into a signed 16-bit range.
+ * SAM Coupe's 8 MHz). Each sample is the chip's state at that clock: the
+ * six channel levels summed, eleven times SAASound's unscaled amplifier sum
+ * (one channel at amplitude 15 without an envelope is 480 * 11 = 5280).
  */
 #ifndef RELIFT_CHIPS_SAA1099_H
 #define RELIFT_CHIPS_SAA1099_H
@@ -20,51 +28,59 @@
 #include <stdint.h>
 
 #define RL_SAA1099_CLOCK_DIVIDER 256
+#define RL_SAA1099_OUT_SCALE 11
 
 typedef struct {
-    uint8_t frequency;
-    bool freq_enable;
-    bool noise_enable;
-    uint8_t octave;
-    uint16_t amplitude[2];
-    uint8_t envelope[2];
-    int32_t counter;
-    uint8_t level;
-} rl_saa1099_channel;
+    uint64_t counter;
+    uint64_t add;
+    int level;
+    uint8_t cur_offset, cur_octave, next_offset, next_octave;
+    bool ignore_offset, new_data, sync;
+} rl_saa1099_freq;
 
 typedef struct {
-    int32_t counter;
-    int32_t freq;
-    uint32_t level;
+    uint64_t counter;
+    uint64_t add;
+    bool sync;
+    uint8_t source;
+    uint32_t rand;
 } rl_saa1099_noise;
+
+typedef struct {
+    bool enabled, ended, new_data, invert_right, external, looping;
+    uint8_t phase, position, resolution, phases, mode;
+    uint8_t next_data;
+    int left, right;
+} rl_saa1099_env;
+
+typedef struct {
+    uint8_t left, right;
+    uint8_t mix;
+    bool mute, sync;
+    int intermediate;
+} rl_saa1099_amp;
 
 /** One chip. Fields are read-only outside saa1099.c. */
 typedef struct {
-    uint8_t noise_params[2];
-    bool env_enable[2];
-    bool env_reverse_right[2];
-    uint8_t env_mode[2];
-    bool env_bits[2];
-    bool env_clock[2];
-    uint8_t env_step[2];
-    bool all_ch_enable;
-    bool sync_state;
     uint8_t selected_reg;
-    rl_saa1099_channel channels[6];
+    bool output_enabled, sync;
+    rl_saa1099_freq freq[6];
     rl_saa1099_noise noise[2];
+    rl_saa1099_env env[2];
+    rl_saa1099_amp amp[6];
 } rl_saa1099;
 
 /** Power-on state. */
 void rl_saa1099_reset(rl_saa1099 *s);
-/** Address (register select) write. */
+/** Address (register select) write; selecting register 24 or 25 clocks an
+ * externally clocked envelope. */
 void rl_saa1099_control_w(rl_saa1099 *s, uint8_t data);
 /** Data write to the selected register. */
 void rl_saa1099_data_w(rl_saa1099 *s, uint8_t data);
-/** Make frames stereo samples (left, right interleaved) into out. Silence
- * when the all-channels enable bit is clear. */
+/** Make frames stereo samples (left, right interleaved) into out. */
 void rl_saa1099_generate(rl_saa1099 *s, int16_t *out, size_t frames);
-/** Half-period of a tone channel in input clocks, (511 - frequency) <<
- * (8 - octave). */
+/** Half-period of a tone channel in input clocks at its current octave and
+ * frequency, (511 - frequency) << (8 - octave). */
 uint32_t rl_saa1099_tone_period(const rl_saa1099 *s, unsigned ch);
 
 #endif

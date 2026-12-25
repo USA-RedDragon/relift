@@ -172,7 +172,7 @@
       "runtime/chips/upd765/NOTICE": "6ded08bfa08368ced5f44a91a24429892a58b095e157ad697c1364f52a15d1de"
     },
     "MAME Philips SAA1099": {
-      "runtime/chips/saa1099/NOTICE": "55f040963518dcbe38bf91f1c16ed86df4921b5916d78f4951485f58e7d9bd59"
+      "runtime/chips/saa1099/NOTICE": "67cadb84cfa55ca04b91626470388c34b207b0103d1b6ec7c2b8a35f7cd5d97f"
     },
     "MAME MC68901 multi-function peripheral": {
       "runtime/chips/mfp68901/NOTICE": "af2a118681be32491bc99c9c62bf3b232261001993a6d395fcea4430cfd1e89c"

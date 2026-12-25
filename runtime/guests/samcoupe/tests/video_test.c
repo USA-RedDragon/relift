@@ -55,15 +55,15 @@ TEST(clut_colours_from_seven_bits)
     rl_sam_colour(127, c);
     CHECK(c[0] == 255 && c[1] == 255 && c[2] == 255);
     rl_sam_colour(0x20, c);
-    CHECK(c[0] == 4 * 255 / 7 && c[1] == 0 && c[2] == 0);
+    CHECK(c[0] == (4 * 255 + 3) / 7 && c[1] == 0 && c[2] == 0);
     rl_sam_colour(0x02, c);
-    CHECK(c[0] == 2 * 255 / 7 && c[1] == 0 && c[2] == 0);
+    CHECK(c[0] == (2 * 255 + 3) / 7 && c[1] == 0 && c[2] == 0);
     rl_sam_colour(0x40 | 0x04 | 0x20 | 0x01, c);
-    CHECK(c[0] == 4 * 255 / 7 && c[1] == 6 * 255 / 7 && c[2] == 2 * 255 / 7);
+    CHECK(c[0] == (4 * 255 + 3) / 7 && c[1] == (6 * 255 + 3) / 7 && c[2] == (2 * 255 + 3) / 7);
     rl_sam_colour(0x40 | 0x04 | 0x20 | 0x01 | 0x08, c);
-    CHECK(c[0] == 5 * 255 / 7 && c[1] == 255 && c[2] == 3 * 255 / 7);
+    CHECK(c[0] == (5 * 255 + 3) / 7 && c[1] == 255 && c[2] == (3 * 255 + 3) / 7);
     rl_sam_colour(0x10, c);
-    CHECK(c[0] == 0 && c[1] == 0 && c[2] == 4 * 255 / 7);
+    CHECK(c[0] == 0 && c[1] == 0 && c[2] == (4 * 255 + 3) / 7);
 
     rl_sam m;
     CHECK(rl_sam_init(&m, NULL, 0, 0x40000, 0));
@@ -102,7 +102,7 @@ TEST(mode4_sixteen_colours_and_page_wrap)
     CHECK(is_colour(px(3, 0), 12 * 8 + 1));
     CHECK(is_colour(px(511, 191), (uint8_t)((((127 + 191) * 0x11 + 1) & 15) * 8 + 1)));
     uint32_t h = fnv(frame, sizeof frame);
-    CHECK_EQ(h, 0x31490c3fu);
+    CHECK_EQ(h, 0xcc43ff1du);
     rl_sam_out(&m, 0x00FC, 0x60 | 4, 3);
     CHECK(rl_sam_render(&m, frame, STRIDE, sizeof frame));
     CHECK_EQ(fnv(frame, sizeof frame), h);
@@ -122,8 +122,8 @@ TEST(mode3_four_colours_with_hmpr_clut_bits)
     uint8_t idx[512];
     rl_sam_screen_line(&m, 0, idx);
     CHECK_EQ(idx[0], 0);
-    CHECK_EQ(idx[1], 1);
-    CHECK_EQ(idx[2], 2);
+    CHECK_EQ(idx[1], 2);
+    CHECK_EQ(idx[2], 1);
     CHECK_EQ(idx[3], 3);
     CHECK_EQ(idx[508], 3);
     CHECK_EQ(idx[509], 0);
@@ -133,10 +133,10 @@ TEST(mode3_four_colours_with_hmpr_clut_bits)
     CHECK_EQ(idx[3], 7);
     rl_sam_out(&m, 0x00FB, 0x60, 4);
     rl_sam_screen_line(&m, 191, idx);
-    CHECK_EQ(idx[0], 14);
+    CHECK_EQ(idx[0], 13);
     CHECK_EQ(idx[1], 12);
     CHECK(rl_sam_render(&m, frame, STRIDE, sizeof frame));
-    CHECK(is_colour(px(0, 191), 14 * 8 + 1));
+    CHECK(is_colour(px(0, 191), 13 * 8 + 1));
     CHECK(is_colour(px(1, 191), 12 * 8 + 1));
     rl_sam_free(&m);
 }
@@ -208,7 +208,7 @@ TEST(border_colour_and_screen_off)
     CHECK(rl_sam_render(&m, frame, STRIDE, sizeof frame));
     CHECK(is_colour(px(0, 0), 0));
     CHECK(is_colour(px(200, 100), 0));
-    CHECK(is_colour(frame, 13 * 8 + 1));
+    CHECK(is_colour(frame, 0));
     rl_sam_out(&m, 0x00FC, 0x00, 5);
     CHECK(rl_sam_render(&m, frame, STRIDE, sizeof frame));
     CHECK(!is_colour(px(0, 0), 0));

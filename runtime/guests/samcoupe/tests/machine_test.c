@@ -156,7 +156,9 @@ TEST(frame_and_line_interrupts_on_status)
 {
     rl_sam m;
     CHECK(rl_sam_init(&m, NULL, 0, 0x40000, 0));
-    uint64_t frame = 192u * RL_SAM_LINE_T;
+    uint64_t frame = RL_SAM_FRAME_INT_AT;
+    CHECK_EQ(frame, 243u * RL_SAM_LINE_T + 256u);
+    CHECK_EQ(RL_SAM_FRAME_T - frame, 68u * RL_SAM_LINE_T + 128u);
     CHECK_EQ(rl_sam_status(&m, 0), 0x1F);
     CHECK(!rl_sam_int(&m, frame - 1));
     CHECK_EQ(rl_sam_status(&m, frame), 0x1F & ~RL_SAM_STATUS_FRAME);
@@ -199,7 +201,20 @@ TEST(hpen_lpen_follow_the_beam)
     uint64_t t = 37u * RL_SAM_LINE_T + 101u;
     CHECK_EQ(rl_sam_in(&m, 0x01F8, t), 37);
     CHECK_EQ(rl_sam_in(&m, 0x00F8, t), 100);
+    CHECK_EQ(rl_sam_in(&m, 0x01F8, 37u * RL_SAM_LINE_T + 255u), 37);
+    CHECK_EQ(rl_sam_in(&m, 0x01F8, 37u * RL_SAM_LINE_T + 256u), 38);
+    CHECK_EQ(rl_sam_in(&m, 0x00F8, 37u * RL_SAM_LINE_T + 256u), 0);
+    CHECK_EQ(rl_sam_in(&m, 0x01F8, 191u * RL_SAM_LINE_T + 260u), 192);
     CHECK_EQ(rl_sam_in(&m, 0x01F8, 250u * RL_SAM_LINE_T), 192);
+    CHECK_EQ(rl_sam_in(&m, 0x01F8, 311u * RL_SAM_LINE_T + 300u), 192);
+    rl_sam_out(&m, 0x00FE, 0x03, 2u * RL_SAM_FRAME_T);
+    CHECK_EQ(rl_sam_in(&m, 0x00F8, 2u * RL_SAM_FRAME_T + 250u * RL_SAM_LINE_T), 1);
+    rl_sam_out(&m, 0x00FC, 0x60, 2u * RL_SAM_FRAME_T);
+    rl_sam_out(&m, 0x00FE, 0x83, 2u * RL_SAM_FRAME_T);
+    CHECK_EQ(rl_sam_in(&m, 0x01F8, 2u * RL_SAM_FRAME_T + 20u * RL_SAM_LINE_T), 192);
+    CHECK_EQ(rl_sam_in(&m, 0x00F8, 2u * RL_SAM_FRAME_T + 20u * RL_SAM_LINE_T + 40u), 1);
+    CHECK_EQ(rl_sam_in(&m, 0x00FE, 2u * RL_SAM_FRAME_T) & 0xE0, 0xC0);
+    CHECK_EQ(rl_sam_in(&m, 0x00FC, 2u * RL_SAM_FRAME_T), 0xE0);
     rl_sam_free(&m);
 }
 
@@ -208,22 +223,33 @@ TEST(contention_wait_states)
     fill_rom();
     rl_sam m;
     CHECK(rl_sam_init(&m, rom, sizeof rom, 0x40000, 0));
+    rl_sam_out(&m, 0x00FC, 0x20, 0);
     uint64_t screen = 10u * RL_SAM_LINE_T + 16u;
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen), 0u);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 1), 7u);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 5), 3u);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x0000, screen + 1), 0u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 3), 0u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 4), 7u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x0000, screen + 4), 0u);
     uint64_t border = 10u * RL_SAM_LINE_T + 300u;
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, border), 0u);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, border + 1), 3u);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x8000, 200u * RL_SAM_LINE_T + 3), 1u);
-    CHECK_EQ(rl_sam_io_wait(&m, 0x00FE, border + 1), 3u);
-    CHECK_EQ(rl_sam_io_wait(&m, 0x00FE, screen + 6), 2u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, border), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, border + 3), 0u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 9u * RL_SAM_LINE_T + 377u), 2u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 9u * RL_SAM_LINE_T + 378u), 1u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 10u * RL_SAM_LINE_T + 244u), 7u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 10u * RL_SAM_LINE_T + 252u), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 311u * RL_SAM_LINE_T + 378u), 1u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, 191u * RL_SAM_LINE_T + 380u), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x8000, 200u * RL_SAM_LINE_T + 4u), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x8000, 200u * RL_SAM_LINE_T + 5u), 2u);
+    CHECK_EQ(rl_sam_io_wait(&m, 0x00FE, border + 1), 5u);
+    CHECK_EQ(rl_sam_io_wait(&m, 0x00FE, screen + 6), 4u);
     CHECK_EQ(rl_sam_io_wait(&m, 0x00E0, screen + 1), 0u);
+    rl_sam_out(&m, 0x00FC, 0x00, 1);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x8000, 200u * RL_SAM_LINE_T + 5u), 6u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x8000, 200u * RL_SAM_LINE_T + 69u), 2u);
     rl_sam_out(&m, 0x00FE, RL_SAM_BORDER_SOFF, 1);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 1), 7u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 4), 7u);
     rl_sam_out(&m, 0x00FC, 0x60, 2);
-    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 1), 3u);
+    CHECK_EQ(rl_sam_mem_wait(&m, 0x4000, screen + 4), 3u);
     CHECK_EQ(rl_sam_in(&m, 0x00FE, 3) & 0x80, 0x80);
     rl_sam_free(&m);
 }

@@ -2,10 +2,13 @@
  * @file sound_test.c
  * @brief The SAA1099 through ports 511 and 255: tone period and octave,
  * amplitude, noise, envelopes, and the samples the machine hands to its
- * sound sink. Expected values come from MAME's constants: amplitude
- * n * 32767 / 16, a half period of (511 - f) << (8 - octave) clocks, 256
- * clocks per sample, the x^18 + x^11 noise polynomial and the mixing
- * divide by 6.
+ * sound sink. Expected values follow SAASound's amplifier: amplitude n
+ * without an envelope is n * 32 per channel, with an envelope the chip's
+ * pulse-density table times 4 times (2 - tone), the tone starts high, a
+ * half period is (511 - f) << (8 - octave) clocks, 256 clocks a sample, and
+ * the noise is the 18-bit Galois shifter x^18 + x^11 + x. A new frequency
+ * takes effect at the end of the running half-cycle: the 440 Hz note loses
+ * its first 511 samples to the power-on half-cycle, 433 rises in a second.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +16,7 @@
 #include "runner.h"
 #include "sam.h"
 
-#define AMP(n) ((n) * 32767 / 16)
+#define LVL(n) ((n) * 32 * RL_SAA1099_OUT_SCALE)
 
 static void reg(rl_sam *m, uint8_t r, uint8_t v)
 {
@@ -35,13 +38,12 @@ TEST(saa_tone_period_and_amplitude)
     rl_saa1099_data_w(&s, 0x01);
     CHECK_EQ(rl_saa1099_tone_period(&s, 0), 511u << 8);
     rl_saa1099_generate(&s, buf, 1100);
-    CHECK_EQ(buf[0], 0);
-    CHECK_EQ(buf[2 * 1], AMP(15) / 6);
-    CHECK_EQ(buf[2 * 1 + 1], 0);
-    CHECK_EQ(buf[2 * 510], AMP(15) / 6);
-    CHECK_EQ(buf[2 * 511], 0);
+    CHECK_EQ(buf[0], LVL(15));
+    CHECK_EQ(buf[1], 0);
+    CHECK_EQ(buf[2 * 510], LVL(15));
+    CHECK_EQ(buf[2 * 512], 0);
     CHECK_EQ(buf[2 * 1021], 0);
-    CHECK_EQ(buf[2 * 1022], AMP(15) / 6);
+    CHECK_EQ(buf[2 * 1023], LVL(15));
 }
 
 TEST(saa_octave_three_note_a)
@@ -53,21 +55,21 @@ TEST(saa_octave_three_note_a)
     reg(&m, 0x10, 0x30);
     reg(&m, 0x14, 0x02);
     reg(&m, 0x1C, 0x01);
-    CHECK_EQ(rl_saa1099_tone_period(&m.saa, 1), (511u - 227u) << 5);
-    CHECK_EQ(m.saa.channels[1].amplitude[0], AMP(3));
-    CHECK_EQ(m.saa.channels[1].amplitude[1], AMP(9));
+    CHECK_EQ(m.saa.amp[1].left, 3);
+    CHECK_EQ(m.saa.amp[1].right, 9);
     rl_saa1099_generate(&m.saa, buf, 31250);
+    CHECK_EQ(rl_saa1099_tone_period(&m.saa, 1), (511u - 227u) << 5);
     unsigned rises = 0;
-    for (unsigned i = 2; i < 31250; i++)
+    for (unsigned i = 1; i < 31250; i++)
         if (buf[2 * i] != 0 && buf[2 * (i - 1)] == 0)
             rises++;
-    CHECK(rises == 440 || rises == 439);
-    CHECK_EQ(buf[2 * 3], AMP(3) / 6);
-    CHECK_EQ(buf[2 * 3 + 1], AMP(9) / 6);
+    CHECK_EQ(rises, 433u);
+    CHECK_EQ(buf[0], LVL(3));
+    CHECK_EQ(buf[1], LVL(9));
     rl_sam_free(&m);
 }
 
-TEST(saa_noise_polynomial)
+TEST(saa_noise_galois_shifter)
 {
     rl_saa1099 s;
     rl_saa1099_reset(&s);
@@ -83,63 +85,45 @@ TEST(saa_noise_polynomial)
     uint32_t lfsr = 0xFFFFFFFFu;
     unsigned highs = 0, lows = 0;
     for (unsigned j = 0; j < 200; j++) {
-        int want = (lfsr & 1u) ? AMP(15) / 6 : 0;
+        lfsr = (lfsr & 1u) ? (lfsr >> 1) ^ 0x20400u : lfsr >> 1;
+        int want = (lfsr & 1u) ? LVL(15) : 0;
         CHECK_EQ(buf[2 * j + 1], want);
         CHECK_EQ(buf[2 * j], 0);
         if (lfsr & 1u)
             highs++;
         else
             lows++;
-        if (((lfsr & 0x20000u) == 0) != ((lfsr & 0x400u) == 0))
-            lfsr = (lfsr << 1) | 1u;
-        else
-            lfsr <<= 1;
     }
     CHECK(highs > 0 && lows > 0);
-
     rl_saa1099_control_w(&s, 0x16);
     rl_saa1099_data_w(&s, 0x02);
-    rl_saa1099_generate(&s, buf, 1);
-    CHECK_EQ(s.noise[0].freq, 1024);
+    CHECK_EQ(s.noise[0].add, 128000000u >> 2);
 }
 
-TEST(saa_envelope_repetitive_decay_and_reverse)
+TEST(saa_envelope_only_on_channel_two)
 {
     rl_saa1099 s;
     rl_saa1099_reset(&s);
     rl_saa1099_control_w(&s, 0x00);
     rl_saa1099_data_w(&s, 0xFF);
-    rl_saa1099_control_w(&s, 0x09);
-    rl_saa1099_data_w(&s, 255);
-    rl_saa1099_control_w(&s, 0x10);
-    rl_saa1099_data_w(&s, 0x70);
+    rl_saa1099_control_w(&s, 0x02);
+    rl_saa1099_data_w(&s, 0xFF);
     rl_saa1099_control_w(&s, 0x14);
     rl_saa1099_data_w(&s, 0x01);
     rl_saa1099_control_w(&s, 0x18);
-    rl_saa1099_data_w(&s, 0x80 | (3 << 1) | 0x01);
+    rl_saa1099_data_w(&s, 0x80 | 0x20 | (6 << 1) | 0x01);
     rl_saa1099_control_w(&s, 0x1C);
     rl_saa1099_data_w(&s, 0x01);
-    CHECK_EQ(rl_saa1099_tone_period(&s, 1), 512u);
-    rl_saa1099_generate(&s, buf, 100);
-    for (unsigned j = 1; j < 100; j++) {
-        unsigned v = 15u - (((j + 1u) / 2u) & 15u);
-        CHECK_EQ(buf[2 * j], (int16_t)(AMP(15) * (int)v / 16 / 6));
-        CHECK_EQ(buf[2 * j + 1], (int16_t)(AMP(15) * (int)(15u - v) / 16 / 6));
-    }
-
-    rl_saa1099_control_w(&s, 0x18);
-    rl_saa1099_data_w(&s, 0x80 | 0x20 | 0x10 | (4 << 1));
+    rl_saa1099_generate(&s, buf, 1);
+    CHECK_EQ(buf[0], LVL(15) + 0);
+    CHECK_EQ(buf[1], LVL(15) + 4 * 2 * 53 * RL_SAA1099_OUT_SCALE);
     for (unsigned i = 0; i < 5; i++)
         rl_saa1099_control_w(&s, 0x18);
-    CHECK_EQ(s.env_step[0], 5);
-    CHECK_EQ(s.channels[0].envelope[0], 4);
-    CHECK_EQ(s.channels[2].envelope[1], 4);
-    rl_saa1099_control_w(&s, 0x18);
-    CHECK_EQ(s.channels[0].envelope[0], 6);
-    rl_saa1099_control_w(&s, 0x18);
-    rl_saa1099_data_w(&s, 0x00);
-    rl_saa1099_control_w(&s, 0x19);
-    CHECK_EQ(s.channels[1].envelope[0], 6);
+    CHECK_EQ(s.env[0].left, 5);
+    CHECK_EQ(s.env[0].right, 10);
+    rl_saa1099_generate(&s, buf, 1);
+    CHECK_EQ(buf[0], LVL(15) + 4 * 2 * 18 * RL_SAA1099_OUT_SCALE);
+    CHECK_EQ(buf[1], LVL(15) + 4 * 2 * 35 * RL_SAA1099_OUT_SCALE);
     rl_saa1099_control_w(&s, 0x1C);
     rl_saa1099_data_w(&s, 0x00);
     rl_saa1099_generate(&s, buf, 4);
@@ -175,7 +159,7 @@ TEST(sound_sink_gets_31250_hz_samples)
     rl_sam_catch_up(&m, RL_SAM_CPU_HZ);
     CHECK_EQ(sink_frames, 31250u);
     CHECK_EQ(sink_first, 0u);
-    CHECK_EQ(sink_peak, AMP(10) / 6);
+    CHECK_EQ(sink_peak, LVL(10));
     rl_sam_out(&m, 0x01FF, 0x1C, RL_SAM_CPU_HZ + 1000);
     CHECK_EQ(sink_frames, 31250u + 5u);
     rl_sam_free(&m);
