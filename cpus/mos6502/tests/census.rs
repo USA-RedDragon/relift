@@ -8,6 +8,7 @@ use relift_cpu_mos6502::lift::has_template;
 fn the_census_is_current() {
     let rows = [
         ("nmos", Variant::Nmos),
+        ("6510", Variant::Mos6510),
         ("65sc02", Variant::Sc02),
         ("rockwell", Variant::Rockwell),
         ("wdc", Variant::Wdc),

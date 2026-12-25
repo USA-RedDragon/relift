@@ -1,4 +1,4 @@
-//! The MOS 6502 family frontend (NMOS 6502, 65SC02, Synertek, Rockwell and
+//! The MOS 6502 family frontend (NMOS 6502, 6510, 65SC02, Synertek, Rockwell and
 //! WDC 65C02, HuC6280): the decoder that picks an instruction's
 //! template and the lifter to `relift-ir` over the templates generated from
 //! our own Sail model `cpus/mos6502/sail/mos6502.sail` (`cpus/mos6502/gen`).

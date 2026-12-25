@@ -55,8 +55,14 @@ The 65C02 family is in the same model as the NMOS part, the way
 `cpus/mips` keeps R3000A, R5900 and Allegrex in one crate:
 
 - The model's `Variant` register is fixed per template set, as `Page` is in
-  the Z80 model (a lift-time value, not guest state): 0 NMOS, 1 65SC02 and
-  Synertek, 2 Rockwell, 3 WDC, 4 HuC6280.
+  the Z80 model (a lift-time value, not guest state): 0 NMOS and 6510, 1
+  65SC02 and Synertek, 2 Rockwell, 3 WDC, 4 HuC6280.
+- The 6510 (Commodore 64) runs the NMOS set: its I/O port at `$0000` and
+  `$0001` (`Variant::io_port`) and the RDY/AEC stalls are the machine's
+  bus, served by the guest's `IoMap` and its runtime, so the port's
+  accesses are ordinary bus cycles of the NMOS templates. `tests/variant6510.rs`
+  checks that every opcode and entry lifts to the NMOS block, so the 6502
+  SST result holds for it.
 - `Step` decodes with `__Decode6502` (NMOS) or `__Decode65C02`, whose
   clauses test the variant for the bit instructions, WAI and STP.
 - The generator writes every set into `src/lift/generated.rs` with
