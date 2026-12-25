@@ -7,6 +7,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
+pub mod altirraos;
+
 /// The error type tool bodies return.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
 

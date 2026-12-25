@@ -1,0 +1,32 @@
+AltirraOS and Altirra BASIC, relift's planned default Atari 8-bit OS ROM and
+BASIC (guests/a8/tools/altirraos)
+
+Replacement OS and BASIC ROMs written from scratch by Avery Lee for the
+Altirra emulator; they hold no byte of Atari's firmware. relift assembles
+them from these sources with MADS (relift-a8img build-os) and never commits
+the built images.
+
+  Source:   https://www.virtualdub.org/altirra.html
+  Release:  Altirra 4.40, https://www.virtualdub.org/downloads/Altirra-4.40-src.7z
+            (SHA-256 77ff8057e92c17127cc1f5b70084f11ac13d56d6c896d2439b52574deec961ca)
+  Files:    src/Kernel/source/main.xasm, src/ATBasic/source/atbasic.s and every
+            file they include, unmodified, at their paths under src/ of the
+            archive; SHA256SUMS beside this file lists each one.
+  License:  each source file states its own copyright line and this notice:
+
+    Copying and distribution of this file, with or without modification,
+    are permitted in any medium without royalty provided the copyright
+    notice and this notice are preserved.  This file is offered as-is,
+    without any warranty.
+
+  The copyright lines are "Copyright (C) 2008-2016 Avery Lee" and similar
+  year ranges, kept in each file. Three included files carry no notice of
+  their own and are covered by the file that includes them: the font
+  images Kernel/source/Shared/atarifont.bin and atariifont.bin (inserted by
+  atarifont.inc and atariifont.inc) and the boot screen bitmap
+  Kernel/source/Shared/driveimage.inc (generated, included by
+  bootscreen.s).
+
+The rest of Altirra, the emulator itself, is GPL-2 and is not used: no other
+file of the archive is in relift. The Kernel and ATBasic makefiles were read
+only for the MADS command lines and output names.

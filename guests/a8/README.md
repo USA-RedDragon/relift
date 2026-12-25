@@ -18,3 +18,27 @@ relift-a8img kinds
 ```
 
 Tests build their input with `synth`; no program, tape, disk or cartridge of anyone else is used.
+
+## AltirraOS and Altirra BASIC
+
+The guest's planned default OS ROM is AltirraOS, Avery Lee's replacement for Atari's OS, with Altirra BASIC as the default BASIC; neither holds a byte of Atari's firmware. Until a ROM is wired in, the runtime keeps its high-level OS path.
+
+The sources are vendored, not fetched: `tools/altirraos` holds `Kernel/source/main.xasm`, `ATBasic/source/atbasic.s` and the 57 files they include, at their paths under `src/` of the Altirra 4.40 source archive (`https://www.virtualdub.org/downloads/Altirra-4.40-src.7z`, SHA-256 `77ff8057e92c17127cc1f5b70084f11ac13d56d6c896d2439b52574deec961ca`), byte for byte with their CRLF line ends, listed with digests in `SHA256SUMS`. This follows the C-BIOS and ColecoJam BIOS beside the MSX guest: a permissive replacement firmware lives in the tree with its `NOTICE`, pinned in the runtime notice collection, so a build needs no network and the license screen can show it. Each of these files carries the FSF all-permissive notice and its own copyright line; the two font images and the generated drive bitmap carry none and are covered by the files that include them (`NOTICE` says which). The rest of Altirra is GPL-2 and is not in relift; the upstream makefiles were read only for the MADS command lines.
+
+`relift-a8img check-os` checks every vendored file against its digest and the notice and refuses an unlisted file. `relift-a8img build-os` assembles three images with MADS, using the upstream makefiles' flags, and checks their sizes:
+
+| Image | Size | Loads at |
+|---|---|---|
+| `altirraos-xl.rom` | 16384 | `$C000` (XL/XE/XEGS) |
+| `altirraos-800.rom` | 10240 | `$D800` (400/800) |
+| `atbasic.rom` | 8192 | `$A000` |
+
+They go to `$XDG_CACHE_HOME/relift/a8/altirraos-4.40` (or `--out`) and are never committed; the command prints each path and SHA-256. MADS is found from `--mads`, then `RELIFT_MADS`, then `mads` on `PATH`; relift never installs it. Without it `build-os` exits 1 with a message naming MADS and these three ways to point at it.
+
+```sh
+relift-a8img check-os
+RELIFT_MADS=/path/to/mads relift-a8img build-os --json
+RELIFT_MADS=/path/to/mads cargo test -p relift-a8-tools --test altirraos -- --ignored
+```
+
+The size test needs MADS and is marked ignored, so a run without MADS reports it as ignored, not passed.

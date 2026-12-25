@@ -13,7 +13,9 @@ band = "2"
 [dependencies]
 clap = { workspace = true }
 relift-a8-formats = { workspace = true }
+relift-proc = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 
 [lints]
 workspace = true
@@ -23,6 +25,7 @@ relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 relift-a8-formats = { workspace = true }
 serde_json = { workspace = true }
+sha2 = { workspace = true }
 
 [lib]
 doctest = false

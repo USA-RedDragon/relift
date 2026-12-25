@@ -1171,12 +1171,19 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-a8-tools",
         why: "`relift-a8img`: `info` prints what an Atari 8-bit disk, tape, program or cartridge image holds as text or JSON",
-        normal: &["clap", "relift-a8-formats", "serde_json"],
+        normal: &[
+            "clap",
+            "relift-a8-formats",
+            "relift-proc",
+            "serde_json",
+            "sha2",
+        ],
         dev: &[
             "relift-cache",
             "relift-a8-formats",
             "relift-proc",
             "serde_json",
+            "sha2",
         ],
         build: NONE,
     },

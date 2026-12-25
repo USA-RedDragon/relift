@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use relift_a8_formats::atr::BootHeader;
 use relift_a8_formats::{Atx, Car, Cas, Disk, Image, Kind, Rom, Xex, dos2};
+use relift_a8_tools::altirraos;
 use relift_a8_tools::{input, print_json, run};
 use serde_json::{Value, json};
 
@@ -39,6 +40,29 @@ enum Command {
     },
     /// List the kind names.
     Kinds,
+    /// Check the vendored AltirraOS and Altirra BASIC sources: pinned
+    /// digests, the all-permissive notice in every file, no extra file.
+    CheckOs {
+        /// The source tree (default: the vendored one).
+        #[arg(long)]
+        src: Option<PathBuf>,
+    },
+    /// Assemble AltirraOS (XL/XE and 400/800) and Altirra BASIC with MADS
+    /// and print the image paths.
+    BuildOs {
+        /// The output folder (default: the user cache).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// The MADS executable (default: RELIFT_MADS, then `mads` on PATH).
+        #[arg(long)]
+        mads: Option<PathBuf>,
+        /// The source tree (default: the vendored one).
+        #[arg(long)]
+        src: Option<PathBuf>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -66,6 +90,48 @@ fn main() -> ExitCode {
                 print_json(&v)
             } else {
                 print_text(&v, "");
+                Ok(())
+            }
+        }
+        Command::CheckOs { src } => {
+            let src = src.unwrap_or_else(altirraos::vendored);
+            let n = altirraos::check(&src)?;
+            println!(
+                "{n} AltirraOS {} source files match their digests and notices",
+                altirraos::VERSION
+            );
+            Ok(())
+        }
+        Command::BuildOs {
+            out,
+            mads,
+            src,
+            json,
+        } => {
+            let src = src.unwrap_or_else(altirraos::vendored);
+            let out = out.unwrap_or_else(altirraos::default_out);
+            let built = altirraos::build(&src, &out, mads.as_deref())?;
+            if json {
+                let images: Vec<Value> = built
+                    .iter()
+                    .map(|b| {
+                        json!({
+                            "name": b.image.name,
+                            "what": b.image.what,
+                            "path": b.path.display().to_string(),
+                            "bytes": b.image.size,
+                            "sha256": b.sha256,
+                        })
+                    })
+                    .collect();
+                print_json(&json!({
+                    "version": altirraos::VERSION,
+                    "images": images,
+                }))
+            } else {
+                for b in &built {
+                    println!("{}  {}  {}", b.sha256, b.path.display(), b.image.what);
+                }
                 Ok(())
             }
         }
