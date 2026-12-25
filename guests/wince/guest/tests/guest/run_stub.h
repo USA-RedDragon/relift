@@ -13,6 +13,8 @@ RL_RUNTIME_API uint32_t rl_wince_cp_read(rl_ctx *c, uint32_t cp, uint32_t opc1, 
 RL_RUNTIME_API void rl_wince_cp_write64(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crm, uint64_t value);
 RL_RUNTIME_API uint64_t rl_wince_cp_read64(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crm);
 RL_RUNTIME_API int rl_wince_undefined(rl_ctx *c, uint8_t *mem);
+RL_RUNTIME_API void rl_wince_cp_load(rl_ctx *c, uint32_t cp, uint32_t crd, uint32_t d, uint32_t addr, uint32_t word);
+RL_RUNTIME_API uint32_t rl_wince_cp_store(rl_ctx *c, uint32_t cp, uint32_t crd, uint32_t d, uint32_t addr);
 RL_RUNTIME_API void rl_wince_undef_site(rl_ctx *c, uint32_t pc, uint32_t insn);
 RL_RUNTIME_API uint32_t rl_wince_fpexc_read(rl_ctx *c);
 RL_RUNTIME_API void rl_wince_fpexc_write(rl_ctx *c, uint32_t value, unsigned cond);

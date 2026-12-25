@@ -2,8 +2,8 @@ use relift_cpu_arm32::decode::Profile;
 use relift_guest::Frontend;
 use relift_ir::{Block, Flow, Next, Op, Width};
 use relift_wince::frontend::{
-    CP_READ64, CP_WRITE64, DSP_REASON, DTR_REASON, FPEXC_READ, OTHER_COPROC_REASON, TRAP_UNDEF,
-    UNDEF_SITE, VFP_REASON,
+    CP_LOAD, CP_READ64, CP_STORE, CP_WRITE64, DSP_REASON, FPEXC_READ, OTHER_COPROC_REASON,
+    TRAP_UNDEF, UNDEF_SITE, VFP_REASON,
 };
 use relift_wince::{Program, Wince, discover, lift};
 
@@ -144,19 +144,50 @@ fn cdp_ldc_and_stc_on_the_system_coprocessors_take_the_undefined_trap() {
 }
 
 #[test]
-fn ldc_on_the_debug_dtr_is_undefined_before_armv6_and_named_on_it() {
-    let word = 0xed90_5e00u32;
-    let image = word.to_le_bytes();
-    for profile in [Profile::V4t, Profile::V5te] {
-        let b = Wince::new(profile)
-            .lift_at(&image, 0x1000, 0x1000, false)
-            .expect("lifts");
-        takes_the_undefined_trap(&b, 0x1000, word);
+fn ldc_and_stc_on_the_debug_dtr_are_undefined_before_armv6_and_lift_on_it() {
+    let ldc = 0xed90_5e00u32;
+    let stc = 0xed81_5e00u32;
+    for word in [ldc, stc] {
+        let image = word.to_le_bytes();
+        for profile in [Profile::V4t, Profile::V5te] {
+            let b = Wince::new(profile)
+                .lift_at(&image, 0x1000, 0x1000, false)
+                .expect("lifts");
+            takes_the_undefined_trap(&b, 0x1000, word);
+        }
     }
-    let e = Wince::new(Profile::V6k)
-        .lift_at(&image, 0x1000, 0x1000, false)
-        .expect_err("does not lift yet");
-    assert_eq!(e.message, DTR_REASON);
+    let fe = Wince::new(Profile::V6k);
+    let call = |word: u32, name: &str| {
+        let b = fe
+            .lift_at(&word.to_le_bytes(), 0x1000, 0x1000, false)
+            .expect("lifts on the ARM11");
+        assert_ne!(b.exit.flow, Flow::Trap(TRAP_UNDEF));
+        b.insts.iter().find_map(|i| match &i.op {
+            Op::Intrinsic(c) if c.name == name => Some((c.args.len(), i.width)),
+            _ => None,
+        })
+    };
+    assert_eq!(call(ldc, CP_LOAD), Some((5, None)));
+    assert_eq!(call(stc, CP_STORE), Some((4, Some(Width::W32))));
+    let a = |s: &str| s.to_string();
+    assert_eq!(
+        fe.intrinsic(CP_LOAD, &[a("p"), a("d"), a("n"), a("x"), a("w")])
+            .as_deref(),
+        Some(
+            "rl_wince_cp_load(c, (uint32_t)(p), (uint32_t)(d), (uint32_t)(n), (uint32_t)(x), (uint32_t)(w))"
+        )
+    );
+    assert_eq!(
+        fe.intrinsic(CP_STORE, &[a("p"), a("d"), a("n"), a("x")])
+            .as_deref(),
+        Some("rl_wince_cp_store(c, (uint32_t)(p), (uint32_t)(d), (uint32_t)(n), (uint32_t)(x))")
+    );
+    let long = 0xedd0_5e00u32.to_le_bytes();
+    takes_the_undefined_trap(
+        &fe.lift_at(&long, 0x1000, 0x1000, false).expect("lifts"),
+        0x1000,
+        0xedd0_5e00,
+    );
 }
 
 #[test]

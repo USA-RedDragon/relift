@@ -28,7 +28,12 @@
 //!   manual say: when the instruction's condition holds the block leaves
 //!   for [`TRAP_UNDEF`] (`rl_wince_undefined`, given the address and the
 //!   word), which the runtime raises as the CE illegal-instruction
-//!   exception; LDC and STC on the ARMv6 DTR do not lift yet and say so;
+//!   exception;
+//! - LDC and STC on the ARMv6 debug DTR (p14, c5) lift as
+//!   `relift-cpu-arm32` lifts them, the memory access in the block and the
+//!   coprocessor's word through the runtime ([`CP_LOAD`],
+//!   `rl_wince_cp_load`, given the word LDC loaded, and [`CP_STORE`],
+//!   `rl_wince_cp_store`, which gives the word STC stores);
 //! - on [`Profile::V6k`] (ARM11 devices with a VFP11) the VFP on p10 and
 //!   p11 lifts as `relift-cpu-arm32` lifts it: FPEXC goes to the runtime
 //!   (`rl_wince_fpexc_read`, `rl_wince_fpexc_write`), the square root to
@@ -104,9 +109,13 @@ pub const DSP_REASON: &str = "iWMMXt/XScale DSP: needs the xscale profile";
 /// Why a transfer to p10 or p11 does not lift on a profile without VFP.
 pub const VFP_REASON: &str = "VFP: needs the v6k profile";
 
-/// Why LDC or STC on the ARMv6 debug DTR (p14, c5) does not lift.
-pub const DTR_REASON: &str =
-    "LDC and STC on the p14 DTR: needs the relift-cpu-arm32 LDC and STC templates";
+/// The intrinsic of an LDC on the debug DTR: the coprocessor, `CRd`, the
+/// `D` bit, the address and the word loaded from it.
+pub const CP_LOAD: &str = "wince.cp_load";
+
+/// The intrinsic of an STC on the debug DTR: the coprocessor, `CRd`, the
+/// `D` bit and the address; its result is the word the store writes.
+pub const CP_STORE: &str = "wince.cp_store";
 
 /// Why an operation on any other coprocessor does not lift.
 pub const OTHER_COPROC_REASON: &str = "coprocessor: CE has only p14 and p15 for system code";
@@ -146,6 +155,16 @@ static INTRINSICS: &[IntrinsicSig] = &[
     IntrinsicSig {
         name: CP_READ64,
         args: 3,
+        result: true,
+    },
+    IntrinsicSig {
+        name: CP_LOAD,
+        args: 5,
+        result: false,
+    },
+    IntrinsicSig {
+        name: CP_STORE,
+        args: 4,
         result: true,
     },
     IntrinsicSig {
@@ -325,7 +344,9 @@ fn coproc_rule(word: u32, profile: Profile) -> Coproc {
         (10 | 11, _) if has_vfp(profile) => Coproc::Lift,
         (10 | 11, _) => Coproc::Refuse(VFP_REASON),
         (14 | 15, CoprocForm::Data) | (15, CoprocForm::Memory) => Coproc::Undefined,
-        (14, CoprocForm::Memory) if has_vfp(profile) && crd == 5 => Coproc::Refuse(DTR_REASON),
+        (14, CoprocForm::Memory) if has_vfp(profile) && crd == 5 && word >> 22 & 1 == 0 => {
+            Coproc::Lift
+        }
         (14, CoprocForm::Memory) => Coproc::Undefined,
         (14 | 15, CoprocForm::Register | CoprocForm::Pair) => Coproc::Lift,
         _ => Coproc::Refuse(OTHER_COPROC_REASON),
@@ -358,26 +379,34 @@ fn konst_of(b: &Block, v: Value) -> Option<u32> {
     }
 }
 
-fn system_call(b: &Block, c: &Call) -> Option<(&'static str, Vec<u32>, Option<Value>)> {
+fn system_call(b: &Block, c: &Call) -> Option<(&'static str, Vec<u32>, Vec<Value>)> {
     let key = konst_of(b, *c.args.first()?)?;
+    let arg = |i: usize| c.args.get(i).copied();
+    if let "arm.cp_load" | "arm.cp_store" = c.name {
+        let fields = vec![key >> 5 & 0xF, key >> 1 & 0xF, key & 1];
+        return Some(match c.name {
+            "arm.cp_load" => (CP_LOAD, fields, vec![arg(1)?, arg(2)?]),
+            _ => (CP_STORE, fields, vec![arg(1)?]),
+        });
+    }
     let cp = 14 + (key >> if c.name.ends_with("64") { 8 } else { 14 } & 1);
     Some(match c.name {
         "arm.cp_write" => (
             CP_WRITE,
             vec![cp, key >> 11 & 7, key >> 7 & 0xF, key >> 3 & 0xF, key & 7],
-            c.args.get(1).copied(),
+            arg(1).into_iter().collect(),
         ),
         "arm.cp_read" => (
             CP_READ,
             vec![cp, key >> 11 & 7, key >> 7 & 0xF, key >> 3 & 0xF, key & 7],
-            None,
+            Vec::new(),
         ),
         "arm.cp_write64" => (
             CP_WRITE64,
             vec![cp, key >> 4 & 0xF, key & 0xF],
-            c.args.get(1).copied(),
+            arg(1).into_iter().collect(),
         ),
-        "arm.cp_read64" => (CP_READ64, vec![cp, key >> 4 & 0xF, key & 0xF], None),
+        "arm.cp_read64" => (CP_READ64, vec![cp, key >> 4 & 0xF, key & 0xF], Vec::new()),
         _ => return None,
     })
 }
@@ -404,12 +433,12 @@ fn system_calls(b: &mut Block) {
             (None, Some(name), Op::Intrinsic(c)) => {
                 Op::intrinsic(name, c.args.iter().map(remap).collect())
             }
-            (Some((name, fields, value)), _, _) => {
+            (Some((name, fields, values)), _, _) => {
                 let mut args: Vec<Value> = fields
                     .iter()
                     .map(|&f| konst(b, Width::W32, u64::from(f)))
                     .collect();
-                args.extend(value.as_ref().map(remap));
+                args.extend(values.iter().map(remap));
                 Op::intrinsic(name, args)
             }
             _ => inst.op.map_values(&remap),
@@ -675,6 +704,12 @@ impl Frontend for Wince {
             ),
             (CP_READ64, [cp, o1, m]) => format!(
                 "rl_wince_cp_read64(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({m}))"
+            ),
+            (CP_LOAD, [cp, crd, d, a, w]) => format!(
+                "rl_wince_cp_load(c, (uint32_t)({cp}), (uint32_t)({crd}), (uint32_t)({d}), (uint32_t)({a}), (uint32_t)({w}))"
+            ),
+            (CP_STORE, [cp, crd, d, a]) => format!(
+                "rl_wince_cp_store(c, (uint32_t)({cp}), (uint32_t)({crd}), (uint32_t)({d}), (uint32_t)({a}))"
             ),
             (FPEXC_READ, []) => "rl_wince_fpexc_read(c)".to_owned(),
             (FPEXC_WRITE, [v, g]) => {
