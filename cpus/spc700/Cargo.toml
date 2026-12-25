@@ -1,0 +1,24 @@
+[package]
+name = "relift-cpu-spc700"
+description = "Sony SPC700 (the SNES sound CPU) decoder, lifter to `relift-ir` over the templates generated from our SPC700 Sail model (all 256 opcodes with every bus cycle, the dummy reads and internal ones included) and the `Frontend` for the C emitter; no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

@@ -2648,6 +2648,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-spc700"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-spc700-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-spc700",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-spu"
 version = "0.0.0"
 dependencies = [
