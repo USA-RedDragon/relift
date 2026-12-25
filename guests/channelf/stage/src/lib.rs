@@ -1,0 +1,390 @@
+//! The Fairchild Channel F stage: `relift import` of a cartridge image,
+//! `relift build` of a native program from it, and `relift run`.
+//!
+//! An image has no header (`relift-channelf-formats`): the board comes from
+//! its size, or from `--board`-style override `board = "NAME"` in `[game]`
+//! of `relift.toml`. The import copies the image into the project's import
+//! directory and writes `relift.toml` with `guest = "channelf"`. relift
+//! ships no BIOS: the build takes the console's PSU ROMs from the file
+//! `bios = "FILE"` in `[game]` names (one or both 1 KiB PSUs), copied into
+//! the import directory as `bios.bin` like the game file and pinned by
+//! `bios_sha256`. The build discovers the code of the BIOS and cartridge as
+//! one 64 KiB space (`relift-channelf-analyze`), lifts it
+//! (`relift-channelf`) and links it with the runtime's core, F8 and Channel
+//! F layers. Discovery misses are written to `unresolved.txt`; the program
+//! stops with a report if it reaches one, never interprets.
+
+use std::path::{Path, PathBuf};
+
+use relift_channelf::program;
+use relift_channelf_analyze::{Config, Image};
+use relift_channelf_formats::{Bios, Board, Cartridge};
+use relift_progress::{Line, Paint, duration, noun};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
+
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "channelf",
+    label: "Channel F",
+    input: "a cartridge image",
+    dev_build: true,
+    package: Package::Always,
+    sysroot: false,
+    companion: false,
+    is_input: is_rom,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build: |tk, mods, release, ui| {
+        if !mods.is_empty() {
+            return Err("mods are not supported for Channel F cartridges yet".into());
+        }
+        build(tk, release, ui)
+    },
+    run: |tk, args, ui| run(tk, args, ui),
+    check_original: Some(|tk| check_original(tk)),
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+};
+
+/// The image's file name in the import directory.
+const ROM_FILE: &str = "rom.bin";
+
+/// The BIOS's file name in the import directory.
+const BIOS_FILE: &str = "bios.bin";
+
+/// The runtime directories the program compiles, below the runtime root.
+const LAYERS: [&str; 4] = ["core", "cpus/f8", "guests/channelf", "guests/channelf/run"];
+
+const CHANNELF_LAYERS: Layers = Layers {
+    dirs: &LAYERS,
+    lifted_inc: &["core/include", "cpus/f8/include"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/f8/include",
+        "cpus/f8",
+        "guests/channelf",
+        "guests/channelf/run",
+    ],
+    lifted_opt: "-O1",
+    cache: "channelf-runtime",
+    ..Layers::BASE
+};
+
+/// The extension of the cartridge images the import takes on its own.
+const EXTENSION: &str = "chf";
+
+/// The byte the BIOS looks for at `0x0800`.
+pub const CART_MARK: u8 = 0x55;
+
+/// Whether `path` is a Channel F cartridge image: a `.chf` file that starts
+/// with the byte the BIOS checks and whose size a board takes.
+#[must_use]
+pub fn is_rom(path: &Path) -> bool {
+    let named = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
+    named
+        && std::fs::metadata(path).is_ok_and(|m| m.len() <= 0x4_0000)
+        && std::fs::read(path).is_ok_and(|rom| {
+            rom.first() == Some(&CART_MARK) && Cartridge::parse(&rom, None).is_ok()
+        })
+}
+
+fn quote(s: &str) -> String {
+    toml::Value::String(s.into()).to_string()
+}
+
+/// `relift import` of the image at `path` into the project in the working
+/// directory.
+///
+/// # Errors
+///
+/// The image cannot be read or no board takes it, or the import directory
+/// or `relift.toml` cannot be written.
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+    let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let cart = Cartridge::parse(&rom, None).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = tk.import_dir(Path::new("."))?;
+    std::fs::create_dir_all(&out)?;
+    relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
+    let source = relift_stage::canonical(path)?;
+    let sha = relift_stage::hex(&relift_stage::sha256(&rom));
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("game")
+        .to_string();
+    let board = cart.decision.board.name();
+    let text = format!(
+        "# The project file, written by relift import.\n# relift ships no BIOS: set bios to the console's PSU ROMs (one or both 1 KiB files, concatenated).\n\n[game]\nguest = \"channelf\"\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\nboard = \"{board}\"\n",
+        quote(&title),
+        quote(&out.display().to_string()),
+        quote(&source.display().to_string()),
+    );
+    let wrote = tk.write_stub(Path::new("relift.toml"), &text)?;
+    ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
+        " {title} ({} bytes, board {board}{}), into {}{}, {}",
+        rom.len(),
+        if cart.decision.ambiguous {
+            "; a 2102 board needs board = \"ram2102-20\" or \"ram2102-24\""
+        } else {
+            ""
+        },
+        out.display(),
+        if wrote { "; wrote relift.toml" } else { "" },
+        duration(ui.elapsed())
+    )));
+    Ok(())
+}
+
+struct Project {
+    rom: Vec<u8>,
+    bios: Vec<u8>,
+    board: Board,
+    pal: bool,
+    title: String,
+}
+
+fn check_original(tk: &mut dyn Toolkit) -> Result<(), BoxError> {
+    project(tk).map(drop)
+}
+
+fn import_dir(g: &toml::Value) -> Result<PathBuf, BoxError> {
+    Ok(g.get("import_dir")
+        .and_then(toml::Value::as_str)
+        .map(PathBuf::from)
+        .ok_or("relift.toml has no game.import_dir")?)
+}
+
+/// The BIOS `game.bios` names, copied into `dir` as `bios.bin` and checked
+/// against `game.bios_sha256` when the project has one; a project whose
+/// named file is gone builds from the copy.
+fn read_bios(g: &toml::Value, dir: &Path) -> Result<Vec<u8>, BoxError> {
+    let path = g
+        .get("bios")
+        .and_then(toml::Value::as_str)
+        .filter(|p| !p.is_empty())
+        .ok_or(
+            "relift.toml: game.bios must name the console's PSU ROMs; relift ships no Channel F BIOS",
+        )?;
+    let path = Path::new(path);
+    let staged = dir.join(BIOS_FILE);
+    let bytes = match std::fs::read(path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
+            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
+        }
+        Err(e) => return Err(format!("relift.toml: game.bios {}: {e}", path.display()).into()),
+    };
+    Bios::check(&bytes).map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
+    if let Some(pin) = g.get("bios_sha256").and_then(toml::Value::as_str) {
+        let sha = relift_stage::hex(&relift_stage::sha256(&bytes));
+        if !pin.eq_ignore_ascii_case(&sha) {
+            return Err(format!(
+                "relift.toml: game.bios {} does not match game.bios_sha256",
+                path.display()
+            )
+            .into());
+        }
+    }
+    std::fs::create_dir_all(dir)?;
+    relift_cache::write_if_changed(&staged, &bytes)?;
+    let mut full = bytes;
+    full.resize(relift_channelf_analyze::BIOS_LEN, 0xFF);
+    Ok(full)
+}
+
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
+    let g = t.get("game").ok_or("relift.toml has no [game]")?;
+    let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
+    let input = tk.cartridge(g, ROM_FILE, None)?;
+    tk.verify(&input, &input.bytes)?;
+    let rom = input.bytes;
+    let cart =
+        Cartridge::parse(&rom, s("board").as_deref()).map_err(|e| format!("game.rom: {e}"))?;
+    let pal = match s("region").as_deref() {
+        None | Some("ntsc") => false,
+        Some("pal") => true,
+        Some(o) => return Err(format!("relift.toml: region {o:?} is not ntsc or pal").into()),
+    };
+    let bios = read_bios(g, &import_dir(g)?)?;
+    Ok(Project {
+        rom,
+        bios,
+        board: cart.decision.board,
+        pal,
+        title: s("title").unwrap_or_default(),
+    })
+}
+
+/// `relift build` of the project in the working directory, for this host
+/// or the toolkit's cross target; a `release` build for this host takes
+/// the release compiler.
+///
+/// # Errors
+///
+/// No import or BIOS, a target whose tools are missing, or a failed
+/// compile or link.
+pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
+    let p = project(tk)?;
+    let (name, host_out) = tk.project_out()?;
+    tk.prepare_cross(&name, 0)?;
+    let out = match tk.cross_name() {
+        Some(c) => host_out.with_file_name(c),
+        None => host_out,
+    };
+    let cdir = out.join("c");
+    std::fs::create_dir_all(&cdir)?;
+    ui.title(&format!(
+        "relift build: {name} ({}, {} bytes, board {}, {})",
+        p.title,
+        p.rom.len(),
+        p.board.name(),
+        tk.cross_name().map_or_else(
+            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            str::to_string
+        )
+    ));
+    let row = ui.row("code");
+    ui.begin(row, "lift");
+    let img = Image::new(Some(&p.bios), &p.rom, p.board);
+    let report = relift_channelf_analyze::analyze(&img, &[], Config::default());
+    let mut id_bytes = p.bios.clone();
+    id_bytes.extend_from_slice(&p.rom);
+    let lifted = program::lift(&img, &report.instructions, relift_stage::sha256(&id_bytes));
+    let mut files = Vec::new();
+    for u in [&lifted.entries, &lifted.code] {
+        let udir = cdir.join(&u.dir);
+        std::fs::create_dir_all(&udir)?;
+        for f in &u.output.files {
+            let path = udir.join(&f.name);
+            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
+        }
+        relift_cache::write_if_changed(
+            &udir.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )?;
+    }
+    let mut list = String::new();
+    for u in &lifted.unlifted {
+        list.push_str(&format!("{:04x}  {}\n", u.at, u.failure.message));
+    }
+    relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
+    let mut misses = String::new();
+    if report.truncated {
+        misses.push_str("discovery stopped at its step budget\n");
+    }
+    for (a, kinds) in &report.unresolved {
+        misses.push_str(&format!("{a:04x}  {kinds:?}\n"));
+    }
+    relift_cache::write_if_changed(&out.join("unresolved.txt"), misses.as_bytes())?;
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {} interrupt vectors, {} not lifted, {} unresolved",
+            noun(report.instructions.len() as u64, "instruction"),
+            report.vectors.len(),
+            lifted.unlifted.len(),
+            report.unresolved.len()
+        )),
+    );
+    let desc = program::Program {
+        title: &p.title,
+        board: p.board,
+        pal: p.pal,
+        entry: tk.entry(),
+    };
+    relift_cache::write_if_changed(&cdir.join("rom.bin"), &p.rom)?;
+    relift_cache::write_if_changed(&cdir.join("bios.bin"), &p.bios)?;
+    let mut prog = Vec::new();
+    for (n, text) in [
+        ("rom.c", program::rom_c(&p.bios, &p.rom)),
+        ("program.c", program::program_c(&desc, &lifted)),
+    ] {
+        let path = cdir.join(n);
+        relift_cache::write_if_changed(&path, text.as_bytes())?;
+        prog.push(path);
+    }
+    let game_settings = tk.game_settings()?;
+    let mut doc = tk.document(
+        &p.title,
+        "channelf",
+        game_settings.clone(),
+        &relift_input::PortSet::default(),
+    );
+    let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
+    let label = doc.identity.title(&[]).unwrap_or(&p.title).to_string();
+    prog.extend(tk.winres(&cdir, &label, doc.identity.icon.as_ref())?);
+    let settings_c = cdir.join("game_settings.c");
+    relift_cache::write_if_changed(
+        &settings_c,
+        tk.settings_c(&game_settings, &defaults).as_bytes(),
+    )?;
+    prog.push(settings_c);
+    let screenfx_llvm = tk.compile(
+        (&out, &cdir),
+        (&files, &prog),
+        &CHANNELF_LAYERS,
+        release,
+        ui,
+    )?;
+    let exe = out.join(tk.program());
+    ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
+        " {} instructions, {} not lifted, {} transfers unresolved, {} in all",
+        report.instructions.len(),
+        lifted.unlifted.len(),
+        report.unresolved.len(),
+        duration(ui.elapsed())
+    )));
+    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title: label,
+        screenfx_llvm,
+    })
+}
+
+/// `relift run`: builds, then runs the program with `args`. Returns the
+/// exit code.
+///
+/// # Errors
+///
+/// As [`build`], or the program cannot start.
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, false, ui)?;
+    let status = relift_proc::command(&built.exe).args(args).status()?;
+    Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_chf_file_with_the_cartridge_mark_is_an_input() {
+        let dir = std::env::temp_dir().join(format!("relift-chf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("a.chf");
+        let mut rom = vec![0u8; 0x800];
+        rom[0] = super::CART_MARK;
+        relift_cache::write_if_changed(&good, &rom).unwrap();
+        let bad = dir.join("b.chf");
+        rom[0] = 0;
+        relift_cache::write_if_changed(&bad, &rom).unwrap();
+        let other = dir.join("c.bin");
+        rom[0] = super::CART_MARK;
+        relift_cache::write_if_changed(&other, &rom).unwrap();
+        assert!(super::is_rom(&good));
+        assert!(!super::is_rom(&bad));
+        assert!(!super::is_rom(&other));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

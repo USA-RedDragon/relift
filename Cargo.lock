@@ -2010,6 +2010,7 @@ dependencies = [
  "relift-analyze",
  "relift-build",
  "relift-cache",
+ "relift-channelf-stage",
  "relift-cpu-arm32-analyze",
  "relift-cpu-arm64",
  "relift-cpu-f8",
@@ -2307,6 +2308,22 @@ dependencies = [
 [[package]]
 name = "relift-channelf-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-channelf-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-channelf",
+ "relift-channelf-analyze",
+ "relift-channelf-formats",
+ "relift-emit",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-channelf-tools"

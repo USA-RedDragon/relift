@@ -122,6 +122,7 @@ guests/odyssey2/tools	-		command line tool over the formats crate
 guests/channelf/analyze	-		function discovery tool for lifting, no platform part
 guests/channelf/formats	channelf	Cartridge image	
 guests/channelf/guest	channelf	F8 (3850) instructions	
+guests/channelf/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/channelf/tools	-		command line tool over the formats crate
 guests/supervision/formats	supervision	Cartridge image	
 guests/supervision/tools	-		command line tool over the formats crate
