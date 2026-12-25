@@ -24,6 +24,7 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_epoll_pwait2 = 441,
     NR_vmsplice = 75,
     NR_splice = 76,
     NR_tee = 77,
@@ -48,6 +49,7 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_epoll_pwait2 = 441,
     X64_splice = 275,
     X64_tee = 276,
     X64_vmsplice = 278,
@@ -110,6 +112,7 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_epoll_pwait2 = 441,
     I386_splice = 313,
     I386_tee = 315,
     I386_vmsplice = 316,
@@ -210,6 +213,14 @@ int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, 
 
 /** @brief Notes that the guest made a pipe with host read end r and write end w (fs.c's pipe2 calls it). */
 void lx_pipe_made(int r, int w);
+
+/**
+ * @brief epoll_pwait's wait, a[] as epoll_pwait takes it, with timeout in
+ * nanoseconds (negative: none). With a signal mask (a[4], of a[5] bytes),
+ * the mask is the thread's while it waits and a signal it lets through is
+ * delivered before -EINTR returns, as rt_sigsuspend does it.
+ */
+int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
 
 /** @brief The handler of a file system call of sys_fs.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fs_call(uint32_t nr);

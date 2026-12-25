@@ -433,3 +433,27 @@ TEST(x64_splice_tee_vmsplice_and_copy_file_range_reach_the_shared_handlers)
     CHECK_EQ(sys(c, X64_copy_file_range, r, 0, g, 0, 100, 0), 6);
     CHECK_EQ(sys(c, X64_copy_file_range, r, 0, g, 0, 4, 1), -L_EINVAL);
 }
+
+TEST(x64_epoll_pwait2_reads_packed_events_with_a_timespec)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t ep = S1(c, X64_epoll_create1, 0);
+#if defined(_WIN32)
+    CHECK_EQ(ep, -L_ENOSYS);
+#else
+    CHECK(ep >= 3);
+    CHECK_EQ(S1(c, X64_pipe, M), 0);
+    int32_t p[2];
+    memcpy(p, at(M), 8);
+    uint8_t ev[12] = { 1, 0, 0, 0, 55, 0, 0, 0, 0, 0, 0, 0 };
+    memcpy(at(M + 0x40), ev, 12);
+    CHECK_EQ(S4(c, X64_epoll_ctl, ep, 1, p[0], M + 0x40), 0);
+    CHECK_EQ(S3(c, X64_write, p[1], str(M + 0x80, "x"), 1), 1);
+    int64_t ts[2] = { 1, 0 };
+    memcpy(at(M + 0xc0), ts, 16);
+    CHECK_EQ(sys(c, X64_epoll_pwait2, ep, M + 0x100, 4, M + 0xc0, 0, 8), 1);
+    CHECK_EQ(rd64(M + 0x104), 55);
+#endif
+}

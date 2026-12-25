@@ -669,4 +669,51 @@ TEST(copy_file_range_copies_between_offsets_and_positions)
     int64_t ap = gopen(c, "h", L_O_WRONLY | L_O_APPEND);
     CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, ap, 0, 4, 0), -L_EBADF);
 }
+TEST(epoll_pwait2_takes_a_timespec_and_both_waits_apply_their_signal_mask)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t ep = S1(c, NR_epoll_create1, 0);
+    CHECK(ep >= 0);
+    if (ep < 0)
+        return;
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    uint32_t ev[4] = { 1, 0, 77, 0 };
+    memcpy(at(M), ev, 16);
+    CHECK_EQ(S4(c, NR_epoll_ctl, ep, 1, p[0], M), 0);
+    int64_t ts[2] = { 0, 10000000 };
+    memcpy(at(M + 0x40), ts, 16);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, M + 0x40, 0, 8), 0);
+    CHECK_EQ(sys(c, NR_write, p[1], str(M + 0x80, "x"), 1, 0, 0), 1);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, 0, 0, 8), 1);
+    uint64_t data;
+    memcpy(&data, at(M + 0x100 + 8), 8);
+    CHECK_EQ(data, 77);
+    ts[1] = -1;
+    memcpy(at(M + 0x40), ts, 16);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, M + 0x40, 0, 8), -L_EINVAL);
+    ts[1] = 0;
+    memcpy(at(M + 0x40), ts, 16);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 0, M + 0x40, 0, 8), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, 999, M + 0x100, 4, M + 0x40, 0, 8), -L_EBADF);
+    uint64_t none = 0;
+    memcpy(at(M + 0x60), &none, 8);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, M + 0x40, M + 0x60, 4), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, M + 0x60, 4), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, 8, 0, 8), -L_EFAULT);
+    CHECK_EQ(sys(c, NR_read, p[0], M + 0x80, 1, 0, 0), 1);
+    uint64_t usr1 = 1ull << 9;
+    memcpy(at(M + 0x68), &usr1, 8);
+    CHECK_EQ(S4(c, NR_rt_sigprocmask, 0, M + 0x68, 0, 8), 0);
+    lx_signal_raise(10, 0);
+    ts[1] = 10000000;
+    memcpy(at(M + 0x40), ts, 16);
+    CHECK_EQ(sys6(c, NR_epoll_pwait2, ep, M + 0x100, 4, M + 0x40, 0, 8), 0);
+    uint64_t still;
+    CHECK_EQ(S2(c, NR_rt_sigpending, M + 0x70, 8), 0);
+    memcpy(&still, at(M + 0x70), 8);
+    CHECK(still & usr1);
+}
 #endif

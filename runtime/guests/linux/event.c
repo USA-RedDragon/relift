@@ -9,6 +9,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "sys_fs.h"
 
 #include <string.h>
 
@@ -120,36 +121,8 @@ static int64_t sys_epoll_ctl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t sys_epoll_pwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
-    (void)c;
-    (void)mem;
-    int ep = lx_host_fd((int)a[0]);
-    int64_t max = (int32_t)a[2], ms = (int32_t)a[3];
-    if (ep < 0)
-        return -L_EBADF;
-    if (max <= 0 || max > EP_MAX_EVENTS)
-        return -L_EINVAL;
-    if (!lx_ok(a[1], (uint64_t)max * lx_epoll_event_bytes(), RL_VM_W))
-        return -L_EFAULT;
-    int64_t end = ms < 0 ? 0 : (int64_t)rl_clock_ns() + ms * 1000000;
-    hio_epoll_event ev[EP_MAX_EVENTS];
-    for (;;) {
-        int64_t left = ms < 0 ? -1 : end - (int64_t)rl_clock_ns();
-        if (ms >= 0 && left < 0)
-            left = 0;
-        int64_t n = lx_epoll_wait(ep, ev, (int)max, left);
-        if (n == -L_EINTR)
-            return -L_ERESTARTNOHAND;
-        if (n < 0)
-            return n;
-        if (n > 0) {
-            for (int64_t i = 0; i < n; i++)
-                if (!lx_put_epoll_event(a[1], (uint64_t)i, ev[i].events, ev[i].data))
-                    return -L_EFAULT;
-            return n;
-        }
-        if (ms >= 0 && (int64_t)rl_clock_ns() >= end)
-            return 0;
-    }
+    int64_t ms = (int32_t)a[3];
+    return lx_epoll_wait_masked(c, mem, a, ms < 0 ? -1 : ms * 1000000);
 }
 
 /** @brief inotify_init1(2): the host's inotify object, whose events read as Linux records on a Linux host. */

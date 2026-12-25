@@ -1279,9 +1279,81 @@ static int64_t sys_copy_file_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc;
 }
 
+enum { EP_EVENTS_MAX = 1024, SIGSET_BYTES = 8 };
+
+/** @brief SIGKILL and SIGSTOP, which no mask blocks. */
+static const uint64_t UNBLOCKABLE = (1ull << 8) | (1ull << 18);
+
+int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout)
+{
+    uint64_t set = 0;
+    bool masked = a[4] != 0;
+    if (masked) {
+        if (a[5] != SIGSET_BYTES)
+            return -L_EINVAL;
+        if (!lx_get_sigset(a[4], &set))
+            return -L_EFAULT;
+    }
+    int64_t max = (int32_t)a[2];
+    if (max <= 0 || max > EP_EVENTS_MAX)
+        return -L_EINVAL;
+    if (!lx_ok(a[1], (uint64_t)max * lx_epoll_event_bytes(), RL_VM_W))
+        return -L_EFAULT;
+    int ep = lx_host_fd((int)a[0]);
+    if (ep < 0)
+        return -L_EBADF;
+    uint64_t old = lx_cur()->blocked;
+    if (masked)
+        lx_cur()->blocked = set & ~UNBLOCKABLE;
+    int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
+    hio_epoll_event ev[EP_EVENTS_MAX];
+    int64_t r;
+    for (;;) {
+        int64_t left = timeout < 0 ? -1 : end - (int64_t)rl_clock_ns();
+        if (timeout >= 0 && left < 0)
+            left = 0;
+        r = lx_epoll_wait(ep, ev, (int)max, left);
+        if (r == -L_EINTR) {
+            if (!masked) {
+                r = -L_ERESTARTNOHAND;
+                break;
+            }
+            int rc = lx_signal_deliver(c, mem);
+            lx_cur()->blocked = old;
+            return rc != RL_OK ? LX_PENDING : -L_EINTR;
+        }
+        if (r != 0 || (timeout >= 0 && (int64_t)rl_clock_ns() >= end))
+            break;
+    }
+    if (masked)
+        lx_cur()->blocked = old;
+    if (r <= 0)
+        return r;
+    for (int64_t i = 0; i < r; i++)
+        if (!lx_put_epoll_event(a[1], (uint64_t)i, ev[i].events, ev[i].data))
+            return -L_EFAULT;
+    return r;
+}
+
+/** @brief epoll_pwait2(2): epoll_pwait with a timespec timeout (NULL waits without end), checked before the descriptor as the kernel checks it. */
+static int64_t sys_epoll_pwait2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    int64_t timeout = -1;
+    if (a[3]) {
+        l_timespec ts;
+        if (!lx_get_timespec(a[3], &ts))
+            return -L_EFAULT;
+        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+            return -L_EINVAL;
+        timeout = ts.sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : ts.sec * 1000000000 + ts.nsec;
+    }
+    return lx_epoll_wait_masked(c, mem, a, timeout);
+}
+
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
     switch (nr) {
+    case NR_epoll_pwait2: return sys_epoll_pwait2;
     case NR_splice: return sys_splice;
     case NR_tee: return sys_tee;
     case NR_vmsplice: return sys_vmsplice;

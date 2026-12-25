@@ -1138,6 +1138,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_tee: id = NR_tee; break;
     case I386_vmsplice: id = NR_vmsplice; break;
     case I386_copy_file_range: id = NR_copy_file_range; break;
+    case I386_epoll_pwait2: id = NR_epoll_pwait2; break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

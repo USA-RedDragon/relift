@@ -426,7 +426,8 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_splice:
     case NR_tee:
     case NR_vmsplice:
-    case NR_copy_file_range: return lx_sys_fs_call(nr);
+    case NR_copy_file_range:
+    case NR_epoll_pwait2: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */
