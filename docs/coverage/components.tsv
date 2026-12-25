@@ -438,6 +438,7 @@ runtime/guests/enterprise	enterprise	Audio: Dave
 runtime/guests/enterprise	enterprise	Graphics: Nick	
 runtime/guests/enterprise	enterprise	Hardware: memory, disk and I/O	
 runtime/guests/enterprise	enterprise	Input	
+runtime/guests/pokemini	pokemini	Graphics: PRC and LCD controller	
 runtime/guests/pokemini	pokemini	Hardware: timers, interrupts, EEPROM, IR and rumble	
 runtime/guests/supervision	supervision	Audio: sound channels	
 runtime/guests/supervision	supervision	Graphics: LCD controller	

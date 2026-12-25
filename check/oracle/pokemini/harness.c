@@ -4,7 +4,11 @@
  * cartridge image and writes every register access, every interrupt flag
  * the hardware raises and every interrupt the CPU takes, with its clock, as
  * a binary trace that check/oracle/pokemini/compare.c replays against
- * relift's devices.
+ * relift's devices. With video it also records the CPU's RAM writes, the
+ * CPU stall the PRC imposes (honoured as PokeMini's own frame loop does:
+ * 32 clocks a step while StallCPU is set), the frame buffer at each frame
+ * copy, the panel at each LCD refresh and the LCD controller's display RAM
+ * at the end.
  *
  * The core runs one instruction at a time (MinxCPU_Exec), then its timers
  * and PRC one clock at a time, so no event is late by PokeMini's sync batch.
@@ -15,9 +19,14 @@
  * Record: 8 bytes, little endian: clock (u32), kind ('R' read, 'W' write,
  * 'A' flag raised, 'E' interrupt taken), register or source number, value
  * (read or written byte; 0 for 'A'; the vector address for 'E'), and for
- * 'R' the last byte the bus carried before the read.
+ * 'R' the last byte the bus carried before the read. With video: 'M' a CPU
+ * write to $1000-$1FFF (address low byte, value, address bits 15-8), 'S'
+ * the CPU stalls and 's' it runs again, 'C' a frame copy followed by the
+ * $300 bytes of $1000-$12FF, 'F' an LCD refresh followed by the 96 x 64
+ * bytes of PokeMini's panel (LCDPixelsA: 0 unlit to 255 lit), and, last,
+ * 'L' followed by the 9 x 256 bytes of the display RAM (LCDData).
  *
- *     pokemini-trace IMAGE.min CLOCKS TRACE.bin
+ *     pokemini-trace IMAGE.min CLOCKS TRACE.bin [video]
  */
 #include "PokeMini.h"
 
@@ -26,6 +35,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /** @brief The harness gives the core no files: BIOS, EEPROM and state files are never opened. */
 RFILE *filestream_open(const char *path, unsigned mode, unsigned hints)
@@ -71,10 +81,12 @@ bool path_is_valid(const char *path)
 uint8_t pm_hw_read(int cpu, uint32_t addr);
 void pm_hw_write(int cpu, uint32_t addr, uint8_t data);
 void pm_hw_irq_act(uint8_t intr);
+void pm_hw_refresh(int prcrender);
 
 static FILE *trace;
 static uint64_t clock_now;
 static uint8_t bus_last;
+static int video, in_cpu;
 
 static void emit(char kind, uint8_t reg, uint8_t value, uint8_t extra)
 {
@@ -96,6 +108,8 @@ void MinxCPU_OnWrite(int cpu, uint32_t addr, uint8_t data)
 {
     if (addr >= 0x2000u && addr < 0x2100u)
         emit('W', (uint8_t)addr, data, 0);
+    else if (video && in_cpu && addr >= 0x1000u && addr < 0x2000u)
+        emit('M', (uint8_t)addr, data, (uint8_t)(addr >> 8));
     bus_last = data;
     pm_hw_write(cpu, addr, data);
 }
@@ -103,7 +117,20 @@ void MinxCPU_OnWrite(int cpu, uint32_t addr, uint8_t data)
 void MinxCPU_OnIRQAct(uint8_t intr)
 {
     emit('A', intr, 0, 0);
+    if (video && intr == MINX_INTR_03) {
+        emit('C', 0, 0, 0);
+        fwrite(PM_RAM, 1, 0x300, trace);
+    }
     pm_hw_irq_act(intr);
+}
+
+void MinxPRC_On72HzRefresh(int prcrender)
+{
+    pm_hw_refresh(prcrender);
+    if (video) {
+        emit('F', 0, 0, 0);
+        fwrite(LCDPixelsA, 1, 96 * 64, trace);
+    }
 }
 
 static long load(const char *path, uint8_t **out)
@@ -125,10 +152,11 @@ static long load(const char *path, uint8_t **out)
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) {
-        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin\n");
+    if (argc != 4 && !(argc == 5 && !strcmp(argv[4], "video"))) {
+        fprintf(stderr, "usage: pokemini-trace IMAGE.min CLOCKS TRACE.bin [video]\n");
         return 2;
     }
+    video = argc == 5;
     uint8_t *rom = NULL;
     long size = load(argv[1], &rom);
     uint64_t clocks = strtoull(argv[2], NULL, 0);
@@ -146,16 +174,38 @@ int main(int argc, char **argv)
         return 1;
     memcpy(PM_ROM, rom, (size_t)size);
     PokeMini_Reset(1);
+    int stalled = 0;
     while (clock_now < clocks) {
+        if (video && StallCPU) {
+            if (!stalled)
+                emit('S', 0, 0, 0);
+            stalled = 1;
+            for (int i = 0; i < StallCycles; i++) {
+                clock_now++;
+                PokeHWCycles = 1;
+                MinxTimers_Sync();
+                MinxPRC_Sync();
+            }
+            continue;
+        }
+        if (stalled)
+            emit('s', 0, 0, 0);
+        stalled = 0;
         if (MinxCPU.Status == MINX_STATUS_IRQ)
             emit('E', (uint8_t)(MinxCPU.IRQ_Vector >> 1), MinxCPU.IRQ_Vector, 0);
+        in_cpu = 1;
         int n = MinxCPU_Exec();
+        in_cpu = 0;
         for (int i = 0; i < n; i++) {
             clock_now++;
             PokeHWCycles = 1;
             MinxTimers_Sync();
             MinxPRC_Sync();
         }
+    }
+    if (video) {
+        emit('L', 0, 0, 0);
+        fwrite(LCDData, 1, 256 * 9, trace);
     }
     fclose(trace);
     free(rom);

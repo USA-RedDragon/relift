@@ -1,6 +1,6 @@
 # title: Pokémon Mini I/O registers $2000-$20FF by chip, with the interrupt sources and the timer behaviours they drive
-# source: pokemon-mini.net, The Hardware Registers, https://www.pokemon-mini.net/documentation/registers/ and pm-dev-docs PM_Registers, Timers, PM_IRQs, 256Hz_Timer, PM_Second_Counter, PM_Audio (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25; facts only)
-# scope: Every register the documentation lists, every interrupt source $03-$1F and the counting rules of the timers. PRC, LCD, audio, keys, I/O port (EEPROM, IR, rumble) and the unknown registers are later devices: listed, not yet handled.
+# source: pokemon-mini.net, The Hardware Registers, https://www.pokemon-mini.net/documentation/registers/ and pm-dev-docs PM_Registers, PM_PRC, LCD_Controller, Timers, PM_IRQs, 256Hz_Timer, PM_Second_Counter, PM_Audio (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25; facts only)
+# scope: Every register the documentation lists, every interrupt source $03-$1F and the counting rules of the timers. The PRC and LCD registers are handled (their behaviour is in video.tsv); audio, keys, I/O port (EEPROM, IR, rumble) and the unknown registers are later devices: listed, not yet handled.
 id	name	group
 reg:0x00	SYS_CTRL1: startup contrast, cartridge and LCD I/O enable (latch)	System control
 reg:0x01	SYS_CTRL2: RAM vector, interrupt abort, cartridge interrupts, power-on reset, cartridge type (latch)	System control

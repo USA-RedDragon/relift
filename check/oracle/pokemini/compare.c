@@ -26,6 +26,20 @@
  * oracle chose by group order ignoring the priority levels, or another
  * source was pending at the same level when the oracle latched its vector.
  * Up to MAX_LISTED mismatched reads and entries are listed.
+ *
+ * A video trace (harness.c video) also replays the CPU's RAM writes, with
+ * the cartridge IMAGE loaded, and checks the PRC and LCD controller: the
+ * PRC's flags ($03, $04) paired as the timers' are, each frame copy's $300
+ * bytes and each LCD refresh's 96 x 64 panel against the oracle's in order
+ * (pixels as relift's luminance against 255 minus PokeMini's level), each
+ * CPU stall's end, and the display RAM at the end. In video traces the
+ * modes also choose the PRC's counting: exact (pm_prc_timing_exact) and the
+ * LCD controller's datasheet rules, oracle-rates PokeMini's counter rate,
+ * oracle also PokeMini's stall, power-on divider and LCD rules
+ * (PM_LCD_PM_ALL); oracle-lcd=RULES is oracle with only the LCD rules in
+ * the mask RULES, so each rule's share of the difference can be measured.
+ *
+ *     pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES [MAX_LISTED [IMAGE.min]]
  */
 #include "pokemini.h"
 
@@ -33,13 +47,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CLASSES = 11, SOURCES = 0x20, MAX_EVENTS = 1u << 20 };
+enum { CLASSES = 13, SOURCES = 0x20, MAX_EVENTS = 1u << 20, FB = 0x300, PANEL = PM_LCD_WIDTH * PM_LCD_HEIGHT };
 
-static const char *const class_name[CLASSES] = {"system", "rtc",     "timer-config", "irq",   "timer1", "timer2",
-                                                "256hz",  "timer3",  "open-bus",     "later", "other"};
+static const char *const class_name[CLASSES] = {"system", "rtc",      "timer-config", "irq",   "timer1",
+                                                "timer2", "256hz",    "timer3",       "open-bus", "later",
+                                                "other",  "prc",      "lcd"};
 
 static unsigned class_of(uint8_t reg)
 {
+    if (reg >= 0x80u && reg <= 0x8Fu)
+        return 11;
+    if (reg >= 0xFEu)
+        return 12;
     if (reg <= 0x02u)
         return 0;
     if (reg >= 0x08u && reg <= 0x0Bu)
@@ -89,6 +108,82 @@ static void our_irq(void *opaque, uint8_t irq, uint64_t when)
     (void)opaque;
     if (irq < SOURCES)
         push(&ours_ev[irq], when);
+}
+
+typedef struct shots {
+    uint8_t *b;
+    uint64_t *t;
+    size_t n, cap, size;
+} shots;
+
+static shots oracle_fb = {.size = FB}, ours_fb = {.size = FB}, oracle_panel = {.size = PANEL},
+             ours_panel = {.size = PANEL};
+
+static void shot(shots *s, const uint8_t *data, uint64_t when)
+{
+    if (s->n == s->cap) {
+        size_t cap = s->cap ? s->cap * 2u : 64u;
+        uint8_t *b = realloc(s->b, cap * s->size);
+        uint64_t *t = realloc(s->t, cap * sizeof *t);
+        if (!b || !t) {
+            free(b ? b : s->b);
+            free(t ? t : s->t);
+            s->b = NULL;
+            s->t = NULL;
+            s->n = s->cap = 0;
+            return;
+        }
+        s->b = b;
+        s->t = t;
+        s->cap = cap;
+    }
+    memcpy(s->b + s->n * s->size, data, s->size);
+    s->t[s->n++] = when;
+}
+
+static void our_prc_irq(void *opaque, uint8_t irq, uint64_t when)
+{
+    pokemini *mm = opaque;
+    if (irq == PM_PRC_IRQ_COPY)
+        shot(&ours_fb, mm->mem + POKEMINI_RAM_BASE, when);
+    our_irq(opaque, irq, when);
+}
+
+static void our_frame(void *opaque, const uint8_t *frame, uint64_t when)
+{
+    (void)opaque;
+    shot(&ours_panel, frame, when);
+}
+
+static void compare_shots(const char *what, const shots *o, const shots *u, int invert)
+{
+    size_t n = o->n < u->n ? o->n : u->n, differing = 0, bytes = 0;
+    unsigned max = 0;
+    uint64_t terr = 0, tsum = 0, sum = 0;
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t *a = o->b + i * o->size, *b = u->b + i * u->size;
+        size_t d = 0;
+        for (size_t k = 0; k < o->size; k++) {
+            unsigned want = invert ? 255u - a[k] : a[k];
+            unsigned e = want > b[k] ? want - b[k] : b[k] - want;
+            if (e) {
+                d++;
+                sum += e;
+                if (e > max)
+                    max = e;
+            }
+        }
+        bytes += d;
+        differing += d != 0;
+        uint64_t dt = u->t[i] > o->t[i] ? u->t[i] - o->t[i] : o->t[i] - u->t[i];
+        tsum += dt;
+        if (dt > terr)
+            terr = dt;
+    }
+    printf("video %s oracle=%zu ours=%zu compared=%zu differing=%zu cells-differing=%zu cells=%zu max-error=%u "
+           "error-sum=%llu clock-max-error=%llu clock-mean-error=%.3f\n",
+           what, o->n, u->n, n, differing, bytes, n * o->size, max, (unsigned long long)sum,
+           (unsigned long long)terr, n ? (double)tsum / (double)n : 0.0);
 }
 
 /** @brief The rates PokeMini counts at, in relift's parts: 2^24 / x per clock, times 15625. */
@@ -190,20 +285,45 @@ static void pair(unsigned s, uint64_t *paired_total, uint64_t *unpaired_total, u
 
 int main(int argc, char **argv)
 {
-    if (argc < 3 || (strcmp(argv[2], "exact") != 0 && strcmp(argv[2], "oracle-rates") != 0 &&
-                     strcmp(argv[2], "oracle") != 0)) {
-        fprintf(stderr, "usage: pokemini-compare TRACE.bin exact|oracle-rates|oracle [MAX_LISTED]\n");
+    int lcd_rules = !strncmp(argv[2], "oracle-lcd=", 11);
+    if (argc < 3 || argc > 5 ||
+        (strcmp(argv[2], "exact") != 0 && strcmp(argv[2], "oracle-rates") != 0 && strcmp(argv[2], "oracle") != 0 &&
+         !lcd_rules)) {
+        fprintf(stderr, "usage: pokemini-compare TRACE.bin exact|oracle-rates|oracle|oracle-lcd=RULES "
+                        "[MAX_LISTED [IMAGE.min]]\n");
         return 2;
     }
     listed = argc > 3 ? (unsigned)strtoul(argv[3], NULL, 0) : 10u;
     FILE *f = fopen(argv[1], "rb");
     if (!f)
         return 1;
+    uint8_t *rom = NULL;
+    size_t rom_len = 0;
+    if (argc > 4) {
+        FILE *img = fopen(argv[4], "rb");
+        if (!img)
+            return 1;
+        rom = malloc(POKEMINI_MEM_SIZE);
+        if (!rom)
+            return 1;
+        rom_len = fread(rom, 1, POKEMINI_MEM_SIZE, img);
+        fclose(img);
+    }
     uint8_t *mem = malloc(POKEMINI_MEM_SIZE);
     static pokemini m;
-    if (!mem || pokemini_init(&m, mem, NULL, 0) != 0)
+    if (!mem || pokemini_init(&m, mem, rom, rom_len) != 0)
         return 1;
     m.timers.irq = our_irq;
+    m.prc.irq = our_prc_irq;
+    m.prc.frame = our_frame;
+    static const pm_prc_timing prc_rates = {.num = UINT64_C(16777216), .den = 19622u, .stall_end = 0x03u,
+                                            .stall_step = 1u};
+    if (!strcmp(argv[2], "oracle-rates"))
+        m.prc.timing = &prc_rates;
+    else if (!strcmp(argv[2], "oracle") || lcd_rules) {
+        m.prc.timing = &pm_prc_timing_pokemini;
+        pm_lcd_reset(&m.lcd, lcd_rules ? (uint8_t)strtoul(argv[2] + 11, NULL, 0) : PM_LCD_PM_ALL);
+    }
     oracle_counting = oracle_rates;
     oracle_counting.step_at_once = 1u;
     if (!strcmp(argv[2], "oracle-rates"))
@@ -213,11 +333,60 @@ int main(int argc, char **argv)
     uint64_t reads[CLASSES] = {0}, bad[CLASSES] = {0}, near[CLASSES] = {0};
     uint64_t writes = 0, raised = 0, last = 0;
     uint64_t entries = 0, entry_bad = 0, entry_levels = 0, entry_latch = 0;
+    uint64_t stalls = 0, stall_paired = 0, stall_max = 0, stall_sum = 0, stall_unmatched = 0, in_stall = 0;
+    uint64_t stall_ours = PM_NEVER, stall_at = 0;
+    int video = 0;
+    static uint8_t payload[PANEL];
+    static uint8_t oracle_ram[PM_LCD_PAGES * PM_LCD_PITCH];
     uint8_t r[8];
     while (fread(r, 1, sizeof r, f) == sizeof r) {
         uint64_t t = (uint64_t)r[0] | (uint64_t)r[1] << 8 | (uint64_t)r[2] << 16 | (uint64_t)r[3] << 24;
         last = t;
+        if ((r[4] == 'R' || r[4] == 'W' || r[4] == 'M') && t >= m.prc.stall_from && t < m.prc.stall_to)
+            in_stall++;
         switch (r[4]) {
+        case 'M':
+            video = 1;
+            pokemini_catch_up(&m, t);
+            mem[(uint32_t)r[7] << 8 | r[5]] = r[6];
+            break;
+        case 'S':
+            video = 1;
+            stalls++;
+            stall_at = t;
+            stall_ours = pokemini_stall_end(&m, t);
+            break;
+        case 's':
+            if (stall_ours == PM_NEVER)
+                break;
+            if (stall_ours == stall_at) {
+                stall_unmatched++;
+            } else {
+                uint64_t d = stall_ours > t ? stall_ours - t : t - stall_ours;
+                stall_paired++;
+                stall_sum += d;
+                if (d > stall_max)
+                    stall_max = d;
+            }
+            stall_ours = PM_NEVER;
+            break;
+        case 'C':
+            video = 1;
+            if (fread(payload, 1, FB, f) != FB)
+                break;
+            shot(&oracle_fb, payload, t);
+            break;
+        case 'F':
+            video = 1;
+            if (fread(payload, 1, PANEL, f) != PANEL)
+                break;
+            shot(&oracle_panel, payload, t);
+            break;
+        case 'L':
+            video = 1;
+            if (fread(oracle_ram, 1, sizeof oracle_ram, f) != sizeof oracle_ram)
+                break;
+            break;
         case 'R': {
             unsigned k = class_of(r[5]);
             m.open_bus = r[7];
@@ -291,6 +460,29 @@ int main(int argc, char **argv)
     printf("entries compared=%llu equal=%llu group-order=%llu latched-early=%llu other=%llu\n",
            (unsigned long long)entries, (unsigned long long)(entries - entry_bad), (unsigned long long)entry_levels,
            (unsigned long long)entry_latch, (unsigned long long)(entry_bad - entry_levels - entry_latch));
+    uint64_t prc_paired = 0, prc_unpaired = 0, prc_max = 0;
+    double prc_sum = 0;
+    for (unsigned s = PM_PRC_IRQ_COPY; s <= PM_PRC_IRQ_FRAME; s++)
+        if (oracle_ev[s].n || ours_ev[s].n)
+            pair(s, &prc_paired, &prc_unpaired, &prc_max, &prc_sum);
+    printf("prcflags total paired=%llu unpaired=%llu max-error=%llu mean-error=%.3f\n",
+           (unsigned long long)prc_paired, (unsigned long long)prc_unpaired, (unsigned long long)prc_max,
+           prc_paired ? prc_sum / (double)prc_paired : 0.0);
+    if (video) {
+        compare_shots("copies", &oracle_fb, &ours_fb, 0);
+        compare_shots("frames", &oracle_panel, &ours_panel, 1);
+        printf("video stalls oracle=%llu paired=%llu ours-not-stalled=%llu ours=%llu max-error=%llu mean-error=%.3f "
+               "accesses-in-our-stall=%llu\n",
+               (unsigned long long)stalls, (unsigned long long)stall_paired, (unsigned long long)stall_unmatched,
+               (unsigned long long)m.prc.stalls, (unsigned long long)stall_max,
+               stall_paired ? (double)stall_sum / (double)stall_paired : 0.0, (unsigned long long)in_stall);
+        size_t ram_bad = 0;
+        for (unsigned p = 0; p < PM_LCD_PAGES; p++)
+            for (unsigned c = 0; c <= PM_LCD_LAST_COLUMN; c++)
+                ram_bad += oracle_ram[p * PM_LCD_PITCH + c] != m.lcd.ram[p][c];
+        printf("video lcd-ram cells=%u differing=%zu\n", PM_LCD_PAGES * (PM_LCD_LAST_COLUMN + 1u), ram_bad);
+    }
     free(mem);
+    free(rom);
     return 0;
 }

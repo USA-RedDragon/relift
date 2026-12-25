@@ -9,11 +9,21 @@ build=$1
 work=$2
 mkdir -p "$work"
 python3 -I "$here/gen.py" "$work"
-while read -r name clocks; do
-    "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin"
+while read -r name clocks flags; do
+    if [ "$flags" = video ]; then
+        "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin" video
+    else
+        "$build/pokemini-trace" "$work/$name.min" "$clocks" "$work/$name.bin"
+    fi
     echo "== $name $(sha256sum < "$work/$name.min" | cut -c1-16) $(sha256sum < "$work/$name.bin" | cut -c1-64)"
-    for rates in exact oracle-rates oracle; do
+    modes="exact oracle-rates oracle"
+    [ "$flags" = video ] && modes="$modes oracle-lcd=0x7e oracle-lcd=0x7d oracle-lcd=0x7b oracle-lcd=0x77 oracle-lcd=0x6f oracle-lcd=0x5f oracle-lcd=0x3f"
+    for rates in $modes; do
         echo "-- $rates"
-        "$build/pokemini-compare" "$work/$name.bin" "$rates" "${LISTED:-5}"
+        if [ "$flags" = video ]; then
+            "$build/pokemini-compare" "$work/$name.bin" "$rates" "${LISTED:-5}" "$work/$name.min"
+        else
+            "$build/pokemini-compare" "$work/$name.bin" "$rates" "${LISTED:-5}"
+        fi
     done
 done < "$work/programs.txt"

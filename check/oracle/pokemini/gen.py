@@ -1,4 +1,4 @@
-"""Writes the synthetic Pokemon Mini timer and interrupt programs the oracle runs.
+"""Writes the synthetic Pokemon Mini timer, interrupt, PRC and LCD programs the oracle runs.
 
 Each program is a homebrew-style cartridge image: the header marker, a reset
 slot that jumps to its main code and one 6-byte slot per interrupt that jumps
@@ -192,6 +192,177 @@ def programs():
     return p
 
 
+VSIZE = 0x10000
+VMAIN = 0x2400
+VRING = 0x1500
+MAP_TILES = 0x6000
+SPR_TILES = 0x8000
+
+
+def lcg(seed, n):
+    """n pseudo-random bytes from seed."""
+    out = []
+    x = seed
+    for _ in range(n):
+        x = (x * 1103515245 + 12345) & 0x7FFFFFFF
+        out.append(x >> 16 & 0xFF)
+    return out
+
+
+def fill(start, end, seed, step):
+    """MOV HL, start; A = seed; [HL++] = A; A += step until HL = end."""
+    code = [0xC5, start & 0xFF, start >> 8, 0xB0, seed]
+    loop = len(code)
+    code += [0x68, 0x91, 0x02, step, 0xD5, end & 0xFF, end >> 8]
+    return code, loop
+
+
+def vbuild(setup, sample, handlers, ram=(), fills=(), wait_count=None, after_wait=()):
+    """A video program: handlers with raw extra code, RAM fills and bytes, register writes, then a sample loop."""
+    img = bytearray([0xFF] * VSIZE)
+    img[0x2100:0x2102] = b"MN"
+    img[0x2102:0x2105] = bytes(jmp_long(0x2102, VMAIN))
+    img[MAP_TILES:MAP_TILES + 0x800] = bytes(lcg(7, 0x800))
+    img[SPR_TILES:SPR_TILES + 0x2000] = bytes(lcg(11, 0x2000))
+    at = HANDLERS - 0x600
+    for irq, extra in sorted(handlers.items()):
+        slot = SLOT0 + 6 * (irq - 3)
+        img[slot:slot + 3] = bytes(jmp_long(slot, at))
+        reg, mask = ACT[irq]
+        cnt = COUNTERS + 2 * irq
+        code = writes([(reg, mask)]) + list(extra)
+        code += [0xA0, 0xB8, cnt & 0xFF, cnt >> 8, 0x90, 0xBC, cnt & 0xFF, cnt >> 8, 0xA8, 0xF9]
+        img[at:at + len(code)] = bytes(code)
+        at += len(code)
+    assert at <= VMAIN
+    code = [0xB4, 0x20]
+    for start, end, seed, step in fills:
+        part, loop = fill(start, end, seed, step)
+        base = VMAIN + len(code)
+        code += part
+        code += rel8(VMAIN + len(code), base + loop, 0xE7)
+    for start, data in ram:
+        code += [0xC5, start & 0xFF, start >> 8]
+        for v in data:
+            code += [0xB5, v, 0x91]
+    code += writes(setup)
+    if wait_count is not None:
+        loop = VMAIN + len(code)
+        code += [0x44, 0x8A, 0x32, wait_count]
+        code += rel8(VMAIN + len(code), loop, 0xE7)
+        code += writes(after_wait)
+    code += [0x9F, 0x00, 0xC5, VRING & 0xFF, VRING >> 8]
+    loop = VMAIN + len(code)
+    for reg in sample:
+        code += [0x44, reg, 0x68, 0x91]
+    code += [0xD5, RING_END & 0xFF, RING_END >> 8]
+    code += rel8(VMAIN + len(code), loop, 0xE4)
+    code += [0xC5, VRING & 0xFF, VRING >> 8]
+    code += rel8(VMAIN + len(code), loop, 0xF1)
+    img[VMAIN:VMAIN + len(code)] = bytes(code)
+    assert VMAIN + len(code) < MAP_TILES
+    return bytes(img)
+
+
+PRC_ENA = [(0x20, 0xFF), (0x21, 0xC0), (0x22, 0x00), (0x23, 0xC0)]
+BASES = [(0x82, MAP_TILES & 0xFF), (0x83, MAP_TILES >> 8), (0x84, 0x00),
+         (0x87, SPR_TILES & 0xFF), (0x88, SPR_TILES >> 8), (0x89, 0x00)]
+FB_FILL = (0x1000, 0x1300, 0x13, 0x25)
+MAP_FILL = (0x1360, 0x14E0, 0x00, 0x07)
+LCD_ON = [(0xFE, 0x2F), (0xFE, 0xAF), (0xFE, 0x81), (0xFE, 0x30)]
+
+
+def sprites(n, seed):
+    """n sprite attribute blocks: positions over the whole virtual screen, every flag combination."""
+    out = []
+    r = lcg(seed, 4 * n)
+    for i in range(n):
+        out += [r[4 * i] & 0x7F, r[4 * i + 1] & 0x7F, r[4 * i + 2] & 0x7F, (r[4 * i + 3] & 0x07) | (0x08 if i % 5 else 0)]
+    return out
+
+
+def lcd_writes(page, col, data):
+    """Page and column set, then data bytes."""
+    return [(0xFE, 0xB0 | page), (0xFE, 0x10 | col >> 4), (0xFE, col & 0x0F)] + [(0xFF, d) for d in data]
+
+
+def video_programs():
+    """Every PRC and LCD program: name, clocks, builder arguments."""
+    p = []
+    for r in range(8):
+        p.append((f"prc_copy_rate{r}", 1500000, dict(
+            setup=PRC_ENA + LCD_ON + [(0x81, r << 1), (0x80, 0x08)], sample=[0x8A, 0x81, 0x27],
+            handlers={0x03: [], 0x04: []}, fills=[FB_FILL])))
+    for size, scrolls in ((0, ((0, 0), (0, 64), (5, 70))), (1, ((32, 32), (40, 0))), (2, ((96, 0), (97, 1))),
+                          (3, ((96, 64), (3, 5)))):
+        for sx, sy in scrolls:
+            p.append((f"prc_map{size}_x{sx}_y{sy}", 600000, dict(
+                setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x0A | size << 4), (0x86, sx), (0x85, sy), (0x81, 0x08)],
+                sample=[0x8A, 0x85, 0x86], handlers={0x03: [], 0x04: []}, fills=[MAP_FILL])))
+    p.append(("prc_map_invert", 600000, dict(
+        setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x3B), (0x86, 7), (0x85, 9), (0x81, 0x08)], sample=[0x8A],
+        handlers={0x03: [], 0x04: []}, fills=[MAP_FILL])))
+    p.append(("prc_scroll_anim", 2500000, dict(
+        setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x3A), (0x81, 0x08)], sample=[0x8A, 0x86],
+        handlers={0x03: [], 0x04: [0x85, 0x86, 0x85, 0x85]}, fills=[MAP_FILL])))
+    for seed in (1, 2, 3):
+        p.append((f"prc_sprites{seed}", 600000, dict(
+            setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x0C), (0x81, 0x08)], sample=[0x8A],
+            handlers={0x03: [], 0x04: []}, fills=[FB_FILL], ram=[(0x1300, sprites(24, seed))])))
+    p.append(("prc_map_sprites", 1500000, dict(
+        setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x1F), (0x81, 0x0A), (0x86, 9)], sample=[0x8A, 0x81],
+        handlers={0x03: [], 0x04: [0x85, 0x85]}, fills=[MAP_FILL], ram=[(0x1300, sprites(24, 9))])))
+    p.append(("prc_render_no_copy", 600000, dict(
+        setup=PRC_ENA + LCD_ON + BASES + [(0x80, 0x06), (0x81, 0x08)], sample=[0x8A],
+        handlers={0x03: [], 0x04: []}, fills=[MAP_FILL, FB_FILL])))
+    p.append(("prc_rate_change", 2000000, dict(
+        setup=PRC_ENA + LCD_ON + [(0x81, 0x00), (0x80, 0x08)], sample=[0x8A, 0x81],
+        handlers={0x03: [0xDD, 0x81, 0x0E], 0x04: [0xDD, 0x81, 0x02]}, fills=[FB_FILL])))
+    p.append(("prc_enable_at_render_count", 600000, dict(
+        setup=PRC_ENA + LCD_ON + BASES + [(0x81, 0x08)], sample=[0x8A], handlers={0x03: [], 0x04: []},
+        fills=[MAP_FILL], wait_count=0x18, after_wait=[(0x80, 0x0A)])))
+    p.append(("prc_enable_at_copy_count", 600000, dict(
+        setup=PRC_ENA + LCD_ON + [(0x81, 0x08)], sample=[0x8A], handlers={0x03: [], 0x04: []},
+        fills=[FB_FILL], wait_count=0x39, after_wait=[(0x80, 0x08)])))
+    p.append(("prc_regs", 400000, dict(
+        setup=[(r, 0xFF) for r in range(0x82, 0x90)] + [(0x80, 0x37), (0x81, 0xFF)],
+        sample=list(range(0x80, 0x90)), handlers={})))
+    data = lcg(5, 96 * 8)
+    direct = LCD_ON[:]
+    for page in range(8):
+        direct += lcd_writes(page, 0, data[page * 96:page * 96 + 96])
+    direct += lcd_writes(8, 0, [0xFF] * 4) + lcd_writes(2, 130, [0x11, 0x22, 0x33, 0x44])
+    p.append(("lcd_direct", 600000, dict(setup=direct, sample=[0xFE, 0xFF], handlers={})))
+    reads = LCD_ON + lcd_writes(1, 5, [0xA1, 0xB2, 0xC3, 0xD4]) + [(0xFE, 0xB1), (0xFE, 0x10), (0xFE, 0x05)]
+    p.append(("lcd_reads", 400000, dict(setup=reads, sample=[0xFF, 0xFF, 0xFE], handlers={})))
+    rmw = LCD_ON + lcd_writes(3, 16, [1, 2, 3, 4, 5]) + [(0xFE, 0xB3), (0xFE, 0x11), (0xFE, 0x00), (0xFE, 0xE0)]
+    rmw += [(0xFE, 0x15), (0xFF, 0x99), (0xFF, 0x98), (0xFE, 0xEE), (0xFF, 0x77)]
+    p.append(("lcd_rmw", 400000, dict(setup=rmw, sample=[0xFF, 0xFF], handlers={})))
+    for name, cmds in (("start_line", [(0xFE, 0x55)]), ("scan_reverse", [(0xFE, 0xC8)]),
+                       ("start_scan", [(0xFE, 0x4B), (0xFE, 0xC8)]), ("invert", [(0xFE, 0xA7)]),
+                       ("all_on", [(0xFE, 0xA5)]), ("adc", [(0xFE, 0xA1)]), ("bias", [(0xFE, 0xA3)]),
+                       ("display_off", [(0xFE, 0xAE)]), ("power_off", [(0xFE, 0x28)]),
+                       ("reset", [(0xFE, 0xA1), (0xFE, 0xA7), (0xFE, 0x44), (0xFE, 0xE2)]),
+                       ("indicator", [(0xFE, 0xB1), (0xFE, 0xAD), (0xFE, 0x02), (0xFE, 0x13), (0xFF, 0x5A)]),
+                       ("volume_data_port", [(0xFE, 0x81), (0xFF, 0x0C)]),
+                       ("volume_query", [(0xFE, 0x81)])):
+        setup = PRC_ENA + LCD_ON + cmds + [(0x81, 0x08), (0x80, 0x08)]
+        p.append((f"lcd_{name}", 600000, dict(setup=setup, sample=[0xFE, 0x8A], handlers={0x03: [], 0x04: []},
+                                               fills=[FB_FILL])))
+    p.append(("lcd_power_on_volume", 600000, dict(
+        setup=PRC_ENA + [(0xFE, 0x2F), (0xFE, 0xAF), (0x81, 0x08), (0x80, 0x08)], sample=[0xFE, 0x8A],
+        handlers={0x03: [], 0x04: []}, fills=[FB_FILL])))
+    sweep = [0xDD, 0xFE, 0x81, 0xB8, (COUNTERS + 8) & 0xFF, (COUNTERS + 8) >> 8, 0x78, 0xFE]
+    p.append(("lcd_contrast_sweep", 4000000, dict(
+        setup=PRC_ENA + LCD_ON + [(0x81, 0x08), (0x80, 0x08)], sample=[0x8A], handlers={0x03: [], 0x04: sweep},
+        fills=[FB_FILL])))
+    blink = [0xB8, (COUNTERS + 8) & 0xFF, (COUNTERS + 8) >> 8, 0x22, 0x01, 0x2A, 0xA6, 0x78, 0xFE]
+    p.append(("lcd_blend_grey", 2500000, dict(
+        setup=PRC_ENA + LCD_ON + [(0x81, 0x08), (0x80, 0x08)], sample=[0x8A], handlers={0x03: [], 0x04: blink},
+        fills=[FB_FILL])))
+    return p
+
+
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -199,6 +370,9 @@ def main():
     for name, clocks, setup, sample, handlers in programs():
         (out / f"{name}.min").write_bytes(build(setup, sample, handlers))
         lines.append(f"{name} {clocks}\n")
+    for name, clocks, args in video_programs():
+        (out / f"{name}.min").write_bytes(vbuild(**args))
+        lines.append(f"{name} {clocks} video\n")
     (out / "programs.txt").write_text("".join(lines))
 
 

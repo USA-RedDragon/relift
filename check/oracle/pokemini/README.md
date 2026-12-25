@@ -1,7 +1,7 @@
-# Pokémon Mini timer and interrupt oracle (PokeMini)
+# Pokémon Mini timer, interrupt, PRC and LCD oracle (PokeMini)
 
-Checks `runtime/guests/pokemini` (the interrupt controller, the timers and
-the register file) against PokeMini, the GPL-3.0 reference emulator, which
+Checks `runtime/guests/pokemini` (the interrupt controller, the timers,
+the register file, the PRC and the LCD controller) against PokeMini, the GPL-3.0 reference emulator, which
 is built unmodified as a separate program that nothing in relift links.
 Only facts are taken from it.
 
@@ -14,7 +14,8 @@ file it compiles against `sources.txt` (sha256). `Hardware.c` is compiled
 with its three bus hooks renamed by `-D` so `harness.c` (MIT) can wrap them;
 no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
 
-- `gen.py` writes the 45 synthetic homebrew-style programs (no retail data):
+- `gen.py` writes the 92 synthetic homebrew-style programs (no retail data),
+  45 for the timers and interrupts:
   timers 1-3 in 8- and 16-bit modes at every oscillator 1 prescaler and
   several oscillator 2 ones, timer 3's pivot at several values, the 256 Hz
   timer, the second counter, every register's read mask, open bus, rescale,
@@ -30,6 +31,24 @@ no PokeMini file is changed. PokeMini runs with its own FreeBIOS.
   relift's timers raise with the oracle's (so the timers are checked alone).
   Modes: `exact` (the hardware rules), `oracle-rates` (PokeMini's
   approximate rates), `oracle` (also PokeMini's period rule).
+  And 47 video programs: frame copy at every rate, the map in all four
+  sizes at in-range and out-of-range scrolls, invert, scroll changes in
+  the frame interrupt, sprites with every flag (three layouts), map plus
+  sprites, render without copy, rate changes in handlers, stages enabled
+  during their own count, every PRC register's read mask, direct LCD
+  writes (all nine pages, the column limit), data reads, read-modify-write,
+  and every LCD command against a copied frame: start line, reverse scan,
+  both, reverse display, all points on, ADC, bias, display off, power
+  control off, reset, the static indicator, contrast through $20FF, the
+  contrast query, power-on contrast, a contrast sweep and a grey made by
+  blinking copies.
+- With `video`, `harness.c` also records the CPU's RAM writes, the stall
+  (honoured as PokeMini's frame loop does), each copied frame buffer, each
+  panel refresh and the display RAM at the end; `compare.c` replays the RAM
+  writes and compares PRC and LCD reads, PRC interrupt clocks, every copy's
+  $300 bytes, every refresh's 96 x 64 luminances pixel by pixel, stall ends
+  and the display RAM. Extra mode `oracle-lcd=RULES` turns PokeMini's LCD
+  rules on one by one (`PM_LCD_PM_*` in `lcd.h`) to size each departure.
 - `expected.txt`: program name, image digest prefix, trace sha256.
 
 ## Result (45 programs, 2026-12-25)
@@ -78,3 +97,48 @@ Differences in `exact` mode come from two PokeMini approximations:
   This is the whole difference of timers 1-3 at oscillator 1 rates (max
   47,255 clocks at prescaler 7 with preset changes, where PokeMini drops
   most of 4096 clocks per period).
+
+## PRC and LCD result (47 video programs, 2026-12-25)
+
+| mode | PRC reads | LCD reads | PRC flags $03/$04 | copies (bytes) | frames (pixels) | display RAM | stall ends |
+|---|---|---|---|---|---|---|---|
+| `oracle` | 483,208 / 483,208 | 44,546 / 44,546 | 506 paired, 0 unpaired, all on the same clock | 170 / 170 equal (130,560 bytes) | 759 / 759 equal (4,663,296 pixels, max error 0) | 55,836 / 55,836 | 167 paired, error 0 |
+| `oracle-rates` | 472,589 | 5,111 | 414 paired (max 111,154, mean 1,308 for $03); 92 $04 only in PokeMini | all equal | 19 differ, 58,400 pixels, max 234 | 1,054 differ | 165 paired, max 1,710, mean 1,689 |
+| `exact` | 177,249 | 5,111 | 413 paired ($03 max 110,429, mean 3,805); 93 + 1 unpaired | all equal (bytes); clock max 110,429 | 53 differ, 178,208 pixels, max 234 | 1,054 differ | not comparable: the stages fire at other clocks |
+
+Copies are byte-exact in every mode: the map, sprite and copy stages
+follow pm-dev-docs and PokeMini alike. Every other difference is one of
+these departures, where relift follows pm-dev-docs PM_PRC or the Epson
+SED1565 datasheet (the chip pm-dev-docs LCD_Controller names) and
+PokeMini does not; neither has a published hardware recording behind it,
+so each id is marked partial in `docs/coverage/pokemini/notes.tsv`:
+
+- Frame length: pm-dev-docs 55,638 clocks (its own timer reading between
+  copy interrupts); PokeMini 65 × 2^24 / 19,622 = 55,576.4, 61.6 clocks a
+  frame shorter. This is the `exact` vs `oracle-rates` difference (PRC_CNT
+  reads, interrupt clocks).
+- Stall: pm-dev-docs halts the CPU to count $03 of the next frame (44
+  counts with render, 11 with copy only); PokeMini to the frame end in
+  32-clock steps: relift's stall ends 1,689 clocks later on average (max
+  1,710).
+- Power-on divider: PokeMini divides by 2 until PRC_RATE is first written
+  while PRC_RATE reads 7 (/8 in pm-dev-docs): 92 extra $04 interrupts, one
+  a program, and the divider position after.
+- LCD status: datasheet BUSY, ADC, ON/OFF, RESET; PokeMini $40 | on << 5:
+  39,418 of 44,546 LCD reads.
+- LCD data read: datasheet bus holder; PokeMini's dummy-read rule: 17
+  reads.
+- Reset command: the datasheet keeps display on, ADC, reverse, all on and
+  bias; PokeMini clears them: 2,565 reads, 4 frames (24,576 pixels, max
+  234), 1,054 display RAM bytes.
+- Reverse common scan with a start line: 3 frames, 9,216 pixels, max 71.
+- Power control below 7 blanks the panel (datasheet); PokeMini ignores it:
+  3 frames, 9,216 pixels, max 71.
+- Static indicator $AD is two bytes (datasheet); one in PokeMini: 4
+  frames, 32 pixels, max 24.
+- Power-on contrast $20 (datasheet) vs $1F: not observable, the FreeBIOS
+  sets $1F before the cartridge runs.
+
+The panel's luminance (the levels of each contrast value and the blend
+of the last four refreshes) has no published hardware data and follows
+PokeMini's analog output; it matches exactly in `oracle` mode.

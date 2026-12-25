@@ -82,10 +82,10 @@ TEST(open_bus_and_later_registers)
     CHECK_EQ(pokemini_io_read(&m, 0x03, 1), 0x5A);
     CHECK_EQ(pokemini_io_read(&m, 0x1E, 1), 0x5A);
     CHECK_EQ(pokemini_io_read(&m, 0x90, 1), 0x5A);
-    CHECK_EQ(pokemini_io_class(0x80), POKEMINI_IO_LATER);
-    pokemini_io_write(&m, 0x80, 0x0A, 2);
-    CHECK_EQ(pokemini_io_read(&m, 0x80, 3), 0x0A);
-    CHECK_EQ(m.unhandled[0x80], 2u);
+    CHECK_EQ(pokemini_io_class(0x70), POKEMINI_IO_LATER);
+    pokemini_io_write(&m, 0x70, 0x0A, 2);
+    CHECK_EQ(pokemini_io_read(&m, 0x70, 3), 0x0A);
+    CHECK_EQ(m.unhandled[0x70], 2u);
     pokemini_io_write(&m, 0x03, 0x77, 4);
     CHECK_EQ(pokemini_io_read(&m, 0x03, 5), 0x5A);
 }

@@ -14,6 +14,7 @@ def report(lines, programs):
     reads = defaultdict(lambda: defaultdict(int))
     flags = defaultdict(lambda: defaultdict(float))
     entries = defaultdict(int)
+    video = defaultdict(lambda: defaultdict(float))
     for line in lines:
         kv = dict(FIELD.findall(line))
         if line.startswith("reads class="):
@@ -25,6 +26,18 @@ def report(lines, programs):
                 f[k] += int(kv[k])
             f["max"] = max(f["max"], int(kv["max-error"]))
             f["sum"] += float(kv["mean-error"]) * int(kv["paired"])
+        elif line.startswith("video "):
+            what = line.split()[1]
+            v = video[what]
+            for k, val in kv.items():
+                if k.startswith("max-error") or k == "clock-max-error":
+                    v[k] = max(v[k], float(val))
+                elif k == "clock-mean-error":
+                    v["clock-sum"] += float(val) * int(kv["compared"])
+                elif k == "mean-error":
+                    v["sum"] += float(val) * int(kv["paired"])
+                else:
+                    v[k] += float(val)
         elif line.startswith("entries "):
             for k in ("compared", "equal", "group-order", "latched-early", "other"):
                 entries[k] += int(kv[k])
@@ -40,6 +53,13 @@ def report(lines, programs):
         print(f"{name}\t{int(f['oracle'])}\t{int(f['ours'])}\t{int(f['paired'])}\t{int(f['exact'])}\t"
               f"{int(f['max'])}\t{mean:.2f}\t{int(f['only-oracle'])}\t{int(f['only-ours'])}")
     print("entries\t" + "\t".join(f"{k}={v}" for k, v in entries.items()))
+    for what in sorted(video):
+        v = dict(video[what])
+        if "clock-sum" in v:
+            v["clock-mean-error"] = v.pop("clock-sum") / v["compared"] if v["compared"] else 0.0
+        if "sum" in v:
+            v["mean-error"] = v.pop("sum") / v["paired"] if v["paired"] else 0.0
+        print(f"video {what}\t" + "\t".join(f"{k}={int(x) if x == int(x) else round(x, 2)}" for k, x in v.items()))
 
 
 def main():

@@ -1,0 +1,41 @@
+# title: Pokémon Mini video: the program rendering chip's stages, timing and interrupts, and the LCD controller's commands, display RAM and panel
+# source: pm-dev-docs PM_PRC and LCD_Controller (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25), Epson SED1565 Series datasheet Rev. 1.2 (https://www.displayfuture.com/Display/datasheet/controller/SED1565.pdf, sha256 2b3d77ac31798bd5143324987e87509c525fe22eba17795cc6e134af407ef9af; retrieved 2026-12-25), the chip pm-dev-docs names; facts only
+# scope: Every PRC stage and timing rule pm-dev-docs PM_PRC describes, and every command of the datasheet's command table (Table 16), the status read, the data read and write, the display data RAM and the panel output. The PRC and LCD registers themselves are rows of io.tsv.
+id	name	group
+prc.counter	PRC_CNT counts $01 to $41, 65 counts a frame	PRC
+prc.frame	Frame length (55638 oscillator 1 clocks)	PRC
+prc.divider	Frame divider: rate 0-7 divides by 3, 6, 9, 12, 2, 4, 6, 8; position in PRC_RATE bits 7-4	PRC
+prc.map	Map stage: four map sizes, tile map at $1360, tile base, vertical strips	PRC
+prc.scroll	Map scroll, checked against the map size when written	PRC
+prc.invert	Map invert	PRC
+prc.sprites	Sprite stage: 24 sprites of 16 x 16, mask and graphic tiles, drawn 23 to 0	PRC
+prc.sprite-flags	Sprite flip, vertical flip and invert	PRC
+prc.copy	Frame copy of $1000-$12FF to the LCD controller	PRC
+prc.stall	CPU stall while the stages run (44 counts with render, 11 copy only)	PRC
+prc.irq-copy	Interrupt $03 when the frame is copied	PRC
+prc.irq-frame	Interrupt $04 at the end of each frame the divider selects	PRC
+cmd:0xAE	Display on/off	LCD controller
+cmd:0x40	Display start line set	LCD controller
+cmd:0xB0	Page address set (pages 0-8)	LCD controller
+cmd:0x10	Column address set, high nibble	LCD controller
+cmd:0x00	Column address set, low nibble	LCD controller
+lcd.status	Status read (BUSY, ADC, ON/OFF, RESET)	LCD controller
+lcd.write	Display data write	LCD controller
+lcd.read	Display data read through the bus holder	LCD controller
+cmd:0xA0	ADC select (segment direction)	LCD controller
+cmd:0xA6	Display normal/reverse	LCD controller
+cmd:0xA4	Display all points on/off	LCD controller
+cmd:0xA2	LCD bias set	LCD controller
+cmd:0xE0	Read/modify/write	LCD controller
+cmd:0xEE	End	LCD controller
+cmd:0xE2	Reset	LCD controller
+cmd:0xC0	Common output mode select	LCD controller
+cmd:0x28	Power control set	LCD controller
+cmd:0x20	V5 voltage regulator internal resistor ratio set	LCD controller
+cmd:0x81	Electronic volume mode set and register set (contrast)	LCD controller
+cmd:0xAC	Static indicator on/off and register set	LCD controller
+lcd.power-save	Power saver (display off with all points on)	LCD controller
+cmd:0xE3	NOP	LCD controller
+cmd:0xF0	Test	LCD controller
+lcd.ram	Display data RAM, 132 x 65	LCD controller
+lcd.panel	Panel: the 96 x 64 window as luminance, blended over four refreshes	LCD controller
