@@ -203,6 +203,7 @@ SID_CHIPS_INC := $(CORE_INC) -Ichips/sid
 VIA_CHIPS_INC := $(CORE_INC) -Ichips/via6522
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
+ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ithird_party/emu2149
 SEGACD_INC := $(CORE_INC) -Iguests/segacd
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
@@ -268,6 +269,7 @@ SID_CHIPS_SRCS := $(wildcard chips/sid/*.c)
 VIA_CHIPS_SRCS := $(wildcard chips/via6522/*.c)
 VIC2_CHIPS_SRCS := $(wildcard chips/vic2/*.c)
 MFP_CHIPS_SRCS := $(wildcard chips/mfp68901/*.c)
+ATARIST_SRCS := $(wildcard guests/atarist/*.c) third_party/emu2149/emu2149.c
 SEGACD_SRCS := $(wildcard guests/segacd/*.c)
 X86_SRCS := $(wildcard cpus/x86/*.c)
 X64_SRCS := $(wildcard cpus/x64/*.c)
@@ -307,6 +309,7 @@ SID_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/sid/*.h)
 VIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/via6522/*.h)
 VIC2_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/vic2/*.h)
 MFP_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mfp68901/*.h)
+ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h third_party/emu2149/*.h)
 SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
@@ -448,6 +451,7 @@ SID_CHIPS_TEST_SRCS := $(wildcard chips/sid/tests/*.c)
 VIA_CHIPS_TEST_SRCS := $(wildcard chips/via6522/tests/*.c)
 VIC2_CHIPS_TEST_SRCS := $(wildcard chips/vic2/tests/*.c)
 MFP_CHIPS_TEST_SRCS := $(wildcard chips/mfp68901/tests/*.c)
+ATARIST_TEST_SRCS := $(wildcard guests/atarist/tests/*.c)
 SEGACD_TEST_SRCS := $(wildcard guests/segacd/tests/*.c)
 X86_TEST_SRCS := $(wildcard cpus/x86/tests/*.c)
 X64_TEST_SRCS := $(wildcard cpus/x64/tests/*.c)
@@ -541,6 +545,7 @@ SID_CHIPS_OBJS := $(call obj,$(SID_CHIPS_SRCS))
 VIA_CHIPS_OBJS := $(call obj,$(VIA_CHIPS_SRCS))
 VIC2_CHIPS_OBJS := $(call obj,$(VIC2_CHIPS_SRCS))
 MFP_CHIPS_OBJS := $(call obj,$(MFP_CHIPS_SRCS))
+ATARIST_OBJS := $(call obj,$(ATARIST_SRCS))
 SEGACD_OBJS := $(call obj,$(SEGACD_SRCS))
 X86_OBJS := $(call obj,$(X86_SRCS))
 X64_OBJS := $(call obj,$(X64_SRCS))
@@ -659,6 +664,7 @@ SID_CHIPS_TEST_OBJS := $(call obj,$(SID_CHIPS_TEST_SRCS))
 VIA_CHIPS_TEST_OBJS := $(call obj,$(VIA_CHIPS_TEST_SRCS))
 VIC2_CHIPS_TEST_OBJS := $(call obj,$(VIC2_CHIPS_TEST_SRCS))
 MFP_CHIPS_TEST_OBJS := $(call obj,$(MFP_CHIPS_TEST_SRCS))
+ATARIST_TEST_OBJS := $(call obj,$(ATARIST_TEST_SRCS))
 SEGACD_TEST_OBJS := $(call obj,$(SEGACD_TEST_SRCS))
 X86_TEST_OBJS := $(call obj,$(X86_TEST_SRCS))
 X64_TEST_OBJS := $(call obj,$(X64_TEST_SRCS))
@@ -714,6 +720,7 @@ SID_CHIPS_LIB := $(BUILD)/librelift_chips_sid.a
 VIA_CHIPS_LIB := $(BUILD)/librelift_chips_via6522.a
 VIC2_CHIPS_LIB := $(BUILD)/librelift_chips_vic2.a
 MFP_CHIPS_LIB := $(BUILD)/librelift_chips_mfp68901.a
+ATARIST_LIB := $(BUILD)/librelift_atarist.a
 SEGACD_LIB := $(BUILD)/librelift_segacd.a
 X86_LIB := $(BUILD)/librelift_x86.a
 X64_LIB := $(BUILD)/librelift_x64.a
@@ -790,6 +797,7 @@ SID_CHIPS_TESTS := $(BUILD)/sid_chips_tests
 VIA_CHIPS_TESTS := $(BUILD)/via6522_tests
 VIC2_CHIPS_TESTS := $(BUILD)/vic2_chips_tests
 MFP_CHIPS_TESTS := $(BUILD)/mfp68901_chips_tests
+ATARIST_TESTS := $(BUILD)/atarist_tests
 SEGACD_TESTS := $(BUILD)/segacd_tests
 X86_TESTS := $(BUILD)/x86_tests
 X64_TESTS := $(BUILD)/x64_tests
@@ -870,6 +878,7 @@ TESTS += $(SID_CHIPS_TESTS)
 TESTS += $(VIA_CHIPS_TESTS)
 TESTS += $(VIC2_CHIPS_TESTS)
 TESTS += $(MFP_CHIPS_TESTS)
+TESTS += $(ATARIST_TESTS)
 TESTS += $(SEGACD_TESTS)
 CRASH_OBJS := $(call obj,core/crash.c core/crash_posix.c core/crash_win.c) $(FIBER_OBJS)
 CRASH_TEST_OBJS := $(call obj,core/tests/crash/crash_test.c)
@@ -936,6 +945,7 @@ all: $(SID_CHIPS_LIB)
 all: $(VIA_CHIPS_LIB)
 all: $(VIC2_CHIPS_LIB)
 all: $(MFP_CHIPS_LIB)
+all: $(ATARIST_LIB)
 all: $(SEGACD_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
@@ -972,6 +982,7 @@ libs: $(SID_CHIPS_LIB)
 libs: $(VIA_CHIPS_LIB)
 libs: $(VIC2_CHIPS_LIB)
 libs: $(MFP_CHIPS_LIB)
+libs: $(ATARIST_LIB)
 libs: $(SEGACD_LIB)
 portable: $(PORTABLE)
 
@@ -1113,6 +1124,9 @@ $(VIC2_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(VIC2_CHIPS_HDRS)
 $(MFP_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(MFP_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MFP_CHIPS_INC) $(CFLAGS) -c $< -o $@
+$(filter-out $(BUILD)/obj/third_party/%,$(ATARIST_OBJS)): $(BUILD)/obj/%.o: %.c $(ATARIST_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ATARIST_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -1227,6 +1241,9 @@ $(VIC2_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VIC2_CHIPS_HDRS) $(RUNNER_HDRS)
 $(MFP_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MFP_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MFP_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(ATARIST_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ATARIST_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ATARIST_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARI_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1650,6 +1667,9 @@ $(VIA_CHIPS_LIB): $(VIA_CHIPS_OBJS)
 $(MFP_CHIPS_LIB): $(MFP_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(ATARIST_LIB): $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(VIC2_CHIPS_LIB): $(VIC2_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1782,6 +1802,7 @@ $(SID_CHIPS_TESTS): $(SID_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SID_CHI
 $(VIA_CHIPS_TESTS): $(VIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIA_CHIPS_OBJS)
 $(VIC2_CHIPS_TESTS): $(VIC2_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIC2_CHIPS_OBJS)
 $(MFP_CHIPS_TESTS): $(MFP_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MFP_CHIPS_OBJS)
+$(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
 $(A8_TESTS): $(A8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A8_OBJS) $(ATARI_CHIPS_OBJS) $(MOS6502_OBJS)
 $(PC98_TESTS): $(PC98_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PC98_OBJS) $(INTEL_CHIPS_OBJS)
@@ -2057,6 +2078,7 @@ TEST_RUN += $(SID_CHIPS_TESTS)
 TEST_RUN += $(VIA_CHIPS_TESTS)
 TEST_RUN += $(VIC2_CHIPS_TESTS)
 TEST_RUN += $(MFP_CHIPS_TESTS)
+TEST_RUN += $(ATARIST_TESTS)
 TEST_RUN += $(SEGACD_TESTS)
 
 TEST_READ_ONLY_CWD := sh core/tests/read-only-cwd.sh
@@ -2138,6 +2160,9 @@ test-vic2: $(VIC2_CHIPS_TESTS)
 .PHONY: test-mfp68901
 test-mfp68901: $(MFP_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(MFP_CHIPS_TESTS))"
+.PHONY: test-atarist
+test-atarist: $(ATARIST_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(ATARIST_TESTS))"
 .PHONY: test-atari-chips
 test-atari-chips: $(ATARI_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(ATARI_CHIPS_TESTS))"
