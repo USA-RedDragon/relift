@@ -152,8 +152,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
 {
     uint8_t *f = mem + frame;
     memset(f, 0, PPC_FRAME_BYTES);
-    int32_t head[3] = { sig, 0, p->code };
-    lx_fill_siginfo(f + PPC_FRAME_INFO, head, (uint32_t)p->pid, p->uid);
+    lx_pending_siginfo(p, sig, f + PPC_FRAME_INFO);
     uint8_t *uc = f + PPC_FRAME_UC;
     int32_t ss_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
     put32(uc + PPC_UC_STACK, (uint32_t)lx_cur()->altstack_sp);

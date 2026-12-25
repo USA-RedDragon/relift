@@ -93,6 +93,7 @@ void lx_threads_fork(int step)
         me->main = true;
         for (int s = 0; s <= L_NSIG; s++)
             me->pending[s].queued = false;
+        lx_signal_fork_child();
         lx.threads = me;
         lx.live = 1;
         break;

@@ -318,10 +318,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
         wr32(f + 8, (uint32_t)(frame + RT_INFO));
         wr32(f + 12, (uint32_t)(frame + RT_UC));
         uint8_t *info = f + RT_INFO;
-        int32_t si[3] = { sig, 0, p->code };
-        memcpy(info, si, 12);
-        wr32(info + 12, (uint32_t)p->pid);
-        wr32(info + 16, p->uid);
+        lx_pending_siginfo(p, sig, info);
         uint8_t *uc = f + RT_UC;
         int32_t ss_flags = lx_cur()->on_altstack ? L_SS_ONSTACK : (lx_cur()->altstack_size ? 0 : L_SS_DISABLE);
         wr32(uc + I386_UC_STACK, (uint32_t)lx_cur()->altstack_sp);

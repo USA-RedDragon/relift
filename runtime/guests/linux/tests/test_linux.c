@@ -871,7 +871,7 @@ static void *disarm_main(void *arg)
     (void)arg;
     uint64_t a[6] = { 0, 0x401000, 0x401100, 0, 0, 0 };
     lx_timer_call(NR_setitimer)(g_disarm.c, rl_mem_base(), a);
-    g_disarm.queued = __atomic_load_n(&g_disarm.t->pending[L_SIGALRM].queued, __ATOMIC_ACQUIRE);
+    g_disarm.queued = lx_signal_queued_for(g_disarm.t, L_SIGALRM);
     return NULL;
 }
 
@@ -901,7 +901,9 @@ TEST(a_timer_that_fired_has_queued_its_signal_when_setitimer_returns)
     } while ((old[2] || old[3]) && ++tries < 20);
     CHECK(tries < 20);
     CHECK(g_disarm.queued);
-    lx_cur()->pending[L_SIGALRM].queued = false;
+    int32_t head[3], from;
+    uint32_t uid;
+    CHECK_EQ(lx_signal_take(1ull << (L_SIGALRM - 1), head, &from, &uid), L_SIGALRM);
     lx_cur()->blocked &= ~(1ull << (L_SIGALRM - 1));
 }
 

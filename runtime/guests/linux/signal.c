@@ -7,7 +7,9 @@
  * the handler returns to its restorer.
  *
  * A signal comes from kill, tkill or tgkill on the process, or from a write
- * to a closed pipe. A fault in guest code (a bad address, an undefined
+ * to a closed pipe. One sent to the process while every thread blocks it
+ * waits in the process's own queue, where any thread that unblocks it or
+ * takes it (rt_sigtimedwait, a signalfd read) finds it. A fault in guest code (a bad address, an undefined
  * instruction) is not delivered to the guest's handlers: it stops the
  * program with a report. The pc in the context a handler sees is the one
  * after the svc that delivered it, and a handler that changes it continues
@@ -23,21 +25,136 @@
 
 static uint64_t bit(int sig) { return 1ull << (sig - 1); }
 
+/** @brief Signals sent to the process that every thread blocked, by number; g_shared_lock guards them. */
+static lx_pending_sig g_shared[L_NSIG + 1];
+static lx_mutex g_shared_lock = LX_MUTEX_INIT;
+/** @brief How many signals were made pending, for lx_signal_seq. */
+static uint64_t g_seq;
+
+uint64_t lx_signal_seq(void) { return __atomic_load_n(&g_seq, __ATOMIC_ACQUIRE); }
+
+static void posted(void) { __atomic_add_fetch(&g_seq, 1, __ATOMIC_ACQ_REL); }
+
+static bool shared_queued(int s) { return __atomic_load_n(&g_shared[s].queued, __ATOMIC_ACQUIRE); }
+
+/** @brief Queues sig on the process and wakes every thread (with lx_big held). */
+static void post_shared(int sig, int32_t code, int32_t pid, uint32_t uid)
+{
+    lx_mutex_lock(&g_shared_lock);
+    g_shared[sig] = (lx_pending_sig){ .code = code, .pid = pid, .uid = uid, .queued = false };
+    __atomic_store_n(&g_shared[sig].queued, true, __ATOMIC_RELEASE);
+    lx_mutex_unlock(&g_shared_lock);
+    posted();
+    for (lx_thread *t = lx.threads; t; t = t->next)
+        if (t->waker) {
+            rl_preempt_request(t->rt->ctx);
+            hio_waker_kick(t->waker);
+        }
+}
+
+/** @brief Takes the process's queued sig into *p: false when another thread took it first. */
+static bool take_shared(int sig, lx_pending_sig *p)
+{
+    lx_mutex_lock(&g_shared_lock);
+    bool had = g_shared[sig].queued;
+    if (had) {
+        *p = g_shared[sig];
+        g_shared[sig].queued = false;
+    }
+    lx_mutex_unlock(&g_shared_lock);
+    return had;
+}
+
+void lx_signal_fork_child(void)
+{
+    static const lx_mutex fresh = LX_MUTEX_INIT;
+    g_shared_lock = fresh;
+    memset(g_shared, 0, sizeof g_shared);
+}
+
 static uint64_t unblockable(void) { return bit(L_SIGKILL) | bit(L_SIGSTOP); }
 
 void lx_signal_init(void)
 {
     memset(lx.sig, 0, sizeof lx.sig);
+    memset(g_shared, 0, sizeof g_shared);
 }
 
 static void raise_on(lx_thread *t, int sig, int32_t code)
 {
     t->pending[sig] = (lx_pending_sig){ .code = code, .pid = lx.pid, .uid = hio_uid(), .queued = false };
     __atomic_store_n(&t->pending[sig].queued, true, __ATOMIC_RELEASE);
+    posted();
     if (t != lx_cur()) {
         rl_preempt_request(t->rt->ctx);
         lx_thread_kick(t);
     }
+}
+
+void lx_pending_siginfo(const lx_pending_sig *p, int sig, uint8_t info[L_SIGINFO_BYTES])
+{
+    if (p->full) {
+        memcpy(info, p->info, L_SIGINFO_BYTES);
+        uint32_t s = lx_g32((uint32_t)sig);
+        memcpy(info, &s, 4);
+        return;
+    }
+    memset(info, 0, L_SIGINFO_BYTES);
+    int32_t head[3] = { sig, 0, p->code };
+    lx_fill_siginfo(info, head, (uint32_t)p->pid, p->uid);
+}
+
+static void post_full(int sig, lx_thread *t, const lx_pending_sig *q)
+{
+    lx_mutex_lock(&lx_big);
+    lx_thread *pick = t;
+    if (!pick)
+        for (lx_thread *x = lx.threads; x; x = x->next)
+            if (!(x->blocked & bit(sig))) {
+                pick = x;
+                break;
+            }
+    lx_thread *any = lx.threads;
+    if (pick) {
+        pick->pending[sig] = *q;
+        pick->pending[sig].queued = false;
+        __atomic_store_n(&pick->pending[sig].queued, true, __ATOMIC_RELEASE);
+        posted();
+    } else {
+        lx_mutex_lock(&g_shared_lock);
+        g_shared[sig] = *q;
+        g_shared[sig].queued = false;
+        __atomic_store_n(&g_shared[sig].queued, true, __ATOMIC_RELEASE);
+        lx_mutex_unlock(&g_shared_lock);
+        posted();
+        for (lx_thread *x = lx.threads; x; x = x->next)
+            if (x->waker) {
+                rl_preempt_request(x->rt->ctx);
+                hio_waker_kick(x->waker);
+            }
+    }
+    lx_mutex_unlock(&lx_big);
+    if (pick) {
+        rl_preempt_request(pick->rt->ctx);
+        lx_thread_kick(pick);
+    } else if (any) {
+        lx_thread_kick(any);
+    }
+}
+
+void lx_signal_post_info(lx_thread *t, int sig, const uint8_t info[L_SIGINFO_BYTES])
+{
+    if (sig < 1 || sig > L_NSIG)
+        return;
+    lx_pending_sig q = { .full = true };
+    memcpy(q.info, info, L_SIGINFO_BYTES);
+    uint32_t w[3], pu[2];
+    memcpy(w, info, 12);
+    memcpy(pu, info + lx_siginfo_union_offset(), 8);
+    q.code = (int32_t)lx_g32(w[2]);
+    q.pid = (int32_t)lx_g32(pu[0]);
+    q.uid = lx_g32(pu[1]);
+    post_full(sig, t, &q);
 }
 
 void lx_signal_post(int sig, int32_t code, int32_t pid, uint32_t uid)
@@ -46,24 +163,25 @@ void lx_signal_post(int sig, int32_t code, int32_t pid, uint32_t uid)
         return;
     lx_mutex_lock(&lx_big);
     lx_thread *pick = NULL;
-    for (lx_thread *t = lx.threads; t; t = t->next) {
-        if (!pick && t->main)
-            pick = t;
+    for (lx_thread *t = lx.threads; t; t = t->next)
         if (!(t->blocked & bit(sig))) {
             pick = t;
             break;
         }
-    }
-    if (!pick)
-        pick = lx.threads;
+    lx_thread *any = lx.threads;
     if (pick) {
         pick->pending[sig] = (lx_pending_sig){ .code = code, .pid = pid, .uid = uid, .queued = false };
         __atomic_store_n(&pick->pending[sig].queued, true, __ATOMIC_RELEASE);
+        posted();
+    } else {
+        post_shared(sig, code, pid, uid);
     }
     lx_mutex_unlock(&lx_big);
     if (pick) {
         rl_preempt_request(pick->rt->ctx);
         lx_thread_kick(pick);
+    } else if (any) {
+        lx_thread_kick(any);
     }
 }
 
@@ -99,13 +217,19 @@ static bool default_ignores(int sig)
 
 static bool default_ignores(int sig);
 
+static bool queued_for(const lx_thread *t, int s)
+{
+    return __atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) || shared_queued(s);
+}
+
+bool lx_signal_queued_for(const lx_thread *t, int sig) { return sig >= 1 && sig <= L_NSIG && queued_for(t, sig); }
+
 static int next_pending(void)
 {
-    /* No call or yield in this scan can rebind the current host thread. */
     lx_thread *t = lx_cur();
     uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)))
+        if (queued_for(t, s) && !(mask & bit(s)))
             return s;
     return 0;
 }
@@ -118,22 +242,95 @@ static bool does_something(int sig)
 
 bool lx_signal_ready(void)
 {
-    /* No call or yield in this scan can rebind the current host thread. */
     lx_thread *t = lx_cur();
     uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s)) && does_something(s))
+        if (queued_for(t, s) && !(mask & bit(s)) && does_something(s))
             return true;
     return false;
 }
 
+static int take_pending(uint64_t mask, lx_pending_sig *out);
+
+int lx_signal_take(uint64_t mask, int32_t head[3], int32_t *pid, uint32_t *uid)
+{
+    lx_pending_sig p;
+    int sig = take_pending(mask, &p);
+    if (!sig)
+        return 0;
+    head[0] = sig;
+    head[1] = 0;
+    head[2] = p.code;
+    *pid = p.pid;
+    *uid = p.uid;
+    return sig;
+}
+
+int lx_signal_take_info(uint64_t mask, uint8_t info[L_SIGINFO_BYTES])
+{
+    lx_pending_sig p;
+    int sig = take_pending(mask, &p);
+    if (sig)
+        lx_pending_siginfo(&p, sig, info);
+    return sig;
+}
+
+static int take_pending(uint64_t mask, lx_pending_sig *out)
+{
+    lx_thread *t = lx_cur();
+    mask &= ~unblockable();
+    lx_pending_sig p;
+    int sig = 0;
+    for (int s = 1; s <= L_NSIG && !sig; s++)
+        if ((mask & bit(s)) && __atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE)) {
+            p = t->pending[s];
+            __atomic_store_n(&t->pending[s].queued, false, __ATOMIC_RELEASE);
+            sig = s;
+        }
+    for (int s = 1; s <= L_NSIG && !sig; s++)
+        if ((mask & bit(s)) && shared_queued(s) && take_shared(s, &p))
+            sig = s;
+    if (sig)
+        *out = p;
+    return sig;
+}
+
+bool lx_signal_pending_in(uint64_t mask)
+{
+    lx_thread *t = lx_cur();
+    mask &= ~unblockable();
+    for (int s = 1; s <= L_NSIG; s++)
+        if ((mask & bit(s)) && queued_for(t, s))
+            return true;
+    return false;
+}
+
+int64_t lx_signal_wait_in(uint64_t mask, int64_t timeout_ns)
+{
+    lx_thread *t = lx_cur();
+    int64_t end = timeout_ns < 0 ? 0 : (int64_t)rl_clock_ns() + timeout_ns;
+    for (;;) {
+        if (lx_signal_pending_in(mask))
+            return 1;
+        if (lx_signal_ready())
+            return -L_EINTR;
+        int64_t left = -1;
+        if (timeout_ns >= 0) {
+            left = end - (int64_t)rl_clock_ns();
+            if (left <= 0)
+                return 0;
+        }
+        if (hio_wait(-1, 0, left, t->waker) == -L_EINTR)
+            hio_waker_clear(t->waker);
+    }
+}
+
 int lx_signal_peek(uint64_t *flags)
 {
-    /* No call or yield in this scan can rebind the current host thread. */
     lx_thread *t = lx_cur();
     uint64_t mask = t->blocked & ~unblockable();
     for (int s = 1; s <= L_NSIG; s++)
-        if (__atomic_load_n(&t->pending[s].queued, __ATOMIC_ACQUIRE) && !(mask & bit(s))) {
+        if (queued_for(t, s) && !(mask & bit(s))) {
             if (!does_something(s))
                 continue;
             if (lx.sig[s].handler == L_SIG_DFL)
@@ -234,9 +431,14 @@ int64_t lx_sigreturn(rl_ctx *c)
  */
 static int take(int sig, lx_pending_sig *p, bool *ignored, rl_ctx *c)
 {
-    *p = lx_cur()->pending[sig];
-    lx_cur()->pending[sig].queued = false;
     *ignored = false;
+    if (__atomic_load_n(&lx_cur()->pending[sig].queued, __ATOMIC_ACQUIRE)) {
+        *p = lx_cur()->pending[sig];
+        lx_cur()->pending[sig].queued = false;
+    } else if (!take_shared(sig, p)) {
+        *ignored = true;
+        return RL_OK;
+    }
     lx_sigaction act = lx.sig[sig];
     if (act.handler == L_SIG_IGN || (act.handler == L_SIG_DFL && default_ignores(sig))) {
         if (act.handler == L_SIG_DFL && (sig == L_SIGSTOP || sig == L_SIGTSTP || sig == L_SIGTTIN || sig == L_SIGTTOU))
@@ -301,8 +503,11 @@ static int64_t sys_rt_sigaction(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 return -L_EFAULT;
         }
         lx.sig[sig] = n;
-        if (n.handler == L_SIG_IGN || (n.handler == L_SIG_DFL && default_ignores(sig)))
+        if (n.handler == L_SIG_IGN || (n.handler == L_SIG_DFL && default_ignores(sig))) {
             lx_cur()->pending[sig].queued = false;
+            lx_pending_sig gone;
+            take_shared(sig, &gone);
+        }
         return 0;
     }
     if (a[2]) {
@@ -352,7 +557,7 @@ static int64_t sys_rt_sigpending(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     uint64_t set = 0;
     for (int s = 1; s <= L_NSIG; s++)
-        if (lx_cur()->pending[s].queued && (lx_cur()->blocked & bit(s)))
+        if (queued_for(lx_cur(), s) && (lx_cur()->blocked & bit(s)))
             set |= bit(s);
     return lx_put_sigset(a[0], set) ? 0 : -L_EFAULT;
 }
@@ -418,7 +623,16 @@ static int64_t sys_kill(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (pid != lx.pid && pid != -1)
         return hio_kill(pid, sig);
-    return send_to(sig ? receiver(sig) : lx_cur(), sig, L_SI_USER);
+    if (!sig)
+        return 0;
+    lx_thread *t = receiver(sig);
+    if (!(t->blocked & bit(sig)))
+        return send_to(t, sig, L_SI_USER);
+    lx_mutex_lock(&lx_big);
+    post_shared(sig, L_SI_USER, lx.pid, hio_uid());
+    lx_mutex_unlock(&lx_big);
+    lx_thread_kick(lx_cur());
+    return 0;
 }
 
 static int64_t sys_tkill(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -445,37 +659,35 @@ static int64_t sys_tgkill(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t sys_rt_sigtimedwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
+    (void)c;
+    (void)mem;
     if (a[3] != L_SIGSET_BYTES)
         return -L_EINVAL;
     uint64_t set;
     if (!lx_get_sigset(a[0], &set))
         return -L_EFAULT;
-    for (;;) {
-        for (int s = 1; s <= L_NSIG; s++)
-            if (lx_cur()->pending[s].queued && (set & bit(s))) {
-                lx_pending_sig p = lx_cur()->pending[s];
-                lx_cur()->pending[s].queued = false;
-                if (a[1]) {
-                    int32_t si[3] = { s, 0, p.code };
-                    if (!lx_put_siginfo(a[1], si, (uint32_t)p.pid, (uint32_t)p.uid))
-                        return -L_EFAULT;
-                }
-                return s;
-            }
-        if (!a[2]) {
-            rl_guest_fatal(c, "signal", "sigwait with no other thread or process to send the signal");
-            return LX_PENDING;
-        }
+    int64_t timeout = -1;
+    if (a[2]) {
         l_timespec ts;
         if (!lx_get_timespec(a[2], &ts))
             return -L_EFAULT;
         if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
             return -L_EINVAL;
-        uint64_t ns = (uint64_t)ts.sec * 1000000000ull + (uint64_t)ts.nsec;
-        if (ns)
-            rl_sleep_ns(ns);
-        (void)mem;
-        return -L_EAGAIN;
+        timeout = ts.sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : ts.sec * 1000000000ll + ts.nsec;
+    }
+    for (;;) {
+        uint8_t info[L_SIGINFO_BYTES];
+        int s = lx_signal_take_info(set, info);
+        if (s) {
+            if (a[1] && !lx_put(a[1], info, sizeof info))
+                return -L_EFAULT;
+            return s;
+        }
+        int64_t w = lx_signal_wait_in(set, timeout);
+        if (w == 0)
+            return -L_EAGAIN;
+        if (w < 0)
+            return -L_EINTR;
     }
 }
 

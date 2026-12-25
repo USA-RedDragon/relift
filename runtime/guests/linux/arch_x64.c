@@ -282,10 +282,7 @@ int lx_arch_frame_build(rl_ctx *c, uint8_t *mem, uint64_t frame, int sig, const 
     wr64(sc + X64_SC_OLDMASK, 0);
     wr64(sc + X64_SC_FPSTATE, fp);
     uint8_t *info = f + X64_FRAME_INFO;
-    int32_t si[4] = { sig, 0, p->code, 0 };
-    memcpy(info, si, 16);
-    wr32(info + 16, (uint32_t)p->pid);
-    wr32(info + 20, p->uid);
+    lx_pending_siginfo(p, sig, info);
     r.r[RL_X64_RSP] = frame;
     r.r[RL_X64_RAX] = 0;
     r.r[RL_X64_RDI] = (uint64_t)sig;

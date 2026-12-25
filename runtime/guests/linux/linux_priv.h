@@ -84,6 +84,10 @@ typedef struct lx_pending_sig {
     uint32_t uid;
     /** @brief Whether the signal is queued. */
     bool queued;
+    /** @brief Whether info holds the whole siginfo (lx_signal_post_info), not just code, pid and uid. */
+    bool full;
+    /** @brief The guest's siginfo in its layout and byte order, when full. */
+    uint8_t info[L_SIGINFO_BYTES];
 } lx_pending_sig;
 
 /** @brief One guest thread: the state the kernel keeps per thread. */
@@ -399,6 +403,39 @@ void lx_thread_kick(lx_thread *t);
 int64_t lx_wait(int h, uint32_t events, int64_t timeout_ns);
 /** @brief Makes a signal pending for the process. */
 void lx_signal_raise(int sig, int32_t code);
+/**
+ * @brief Takes the lowest signal in mask that is pending for the calling
+ * thread, its own first and then the process's: head gets signo, errno 0
+ * and si_code, pid and uid the sender's. The signal number, or 0 when none
+ * is pending. Never waits.
+ */
+int lx_signal_take(uint64_t mask, int32_t head[3], int32_t *pid, uint32_t *uid);
+/** @brief Whether a signal in mask is pending for the calling thread (its own or the process's), without taking it. */
+bool lx_signal_pending_in(uint64_t mask);
+/** @brief As lx_signal_take, with the whole guest siginfo of the signal taken. */
+int lx_signal_take_info(uint64_t mask, uint8_t info[L_SIGINFO_BYTES]);
+/** @brief Whether signal sig is queued for thread t, on t itself or on the process. Callable from any host thread. */
+bool lx_signal_queued_for(const lx_thread *t, int sig);
+/** @brief Counts every signal made pending in the process, blocked or not: a waiter compares it before and after. */
+uint64_t lx_signal_seq(void);
+/**
+ * @brief Waits until a signal in mask is pending for the calling thread (1),
+ * timeout_ns passes (0; negative waits for ever), or another signal becomes
+ * ready that runs a handler or ends the process (-EINTR).
+ */
+int64_t lx_signal_wait_in(uint64_t mask, int64_t timeout_ns);
+/**
+ * @brief Queues signal sig with a whole siginfo: info is the guest's 128
+ * bytes in its layout and byte order (si_signo is set to sig). t is the
+ * thread it is sent to, NULL for the process (any thread that does not block
+ * it, else the process's queue). Callable from any host thread; it takes
+ * its own locks and wakes the receiver.
+ */
+void lx_signal_post_info(lx_thread *t, int sig, const uint8_t info[L_SIGINFO_BYTES]);
+/** @brief The guest siginfo of a pending signal p of number sig, in the guest's layout and byte order. */
+void lx_pending_siginfo(const lx_pending_sig *p, int sig, uint8_t info[L_SIGINFO_BYTES]);
+/** @brief In a forked child: the process's queued signals are not inherited. */
+void lx_signal_fork_child(void);
 /** @brief Sets the signals' initial state. */
 void lx_signal_init(void);
 
