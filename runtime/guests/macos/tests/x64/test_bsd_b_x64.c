@@ -1,0 +1,95 @@
+/**
+ * @file test_bsd_b_x64.c
+ * @brief bsd_b_cases.h's scenarios through the x86_64 layer's `syscall` (class 2, arguments in RDI, RSI, RDX, R10, R8,
+ * R9, the errno in RAX with the carry set): the same assertions tests/oracle/bsd_b_oracle.c checks on the Mac.
+ */
+#include "../bsd_b_cases.h"
+#include "mac_priv.h"
+#include "mach_ipc.h"
+#include "runner.h"
+
+#if defined(__APPLE__)
+#define BT_LINK_MODES true
+#else
+#define BT_LINK_MODES false
+#endif
+
+#include <string.h>
+#include <unistd.h>
+
+#define BT_ARENA 0x320000000ull
+#define BT_ARENA_SIZE 0x100000ull
+
+static const rl_guest_desc bt_guest = {
+    .name = "macos-x64-bsd-b",
+    .page_size = MAC_PAGE,
+    .address_bits = MAC_VA_BITS,
+    .tick_hz = 1000000000,
+};
+
+static rl_ctx *bt_ctx;
+static uint64_t bt_next;
+
+static int64_t trap_sys(uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    rl_ctx *c = bt_ctx;
+    c->r[RL_X64_RDI] = a0;
+    c->r[RL_X64_RSI] = a1;
+    c->r[RL_X64_RDX] = a2;
+    c->r[RL_X64_R10] = a3;
+    c->r[RL_X64_R8] = a4;
+    c->r[RL_X64_R9] = a5;
+    c->r[RL_X64_RAX] = 0x2000000u | nr;
+    c->cf = 0;
+    if (rl_x64_trap(c, mac.vm.base, RL_X64_TRAP_SYSCALL) != RL_OK)
+        return -1000;
+    return c->cf ? -(int64_t)c->r[RL_X64_RAX] : (int64_t)c->r[RL_X64_RAX];
+}
+
+static uint64_t trap_mem(uint64_t n)
+{
+    uint64_t at = bt_next;
+    bt_next += (n + 15) & ~15ull;
+    return bt_next > BT_ARENA + BT_ARENA_SIZE ? 0 : at;
+}
+
+static void trap_put(uint64_t at, const void *src, uint64_t n) { rl_vm_kernel_write(&mac.vm, at, src, n); }
+
+static void trap_get(void *dst, uint64_t at, uint64_t n) { rl_vm_kernel_read(&mac.vm, dst, at, n); }
+
+static void run(void (*scenario)(bt_env *))
+{
+    rl_units_reset();
+    memset(&mac, 0, sizeof mac);
+    mac.heap_next = MAC_HEAP_LO;
+    mac_ipc_reset();
+    for (int i = 0; i < 3; i++)
+        mac.fds[i] = (mac_fd){ .used = true, .host = i };
+    CHECK_EQ(rl_core_init(&bt_guest, rl_x64_cpu()), 0);
+    static const uint16_t used[3] = { MAC_SLOT_LO, MAC_SLOT_NANO, MAC_SLOT_HI };
+    CHECK_EQ(rl_vm_init_size(&mac.vm, 4ull << RL_SLOT_SHIFT, 0), 0);
+    CHECK_EQ(rl_vm_slots_init(&mac.vm, used, 3), 0);
+    rl_set_mem_base(mac.vm.base);
+    mac_commpage();
+    mac_x64_install();
+    CHECK_EQ(rl_vm_set(&mac.vm, BT_ARENA, BT_ARENA_SIZE, RL_VM_RW, 1, RL_VM_FRESH), 0);
+    bt_next = BT_ARENA;
+    static const rl_macos_program bt_prog = { .name = "bsd-b", .exec_path = "/relift-bsd-b-test-exec" };
+    if (!mac.prog)
+        mac.prog = &bt_prog;
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    bt_ctx = t->ctx;
+    char dir[1024];
+    CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES };
+    scenario(&e);
+    CHECK_EQ(e.failures, 0);
+    rmdir(dir);
+    rl_thread_free(t);
+    rl_vm_destroy(&mac.vm);
+    rl_units_reset();
+}
+
+TEST(bsd_b_at_calls_answer_as_the_mac_kernel_through_syscall) { run(bt_at_calls); }
+TEST(bsd_b_at_lookup_flags_answer_as_the_mac_kernel_through_syscall) { run(bt_at_flags); }

@@ -19,6 +19,8 @@ bsd-syscalls	partial	427	Only the dyld shared cache's file id is answered; any o
 bsd-syscalls	partial	483	Only the check operation is answered.
 bsd-syscalls	partial	515	Returns 0 at once and does not wait.
 bsd-syscalls	partial	516	Returns 0 and wakes no one.
+bsd-syscalls	partial	467	On Linux and Android hosts a symbolic link has no mode of its own: changing one (AT_SYMLINK_NOFOLLOW or AT_SYMLINK_NOFOLLOW_ANY on a link) answers EOPNOTSUPP; every other form is the Mac's. On Windows hosts only the owner write bit is kept, and only relative to the working directory or a descriptor the layer opened by path.
+bsd-syscalls	partial	364 468 473 474 488 553 554	On Windows hosts: no Unix owners (a change answers EPERM, as for a process that is not root), no symbolic links, no FIFOs and no exchanging rename (ENOSYS, named). Linux, Android and macOS hosts answer as the Mac.
 mach-traps	partial	12	Answers success and leaves the pages mapped.
 mach-traps	partial	35	Answers success and wakes no thread.
 mach-traps	partial	47	Only a send and receive to a kernel port (task, thread, host, clock, semaphore) is answered (mig.c); a message to a port a task receives on is MACH_SEND_INVALID_DEST.

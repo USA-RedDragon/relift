@@ -3,7 +3,8 @@
  * @brief mhost.h on Windows, over the CRT's descriptor calls (core/hostio_win.h): files open, read, write, seek and
  * stat relative to the working directory. What Windows does not give the layer yet answers ENOSYS and is named
  * (mh_unsupported): opening relative to another directory, fchdir, descriptor paths, the volume list, directory
- * entries and the process's Unix identity. No Mac system call exists here, so every mh_native_* call answers
+ * entries, the process's Unix identity, symbolic links, FIFOs and an exchanging rename. A file has no Unix owner, so
+ * chown answers what xnu answers a process that is not root: success when it changes nothing, else EPERM. No Mac system call exists here, so every mh_native_* call answers
  * MH_NOT_NATIVE.
  */
 #if defined(_WIN32)
@@ -11,6 +12,7 @@
 #include "mac_priv.h"
 #include "mhost.h"
 
+#include <direct.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <io.h>
@@ -241,6 +243,116 @@ int64_t mh_native_getdirentries(int fd, void *buf, size_t size, int64_t *base)
     (void)size;
     (void)base;
     return MH_NOT_NATIVE;
+}
+
+int64_t mh_pwrite(int fd, const void *buf, size_t n, uint64_t off)
+{
+    int64_t k = rl_io_at(fd, (void *)buf, n, (int64_t)off, 1);
+    return k < 0 ? fail() : k;
+}
+
+int64_t mh_rename(int fromdir, const char *from, int todir, const char *to, uint32_t flags)
+{
+    if (fromdir != MH_CWD || todir != MH_CWD)
+        return mh_unsupported("rename relative to a directory descriptor");
+    if (flags & MH_RENAME_SWAP)
+        return mh_unsupported("renameatx_np with RENAME_SWAP");
+    DWORD how = flags & MH_RENAME_EXCL ? 0 : MOVEFILE_REPLACE_EXISTING;
+    if (MoveFileExA(from, to, how))
+        return 0;
+    DWORD e = GetLastError();
+    return e == ERROR_ALREADY_EXISTS || e == ERROR_FILE_EXISTS ? -17 : e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? -2 : -13;
+}
+
+int64_t mh_chmod(int dir, const char *path, uint32_t mode, bool nofollow)
+{
+    (void)nofollow;
+    if (dir != MH_CWD)
+        return mh_unsupported("chmod relative to a directory descriptor");
+    return _chmod(path, (mode & 0200) ? (_S_IREAD | _S_IWRITE) : _S_IREAD) == 0 ? 0 : fail();
+}
+
+int64_t mh_fchmod(int fd, uint32_t mode)
+{
+    (void)fd;
+    (void)mode;
+    return mh_unsupported("fchmod");
+}
+
+int64_t mh_chown(int dir, const char *path, uint32_t uid, uint32_t gid, bool nofollow)
+{
+    (void)nofollow;
+    if (dir != MH_CWD)
+        return mh_unsupported("chown relative to a directory descriptor");
+    struct _stat64 s;
+    if (_stat64(path, &s) != 0)
+        return fail();
+    return uid == UINT32_MAX && gid == UINT32_MAX ? 0 : -1;
+}
+
+int64_t mh_fchown(int fd, uint32_t uid, uint32_t gid)
+{
+    struct _stat64 s;
+    if (_fstat64(fd, &s) != 0)
+        return fail();
+    return uid == UINT32_MAX && gid == UINT32_MAX ? 0 : -1;
+}
+
+int64_t mh_link(int fromdir, const char *from, int todir, const char *to, bool follow)
+{
+    (void)follow;
+    if (fromdir != MH_CWD || todir != MH_CWD)
+        return mh_unsupported("link relative to a directory descriptor");
+    if (CreateHardLinkA(to, from, NULL))
+        return 0;
+    DWORD e = GetLastError();
+    return e == ERROR_ALREADY_EXISTS ? -17 : e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? -2 : -13;
+}
+
+int64_t mh_unlink(int dir, const char *path, bool rmdir)
+{
+    if (dir != MH_CWD)
+        return mh_unsupported("unlink relative to a directory descriptor");
+    if (rmdir)
+        return _rmdir(path) == 0 ? 0 : fail();
+    DWORD attr = GetFileAttributesA(path);
+    if (attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY))
+        return -1;
+    return _unlink(path) == 0 ? 0 : fail();
+}
+
+int64_t mh_readlink(int dir, const char *path, char *buf, size_t n)
+{
+    (void)dir;
+    (void)path;
+    (void)buf;
+    (void)n;
+    return mh_unsupported("readlink");
+}
+
+int64_t mh_symlink(const char *target, int dir, const char *path)
+{
+    (void)target;
+    (void)dir;
+    (void)path;
+    return mh_unsupported("symlink");
+}
+
+int64_t mh_mkdir(int dir, const char *path, uint32_t mode)
+{
+    (void)mode;
+    if (dir != MH_CWD)
+        return mh_unsupported("mkdir relative to a directory descriptor");
+    return _mkdir(path) == 0 ? 0 : fail();
+}
+
+int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev)
+{
+    (void)dir;
+    (void)path;
+    (void)mode;
+    (void)dev;
+    return mh_unsupported("mknod and mkfifo");
 }
 
 #endif

@@ -12,6 +12,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
@@ -207,6 +208,11 @@ int64_t mh_native_getdirentries(int fd, void *buf, size_t size, int64_t *base)
         return fail();
     *base = (int64_t)b;
     return n;
+}
+
+int64_t mh_rename(int fromdir, const char *from, int todir, const char *to, uint32_t flags)
+{
+    return renameatx_np(fromdir == MH_CWD ? AT_FDCWD : fromdir, from, todir == MH_CWD ? AT_FDCWD : todir, to, flags) == 0 ? 0 : fail();
 }
 
 #endif

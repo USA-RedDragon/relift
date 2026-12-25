@@ -13,7 +13,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
+#if defined(__linux__)
+#include <sys/sysmacros.h>
+#endif
 
 static int64_t fail(void) { return -(int64_t)mac_errno(errno); }
 
@@ -134,5 +138,61 @@ int64_t mh_realpath(const char *path, char *buf, size_t n)
 }
 
 uint32_t mh_pid(void) { return (uint32_t)getpid(); }
+
+int64_t mh_pwrite(int fd, const void *buf, size_t n, uint64_t off)
+{
+    ssize_t k = pwrite(fd, buf, n, (off_t)off);
+    return k < 0 ? fail() : k;
+}
+
+int64_t mh_chmod(int dir, const char *path, uint32_t mode, bool nofollow)
+{
+    return fchmodat(dir_of(dir), path, (mode_t)(mode & 07777), nofollow ? AT_SYMLINK_NOFOLLOW : 0) == 0 ? 0 : fail();
+}
+
+int64_t mh_fchmod(int fd, uint32_t mode) { return fchmod(fd, (mode_t)(mode & 07777)) == 0 ? 0 : fail(); }
+
+int64_t mh_chown(int dir, const char *path, uint32_t uid, uint32_t gid, bool nofollow)
+{
+    return fchownat(dir_of(dir), path, (uid_t)uid, (gid_t)gid, nofollow ? AT_SYMLINK_NOFOLLOW : 0) == 0 ? 0 : fail();
+}
+
+int64_t mh_fchown(int fd, uint32_t uid, uint32_t gid) { return fchown(fd, (uid_t)uid, (gid_t)gid) == 0 ? 0 : fail(); }
+
+int64_t mh_link(int fromdir, const char *from, int todir, const char *to, bool follow)
+{
+    return linkat(dir_of(fromdir), from, dir_of(todir), to, follow ? AT_SYMLINK_FOLLOW : 0) == 0 ? 0 : fail();
+}
+
+int64_t mh_unlink(int dir, const char *path, bool rmdir)
+{
+    if (unlinkat(dir_of(dir), path, rmdir ? AT_REMOVEDIR : 0) == 0)
+        return 0;
+    return !rmdir && errno == EISDIR ? -(int64_t)EPERM : fail();
+}
+
+int64_t mh_readlink(int dir, const char *path, char *buf, size_t n)
+{
+    ssize_t k = readlinkat(dir_of(dir), path, buf, n);
+    return k < 0 ? fail() : k;
+}
+
+int64_t mh_symlink(const char *target, int dir, const char *path)
+{
+    return symlinkat(target, dir_of(dir), path) == 0 ? 0 : fail();
+}
+
+int64_t mh_mkdir(int dir, const char *path, uint32_t mode)
+{
+    return mkdirat(dir_of(dir), path, (mode_t)(mode & 07777)) == 0 ? 0 : fail();
+}
+
+int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev)
+{
+    if ((mode & S_IFMT) == S_IFIFO)
+        return mkfifoat(dir_of(dir), path, (mode_t)(mode & 07777)) == 0 ? 0 : fail();
+    dev_t d = makedev((dev >> 24) & 0xff, dev & 0xffffff);
+    return mknodat(dir_of(dir), path, (mode_t)mode, d) == 0 ? 0 : fail();
+}
 
 #endif

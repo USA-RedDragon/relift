@@ -140,6 +140,38 @@ int64_t mh_fd_path(int fd, char *buf, size_t n);
 /** @brief realpath(3). */
 int64_t mh_realpath(const char *path, char *buf, size_t n);
 
+/** @brief pwrite(2). */
+int64_t mh_pwrite(int fd, const void *buf, size_t n, uint64_t off);
+
+/** @brief renameatx_np's flags (Darwin's values): exchange the two names, or fail with EEXIST when the target exists. */
+enum {
+    MH_RENAME_SWAP = 0x2,
+    MH_RENAME_EXCL = 0x4,
+};
+
+/** @brief renameat(2) from fromdir's path to todir's path, with MH_RENAME_* flags (renameatx_np, renameat2). */
+int64_t mh_rename(int fromdir, const char *from, int todir, const char *to, uint32_t flags);
+/** @brief fchmodat(2); nofollow changes a symbolic link itself. */
+int64_t mh_chmod(int dir, const char *path, uint32_t mode, bool nofollow);
+/** @brief fchmod(2). */
+int64_t mh_fchmod(int fd, uint32_t mode);
+/** @brief fchownat(2); an id of 0xffffffff leaves that id; nofollow changes a symbolic link itself. */
+int64_t mh_chown(int dir, const char *path, uint32_t uid, uint32_t gid, bool nofollow);
+/** @brief fchown(2). */
+int64_t mh_fchown(int fd, uint32_t uid, uint32_t gid);
+/** @brief linkat(2); follow links to what a symbolic link names instead of the link. */
+int64_t mh_link(int fromdir, const char *from, int todir, const char *to, bool follow);
+/** @brief unlinkat(2); rmdir removes an empty directory. A directory without rmdir answers EPERM, as on the Mac. */
+int64_t mh_unlink(int dir, const char *path, bool rmdir);
+/** @brief readlinkat(2): the length, the bytes unterminated. */
+int64_t mh_readlink(int dir, const char *path, char *buf, size_t n);
+/** @brief symlinkat(2): a link at dir's path naming target. */
+int64_t mh_symlink(const char *target, int dir, const char *path);
+/** @brief mkdirat(2). */
+int64_t mh_mkdir(int dir, const char *path, uint32_t mode);
+/** @brief mknodat(2) with Darwin's mode (type bits included); a FIFO is mkfifoat. */
+int64_t mh_mknod(int dir, const char *path, uint32_t mode, uint32_t dev);
+
 /** @brief The host's mounted volumes, at most max; how many. */
 int64_t mh_volumes(mh_volume *v, size_t max);
 /** @brief The volume that holds host path path (the longest mount point above its real path). */

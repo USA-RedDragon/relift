@@ -117,6 +117,15 @@ extern mac_state mac;
 /** @brief The host path a guest path opens: the cache's guest path and its subcaches go to the host's copy. */
 const char *mac_host_path(const char *guest, char *buf, size_t n);
 
+/** @brief The guest descriptor fd, NULL when it is not open. */
+mac_fd *mac_fd_of(uint64_t fd);
+
+/** @brief The host directory descriptor a guest directory descriptor names, MH_CWD for AT_FDCWD; -1 when none. */
+int mac_host_dir(int64_t dirfd);
+
+/** @brief The *at calls, lchown, renameatx_np and preadv/pwritev (sys_b_at.c): -1 for a number it does not take. */
+int mac_sys_b_at(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);
 

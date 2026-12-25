@@ -11,6 +11,7 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -331,6 +332,13 @@ int64_t mh_native_getdirentries(int fd, void *buf, size_t size, int64_t *base)
     (void)size;
     (void)base;
     return MH_NOT_NATIVE;
+}
+
+int64_t mh_rename(int fromdir, const char *from, int todir, const char *to, uint32_t flags)
+{
+    unsigned host = (flags & MH_RENAME_SWAP ? 2u : 0u) | (flags & MH_RENAME_EXCL ? 1u : 0u);
+    long rc = syscall(SYS_renameat2, fromdir == MH_CWD ? AT_FDCWD : fromdir, from, todir == MH_CWD ? AT_FDCWD : todir, to, host);
+    return rc == 0 ? 0 : fail();
 }
 
 #endif

@@ -118,6 +118,10 @@ static int host_dir(int64_t dirfd)
     return f && f->host >= 0 ? f->host : -1;
 }
 
+mac_fd *mac_fd_of(uint64_t fd) { return fd_of(fd); }
+
+int mac_host_dir(int64_t dirfd) { return host_dir(dirfd); }
+
 static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mode, uint64_t r[2])
 {
     char path[512];
@@ -1034,6 +1038,24 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 38:
         /* coverage: macos/bsd-syscalls 38 */
         return mac_crossarch_trap();
+    case 364:
+    case 465:
+    case 467:
+    case 468:
+    case 469:
+    case 471:
+    case 472:
+    case 473:
+    case 474:
+    case 475:
+    case 488:
+    case 540:
+    case 541:
+    case 542:
+    case 543:
+    case 553:
+    case 554:
+        return mac_sys_b_at(nr, a, r);
     default:
         if (rl_report_unknown(0x4253440000000000ull | nr, "macos", "system call %u (%s) is not implemented (returns ENOSYS)", nr,
                               mac_bsd_name(nr) ? mac_bsd_name(nr) : "?"))
