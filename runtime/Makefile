@@ -207,6 +207,7 @@ CIA_CHIPS_INC := $(CORE_INC) -Ichips/cia
 GCR1541_CHIPS_INC := $(CORE_INC) -Ichips/floppy -Ichips/gcr1541
 SID_CHIPS_INC := $(CORE_INC) -Ichips/sid
 VIA_CHIPS_INC := $(CORE_INC) -Ichips/via6522
+BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Iguests/sms
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
 ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ithird_party/emu2149
@@ -279,6 +280,7 @@ CIA_CHIPS_SRCS := $(wildcard chips/cia/*.c)
 GCR1541_CHIPS_SRCS := $(wildcard chips/gcr1541/*.c)
 SID_CHIPS_SRCS := $(wildcard chips/sid/*.c)
 VIA_CHIPS_SRCS := $(wildcard chips/via6522/*.c)
+BBC_SRCS := $(wildcard guests/bbc/*.c)
 VIC2_CHIPS_SRCS := $(wildcard chips/vic2/*.c)
 MFP_CHIPS_SRCS := $(wildcard chips/mfp68901/*.c)
 ATARIST_SRCS := $(wildcard guests/atarist/*.c) third_party/emu2149/emu2149.c
@@ -325,6 +327,7 @@ CIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/cia/*.h)
 GCR1541_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/floppy/*.h chips/gcr1541/*.h)
 SID_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/sid/*.h)
 VIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/via6522/*.h)
+BBC_HDRS := $(CORE_HDRS) $(wildcard guests/bbc/*.h) chips/via6522/via6522.h guests/sms/psg.h
 VIC2_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/vic2/*.h)
 MFP_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mfp68901/*.h)
 ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h third_party/emu2149/*.h)
@@ -472,6 +475,7 @@ CIA_CHIPS_TEST_SRCS := $(wildcard chips/cia/tests/*.c)
 GCR1541_CHIPS_TEST_SRCS := $(wildcard chips/gcr1541/tests/*.c)
 SID_CHIPS_TEST_SRCS := $(wildcard chips/sid/tests/*.c)
 VIA_CHIPS_TEST_SRCS := $(wildcard chips/via6522/tests/*.c)
+BBC_TEST_SRCS := $(wildcard guests/bbc/tests/*.c)
 VIC2_CHIPS_TEST_SRCS := $(wildcard chips/vic2/tests/*.c)
 MFP_CHIPS_TEST_SRCS := $(wildcard chips/mfp68901/tests/*.c)
 ATARIST_TEST_SRCS := $(wildcard guests/atarist/tests/*.c)
@@ -572,6 +576,7 @@ CIA_CHIPS_OBJS := $(call obj,$(CIA_CHIPS_SRCS))
 GCR1541_CHIPS_OBJS := $(call obj,$(GCR1541_CHIPS_SRCS))
 SID_CHIPS_OBJS := $(call obj,$(SID_CHIPS_SRCS))
 VIA_CHIPS_OBJS := $(call obj,$(VIA_CHIPS_SRCS))
+BBC_OBJS := $(call obj,$(BBC_SRCS))
 VIC2_CHIPS_OBJS := $(call obj,$(VIC2_CHIPS_SRCS))
 MFP_CHIPS_OBJS := $(call obj,$(MFP_CHIPS_SRCS))
 ATARIST_OBJS := $(call obj,$(ATARIST_SRCS))
@@ -696,6 +701,7 @@ CIA_CHIPS_TEST_OBJS := $(call obj,$(CIA_CHIPS_TEST_SRCS))
 GCR1541_CHIPS_TEST_OBJS := $(call obj,$(GCR1541_CHIPS_TEST_SRCS))
 SID_CHIPS_TEST_OBJS := $(call obj,$(SID_CHIPS_TEST_SRCS))
 VIA_CHIPS_TEST_OBJS := $(call obj,$(VIA_CHIPS_TEST_SRCS))
+BBC_TEST_OBJS := $(call obj,$(BBC_TEST_SRCS))
 VIC2_CHIPS_TEST_OBJS := $(call obj,$(VIC2_CHIPS_TEST_SRCS))
 MFP_CHIPS_TEST_OBJS := $(call obj,$(MFP_CHIPS_TEST_SRCS))
 ATARIST_TEST_OBJS := $(call obj,$(ATARIST_TEST_SRCS))
@@ -758,6 +764,7 @@ CIA_CHIPS_LIB := $(BUILD)/librelift_chips_cia.a
 GCR1541_CHIPS_LIB := $(BUILD)/librelift_chips_gcr1541.a
 SID_CHIPS_LIB := $(BUILD)/librelift_chips_sid.a
 VIA_CHIPS_LIB := $(BUILD)/librelift_chips_via6522.a
+BBC_LIB := $(BUILD)/librelift_bbc.a
 VIC2_CHIPS_LIB := $(BUILD)/librelift_chips_vic2.a
 MFP_CHIPS_LIB := $(BUILD)/librelift_chips_mfp68901.a
 ATARIST_LIB := $(BUILD)/librelift_atarist.a
@@ -840,6 +847,7 @@ CIA_CHIPS_TESTS := $(BUILD)/cia_chips_tests
 GCR1541_CHIPS_TESTS := $(BUILD)/gcr1541_chips_tests
 SID_CHIPS_TESTS := $(BUILD)/sid_chips_tests
 VIA_CHIPS_TESTS := $(BUILD)/via6522_tests
+BBC_TESTS := $(BUILD)/bbc_tests
 VIC2_CHIPS_TESTS := $(BUILD)/vic2_chips_tests
 MFP_CHIPS_TESTS := $(BUILD)/mfp68901_chips_tests
 ATARIST_TESTS := $(BUILD)/atarist_tests
@@ -926,6 +934,7 @@ TESTS += $(CIA_CHIPS_TESTS)
 TESTS += $(GCR1541_CHIPS_TESTS)
 TESTS += $(SID_CHIPS_TESTS)
 TESTS += $(VIA_CHIPS_TESTS)
+TESTS += $(BBC_TESTS)
 TESTS += $(VIC2_CHIPS_TESTS)
 TESTS += $(MFP_CHIPS_TESTS)
 TESTS += $(ATARIST_TESTS)
@@ -999,6 +1008,7 @@ all: $(CIA_CHIPS_LIB)
 all: $(GCR1541_CHIPS_LIB)
 all: $(SID_CHIPS_LIB)
 all: $(VIA_CHIPS_LIB)
+all: $(BBC_LIB)
 all: $(VIC2_CHIPS_LIB)
 all: $(MFP_CHIPS_LIB)
 all: $(ATARIST_LIB)
@@ -1042,6 +1052,7 @@ libs: $(CIA_CHIPS_LIB)
 libs: $(GCR1541_CHIPS_LIB)
 libs: $(SID_CHIPS_LIB)
 libs: $(VIA_CHIPS_LIB)
+libs: $(BBC_LIB)
 libs: $(VIC2_CHIPS_LIB)
 libs: $(MFP_CHIPS_LIB)
 libs: $(ATARIST_LIB)
@@ -1193,6 +1204,9 @@ $(SID_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(SID_CHIPS_HDRS)
 $(VIA_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(VIA_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VIA_CHIPS_INC) $(CFLAGS) -c $< -o $@
+$(BBC_OBJS): $(BUILD)/obj/%.o: %.c $(BBC_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(BBC_INC) $(CFLAGS) -c $< -o $@
 $(VIC2_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(VIC2_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VIC2_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -1325,6 +1339,9 @@ $(SID_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SID_CHIPS_HDRS) $(RUNNER_HDRS)
 $(VIA_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VIA_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VIA_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(BBC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(BBC_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(BBC_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(VIC2_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VIC2_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(VIC2_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1771,6 +1788,9 @@ $(SID_CHIPS_LIB): $(SID_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(VIA_CHIPS_LIB): $(VIA_CHIPS_OBJS)
+$(BBC_LIB): $(BBC_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(MFP_CHIPS_LIB): $(MFP_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1916,6 +1936,7 @@ $(CIA_CHIPS_TESTS): $(CIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CIA_CHI
 $(GCR1541_CHIPS_TESTS): $(GCR1541_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GCR1541_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(SID_CHIPS_TESTS): $(SID_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SID_CHIPS_OBJS)
 $(VIA_CHIPS_TESTS): $(VIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIA_CHIPS_OBJS)
+$(BBC_TESTS): $(BBC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(BBC_OBJS) $(call obj,chips/via6522/via6522.c guests/sms/psg.c)
 $(VIC2_CHIPS_TESTS): $(VIC2_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIC2_CHIPS_OBJS)
 $(MFP_CHIPS_TESTS): $(MFP_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MFP_CHIPS_OBJS)
 $(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
@@ -2199,6 +2220,7 @@ TEST_RUN += $(CIA_CHIPS_TESTS)
 TEST_RUN += $(GCR1541_CHIPS_TESTS)
 TEST_RUN += $(SID_CHIPS_TESTS)
 TEST_RUN += $(VIA_CHIPS_TESTS)
+TEST_RUN += $(BBC_TESTS)
 TEST_RUN += $(VIC2_CHIPS_TESTS)
 TEST_RUN += $(MFP_CHIPS_TESTS)
 TEST_RUN += $(ATARIST_TESTS)
@@ -2288,6 +2310,9 @@ test-sid: $(SID_CHIPS_TESTS)
 .PHONY: test-via6522
 test-via6522: $(VIA_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(VIA_CHIPS_TESTS))"
+.PHONY: test-bbc
+test-bbc: $(BBC_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(BBC_TESTS))"
 .PHONY: test-vic2
 test-vic2: $(VIC2_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(VIC2_CHIPS_TESTS))"

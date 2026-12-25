@@ -5,6 +5,7 @@ chips/via6522/NOTICE
 cpus/tlcs900h/NOTICE
 gpuapi/vk/NOTICE
 guests/a2600/NOTICE
+guests/bbc/NOTICE
 guests/channelf/NOTICE
 guests/gba/NOTICE
 guests/gba/bios/NOTICE

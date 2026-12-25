@@ -165,6 +165,9 @@
     "MAME 6522 VIA": {
       "runtime/chips/via6522/NOTICE": "d6770114a088ee9022f4b6d7241ccb81d3977a20195963cc52cfbd078ff95e16"
     },
+    "MAME BBC Micro video devices": {
+      "runtime/guests/bbc/NOTICE": "87304e6889947328523b0e1aa8ff60cc43629710de9b52701eea42236797b32f"
+    },
     "MAME NEC uPD765 floppy controllers": {
       "runtime/chips/upd765/NOTICE": "6ded08bfa08368ced5f44a91a24429892a58b095e157ad697c1364f52a15d1de"
     },
