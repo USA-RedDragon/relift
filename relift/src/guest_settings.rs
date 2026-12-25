@@ -191,6 +191,6 @@ mod tests {
 
     #[test]
     fn an_unknown_guest_has_no_schema() {
-        assert!(schema("dreamcast").is_none());
+        assert!(schema("no-such-guest").is_none());
     }
 }

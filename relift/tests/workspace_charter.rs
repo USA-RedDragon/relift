@@ -1392,8 +1392,6 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-pokemini-formats",
         why: "the Pokémon Mini cartridge format: the header at $2100 (marker, vector slots, maker string, game code, title), image size, mirroring and the bus map; reads bytes only",
-        member: "relift-ticalc-formats",
-        why: "the TI calculator file formats: Z80-family and 68k variable files, groups and backups, TIFL flash files with Intel-hex pages, program kinds and ROM model detection; reads bytes only",
         normal: NONE,
         dev: NONE,
         build: NONE,
@@ -1406,6 +1404,18 @@ const CHARTERS: &[Charter] = &[
             "relift-cache",
             "relift-pokemini-formats",
             "relift-proc",
+            "serde_json",
+        ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ticalc-formats",
+        why: "the TI calculator file formats: Z80-family and 68k variable files, groups and backups, TIFL flash files with Intel-hex pages, program kinds and ROM model detection; reads bytes only",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ticalc-tools",
         why: "`relift-ticalc`: `info` prints a TI calculator file or ROM dump as text or JSON, `kinds` lists the file kinds and models",
         normal: &["clap", "relift-ticalc-formats", "serde_json"],
