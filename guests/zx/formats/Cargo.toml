@@ -1,0 +1,27 @@
+[package]
+name = "relift-zx-formats"
+description = "ZX Spectrum and Amstrad CPC file formats: TAP, TZX/CDT pulse expansion, .z80 and .sna snapshots, DSK/EDSK disks, ROM identification, detection, synthetic files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+flate2 = { workspace = true }
+format198x-sinclair-zx-spectrum-sna = { workspace = true }
+format198x-sinclair-zx-spectrum-tap = { workspace = true }
+format198x-sinclair-zx-spectrum-z80 = { workspace = true }
+format198x-tzx = { workspace = true }
+relift-diskimg = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

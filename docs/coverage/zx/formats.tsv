@@ -1,0 +1,128 @@
+# title: ZX Spectrum and Amstrad CPC file formats: tape blocks, snapshot fields and disk image fields
+# source: TZX format 1.20 https://worldofspectrum.net/TZXformat.html; .z80 format https://worldofspectrum.org/faq/reference/z80format.htm and https://worldofspectrum.org/faq/reference/formats.htm; CPCWiki Format:SNA snapshot file format (oldid 109198, via web.archive.org); CPCEMU documentation section 7.7.1 https://cpc-emu.org/docu_e.html (all retrieved 2026-12-25; facts only)
+# scope: Every TZX 1.20 block id, the TZX header and the TAP block; every .z80 v1 to v3 header field and memory block form; the 48K and 128K Spectrum .sna layouts; every CPC .sna v1 to v3 header field and chunk; the DSK and EDSK disk, track and sector fields with the CPC and +3 layouts and the AMSDOS and +3DOS file headers. Left out: the Timex, Pentagon, Scorpion and SamRam extras of .z80 beyond the hardware byte, Interface 1 and MGT state, and the Multiface and Spectrum Next formats.
+id	name	group
+tzx.block.10	TZX block $10: Standard speed data block	TZX blocks
+tzx.block.11	TZX block $11: Turbo speed data block	TZX blocks
+tzx.block.12	TZX block $12: Pure tone	TZX blocks
+tzx.block.13	TZX block $13: Pulse sequence	TZX blocks
+tzx.block.14	TZX block $14: Pure data block	TZX blocks
+tzx.block.15	TZX block $15: Direct recording	TZX blocks
+tzx.block.16	TZX block $16: C64 ROM type data block (deprecated)	TZX blocks
+tzx.block.17	TZX block $17: C64 turbo tape data block (deprecated)	TZX blocks
+tzx.block.18	TZX block $18: CSW recording	TZX blocks
+tzx.block.19	TZX block $19: Generalized data block	TZX blocks
+tzx.block.20	TZX block $20: Pause (silence) or stop the tape	TZX blocks
+tzx.block.21	TZX block $21: Group start	TZX blocks
+tzx.block.22	TZX block $22: Group end	TZX blocks
+tzx.block.23	TZX block $23: Jump to block	TZX blocks
+tzx.block.24	TZX block $24: Loop start	TZX blocks
+tzx.block.25	TZX block $25: Loop end	TZX blocks
+tzx.block.26	TZX block $26: Call sequence	TZX blocks
+tzx.block.27	TZX block $27: Return from sequence	TZX blocks
+tzx.block.28	TZX block $28: Select block	TZX blocks
+tzx.block.2A	TZX block $2A: Stop the tape if in 48K mode	TZX blocks
+tzx.block.2B	TZX block $2B: Set signal level	TZX blocks
+tzx.block.30	TZX block $30: Text description	TZX blocks
+tzx.block.31	TZX block $31: Message block	TZX blocks
+tzx.block.32	TZX block $32: Archive info	TZX blocks
+tzx.block.33	TZX block $33: Hardware type	TZX blocks
+tzx.block.34	TZX block $34: Emulation info (deprecated)	TZX blocks
+tzx.block.35	TZX block $35: Custom info block	TZX blocks
+tzx.block.40	TZX block $40: Snapshot block (deprecated)	TZX blocks
+tzx.block.5A	TZX block $5A: Glue block	TZX blocks
+tzx.header	TZX header: signature ZXTape!, 0x1A, major and minor version	TZX header
+tzx.extension	Extension rule: unknown block with a 32-bit length is skipped	TZX header
+tzx.clock	Timing in T-states of the 3.5 MHz reference clock; CDT rescaled to 4 MHz	TZX header
+tap.block	TAP block: 16-bit length, flag, data, parity byte	TAP
+tap.header	TAP header block: 17 bytes, type, name, length, two parameters	TAP
+tap.timing	TAP block replay with the ROM pilot, sync, bit and pause timings	TAP
+z80.header.af	.z80: A and F at 0 and 1 (A first)	Z80 snapshot
+z80.header.bc	.z80: BC at 2	Z80 snapshot
+z80.header.hl	.z80: HL at 4	Z80 snapshot
+z80.header.pc	.z80: PC at 6; zero means version 2 or 3	Z80 snapshot
+z80.header.sp	.z80: SP at 8	Z80 snapshot
+z80.header.i	.z80: I at 10	Z80 snapshot
+z80.header.r	.z80: R at 11, bit 7 in byte 12	Z80 snapshot
+z80.header.flags	.z80: Byte 12: R bit 7, border, SamRom, compressed (v1)	Z80 snapshot
+z80.header.de	.z80: DE at 13	Z80 snapshot
+z80.header.alt	.z80: BC', DE', HL' at 15, 17, 19; A', F' at 21, 22	Z80 snapshot
+z80.header.iy_ix	.z80: IY at 23, IX at 25	Z80 snapshot
+z80.header.iff	.z80: IFF1 at 27, IFF2 at 28	Z80 snapshot
+z80.header.im	.z80: Interrupt mode at 29 bits 0-1; emulation flags in bits 2-7	Z80 snapshot
+z80.v2.length	.z80: Additional header length at 30: 23, 54 or 55	Z80 snapshot
+z80.v2.pc	.z80: PC at 32	Z80 snapshot
+z80.v2.hardware	.z80: Hardware mode at 34	Z80 snapshot
+z80.v2.port7ffd	.z80: Last write to 0x7FFD at 35	Z80 snapshot
+z80.v2.flags	.z80: Byte 37: R emulation, LDIR emulation, AY in use, modify hardware	Z80 snapshot
+z80.v2.ay	.z80: Last 0xFFFD write at 38 and the 16 sound chip registers at 39	Z80 snapshot
+z80.v3.port1ffd	.z80: Last write to 0x1FFD at 86 (55-byte header)	Z80 snapshot
+z80.v3.mgt	.z80: MGT, Multiface and ROM flags at 59 to 62 and 83 to 85	Z80 snapshot
+z80.memory.v1	.z80: Version 1: 48 KiB block, optionally compressed, end marker 00 ED ED 00	Z80 snapshot
+z80.memory.block	.z80: Version 2 and 3 memory block: length, page number, data; length 0xFFFF is raw	Z80 snapshot
+z80.memory.rle	.z80: ED ED count value compression	Z80 snapshot
+z80.memory.pages	.z80: Page numbers 3 to 10 on 128K machines, 4, 5 and 8 on 48K	Z80 snapshot
+z80.slt	.z80: SLT level data after the memory blocks	Z80 snapshot
+sna.header	Spectrum .sna: 27-byte header: I, HL', DE', BC', AF', HL, DE, BC, IY, IX	Spectrum SNA
+sna.iff2	Spectrum .sna: Interrupt flags byte at 19, bit 2 is IFF2	Spectrum SNA
+sna.r_af_sp	Spectrum .sna: R at 20, AF at 21, SP at 23, IM at 25, border at 26	Spectrum SNA
+sna.48k	Spectrum .sna: 48K layout: 49179 bytes, PC pushed on the stack	Spectrum SNA
+sna.128k.ext	Spectrum .sna: 128K extension: PC, port 0x7FFD, TR-DOS flag	Spectrum SNA
+sna.128k.banks	Spectrum .sna: 128K banks: 5, 2, the paged bank, then the others in order; 131103 or 147487 bytes	Spectrum SNA
+cpcsna.signature	CPC .sna: MV - SNA signature at 0	CPC SNA
+cpcsna.version	CPC .sna: Version byte at 0x10	CPC SNA
+cpcsna.z80.regs	CPC .sna: Z80 registers F, A, C, B, E, D, L, H, R, I at 0x11 to 0x1A	CPC SNA
+cpcsna.z80.iff	CPC .sna: IFF0 and IFF1 at 0x1B and 0x1C	CPC SNA
+cpcsna.z80.ixiysppc	CPC .sna: IX, IY, SP, PC at 0x1D to 0x24	CPC SNA
+cpcsna.z80.im	CPC .sna: Interrupt mode at 0x25	CPC SNA
+cpcsna.z80.alt	CPC .sna: Alternate registers at 0x26 to 0x2D	CPC SNA
+cpcsna.ga.pen	CPC .sna: Gate array selected pen at 0x2E	CPC SNA
+cpcsna.ga.palette	CPC .sna: Gate array palette of 17 bytes at 0x2F	CPC SNA
+cpcsna.ga.multi	CPC .sna: Gate array multi-configuration at 0x40	CPC SNA
+cpcsna.ram.config	CPC .sna: RAM configuration at 0x41	CPC SNA
+cpcsna.crtc.selected	CPC .sna: CRTC selected register at 0x42	CPC SNA
+cpcsna.crtc.regs	CPC .sna: CRTC registers 0 to 17 at 0x43	CPC SNA
+cpcsna.rom.upper	CPC .sna: Upper ROM number at 0x55	CPC SNA
+cpcsna.ppi	CPC .sna: PPI ports A, B, C and control at 0x56 to 0x59	CPC SNA
+cpcsna.psg	CPC .sna: PSG selected register at 0x5A and registers at 0x5B	CPC SNA
+cpcsna.dump.size	CPC .sna: Memory dump size in KiB at 0x6B	CPC SNA
+cpcsna.v2.type	CPC .sna: CPC type at 0x6D	CPC SNA
+cpcsna.v2.interrupt	CPC .sna: Interrupt number at 0x6E	CPC SNA
+cpcsna.v2.multimode	CPC .sna: Six multimode bytes at 0x6F	CPC SNA
+cpcsna.v3.fdd	CPC .sna: FDD motor state, current track at 0x9C and 0x9D	CPC SNA
+cpcsna.v3.printer	CPC .sna: Printer data and strobe at 0xA1	CPC SNA
+cpcsna.v3.crtc.type	CPC .sna: CRTC type at 0xA4	CPC SNA
+cpcsna.v3.crtc.counters	CPC .sna: CRTC internal counters at 0xA9 to 0xAF	CPC SNA
+cpcsna.v3.crtc.flags	CPC .sna: CRTC state flags at 0xB0	CPC SNA
+cpcsna.v3.ga.counters	CPC .sna: Gate array vsync delay and interrupt counters at 0xB2 and 0xB3	CPC SNA
+cpcsna.v3.int.request	CPC .sna: Interrupt request flag at 0xB4	CPC SNA
+cpcsna.memory.dump	CPC .sna: Uncompressed memory dump from 0x100	CPC SNA
+cpcsna.chunk.header	CPC .sna: Chunk: 4-character name and 32-bit length; unknown chunks skipped	CPC SNA
+cpcsna.chunk.mem	CPC .sna: MEM0 to MEM8 chunks: 64 KiB blocks, RLE with E5 as the control byte	CPC SNA
+cpcsna.chunk.cpcplus	CPC .sna: CPC+ chunk (CPC Plus ASIC state)	CPC SNA
+cpcsna.chunk.brks	CPC .sna: BRKS breakpoint chunk (WinAPE)	CPC SNA
+cpcsna.chunk.dsc	CPC .sna: DSCA and DSCB inserted disc chunks (WinAPE)	CPC SNA
+cpcsna.type.plus	CPC .sna: CPC type 4, 5 or 6: 6128 Plus, 464 Plus, GX4000	CPC SNA
+dsk.disk.signature	DSK/EDSK: Disk information block: MV - CPC or EXTENDED CPC DSK File signature	Disk image
+dsk.disk.creator	DSK/EDSK: Creator name at 0x22	Disk image
+dsk.disk.geometry	DSK/EDSK: Number of tracks at 0x30 and sides at 0x31	Disk image
+dsk.disk.tracksize	DSK/EDSK: Standard DSK: track size at 0x32	Disk image
+dsk.disk.tracktable	DSK/EDSK: EDSK: track size table at 0x34, one byte per track in 256-byte units	Disk image
+dsk.track.signature	DSK/EDSK: Track information block: Track-Info signature	Disk image
+dsk.track.number	DSK/EDSK: Track and side numbers at 0x10 and 0x11	Disk image
+dsk.track.sizecode	DSK/EDSK: Sector size code at 0x14	Disk image
+dsk.track.sectors	DSK/EDSK: Number of sectors at 0x15	Disk image
+dsk.track.gap3	DSK/EDSK: GAP3 length at 0x16	Disk image
+dsk.track.filler	DSK/EDSK: Filler byte at 0x17	Disk image
+dsk.sector.chrn	DSK/EDSK: Sector information list: C, H, R, N at 0x18, 8 bytes each	Disk image
+dsk.sector.st1st2	DSK/EDSK: FDC status registers ST1 and ST2 in the sector list	Disk image
+dsk.sector.length	DSK/EDSK: EDSK actual data length of a sector at offset 6; zero means no data	Disk image
+dsk.sector.weak	DSK/EDSK: Weak sectors: several copies stored in one sector	Disk image
+dsk.sector.deleted	DSK/EDSK: Deleted data address mark (ST2 bit 6)	Disk image
+dsk.track.missing	DSK/EDSK: EDSK missing track: size 0	Disk image
+dsk.format.cpcdata	DSK/EDSK: CPC data format: first sector ID 0xC1	Disk image
+dsk.format.cpcsystem	DSK/EDSK: CPC system format: first sector ID 0x41	Disk image
+dsk.format.ibmplus3	DSK/EDSK: IBM and +3 format: first sector ID 0x01	Disk image
+dsk.cpm.directory	DSK/EDSK: CP/M directory of 32-byte entries, 1 KiB blocks	Disk image
+dsk.header.amsdos	DSK/EDSK: AMSDOS 128-byte file header with the 16-bit checksum at 67	Disk image
+dsk.header.plus3dos	DSK/EDSK: +3DOS 128-byte PLUS3DOS header with the 8-bit checksum at 127	Disk image

@@ -1093,6 +1093,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "format198x-sinclair-zx-spectrum-sna"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9cf5ce02cf907b7dec56dd4ec044a2c386f712a0dafe7462c2a1becfa6f08c12"
+
+[[package]]
+name = "format198x-sinclair-zx-spectrum-tap"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa7374bed04ae6231e85d4a4242b36f6f0a077e82d8446da9fd212750d82c232"
+
+[[package]]
+name = "format198x-sinclair-zx-spectrum-z80"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ca9876a9258c5526f087f5f9c031d2f9e1055b260c8fd62d29064ae60968f78d"
+
+[[package]]
+name = "format198x-tzx"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f7cbf462226111208831a596cc9652e1528da723139efafc5277120595e4c8e"
+
+[[package]]
 name = "futures"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4860,6 +4884,30 @@ dependencies = [
 [[package]]
 name = "relift-xbox-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-zx-formats"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+ "format198x-sinclair-zx-spectrum-sna",
+ "format198x-sinclair-zx-spectrum-tap",
+ "format198x-sinclair-zx-spectrum-z80",
+ "format198x-tzx",
+ "relift-diskimg",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-zx-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-zx-formats",
+ "serde_json",
+]
 
 [[package]]
 name = "ring"

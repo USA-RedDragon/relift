@@ -1,0 +1,14 @@
+# title: zx: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+formats	partial	tzx.block.23 tzx.block.26 tzx.block.27 tzx.block.28	framed and counted by the block reader, but the jump, call, return and select blocks play no pulses
+formats	partial	tzx.block.16 tzx.block.17 tzx.block.34 tzx.block.40 tzx.block.5A	framed and counted through the format198x block reader; no pulses or fields are read
+formats	partial	tzx.block.33 tzx.block.35	the entry count or the label is kept as text; the entries are not decoded
+formats	partial	tzx.block.18	raw RLE and Z-RLE are expanded to pulses; the CSW pulse count is checked and a pulse longer than 4294967295 T-states is clamped
+formats	partial	z80.memory.pages	pages 3 to 10 (128K) and 4, 5, 8 (48K) become banks; the ROM, Multiface and other pages are read and ignored
+formats	partial	cpcsna.type.plus	a CPC Plus or GX4000 snapshot is refused with an unsupported error
+formats	partial	cpcsna.v3.crtc.counters	read into the state; no device uses them yet
+formats	n/a	z80.slt z80.v3.mgt	SLT level data and MGT, Multiface and Interface 1 state belong to peripherals the guest does not have
+formats	n/a	cpcsna.chunk.brks cpcsna.chunk.dsc	WinAPE debugger and disc path chunks; the chunk reader skips them by name
+formats	partial	tap.timing	the pause after a block is 1000 ms; a TAP does not store it

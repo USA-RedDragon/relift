@@ -94,6 +94,7 @@ relift-ngp-formats = { path = "guests/ngp/formats" }
 relift-palm-formats = { path = "guests/palm/formats" }
 relift-pc98-formats = { path = "guests/pc98/formats" }
 relift-esp32-formats = { path = "guests/esp32/formats" }
+relift-zx-formats = { path = "guests/zx/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-3ds-stage = { path = "guests/3ds/stage" }
@@ -219,6 +220,10 @@ sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 md-5 = "=0.11.0"
 crc32fast = "=1.5.5"
+format198x-tzx = "=0.2.1"
+format198x-sinclair-zx-spectrum-tap = "=0.4.1"
+format198x-sinclair-zx-spectrum-z80 = "=0.4.2"
+format198x-sinclair-zx-spectrum-sna = "=0.2.1"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 tar = { version = "=0.4.46", default-features = false }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

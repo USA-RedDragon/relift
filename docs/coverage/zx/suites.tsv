@@ -1,0 +1,4 @@
+# title: ZX Spectrum and Amstrad CPC conformance suites
+# source: relift: none fetched yet; the format readers are tested against files built in code
+# scope: No public conformance suite has been fetched and checked, so none is listed. No zx guest in relift yet.
+suite	source	license	status	runs	results	note

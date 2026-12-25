@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of zx feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: Z80
+area	kind	table	groups
+Tapes, snapshots and disks	formats	formats	*
+Z80 opcodes	cpu	census:cpus/z80/census.tsv	z80
+Graphics: ULA, CRTC and gate array	gpu	-	-
+Audio: beeper and AY-3-8912	audio	-	-
+Input: keyboard matrix and joysticks	input	-	-
+Hardware: paging, FDC, PPI and tape	hardware	-	-
+System software	os	-	-
