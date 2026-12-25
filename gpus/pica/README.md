@@ -101,7 +101,7 @@ cargo test -p relift-gpu-pica
 
 The picasso tests need devkitPro's `picasso` (`$RELIFT_PICASSO`,
 `$DEVKITPRO/tools/bin/picasso` or `/opt/devkitpro/tools/bin/picasso`);
-without it they pass without checking. They assemble the `.v.pica` sources
+without it they fail with the paths searched. They assemble the `.v.pica` sources
 in `tests/fixtures` (no binaries are committed), parse and list the result,
 rebuild the source with `source`, assemble that with `picasso -n` and
 require the same program words (descriptor field aside), listing, entry

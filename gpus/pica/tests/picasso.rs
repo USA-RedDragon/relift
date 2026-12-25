@@ -1,8 +1,8 @@
 //! Round trips through devkitPro picasso: each fixture in
 //! `tests/fixtures` is assembled, parsed, listed, rebuilt as picasso source
 //! by `relift_gpu_pica::source`, assembled again with `-n` and compared.
-//! The tests pass without checking anything when picasso is not installed
-//! (set `RELIFT_PICASSO` or `DEVKITPRO`).
+//! Without picasso they fail with the paths searched (set
+//! `RELIFT_PICASSO` or `DEVKITPRO`).
 
 mod common;
 
@@ -12,14 +12,6 @@ use relift_gpu_pica::isa::Format;
 use relift_gpu_pica::shbin::{Constant, Semantic, Stage};
 use relift_gpu_pica::translate::Options;
 use relift_gpu_pica::{Shbin, listing, parse, source, translate};
-
-fn have_picasso() -> bool {
-    if picasso().is_none() {
-        eprintln!("picasso not installed: round trips not run");
-        return false;
-    }
-    true
-}
 
 fn build(name: &str, text: &str, no_nop: bool) -> Shbin {
     let bytes = assemble(name, text, no_nop).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -42,9 +34,6 @@ fn no_desc(sh: &Shbin) -> Vec<u32> {
 
 #[test]
 fn fixtures_round_trip() {
-    if !have_picasso() {
-        return;
-    }
     let fx = fixtures();
     assert!(fx.len() >= 5, "fixtures");
     for (name, text) in fx {
@@ -70,9 +59,6 @@ fn fixtures_round_trip() {
 
 #[test]
 fn every_opcode_is_in_a_fixture() {
-    if !have_picasso() {
-        return;
-    }
     let mut seen = std::collections::BTreeSet::new();
     for (name, text) in fixtures() {
         let sh = build(&name, &text, false);
@@ -90,9 +76,6 @@ fn every_opcode_is_in_a_fixture() {
 
 #[test]
 fn fixtures_translate() {
-    if !have_picasso() {
-        return;
-    }
     for (name, text) in fixtures() {
         let sh = build(&name, &text, false);
         let d = &sh.dvles[0];
@@ -105,9 +88,6 @@ fn fixtures_translate() {
 
 #[test]
 fn listing_spelling() {
-    if !have_picasso() {
-        return;
-    }
     let text = "\
 .constf k(1.0, 2.0, 0.5, -1.0)
 .fvec m[4]
@@ -150,9 +130,6 @@ fn listing_spelling() {
 
 #[test]
 fn picasso_program_runs() {
-    if !have_picasso() {
-        return;
-    }
     let text = "\
 .constf k(1.0, 2.0, 0.0, -1.0)
 .consti n(3, 0, 1, 0)
@@ -199,9 +176,6 @@ fn picasso_program_runs() {
 
 #[test]
 fn geometry_fixture_decodes_emission() {
-    if !have_picasso() {
-        return;
-    }
     let (_, text) = fixtures()
         .into_iter()
         .find(|(n, _)| n == "geometry")
@@ -235,9 +209,6 @@ type Uniforms = Vec<(u32, [u32; 4])>;
 /// form with the gather table `cmd` builds for each mode.
 #[test]
 fn geometry_fixtures_emit_through_the_gather_table() {
-    if !have_picasso() {
-        return;
-    }
     use relift_gpu_pica::shbin::GshMode;
     let f = |x: f32| x.to_bits();
     for (name, text) in fixtures() {
@@ -309,4 +280,22 @@ fn geometry_fixtures_emit_through_the_gather_table() {
         let made = (0..3 * tris).filter(|&v| w[v * rw + p + 3] != 0).count();
         assert_eq!(made, 3 * tris, "{name}: {tris} triangles with w set");
     }
+}
+
+#[test]
+fn a_missing_picasso_names_every_path_it_searched() {
+    let e = find_picasso(&[
+        ("$RELIFT_PICASSO".into(), None),
+        (
+            "the default".into(),
+            Some(std::path::PathBuf::from("/nonexistent/devkitpro/picasso")),
+        ),
+    ])
+    .unwrap_err();
+    assert!(e.starts_with("picasso not found"), "{e}");
+    assert!(e.contains("$RELIFT_PICASSO (unset)"), "{e}");
+    assert!(
+        e.contains("the default = /nonexistent/devkitpro/picasso"),
+        "{e}"
+    );
 }

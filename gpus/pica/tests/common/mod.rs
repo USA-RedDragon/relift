@@ -411,21 +411,58 @@ pub fn spirv_val(words: &[u32]) {
     );
 }
 
-/// picasso: `$RELIFT_PICASSO`, `$DEVKITPRO/tools/bin/picasso`, or
-/// `/opt/devkitpro/tools/bin/picasso`, when it exists.
-pub fn picasso() -> Option<PathBuf> {
-    let cands = [
-        std::env::var_os("RELIFT_PICASSO").map(PathBuf::from),
-        std::env::var_os("DEVKITPRO").map(|d| PathBuf::from(d).join("tools/bin/picasso")),
-        Some(PathBuf::from("/opt/devkitpro/tools/bin/picasso")),
-    ];
-    cands.into_iter().flatten().find(|p| p.is_file())
+/// Where picasso (devkitPro's shader assembler) is looked for, in order:
+/// `$RELIFT_PICASSO`, `$DEVKITPRO/tools/bin/picasso`, then
+/// `/opt/devkitpro/tools/bin/picasso`, each with what it came from.
+pub fn picasso_candidates() -> Vec<(String, Option<PathBuf>)> {
+    vec![
+        (
+            "$RELIFT_PICASSO".into(),
+            std::env::var_os("RELIFT_PICASSO").map(PathBuf::from),
+        ),
+        (
+            "$DEVKITPRO/tools/bin/picasso".into(),
+            std::env::var_os("DEVKITPRO").map(|d| PathBuf::from(d).join("tools/bin/picasso")),
+        ),
+        (
+            "the default".into(),
+            Some(PathBuf::from("/opt/devkitpro/tools/bin/picasso")),
+        ),
+    ]
+}
+
+/// The first candidate that is a file, or an error naming every one.
+pub fn find_picasso(cands: &[(String, Option<PathBuf>)]) -> Result<PathBuf, String> {
+    if let Some(p) = cands
+        .iter()
+        .filter_map(|(_, p)| p.as_ref())
+        .find(|p| p.is_file())
+    {
+        return Ok(p.clone());
+    }
+    let tried: Vec<String> = cands
+        .iter()
+        .map(|(what, p)| match p {
+            Some(p) => format!("{what} = {}", p.display()),
+            None => format!("{what} (unset)"),
+        })
+        .collect();
+    Err(format!(
+        "picasso not found (devkitPro's shader assembler; set RELIFT_PICASSO or DEVKITPRO); searched: {}",
+        tried.join(", ")
+    ))
+}
+
+/// picasso, or a panic naming every path searched: the tests that need it
+/// fail rather than pass without checking.
+pub fn picasso() -> PathBuf {
+    find_picasso(&picasso_candidates()).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Assembles picasso source `text` (`-n`: no padding NOPs when `no_nop`)
 /// and returns the SHBIN bytes, or the assembler's message.
 pub fn assemble(name: &str, text: &str, no_nop: bool) -> Result<Vec<u8>, String> {
-    let exe = picasso().expect("picasso");
+    let exe = picasso();
     static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))

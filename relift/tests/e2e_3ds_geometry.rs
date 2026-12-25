@@ -9,13 +9,13 @@
 //! from a geometry-unit constant (green). The input triangle covers half
 //! the render target, so the capture must be half red and half green,
 //! with no black: the second half exists only if the geometry program ran.
-//! Skipped with a note without clang, picasso or a Vulkan device.
+//! Skipped with a note without clang or a Vulkan device; without picasso
+//! it fails, naming the paths searched.
 
 mod tiny;
 
 use relift_3ds_formats::synth::{X3dsxSpec, x3dsx};
 use relift_gpu_pica::shbin::{Constant, Stage};
-use std::path::PathBuf;
 
 const VSH: &str = "\
 .out outpos position
@@ -74,17 +74,6 @@ const H: u32 = 400;
 
 fn phys(va: u32) -> u32 {
     va - VRAM + 0x1800_0000
-}
-
-fn picasso() -> Option<PathBuf> {
-    [
-        std::env::var_os("RELIFT_PICASSO").map(PathBuf::from),
-        std::env::var_os("DEVKITPRO").map(|d| PathBuf::from(d).join("tools/bin/picasso")),
-        Some(PathBuf::from("/opt/devkitpro/tools/bin/picasso")),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| p.is_file())
 }
 
 /// The f24 encoding of `v` (a normal value or zero).
@@ -315,10 +304,7 @@ fn a_geometry_shader_doubles_a_triangle_on_the_pica200() {
         relift_build::skip_test("no clang on PATH");
         return;
     }
-    let Some(picasso) = picasso() else {
-        relift_build::skip_test("no picasso (devkitPro)");
-        return;
-    };
+    let picasso = tiny::picasso();
     let root = tiny::scratch("e2e-3ds-geometry");
     let project = root.join("draw");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");

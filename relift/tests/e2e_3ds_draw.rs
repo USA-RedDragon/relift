@@ -18,12 +18,12 @@
 //! by the direction (x + 0.2, 0.8 y + 0.1, w), w 0.5 on one triangle and
 //! -0.4 on the other, so every face shows with its own pixel count; each
 //! count must match `texture::cube_face` over the same directions. Skipped with a note
-//! without clang, picasso or a Vulkan device.
+//! without clang or a Vulkan device; without picasso it fails, naming the
+//! paths searched.
 
 mod tiny;
 
 use relift_3ds_formats::synth::{X3dsxSpec, x3dsx};
-use std::path::PathBuf;
 
 const SHADER: &str = "\
 .out outpos position
@@ -99,17 +99,6 @@ const H: u32 = 400;
 
 fn phys(va: u32) -> u32 {
     va - VRAM + 0x1800_0000
-}
-
-fn picasso() -> Option<PathBuf> {
-    [
-        std::env::var_os("RELIFT_PICASSO").map(PathBuf::from),
-        std::env::var_os("DEVKITPRO").map(|d| PathBuf::from(d).join("tools/bin/picasso")),
-        Some(PathBuf::from("/opt/devkitpro/tools/bin/picasso")),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|p| p.is_file())
 }
 
 /// The f24 encoding of `v` (a normal value or zero).
@@ -390,10 +379,7 @@ fn draw(name: &str, shader: &str, kind: Kind) -> Option<Vec<u8>> {
         relift_build::skip_test("no clang on PATH");
         return None;
     }
-    let Some(picasso) = picasso() else {
-        relift_build::skip_test("no picasso (devkitPro)");
-        return None;
-    };
+    let picasso = tiny::picasso();
     let root = tiny::scratch(&format!("e2e-3ds-{name}"));
     let project = root.join("draw");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");

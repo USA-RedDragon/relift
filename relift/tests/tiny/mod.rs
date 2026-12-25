@@ -8,6 +8,54 @@ use relift_switch_formats::nso::{NsoSpec, build};
 
 pub mod seed;
 
+/// Where picasso (devkitPro's shader assembler) is looked for, in order:
+/// `$RELIFT_PICASSO`, `$DEVKITPRO/tools/bin/picasso`, then
+/// `/opt/devkitpro/tools/bin/picasso`, each with what it came from.
+pub fn picasso_candidates() -> Vec<(String, Option<PathBuf>)> {
+    vec![
+        (
+            "$RELIFT_PICASSO".into(),
+            std::env::var_os("RELIFT_PICASSO").map(PathBuf::from),
+        ),
+        (
+            "$DEVKITPRO/tools/bin/picasso".into(),
+            std::env::var_os("DEVKITPRO").map(|d| PathBuf::from(d).join("tools/bin/picasso")),
+        ),
+        (
+            "the default".into(),
+            Some(PathBuf::from("/opt/devkitpro/tools/bin/picasso")),
+        ),
+    ]
+}
+
+/// The first candidate that is a file, or an error naming every one.
+pub fn find_picasso(cands: &[(String, Option<PathBuf>)]) -> Result<PathBuf, String> {
+    if let Some(p) = cands
+        .iter()
+        .filter_map(|(_, p)| p.as_ref())
+        .find(|p| p.is_file())
+    {
+        return Ok(p.clone());
+    }
+    let tried: Vec<String> = cands
+        .iter()
+        .map(|(what, p)| match p {
+            Some(p) => format!("{what} = {}", p.display()),
+            None => format!("{what} (unset)"),
+        })
+        .collect();
+    Err(format!(
+        "picasso not found (devkitPro's shader assembler; set RELIFT_PICASSO or DEVKITPRO); searched: {}",
+        tried.join(", ")
+    ))
+}
+
+/// picasso, or a panic naming every path searched: the tests that need it
+/// fail rather than pass without checking.
+pub fn picasso() -> PathBuf {
+    find_picasso(&picasso_candidates()).unwrap_or_else(|e| panic!("{e}"))
+}
+
 pub const MSG: &[u8] = b"hello from relift";
 
 fn adr(rd: u32, off: i32) -> u32 {
