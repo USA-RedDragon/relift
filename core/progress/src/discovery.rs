@@ -8,7 +8,7 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use relift_progress::{Metrics, Reporter};
+use crate::{Metrics, Reporter};
 
 const INTERVAL: Duration = Duration::from_secs(5);
 
@@ -44,7 +44,8 @@ impl Discovery {
         self
     }
 
-    pub(crate) fn render(self, ui: &mut Reporter<impl Write>, row: usize) {
+    /// Shows this observation on `row` of `ui`.
+    pub fn render(self, ui: &mut Reporter<impl Write>, row: usize) {
         if self.prompt {
             ui.every(row, Duration::ZERO);
         }
@@ -73,7 +74,7 @@ pub fn discover<W: Write + Send, R>(
 /// Keep analysis and notifications synchronous. A timer refreshes elapsed
 /// time even before the first observation. Hosts without threads still
 /// report start, measurements and completion on the caller's thread.
-pub(crate) fn discover_events<W: Write + Send, E: Send, R>(
+pub fn discover_events<W: Write + Send, E: Send, R>(
     ui: &mut Reporter<W>,
     row: usize,
     stage: &str,

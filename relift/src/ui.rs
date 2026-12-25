@@ -1,11 +1,10 @@
 //! The progress reporter a command writes to, set up from the settings and
 //! the environment.
 
-mod discovery;
 mod weights;
 
-pub(crate) use discovery::discover_events;
-pub use discovery::{Discovery, discover};
+pub(crate) use relift_progress::discover_events;
+pub use relift_progress::{Discovery, discover};
 
 use std::io::{IsTerminal, Stderr};
 

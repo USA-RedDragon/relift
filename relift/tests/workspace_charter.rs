@@ -3023,7 +3023,6 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("switch/shaders.rs", 48),
     ("toolkit.rs", 2),
     ("total.rs", 3),
-    ("ui/discovery.rs", 1),
     ("wasm.rs", 13),
     ("wasm_c.rs", 2),
     ("wasm_command.rs", 5),
