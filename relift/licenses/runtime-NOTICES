@@ -1212,6 +1212,73 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+===== MAME · Odyssey 2 8244 video and sound, cartridges =====
+License: BSD 3-Clause
+Link: MAME source | https://github.com/mamedev/mame
+Source in relift: runtime/guests/odyssey2/NOTICE
+
+Provenance of the Odyssey 2 / Videopac machine layer (runtime/guests/odyssey2)
+
+The video and sound chip, the cartridge boards and the external bus decode
+are ported from MAME, https://github.com/mamedev/mame, commit
+a8572262e93dbc7125d34ba01ce05440044c5beb, from files under the
+BSD-3-Clause license (text below). The code here is new C11 in relift's
+catch-up shape; each ported file names its source and points to this
+notice in its header.
+
+vdc.c       the Intel 8244/8245: register file, mirrors and masks, beam
+            position and blank timing, the grid, the major system (single
+            and quad characters), the minor system (sprites), the collision
+            and priority logic, the status and interrupt bits, the sound
+            shift register with its prescaler, noise tap and interrupt
+                                   src/devices/video/i8244.cpp, i8244.h
+                                   (copyright-holders: Peter Trauner,
+                                   Wilbert Pol, hap)
+            the RF palette, the luminance input, the external bus decode,
+            the keyboard and joystick scan and T1 wiring (also odyssey2.c)
+                                   src/mame/philips/odyssey2.cpp
+                                   (copyright-holders: Peter Trauner,
+                                   Wilbert Pol, hap)
+cart.c      the standard, 3 KiB page, 16 KiB latch and P2 data boards
+                                   src/devices/bus/odyssey2/rom.cpp,
+                                   ktaa.cpp, rally.cpp, 4in1.cpp
+                                   (copyright-holders: Wilbert Pol,
+                                   Fabio Priuli, hap)
+
+ports.c is relift's own code. The 8244's 512-byte character ROM is not
+carried: the user supplies it with the BIOS.
+
+MAME license (BSD-3-Clause):
+
+Copyright (c) Peter Trauner, Wilbert Pol, hap, Fabio Priuli and the MAME team
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ===== ares · Mega-CD =====
 License: ISC
 Link: ares source | https://github.com/ares-emulator/ares

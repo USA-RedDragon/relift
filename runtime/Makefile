@@ -178,6 +178,7 @@ SATURN_INC := $(SH_INC) -Iguests/saturn
 MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 A2600_INC := $(CORE_INC) -Iguests/a2600
+ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari
@@ -221,6 +222,7 @@ SATURN_SRCS := $(wildcard guests/saturn/*.c)
 MOS6502_SRCS := $(wildcard cpus/mos6502/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
+ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
@@ -239,6 +241,7 @@ SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
 MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h cpus/mos6502/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
+ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h)
@@ -356,6 +359,7 @@ MOS6502_TEST_SRCS := $(wildcard cpus/mos6502/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
+ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
@@ -427,6 +431,7 @@ SATURN_OBJS := $(call obj,$(SATURN_SRCS))
 MOS6502_OBJS := $(call obj,$(MOS6502_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
+ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
@@ -523,6 +528,7 @@ MOS6502_TEST_OBJS := $(call obj,$(MOS6502_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
+ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
@@ -556,6 +562,7 @@ SATURN_LIB := $(BUILD)/librelift_saturn.a
 MOS6502_LIB := $(BUILD)/librelift_mos6502.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
+ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
@@ -610,6 +617,7 @@ GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 A2600_TESTS := $(BUILD)/a2600_tests
+ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
 CHANNELF_TESTS := $(BUILD)/channelf_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
@@ -669,6 +677,7 @@ TESTS += $(SATURN_TESTS)
 TESTS += $(MOS6502_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(A2600_TESTS)
+TESTS += $(ODYSSEY2_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
@@ -714,6 +723,7 @@ all: $(SATURN_LIB)
 all: $(MOS6502_LIB)
 all: $(GENESIS_LIB)
 all: $(A2600_LIB)
+all: $(ODYSSEY2_LIB)
 all: $(CHANNELF_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
@@ -729,6 +739,7 @@ libs: $(SATURN_LIB)
 libs: $(MOS6502_LIB)
 libs: $(GENESIS_LIB)
 libs: $(A2600_LIB)
+libs: $(ODYSSEY2_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
@@ -803,6 +814,9 @@ $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
+$(ODYSSEY2_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ODYSSEY2_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(CFLAGS) -c $< -o $@
@@ -849,6 +863,9 @@ $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(ODYSSEY2_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ODYSSEY2_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ODYSSEY2_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1223,6 +1240,9 @@ $(GENESIS_LIB): $(GENESIS_OBJS)
 $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(ODYSSEY2_LIB): $(ODYSSEY2_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(CHANNELF_LIB): $(CHANNELF_OBJS)
 $(FLOPPY_CHIPS_LIB): $(FLOPPY_CHIPS_OBJS)
 	@rm -f $@
@@ -1328,6 +1348,7 @@ $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJ
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
+$(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
@@ -1578,6 +1599,7 @@ TEST_RUN += $(SATURN_TESTS)
 TEST_RUN += $(MOS6502_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(A2600_TESTS)
+TEST_RUN += $(ODYSSEY2_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
@@ -1603,6 +1625,9 @@ test-genesis: $(GENESIS_TESTS)
 .PHONY: test-a2600
 test-a2600: $(A2600_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(A2600_TESTS))"
+.PHONY: test-odyssey2
+test-odyssey2: $(ODYSSEY2_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(ODYSSEY2_TESTS))"
 .PHONY: test-channelf
 test-channelf: $(CHANNELF_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CHANNELF_TESTS))"

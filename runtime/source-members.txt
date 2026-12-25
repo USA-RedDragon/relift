@@ -15,6 +15,7 @@ guests/nds/NOTICE
 guests/neogeo/NOTICE
 guests/ngp/NOTICE
 guests/ngp/NOTICE-machine
+guests/odyssey2/NOTICE
 guests/sms/NOTICE
 guests/segacd/NOTICE
 guests/switch/nvn/tools/check_spec.review

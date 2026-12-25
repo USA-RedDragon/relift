@@ -50,6 +50,9 @@
     "MAME · Channel F 3853 and cartridges": {
       "runtime/guests/channelf/NOTICE": "675aeb06992462303c7e7c979aef90367c0930eb437c01a33a287c2ea87bcf58"
     },
+    "MAME · Odyssey 2 8244 video and sound, cartridges": {
+      "runtime/guests/odyssey2/NOTICE": "62ff45529e379ac1d9f74d3c03d673eac4f7ebc3f5e2b9ee65c7f6cf91ca81c7"
+    },
     "ares · Mega Drive": {
       "runtime/guests/genesis/NOTICE": "e1cf3546883d3c28b10d77d2e6c75fec6b93d6c0c427ceda586ea944df5225f0"
     },
