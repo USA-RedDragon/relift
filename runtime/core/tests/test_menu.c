@@ -492,7 +492,7 @@ TEST(menu_licenses_reads_the_generated_notice_page)
     CHECK(file);
     CHECK_EQ(fseek(file, 0, SEEK_END), 0);
     long len = ftell(file);
-    CHECK(len > 0 && len < RL_NOTICES_LIMIT);
+    CHECK(len > 0 && (unsigned long)len < RL_NOTICES_LIMIT);
     rewind(file);
     char *text = malloc((size_t)len + 1);
     CHECK(text);

@@ -2,7 +2,9 @@
 #include <relift/audio.h>
 
 #include <stdlib.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
@@ -17,6 +19,21 @@ static const rl_audio_backend number_audio_backend = {
     .name = "number-audio",
     .open = number_audio_open,
 };
+
+/** @brief Opens audio with RELIFT_AUDIO_OPEN_MS set to arg, or unset when arg is "\x01". */
+static int audio_open_child(const char *arg)
+{
+    if (strcmp(arg, "\x01"))
+        setenv("RELIFT_AUDIO_OPEN_MS", arg, 1);
+    else
+        unsetenv("RELIFT_AUDIO_OPEN_MS");
+    rl_audio_set_backend(&number_audio_backend);
+    rl_audio_out *out = rl_audio_open(48000, 2);
+    if (!out)
+        return 98;
+    rl_audio_close(out);
+    return 0;
+}
 
 TEST(number_audio_validates_open_timeout)
 {
@@ -40,36 +57,10 @@ TEST(number_audio_validates_open_timeout)
         { NULL, 0, NULL },
     };
     for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
-        int fds[2];
-        CHECK_EQ(pipe(fds), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (pid == 0) {
-            close(fds[0]);
-            if (dup2(fds[1], STDERR_FILENO) < 0)
-                _exit(99);
-            close(fds[1]);
-            if (cases[i].value)
-                setenv("RELIFT_AUDIO_OPEN_MS", cases[i].value, 1);
-            else
-                unsetenv("RELIFT_AUDIO_OPEN_MS");
-            rl_audio_set_backend(&number_audio_backend);
-            rl_audio_out *out = rl_audio_open(48000, 2);
-            if (!out)
-                _exit(98);
-            rl_audio_close(out);
-            _exit(0);
-        }
-        close(fds[1]);
+        if (T_EMPTY_ENV_UNSETS && cases[i].value && !*cases[i].value)
+            continue;
         char buf[1024];
-        size_t used = 0;
-        ssize_t n;
-        while (used < sizeof buf - 1 && (n = read(fds[0], buf + used, sizeof buf - 1 - used)) > 0)
-            used += (size_t)n;
-        close(fds[0]);
-        buf[used] = 0;
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(audio_open_child, cases[i].value ? cases[i].value : "\x01", buf, sizeof buf);
         if (!WIFEXITED(status) || WEXITSTATUS(status) != cases[i].status ||
             (cases[i].message && !strstr(buf, cases[i].message)) ||
             (!cases[i].status && strstr(buf, "invalid RELIFT_AUDIO_OPEN_MS"))) {

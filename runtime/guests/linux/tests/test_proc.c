@@ -18,6 +18,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#undef OUT
+#endif
 
 static const rl_linux_segment px_segments[] = {
     { 0x400000, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
@@ -583,6 +586,7 @@ TEST(a_guest_root_never_raises_the_host_threads_priority_or_makes_it_real_time)
     CHECK_EQ(px_sys(c, NR_setpriority, 1, 2000000000u, 19, 0), -L_EPERM);
 }
 
+#if !defined(_WIN32)
 static int64_t waitid_(rl_ctx *c, int which, int32_t id, uint64_t info, uint32_t opts, uint64_t ru)
 {
     c->x[4] = ru;
@@ -598,7 +602,6 @@ static int64_t waitid_(rl_ctx *c, int which, int32_t id, uint64_t info, uint32_t
 
 static int32_t si32(uint64_t info, unsigned off) { return (int32_t)px_rd32(info + off); }
 
-#if !defined(_WIN32)
 TEST(waitid_reports_exits_kills_stops_and_continues_with_the_kernels_siginfo)
 {
     rl_ctx *c = px_boot();

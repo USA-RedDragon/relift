@@ -3,32 +3,28 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+static int vram_child(const char *arg)
+{
+    setenv("RELIFT_PROFILE_VRAM_MB", arg, 1);
+    rl_hw_gpu_in gpu = { .name = "test" };
+    rl_hwprofile_device(&gpu);
+    return 0;
+}
 
 TEST(profile_vram_environment_checked)
 {
     static const char *bad[] = { "", "garbage", "-1", "1x", " 1", "+1", "4294967296", "18446744073709551616" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
-        int fd[2];
-        CHECK_EQ(pipe(fd), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            close(fd[0]);
-            dup2(fd[1], STDERR_FILENO);
-            close(fd[1]);
-            setenv("RELIFT_PROFILE_VRAM_MB", bad[i], 1);
-            rl_hw_gpu_in gpu = { .name = "test" };
-            rl_hwprofile_device(&gpu);
-            _exit(0);
-        }
-        close(fd[1]);
+        if (T_EMPTY_ENV_UNSETS && !*bad[i])
+            continue;
         char error[2048] = { 0 };
-        ssize_t n = read(fd[0], error, sizeof error - 1);
-        close(fd[0]);
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(vram_child, bad[i], error, sizeof error);
+        ssize_t n = (ssize_t)strlen(error);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 2);
         CHECK(n > 0);

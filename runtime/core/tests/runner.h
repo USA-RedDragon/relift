@@ -13,6 +13,37 @@
 #include <stdio.h>
 #include <string.h>
 
+#if defined(_WIN32)
+#include <direct.h>
+#include <fcntl.h>
+#include <io.h>
+#include <stdlib.h>
+/** @brief POSIX mkdir on Windows, which has no modes. */
+#define mkdir(path, mode) _mkdir(path)
+/** @brief POSIX pipe on Windows: a binary C runtime pipe. */
+#define pipe(fds) _pipe((fds), 65536, _O_BINARY)
+/** @brief The POSIX wait status macros, for the statuses t_child gives on Windows. */
+#define WIFEXITED(s) (((s) & 0x7f) == 0)
+#define WEXITSTATUS(s) (((s) >> 8) & 0xff)
+#define WIFSIGNALED(s) (((s) & 0x7f) != 0 && ((s) & 0x7f) != 0x7f)
+#define WTERMSIG(s) ((s) & 0x7f)
+/** @brief Windows has no empty environment variable: setting one to "" removes it, so a test of an empty value tests an unset one there. */
+#define T_EMPTY_ENV_UNSETS 1
+/** @brief POSIX setenv on Windows, for tests (the C runtime's _putenv_s). */
+static inline int t_win_setenv(const char *name, const char *value, int overwrite)
+{
+    if (!overwrite && getenv(name))
+        return 0;
+    return _putenv_s(name, value) == 0 ? 0 : -1;
+}
+/** @brief POSIX unsetenv on Windows: an empty value removes the variable. */
+static inline int t_win_unsetenv(const char *name) { return _putenv_s(name, "") == 0 ? 0 : -1; }
+#define setenv t_win_setenv
+#define unsetenv t_win_unsetenv
+#else
+#define T_EMPTY_ENV_UNSETS 0
+#endif
+
 /** @brief Absolute parent for test scratch files (TMPDIR, or the POSIX default). */
 const char *t_tmpdir(void);
 /** @brief Creates a private fixture directory; tmpl is a basename ending in XXXXXX. */
@@ -32,6 +63,16 @@ void t_scoped_dir_cleanup(t_scoped_dir *dir);
 
 /** @brief A test body. */
 typedef void t_fn(void);
+
+/** @brief The body of a test's child process: arg is the string t_child passed; the return is the child's exit code. */
+typedef int t_child_fn(const char *arg);
+/**
+ * @brief Runs fn(arg) in a child process and waits for it: a POSIX wait status (WIFEXITED, WEXITSTATUS,
+ * WIFSIGNALED, WTERMSIG), or -1 when no child could start. A fork on POSIX hosts; on Windows a new process of the
+ * same test program that runs only fn (an abort there reads as SIGABRT). When err is not NULL, what the child writes
+ * to stderr is kept in err (cap bytes, NUL-ended) instead of shown.
+ */
+int t_child(t_child_fn *fn, const char *arg, char *err, size_t cap);
 
 /** @brief Registers a test (called from constructors). */
 void t_register(const char *name, t_fn *fn);

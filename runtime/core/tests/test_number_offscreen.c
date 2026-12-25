@@ -3,8 +3,17 @@
 #include <relift/window.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+static int hz_child(const char *arg)
+{
+    setenv("RELIFT_OFFSCREEN_HZ", arg, 1);
+    rl_offscreen_backend()->refresh_mhz(NULL);
+    return 0;
+}
 
 TEST(offscreen_refresh_rejects_invalid_values)
 {
@@ -13,24 +22,11 @@ TEST(offscreen_refresh_rejects_invalid_values)
                                  "120.000000000000001", "4294967.295000000000001", "1.00000000000000001e-3",
                                  "0x1.0000000000000001p0", "0x1p-4", "0x1p999999999999999999999" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
-        int fd[2];
-        CHECK_EQ(pipe(fd), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            close(fd[0]);
-            dup2(fd[1], STDERR_FILENO);
-            close(fd[1]);
-            setenv("RELIFT_OFFSCREEN_HZ", bad[i], 1);
-            rl_offscreen_backend()->refresh_mhz(NULL);
-            _exit(0);
-        }
-        close(fd[1]);
+        if (T_EMPTY_ENV_UNSETS && !*bad[i])
+            continue;
         char error[512] = {0};
-        ssize_t n = read(fd[0], error, sizeof error - 1);
-        close(fd[0]);
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(hz_child, bad[i], error, sizeof error);
+        ssize_t n = (ssize_t)strlen(error);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 2);
         CHECK(n > 0);
@@ -97,24 +93,9 @@ TEST(offscreen_refresh_long_decimal_and_exponent)
     CHECK_EQ(rl_offscreen_backend()->refresh_mhz(NULL), 1000);
     text[20002] = '1';
     text[20003] = '\0';
-    int fd[2];
-    CHECK_EQ(pipe(fd), 0);
-    pid_t pid = fork();
-    CHECK(pid >= 0);
-    if (!pid) {
-        close(fd[0]);
-        dup2(fd[1], STDERR_FILENO);
-        close(fd[1]);
-        setenv("RELIFT_OFFSCREEN_HZ", text, 1);
-        rl_offscreen_backend()->refresh_mhz(NULL);
-        _exit(0);
-    }
-    close(fd[1]);
     char error[256] = {0};
-    ssize_t n = read(fd[0], error, sizeof error - 1);
-    close(fd[0]);
-    int status;
-    CHECK_EQ(waitpid(pid, &status, 0), pid);
+    int status = t_child(hz_child, text, error, sizeof error);
+    ssize_t n = (ssize_t)strlen(error);
     CHECK(WIFEXITED(status));
     CHECK_EQ(WEXITSTATUS(status), 2);
     CHECK(n > 0);

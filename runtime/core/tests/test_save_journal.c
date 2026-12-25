@@ -2,8 +2,27 @@
 #include "save_journal.h"
 
 #include <errno.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+/** @brief Another process opening the save at dir while the test holds it journaled: 0 when every open is refused as it should be. */
+static int other_process(const char *dir)
+{
+    rl_save_mount *m = NULL;
+    int e = rl_save_open(dir, RL_SAVE_JOURNALED, &m);
+    if (!e) {
+        rl_save_close(m);
+        return 3;
+    }
+    if (e != EBUSY || rl_save_open(dir, RL_SAVE_DIRECT, &m) != EBUSY)
+        return 4;
+    if (rl_save_open(dir, RL_SAVE_READONLY, &m))
+        return 5;
+    rl_save_close(m);
+    return 0;
+}
 
 TEST(save_journal_excludes_another_process)
 {
@@ -12,36 +31,10 @@ TEST(save_journal_excludes_another_process)
     snprintf(dir, sizeof dir, "%s/save", root);
     snprintf(work, sizeof work, "%s/.save.work", root);
     snprintf(lock, sizeof lock, "%s/.save.lock", root);
-    int go[2];
-    CHECK_EQ(pipe(go), 0);
-    pid_t child = fork();
-    CHECK(child >= 0);
-    if (!child) {
-        close(go[1]);
-        char c;
-        if (read(go[0], &c, 1) != 1)
-            _exit(1);
-        close(go[0]);
-        rl_save_mount *m = NULL;
-        int e = rl_save_open(dir, RL_SAVE_JOURNALED, &m);
-        if (!e) {
-            rl_save_close(m);
-            _exit(3);
-        }
-        if (e != EBUSY || rl_save_open(dir, RL_SAVE_DIRECT, &m) != EBUSY)
-            _exit(4);
-        if (rl_save_open(dir, RL_SAVE_READONLY, &m))
-            _exit(5);
-        rl_save_close(m);
-        _exit(0);
-    }
-    close(go[0]);
     rl_save_mount *m = NULL;
     int open_result = rl_save_open(dir, RL_SAVE_JOURNALED, &m);
-    ssize_t sent = open_result ? 0 : write(go[1], "x", 1);
-    close(go[1]);
-    int status;
-    CHECK_EQ(waitpid(child, &status, 0), child);
+    int status = open_result ? -1 : t_child(other_process, dir, NULL, 0);
+    ssize_t sent = open_result ? 0 : 1;
     int work_result = access(work, F_OK);
     if (m)
         rl_save_close(m);

@@ -9,7 +9,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 /** @brief The smallest valid compute module: an empty main with a local size of 1. */
@@ -21,17 +23,31 @@ static const uint32_t empty_compute[] = {
     0x00000004u, 0x000100fdu, 0x00010038u,
 };
 
+/** @brief Checks the SPIR-V words in the file at path (the child of child_passes). */
+static int check_child(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 90;
+    static uint32_t words[1 << 16];
+    size_t n = fread(words, 4, sizeof words / 4, f);
+    fclose(f);
+    rl_spirv_check(words, n, "the test module");
+    return 0;
+}
+
 /** @brief Whether a child that checks the n words at w exits normally. */
 static bool child_passes(const uint32_t *w, size_t n)
 {
-    pid_t pid = fork();
-    if (pid == 0) {
-        rl_spirv_check(w, n, "the test module");
-        _exit(0);
-    }
-    int st = 0;
-    waitpid(pid, &st, 0);
-    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "relift-spv-XXXXXX");
+    if (fd < 0)
+        return false;
+    bool wrote = write(fd, w, n * 4) == (ssize_t)(n * 4);
+    close(fd);
+    int st = wrote ? t_child(check_child, path, NULL, 0) : -1;
+    remove(path);
+    return st != -1 && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
 TEST(spirv_check_stops_at_an_invalid_module)

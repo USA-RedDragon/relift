@@ -3,33 +3,29 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+static int trigger_at_child(const char *arg)
+{
+    unsetenv("RELIFT_TRIGGER_FILE");
+    setenv("RELIFT_TRIGGER_AT", arg, 1);
+    rl_trigger_reset();
+    rl_trigger_poll(1);
+    return 0;
+}
 
 TEST(trigger_numeric_list_rejects_invalid_entries)
 {
     static const char *bad[] = { "", "garbage", "-1", "3x", "1,,2", "1,", "18446744073709551616" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        int fds[2];
-        CHECK_EQ(pipe(fds), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            close(fds[0]);
-            dup2(fds[1], STDERR_FILENO);
-            close(fds[1]);
-            unsetenv("RELIFT_TRIGGER_FILE");
-            setenv("RELIFT_TRIGGER_AT", bad[i], 1);
-            rl_trigger_reset();
-            rl_trigger_poll(1);
-            _exit(0);
-        }
-        close(fds[1]);
+        if (T_EMPTY_ENV_UNSETS && !*bad[i])
+            continue;
         char error[256] = {0};
-        ssize_t n = read(fds[0], error, sizeof error - 1);
-        close(fds[0]);
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(trigger_at_child, bad[i], error, sizeof error);
+        ssize_t n = (ssize_t)strlen(error);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 2);
         CHECK(n > 0);

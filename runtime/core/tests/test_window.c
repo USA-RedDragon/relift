@@ -18,7 +18,9 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/time.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 #include <stdlib.h>
@@ -254,6 +256,7 @@ TEST(window_session_delivers_both_early_closes_and_joins_before_return)
     check_session_trace(false, "ISCCBWETR");
 }
 
+#if !defined(_WIN32)
 static int g_closes;
 
 static void on_close(void *user, rl_window *w, int event)
@@ -273,7 +276,6 @@ static int signal_body(void *arg)
     return __atomic_load_n(&g_closes, __ATOMIC_ACQUIRE);
 }
 
-#if !defined(_WIN32)
 TEST(window_headless_sigterm_and_sigint_close)
 {
     reset();
@@ -289,6 +291,7 @@ TEST(window_headless_sigterm_and_sigint_close)
 }
 #endif
 
+#if !defined(_WIN32)
 #if !defined(_WIN32)
 static int g_quit_probe;
 
@@ -553,6 +556,17 @@ static void check_quit(int sig, enum quit_case mode, uint32_t grace_ms)
         CHECK(elapsed < expected + (mode == INTERRUPT_SLEEP ? 200 : 1500));
     }
 }
+#else
+/** @brief The quit tests send SIGINT and SIGTERM to a forked process: Windows has neither, and ends a console process through its control handler instead. */
+static void check_quit(int sig, int mode, uint32_t grace_ms)
+{
+    (void)sig;
+    (void)mode;
+    (void)grace_ms;
+    t_skip("POSIX quit signals sent to a forked process; Windows has no fork, SIGINT or SIGTERM delivery to another process");
+}
+enum { OVERLAP_CLOSE, OVERLAP_CLEANUP, COMPETING_EXIT, RETURNING_MAIN, EXIT_ALREADY_BLOCKED, INTERRUPT_SLEEP, RETURN_FROM_CLOSE, BLOCK_IN_CLOSE, BLOCK_IN_EXIT, WATCHDOG_FIRST_EXIT, BLOCK_IN_EXIT_WITHOUT_LISTENER };
+#endif
 
 TEST(window_overlapping_quits_dispatch_once_then_allow_another_request)
 {

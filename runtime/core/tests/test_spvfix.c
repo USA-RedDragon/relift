@@ -10,7 +10,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 #include "spvfix_mods.h"
@@ -28,19 +30,33 @@ enum {
 
 #define NW(a) (sizeof(a) / sizeof((a)[0]))
 
+/** @brief Checks the SPIR-V words in the file at path (the child of valid). */
+static int check_child(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return 90;
+    static uint32_t words[1 << 16];
+    size_t n = fread(words, 4, sizeof words / 4, f);
+    fclose(f);
+    rl_spirv_check(words, n, "a repaired module");
+    return 0;
+}
+
 /** @brief Whether the n words at w pass the validator in a child (true without a validator). */
 static bool valid(const uint32_t *w, size_t n)
 {
     if (!getenv(RL_SPIRV_VAL_ENV))
         return true;
-    pid_t pid = fork();
-    if (pid == 0) {
-        rl_spirv_check(w, n, "a repaired module");
-        _exit(0);
-    }
-    int st = 0;
-    waitpid(pid, &st, 0);
-    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    char path[PATH_MAX];
+    int fd = t_mkstemp(path, sizeof path, "relift-spv-XXXXXX");
+    if (fd < 0)
+        return false;
+    bool wrote = write(fd, w, n * 4) == (ssize_t)(n * 4);
+    close(fd);
+    int st = wrote ? t_child(check_child, path, NULL, 0) : -1;
+    remove(path);
+    return st != -1 && WIFEXITED(st) && WEXITSTATUS(st) == 0;
 }
 
 /** @brief How many instructions of op the n words at w hold. */

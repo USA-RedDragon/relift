@@ -3,8 +3,19 @@
 #include <relift/settings.h>
 
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
+
+static int capture_child(const char *arg)
+{
+    rl_settings_declare_runtime();
+    if (rl_settings_set("renderdoc.capture", arg) != RL_SETTING_OK)
+        return 3;
+    rl_capture_vulkan_up();
+    return 0;
+}
 
 TEST(renderdoc_capture_rejects_invalid_numeric_specifications)
 {
@@ -12,26 +23,9 @@ TEST(renderdoc_capture_rejects_invalid_numeric_specifications)
                                  "18446744073709551616", "1:18446744073709551616",
                                  "18446744073709551615:2" };
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
-        int fds[2];
-        CHECK_EQ(pipe(fds), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            close(fds[0]);
-            dup2(fds[1], STDERR_FILENO);
-            close(fds[1]);
-            rl_settings_declare_runtime();
-            if (rl_settings_set("renderdoc.capture", bad[i]) != RL_SETTING_OK)
-                _exit(3);
-            rl_capture_vulkan_up();
-            _exit(0);
-        }
-        close(fds[1]);
         char error[512] = {0};
-        ssize_t n = read(fds[0], error, sizeof error - 1);
-        close(fds[0]);
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(capture_child, bad[i], error, sizeof error);
+        ssize_t n = (ssize_t)strlen(error);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 2);
         CHECK(n > 0);
@@ -44,17 +38,7 @@ TEST(renderdoc_capture_accepts_numeric_boundaries)
 {
     static const char *good[] = { "1", "1:1", "1:18446744073709551615", "18446744073709551615", "file" };
     for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            rl_settings_declare_runtime();
-            if (rl_settings_set("renderdoc.capture", good[i]) != RL_SETTING_OK)
-                _exit(3);
-            rl_capture_vulkan_up();
-            _exit(0);
-        }
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(capture_child, good[i], NULL, 0);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 0);
     }

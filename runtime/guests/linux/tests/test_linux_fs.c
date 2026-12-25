@@ -7,6 +7,7 @@
  * (recorded with a native program on a Linux host).
  */
 #include "arm64.h"
+#include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
 #include "sys_fs.h"
@@ -15,17 +16,36 @@
 
 #include <stdlib.h>
 #include <string.h>
-#ifndef _WIN32
+#include <errno.h>
 #include <fcntl.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sched.h>
 #include <stdio.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if !defined(_WIN32)
+#include <sched.h>
+#include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
-#include <unistd.h>
-#include <errno.h>
+#endif
+
+#if defined(_WIN32)
+#define getuid() hio_uid()
+#define getgid() hio_gid()
+#define O_CLOEXEC 0
+#define symlink(target, path) ((int)hio_symlink((target), HIO_CWD, (path)))
+#endif
+
+/** @brief Whether the host can make the symbolic links the fixture holds: Windows, where relift has no symbolic links, skips a test that needs them. */
+static bool need_links(void)
+{
+#if defined(_WIN32)
+    t_skip("relift makes no symbolic links on a Windows host (hio_symlink is EPERM there)");
+    return false;
+#else
+    return true;
+#endif
+}
 
 enum { IMG = 0x400000, M = 0x401000 };
 
@@ -125,12 +145,16 @@ static void fixture(void)
         close(f);
     }
     mkdir("dd", 0755);
+#if !defined(_WIN32)
     if (symlink("f", "s") != 0 || symlink("nofile", "dangle") != 0)
         abort();
+#endif
 }
 
 TEST(truncate_follows_links_and_refuses_directories_and_negative_sizes)
 {
+    if (!need_links())
+        return;
     T_SCOPED_DIR(d);
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
@@ -292,6 +316,8 @@ TEST(renameat2_honors_noreplace_exchange_and_whiteout)
 
 TEST(faccessat2_takes_eaccess_nofollow_and_empty_path)
 {
+    if (!need_links())
+        return;
     T_SCOPED_DIR(d);
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
@@ -477,6 +503,8 @@ static void put_how(uint64_t where, uint64_t flags, uint64_t mode, uint64_t reso
 
 TEST(openat2_checks_open_how_and_resolves_with_its_flags)
 {
+    if (!need_links())
+        return;
     T_SCOPED_DIR(d);
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);
@@ -1841,4 +1869,3 @@ TEST(stat_of_a_deep_path_without_mounts_bench)
     }
     fprintf(stderr, "  bench: newfstatat of an absolute 6-component path, guest root %s, %d guest mounts: %.0f ns per call (best of 7 x %d)\n", getenv("RELIFT_LINUX_ROOT") ? getenv("RELIFT_LINUX_ROOT") : "(none)", mounts, best, iters);
 }
-#endif

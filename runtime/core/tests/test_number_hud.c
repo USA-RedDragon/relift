@@ -4,7 +4,9 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32)
 #include <sys/wait.h>
+#endif
 #include <unistd.h>
 
 static int names;
@@ -36,30 +38,24 @@ static void run_hud(void)
     rl_hud_placed(&pane, &move);
 }
 
+static int hud_log_child(const char *arg)
+{
+    setenv("RELIFT_HUD_LOG", arg, 1);
+    run_hud();
+    return 0;
+}
+
 TEST(hud_log_environment_checked)
 {
     static const char *bad[] = { "", "junk", "1x", " 1", "+1", "2147483648", "-2147483649", "18446744073709551616" };
     char range[80];
     snprintf(range, sizeof range, "%d..%d", INT_MIN, INT_MAX);
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
-        int fd[2];
-        CHECK_EQ(pipe(fd), 0);
-        pid_t pid = fork();
-        CHECK(pid >= 0);
-        if (!pid) {
-            close(fd[0]);
-            dup2(fd[1], STDERR_FILENO);
-            close(fd[1]);
-            setenv("RELIFT_HUD_LOG", bad[i], 1);
-            run_hud();
-            _exit(0);
-        }
-        close(fd[1]);
+        if (T_EMPTY_ENV_UNSETS && !*bad[i])
+            continue;
         char error[2048] = { 0 };
-        ssize_t n = read(fd[0], error, sizeof error - 1);
-        close(fd[0]);
-        int status;
-        CHECK_EQ(waitpid(pid, &status, 0), pid);
+        int status = t_child(hud_log_child, bad[i], error, sizeof error);
+        ssize_t n = (ssize_t)strlen(error);
         CHECK(WIFEXITED(status));
         CHECK_EQ(WEXITSTATUS(status), 2);
         CHECK(n > 0);

@@ -7,7 +7,9 @@
  * reports and the test does not see) fails the test whose child it named or in whose time it fell (xid_check).
  * On Apple hosts the child is a new process
  * running only that test (RELIFT_TEST_ONE names it), not a fork: a forked
- * child cannot reach XPC services such as Metal's shader compiler.
+ * child cannot reach XPC services such as Metal's shader compiler. Windows,
+ * which has no fork, runs each test the same way, and the parent ends a
+ * child that runs past 60 s.
  */
 #include "runner.h"
 
@@ -30,15 +32,94 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#if defined(_WIN32)
+#include <direct.h>
+#include <io.h>
+#include <process.h>
+#include <windows.h>
+#else
 #include <sys/wait.h>
+#endif
 #include <time.h>
 #include <unistd.h>
 
+#if defined(_WIN32)
+/** @brief The test temporary directory: TMPDIR when it is an absolute path, else the user's temporary directory. */
+const char *t_tmpdir(void)
+{
+    static char dir[MAX_PATH + 1];
+    const char *env = getenv("TMPDIR");
+    if (env && (env[0] == '/' || env[0] == '\\' || (env[0] && env[1] == ':')))
+        return env;
+    if (!dir[0]) {
+        DWORD n = GetTempPathA(sizeof dir, dir);
+        if (n == 0 || n >= sizeof dir)
+            strcpy(dir, ".");
+        else if (n > 3 && (dir[n - 1] == '\\' || dir[n - 1] == '/'))
+            dir[n - 1] = 0;
+    }
+    return dir;
+}
+
+/** @brief Fills the trailing XXXXXX of path from a counter and the process and time, as mkdtemp does. */
+static bool fill_template(char *path, unsigned attempt)
+{
+    size_t n = strlen(path);
+    if (n < 6 || strcmp(path + n - 6, "XXXXXX"))
+        return false;
+    static const char digits[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+    unsigned long long v = ((unsigned long long)GetCurrentProcessId() << 32) ^ GetTickCount64() ^ ((unsigned long long)attempt * 2654435761u);
+    for (int i = 0; i < 6; i++) {
+        path[n - 6 + i] = digits[v % 36];
+        v /= 36;
+    }
+    return true;
+}
+
+static char *win_mkdtemp(char *path)
+{
+    char tmpl[MAX_PATH * 4];
+    snprintf(tmpl, sizeof tmpl, "%s", path);
+    for (unsigned attempt = 0; attempt < 1000; attempt++) {
+        snprintf(path, strlen(tmpl) + 1, "%s", tmpl);
+        if (!fill_template(path, attempt)) {
+            errno = EINVAL;
+            return NULL;
+        }
+        if (_mkdir(path) == 0)
+            return path;
+        if (errno != EEXIST)
+            return NULL;
+    }
+    return NULL;
+}
+
+static int win_mkstemp(char *path)
+{
+    char tmpl[MAX_PATH * 4];
+    snprintf(tmpl, sizeof tmpl, "%s", path);
+    for (unsigned attempt = 0; attempt < 1000; attempt++) {
+        snprintf(path, strlen(tmpl) + 1, "%s", tmpl);
+        if (!fill_template(path, attempt)) {
+            errno = EINVAL;
+            return -1;
+        }
+        int fd = _open(path, _O_CREAT | _O_EXCL | _O_RDWR | _O_BINARY, 0600);
+        if (fd >= 0 || errno != EEXIST)
+            return fd;
+    }
+    return -1;
+}
+#define mkdtemp win_mkdtemp
+#define mkstemp win_mkstemp
+
+#else
 const char *t_tmpdir(void)
 {
     const char *dir = getenv("TMPDIR");
     return dir && dir[0] == '/' ? dir : "/tmp";
 }
+#endif
 
 static bool temp_path(char *path, size_t size, const char *base, const char *tmpl)
 {
@@ -104,7 +185,7 @@ extern char **environ;
 #endif
 
 #define ONE_ENV "RELIFT_TEST_ONE"
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
 #define WORKER_ARG "--relift-test-worker"
 #endif
 #define STAGED_ENV "RELIFT_TEST_STAGED_EXE"
@@ -133,6 +214,72 @@ static bool copy_exe(const char *from, const char *to)
     return ok && chmod(to, 0700) == 0;
 }
 
+#if defined(_WIN32)
+/** @brief Removes everything under path; a directory link or junction is removed itself, never what it points to. */
+static int clear_tree(const char *path)
+{
+    char pattern[MAX_PATH * 4];
+    snprintf(pattern, sizeof pattern, "%s\\*", path);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE)
+        return GetLastError() == ERROR_FILE_NOT_FOUND ? 0 : -1;
+    int rc = 0;
+    do {
+        if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, ".."))
+            continue;
+        char child[MAX_PATH * 4];
+        snprintf(child, sizeof child, "%s\\%s", path, fd.cFileName);
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_READONLY)
+            SetFileAttributesA(child, fd.dwFileAttributes & ~(DWORD)FILE_ATTRIBUTE_READONLY);
+        bool dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        bool link = (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        if (dir && !link && clear_tree(child) != 0)
+            rc = -1;
+        if (dir ? !RemoveDirectoryA(child) : !DeleteFileA(child))
+            rc = -1;
+    } while (rc == 0 && FindNextFileA(h, &fd));
+    FindClose(h);
+    return rc;
+}
+
+static t_scoped_dir g_fixture_dir;
+
+/** @brief Whether path is a directory under the fixture root, which the parent removes whole after the last test. */
+static bool in_fixture_root(const char *path)
+{
+    size_t n = strlen(g_fixture_dir.path);
+    return n && !strncmp(path, g_fixture_dir.path, n) && (path[n] == '\\' || path[n] == '/');
+}
+
+bool t_scoped_dir_make(t_scoped_dir *dir, const char *tmpl)
+{
+    bool made = g_fixture_dir.path[0] && dir != &g_fixture_dir ? temp_path(dir->path, sizeof dir->path, g_fixture_dir.path, tmpl) && mkdtemp(dir->path) != NULL
+                                                               : t_mkdtemp(dir->path, sizeof dir->path, tmpl);
+    if (!made)
+        return false;
+    dir->fd = 0;
+    return true;
+}
+
+/**
+ * @brief Removes the directory. Windows removes neither the working directory nor a file a process holds open, so
+ * the working directory moves out first; what the test's own open descriptors still hold is left in the fixture
+ * root, which the parent removes once the test's process has ended.
+ */
+void t_scoped_dir_cleanup(t_scoped_dir *dir)
+{
+    if (dir->fd < 0)
+        return;
+    char cwd[PATH_MAX];
+    size_t n = strlen(dir->path);
+    if (_getcwd(cwd, sizeof cwd) && !strncmp(cwd, dir->path, n) && (cwd[n] == 0 || cwd[n] == '\\' || cwd[n] == '/'))
+        _chdir(t_tmpdir());
+    if ((clear_tree(dir->path) != 0 || !RemoveDirectoryA(dir->path)) && !in_fixture_root(dir->path))
+        t_fail(__FILE__, __LINE__, "remove owned scratch directory", 0, 0, 0);
+    dir->fd = -1;
+}
+#else
 /* Remove children through directory handles, never through a symlink. */
 static int clear_staged_dir(int fd)
 {
@@ -214,6 +361,7 @@ void t_scoped_dir_cleanup(t_scoped_dir *dir)
     close(dir->fd);
     dir->fd = -1;
 }
+#endif
 
 static t_scoped_dir g_fixture_dir = { .fd = -1 };
 static pid_t g_fixture_owner;
@@ -231,10 +379,14 @@ static void remove_fixture_root(void)
 
 static bool init_fixture_root(void)
 {
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
     const char *only = getenv(ONE_ENV);
     const char *borrowed = getenv(FIXTURE_ENV);
+#if defined(_WIN32)
+    if (only && *only && borrowed && borrowed[0]) {
+#else
     if (only && *only && borrowed && borrowed[0] == '/') {
+#endif
         size_t n = strlen(borrowed);
         if (n >= sizeof g_fixture_dir.path)
             return false;
@@ -252,6 +404,30 @@ static bool init_fixture_root(void)
     return true;
 }
 
+#if defined(_WIN32)
+int t_run_staged_exe(const char *test)
+{
+    char self[PATH_MAX], dir[PATH_MAX], exe[PATH_MAX + 16];
+    if (!rl_exe_self(self, sizeof self) || !t_mkdtemp(dir, sizeof dir, "relift-test-exe-XXXXXX"))
+        return -1;
+    snprintf(exe, sizeof exe, "%s\\test.exe", dir);
+    int result = -1;
+    if (copy_exe(self, exe)) {
+        fflush(NULL);
+        if (_putenv_s(ONE_ENV, test) == 0 && _putenv_s(STAGED_ENV, test) == 0) {
+            intptr_t r = _spawnl(_P_WAIT, exe, exe, (char *)NULL);
+            result = r < 0 ? -1 : (int)r;
+        }
+        _putenv_s(ONE_ENV, "");
+        _putenv_s(STAGED_ENV, "");
+    }
+    if (clear_tree(dir) != 0 || !RemoveDirectoryA(dir)) {
+        fprintf(stderr, "cannot remove staged test directory: %s\n", dir);
+        result = -1;
+    }
+    return result;
+}
+#else
 int t_run_staged_exe(const char *test)
 {
     char self[PATH_MAX], dir[PATH_MAX], exe[PATH_MAX + 16];
@@ -300,6 +476,7 @@ int t_run_staged_exe(const char *test)
     close(dirfd);
     return result;
 }
+#endif
 
 
 #if defined(__has_feature)
@@ -505,7 +682,11 @@ t_probe t_write(uint64_t a, uint8_t v)
 static double wall_s(void)
 {
     struct timespec ts;
+#if defined(_WIN32)
+    timespec_get(&ts, TIME_UTC);
+#else
     clock_gettime(CLOCK_REALTIME, &ts);
+#endif
     return (double)ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
@@ -666,6 +847,7 @@ static bool selected(const char *name, int argc, char **argv)
 
 void (*t_timed_out)(void);
 
+#if !defined(_WIN32)
 static void on_alarm(int sig)
 {
     static const char msg[] = "  the test ran past 60 s\n";
@@ -675,6 +857,7 @@ static void on_alarm(int sig)
     signal(sig, SIG_DFL);
     raise(sig);
 }
+#endif
 
 static t_outcome run_body(int i)
 {
@@ -694,8 +877,10 @@ static t_outcome run_body(int i)
 
 static t_outcome run_one(int i)
 {
+#if !defined(_WIN32)
     signal(SIGALRM, on_alarm);
     alarm(60);
+#endif
     t_outcome result = run_body(i);
     fflush(stdout);
     fflush(stderr);
@@ -732,6 +917,48 @@ static pid_t spawn_one(int i)
     int e = posix_spawn(&pid, self, NULL, NULL, argv, env);
     free(env);
     return e ? -1 : pid;
+}
+#elif defined(_WIN32)
+/** @brief Starts this test in a new process of the same program, as on Apple hosts: the process handle, or -1. */
+static pid_t spawn_one(int i)
+{
+    char self[PATH_MAX];
+    if (!rl_exe_self(self, sizeof self))
+        return -1;
+    fflush(stdout);
+    fflush(stderr);
+    if (_putenv_s(ONE_ENV, g_tests[i].name) != 0 || _putenv_s(FIXTURE_ENV, g_fixture_dir.path) != 0)
+        return -1;
+    intptr_t h = _spawnl(_P_NOWAIT, self, self, WORKER_ARG, (char *)NULL);
+    _putenv_s(ONE_ENV, "");
+    _putenv_s(FIXTURE_ENV, "");
+    return h == -1 ? -1 : (pid_t)h;
+}
+
+/** @brief A Windows exit code as a POSIX wait status: abort's 3 (and an unhandled exception) as SIGABRT, else the code. */
+static int win_status(DWORD code)
+{
+    if (code == 3 || code >= 0xC0000000u)
+        return 6;
+    return (int)((code & 0xff) << 8);
+}
+
+/** @brief Waits for a test's process, ending it after 60 s as the alarm does elsewhere: its exit status, or -1 when it was ended or could not be waited for. */
+static int wait_child(pid_t pid)
+{
+    HANDLE h = (HANDLE)(intptr_t)pid;
+    DWORD w = WaitForSingleObject(h, 60000);
+    if (w == WAIT_TIMEOUT) {
+        fputs("  the test ran past 60 s\n", stderr);
+        TerminateProcess(h, 3);
+        WaitForSingleObject(h, INFINITE);
+        CloseHandle(h);
+        return -1;
+    }
+    DWORD code = 0;
+    bool ok = w == WAIT_OBJECT_0 && GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    return ok ? win_status(code) : -1;
 }
 #else
 static pid_t spawn_one(int i)
@@ -780,6 +1007,120 @@ static bool write_results(const char *path, const t_span *spans, const t_outcome
     return good;
 }
 
+#define CHILD_ENV "RELIFT_TEST_CHILD"
+#define CHILD_ARG_ENV "RELIFT_TEST_CHILD_ARG"
+
+#if defined(_WIN32)
+int t_child(t_child_fn *fn, const char *arg, char *err, size_t cap)
+{
+    char self[PATH_MAX], off[32], errpath[PATH_MAX];
+    if (!rl_exe_self(self, sizeof self))
+        return -1;
+    snprintf(off, sizeof off, "%lld", (long long)((intptr_t)fn - (intptr_t)&t_child));
+    int saved = -1, tmp = -1;
+    fflush(NULL);
+    if (err) {
+        tmp = t_mkstemp(errpath, sizeof errpath, "relift-child-err-XXXXXX");
+        if (tmp < 0)
+            return -1;
+        saved = _dup(2);
+        _dup2(tmp, 2);
+    }
+    _putenv_s(CHILD_ENV, off);
+    _putenv_s(CHILD_ARG_ENV, arg ? arg : "");
+    intptr_t h = _spawnl(_P_NOWAIT, self, self, WORKER_ARG, (char *)NULL);
+    _putenv_s(CHILD_ENV, "");
+    _putenv_s(CHILD_ARG_ENV, "");
+    if (err) {
+        _dup2(saved, 2);
+        _close(saved);
+    }
+    int status = -1;
+    if (h != -1) {
+        WaitForSingleObject((HANDLE)h, INFINITE);
+        DWORD code = 0;
+        if (GetExitCodeProcess((HANDLE)h, &code))
+            status = win_status(code);
+        CloseHandle((HANDLE)h);
+    }
+    if (err) {
+        _lseek(tmp, 0, SEEK_SET);
+        int n = _read(tmp, err, cap ? (unsigned)cap - 1 : 0);
+        int k = 0;
+        for (int i = 0; i < n; i++)
+            if (err[i] != '\r' || i + 1 >= n || err[i + 1] != '\n')
+                err[k++] = err[i];
+        err[k] = 0;
+        _close(tmp);
+        DeleteFileA(errpath);
+    }
+    return status;
+}
+
+/** @brief In a process t_child started: runs its body and exits with its code; returns when this is no such process. */
+static void child_main(void)
+{
+    const char *off = getenv(CHILD_ENV);
+    if (!off || !*off)
+        return;
+    t_child_fn *fn = (t_child_fn *)((intptr_t)&t_child + (intptr_t)strtoll(off, NULL, 10));
+    const char *arg = getenv(CHILD_ARG_ENV);
+    static char copy[32768];
+    snprintf(copy, sizeof copy, "%s", arg ? arg : "");
+    _putenv_s(CHILD_ENV, "");
+    _putenv_s(CHILD_ARG_ENV, "");
+    int code = fn(copy);
+    fflush(NULL);
+    _exit(code);
+}
+#else
+int t_child(t_child_fn *fn, const char *arg, char *err, size_t cap)
+{
+    int fds[2] = { -1, -1 };
+    if (err && pipe(fds) != 0)
+        return -1;
+    fflush(NULL);
+    pid_t pid = fork();
+    if (pid < 0) {
+        if (err) {
+            close(fds[0]);
+            close(fds[1]);
+        }
+        return -1;
+    }
+    if (pid == 0) {
+        if (err) {
+            close(fds[0]);
+            dup2(fds[1], 2);
+            close(fds[1]);
+        }
+        int code = fn(arg ? arg : "");
+        fflush(NULL);
+        _exit(code);
+    }
+    if (err) {
+        close(fds[1]);
+        size_t n = 0;
+        for (ssize_t r; cap && n < cap - 1 && (r = read(fds[0], err + n, cap - 1 - n)) != 0;)
+            if (r > 0)
+                n += (size_t)r;
+            else if (errno != EINTR)
+                break;
+        err[cap ? n : 0] = 0;
+        char drain[256];
+        while (read(fds[0], drain, sizeof drain) > 0)
+            ;
+        close(fds[0]);
+    }
+    int status;
+    pid_t got;
+    do {
+        got = waitpid(pid, &status, 0);
+    } while (got < 0 && errno == EINTR);
+    return got == pid ? status : -1;
+}
+#endif
+
 int main(int argc, char **argv)
 {
     if (argc > 1 && !strcmp(argv[1], "--list-cases")) {
@@ -793,6 +1134,9 @@ int main(int argc, char **argv)
         }
         return !found || fflush(stdout) == EOF;
     }
+#if defined(_WIN32)
+    child_main();
+#endif
     if (!init_fixture_root()) {
         fprintf(stderr, "relift runtime tests: cannot create a private fixture root in the test temporary directory\n");
         return 1;
@@ -813,7 +1157,7 @@ int main(int argc, char **argv)
         rl_vkdev_on_miss(missing_adapter);
     if (only && *only) {
         bool worker = getenv(STAGED_ENV) != NULL;
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
         worker = worker || (argc == 2 && !strcmp(argv[1], WORKER_ARG));
 #endif
         for (int i = 0; i < g_count; i++) {
@@ -864,10 +1208,15 @@ int main(int argc, char **argv)
             if (pid < 0)
                 fprintf(stderr, "  cannot start the test's child\n");
             else {
+#if defined(_WIN32)
+                st = wait_child(pid);
+                pid_t got = st < 0 ? -1 : pid;
+#else
                 pid_t got;
                 do {
                     got = waitpid(pid, &st, 0);
                 } while (got < 0 && errno == EINTR);
+#endif
                 if (got != pid)
                     perror("waiting for the test's child");
                 else if (WIFEXITED(st)) {

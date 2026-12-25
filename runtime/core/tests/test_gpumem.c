@@ -327,6 +327,7 @@ TEST(gpumem_a_pool_bound_twice_in_one_command_reads_once_and_sums_its_bytes)
     CHECK(has(&l, "pool Y (host, 1.0 MiB): 12.0 KiB bound, load"));
 }
 
+#if !defined(_WIN32)
 static void count_in_handler(int sig)
 {
     (void)sig;
@@ -341,6 +342,14 @@ static void raise_in_sink(void *ctx, const char *line)
         raise(SIGUSR1);
 }
 
+#endif
+
+#if defined(_WIN32)
+TEST(gpumem_a_count_from_a_signal_handler_does_not_wait_for_the_report_lock)
+{
+    t_skip("needs a POSIX signal handler (SIGUSR1) to interrupt the report; Windows has no SIGUSR1");
+}
+#else
 TEST(gpumem_a_count_from_a_signal_handler_does_not_wait_for_the_report_lock)
 {
     start();
@@ -357,6 +366,7 @@ TEST(gpumem_a_count_from_a_signal_handler_does_not_wait_for_the_report_lock)
     CHECK(has(&l, "uploads 4.0 KiB,"));
     sigaction(SIGUSR1, &old, NULL);
 }
+#endif
 
 enum { COUNTERS = 4, ADDS = 20000 };
 

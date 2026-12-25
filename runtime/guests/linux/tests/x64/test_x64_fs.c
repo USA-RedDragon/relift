@@ -20,6 +20,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(_WIN32)
+#include "hostio.h"
+#define getuid() hio_uid()
+#define getgid() hio_gid()
+#define lstat stat
+#define S_ISLNK(m) 0
+#endif
+
 enum { IMG = 0x400000, VDSO = 0x404000, M = 0x401000 };
 
 static const rl_linux_segment segments[] = {
@@ -118,6 +126,10 @@ static const uint64_t NONE = (uint64_t)-1;
 
 TEST(x64_creat_link_and_symlink_resolve_against_the_working_directory)
 {
+#if defined(_WIN32)
+    t_skip("relift makes no symbolic links on a Windows host (hio_symlink is EPERM there)");
+    return;
+#endif
     T_SCOPED_DIR(d);
     rl_ctx *c = boot(&d);
     CHECK(c != NULL);

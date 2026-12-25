@@ -4,6 +4,9 @@
  * written again when the binding changes.
  */
 #include "runner.h"
+#if defined(_WIN32)
+#include <sys/utime.h>
+#endif
 #include <relift/input.h>
 #include <relift/override.h>
 #include <relift/ports.h>
@@ -144,8 +147,13 @@ TEST(the_bound_inputs_variant_is_written_and_follows_rebinding)
     CHECK_EQ(read_byte(served, 2), 'n');
     CHECK(!rl_prompts_update());
     /* Unchanged frames never touch the served file: its time is set back, and 100 updates keep it. */
+#if defined(_WIN32)
+    struct _utimbuf old = { 1000000000, 1000000000 };
+    CHECK(_utime(served, &old) == 0);
+#else
     struct timespec old[2] = { { 1000000000, 0 }, { 1000000000, 0 } };
     CHECK(utimensat(AT_FDCWD, served, old, 0) == 0);
+#endif
     struct stat before, after;
     CHECK(stat(served, &before) == 0);
     for (int i = 0; i < 100; i++)

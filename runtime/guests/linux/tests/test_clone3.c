@@ -70,6 +70,9 @@ static int64_t c3_sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t
     return rc == RL_PENDING ? INT64_MIN : (int64_t)c->x[0];
 }
 
+#if defined(_WIN32)
+#undef OUT
+#endif
 enum { CM = 0x401000, ARGS = CM, BIG = CM + 0x100, TIDS = CM + 0x300, OUT = CM + 0x340, ST = CM + 0x350 };
 
 enum { F_PIDFD = 0x1000, F_PARENT = 0x8000, F_DETACHED = 0x400000 };

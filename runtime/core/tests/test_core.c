@@ -34,7 +34,13 @@ TEST(core_vulkan_extension_limit_reports_stop)
 #include <sched.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(_WIN32)
+#define PROT_NONE 0
+#define PROT_READ 1
+#define PROT_WRITE 2
+#else
 #include <sys/mman.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 

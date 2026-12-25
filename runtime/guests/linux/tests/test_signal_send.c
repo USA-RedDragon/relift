@@ -12,6 +12,9 @@
 #include "sys_proc.h"
 
 #include <string.h>
+#if defined(_WIN32)
+#undef OUT
+#endif
 
 static const rl_linux_segment ss_segments[] = {
     { 0x400000, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
