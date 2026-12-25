@@ -143,6 +143,26 @@ must give identical samples. The script format is in the header of
 the harness fixes that order itself, so the comparison covers the chip and the
 mix, not ares' thread scheduling.
 
+## 2A03 APU oracle (apu-step)
+
+`apu-step` builds ares' `fc/apu/*.cpp` unmodified against a small stand-in
+`fc/fc.hpp` (`apu-stub/`) that supplies the CPU, region and thread members the
+APU touches, and drives it from a script of timed register writes, `$4015`
+reads and DMC DMA services. Every CPU cycle it prints the pulse sum, triangle,
+noise and DMC outputs, the mixed sample and the IRQ line; each read prints the
+status byte and each DMA the CPU cycles it stole. The DMC DMA loop is ares'
+`CPU::dma` with no sprite DMA running.
+
+    check/oracle/ares/build-step.sh [cache dir]
+    make -C runtime BUILD=<dir> <dir>/nes_apu_script
+    python3 -I check/oracle/ares/apu-compare.py --ares <cache>/bin/apu-step \
+        --relift <dir>/nes_apu_script [--cycles N] [--random-scripts N] [--seed N]
+
+The fixed script covers every channel, both sweep units, the envelope, both
+frame counter modes and a DMC sample with its DMA, for at least a million
+cycles on NTSC and on PAL, followed by random register scripts. All lines
+must be identical.
+
 ## YM2413 oracle (ym2413-step)
 
 `ym2413-step` drives ares' YM2413 (the FM unit of the Japanese Master

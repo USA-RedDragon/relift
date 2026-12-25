@@ -187,6 +187,7 @@ MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 DC_INC := $(CORE_INC) -Iguests/dreamcast
 A2600_INC := $(CORE_INC) -Iguests/a2600
+NES_INC := $(CORE_INC) -Iguests/nes
 PCE_INC := $(MOS6502_INC) -Iguests/pce
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
@@ -262,6 +263,7 @@ MOS6502_SRCS := $(wildcard cpus/mos6502/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 DC_SRCS := $(wildcard guests/dreamcast/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
+NES_SRCS := $(wildcard guests/nes/*.c)
 PCE_SRCS := $(wildcard guests/pce/*.c)
 ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 TICALC_SRCS := $(wildcard guests/ticalc/*.c)
@@ -310,6 +312,7 @@ MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h 
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 DC_HDRS := $(CORE_HDRS) $(wildcard guests/dreamcast/*.h)
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
+NES_HDRS := $(CORE_HDRS) $(wildcard guests/nes/*.h)
 PCE_HDRS := $(MOS6502_HDRS) $(wildcard guests/pce/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
@@ -465,6 +468,8 @@ GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 DC_TEST_SRCS := $(wildcard guests/dreamcast/tests/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
+NES_TEST_SRCS := $(wildcard guests/nes/tests/*.c)
+NES_TOOL_SRCS := $(wildcard guests/nes/tests/tool/*.c)
 PCE_TEST_SRCS := $(wildcard guests/pce/tests/*.c)
 ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 TICALC_TEST_SRCS := $(wildcard guests/ticalc/tests/*.c)
@@ -566,6 +571,7 @@ MOS6502_OBJS := $(call obj,$(MOS6502_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 DC_OBJS := $(call obj,$(DC_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
+NES_OBJS := $(call obj,$(NES_SRCS))
 PCE_OBJS := $(call obj,$(PCE_SRCS))
 ORBIS_OBJS := $(call obj,$(ORBIS_SRCS))
 ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
@@ -697,6 +703,8 @@ GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 DC_TEST_OBJS := $(call obj,$(DC_TEST_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
+NES_TEST_OBJS := $(call obj,$(NES_TEST_SRCS))
+NES_TOOL_OBJS := $(call obj,$(NES_TOOL_SRCS))
 PCE_TEST_OBJS := $(call obj,$(PCE_TEST_SRCS))
 ORBIS_TEST_OBJS := $(call obj,$(ORBIS_TEST_SRCS))
 ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
@@ -761,6 +769,7 @@ MOS6502_LIB := $(BUILD)/librelift_mos6502.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 DC_LIB := $(BUILD)/librelift_dreamcast.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
+NES_LIB := $(BUILD)/librelift_nes.a
 PCE_LIB := $(BUILD)/librelift_pce.a
 ORBIS_LIB := $(BUILD)/librelift_orbis.a
 ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
@@ -846,6 +855,8 @@ DC_TESTS := $(BUILD)/dreamcast_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 A2600_TESTS := $(BUILD)/a2600_tests
+NES_TESTS := $(BUILD)/nes_tests
+NES_APU_SCRIPT := $(BUILD)/nes_apu_script
 PCE_TESTS := $(BUILD)/pce_tests
 ORBIS_TESTS := $(BUILD)/orbis_tests
 ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
@@ -937,6 +948,7 @@ TESTS += $(MOS6502_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(DC_TESTS)
 TESTS += $(A2600_TESTS)
+TESTS += $(NES_TESTS) $(NES_APU_SCRIPT)
 TESTS += $(PCE_TESTS)
 TESTS += $(ORBIS_TESTS)
 TESTS += $(ODYSSEY2_TESTS)
@@ -1012,6 +1024,7 @@ all: $(MOS6502_LIB)
 all: $(GENESIS_LIB)
 all: $(DC_LIB)
 all: $(A2600_LIB)
+all: $(NES_LIB)
 all: $(PCE_LIB)
 all: $(ORBIS_LIB)
 all: $(ODYSSEY2_LIB)
@@ -1057,6 +1070,7 @@ libs: $(MOS6502_LIB)
 libs: $(GENESIS_LIB)
 libs: $(DC_LIB)
 libs: $(A2600_LIB)
+libs: $(NES_LIB)
 libs: $(PCE_LIB)
 libs: $(ORBIS_LIB)
 libs: $(ODYSSEY2_LIB)
@@ -1186,6 +1200,9 @@ $(DC_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS)
 $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
+$(NES_OBJS): $(BUILD)/obj/%.o: %.c $(NES_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(NES_INC) $(CFLAGS) -c $< -o $@
 $(PCE_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(CFLAGS) -c $< -o $@
@@ -1324,6 +1341,12 @@ $(DC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS) $(RUNNER_HDRS)
 $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(NES_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(NES_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(NES_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(NES_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(NES_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(NES_INC) $(CFLAGS) -c $< -o $@
 $(PCE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1805,6 +1828,9 @@ $(DC_LIB): $(DC_OBJS)
 $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(NES_LIB): $(NES_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(PCE_LIB): $(PCE_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1971,6 +1997,8 @@ $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
+$(NES_TESTS): $(NES_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(NES_OBJS)
+$(NES_APU_SCRIPT): $(BUILD)/obj/guests/nes/tests/tool/apu_script.o $(NES_OBJS)
 $(PCE_TESTS): $(PCE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PCE_OBJS)
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
@@ -2253,6 +2281,7 @@ TEST_RUN += $(MOS6502_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(DC_TESTS)
 TEST_RUN += $(A2600_TESTS)
+TEST_RUN += $(NES_TESTS)
 TEST_RUN += $(PCE_TESTS)
 TEST_RUN += $(ORBIS_TESTS)
 TEST_RUN += $(ODYSSEY2_TESTS)
@@ -2316,6 +2345,10 @@ test-w65c816: $(W65C816_TESTS)
 .PHONY: test-a2600
 test-a2600: $(A2600_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(A2600_TESTS))"
+
+.PHONY: test-nes
+test-nes: $(NES_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(NES_TESTS))"
 
 .PHONY: test-pce
 test-pce: $(PCE_TESTS)

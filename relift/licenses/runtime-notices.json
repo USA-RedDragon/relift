@@ -14,6 +14,7 @@
     {"name": "ares · Master System and Game Gear", "notice": "runtime/guests/sms/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Mega Drive", "notice": "runtime/guests/genesis/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Atari 2600", "notice": "runtime/guests/a2600/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
+    {"name": "ares · NES and Famicom", "notice": "runtime/guests/nes/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · PC Engine", "notice": "runtime/guests/pce/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "z80e · TI calculator Z80 machine", "notice": "runtime/guests/ticalc/NOTICE", "license": "MIT", "links": [["z80e source", "https://github.com/KnightOS/z80e"]]},
     {"name": "MAME · Channel F 3853 and cartridges", "notice": "runtime/guests/channelf/NOTICE", "license": "BSD 3-Clause", "links": [["MAME source", "https://github.com/mamedev/mame"]]},

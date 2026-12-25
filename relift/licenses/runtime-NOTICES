@@ -1154,6 +1154,43 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · NES and Famicom =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/guests/nes/NOTICE
+
+Provenance of the NES / Famicom machine layer (runtime/guests/nes)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header.
+
+apu.c     the 2A03 sound unit: the two pulse channels with their sweep and
+          envelope units, the triangle and its linear counter, the noise
+          channel, the DMC and its DMA request and fetch loop, the length
+          counters, the frame counter and its IRQ, and the nonlinear mixer
+                                   fc/apu/apu.cpp, length.cpp, envelope.cpp,
+                                   sweep.cpp, pulse.cpp, triangle.cpp,
+                                   noise.cpp, dmc.cpp, framecounter.cpp,
+                                   fc/cpu/timing.cpp (the DMC part of dma())
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ares · PC Engine =====
 License: ISC
 Link: ares source | https://github.com/ares-emulator/ares
