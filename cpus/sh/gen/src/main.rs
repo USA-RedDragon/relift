@@ -34,7 +34,10 @@ use relift_sail::stage::{self, Form};
 
 /// The model files of each variant, in load order, relative to
 /// `cpus/sh/sail`.
-const VARIANTS: &[(Variant, &[&str])] = &[(Variant::Sh2, &["sh2.sail"])];
+const VARIANTS: &[(Variant, &[&str])] = &[
+    (Variant::Sh2, &["sh2.sail"]),
+    (Variant::Sh4, &["sh2.sail", "sh4.sail"]),
+];
 
 /// The decode group: the scattered function whose clauses are the
 /// encodings.
@@ -293,7 +296,7 @@ fn lift(lib: &str) -> Result<String, String> {
                 None => {
                     let mut name = f.name.clone();
                     if bodies.iter().any(|(n, _)| *n == name) {
-                        name = format!("{name}_{v:?}");
+                        name = format!("{name}{v:?}");
                     }
                     let code = t
                         .code

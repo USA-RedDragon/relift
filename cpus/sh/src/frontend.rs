@@ -35,7 +35,16 @@ impl Sh {
 }
 
 /// The SR bit of each one-bit SR slot.
-const SR_BITS: [(Reg, u32); 4] = [(regs::M, 9), (regs::Q, 8), (regs::S, 1), (regs::T, 0)];
+const SR_BITS: [(Reg, u32); 8] = [
+    (regs::MD, 30),
+    (regs::RB, 29),
+    (regs::BL, 28),
+    (regs::FD, 15),
+    (regs::M, 9),
+    (regs::Q, 8),
+    (regs::S, 1),
+    (regs::T, 0),
+];
 
 impl Frontend for Sh {
     fn granule(&self) -> u64 {
@@ -43,7 +52,7 @@ impl Frontend for Sh {
     }
 
     fn regs(&self) -> RegFile {
-        regs::regs()
+        regs::file(self.variant)
     }
 
     fn address_bits(&self) -> u32 {
@@ -91,7 +100,7 @@ impl Frontend for Sh {
                 bit: *bit,
             };
         }
-        Home::Field(format!("c->{}", regs::DECLS[reg.index()].name))
+        Home::Field(format!("c->{}", regs::SH4_DECLS[reg.index()].name))
     }
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {

@@ -1112,8 +1112,9 @@ fn the_frontend_lifts_and_the_other_variants_are_named() {
     assert_eq!(b.exit.next, Next::Const(0x102));
     assert_eq!(f.link_register(), Some(regs::PR));
     let f = Sh::new(IoMap::memory(), Variant::Sh4);
-    let e = f.lift(&[0x01, 0x71, 0x09, 0x00], 0x100).unwrap_err();
-    assert!(e.message.contains("Sh4"), "{}", e.message);
+    let b = f.lift(&[0x01, 0x71, 0x09, 0x00], 0x100).expect("lifts");
+    assert_eq!(b.exit.next, Next::Const(0x102));
+    assert_eq!(f.regs().len(), regs::SH4_DECLS.len());
     let o = Options::new(IoMap::memory(), Variant::Sh2);
     assert!(lift_bytes(&[0x71], 0x100, &o).is_err());
     assert!(

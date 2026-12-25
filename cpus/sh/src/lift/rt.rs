@@ -5,7 +5,7 @@
 
 use relift_ir::{Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
 
-use super::{LiftError, SLEEP, generated};
+use super::{CACHE, LDTLB, LiftError, PREF, SLEEP, generated};
 use crate::{Variant, decode, regs};
 
 /// Where a branch goes.
@@ -211,6 +211,42 @@ impl St {
         b.intrinsic(SLEEP, &[], None);
     }
 
+    /// R`n` of the bank R0 to R7 do not hold (SH-4).
+    pub fn bank(&mut self, b: &mut Builder, n: u32) -> Value {
+        self.get(b, regs::bank(n as u16))
+    }
+
+    /// Writes R`n` of the other bank (SH-4).
+    pub fn set_bank(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        self.set(b, regs::bank(n as u16), v, g);
+    }
+
+    fn call(&mut self, b: &mut Builder, name: &'static str, args: &[Value], g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a cache or TLB operation under a run-time condition");
+            return;
+        }
+        b.intrinsic(name, args, None);
+    }
+
+    /// `PREF @Rn` (SH-4): the address and whether it is in the store queue
+    /// area ([`PREF`]).
+    pub fn pref(&mut self, b: &mut Builder, addr: Value, sq: Value, g: Option<Value>) {
+        self.call(b, PREF, &[addr, sq], g);
+    }
+
+    /// A cache operation (SH-4, [`CACHE`]): `op` 0 OCBI, 1 OCBP, 2 OCBWB,
+    /// 3 MOVCA.L, on the line of `addr`.
+    pub fn cache(&mut self, b: &mut Builder, op: u32, addr: Value, g: Option<Value>) {
+        let k = b.konst(Width::new(2), u128::from(op & 3));
+        self.call(b, CACHE, &[k, addr], g);
+    }
+
+    /// `LDTLB` (SH-4, [`LDTLB`]).
+    pub fn ldtlb(&mut self, b: &mut Builder, g: Option<Value>) {
+        self.call(b, LDTLB, &[], g);
+    }
+
     /// Runs the delay slot: the template of the word after the instruction,
     /// at its address, in the same block; `next` is where execution goes
     /// after the slot.
@@ -299,7 +335,7 @@ impl St {
 /// own (found by lifting it alone).
 fn slot_template(variant: Variant, endian: Endian, word: u16, at: u32) -> Option<super::GenFn> {
     let f = generated::template(variant, decode(word, variant)?)?;
-    let mut probe = Builder::new(regs::regs(), Width::W32, u64::from(at));
+    let mut probe = Builder::new(regs::file(variant), Width::W32, u64::from(at));
     let mut st = St::new(variant, endian, [word, 0], at);
     st.in_slot = true;
     f(u32::from(word), &mut probe, &mut st).ok()?;

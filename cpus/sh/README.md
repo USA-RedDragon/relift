@@ -7,8 +7,18 @@ the SH-4 adds its encodings with an overlay model.
 
 Registers (`src/regs.rs`): R0 to R15, the SR fields T, S, Q, M and IMASK
 as slots of their own, GBR, VBR, MACH, MACL, PR, and the entry blocks'
-return address (`ret`) and interrupt level (`level`). A later variant
-appends its slots after the SH-2's.
+return address (`ret`) and interrupt level (`level`). The SH-4
+(`regs::file(Variant::Sh4)`) appends its own after them: the SR bits MD,
+RB, BL and FD, SSR, SPC, SGR, DBR, TRA, EXPEVT, INTEVT and the other bank's
+R0 to R7 (`r0_bank` to `r7_bank`; the banks are physical, so R0 to R7 are
+always the bank in use).
+
+The SH-4 overlay (`sail/sh4.sail`) has the integer and system part: SR
+whole with the register banks, the SH-4 control registers and their LDC and
+STC forms, CLRS, SETS, SHAD, SHLD, its TRAPA, RTE and exception entry
+(SSR, SPC, SGR; VBR plus 0x100, 0x400 or 0x600), and PREF, OCBI, OCBP,
+OCBWB, MOVCA.L and LDTLB as intrinsics (`PREF`, `CACHE`, `LDTLB`) for the
+runtime. Its FPU encodings decode as illegal for now.
 
 Lifting (`src/lift`): a block is one instruction, or a delayed branch and
 its delay slot (4 bytes, the slot's template run inline). An illegal word
@@ -21,4 +31,7 @@ instruction words are in the variant's byte order (`Variant::endian`, or
 Tests: `tests/census.rs` (all 65536 words: 53752 legal, the manual's 142
 codes exactly) and `tests/lift.rs` (every word lifts and verifies alone and
 in a delay slot; every encoding's state, memory, cycles and exit on the IR
-interpreter; DIV1, MAC.W and MAC.L against reference models).
+interpreter; DIV1, MAC.W and MAC.L against reference models), and
+SingleStepTests sh4 (`tests/sst.rs` for the SH-2's encodings,
+`tests/sst_sh4.rs` for the SH-4's integer and system ones, with
+`RELIFT_SH_SST` or `RELIFT_SH4_SST` set to the suite's directory).

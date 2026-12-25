@@ -15,6 +15,10 @@
 //!   PC-relative data operand reads, which depends on it.
 //! - SLEEP: `SH_Sleep`, the per-CPU layer.
 //! - ENTRY: `EntryReturn` and `EntryLevel`, the inputs of an entry block.
+//! - BANK: `rBANK` and `wBANK`, the SH-4's other bank of R0 to R7
+//!   (`st.bank`, `st.set_bank`).
+//! - SYS: `SH4_Pref`, `SH4_Cache` and `SH4_Ldtlb`, the SH-4's cache and TLB
+//!   operations, intrinsics the runtime implements.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -36,6 +40,17 @@ pub const SLOTS: &[(&str, &str, u32)] = &[
     ("MACH", "MACH", 32),
     ("MACL", "MACL", 32),
     ("PR", "PR", 32),
+    ("MD", "MD", 1),
+    ("RB", "RB", 1),
+    ("BL", "BL", 1),
+    ("FD", "FD", 1),
+    ("SSR", "SSR", 32),
+    ("SPC", "SPC", 32),
+    ("SGR", "SGR", 32),
+    ("DBR", "DBR", 32),
+    ("TRA", "TRA", 32),
+    ("EXPEVT", "EXPEVT", 32),
+    ("INTEVT", "INTEVT", 32),
 ];
 
 /// Every cut function with its key in the template's doc line.
@@ -55,6 +70,11 @@ const CUT: &[(&str, &str)] = &[
     ("SH_Sleep", "SLEEP"),
     ("EntryReturn", "ENTRY"),
     ("EntryLevel", "ENTRY"),
+    ("rBANK", "BANK"),
+    ("wBANK", "BANK"),
+    ("SH4_Pref", "SYS"),
+    ("SH4_Cache", "SYS"),
+    ("SH4_Ldtlb", "SYS"),
 ];
 
 /// Checks that every St slot the cut emits is a register of the lifter's
@@ -62,7 +82,7 @@ const CUT: &[(&str, &str)] = &[
 pub fn check_slots() -> Result<(), String> {
     for (model, s, w) in SLOTS {
         let lower = s.to_ascii_lowercase();
-        let decl = relift_cpu_sh::regs::DECLS
+        let decl = relift_cpu_sh::regs::SH4_DECLS
             .iter()
             .find(|d| d.name == lower)
             .ok_or_else(|| format!("{model}: no register {lower} in relift_cpu_sh::regs"))?;
@@ -117,8 +137,14 @@ impl Cpu for Sh {
 }
 
 impl Stage for Sh {
-    const PURE_READS: &'static [&'static str] =
-        &["st.r(", "st.ret(", "st.level(", "st.pc(", "st.pc_data("];
+    const PURE_READS: &'static [&'static str] = &[
+        "st.r(",
+        "st.ret(",
+        "st.level(",
+        "st.pc(",
+        "st.pc_data(",
+        "st.bank(",
+    ];
 }
 
 fn size_of(name: &str) -> u32 {
@@ -213,6 +239,40 @@ fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
         }
         "EntryReturn" => g.dy(K::Bits(32), "st.ret(b)".to_string()),
         "EntryLevel" => g.dy(K::Bits(4), "st.level(b)".to_string()),
+        "rBANK" => {
+            let n = reg_no(&a[0])?;
+            g.dy(K::Bits(32), format!("st.bank(b, {n})"))
+        }
+        "wBANK" => {
+            let n = reg_no(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.set_bank(b, {n}, {x}, {gd});"));
+            V::Unit
+        }
+        "SH4_Pref" => {
+            let addr = g.bitify(&a[0])?;
+            let x = g.dx(&addr)?;
+            let sq = g.bitify(&a[1])?;
+            let y = g.dx(&sq)?;
+            let gd = g.gd();
+            g.effect(format!("st.pref(b, {x}, {y}, {gd});"));
+            V::Unit
+        }
+        "SH4_Cache" => {
+            let op = g.cint(&a[0])?;
+            let addr = g.bitify(&a[1])?;
+            let x = g.dx(&addr)?;
+            let gd = g.gd();
+            g.effect(format!("st.cache(b, {op}, {x}, {gd});"));
+            V::Unit
+        }
+        "SH4_Ldtlb" => {
+            let gd = g.gd();
+            g.effect(format!("st.ldtlb(b, {gd});"));
+            V::Unit
+        }
         _ => unreachable!(),
     };
     Ok(Some(v))

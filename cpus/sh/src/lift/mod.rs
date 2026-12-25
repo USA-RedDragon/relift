@@ -56,6 +56,19 @@ pub const SLOT_ILLEGAL: u8 = 6;
 /// takes the interrupt, which returns after the `SLEEP`.
 pub const SLEEP: &str = "sh_sleep";
 
+/// The intrinsic SH-4 `PREF @Rn` calls: `(address, in_store_queue_area)`,
+/// the second 1 when the address is in 0xE0000000 to 0xE3FFFFFF, where it
+/// flushes a store queue.
+pub const PREF: &str = "sh4_pref";
+
+/// The intrinsic of the SH-4 cache operations: `(op, address)`, `op` 0
+/// `OCBI`, 1 `OCBP`, 2 `OCBWB`, 3 `MOVCA.L` (after its store).
+pub const CACHE: &str = "sh4_cache";
+
+/// The intrinsic SH-4 `LDTLB` calls: `()`, PTEH, PTEL and PTEA to the TLB
+/// entry MMUCR.URC names.
+pub const LDTLB: &str = "sh4_ldtlb";
+
 /// The kind of an entry block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -191,7 +204,7 @@ fn run(
     ret: Option<u32>,
     opts: &Options,
 ) -> Result<(Block, bool), LiftError> {
-    let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
+    let mut b = Builder::new(regs::file(opts.variant), Width::W32, u64::from(pc));
     let mut st = St::new(opts.variant, opts.byte_order(), words, pc);
     if let Some(r) = ret {
         st.set_ret(r);

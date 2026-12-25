@@ -17,7 +17,9 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The SH-2 slots: name and width.
-pub static DECLS: [RegDecl; 28] = [
+pub static DECLS: [RegDecl; 28] = SH2;
+
+const SH2: [RegDecl; 28] = [
     d("r0", Width::W32),
     d("r1", Width::W32),
     d("r2", Width::W32),
@@ -47,6 +49,46 @@ pub static DECLS: [RegDecl; 28] = [
     d("ret", Width::W32),
     d("level", Width::new(4)),
 ];
+
+/// The SH-4 slots: the SH-2's, then the SR bits MD, RB, BL and FD, SSR,
+/// SPC, SGR, DBR, TRA, EXPEVT, INTEVT and the other bank's R0 to R7.
+pub static SH4_DECLS: [RegDecl; 47] = sh4_decls();
+
+const SH4_MORE: [RegDecl; 19] = [
+    d("md", Width::W1),
+    d("rb", Width::W1),
+    d("bl", Width::W1),
+    d("fd", Width::W1),
+    d("ssr", Width::W32),
+    d("spc", Width::W32),
+    d("sgr", Width::W32),
+    d("dbr", Width::W32),
+    d("tra", Width::W32),
+    d("expevt", Width::W32),
+    d("intevt", Width::W32),
+    d("r0_bank", Width::W32),
+    d("r1_bank", Width::W32),
+    d("r2_bank", Width::W32),
+    d("r3_bank", Width::W32),
+    d("r4_bank", Width::W32),
+    d("r5_bank", Width::W32),
+    d("r6_bank", Width::W32),
+    d("r7_bank", Width::W32),
+];
+
+const fn sh4_decls() -> [RegDecl; 47] {
+    let mut out = [d("", Width::W1); 47];
+    let mut i = 0;
+    while i < 28 {
+        out[i] = SH2[i];
+        i += 1;
+    }
+    while i < 47 {
+        out[i] = SH4_MORE[i - 28];
+        i += 1;
+    }
+    out
+}
 
 /// General register `n`, 0 to 15.
 pub const fn r(n: u16) -> Reg {
@@ -80,9 +122,45 @@ pub const RET: Reg = Reg(26);
 /// The level of the interrupt an entry block takes: the new mask.
 pub const LEVEL: Reg = Reg(27);
 
+/// SR.MD, bit 30 (SH-4): privileged mode.
+pub const MD: Reg = Reg(28);
+/// SR.RB, bit 29 (SH-4): the bank R0 to R7 hold, MD and RB together.
+pub const RB: Reg = Reg(29);
+/// SR.BL, bit 28 (SH-4): exceptions and interrupts blocked.
+pub const BL: Reg = Reg(30);
+/// SR.FD, bit 15 (SH-4): the FPU disabled.
+pub const FD: Reg = Reg(31);
+/// Saved status register (SH-4).
+pub const SSR: Reg = Reg(32);
+/// Saved program counter (SH-4).
+pub const SPC: Reg = Reg(33);
+/// Saved R15 (SH-4).
+pub const SGR: Reg = Reg(34);
+/// Debug base register (SH-4).
+pub const DBR: Reg = Reg(35);
+/// TRAPA's immediate times 4 (SH-4).
+pub const TRA: Reg = Reg(36);
+/// The code of the last exception (SH-4).
+pub const EXPEVT: Reg = Reg(37);
+/// The code of the last interrupt (SH-4).
+pub const INTEVT: Reg = Reg(38);
+
+/// R`n` of the bank R0 to R7 do not hold (SH-4), `n` 0 to 7.
+pub const fn bank(n: u16) -> Reg {
+    Reg(39 + (n & 7))
+}
+
 /// The SH-2 register file.
 pub fn regs() -> RegFile {
     RegFile::new("sh2", &DECLS)
+}
+
+/// The register file of `variant`.
+pub fn file(variant: crate::Variant) -> RegFile {
+    match variant {
+        crate::Variant::Sh2 => regs(),
+        crate::Variant::Sh4 => RegFile::new("sh4", &SH4_DECLS),
+    }
 }
 
 #[cfg(test)]
@@ -95,5 +173,10 @@ mod tests {
         assert_eq!(f.len(), 28);
         assert_eq!(f.decls()[SP.index()].name, "r15");
         assert_eq!(f.decls()[LEVEL.index()].name, "level");
+        let f = file(crate::Variant::Sh4);
+        assert_eq!(f.len(), 47);
+        assert_eq!(f.decls()[..28], DECLS);
+        assert_eq!(f.decls()[INTEVT.index()].name, "intevt");
+        assert_eq!(f.decls()[bank(7).index()].name, "r7_bank");
     }
 }
