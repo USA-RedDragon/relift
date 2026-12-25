@@ -20,6 +20,19 @@ typedef struct rl_3ds_segment {
     uint32_t perm;
 } rl_3ds_segment;
 
+/**
+ * @brief A shared font the user dumped from their own console (game.font), as relift-3ds-formats' shared_font
+ * module makes it ready: a BCFNT whose pointers are file offsets, the offsets of those pointer words, and the
+ * region word of the block's header.
+ */
+typedef struct rl_3ds_font {
+    const uint8_t *bytes;
+    uint32_t size;
+    const uint32_t *pointers;
+    uint32_t pointer_count;
+    uint32_t region;
+} rl_3ds_font;
+
 /** @brief What program.c gives rl_3ds_main. */
 typedef struct rl_3ds_program {
     /** @brief The title, for reports. */
@@ -38,6 +51,8 @@ typedef struct rl_3ds_program {
     uint32_t service_count;
     /** @brief The host file holding the program's level 3 RomFS image, or NULL for none. */
     const char *romfs;
+    /** @brief The user's shared font, or NULL for relift's own. */
+    const rl_3ds_font *font;
 } rl_3ds_program;
 
 /**

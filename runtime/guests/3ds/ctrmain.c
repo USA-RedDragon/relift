@@ -9,6 +9,7 @@
 #include "pica.h"
 #include "ctr.h"
 #include "srv_fs.h"
+#include "services.h"
 
 #include <relift/settings.h>
 
@@ -115,6 +116,8 @@ int rl_3ds_main(const rl_3ds_program *p, int argc, char **argv)
     if (p->title)
         rl_report_info("title", p->title);
     ctr_fs_configure(p->romfs, p->title);
+    ctr_shared_font_use(p->font);
+    rl_report_info("shared font", p->font ? "game.font" : "relift's own");
     for (uint32_t i = 0; i < p->segment_count; i++) {
         static const char *const names[] = { "text", "rodata", "data" };
         rl_report_module(i < 3 ? names[i] : "segment", p->segments[i].addr, p->segments[i].size, NULL);

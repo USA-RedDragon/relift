@@ -24,9 +24,13 @@ extern const ctr_service ctr_srv_hid_user;
 extern const ctr_service ctr_srv_fs_user;
 
 /**
- * @brief Writes APT's shared font block for a block at guest address addr: the 0x80-byte header, then relift's
- * system font with the CFNU magic and its pointers relocated to addr + 0x80.
+ * @brief Writes APT's shared font block for a block at guest address addr: the 0x80-byte header, then the font
+ * (the user's, when ctr_shared_font_use gave one, else relift's system font) with the CFNU magic and its pointers
+ * relocated to addr + 0x80.
  */
 void ctr_shared_font_fill(uint8_t *block, uint32_t addr);
+
+/** @brief Serves @p font (the user's, kept by the caller) through GetSharedFont, or relift's own for NULL. */
+void ctr_shared_font_use(const rl_3ds_font *font);
 
 #endif

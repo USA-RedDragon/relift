@@ -743,3 +743,42 @@ pub fn cro(spec: &CroSpec) -> Vec<u8> {
     v[96..128].copy_from_slice(&d);
     v
 }
+
+/// `data` as an LZ10 (`kind` 0x10) or LZ11 (0x11) stream of literals only,
+/// the form a compressed font archive takes, for tests of the decoder.
+pub fn lz_literal(kind: u8, data: &[u8]) -> Vec<u8> {
+    let n = data.len() as u32;
+    let mut v = vec![kind];
+    if kind == 0x11 && n > 0xFF_FFFF {
+        v.extend_from_slice(&[0, 0, 0]);
+        v.extend_from_slice(&n.to_le_bytes());
+    } else {
+        v.extend_from_slice(&n.to_le_bytes()[..3]);
+    }
+    for chunk in data.chunks(8) {
+        v.push(0);
+        v.extend_from_slice(chunk);
+    }
+    v
+}
+
+/// A shared font block as a console holds it in memory: the 0x80-byte
+/// header (status 2, `region`, the font's size), then `font` (a BCFNT whose
+/// pointers are file offsets, with the offsets of those pointers) renamed
+/// `CFNU`, its pointers relocated to `base + 0x80`.
+pub fn shared_font_block(font: &[u8], pointers: &[u32], region: u32, base: u32) -> Vec<u8> {
+    let mut v = vec![0u8; 0x80];
+    put32(&mut v, 0, 2);
+    put32(&mut v, 4, region);
+    put32(&mut v, 8, font.len() as u32);
+    v.extend_from_slice(font);
+    v[0x80..0x84].copy_from_slice(b"CFNU");
+    for &p in pointers {
+        let at = 0x80 + p as usize;
+        let off = u32::from_le_bytes([v[at], v[at + 1], v[at + 2], v[at + 3]]);
+        if off != 0 {
+            put32(&mut v, at, base + 0x80 + off);
+        }
+    }
+    v
+}

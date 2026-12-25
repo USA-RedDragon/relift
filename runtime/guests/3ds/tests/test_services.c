@@ -255,6 +255,36 @@ TEST(apt_shares_relifts_own_font_at_its_fixed_address)
     CHECK(!ctr_write(f, "X", 1));
 }
 
+static uint8_t g_user_font[17408];
+
+TEST(apt_serves_the_users_font_when_the_project_names_one)
+{
+    if (!T_FIXTURE(ctr_sysfont_size <= sizeof g_user_font))
+        return;
+    memcpy(g_user_font, ctr_sysfont, ctr_sysfont_size);
+    g_user_font[0x14 + 8 + 1] = 33;
+    rl_3ds_font font = { g_user_font, ctr_sysfont_size, ctr_sysfont_pointers, ctr_sysfont_pointer_count, 3 };
+    static uint8_t block[0x332000];
+    ctr_shared_font_use(&font);
+    ctr_shared_font_fill(block, CTR_SHARED_FONT);
+    CHECK_EQ(block[4], 3u);
+    CHECK(memcmp(block + 0x80, "CFNU", 4) == 0);
+    CHECK_EQ(block[0x80 + 0x14 + 8 + 1], 33u);
+    uint32_t tglp;
+    memcpy(&tglp, block + 0x80 + 0x24, 4);
+    CHECK(tglp > CTR_SHARED_FONT + 0x80u && tglp < CTR_SHARED_FONT + 0x80u + ctr_sysfont_size);
+    CHECK(memcmp(block + (tglp - CTR_SHARED_FONT) - 8, "TGLP", 4) == 0);
+    ctr_shared_font_use(NULL);
+    ctr_shared_font_fill(block, CTR_SHARED_FONT);
+    CHECK_EQ(block[4], 1u);
+    CHECK_EQ(block[0x80 + 0x14 + 8 + 1], ctr_sysfont[0x14 + 8 + 1]);
+    rl_3ds_font tiny = { g_user_font, 8, NULL, 0, 3 };
+    ctr_shared_font_use(&tiny);
+    ctr_shared_font_fill(block, CTR_SHARED_FONT);
+    CHECK_EQ(block[4], 1u);
+    ctr_shared_font_use(NULL);
+}
+
 TEST(apt_stops_at_a_home_menu_jump)
 {
     if (!T_FIXTURE(boot()))

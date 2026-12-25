@@ -334,6 +334,31 @@ pub fn segment_file(k: usize) -> String {
     format!("seg{k}.bin")
 }
 
+/// The symbol of the user's shared font in `font.c`.
+pub const FONT_SYMBOL: &str = "rl_3ds_user_font";
+/// The file of the user's shared font in the build's `c/`.
+pub const FONT_FILE: &str = "font.bin";
+
+/// The shared font a project names (`game.font`), as `program.c` hands it
+/// to the runtime: its size, pointer words and header region; the bytes go
+/// in [`font_c`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UserFont {
+    /// Size of the BCFNT.
+    pub size: u32,
+    /// Offsets of its pointer words.
+    pub pointers: Vec<u32>,
+    /// The region word of the shared block's header.
+    pub region: u32,
+}
+
+/// `font.c`: the user's shared font as [`FONT_SYMBOL`], embedded from
+/// [`FONT_FILE`].
+#[must_use]
+pub fn font_c(bytes: &[u8]) -> String {
+    relift_guest::blob::blob_c(FONT_SYMBOL, &format!("c/{FONT_FILE}"), bytes)
+}
+
 /// `data.c`, which embeds each segment's bytes (`seg<k>.bin`,
 /// [`segment_file`]).
 #[must_use]
@@ -393,6 +418,7 @@ pub fn program_c(
     priority: i32,
     services: Option<&[String]>,
     romfs: Option<&str>,
+    font: Option<&UserFont>,
 ) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"ctrmain.h\"\n",
@@ -437,9 +463,30 @@ pub fn program_c(
         }
         None => "NULL, 0u".to_string(),
     };
+    let font_ref = match font {
+        Some(f) => {
+            let _ = writeln!(s, "extern const uint8_t {FONT_SYMBOL}[];");
+            s.push_str("static const uint32_t font_pointers[] = {\n");
+            for p in &f.pointers {
+                let _ = writeln!(s, "    {p:#x}u,");
+            }
+            if f.pointers.is_empty() {
+                s.push_str("    0u,\n");
+            }
+            let _ = writeln!(
+                s,
+                "}};\nstatic const rl_3ds_font font = {{ {FONT_SYMBOL}, {:#x}u, font_pointers, {}u, {}u }};",
+                f.size,
+                f.pointers.len(),
+                f.region
+            );
+            "&font"
+        }
+        None => "NULL",
+    };
     let _ = write!(
         s,
-        "static const rl_3ds_program prog = {{ {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {} }};\n\
+        "static const rl_3ds_program prog = {{ {}, units, {}u, segs, {}u, {entry:#x}u, {priority}, {stack:#x}u, {list}, {}, {font_ref} }};\n\
          extern int relift_info_main(void);\n\
          int main(int argc, char **argv)\n{{\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    return rl_finish_main(rl_3ds_main(&prog, argc, argv));\n}}\n",
         c_string(title),

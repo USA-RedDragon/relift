@@ -9,9 +9,12 @@
  * (CloseApplication ends the process with code 0). The home menu, applets
  * and application jumps are not here: their commands stop the program.
  *
- * GetSharedFont serves relift's own system font (sysfont.c, never the
- * console's) the way 3dbrew's System Font page lays the shared block out: a
- * 0x80-byte header (status 2, loaded; region 1; the font's size), then the
+ * GetSharedFont serves the shared font the user dumped from their own
+ * console when the project names one (game.font, given by
+ * ctr_shared_font_use; relift never ships one), else relift's own system
+ * font (sysfont.c), the way 3dbrew's System Font page lays the shared block
+ * out: a 0x80-byte header (status 2, loaded; the region, 1 for relift's;
+ * the font's size), then the
  * font with its magic renamed CFNU and every pointer converted from a file
  * offset to its address, in a block that lives at CTR_SHARED_FONT in the
  * linear region, where a map at address 0 puts it.
@@ -43,6 +46,13 @@ static struct {
     uint32_t cpu_limit;
     ctr_memblock *font;
 } A;
+
+static const rl_3ds_font *g_user_font;
+
+void ctr_shared_font_use(const rl_3ds_font *font)
+{
+    g_user_font = font && font->bytes && font->size >= 0x40u && font->size <= FONT_BLOCK - FONT_HEADER ? font : NULL;
+}
 
 static void fresh(void)
 {
@@ -237,16 +247,23 @@ static void put32(uint8_t *p, uint32_t v)
 
 void ctr_shared_font_fill(uint8_t *block, uint32_t addr)
 {
+    const rl_3ds_font *u = g_user_font;
+    const uint8_t *bytes = u ? u->bytes : ctr_sysfont;
+    uint32_t size = u ? u->size : ctr_sysfont_size;
+    const uint32_t *ptrs = u ? u->pointers : ctr_sysfont_pointers;
+    uint32_t nptrs = u ? u->pointer_count : ctr_sysfont_pointer_count;
     memset(block, 0, FONT_HEADER);
     put32(block, 2);
-    put32(block + 4, 1);
-    put32(block + 8, ctr_sysfont_size);
+    put32(block + 4, u && u->region ? u->region : 1);
+    put32(block + 8, size);
     uint8_t *f = block + FONT_HEADER;
-    memcpy(f, ctr_sysfont, ctr_sysfont_size);
+    memcpy(f, bytes, size);
     memcpy(f, "CFNU", 4);
     uint32_t base = addr + FONT_HEADER;
-    for (uint32_t i = 0; i < ctr_sysfont_pointer_count; i++) {
-        uint8_t *p = f + ctr_sysfont_pointers[i];
+    for (uint32_t i = 0; i < nptrs; i++) {
+        if (ptrs[i] > size - 4u)
+            continue;
+        uint8_t *p = f + ptrs[i];
         uint32_t off = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
         if (off)
             put32(p, base + off);

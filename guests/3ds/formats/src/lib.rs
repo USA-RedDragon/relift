@@ -2,7 +2,9 @@
 //! relocating loader, decrypted NCCH/CXI containers with the extended
 //! header, ExeFS (with its reverse-LZ `.code`) and RomFS (IVFC level 3
 //! tree), SMDH titles and icons, CRO/CRS module headers, and BCFNT fonts
-//! with [`sysfont`], the system font relift draws for itself.
+//! with [`sysfont`], the system font relift draws for itself, and
+//! [`shared_font`], which reads a shared font the user dumped from their
+//! own console.
 //!
 //! Sources: 3dbrew's format pages. Only decrypted inputs are read; an NCCH
 //! that is not marked NoCrypto is refused with an error that asks for a
@@ -19,6 +21,7 @@ pub mod ids;
 pub mod lz;
 pub mod ncch;
 pub mod romfs;
+pub mod shared_font;
 pub mod smdh;
 pub mod synth;
 pub mod sysfont;

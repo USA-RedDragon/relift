@@ -5,7 +5,11 @@
 //! through libctru's font API and prints them with svcOutputDebugString. The
 //! test compares them with the font relift builds from its own glyph source
 //! (`relift_3ds_formats::sysfont`), and checks the exit status and that no
-//! stop report was written. Skipped with a note without clang or devkitARM.
+//! stop report was written. A second run names a user font in
+//! `relift.toml` (`game.font`): a synthetic dump in the console's shared
+//! block form, built by relift's own BCFNT writer with other metrics, which
+//! the program must read instead, and the build must pin. Skipped with a
+//! note without clang or devkitARM.
 
 mod tiny;
 
@@ -60,8 +64,14 @@ fn devkit() -> Option<PathBuf> {
     ok.then_some(root)
 }
 
-fn expected() -> String {
-    let f = sysfont::build(sysfont::GLYPHS).expect("the glyph source builds");
+fn user_font() -> relift_3ds_formats::bcfnt::Font {
+    let mut f = sysfont::build(sysfont::GLYPHS).expect("the glyph source builds");
+    f.line_feed = 23;
+    f.ascent = 15;
+    f
+}
+
+fn expected(f: &relift_3ds_formats::bcfnt::Font) -> String {
     let s = &f.sheets;
     let mut e = String::from("mapped 00000000\nmagic CFNU at 18000080\n");
     e += &format!(
@@ -95,15 +105,41 @@ fn expected() -> String {
 
 #[test]
 fn a_libctru_program_reads_relifts_own_shared_font() {
+    let f = sysfont::build(sysfont::GLYPHS).expect("the glyph source builds");
+    run_font("e2e-3ds-font", None, &expected(&f));
+}
+
+#[test]
+fn a_libctru_program_reads_the_users_shared_font_named_in_relift_toml() {
+    let f = user_font();
+    let (bytes, ptrs) = f.layout();
+    let dump = relift_3ds_formats::synth::shared_font_block(
+        &bytes,
+        &ptrs,
+        2,
+        relift_3ds_formats::shared_font::CONSOLE_BASE,
+    );
+    let project = run_font("e2e-3ds-user-font", Some(&dump), &expected(&f));
+    if let Some(project) = project {
+        let toml = std::fs::read_to_string(project.join("relift.toml")).expect("relift.toml");
+        let sha = relift_stage::hex(&relift_stage::sha256(&dump));
+        assert!(toml.contains(&format!("font_sha256 = \"{sha}\"")), "{toml}");
+    }
+}
+
+/// Builds and runs the font program, with the dump `user` named as
+/// `game.font` when given; returns the project dir, or `None` when a tool
+/// is missing.
+fn run_font(name: &str, user: Option<&[u8]>, want: &str) -> Option<PathBuf> {
     if relift_build::find_tool("clang").is_none() {
         relift_build::skip_test("no clang on PATH");
-        return;
+        return None;
     }
     let Some(dkp) = devkit() else {
         relift_build::skip_test("no devkitARM and libctru (devkitPro)");
-        return;
+        return None;
     };
-    let root = tiny::scratch("e2e-3ds-font");
+    let root = tiny::scratch(name);
     let project = root.join("font");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let src = root.join("font.c");
@@ -147,6 +183,17 @@ fn a_libctru_program_reads_relifts_own_shared_font() {
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
+    if let Some(dump) = user {
+        let file = root.join("my font dump.bin");
+        relift_cache::write_if_changed(&file, dump).expect("the dump is writable");
+        let manifest = project.join("relift.toml");
+        let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+        let text = format!(
+            "{text}font = {}\n",
+            toml::Value::String(file.display().to_string())
+        );
+        relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml");
+    }
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(out.status.success(), "{err}");
@@ -160,7 +207,8 @@ fn a_libctru_program_reads_relifts_own_shared_font() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(0), "{stdout}{err}");
-    assert_eq!(stdout, expected(), "{err}");
+    assert_eq!(stdout, want, "{err}");
     let left = std::fs::read_dir(&reports).map_or(0, Iterator::count);
     assert_eq!(left, 0, "{err}");
+    Some(project)
 }
