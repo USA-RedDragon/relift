@@ -1,0 +1,22 @@
+[package]
+name = "relift-channelf-analyze"
+description = "Fairchild Channel F code discovery over the lifted F8 IR: constant values of registers and the scratchpad from the reset vector and the cartridge entry through the BIOS and cartridge as one 64 KiB space, calls, returns, PK, LR P0,Q jumps through known tables and the 3853 vectors; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-channelf-formats = { workspace = true }
+relift-cpu-f8 = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

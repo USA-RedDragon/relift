@@ -1754,6 +1754,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-channelf-analyze",
+        why: "build-time Channel F code discovery over the lifted F8 IR: the BIOS and cartridge as one 64 KiB space from the reset vector and the cartridge entry, calls, returns, PK and LR P0,Q through known values and the 3853 vectors; analysis only",
+        normal: &["relift-channelf-formats", "relift-cpu-f8", "relift-ir"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ngp-analyze",
         why: "build-time Neo Geo Pocket code discovery over the lifted TLCS-900/H IR: the entry, the user interrupt vectors, BIOS exits, bounded jump tables and code copied to work RAM; analysis only",
         normal: &["relift-cpu-tlcs900h", "relift-ir"],

@@ -2284,6 +2284,15 @@ name = "relift-cache"
 version = "0.0.0"
 
 [[package]]
+name = "relift-channelf-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-channelf-formats",
+ "relift-cpu-f8",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-channelf-formats"
 version = "0.0.0"
 
