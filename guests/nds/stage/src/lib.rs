@@ -34,6 +34,7 @@ pub const STAGE: Stage = Stage {
         Package::Cross
     },
     sysroot: false,
+    companion: false,
     is_input: is_rom,
     import: |tk, p, _, ui| import(tk, p, ui),
     build,
@@ -42,6 +43,7 @@ pub const STAGE: Stage = Stage {
     wasi: Some(&WASI_RUNTIME),
     root_module: None,
     rom_patches: None,
+    runtime_settings: None,
 };
 
 /// The image's file name in the import directory.

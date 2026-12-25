@@ -8,19 +8,20 @@
 //! and N64 layers. The program binds each unit when it finds its bytes in
 //! RDRAM. `relift run` opens the program's window.
 
+pub mod parallel_rdp;
+mod picture;
+
 use std::path::{Path, PathBuf};
 
 use relift_build::Compile;
+use relift_info::{Info, Save, Setting};
+use relift_input::PortSet;
 use relift_n64_formats::{self as formats, ByteOrder, Disk, DiskFormat, Rom};
-use relift_progress::{Line, Paint, duration, noun};
-use relift_switch_formats::sha256;
-
-use crate::cross;
-use crate::gb::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, RuntimeCtx, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+use relift_progress::{Line, Paint, discover, duration, noun};
+use relift_stage::{
+    BoxError, Built, HookCpu, Layers, Package, RuntimeCtx, Stage, Toolkit, Ui, WasiHost,
+    WasiRuntime, sha256,
+};
 
 use relift_n64::{LIFTED_OPT, RSP_OPT, program as prog, rsp as rsp_lift};
 use relift_n64_analyze as analyze;
@@ -33,6 +34,27 @@ fn rsp_unit(src: &Path, cdir: &Path) -> bool {
         .and_then(|c| c.as_os_str().to_str())
         .is_some_and(|c| c.starts_with("rsp"))
 }
+
+/// The stage of the guest table. A 64DD disk comes with a cartridge
+/// title through the import's companion slot.
+pub const STAGE: Stage = Stage {
+    key: "n64",
+    label: "Nintendo 64",
+    input: "a cartridge ROM",
+    dev_build: true,
+    package: Package::Cross,
+    sysroot: false,
+    companion: true,
+    is_input,
+    import: |tk, p, (disk, _), ui| import(tk, p, disk, ui),
+    build,
+    run: |tk, _, ui| run(tk, ui),
+    check_original: Some(|tk| project(tk).map(drop)),
+    wasi: Some(&WASI_RUNTIME),
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: Some(picture::settings),
+};
 
 /// The parallel-rdp pipeline variants of a project, as a run records them
 /// in its cache folder: copied into the project, a build warms them on the
@@ -55,7 +77,7 @@ const LAYERS: [&str; 5] = [
 /// orders.
 #[must_use]
 pub fn is_rom(path: &Path) -> bool {
-    crate::guests::header::<{ formats::header::SIZE }>(path).is_some_and(|(b, len)| {
+    relift_stage::header::<{ formats::header::SIZE }>(path).is_some_and(|(b, len)| {
         match ByteOrder::detect(&b) {
             Ok(ByteOrder::Z64) => true,
             Ok(ByteOrder::V64) => len.is_multiple_of(2),
@@ -103,7 +125,7 @@ fn hex(sha: &[u8; 32]) -> String {
 /// The ROM or disk cannot be read or is no N64 image, or the import
 /// directory or `relift.toml` cannot be written.
 pub fn import(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     path: &Path,
     disk: Option<&Path>,
     ui: &mut Ui,
@@ -130,7 +152,7 @@ pub fn import(
             Disk::parse(&b).map_err(|e| format!("{}: {e}", p.display()))
         })
         .transpose()?;
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     let mut text =
         String::from("# The project file, written by relift import.\n\n[game]\nguest = \"n64\"\n");
@@ -167,7 +189,7 @@ pub fn import(
         quote(&out.display().to_string()),
     ));
     if let Some(rom) = &rom {
-        let source = crate::paths::canonical(path)?;
+        let source = relift_stage::canonical(path)?;
         text.push_str(&format!(
             "rom = {}\nrom_sha256 = \"{}\"\n",
             quote(&source.display().to_string()),
@@ -177,7 +199,7 @@ pub fn import(
     let mut disk_note = String::new();
     if let (Some(d), Some(p)) = (&parsed, disk_path) {
         relift_cache::write_if_changed(&out.join(DISK_FILE), &d.physical)?;
-        let source = crate::paths::canonical(p)?;
+        let source = relift_stage::canonical(p)?;
         text.push_str(&format!(
             "disk = {}\ndisk_sha256 = \"{}\"\n",
             quote(&source.display().to_string()),
@@ -186,7 +208,7 @@ pub fn import(
         disk_note = format!(", 64DD disk type {}", d.disk_type);
     }
     let manifest = Path::new("relift.toml");
-    let wrote = crate::projectfile::write_stub(manifest, &text)?;
+    let wrote = tk.write_stub(manifest, &text)?;
     let order = match rom.as_ref().map(|r| r.order) {
         Some(ByteOrder::Z64) => " big-endian",
         Some(ByteOrder::V64) => " byte-swapped",
@@ -202,10 +224,6 @@ pub fn import(
     Ok(())
 }
 
-pub(crate) fn check_original() -> Result<(), BoxError> {
-    project().map(drop)
-}
-
 /// The project's cartridge, disk and names.
 struct Project {
     rom: Option<Rom>,
@@ -215,15 +233,15 @@ struct Project {
     source: PathBuf,
 }
 
-fn project() -> Result<Project, BoxError> {
-    let t = crate::cartridge::manifest()?;
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
     let dir = PathBuf::from(s("import_dir").ok_or("relift.toml has no game.import_dir")?);
     let (rom, mut source) = if g.get("rom_sha256").is_some() || s("disk").is_none() {
-        let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+        let input = tk.cartridge(g, ROM_FILE, None)?;
         let rom = Rom::new(&input.bytes).map_err(|e| format!("{ROM_FILE}: {e}"))?;
-        input.verify(&rom.bytes)?;
+        tk.verify(&input, &rom.bytes)?;
         (Some(rom), input.source)
     } else {
         (None, PathBuf::new())
@@ -252,40 +270,21 @@ fn project() -> Result<Project, BoxError> {
 }
 
 /// `relift build` of the Nintendo 64 project in the working directory, for
-/// this host or for `target`; a `release` build compiles lifted CPU code at
-/// [`crate::build::RELEASE_LIFTED_OPT`], a dev build at [`LIFTED_OPT`].
+/// this host, the toolkit's cross target or `wasm32-wasip1`; a `release`
+/// build compiles lifted CPU code at the release optimization, a dev build
+/// at [`LIFTED_OPT`].
 ///
 /// # Errors
 ///
 /// No import, a ROM the analysis refuses, a target whose tools are missing,
 /// or a failed compile or link.
 pub fn build(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    build_for(settings, mods, release, target, false, ui)
-}
-
-pub(crate) fn build_wasi(
-    settings: &Settings,
-    mods: &[PathBuf],
-    release: bool,
-    ui: &mut Ui,
-) -> Result<(), BoxError> {
-    build_for(settings, mods, release, None, true, ui).map(|_| ())
-}
-
-fn build_for(
-    settings: &Settings,
-    mods: &[PathBuf],
-    release: bool,
-    target: Option<cross::Target>,
-    wasi: bool,
-    ui: &mut Ui,
-) -> Result<Built, BoxError> {
+    let wasi = tk.wasi();
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo 64 ROMs yet".into());
     }
@@ -295,27 +294,26 @@ fn build_for(
         disk_file,
         title: project_title,
         source,
-    } = project()?;
+    } = project(tk)?;
     let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
     let ident: &[u8] = disk
         .as_ref()
         .filter(|_| rom.is_none())
         .map_or(rom_bytes, |d| &d.physical);
-    let save_marker = wasi.then(|| crate::wasm_c::save_marker("n64", ident));
+    let save_marker = wasi.then(|| tk.wasi_save_marker("n64", ident));
     let rom_path = source.to_string_lossy();
     let disk_path = disk_file.to_string_lossy();
     let disk_data = disk.as_ref().map(analyze::disk_data).unwrap_or_default();
-    let (name, host_out) = crate::build::project_out(settings)?;
+    let (name, host_out) = tk.project_out()?;
     let host_out = if wasi {
         host_out.with_file_name("wasm32-wasip1")
     } else {
         host_out
     };
-    let cross = target
-        .map(|t| cross::Build::prepare(settings, t, &name, 0))
-        .transpose()?;
-    let out = match &cross {
-        Some(c) => host_out.with_file_name(c.name()),
+    tk.prepare_cross(&name, 0)?;
+    let cross = tk.cross_name();
+    let out = match cross {
+        Some(c) => host_out.with_file_name(c),
         None => host_out,
     };
     let cdir = out.join("c");
@@ -324,17 +322,17 @@ fn build_for(
         "relift build: {name} ({}, {} KiB, {})",
         rom.as_ref().map_or(project_title.clone(), title_of),
         ident.len() / 1024,
-        cross.as_ref().map_or_else(
+        cross.map_or_else(
             || if wasi {
                 "wasm32-wasip1".to_string()
             } else {
                 format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
             },
-            |c| c.name().to_string()
+            str::to_string
         )
     ));
     let row = ui.row("rom");
-    let report = crate::ui::discover(ui, row, "analyze", "in ROM", |_| {
+    let report = discover(ui, row, "analyze", "in ROM", |_| {
         analyze::analyze_disk(
             rom.as_ref().map(|r| r.bytes.as_slice()),
             disk.as_ref(),
@@ -365,7 +363,7 @@ fn build_for(
     ui.begin(row, "lift");
     const RDRAM: u64 = 0xffff_ffff_8000_0000;
     const MAX_RDRAM: u64 = 8 << 20;
-    let mods = crate::mods::guest::read_project(crate::mods::cpus::MIPS, &["rdram"])?;
+    let mods = tk.hook_mods(HookCpu::Mips, &["rdram"])?;
     let hook_src = |entry, insts: &[(u64, bool)]| {
         mods.hooks_of(entry, insts, &|module, off| {
             (module == "rdram" && off < MAX_RDRAM).then_some(RDRAM.wrapping_add(off))
@@ -460,10 +458,10 @@ fn build_for(
         project_title
     };
     let symbols: Vec<String> = lifted.units.iter().map(|u| u.symbol.clone()).collect();
-    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut game_settings = tk.game_settings()?;
     game_settings.extend(mods.settings());
     mods.check_settings(&game_settings)?;
-    let picture = crate::n64_picture::defaults(
+    let picture = picture::defaults(
         &std::fs::read_to_string("relift.toml").map_err(|e| format!("relift.toml: {e}"))?,
     )?;
     let rdp_variants = match std::fs::read_to_string(RDP_VARIANTS) {
@@ -492,9 +490,7 @@ fn build_for(
                     entry: report.entry,
                     picture: &picture,
                     rdp_variants: &rdp_variants,
-                    launch: cross
-                        .as_ref()
-                        .map_or(relift_guest::Entry::Main, cross::Build::entry),
+                    launch: tk.entry(),
                     dd,
                 },
                 !mods.is_empty(),
@@ -507,17 +503,17 @@ fn build_for(
     }
     prog.extend(mods.write_program_units(&cdir, &[("rdram".into(), RDRAM)], false)?);
     if let Some(save_marker) = save_marker {
-        prog.push(crate::wasm_c::write_settings(&cdir, &game_settings)?);
+        prog.push(tk.wasi_settings(&cdir, &game_settings)?);
         let path = cdir.join("wasm_save_id.c");
         relift_cache::write_if_changed(&path, save_marker.as_bytes())?;
         prog.push(path);
-        let Some(exe) = compile_wasi(settings, (&out, &files, &prog))? else {
-            ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
+        let Some(exe) = tk.compile_wasi((&out, &files, &prog), WasiHost::Console, &WASI_RUNTIME)?
+        else {
+            ui.summary(&Line::new().text(relift_stage::stopped_at_c(&out)));
             return Ok(Built {
                 exe: PathBuf::new(),
                 source,
                 title,
-                cross: None,
                 screenfx_llvm: false,
             });
         };
@@ -526,12 +522,12 @@ fn build_for(
             exe,
             source,
             title,
-            cross: None,
             screenfx_llvm: false,
         });
     }
     let ports = relift_input::native_ports("n64")?;
-    let mut doc = crate::info::n64_document(
+    let mut doc = document(
+        &*tk,
         &title,
         rom.as_ref(),
         game_settings.clone(),
@@ -539,40 +535,23 @@ fn build_for(
         &ports,
     );
     doc.mods.bundled = mods.bundled_keys();
-    let defaults =
-        crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
+    let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
-        (crate::game_settings::generate_c(&game_settings)
-            + &crate::game_settings::defaults_c(&defaults))
-            .as_bytes(),
+        tk.settings_c(&game_settings, &defaults).as_bytes(),
     )?;
     prog.push(settings_c);
-    let screenfx_llvm = compile(
-        settings,
-        &out,
-        &cdir,
-        &files,
-        &prog,
-        (release, cross.as_ref()),
-        ui,
-    )?;
-    let notice = crate::build::runtime_dir(settings)?.join("guests/n64/rdp/NOTICE");
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &N64_LAYERS, release, ui)?;
+    let notice = tk.runtime_dir()?.join("guests/n64/rdp/NOTICE");
     std::fs::create_dir_all(out.join("licenses"))?;
     relift_cache::write_if_changed(
         &out.join("licenses").join("parallel-rdp.txt"),
         &std::fs::read(&notice).map_err(|e| format!("{}: {e}", notice.display()))?,
     )?;
-    let exe = match &cross {
-        Some(c) => out.join(c.program(&crate::progname::stem())),
-        None => out.join(crate::progname::program()),
-    };
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {}, {} instructions not lifted, {} in all",
         noun((lifted.functions() + rsp.functions()) as u64, "function"),
@@ -584,16 +563,53 @@ fn build_for(
         exe,
         source,
         title: doc.identity.title(&[]).unwrap_or(&title).to_string(),
-        cross,
         screenfx_llvm,
     })
+}
+
+/// The document of a Nintendo 64 build: the identity from the cartridge
+/// header (title, game id, version), the runtime settings with the picture
+/// settings at the developer's `picture` defaults and the input section of
+/// its ports; the save kind is not known before the game runs.
+fn document(
+    tk: &dyn Toolkit,
+    name: &str,
+    rom: Option<&Rom>,
+    settings: Vec<Setting>,
+    picture: &[String],
+    ports: &PortSet,
+) -> Info {
+    let mut info = tk.info();
+    info.identity.platform = "n64".into();
+    if let Some(rom) = rom {
+        let h = rom.header();
+        info.identity.title_id = Some(
+            h.game_id
+                .iter()
+                .map(|b| formats::Header::printable(*b))
+                .collect(),
+        );
+        info.identity.version = Some(h.version.to_string());
+    }
+    info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
+    info.identity.default_language = info.identity.first_language();
+    info.save = Save {
+        kind: "none".into(),
+        ..Save::default()
+    };
+    info.settings = tk.settings_section(settings);
+    info.settings
+        .runtime
+        .extend(picture::with_defaults(&|k| tk.runtime_ui(k), picture));
+    info.input = relift_input::input_section(ports);
+    info
 }
 
 /// The Nintendo 64 runtime, with parallel-rdp's C++ in its object.
 /// The program for `wasm32-wasip1`: the lifted CPU and RSP code, the machine
 /// and the single-CPU WASI frame host. The RDP draws nothing there (no
 /// Vulkan); the picture is what the console's VI scans out of RDRAM.
-pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan = crate::wasm_c::RuntimePlan {
+pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
     list: "",
     include: &[
         "core",
@@ -627,30 +643,6 @@ pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan = crate::wasm_c::Runti
     ],
     globs: &["guests/n64/*.c"],
 };
-
-fn compile_wasi(
-    settings: &Settings,
-    (out, lifted, prog): (&Path, &[PathBuf], &[PathBuf]),
-) -> Result<Option<PathBuf>, BoxError> {
-    if !crate::wasm_c::can_compile() {
-        return Ok(None);
-    }
-    let runtime = crate::build::runtime_dir(settings)?;
-    let exe = std::env::current_dir()?.join("program.wasm");
-    let built = crate::wasm_c::compile(
-        settings,
-        &runtime,
-        &crate::wasm_c::Program {
-            host: crate::wasm_c::Host::Console,
-            out,
-            exe: &exe,
-            lifted,
-            prog,
-            runtime: &WASI_RUNTIME,
-        },
-    )?;
-    Ok(built.then_some(exe))
-}
 
 const N64_LAYERS: Layers = Layers {
     dirs: &LAYERS,
@@ -712,8 +704,8 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
     let pic = pic.clone();
     let inc = |p: &str| format!("-I{}", rt.join(p).display());
     let mut rt_plan_compiles = Vec::new();
-    let prdp = crate::parallel_rdp::ensure(cache_root, fetch)?;
-    let pinc = crate::parallel_rdp::INCLUDES.map(|p| format!("-I{}", prdp.join(p).display()));
+    let prdp = parallel_rdp::ensure(cache_root, fetch)?;
+    let pinc = parallel_rdp::INCLUDES.map(|p| format!("-I{}", prdp.join(p).display()));
     let cxx: Vec<String> = ["-x", "c++", "-std=c++17", "-O2", "-g0", "-pthread"]
         .map(String::from)
         .into_iter()
@@ -728,10 +720,7 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
         .chain(static_rt.clone())
         .collect();
     let names = rt_dir.join("prdp_names.h");
-    relift_cache::write_if_changed(
-        &names,
-        crate::parallel_rdp::renames_header(&prdp)?.as_bytes(),
-    )?;
+    relift_cache::write_if_changed(&names, parallel_rdp::renames_header(&prdp)?.as_bytes())?;
     let renamed = vec!["-include".to_string(), names.display().to_string()];
     let no_load: Vec<String> = [
         "-include".to_string(),
@@ -748,7 +737,7 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
             .join(stem)
             .with_extension("o")
     };
-    for src in crate::parallel_rdp::SOURCES.iter().map(|p| prdp.join(p)) {
+    for src in parallel_rdp::SOURCES.iter().map(|p| prdp.join(p)) {
         rt_plan_compiles.push(Compile {
             obj: pobj(&src, &prdp),
             src,
@@ -765,7 +754,7 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
         pool: None,
         stage: 0,
     });
-    let volk = prdp.join(crate::parallel_rdp::VOLK);
+    let volk = prdp.join(parallel_rdp::VOLK);
     rt_plan_compiles.push(Compile {
         obj: pobj(&volk, &prdp),
         src: volk,
@@ -783,34 +772,14 @@ fn parallel_rdp(ctx: &RuntimeCtx<'_>) -> Result<Vec<Compile>, BoxError> {
     Ok(rt_plan_compiles)
 }
 
-fn compile(
-    settings: &Settings,
-    out: &Path,
-    cdir: &Path,
-    lifted: &[PathBuf],
-    prog: &[PathBuf],
-    (release, cross): (bool, Option<&cross::Build>),
-    ui: &mut Ui,
-) -> Result<bool, BoxError> {
-    compile_layers(
-        settings,
-        out,
-        cdir,
-        (lifted, prog),
-        (&N64_LAYERS, &[]),
-        (release, cross),
-        ui,
-    )
-}
-
 /// `relift run` of the Nintendo 64 project: builds, then runs the program.
 /// Returns the exit code.
 ///
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).status()?;
     Ok(status.code().unwrap_or(128))
 }

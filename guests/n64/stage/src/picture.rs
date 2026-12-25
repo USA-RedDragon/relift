@@ -12,17 +12,18 @@
 //! divot = false
 //! ```
 
-use relift_info::{Apply, Setting, SettingKind};
+use relift_info::{Apply, Setting, SettingKind, SettingUi};
 use serde_json::Value;
 
-use crate::import::BoxError;
+use relift_stage::BoxError;
 
 const PREFIX: &str = "n64.picture.";
 
 /// The picture settings with the console's defaults, in the order the
-/// runtime declares them. A test keeps this list equal to the declarations.
+/// runtime declares them, each with the settings screen's fields `ui_of`
+/// gives its key. A test keeps this list equal to the declarations.
 #[must_use]
-pub fn settings() -> Vec<Setting> {
+pub fn settings(ui_of: &dyn Fn(&str) -> SettingUi) -> Vec<Setting> {
     let s = |key: &str, label: &str, description: &str, default: Value, kind| Setting {
         key: format!("{PREFIX}{key}"),
         label: label.into(),
@@ -30,7 +31,7 @@ pub fn settings() -> Vec<Setting> {
         apply: Apply::Start,
         default,
         kind,
-        ui: crate::game_settings::runtime_ui(&format!("{PREFIX}{key}")),
+        ui: ui_of(&format!("{PREFIX}{key}")),
     };
     let choices = |c: &[&str]| SettingKind::Enum {
         choices: c.iter().map(|s| (*s).to_string()).collect(),
@@ -188,7 +189,7 @@ pub fn defaults(game_toml: &str) -> Result<Vec<String>, BoxError> {
     let toml::Value::Table(table) = table else {
         return Err("relift.toml: n64.picture must be a table".into());
     };
-    let all = settings();
+    let all = settings(&|_| SettingUi::default());
     for k in table.keys() {
         if !all.iter().any(|s| s.key[PREFIX.len()..] == *k) {
             let names: Vec<&str> = all.iter().map(|s| &s.key[PREFIX.len()..]).collect();
@@ -218,10 +219,11 @@ pub fn defaults(game_toml: &str) -> Result<Vec<String>, BoxError> {
     Ok(out)
 }
 
-/// [`settings`] with the developer's `defaults` (from [`defaults`]) as their defaults.
+/// [`settings`] with the developer's `defaults` (from [`defaults`]) as their
+/// defaults and `ui_of`'s screen fields.
 #[must_use]
-pub fn with_defaults(defaults: &[String]) -> Vec<Setting> {
-    let mut all = settings();
+pub fn with_defaults(ui_of: &dyn Fn(&str) -> SettingUi, defaults: &[String]) -> Vec<Setting> {
+    let mut all = settings(ui_of);
     for d in defaults {
         let Some((name, text)) = d.split_once('=') else {
             continue;
@@ -245,7 +247,7 @@ mod tests {
     fn the_settings_match_the_runtime_declarations() {
         let c = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../runtime/guests/n64/picture.c"),
+                .join("../../../runtime/guests/n64/picture.c"),
         )
         .unwrap();
         let mut declared: Vec<String> = c
@@ -259,14 +261,17 @@ mod tests {
                 .skip(1)
                 .map(|r| format!("{PREFIX}{}", r.split('"').next().unwrap())),
         );
-        let mut listed: Vec<String> = settings().into_iter().map(|s| s.key).collect();
+        let mut listed: Vec<String> = settings(&|_| SettingUi::default())
+            .into_iter()
+            .map(|s| s.key)
+            .collect();
         declared.sort();
         listed.sort();
         assert_eq!(declared, listed);
         assert!(
-            settings()
+            settings(&|_| SettingUi::default())
                 .iter()
-                .all(|s| crate::game_settings::key_ok(&s.key))
+                .all(|s| relift_stage::key_ok(&s.key))
         );
     }
 
@@ -288,7 +293,7 @@ mod tests {
                 "divot=false"
             ]
         );
-        let s = with_defaults(&d);
+        let s = with_defaults(&|_| SettingUi::default(), &d);
         let by = |k: &str| {
             s.iter()
                 .find(|s| s.key == format!("{PREFIX}{k}"))

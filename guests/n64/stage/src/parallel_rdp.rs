@@ -13,8 +13,7 @@ mod spirv;
 
 use std::path::{Path, PathBuf};
 
-use crate::appimage_runtime::matches;
-use crate::import::BoxError;
+use relift_stage::{BoxError, Fetch};
 
 /// The commit of `parallel-rdp-standalone` relift builds; it carries
 /// parallel-rdp at [`UPSTREAM`].
@@ -179,7 +178,7 @@ fn convert(dir: &Path) -> Result<(), String> {
 ///
 /// The tree is not in the cache and the archive cannot be fetched, does not
 /// match its hash, or cannot be unpacked.
-pub fn ensure(cache_root: &Path, fetch: &dyn relift_stage::Fetch) -> Result<PathBuf, BoxError> {
+pub fn ensure(cache_root: &Path, fetch: &dyn Fetch) -> Result<PathBuf, BoxError> {
     if let Some(dir) = std::env::var_os("RELIFT_PARALLEL_RDP_DIR").filter(|v| !v.is_empty()) {
         let dir = PathBuf::from(dir);
         if !dir.join("parallel-rdp").join("rdp_device.cpp").is_file() {
@@ -246,7 +245,12 @@ pub fn ensure(cache_root: &Path, fetch: &dyn relift_stage::Fetch) -> Result<Path
     Ok(dest)
 }
 
-fn unpack(fetch: &dyn relift_stage::Fetch, tarball: &Path, into: &Path) -> Result<(), String> {
+/// Whether `file` is a regular file with the SHA-256 `want`.
+fn matches(file: &Path, want: &str) -> bool {
+    std::fs::read(file).is_ok_and(|b| relift_stage::hex(&relift_stage::sha256(&b)) == want)
+}
+
+fn unpack(fetch: &dyn Fetch, tarball: &Path, into: &Path) -> Result<(), String> {
     fetch
         .unpack_tar(tarball, into, 1)
         .map_err(|e| e.to_string())

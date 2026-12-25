@@ -3825,7 +3825,7 @@ mod tests {
         all.extend(touch_pad_settings());
         all.extend(gb_settings());
         all.extend(nds_settings());
-        all.extend(crate::n64_picture::settings());
+        all.extend(crate::guests::runtime_settings());
         for s in &all {
             if s.ui.audience == Audience::Player {
                 assert!(!s.ui.page.is_empty(), "{} has no page", s.key);

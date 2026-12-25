@@ -517,6 +517,9 @@ pub struct Stage {
     pub package: Package,
     /// Whether the import takes `--sysroot`.
     pub sysroot: bool,
+    /// Whether the import takes a companion medium (`--disk`), which comes
+    /// in the sysroot slot.
+    pub companion: bool,
     /// Whether `path` is this guest's input.
     pub is_input: fn(&Path) -> bool,
     /// Imports `path` into the project in the working directory, with the
@@ -537,4 +540,12 @@ pub struct Stage {
     pub root_module: Option<RootModule>,
     /// How the guest takes ROM patches, for a guest that does.
     pub rom_patches: Option<RomPatches>,
+    /// The runtime settings the guest's program declares beside the
+    /// command's, each with the settings screen's fields the function given
+    /// returns for its key.
+    pub runtime_settings: Option<RuntimeSettingsFn>,
 }
+
+/// Lists a guest's runtime settings, with the settings screen's fields of
+/// each key.
+pub type RuntimeSettingsFn = fn(&dyn Fn(&str) -> relift_info::SettingUi) -> Vec<Setting>;

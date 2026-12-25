@@ -1885,9 +1885,8 @@ dependencies = [
  "relift-macos",
  "relift-macos-formats",
  "relift-manifest",
- "relift-n64",
- "relift-n64-analyze",
  "relift-n64-formats",
+ "relift-n64-stage",
  "relift-names",
  "relift-native",
  "relift-nds",
@@ -3380,6 +3379,25 @@ dependencies = [
 [[package]]
 name = "relift-n64-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-n64-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-build",
+ "relift-cache",
+ "relift-emit",
+ "relift-info",
+ "relift-input",
+ "relift-n64",
+ "relift-n64-analyze",
+ "relift-n64-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "serde_json",
+ "toml",
+]
 
 [[package]]
 name = "relift-n64-tools"

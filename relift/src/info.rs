@@ -572,45 +572,6 @@ pub fn sms_document(name: &str, platform: &str, settings: Vec<Setting>, ports: &
     info
 }
 
-/// The document of a Nintendo 64 build: the identity from the cartridge
-/// header (title, game id, version), the runtime settings with the picture
-/// settings at the developer's `picture` defaults ([`crate::n64_picture`])
-/// and the input section of its ports; the save kind is not known before the
-/// game runs.
-#[must_use]
-pub fn n64_document(
-    name: &str,
-    rom: Option<&relift_n64_formats::Rom>,
-    settings: Vec<Setting>,
-    picture: &[String],
-    ports: &PortSet,
-) -> Info {
-    let mut info = Info::new(crate::cli::VERSION);
-    info.identity.platform = "n64".into();
-    if let Some(rom) = rom {
-        let h = rom.header();
-        info.identity.title_id = Some(
-            h.game_id
-                .iter()
-                .map(|b| relift_n64_formats::Header::printable(*b))
-                .collect(),
-        );
-        info.identity.version = Some(h.version.to_string());
-    }
-    info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
-    info.identity.default_language = info.identity.first_language();
-    info.save = Save {
-        kind: "none".into(),
-        ..Save::default()
-    };
-    info.settings = game_settings::section(settings);
-    info.settings
-        .runtime
-        .extend(crate::n64_picture::with_defaults(picture));
-    info.input = relift_input::input_section(ports);
-    info
-}
-
 /// The stored `mods` section with the run-time state a running binary
 /// reports (`rl_hos_mods_json`: `active` and `conflicts`), as one section.
 ///

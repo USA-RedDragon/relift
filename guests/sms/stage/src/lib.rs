@@ -39,6 +39,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Always,
     sysroot: false,
+    companion: false,
     is_input: is_rom,
     import: |tk, p, _, ui| import(tk, p, ui),
     build: |tk, mods, release, ui| {
@@ -52,6 +53,7 @@ pub const STAGE: Stage = Stage {
     wasi: None,
     root_module: None,
     rom_patches: None,
+    runtime_settings: None,
 };
 
 /// The ROM's file name in the import directory.

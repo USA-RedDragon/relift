@@ -17,6 +17,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Never,
     sysroot: false,
+    companion: false,
     is_input,
     import: |tk, p, _, ui| import(tk, p, ui),
     build,
@@ -25,6 +26,7 @@ pub const STAGE: Stage = Stage {
     wasi: None,
     root_module: None,
     rom_patches: None,
+    runtime_settings: None,
 };
 
 const BOOT: &str = "boot.exe";

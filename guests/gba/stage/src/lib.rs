@@ -31,6 +31,7 @@ pub const STAGE: Stage = Stage {
     dev_build: true,
     package: Package::Always,
     sysroot: false,
+    companion: false,
     is_input: is_rom,
     import: |tk, p, _, ui| import(tk, p, ui),
     build,
@@ -45,6 +46,7 @@ pub const STAGE: Stage = Stage {
         file: ROM_FILE,
         identity: |r| Ok(from_gba(r)?.0),
     }),
+    runtime_settings: None,
 };
 
 /// The ROM's file name in the import directory.

@@ -99,7 +99,7 @@ impl Guest {
             dev_build: stage.dev_build,
             package: stage.package,
             sysroot: stage.sysroot,
-            companion: false,
+            companion: stage.companion,
             report_root: None,
             root_module: stage.root_module.as_ref(),
             rom_patches: stage.rom_patches.as_ref(),
@@ -225,6 +225,20 @@ impl Guest {
             Ops::Cli { .. } => Ok(()),
         }
     }
+}
+
+/// The runtime settings the guests' stages declare beside the command's,
+/// with the settings screen's fields of each.
+#[must_use]
+pub fn runtime_settings() -> Vec<relift_info::Setting> {
+    GUESTS
+        .iter()
+        .filter_map(|g| match &g.ops {
+            Ops::Stage(s) => s.runtime_settings,
+            Ops::Cli { .. } => None,
+        })
+        .flat_map(|f| f(&crate::game_settings::runtime_ui))
+        .collect()
 }
 
 /// Every guest besides the Switch, in the order an import asks them
@@ -396,26 +410,7 @@ pub const GUESTS: &[Guest] = &[
             build_wasi: None,
         },
     },
-    Guest {
-        key: "n64",
-        label: "Nintendo 64",
-        input: "a cartridge ROM",
-        dev_build: true,
-        package: Package::Cross,
-        sysroot: false,
-        companion: true,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::n64::is_input,
-            import: |s, p, (medium, _), ui| crate::n64::import(s, p, medium, ui),
-            build: crate::n64::build,
-            run: |s, _, ui| crate::n64::run(s, ui),
-            check_original: Some(|_| crate::n64::check_original()),
-            build_wasi: Some(crate::n64::build_wasi),
-        },
-    },
+    Guest::stage(&relift_n64_stage::STAGE),
     Guest {
         key: "windows",
         label: "Windows",
@@ -514,7 +509,7 @@ mod tests {
         let found = [
             probe("big.gb", &[0; 0x150], crate::gb::is_rom),
             probe("big.nds", &nds, relift_nds_stage::is_rom),
-            probe("big.z64", &n64, crate::n64::is_rom),
+            probe("big.z64", &n64, relift_n64_stage::is_rom),
             probe("big.elf", elf, crate::linux::is_executable),
             probe("big.macho", macho, crate::macos::is_executable),
         ];

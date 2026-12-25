@@ -299,6 +299,6 @@ fn the_n64_picture_export_matches_the_runtime_schema() {
     ) else {
         return;
     };
-    let rust = as_json(&crate::n64_picture::settings());
+    let rust = as_json(&crate::guests::runtime_settings());
     assert_schema_parity(&c, &rust);
 }
