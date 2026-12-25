@@ -701,8 +701,7 @@ TEST(ports_input_script_follows_a_file)
     rl_ports_script_reset();
     CHECK(rl_ports_declare(native, 2));
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_script_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    snprintf(path, sizeof path, "%s/rl_script_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");
@@ -739,7 +738,7 @@ TEST(ports_input_script_rejects_overflowing_note_frames)
 {
     rl_ports_script_reset();
     char path[512];
-    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", getenv("TMPDIR"));
+    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");
@@ -759,7 +758,7 @@ TEST(ports_input_script_accepts_maximum_note_frame)
 {
     rl_ports_script_reset();
     char path[512];
-    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", getenv("TMPDIR"));
+    snprintf(path, sizeof path, "%s/rl_note_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");
@@ -785,8 +784,7 @@ TEST(ports_input_recording_plays_back_as_a_script_with_its_notes)
     rl_settings_declare_runtime();
     CHECK(rl_ports_declare(native, 2));
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_record_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    snprintf(path, sizeof path, "%s/rl_record_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     close(fd);
@@ -842,8 +840,7 @@ TEST(ports_input_script_host_steps_and_a_followed_settings_file_change_prompts_l
     rl_input_use_reset();
     CHECK(rl_ports_declare(native, 2));
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_settings_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    snprintf(path, sizeof path, "%s/rl_settings_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");
@@ -883,8 +880,7 @@ TEST(ports_input_script_adds_a_last_step_with_no_separator_after)
     rl_ports_script_reset();
     CHECK(rl_ports_declare(native, 2));
     char path[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(path, sizeof path, "%s/rl_script_XXXXXX", tmp && *tmp ? tmp : "/tmp");
+    snprintf(path, sizeof path, "%s/rl_script_XXXXXX", t_tmpdir());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "w");

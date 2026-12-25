@@ -79,8 +79,7 @@ static void fresh(bool switch_guest, const char *home_tag)
     rl_ports_reset();
     rl_ports_declare(g_fresh_port ? g_fresh_port : &port, 1);
     char home[512];
-    const char *tmp = getenv("TMPDIR");
-    snprintf(home, sizeof home, "%s/rl_menu_%s_%d", tmp && *tmp ? tmp : "/tmp", home_tag, (int)getpid());
+    snprintf(home, sizeof home, "%s/rl_menu_%s_%d", t_tmpdir(), home_tag, (int)getpid());
     setenv("HOME", home, 1);
     unsetenv("XDG_DATA_HOME");
     rl_settings_test_all_layer(1);
@@ -109,10 +108,8 @@ static void cleanup(void)
 
 static void license_fixture(void)
 {
-    const char *tmp = getenv("TMPDIR");
-    CHECK(tmp && *tmp);
     char path[512];
-    snprintf(path, sizeof path, "%s/menu-notices-%d-XXXXXX", tmp, (int)getpid());
+    snprintf(path, sizeof path, "%s/menu-notices-%d-XXXXXX", t_tmpdir(), (int)getpid());
     int fd = mkstemp(path);
     CHECK(fd >= 0);
     FILE *f = fdopen(fd, "wb");
