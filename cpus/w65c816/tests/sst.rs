@@ -215,13 +215,15 @@ fn run_case(t: &J, map: &IoMap) -> String {
                 bus.borrow().get(a)
             })
             .collect();
-        if !lifted.contains_key(&(pc, mode)) {
-            match lift_bytes(&bytes, block_addr(pc, mode), &opts) {
-                Ok(l) => lifted.insert((pc, mode), l),
-                Err(e) => return format!("lift: {e}"),
-            };
-        }
-        let l = &lifted[&(pc, mode)];
+        let l = match lifted.entry((pc, mode)) {
+            std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
+            std::collections::hash_map::Entry::Vacant(v) => {
+                match lift_bytes(&bytes, block_addr(pc, mode), &opts) {
+                    Ok(l) => v.insert(l),
+                    Err(e) => return format!("lift: {e}"),
+                }
+            }
+        };
         let base = bus.borrow().clock;
         for &(off, k) in &l.fetches {
             let a = pc & 0xFF_0000 | u32::from((pc as u16).wrapping_add(off));
