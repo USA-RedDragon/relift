@@ -12,14 +12,31 @@
 
 use std::path::{Path, PathBuf};
 
+use relift_info::Save;
 use relift_progress::{Line, Paint, duration, noun};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
 
-use crate::cross;
-use crate::guests::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "3ds",
+    label: "Nintendo 3DS",
+    input: "a decrypted 3DSX or CXI",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: false,
+    companion: false,
+    is_input,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run: |tk, _, ui| run(tk, ui),
+    check_original: Some(|tk| project(tk).map(drop)),
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+};
 
 /// The 3DSX file name in the import directory.
 const X3DSX_FILE: &str = "program.3dsx";
@@ -27,7 +44,7 @@ const X3DSX_FILE: &str = "program.3dsx";
 const CXI_FILE: &str = "program.cxi";
 
 /// What the program compiles: the core, the ARM32 layer and the 3DS kernel.
-pub(crate) const CTR_LAYERS: Layers = Layers {
+pub const CTR_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/arm32", "guests/3ds"],
     lifted_inc: &["core/include", "cpus/arm32/include", "guests/3ds/include"],
     rt_inc: &[
@@ -44,9 +61,9 @@ pub(crate) const CTR_LAYERS: Layers = Layers {
 
 /// The PICA200 command processor's static library (`gpus/picac`), built
 /// from the runtime's source tree into the cache, and its include folder.
-fn picac(settings: &Settings, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
+fn picac(tk: &dyn Toolkit, rt: &Path) -> Result<(PathBuf, PathBuf), BoxError> {
     const NAME: &str = "librelift_gpu_picac.a";
-    let cache = crate::paths::canonical(crate::import::cache_root(settings)?)?;
+    let cache = relift_stage::canonical(tk.cache_root()?)?;
     let dir = rt.join("../gpus/picac");
     let target = cache.join("3ds-picac");
     let out = relift_proc::command("cargo")
@@ -163,18 +180,18 @@ fn units(input: Input, bytes: &[u8]) -> Result<relift_3ds_analyze::Program, BoxE
 /// The file cannot be read or its units do not read (an encrypted CXI
 /// among them), or the import directory or `relift.toml` cannot be
 /// written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let input = kind_of(&bytes).ok_or_else(|| format!("{}: not a 3DSX or CXI", path.display()))?;
     let program = units(input, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(input.file()), &bytes)?;
     let title = path
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let source = crate::paths::canonical(path)?;
+    let source = relift_stage::canonical(path)?;
     let sha = relift_3ds::program::sha256_hex(&bytes);
     let text = format!(
         "# The project file, written by relift import.\n\n[game]\nguest = \"3ds\"\ntitle = {}\nformat = \"{}\"\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
@@ -183,7 +200,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
         quote(&out.display().to_string()),
         quote(&source.display().to_string()),
     );
-    let wrote = crate::projectfile::write_stub(Path::new("relift.toml"), &text)?;
+    let wrote = tk.write_stub(Path::new("relift.toml"), &text)?;
     let text_len = program.units.first().map_or(0, |u| u.text.bytes.len());
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({}, {} KiB of code, Nintendo 3DS), into {}{}, {}",
@@ -196,10 +213,6 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
     Ok(())
 }
 
-pub(crate) fn check_original() -> Result<(), BoxError> {
-    project().map(drop)
-}
-
 struct Project {
     image_id: [u8; 32],
     input: Input,
@@ -207,8 +220,8 @@ struct Project {
     title: String,
 }
 
-fn project() -> Result<Project, BoxError> {
-    let t = crate::cartridge::manifest()?;
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let format = g
         .get("format")
@@ -221,9 +234,9 @@ fn project() -> Result<Project, BoxError> {
             return Err(format!("relift.toml: game.format {other:?} is not 3dsx or cxi").into());
         }
     };
-    let file = crate::cartridge::Input::read(g, input.file(), None)?;
+    let file = tk.cartridge(g, input.file(), None)?;
     Ok(Project {
-        image_id: file.verify(&file.bytes)?,
+        image_id: tk.verify(&file, &file.bytes)?,
         input,
         bytes: file.bytes,
         title: g
@@ -279,20 +292,19 @@ struct Process {
 /// Mods or a cross target (not supported yet), no import, units that do
 /// not read, or a compile or link that fails.
 pub fn build(
-    settings: &Settings,
+    tk: &mut dyn Toolkit,
     mods: &[std::path::PathBuf],
     release: bool,
-    target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo 3DS programs yet".into());
     }
-    if target.is_some() {
+    if tk.cross_requested() {
         return Err("a Nintendo 3DS build is for this host only for now".into());
     }
-    let p = project()?;
-    let (name, out) = crate::build::project_out(settings)?;
+    let p = project(tk)?;
+    let (name, out) = tk.project_out()?;
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     ui.title(&format!(
@@ -418,31 +430,29 @@ pub fn build(
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
-    let mut doc = crate::info::linux_document(&title);
+    let mut doc = tk.info();
     doc.identity.platform = "3ds".into();
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, true)?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
-    let (lib, include) = picac(settings, &crate::build::runtime_dir(settings)?)?;
+    doc.identity.names = std::iter::once(("default".to_string(), title.clone())).collect();
+    doc.identity.default_language = doc.identity.first_language();
+    doc.save = Save {
+        kind: "none".into(),
+        ..Save::default()
+    };
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
+    let (lib, include) = picac(&*tk, &tk.runtime_dir()?)?;
     let bind_c = cdir.join("pica_bind.c");
     relift_cache::write_if_changed(&bind_c, PICA_BIND.as_bytes())?;
     prog.push(bind_c);
-    let layers = Layers {
-        extra_inc: Some(include),
-        ..CTR_LAYERS
-    };
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
+    let screenfx_llvm = tk.compile_with(
+        (&out, &cdir),
         (&files, &prog),
-        (&layers, &[lib]),
-        (release, None),
+        &CTR_LAYERS,
+        (Some(&include), &[lib]),
+        release,
         ui,
     )?;
-    let exe = out.join(crate::progname::program());
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} in {}, {} instructions not lifted, {} in all",
         noun(lifted.functions() as u64, "function"),
@@ -455,7 +465,6 @@ pub fn build(
         exe,
         source: PathBuf::new(),
         title,
-        cross: None,
         screenfx_llvm,
     })
 }
@@ -466,8 +475,8 @@ pub fn build(
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe)
         .args(["--headless", "--debug-out", "-"])
         .status()?;

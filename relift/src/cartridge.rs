@@ -57,11 +57,6 @@ impl<'a> Input<'a> {
         })
     }
 
-    /// Verify the import representation, before mods or any build output.
-    pub fn verify(&self, normalized: &[u8]) -> Result<[u8; 32], BoxError> {
-        verify(self.pin, normalized)
-    }
-
     /// The project's `game.rom_sha256`.
     pub fn pin(&self) -> Option<&'a str> {
         self.pin

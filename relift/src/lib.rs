@@ -14,7 +14,6 @@ pub mod cli;
 pub mod coverage;
 pub mod cpu;
 pub mod cross;
-pub mod ctr;
 pub mod datamanifest;
 pub mod dev;
 pub mod devsock;

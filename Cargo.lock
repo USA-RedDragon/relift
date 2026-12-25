@@ -2004,9 +2004,8 @@ dependencies = [
  "lzma-rust2 0.16.5",
  "nod",
  "png",
- "relift-3ds",
- "relift-3ds-analyze",
  "relift-3ds-formats",
+ "relift-3ds-stage",
  "relift-analyze",
  "relift-build",
  "relift-cache",
@@ -2129,6 +2128,22 @@ name = "relift-3ds-formats"
 version = "0.0.0"
 dependencies = [
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-3ds-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-3ds",
+ "relift-3ds-analyze",
+ "relift-3ds-formats",
+ "relift-cache",
+ "relift-emit",
+ "relift-info",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

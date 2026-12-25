@@ -87,6 +87,7 @@ relift-pc98-formats = { path = "guests/pc98/formats" }
 relift-esp32-formats = { path = "guests/esp32/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
+relift-3ds-stage = { path = "guests/3ds/stage" }
 relift-gb-stage = { path = "guests/gb/stage" }
 relift-gba-stage = { path = "guests/gba/stage" }
 relift-nds-stage = { path = "guests/nds/stage" }
