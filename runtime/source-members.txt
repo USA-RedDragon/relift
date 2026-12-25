@@ -3,6 +3,7 @@ assets/settings/GAME-FONT-NOTICES
 assets/settings/NotoCJK-LICENSE
 cpus/tlcs900h/NOTICE
 gpuapi/vk/NOTICE
+guests/a2600/NOTICE
 guests/gba/NOTICE
 guests/gba/bios/NOTICE
 guests/genesis/NOTICE
@@ -14,6 +15,7 @@ guests/neogeo/NOTICE
 guests/ngp/NOTICE
 guests/ngp/NOTICE-machine
 guests/sms/NOTICE
+guests/segacd/NOTICE
 guests/switch/nvn/tools/check_spec.review
 guests/wiiu/LICENSE-addrlib
 guests/wiiu/NOTICE-addrlib
