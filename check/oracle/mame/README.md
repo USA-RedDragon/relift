@@ -18,7 +18,9 @@ bus timing (no wait-state callback), so its clocks are the ones the model
 ports.
 
     check/oracle/mame/build-step.sh [cache dir]
-    RELIFT_V810_MAME=<cache>/bin/v810-step cargo test -p relift-cpu-v810 --test mame -- --ignored --nocapture
+    RELIFT_V810_CASES=cases.txt cargo test -p relift-cpu-v810 --test mame -- --nocapture
+    <cache>/bin/v810-step < cases.txt > mame.txt
+    RELIFT_V810_MAME_OUT=mame.txt cargo test -p relift-cpu-v810 --test mame -- --nocapture
 
 Needs curl, sha256sum and clang++ (`CXX` overrides it). The input and
 output line formats are in the header of `v810-step.cpp`. Memory nothing

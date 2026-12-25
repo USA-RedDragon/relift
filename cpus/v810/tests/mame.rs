@@ -6,11 +6,14 @@
 //! memory write in order must agree, outside the departures `departure`
 //! lists.
 //!
-//! Ignored by default: it needs the stepper, which
-//! `check/oracle/mame/build-step.sh` builds. Run it with
+//! It needs the stepper's answers, which `check/oracle/mame/build-step.sh`
+//! builds the stepper for; with neither variable set it does nothing. The
+//! test writes the cases, the stepper answers them, and the test compares:
 //!
 //! ```text
-//! RELIFT_V810_MAME=<cache>/bin/v810-step cargo test -p relift-cpu-v810 --test mame -- --ignored --nocapture
+//! RELIFT_V810_CASES=cases.txt cargo test -p relift-cpu-v810 --test mame -- --nocapture
+//! <cache>/bin/v810-step < cases.txt > mame.txt
+//! RELIFT_V810_MAME_OUT=mame.txt cargo test -p relift-cpu-v810 --test mame -- --nocapture
 //! ```
 //!
 //! `RELIFT_V810_N` sets the states per encoding (default 200),
@@ -20,8 +23,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::io::Write as _;
-use std::process::{Command, Stdio};
 
 use relift_cpu_v810::{
     Encoding, Entry, FATAL_STOP, HALT, Options, Variant, decode, encodings, entry, lift_bytes, regs,
@@ -541,9 +542,7 @@ fn departure(c: &Case, mame: &Out, ours: &Out) -> Option<&'static str> {
 }
 
 #[test]
-#[ignore = "needs check/oracle/mame's v810-step (RELIFT_V810_MAME)"]
 fn lifted_v810_matches_mame() {
-    let bin = std::env::var("RELIFT_V810_MAME").expect("RELIFT_V810_MAME names v810-step");
     let n: u32 = std::env::var("RELIFT_V810_N")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -554,21 +553,21 @@ fn lifted_v810_matches_mame() {
         .unwrap_or(31);
     let mutate_blocks = std::env::var_os("RELIFT_V810_MUTATE").is_some();
     let cases = cases(n, seed);
-    let mut input = String::new();
-    for c in &cases {
-        input.push_str(&line(c));
+    if let Ok(path) = std::env::var("RELIFT_V810_CASES") {
+        let mut input = String::new();
+        for c in &cases {
+            input.push_str(&line(c));
+        }
+        relift_cache::write_if_changed(std::path::Path::new(&path), input.as_bytes())
+            .unwrap_or_else(|e| panic!("{path}: {e}"));
+        eprintln!("{} cases written to {path}", cases.len());
+        return;
     }
-    #[allow(clippy::disallowed_methods)]
-    let mut child = Command::new(&bin)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .expect("runs v810-step");
-    let mut stdin = child.stdin.take().unwrap();
-    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output().expect("v810-step finishes");
-    writer.join().unwrap().unwrap();
-    let text = String::from_utf8(output.stdout).unwrap();
+    let Ok(path) = std::env::var("RELIFT_V810_MAME_OUT") else {
+        eprintln!("neither RELIFT_V810_CASES nor RELIFT_V810_MAME_OUT is set; not run");
+        return;
+    };
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let outs: Vec<Out> = text.lines().map(parse).collect();
     assert_eq!(outs.len(), cases.len(), "v810-step answered every case");
     let (mut equal, mut halted) = (0usize, 0usize);
