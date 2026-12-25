@@ -94,7 +94,7 @@ void rl_sh_sleep(rl_ctx *c, uint8_t *mem)
     rl_sched_break(k);
 }
 
-static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
+uint64_t rl_sh_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
 {
     (void)mem;
     uint32_t level = rl_sh_deliverable(c);
@@ -135,7 +135,7 @@ int rl_sh_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_sh_ints *ints)
         return -1;
     rl_sched_route(rl_sched_of(k), line, rl_sched_index(k));
     rl_sched_set_mask(k, 1ull << line);
-    rl_sched_set_irq(k, irq_enter);
+    rl_sched_set_irq(k, rl_sh_irq_enter);
     rl_sched_set_irq_return(k, irq_return);
     update_line(t->ctx);
     return 0;

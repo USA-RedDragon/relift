@@ -35,6 +35,12 @@ RL_RUNTIME_API const rl_cpu_desc *rl_sh_cpu(void);
 RL_RUNTIME_API int rl_sh_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_sh_ints *ints);
 
 /**
+ * @brief The interrupt entry hook rl_sh_attach installs (rl_irq_hook): a guest layer that replaces the hook on a CPU
+ * (rl_sched_set_irq) to handle a line of its own first calls this for the CPU's interrupts.
+ */
+RL_RUNTIME_API uint64_t rl_sh_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next);
+
+/**
  * @brief The machine asserts interrupt level (0 to 15, 0 for none): the
  * highest request the interrupt controller holds. Raises the CPU's line when
  * the level is above the mask, which ends the budget, so the next sync point
