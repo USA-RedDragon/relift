@@ -202,16 +202,21 @@ rl_j_ref rl_j_string_intern(rl_j_env *e, rl_j_ref s)
         rl_j_throw_npe(e);
         return 0;
     }
-    if (!intern_room(e))
+    jobj_lock_take(&jobj_g.intern_lock);
+    if (!intern_room(e)) {
+        jobj_lock_give(&jobj_g.intern_lock);
         return 0;
+    }
     uint32_t n, slot;
     const uint16_t *c = rl_j_string_chars(s, &n);
     rl_j_ref found = intern_find(c, n, &slot);
-    if (found)
-        return found;
-    jobj_g.intern[slot] = s;
-    jobj_g.intern_count++;
-    return s;
+    if (!found) {
+        jobj_g.intern[slot] = s;
+        jobj_g.intern_count++;
+        found = s;
+    }
+    jobj_lock_give(&jobj_g.intern_lock);
+    return found;
 }
 
 rl_j_ref rl_j_string(rl_j_env *e, uint32_t id)
@@ -221,32 +226,41 @@ rl_j_ref rl_j_string(rl_j_env *e, uint32_t id)
         rl_j_throw_linkage(e, RL_J_NO_FIELD, "string constant index out of range");
         return 0;
     }
-    rl_j_ref s = jobj_g.string_cache[id];
+    rl_j_ref s = __atomic_load_n(&jobj_g.string_cache[id], __ATOMIC_ACQUIRE);
     if (s)
         return s;
     uint32_t length = p->string_lengths[id];
     uint16_t small[128];
     uint16_t *u = length <= 128 ? small : malloc((size_t)length * 2);
-    if (!u || !intern_room(e)) {
-        if (u != small)
-            free(u);
+    if (!u) {
         e->exc = jobj_g.oome;
         return 0;
     }
     uint32_t n = jobj_mutf8_decode(p->strings[id], length, u), slot;
-    s = intern_find(u, n, &slot);
+    jobj_lock_take(&jobj_g.intern_lock);
+    s = jobj_g.intern_cap ? intern_find(u, n, &slot) : 0;
+    jobj_lock_give(&jobj_g.intern_lock);
     if (!s) {
-        s = rl_j_string_utf16(e, u, n);
-        if (s) {
-            intern_find(u, n, &slot);
-            jobj_g.intern[slot] = s;
-            jobj_g.intern_count++;
+        rl_j_ref made = rl_j_string_utf16(e, u, n);
+        if (made) {
+            jobj_lock_take(&jobj_g.intern_lock);
+            if (!intern_room(e)) {
+                made = 0;
+            } else {
+                s = intern_find(u, n, &slot);
+                if (!s) {
+                    jobj_g.intern[slot] = made;
+                    jobj_g.intern_count++;
+                    s = made;
+                }
+            }
+            jobj_lock_give(&jobj_g.intern_lock);
         }
     }
     if (u != small)
         free(u);
     if (s)
-        jobj_g.string_cache[id] = s;
+        __atomic_store_n(&jobj_g.string_cache[id], s, __ATOMIC_RELEASE);
     return s;
 }
 

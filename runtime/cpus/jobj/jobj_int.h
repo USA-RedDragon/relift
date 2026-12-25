@@ -17,6 +17,7 @@
 #define RELIFT_JOBJ_INT_H
 
 #include <relift/jobj.h>
+#include <relift/mutex.h>
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -76,17 +77,28 @@ typedef struct jobj_trace {
 } jobj_trace;
 
 /**
- * @brief The lock and park layer under monitors, the collector's handshake and every wait. A stopgap that works with
- * C11 atomics, rl_host_yield and rl_sleep_ns until runtime/core has a mutex and condition variable (2b-3 swaps the
- * bodies in sync.c for that API; nothing else changes).
+ * @brief The lock and park layer under monitors, the collector's handshake and every wait: core's mutex and condition
+ * variable (relift/mutex.h). All zero bytes is a valid unlocked lock: the mutex and condition variable are set up on
+ * first use, so jobj_g and monitor records need no initializer.
  */
 typedef struct jobj_lock {
-    uint32_t v;
+    rl_mutex m;
+    rl_cond c;
+    uint32_t ready;
 } jobj_lock;
 
 void jobj_lock_take(jobj_lock *l);
 void jobj_lock_give(jobj_lock *l);
-/** @brief Blocks e until jobj_unpark(e) or the host clock reaches deadline_ns (0: no deadline); may return early. */
+/** @brief Waits on l's condition variable with l held, at most timeout_ns (negative: no limit); false on timeout. */
+bool jobj_lock_wait(jobj_lock *l, int64_t timeout_ns);
+/** @brief Wakes every waiter of jobj_lock_wait on l. */
+void jobj_lock_wake(jobj_lock *l);
+/** @brief Takes l when it is free; false otherwise. */
+bool jobj_lock_try(jobj_lock *l);
+/**
+ * @brief Blocks e until jobj_unpark(e) or the Java clock (jobj_now_ns) reaches deadline_ns (0: no deadline); may return
+ * early. In deterministic mode it gives the processor to the next runnable fiber instead of blocking the host thread.
+ */
 void jobj_park(rl_j_env *e, uint64_t deadline_ns);
 /** @brief Wakes e from jobj_park, or makes its next jobj_park return at once. */
 void jobj_unpark(rl_j_env *e);
@@ -100,6 +112,15 @@ enum jobj_env_state {
     JOBJ_AT_SAFEPOINT = 2,
 };
 
+/** @brief How an environment came to be (rl_j_thread.kind). */
+enum jobj_env_kind {
+    JOBJ_KIND_MAIN = 0,
+    JOBJ_KIND_STARTED = 1,
+    JOBJ_KIND_ATTACHED = 2,
+};
+
+struct rl_fiber;
+
 /** @brief jobj's private part of an environment. */
 struct rl_j_thread {
     /** @brief The value of the Thread object's handle field; the main thread is 1. */
@@ -112,7 +133,30 @@ struct rl_j_thread {
     /** @brief Set by jobj_unpark, taken by jobj_park. */
     uint32_t permit;
     rl_j_env *env;
-    /** @brief References jobj's C code holds while it allocates (roots). */
+    /** @brief enum jobj_env_kind. */
+    uint32_t kind;
+    /** @brief The Java priority, 1 to 10. */
+    int32_t priority;
+    /** @brief Set by rl_j_stop_all: the thread unwinds and runs no further Java code. */
+    uint32_t stop;
+    /** @brief The mutex and condition variable jobj_park blocks on. */
+    jobj_lock park;
+    /** @brief The core thread of a started thread on the default backend, NULL otherwise. */
+    struct rl_thread *host;
+    /** @brief Deterministic mode: the fiber, whether it waits in jobj_park, its deadline (0 none), whether it is in
+     * the run queue and its place there, and the safepoints since it last gave the processor up. */
+    struct rl_fiber *fiber;
+    bool blocked;
+    bool runnable;
+    uint64_t deadline;
+    uint64_t qseq;
+    uint32_t slice;
+    /** @brief Ended threads waiting for their host thread or fiber to be freed (jobj_reap). */
+    struct rl_j_thread *zombie_next;
+    /** @brief Set while rl_j_thread_start is still starting the host thread (jobj_reap keeps the zombie). */
+    uint32_t starting;
+    /** @brief The main thread only: rl_j_post queued a task; its next Object.wait returns (a spurious wakeup). */
+    uint32_t post_wake;
     uint32_t pin_count;
     rl_j_ref pins[JOBJ_PINS];
 };
@@ -144,7 +188,14 @@ typedef struct jobj_task {
     void *user;
     uint64_t at_ms;
     uint64_t seq;
+    /** @brief Deterministic mode: the scheduler woke the main thread for it already. */
+    bool woke;
+    /** @brief An Object.wait of the main thread returned early for it already. */
+    bool seen;
 } jobj_task;
+
+/** @brief Deterministic mode: safepoints a thread runs before it gives the processor to another runnable one. */
+#define JOBJ_DET_SLICE 64u
 
 /** @brief jobj's global state. */
 typedef struct jobj_state {
@@ -198,7 +249,28 @@ typedef struct jobj_state {
     uint32_t task_count;
     uint32_t task_cap;
     uint64_t task_seq;
+    jobj_lock task_lock;
     uint32_t suspend_depth;
+    /** @brief The thread that called the outermost rl_j_suspend_all (NULL: a host thread jobj does not know). */
+    rl_j_env *suspender;
+    /** @brief The throwable a thread rl_j_stop_all ends unwinds with; no catch clause matches it. */
+    rl_j_ref stop_exc;
+    /** @brief Allocation, rl_j_heap_reserve and global roots; the side maps; the intern table and string cache. */
+    jobj_lock heap_lock;
+    jobj_lock map_lock;
+    jobj_lock intern_lock;
+    /** @brief Ended threads not freed yet (jobj_reap), guarded by zombie_lock. */
+    jobj_lock zombie_lock;
+    struct rl_j_thread *zombies;
+    /** @brief Deterministic mode (jobj.sched=deterministic): the running environment, the virtual clock in
+     * nanoseconds, jobj.epoch_ms, and the next run-queue sequence number. */
+    bool det;
+    rl_j_env *det_cur;
+    uint64_t vnow;
+    uint64_t epoch_ms;
+    uint64_t det_seq;
+    /** @brief Threads waiting for another thread's class initializer (class.c wakes them when one ends). */
+    uint32_t init_waiters;
     /** @brief Registered environments (the collector's handshake, interrupts, lock ids); guarded by env_lock. */
     jobj_lock env_lock;
     rl_j_env **envs;
@@ -318,8 +390,56 @@ uint32_t jobj_mutf8_decode(const char *bytes, uint32_t length, uint16_t *out);
  * environment); jobj_world_start lets them go. */
 void jobj_world_stop(rl_j_env *e);
 void jobj_world_start(void);
-/** @brief Takes a pending interrupt of e: clears it and throws InterruptedException; false when none. */
+/** @brief Takes a pending interrupt of e: clears it and throws InterruptedException; false when none. A thread
+ * rl_j_stop_all ends gets the stop throwable instead (true). */
 bool jobj_take_interrupt(rl_j_env *e);
+/** @brief Whether e was interrupted or is being stopped (a blocking call returns). */
+bool jobj_woken(rl_j_env *e);
+/** @brief Parks e outside Java code until unparked or deadline_ns (0: none). */
+void jobj_block(rl_j_env *e, uint64_t deadline_ns);
+/** @brief Releases every monitor e holds, thin or inflated (a thread stop_all ends, a detach). */
+void jobj_release_monitors(rl_j_env *e);
+/** @brief Whether rl_j_stop_all is ending e. */
+static inline bool jobj_stopping(rl_j_env *e) { return __atomic_load_n(&e->priv->stop, __ATOMIC_ACQUIRE) != 0; }
+/** @brief Sets the stop throwable pending on e when it is being stopped; true when stopping. */
+bool jobj_check_stop(rl_j_env *e);
+/** @brief The Java clock in nanoseconds: rl_clock_ns, or the virtual clock in deterministic mode. */
+uint64_t jobj_now_ns(void);
+/** @brief A deadline for a wait that re-checks its condition by polling: now plus ms, 0 in deterministic mode (where
+ * every wakeup is an unpark). */
+uint64_t jobj_poll_deadline(uint32_t ms);
+/** @brief Makes e the calling host thread's environment (rl_j_current). */
+void jobj_set_current(rl_j_env *e);
+/** @brief Declares jobj.sched and jobj.epoch_ms (rl_j_init does; tests call it to set them first). */
+void jobj_declare_settings(void);
+/** @brief Frees the environments, host threads and fibers of ended threads. */
+void jobj_reap(void);
+/** @brief When the first posted task is due, in nanoseconds on the Java clock (jobj_now_ns); UINT64_MAX when none. */
+uint64_t jobj_post_due_ns(void);
+/** @brief Whether a posted task came due that no Object.wait of the main thread returned for yet (marks them). */
+bool jobj_post_notice(void);
+/** @brief Whether e is held by rl_j_suspend_all (it waits at a safepoint or before re-entering Java code). */
+bool jobj_held(rl_j_env *e);
+
+/** @name The deterministic scheduler (sched.c), used only when jobj_g.det */
+/** @{ */
+/** @brief Makes the calling host thread's own stack the main environment's fiber; false when fibers are unavailable. */
+bool jobj_det_init(void);
+/** @brief jobj_park and jobj_unpark in deterministic mode. */
+void jobj_det_park(rl_j_env *e, uint64_t deadline);
+void jobj_det_unpark(rl_j_env *e);
+/** @brief rl_j_post queued a task (any host thread): the scheduler looks at the queue again. */
+void jobj_det_post(void);
+/** @brief A safepoint, a yield: e gives the processor up when its slice is used (safepoint) or at once (yield). */
+void jobj_det_safepoint(rl_j_env *e);
+void jobj_det_yield(rl_j_env *e);
+/** @brief Starts e (registered) as a new fiber running body(e); 0, or -1 when no stack can be had. */
+int jobj_det_spawn(rl_j_env *e, void (*body)(rl_j_env *e));
+/** @brief Ends the running fiber e (unregistered already): switches away for good. */
+void jobj_det_exit(rl_j_env *e);
+/** @brief Frees the fiber of an ended environment. */
+void jobj_det_free(rl_j_env *e);
+/** @} */
 /** @brief Parks e outside Java code until the host clock reaches deadline_ns, an unpark or an interrupt; true when
  * e was interrupted. */
 bool jobj_sleep_until(rl_j_env *e, uint64_t deadline_ns);

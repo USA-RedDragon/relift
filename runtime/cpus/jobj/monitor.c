@@ -9,7 +9,9 @@
  * there too.
  *
  * Blocking (entering an owned monitor, wait) parks the thread outside Java code through the lock and park layer
- * (sync.c), so a collection does not wait for it. With a single registered environment an untimed wait returns at
+ * (sync.c), so a collection does not wait for it. rl_j_stop_all wakes a blocked thread, which returns without the
+ * monitor; a thread that ends releases every monitor it still holds (jobj_release_monitors). An Object.wait of the
+ * main thread also returns early once for each posted task that comes due (threads.c). With a single registered environment an untimed wait returns at
  * once, a spurious wakeup Java allows, since no thread could notify it.
  */
 #include "jobj_int.h"
@@ -173,8 +175,7 @@ int32_t rl_j_identity_hash(rl_j_ref r)
     }
 }
 
-/** @brief Parks e (leaving Java code while parked) until unparked or deadline_ns (0: none). */
-static void block(rl_j_env *e, uint64_t deadline_ns)
+void jobj_block(rl_j_env *e, uint64_t deadline_ns)
 {
     bool in_java = __atomic_load_n(&e->priv->state, __ATOMIC_SEQ_CST) == JOBJ_IN_JAVA;
     if (in_java)
@@ -205,7 +206,7 @@ static void list_append(jobj_waiter **head, jobj_waiter *w)
 /**
  * @brief Takes m for e with recursion count (less one) count, blocking while another thread owns it. w is e's entry
  * in m's entry queue when queued (a waiter wait or notify moved there), else NULL. While e is queued the record is
- * never idle, so the sweep keeps it.
+ * never idle, so the sweep keeps it. A thread rl_j_stop_all ends returns without the monitor.
  */
 static void monitor_acquire(rl_j_env *e, jobj_monitor *m, uint32_t count, jobj_waiter *w)
 {
@@ -228,7 +229,13 @@ static void monitor_acquire(rl_j_env *e, jobj_monitor *m, uint32_t count, jobj_w
             queued = true;
         }
         jobj_lock_give(&m->lock);
-        block(e, rl_clock_ns() + 10000000u);
+        if (jobj_stopping(e)) {
+            jobj_lock_take(&m->lock);
+            list_remove(&m->entrants, w);
+            jobj_lock_give(&m->lock);
+            return;
+        }
+        jobj_block(e, jobj_poll_deadline(10));
     }
 }
 
@@ -275,6 +282,7 @@ void rl_j_monitor_enter(rl_j_env *e, rl_j_ref r)
         }
         jobj_lock_give(&m->lock);
         monitor_acquire(e, m, 0, NULL);
+        jobj_check_stop(e);
         return;
     }
 }
@@ -348,27 +356,22 @@ void rl_j_monitor_exit(rl_j_env *e, rl_j_ref r)
 
 bool jobj_take_interrupt(rl_j_env *e)
 {
+    if (jobj_check_stop(e))
+        return true;
     if (!__atomic_exchange_n(&e->priv->interrupted, false, __ATOMIC_ACQ_REL))
         return false;
     rl_j_throw_new(e, jobj_g.lib->interrupted, NULL);
     return true;
 }
 
-static bool interrupted(rl_j_env *e) { return __atomic_load_n(&e->priv->interrupted, __ATOMIC_ACQUIRE); }
+bool jobj_woken(rl_j_env *e) { return __atomic_load_n(&e->priv->interrupted, __ATOMIC_ACQUIRE) || jobj_stopping(e); }
 
 uint64_t jobj_deadline(int64_t ms, int32_t ns)
 {
     uint64_t t = (uint64_t)ms > (UINT64_MAX / 4) / 1000000u ? UINT64_MAX / 4 : (uint64_t)ms * 1000000u;
     t += (uint64_t)ns;
-    uint64_t now = rl_clock_ns();
+    uint64_t now = jobj_now_ns();
     return t > UINT64_MAX - now ? UINT64_MAX : now + t;
-}
-
-bool jobj_sleep_until(rl_j_env *e, uint64_t deadline_ns)
-{
-    while (!interrupted(e) && rl_clock_ns() < deadline_ns)
-        block(e, deadline_ns);
-    return interrupted(e);
 }
 
 static const rl_j_class *illegal_argument(void)
@@ -397,9 +400,27 @@ void rl_j_monitor_wait(rl_j_env *e, rl_j_ref r, int64_t ms, int32_t ns)
     list_append(&m->waiters, &w);
     monitor_release_locked(m);
     jobj_lock_give(&m->lock);
-    while (!__atomic_load_n(&w.notified, __ATOMIC_ACQUIRE) && !interrupted(e) &&
-           (!timed || rl_clock_ns() < deadline))
-        block(e, deadline);
+    bool main = e == &jobj_g.main_env;
+    while (!__atomic_load_n(&w.notified, __ATOMIC_ACQUIRE) && !jobj_woken(e) &&
+           (!timed || jobj_now_ns() < deadline)) {
+        if (main && jobj_post_notice())
+            break;
+        uint64_t d = deadline;
+        if (main) {
+            uint64_t p = jobj_post_due_ns();
+            if (p != UINT64_MAX && (!d || p < d))
+                d = p > jobj_now_ns() ? p : jobj_now_ns() + 1;
+        }
+        jobj_block(e, d);
+    }
+    if (jobj_stopping(e)) {
+        jobj_lock_take(&m->lock);
+        list_remove(&m->waiters, &w);
+        list_remove(&m->entrants, &w);
+        jobj_lock_give(&m->lock);
+        jobj_check_stop(e);
+        return;
+    }
     jobj_lock_take(&m->lock);
     if (!w.notified) {
         list_remove(&m->waiters, &w);
@@ -439,9 +460,42 @@ void rl_j_thread_interrupt(rl_j_env *e, rl_j_ref thread)
         rl_j_throw_npe(e);
         return;
     }
-    rl_j_env *t = jobj_env_by_thread(thread);
-    if (!t)
-        return;
-    __atomic_store_n(&t->priv->interrupted, true, __ATOMIC_RELEASE);
-    jobj_unpark(t);
+    jobj_lock_take(&jobj_g.env_lock);
+    for (uint32_t i = 0; i < jobj_g.env_count; i++) {
+        rl_j_env *t = jobj_g.envs[i];
+        if (t->thread != thread)
+            continue;
+        __atomic_store_n(&t->priv->interrupted, true, __ATOMIC_RELEASE);
+        jobj_unpark(t);
+        break;
+    }
+    jobj_lock_give(&jobj_g.env_lock);
+}
+
+void jobj_release_monitors(rl_j_env *e)
+{
+    uint32_t id = e->priv->lock_id;
+    jobj_lock_take(&jobj_g.heap_lock);
+    uint32_t words = (jobj_g.top / JOBJ_ALIGN + 63) / 64;
+    for (uint32_t w = 0; w < words; w++)
+        for (uint64_t b = jobj_g.alloc_bits[w]; b; b &= b - 1) {
+            rl_j_ref r = (rl_j_ref)((w * 64u + (uint32_t)__builtin_ctzll(b)) * JOBJ_ALIGN);
+            uint32_t lw = lw_load(r);
+            if ((lw & JOBJ_LW_SHAPE_MASK) == JOBJ_LW_THIN && lw >> JOBJ_LW_OWNER_SHIFT == id)
+                lw_cas(r, lw, 0u);
+        }
+    jobj_lock_give(&jobj_g.heap_lock);
+    jobj_lock_take(&jobj_g.mon_lock);
+    for (uint32_t i = 1; i < jobj_g.mon_next; i++) {
+        if (!jobj_g.mon_chunks[i / JOBJ_MON_CHUNK])
+            break;
+        jobj_monitor *m = jobj_monitor_at(i);
+        if (m->owner != e)
+            continue;
+        jobj_lock_take(&m->lock);
+        if (m->owner == e)
+            monitor_release_locked(m);
+        jobj_lock_give(&m->lock);
+    }
+    jobj_lock_give(&jobj_g.mon_lock);
 }

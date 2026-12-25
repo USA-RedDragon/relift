@@ -20,7 +20,13 @@
  * coalesced; free space that ends at the bump pointer lowers it instead.
  *
  * Handshake: a collection sets gc_requested and e->poll on every other environment, then waits until each is at a
- * safepoint (rl_j_safepoint) or outside Java code (rl_j_leave_java). rl_j_enter_java waits while a collection runs.
+ * safepoint (rl_j_safepoint) or outside Java code (rl_j_leave_java), without holding the registry's lock while it
+ * waits. rl_j_enter_java waits while a collection runs. The same two places hold a thread rl_j_suspend_all stops, and a
+ * safepoint is where rl_j_stop_all's throwable is raised and where the deterministic scheduler switches threads.
+ *
+ * Locks: a thread takes the heap, map and intern locks only in Java code and never across an allocation or a
+ * safepoint, so the collector, which takes the heap and registry locks only once the world is stopped, never waits on
+ * a thread that waits on it.
  */
 #include "jobj_int.h"
 
@@ -90,20 +96,31 @@ static bool gc_pending(void) { return __atomic_load_n(&jobj_g.gc_requested, __AT
 
 static void set_state(rl_j_env *e, uint32_t s) { __atomic_store_n(&e->priv->state, s, __ATOMIC_SEQ_CST); }
 
-static void wait_gc_done(rl_j_env *e)
+static bool must_wait(rl_j_env *e) { return gc_pending() || jobj_held(e); }
+
+/** @brief Waits while a collection runs or rl_j_suspend_all holds e. In deterministic mode only a host thread can
+ * hold the running fiber (a fiber that suspends is the only one that runs), so it waits on the host clock. */
+static void wait_released(rl_j_env *e)
 {
-    while (gc_pending())
-        jobj_park(e, rl_clock_ns() + 1000000u);
+    while (must_wait(e)) {
+        if (jobj_g.det)
+            rl_sleep_ns(1000000u);
+        else
+            jobj_park(e, rl_clock_ns() + 1000000u);
+    }
 }
 
 void rl_j_safepoint(rl_j_env *e)
 {
     __atomic_store_n(&e->poll, 0u, __ATOMIC_SEQ_CST);
-    if (!gc_pending())
-        return;
-    set_state(e, JOBJ_AT_SAFEPOINT);
-    wait_gc_done(e);
-    set_state(e, JOBJ_IN_JAVA);
+    while (must_wait(e)) {
+        set_state(e, JOBJ_AT_SAFEPOINT);
+        wait_released(e);
+        set_state(e, JOBJ_IN_JAVA);
+    }
+    if (jobj_g.det)
+        jobj_det_safepoint(e);
+    jobj_check_stop(e);
 }
 
 void rl_j_leave_java(rl_j_env *e) { set_state(e, JOBJ_OUTSIDE); }
@@ -112,38 +129,41 @@ void rl_j_enter_java(rl_j_env *e)
 {
     for (;;) {
         set_state(e, JOBJ_IN_JAVA);
-        if (!gc_pending())
+        if (!must_wait(e))
             return;
         set_state(e, JOBJ_OUTSIDE);
-        wait_gc_done(e);
+        wait_released(e);
     }
 }
 
 void jobj_world_stop(rl_j_env *self)
 {
     __atomic_store_n(&jobj_g.gc_requested, 1u, __ATOMIC_SEQ_CST);
-    jobj_lock_take(&jobj_g.env_lock);
-    for (uint32_t i = 0; i < jobj_g.env_count; i++)
-        if (jobj_g.envs[i] != self)
-            __atomic_store_n(&jobj_g.envs[i]->poll, 1u, __ATOMIC_SEQ_CST);
-    for (uint32_t i = 0; i < jobj_g.env_count; i++) {
-        rl_j_env *o = jobj_g.envs[i];
-        if (o == self)
-            continue;
-        for (uint32_t spin = 0; __atomic_load_n(&o->priv->state, __ATOMIC_SEQ_CST) == JOBJ_IN_JAVA; spin++) {
-            if (spin < 64)
-                rl_host_yield();
-            else
-                rl_sleep_ns(100000u);
+    for (uint32_t spin = 0;; spin++) {
+        bool busy = false;
+        jobj_lock_take(&jobj_g.env_lock);
+        for (uint32_t i = 0; i < jobj_g.env_count; i++) {
+            rl_j_env *o = jobj_g.envs[i];
+            if (o == self)
+                continue;
+            __atomic_store_n(&o->poll, 1u, __ATOMIC_SEQ_CST);
+            busy |= __atomic_load_n(&o->priv->state, __ATOMIC_SEQ_CST) == JOBJ_IN_JAVA;
         }
+        jobj_lock_give(&jobj_g.env_lock);
+        if (!busy)
+            return;
+        if (spin < 64)
+            rl_host_yield();
+        else
+            rl_sleep_ns(100000u);
     }
-    jobj_lock_give(&jobj_g.env_lock);
 }
 
 void jobj_world_start(void)
 {
     __atomic_store_n(&jobj_g.gc_requested, 0u, __ATOMIC_SEQ_CST);
-    jobj_unpark_all();
+    if (!jobj_g.det)
+        jobj_unpark_all();
 }
 
 static bool marked(rl_j_ref r)
@@ -234,6 +254,7 @@ static void mark_roots(void)
         if (jobj_g.roots[i])
             mark((rl_j_ref)jobj_g.roots[i]);
     mark(jobj_g.oome);
+    mark(jobj_g.stop_exc);
     for (uint32_t i = 0; i < jobj_g.env_count; i++) {
         rl_j_env *e = jobj_g.envs[i];
         mark(e->exc);
@@ -337,6 +358,18 @@ static void free_trace(uint64_t v) { free((void *)(uintptr_t)v); }
 
 static bool live_ref(rl_j_ref r) { return live_key(r); }
 
+/** @brief Returns e to the state it collected from; back into Java code through rl_j_enter_java, so a collection
+ * another thread started meanwhile does not see it in Java code too late. */
+static void restore(rl_j_env *e, uint32_t before)
+{
+    if (!e)
+        return;
+    if (before == JOBJ_IN_JAVA)
+        rl_j_enter_java(e);
+    else
+        set_state(e, before);
+}
+
 bool jobj_collect(rl_j_env *e)
 {
     uint32_t seen = __atomic_load_n(&jobj_g.gc_count, __ATOMIC_ACQUIRE);
@@ -348,14 +381,16 @@ bool jobj_collect(rl_j_env *e)
         set_state(e, JOBJ_AT_SAFEPOINT);
     if (__atomic_load_n(&jobj_g.gc_count, __ATOMIC_ACQUIRE) != seen) {
         jobj_lock_give(&jobj_g.gc_lock);
-        if (e)
-            set_state(e, before);
+        restore(e, before);
         return false;
     }
     jobj_world_stop(e);
+    jobj_lock_take(&jobj_g.heap_lock);
     jobj_g.collecting = true;
     memset(jobj_g.mark_bits, 0, jobj_g.bit_words * sizeof *jobj_g.mark_bits);
+    jobj_lock_take(&jobj_g.env_lock);
     mark_roots();
+    jobj_lock_give(&jobj_g.env_lock);
     drain();
     mark_causes();
     jobj_map_filter(&jobj_g.traces, live_key, free_trace);
@@ -365,11 +400,11 @@ bool jobj_collect(rl_j_env *e)
     sweep();
     jobj_g.mark_count = 0;
     jobj_g.collecting = false;
+    jobj_lock_give(&jobj_g.heap_lock);
     __atomic_store_n(&jobj_g.gc_count, seen + 1, __ATOMIC_RELEASE);
     jobj_world_start();
     jobj_lock_give(&jobj_g.gc_lock);
-    if (e)
-        set_state(e, before);
+    restore(e, before);
     return true;
 }
 

@@ -94,7 +94,7 @@ void rl_j_throw_linkage(rl_j_env *e, enum rl_j_linkage kind, const char *name)
 
 bool rl_j_exception_is(rl_j_env *e, const rl_j_class *cls)
 {
-    return e->exc != 0 && jobj_assignable(rl_j_class_of(e->exc), cls);
+    return e->exc != 0 && e->exc != jobj_g.stop_exc && jobj_assignable(rl_j_class_of(e->exc), cls);
 }
 
 /** @brief The frames a walk collected so far. */
@@ -129,24 +129,32 @@ void rl_j_fill_stack_trace(rl_j_env *e, rl_j_ref throwable)
     if (throwable == 0)
         return;
     uint64_t old;
+    jobj_lock_take(&jobj_g.map_lock);
     if (jobj_map_get(&jobj_g.traces, throwable, &old)) {
         free((void *)(uintptr_t)old);
         jobj_map_del(&jobj_g.traces, throwable);
     }
+    jobj_lock_give(&jobj_g.map_lock);
     if (!jobj_g.cfg.walker)
         return;
     trace_build b = { 0 };
     jobj_g.cfg.walker(e, add_frame, &b);
     if (!b.t)
         return;
-    if (b.failed || !jobj_map_put(&jobj_g.traces, throwable, (uint64_t)(uintptr_t)b.t))
+    jobj_lock_take(&jobj_g.map_lock);
+    bool kept = !b.failed && jobj_map_put(&jobj_g.traces, throwable, (uint64_t)(uintptr_t)b.t);
+    jobj_lock_give(&jobj_g.map_lock);
+    if (!kept)
         free(b.t);
 }
 
 const jobj_trace *jobj_stack_trace(rl_j_ref t)
 {
     uint64_t v;
-    return jobj_map_get(&jobj_g.traces, t, &v) ? (const jobj_trace *)(uintptr_t)v : NULL;
+    jobj_lock_take(&jobj_g.map_lock);
+    bool found = jobj_map_get(&jobj_g.traces, t, &v);
+    jobj_lock_give(&jobj_g.map_lock);
+    return found ? (const jobj_trace *)(uintptr_t)v : NULL;
 }
 
 rl_j_ref rl_j_resource(rl_j_env *e, rl_j_ref name)

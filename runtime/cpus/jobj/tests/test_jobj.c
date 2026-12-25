@@ -9,6 +9,8 @@
 
 #include "jobj_int.h"
 
+#include <relift/settings.h>
+
 #include <stdlib.h>
 
 enum {
@@ -22,7 +24,7 @@ enum {
     C_DRAWABLE, C_BASE, C_DERIVED, C_ABSTRACT, C_NOCTOR, C_THROWCTOR, C_INITOK, C_INITSUB, C_INITFAIL, C_INITERR,
     C_INITREC, C_INITFAILSUB, C_MYERROR,
     C_AOBJECT, C_ASTRING, C_AAI, C_AASTRING, C_ABASE, C_ADERIVED, C_ACLONEABLE, C_AAOBJECT,
-    C_NODE, C_HOLDER,
+    C_NODE, C_HOLDER, C_ROOTS,
     C_COUNT
 };
 
@@ -39,6 +41,8 @@ static const uint32_t refs_string[1] = { 8 };
 static const uint32_t refs_node[2] = { 8, 12 };
 static uint8_t statics_holder[8];
 static const uint32_t static_refs_holder[1] = { 0 };
+static uint8_t statics_roots[32];
+static const uint32_t static_refs_roots[8] = { 0, 4, 8, 12, 16, 20, 24, 28 };
 
 static int log_n;
 static char log_buf[16][32];
@@ -104,6 +108,18 @@ static void init0_throw(rl_j_env *e, rl_j_ref obj)
 {
     (void)obj;
     rl_j_throw_new(e, &cls[C_IAE], "ctor");
+}
+
+/** @brief A test thread's body: the Thread class's int field at 12 indexes bodies. */
+typedef void thread_body(rl_j_env *e, rl_j_ref self);
+static thread_body *bodies[64];
+static uint32_t body_count;
+
+static void thread_run(rl_j_env *e, rl_j_ref thread)
+{
+    uint32_t k = jobj_get32(thread, 12);
+    if (k < body_count && bodies[k])
+        bodies[k](e, thread);
 }
 
 static void def(int id, const char *name, uint32_t flags, int super, uint32_t size)
@@ -256,6 +272,11 @@ static void build_table(void)
     cls[C_HOLDER].statics_size = sizeof statics_holder;
     cls[C_HOLDER].static_refs = static_refs_holder;
     cls[C_HOLDER].static_ref_count = 1;
+    def(C_ROOTS, "test/Roots", 0, C_OBJECT, 8);
+    cls[C_ROOTS].statics = statics_roots;
+    cls[C_ROOTS].statics_size = sizeof statics_roots;
+    cls[C_ROOTS].static_refs = static_refs_roots;
+    cls[C_ROOTS].static_ref_count = 8;
 
     lib = (rl_j_library){
         .object = &cls[C_OBJECT],
@@ -279,6 +300,7 @@ static void build_table(void)
         .throwable_message = 8,
         .reference_referent = 8,
         .thread_handle = 8,
+        .thread_run = thread_run,
         .null_pointer = &cls[C_NPE],
         .arithmetic = &cls[C_ARITH],
         .array_index = &cls[C_AIOOBE],
@@ -1319,11 +1341,10 @@ TEST(jobj_thread_and_time_stubs)
     rl_j_ref t = rl_j_new(e, &cls[C_THREAD]);
     CHECK(!rl_j_thread_alive(t));
     rl_j_thread_start(e, t);
-    CHECK(exc_is(e, C_OOME));
-    CHECK(e->exc != jobj_g.oome);
-    e->exc = 0;
+    CHECK(e->exc == 0);
     rl_j_thread_join(e, t, 0);
     CHECK(e->exc == 0);
+    CHECK(!rl_j_thread_alive(t));
     rl_j_thread_set_priority(e, e->thread, 11);
     CHECK(exc_is(e, C_IAE));
     e->exc = 0;
@@ -1891,4 +1912,699 @@ TEST(jobj_monitor_contended_enter)
     rl_thread_join(helper);
     rl_j_monitor_exit(e, o);
     CHECK(exc_is(e, C_IMSE));
+}
+
+/** @brief A Thread object whose run() is body (the Thread class's int field at 12 picks it). */
+static rl_j_ref new_thread(rl_j_env *e, thread_body *body)
+{
+    uint32_t k = body_count;
+    for (uint32_t i = 0; i < body_count; i++)
+        if (bodies[i] == body)
+            k = i;
+    if (k == body_count && body_count < sizeof bodies / sizeof bodies[0])
+        bodies[body_count++] = body;
+    rl_j_ref t = hold(rl_j_new(e, &cls[C_THREAD]));
+    if (t)
+        jobj_set32(t, 12, k);
+    return t;
+}
+
+/** @brief Lets one host millisecond pass with e outside Java code (a collection does not wait for it). */
+static void pause_ms(rl_j_env *e, uint32_t ms)
+{
+    rl_j_leave_java(e);
+    rl_sleep_ns((uint64_t)ms * 1000000u);
+    rl_j_enter_java(e);
+}
+
+/** @brief Waits at most 5 s of host time for cond, polling every millisecond outside Java code. */
+#define WAIT_FOR(e, cond)                                                                                        \
+    do {                                                                                                         \
+        uint64_t t0_ = rl_clock_ns();                                                                            \
+        while (!(cond) && rl_clock_ns() - t0_ < 5000000000ull)                                                   \
+            pause_ms(e, 1);                                                                                      \
+    } while (0)
+
+static int ld(const int *p) { return __atomic_load_n(p, __ATOMIC_ACQUIRE); }
+static void st_(int *p, int v) { __atomic_store_n(p, v, __ATOMIC_RELEASE); }
+
+static int simple_ran;
+static rl_j_env *simple_env;
+
+static void body_simple(rl_j_env *e, rl_j_ref self)
+{
+    simple_env = e;
+    st_(&simple_ran, 1 + (rl_j_current() == e) + (e->thread == self) + (rl_j_thread_count() == 2));
+}
+
+TEST(jobj_thread_start_run_join)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_simple);
+    CHECK(!rl_j_thread_alive(t));
+    rl_j_thread_start(e, t);
+    CHECK(e->exc == 0);
+    CHECK(jobj_get32(t, 8) > 1);
+    rl_j_thread_join(e, t, 0);
+    CHECK(e->exc == 0);
+    CHECK_EQ(ld(&simple_ran), 4);
+    CHECK(simple_env != e);
+    CHECK(!rl_j_thread_alive(t));
+    CHECK_EQ(rl_j_thread_count(), 1);
+    rl_j_thread_start(e, t);
+    CHECK(exc_is(e, C_ITSE));
+    e->exc = 0;
+    rl_j_thread_start(e, 0);
+    CHECK(exc_is(e, C_NPE));
+}
+
+static int release_flag;
+static int blocker_in;
+
+static void body_blocker(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    st_(&blocker_in, 1);
+    while (!ld(&release_flag) && !e->exc)
+        rl_j_thread_sleep(e, 1, 0);
+}
+
+TEST(jobj_thread_double_start_throws)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_blocker);
+    rl_j_thread_start(e, t);
+    CHECK(e->exc == 0);
+    WAIT_FOR(e, ld(&blocker_in));
+    CHECK(rl_j_thread_alive(t));
+    CHECK_EQ(rl_j_thread_count(), 2);
+    rl_j_thread_start(e, t);
+    CHECK(exc_is(e, C_ITSE));
+    e->exc = 0;
+    rl_j_thread_set_priority(e, t, 0);
+    CHECK(exc_is(e, C_IAE));
+    e->exc = 0;
+    rl_j_thread_set_priority(e, t, 7);
+    CHECK(e->exc == 0);
+    st_(&release_flag, 1);
+    rl_j_thread_join(e, t, 0);
+    CHECK(e->exc == 0);
+    CHECK(!rl_j_thread_alive(t));
+    CHECK_EQ(rl_j_thread_count(), 1);
+}
+
+static int uncaught_n;
+static rl_j_ref uncaught_thread, uncaught_exc;
+
+static void record_uncaught(rl_j_env *e, rl_j_ref thread, rl_j_ref exc)
+{
+    (void)e;
+    uncaught_thread = thread;
+    uncaught_exc = hold(exc);
+    __atomic_fetch_add(&uncaught_n, 1, __ATOMIC_ACQ_REL);
+}
+
+static void body_throws(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_throw_new(e, &cls[C_RUNTIME], "boom");
+}
+
+TEST(jobj_thread_uncaught_ends_only_that_thread)
+{
+    rl_j_config c = config(1u << 20);
+    c.uncaught = record_uncaught;
+    rl_j_env *e = boot_with(c);
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_throws);
+    rl_j_thread_start(e, t);
+    rl_j_thread_join(e, t, 0);
+    CHECK(e->exc == 0);
+    CHECK_EQ(ld(&uncaught_n), 1);
+    CHECK(uncaught_thread == t);
+    CHECK(rl_j_class_of(uncaught_exc) == &cls[C_RUNTIME]);
+    CHECK(message_is(uncaught_exc, "boom"));
+    CHECK(!rl_j_thread_alive(t));
+    CHECK_EQ(rl_j_thread_count(), 1);
+    rl_j_ref u = new_thread(e, body_simple);
+    rl_j_thread_start(e, u);
+    rl_j_thread_join(e, u, 0);
+    CHECK_EQ(ld(&simple_ran), 4);
+}
+
+TEST(jobj_thread_uncaught_default_logs)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_throws);
+    rl_j_thread_start(e, t);
+    rl_j_thread_join(e, t, 0);
+    CHECK(e->exc == 0);
+    CHECK_EQ(rl_j_thread_count(), 1);
+    CHECK(rl_j_new(e, &cls[C_OBJECT]) != 0);
+}
+
+static int sleeper_in, sleeper_got_interrupt, sleeper_still_flagged;
+
+static void body_sleeper(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    st_(&sleeper_in, 1);
+    rl_j_thread_sleep(e, 10000, 0);
+    sleeper_still_flagged = rl_j_thread_interrupted(e, false);
+    st_(&sleeper_got_interrupt, exc_is(e, C_INTERRUPTED) ? 1 : 2);
+    e->exc = 0;
+}
+
+TEST(jobj_thread_sleep_interrupted_throws_and_clears)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_sleeper);
+    rl_j_thread_start(e, t);
+    WAIT_FOR(e, ld(&sleeper_in));
+    uint64_t t0 = rl_clock_ns();
+    rl_j_thread_interrupt(e, t);
+    rl_j_thread_join(e, t, 0);
+    CHECK(rl_clock_ns() - t0 < 5000000000ull);
+    CHECK_EQ(ld(&sleeper_got_interrupt), 1);
+    CHECK(!sleeper_still_flagged);
+}
+
+TEST(jobj_thread_join_with_timeout)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_sleeper);
+    rl_j_thread_start(e, t);
+    uint64_t t0 = rl_clock_ns();
+    rl_j_thread_join(e, t, 50);
+    CHECK(e->exc == 0);
+    CHECK(rl_clock_ns() - t0 >= 50000000u);
+    CHECK(rl_j_thread_alive(t));
+    rl_j_thread_interrupt(e, e->thread);
+    rl_j_thread_join(e, t, 0);
+    CHECK(exc_is(e, C_INTERRUPTED));
+    CHECK(!rl_j_thread_interrupted(e, false));
+    e->exc = 0;
+    rl_j_thread_join(e, t, -1);
+    CHECK(exc_is(e, C_IAE));
+    e->exc = 0;
+    rl_j_thread_interrupt(e, t);
+    rl_j_thread_join(e, t, 0);
+    CHECK(e->exc == 0);
+    CHECK(!rl_j_thread_alive(t));
+    CHECK_EQ(ld(&sleeper_got_interrupt), 1);
+}
+
+static rl_j_ref shared_obj;
+static int waiter_waiting, waiter_go, waiter_got;
+
+static void body_waiter(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_monitor_enter(e, shared_obj);
+    st_(&waiter_waiting, 1);
+    while (!ld(&waiter_go) && !e->exc)
+        rl_j_monitor_wait(e, shared_obj, 0, 0);
+    st_(&waiter_got, e->exc ? 2 : 1);
+    rl_j_monitor_exit(e, shared_obj);
+}
+
+TEST(jobj_thread_wait_notify_across_threads)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    shared_obj = hold(rl_j_new(e, &cls[C_OBJECT]));
+    rl_j_ref t = new_thread(e, body_waiter);
+    rl_j_thread_start(e, t);
+    WAIT_FOR(e, ld(&waiter_waiting));
+    rl_j_monitor_enter(e, shared_obj);
+    st_(&waiter_go, 1);
+    rl_j_monitor_notify(e, shared_obj);
+    rl_j_monitor_exit(e, shared_obj);
+    CHECK(e->exc == 0);
+    rl_j_thread_join(e, t, 0);
+    CHECK_EQ(ld(&waiter_got), 1);
+}
+
+static int counter;
+
+static void body_counter(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    for (int i = 0; i < 2000; i++) {
+        rl_j_monitor_enter(e, shared_obj);
+        int v = counter;
+        if (i % 64 == 0)
+            rl_host_yield();
+        counter = v + 1;
+        rl_j_monitor_exit(e, shared_obj);
+        if (e->poll)
+            rl_j_safepoint(e);
+    }
+}
+
+TEST(jobj_thread_contended_monitor_four_threads)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    shared_obj = hold(rl_j_new(e, &cls[C_OBJECT]));
+    rl_j_ref t[4];
+    for (int i = 0; i < 4; i++)
+        t[i] = new_thread(e, body_counter);
+    for (int i = 0; i < 4; i++)
+        rl_j_thread_start(e, t[i]);
+    CHECK_EQ(rl_j_thread_count(), 5);
+    for (int i = 0; i < 4; i++)
+        rl_j_thread_join(e, t[i], 0);
+    CHECK(e->exc == 0);
+    CHECK_EQ(counter, 8000);
+    CHECK_EQ(rl_j_thread_count(), 1);
+}
+
+static rl_j_ref root_slot(int k)
+{
+    rl_j_ref v;
+    memcpy(&v, statics_roots + 4 * k, sizeof v);
+    return v;
+}
+
+static void set_root_slot(int k, rl_j_ref v) { memcpy(statics_roots + 4 * k, &v, sizeof v); }
+
+static int alloc_slot_next, alloc_done;
+#define CHAIN 3000
+
+static void body_allocator(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    int k = __atomic_fetch_add(&alloc_slot_next, 1, __ATOMIC_ACQ_REL);
+    for (int i = 0; i < CHAIN && !e->exc; i++) {
+        rl_j_ref n = node(e, root_slot(k), 0);
+        if (!n)
+            break;
+        set_root_slot(k, n);
+        rl_j_new(e, &cls[C_OBJECT]);
+        if (e->poll)
+            rl_j_safepoint(e);
+    }
+    __atomic_fetch_add(&alloc_done, 1, __ATOMIC_ACQ_REL);
+}
+
+TEST(jobj_thread_gc_while_threads_run)
+{
+    rl_j_env *e = boot_with(config(4u << 20));
+    CHECK(e != NULL);
+    rl_j_ref s = new_thread(e, body_sleeper);
+    rl_j_thread_start(e, s);
+    WAIT_FOR(e, ld(&sleeper_in));
+    rl_j_ref a = new_thread(e, body_allocator), b = new_thread(e, body_allocator);
+    rl_j_thread_start(e, a);
+    rl_j_thread_start(e, b);
+    uint32_t before = jobj_g.gc_count;
+    uint64_t t0 = rl_clock_ns();
+    for (int i = 0; i < 20; i++) {
+        rl_j_gc(e);
+        rl_j_safepoint(e);
+    }
+    CHECK(rl_clock_ns() - t0 < 5000000000ull);
+    CHECK(jobj_g.gc_count >= before + 20);
+    rl_j_thread_join(e, a, 0);
+    rl_j_thread_join(e, b, 0);
+    CHECK_EQ(ld(&alloc_done), 2);
+    rl_j_gc(e);
+    for (int k = 0; k < 2; k++) {
+        int n = 0;
+        for (rl_j_ref r = root_slot(k); r; r = jobj_get32(r, 8)) {
+            CHECK(jobj_is_object(r));
+            CHECK(rl_j_class_of(r) == &cls[C_NODE]);
+            n++;
+        }
+        CHECK_EQ(n, CHAIN);
+    }
+    CHECK(rl_j_thread_alive(s));
+    rl_j_thread_interrupt(e, s);
+    rl_j_thread_join(e, s, 0);
+    CHECK_EQ(ld(&sleeper_got_interrupt), 1);
+}
+
+static int attach_result;
+
+static void attach_body(struct rl_thread *t)
+{
+    (void)t;
+    int ok = 1;
+    rl_j_env *a = rl_j_attach("host");
+    ok &= a != NULL && a != rl_j_main_env() && rl_j_current() == a;
+    if (!a) {
+        st_(&attach_result, -1);
+        return;
+    }
+    ok &= rl_j_attach("again") == a;
+    ok &= rl_j_thread_count() == 2;
+    ok &= a->thread != 0 && rl_j_thread_alive(a->thread);
+    rl_j_ref n = node(a, 0, 0);
+    ok &= n != 0 && a->exc == 0;
+    rl_j_monitor_enter(a, n);
+    rl_j_monitor_exit(a, n);
+    rl_j_ref s = rl_j_string(a, 0);
+    ok &= s != 0;
+    rl_j_gc(a);
+    ok &= jobj_is_object(a->thread) && a->exc == 0;
+    rl_j_ref th = a->thread;
+    rl_j_detach(a);
+    ok &= rl_j_current() == NULL && rl_j_thread_count() == 1 && !rl_j_thread_alive(th);
+    st_(&attach_result, ok ? 1 : 2);
+}
+
+TEST(jobj_attach_from_host_thread)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK(rl_j_attach("main") == e);
+    struct rl_thread *h = rl_thread_alloc();
+    CHECK(h != NULL);
+    CHECK_EQ(rl_thread_spawn(h, attach_body), 0);
+    rl_j_leave_java(e);
+    rl_thread_join(h);
+    rl_j_enter_java(e);
+    CHECK_EQ(ld(&attach_result), 1);
+    CHECK_EQ(rl_j_thread_count(), 1);
+    rl_j_detach(e);
+    CHECK(rl_j_current() == e);
+}
+
+static int post_log[512];
+static int post_n;
+
+static void post_task(rl_j_env *e, void *user)
+{
+    (void)e;
+    int i = __atomic_fetch_add(&post_n, 1, __ATOMIC_ACQ_REL);
+    if (i < 512)
+        post_log[i] = (int)(intptr_t)user;
+}
+
+static void post_body(struct rl_thread *t)
+{
+    (void)t;
+    for (int i = 0; i < 100; i++)
+        rl_j_post(post_task, (void *)(intptr_t)100, 0);
+}
+
+TEST(jobj_post_order_and_run_posted)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    CHECK_EQ(rl_j_run_posted(e), UINT64_MAX);
+    uint64_t now = rl_j_time_ms();
+    uint64_t later = now + 3600000;
+    rl_j_post(post_task, (void *)2, later);
+    rl_j_post(post_task, (void *)1, 0);
+    rl_j_post(post_task, (void *)3, 0);
+    rl_j_post(post_task, (void *)4, 1);
+    rl_j_post(post_task, (void *)5, later);
+    rl_j_post(post_task, (void *)6, later - 1);
+    CHECK_EQ(rl_j_run_posted(e), later - 1);
+    CHECK_EQ(post_n, 3);
+    CHECK_EQ(post_log[0], 1);
+    CHECK_EQ(post_log[1], 3);
+    CHECK_EQ(post_log[2], 4);
+    struct rl_thread *h[4];
+    for (int i = 0; i < 4; i++) {
+        h[i] = rl_thread_alloc();
+        CHECK(h[i] && rl_thread_spawn(h[i], post_body) == 0);
+    }
+    for (int i = 0; i < 4; i++)
+        rl_thread_join(h[i]);
+    CHECK_EQ(rl_j_run_posted(e), later - 1);
+    CHECK_EQ(post_n, 403);
+    CHECK_EQ(jobj_g.task_count, 3);
+    CHECK_EQ(jobj_g.tasks[0].user, (void *)6);
+    CHECK_EQ(jobj_g.tasks[1].user, (void *)2);
+    CHECK_EQ(jobj_g.tasks[2].user, (void *)5);
+}
+
+static int spins, spin_quit;
+
+static void body_spinner(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    while (!ld(&spin_quit) && !e->exc) {
+        __atomic_fetch_add(&spins, 1, __ATOMIC_ACQ_REL);
+        if (e->poll)
+            rl_j_safepoint(e);
+    }
+}
+
+TEST(jobj_suspend_all_stops_and_resume_restarts)
+{
+    rl_j_env *e = boot();
+    CHECK(e != NULL);
+    rl_j_ref t = new_thread(e, body_spinner);
+    rl_j_thread_start(e, t);
+    WAIT_FOR(e, ld(&spins) > 0);
+    rl_j_suspend_all();
+    int c1 = ld(&spins);
+    rl_sleep_ns(30000000u);
+    CHECK_EQ(ld(&spins), c1);
+    rl_j_suspend_all();
+    rl_j_resume_all();
+    rl_sleep_ns(20000000u);
+    CHECK_EQ(ld(&spins), c1);
+    rl_j_gc(e);
+    CHECK_EQ(ld(&spins), c1);
+    rl_j_resume_all();
+    WAIT_FOR(e, ld(&spins) > c1);
+    CHECK(ld(&spins) > c1);
+    st_(&spin_quit, 1);
+    rl_j_thread_join(e, t, 0);
+    CHECK(!rl_j_thread_alive(t));
+}
+
+static rl_j_ref stop_o, stop_p;
+static int stop_wait_in, stop_sleep_in, stop_continued;
+
+static void body_stop_waiter(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_monitor_enter(e, stop_o);
+    st_(&stop_wait_in, 1);
+    rl_j_monitor_wait(e, stop_o, 0, 0);
+    if (!e->exc || rl_j_exception_is(e, &cls[C_THROWABLE]))
+        st_(&stop_continued, 1);
+}
+
+static void body_stop_sleeper(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_monitor_enter(e, stop_p);
+    rl_j_monitor_enter(e, stop_o);
+    rl_j_monitor_exit(e, stop_o);
+    st_(&stop_sleep_in, 1);
+    rl_j_thread_sleep(e, 10000, 0);
+    if (!e->exc || rl_j_exception_is(e, &cls[C_THROWABLE]))
+        st_(&stop_continued, 1);
+}
+
+TEST(jobj_stop_all_ends_blocked_threads_and_releases_monitors)
+{
+    rl_j_config c = config(1u << 20);
+    c.uncaught = record_uncaught;
+    rl_j_env *e = boot_with(c);
+    CHECK(e != NULL);
+    stop_o = hold(rl_j_new(e, &cls[C_OBJECT]));
+    stop_p = hold(rl_j_new(e, &cls[C_OBJECT]));
+    rl_j_ref w = new_thread(e, body_stop_waiter), s = new_thread(e, body_stop_sleeper);
+    rl_j_thread_start(e, w);
+    WAIT_FOR(e, ld(&stop_wait_in));
+    rl_j_thread_start(e, s);
+    WAIT_FOR(e, ld(&stop_sleep_in));
+    CHECK_EQ(jobj_get32(stop_p, 4) & JOBJ_LW_SHAPE_MASK, JOBJ_LW_THIN);
+    uint64_t t0 = rl_clock_ns();
+    rl_j_stop_all();
+    CHECK(rl_clock_ns() - t0 < 5000000000ull);
+    CHECK_EQ(rl_j_thread_count(), 1);
+    CHECK(!rl_j_thread_alive(w) && !rl_j_thread_alive(s));
+    CHECK_EQ(ld(&stop_continued), 0);
+    CHECK_EQ(ld(&uncaught_n), 0);
+    CHECK_EQ(jobj_get32(stop_p, 4), 0);
+    rl_j_monitor_enter(e, stop_p);
+    rl_j_monitor_enter(e, stop_o);
+    CHECK(e->exc == 0);
+    rl_j_monitor_exit(e, stop_o);
+    rl_j_monitor_exit(e, stop_p);
+    CHECK(e->exc == 0);
+    rl_j_thread_sleep(e, 1, 0);
+    CHECK(e->exc == 0);
+}
+
+static rl_j_env *boot_det(const char *epoch)
+{
+    make_prog();
+    if (rl_core_init(&test_guest, &test_cpu) != 0)
+        return NULL;
+    jobj_declare_settings();
+    if (rl_settings_set("jobj.sched", "deterministic") != RL_SETTING_OK ||
+        rl_settings_set("jobj.epoch_ms", epoch) != RL_SETTING_OK)
+        return NULL;
+    rl_j_config c = config(1u << 20);
+    if (rl_j_init(&prog, &c) != 0)
+        return NULL;
+    return rl_j_main_env();
+}
+
+static char trace_buf[1024];
+static int trace_n;
+
+static void tracer(rl_j_env *e, char id)
+{
+    for (int i = 0; i < 300; i++) {
+        if (trace_n < (int)sizeof trace_buf - 1)
+            trace_buf[trace_n++] = id;
+        rl_j_safepoint(e);
+    }
+}
+
+static void body_trace_a(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    tracer(e, 'a');
+}
+
+static void body_trace_b(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    tracer(e, 'b');
+}
+
+static void trace_round(rl_j_env *e)
+{
+    trace_n = 0;
+    rl_j_ref a = new_thread(e, body_trace_a), b = new_thread(e, body_trace_b);
+    rl_j_thread_start(e, a);
+    rl_j_thread_start(e, b);
+    rl_j_thread_join(e, a, 0);
+    rl_j_thread_join(e, b, 0);
+    trace_buf[trace_n] = 0;
+}
+
+TEST(jobj_det_interleave_repeats)
+{
+    rl_j_env *e = boot_det("0");
+    CHECK(e != NULL);
+    CHECK(jobj_g.det);
+    trace_round(e);
+    CHECK_EQ(trace_n, 600);
+    char first[1024];
+    memcpy(first, trace_buf, sizeof first);
+    int switches = 0;
+    for (int i = 1; i < 600; i++)
+        switches += first[i] != first[i - 1];
+    CHECK(switches >= 4);
+    trace_round(e);
+    CHECK_EQ(trace_n, 600);
+    CHECK(memcmp(first, trace_buf, 600) == 0);
+    CHECK_EQ(rl_j_time_ns(), 0);
+    CHECK_EQ(rl_j_thread_count(), 1);
+}
+
+static uint64_t woke_a, woke_b;
+
+static void body_sleep30(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_thread_sleep(e, 30, 0);
+    woke_a = rl_j_time_ms();
+}
+
+static void body_sleep70(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_thread_sleep(e, 70, 0);
+    woke_b = rl_j_time_ms();
+}
+
+TEST(jobj_det_virtual_clock_jumps_to_deadlines)
+{
+    rl_j_env *e = boot_det("1000000");
+    CHECK(e != NULL);
+    CHECK_EQ(rl_j_time_ms(), 1000000);
+    CHECK_EQ(rl_j_time_ns(), 0);
+    uint64_t h0 = rl_clock_ns();
+    rl_j_ref b = new_thread(e, body_sleep70), a = new_thread(e, body_sleep30);
+    rl_j_thread_start(e, b);
+    rl_j_thread_start(e, a);
+    rl_j_thread_join(e, b, 0);
+    rl_j_thread_join(e, a, 0);
+    CHECK_EQ(woke_a, 1000030);
+    CHECK_EQ(woke_b, 1000070);
+    CHECK_EQ(rl_j_time_ms(), 1000070);
+    CHECK_EQ(rl_j_time_ns(), 70000000u);
+    rl_j_thread_sleep(e, 5, 500);
+    CHECK_EQ(rl_j_time_ns(), 75000500u);
+    rl_j_ref o = rl_j_new(e, &cls[C_OBJECT]);
+    rl_j_monitor_enter(e, o);
+    rl_j_monitor_wait(e, o, 25, 0);
+    rl_j_monitor_exit(e, o);
+    CHECK(e->exc == 0);
+    CHECK_EQ(rl_j_time_ns(), 100000500u);
+    CHECK(rl_clock_ns() - h0 < 60000000u);
+}
+
+static uint64_t task_ran_at;
+static rl_j_env *task_ran_on;
+static uint64_t t_woke;
+
+static void det_task(rl_j_env *e, void *user)
+{
+    (void)user;
+    task_ran_at = rl_j_time_ms();
+    task_ran_on = e;
+}
+
+static void body_sleep100(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    rl_j_thread_sleep(e, 100, 0);
+    t_woke = rl_j_time_ms();
+}
+
+TEST(jobj_det_clock_stops_at_posted_task)
+{
+    rl_j_env *e = boot_det("5000");
+    CHECK(e != NULL);
+    rl_j_post(det_task, NULL, rl_j_time_ms() + 50);
+    rl_j_ref t = new_thread(e, body_sleep100);
+    rl_j_thread_start(e, t);
+    rl_j_thread_sleep(e, 100, 0);
+    CHECK(e->exc == 0);
+    CHECK_EQ(task_ran_at, 5050);
+    CHECK(task_ran_on == e);
+    CHECK_EQ(rl_j_time_ms(), 5100);
+    rl_j_thread_join(e, t, 0);
+    CHECK_EQ(t_woke, 5100);
+    CHECK_EQ(rl_j_run_posted(e), UINT64_MAX);
+}
+
+static int det_attach_result;
+
+static void det_attach_body(struct rl_thread *t)
+{
+    (void)t;
+    st_(&det_attach_result, rl_j_attach("native") == NULL ? 1 : 2);
+}
+
+TEST(jobj_det_attach_returns_null)
+{
+    rl_j_env *e = boot_det("0");
+    CHECK(e != NULL);
+    CHECK(rl_j_attach("main") == e);
+    struct rl_thread *h = rl_thread_alloc();
+    CHECK(h && rl_thread_spawn(h, det_attach_body) == 0);
+    rl_thread_join(h);
+    CHECK_EQ(ld(&det_attach_result), 1);
+    CHECK_EQ(rl_j_thread_count(), 1);
 }

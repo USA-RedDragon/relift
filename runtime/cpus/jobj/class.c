@@ -62,26 +62,45 @@ bool jobj_assignable(const rl_j_class *s, const rl_j_class *t)
     return false;
 }
 
-static void set_state(rl_j_class_state *st, uint32_t v) { __atomic_store_n(&st->init, v, __ATOMIC_RELEASE); }
+/** @brief Sets cls's init state; leaving RUNNING wakes the threads waiting for this initializer to end. */
+static void set_state(rl_j_class_state *st, uint32_t v)
+{
+    __atomic_store_n(&st->init, v, __ATOMIC_RELEASE);
+    if (v != JOBJ_INIT_RUNNING && __atomic_load_n(&jobj_g.init_waiters, __ATOMIC_SEQ_CST))
+        jobj_unpark_all();
+}
 
 void rl_j_class_init(rl_j_env *e, const rl_j_class *cls)
 {
     rl_j_class_state *st = cls->state;
     char name[256];
-    switch (__atomic_load_n(&st->init, __ATOMIC_ACQUIRE)) {
-    case JOBJ_INIT_DONE:
-        return;
-    case JOBJ_INIT_RUNNING:
-        return;
-    case JOBJ_INIT_FAILED:
-        jobj_dotted_name(cls, name, sizeof name);
-        jobj_throw_fmt(e, jobj_g.lib->no_class_def_found, "Could not initialize class %s", name);
-        return;
-    default:
-        break;
+    for (;;) {
+        uint32_t s = __atomic_load_n(&st->init, __ATOMIC_ACQUIRE);
+        if (s == JOBJ_INIT_DONE)
+            return;
+        if (s == JOBJ_INIT_FAILED) {
+            jobj_dotted_name(cls, name, sizeof name);
+            jobj_throw_fmt(e, jobj_g.lib->no_class_def_found, "Could not initialize class %s", name);
+            return;
+        }
+        if (s == JOBJ_INIT_RUNNING) {
+            if (__atomic_load_n(&st->init_thread, __ATOMIC_ACQUIRE) == e)
+                return;
+            if (jobj_woken(e) && jobj_check_stop(e))
+                return;
+            __atomic_fetch_add(&jobj_g.init_waiters, 1u, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&st->init, __ATOMIC_ACQUIRE) == JOBJ_INIT_RUNNING)
+                jobj_block(e, jobj_poll_deadline(5));
+            __atomic_fetch_sub(&jobj_g.init_waiters, 1u, __ATOMIC_SEQ_CST);
+            continue;
+        }
+        uint32_t none = JOBJ_INIT_NONE;
+        if (__atomic_compare_exchange_n(&st->init, &none, JOBJ_INIT_RUNNING, false, __ATOMIC_ACQ_REL,
+                                        __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&st->init_thread, e, __ATOMIC_RELEASE);
+            break;
+        }
     }
-    st->init_thread = e;
-    set_state(st, JOBJ_INIT_RUNNING);
     if (!(cls->flags & RL_J_CLASS_INTERFACE) && cls->super && !rl_j_class_ready(cls->super)) {
         rl_j_class_init(e, cls->super);
         if (e->exc) {
@@ -103,8 +122,11 @@ void rl_j_class_init(rl_j_env *e, const rl_j_class *cls)
             jobj_pin(e, cause);
             rl_j_throw_new(e, jobj_g.lib->exception_in_initializer, NULL);
             jobj_unpin(e, 1);
-            if (e->exc && rl_j_class_of(e->exc) == jobj_g.lib->exception_in_initializer)
+            if (e->exc && rl_j_class_of(e->exc) == jobj_g.lib->exception_in_initializer) {
+                jobj_lock_take(&jobj_g.map_lock);
                 jobj_map_put(&jobj_g.causes, e->exc, cause);
+                jobj_lock_give(&jobj_g.map_lock);
+            }
             return;
         }
     }
@@ -115,7 +137,10 @@ void rl_j_class_init(rl_j_env *e, const rl_j_class *cls)
 rl_j_ref jobj_init_cause(rl_j_ref eiie)
 {
     uint64_t v;
-    return jobj_map_get(&jobj_g.causes, eiie, &v) ? (rl_j_ref)v : 0;
+    jobj_lock_take(&jobj_g.map_lock);
+    bool found = jobj_map_get(&jobj_g.causes, eiie, &v);
+    jobj_lock_give(&jobj_g.map_lock);
+    return found ? (rl_j_ref)v : 0;
 }
 
 rl_j_ref rl_j_new(rl_j_env *e, const rl_j_class *cls)
@@ -191,24 +216,36 @@ rl_j_code rl_j_icall_target(rl_j_env *e, rl_j_ref r, const rl_j_class *iface, ui
 rl_j_ref rl_j_class_object(rl_j_env *e, const rl_j_class *cls)
 {
     rl_j_class_state *st = cls->state;
-    if (st->mirror)
-        return st->mirror;
+    rl_j_ref have = __atomic_load_n(&st->mirror, __ATOMIC_ACQUIRE);
+    if (have)
+        return have;
     rl_j_ref m = jobj_alloc(e, jobj_g.lib->klass, jobj_g.lib->klass->size);
     if (!m)
         return 0;
-    if (!jobj_map_put(&jobj_g.mirrors, m, cls->id)) {
+    jobj_lock_take(&jobj_g.map_lock);
+    have = st->mirror;
+    bool ok = have || jobj_map_put(&jobj_g.mirrors, m, cls->id);
+    if (ok && !have)
+        __atomic_store_n(&st->mirror, m, __ATOMIC_RELEASE);
+    jobj_lock_give(&jobj_g.map_lock);
+    if (!ok || have)
         jobj_free(m);
+    if (!ok) {
         e->exc = jobj_g.oome;
         return 0;
     }
-    st->mirror = m;
-    return m;
+    return have ? have : m;
 }
 
 const rl_j_class *rl_j_class_from_object(rl_j_ref mirror)
 {
     uint64_t id;
-    return mirror && jobj_map_get(&jobj_g.mirrors, mirror, &id) ? rl_j_class_at((uint32_t)id) : NULL;
+    if (!mirror)
+        return NULL;
+    jobj_lock_take(&jobj_g.map_lock);
+    bool found = jobj_map_get(&jobj_g.mirrors, mirror, &id);
+    jobj_lock_give(&jobj_g.map_lock);
+    return found ? rl_j_class_at((uint32_t)id) : NULL;
 }
 
 const rl_j_class *rl_j_class_for_name(rl_j_env *e, rl_j_ref name)

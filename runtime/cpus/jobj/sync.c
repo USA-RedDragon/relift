@@ -1,53 +1,81 @@
 /**
  * @file sync.c
- * @brief The lock and park layer under monitors, waits, sleeps and the collector's handshake. It is a stopgap built
- * on C11 atomics, rl_host_yield and rl_sleep_ns: a lock spins, then yields, then sleeps in short steps; a park sleeps
- * in steps of at most a millisecond until its permit is set or its deadline passes. Stage 2b-3 replaces these bodies
- * with runtime/core's mutex and condition variable; every caller goes through the five functions here.
+ * @brief The lock and park layer under monitors, waits, sleeps and the collector's handshake, on runtime/core's mutex
+ * and condition variable (relift/mutex.h). A jobj_lock of zero bytes is unlocked: its mutex and condition variable are
+ * set up on first use under one static mutex, so jobj_g and monitor records need no initializer. A park waits on the
+ * environment's own condition variable until its permit is set or the Java clock reaches the deadline; in
+ * deterministic mode it hands the processor to the scheduler instead (sched.c).
  */
 #include "jobj_int.h"
 
 #include "core.h"
 
-/** @brief Longest sleep of one step of a park or a contended lock. */
-#define JOBJ_PARK_STEP_NS 1000000u
+static rl_mutex ready_lock = RL_MUTEX_INIT;
+
+static void ready(jobj_lock *l)
+{
+    if (__atomic_load_n(&l->ready, __ATOMIC_ACQUIRE))
+        return;
+    rl_mutex_lock(&ready_lock);
+    if (!__atomic_load_n(&l->ready, __ATOMIC_RELAXED)) {
+        rl_mutex_init(&l->m);
+        rl_cond_init(&l->c);
+        __atomic_store_n(&l->ready, 1u, __ATOMIC_RELEASE);
+    }
+    rl_mutex_unlock(&ready_lock);
+}
 
 void jobj_lock_take(jobj_lock *l)
 {
-    for (uint32_t spin = 0;; spin++) {
-        uint32_t want = 0;
-        if (__atomic_compare_exchange_n(&l->v, &want, 1u, false, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
-            return;
-        if (spin < 64)
-            rl_host_yield();
-        else
-            rl_sleep_ns(50000u);
-    }
+    ready(l);
+    rl_mutex_lock(&l->m);
 }
 
-void jobj_lock_give(jobj_lock *l) { __atomic_store_n(&l->v, 0u, __ATOMIC_RELEASE); }
+void jobj_lock_give(jobj_lock *l) { rl_mutex_unlock(&l->m); }
+
+bool jobj_lock_wait(jobj_lock *l, int64_t timeout_ns) { return rl_cond_wait(&l->c, &l->m, timeout_ns); }
+
+void jobj_lock_wake(jobj_lock *l)
+{
+    ready(l);
+    rl_cond_broadcast(&l->c);
+}
 
 void jobj_park(rl_j_env *e, uint64_t deadline_ns)
 {
-    uint32_t *permit = &e->priv->permit;
-    for (uint32_t spin = 0;; spin++) {
-        if (__atomic_exchange_n(permit, 0u, __ATOMIC_ACQUIRE))
-            return;
-        uint64_t now = rl_clock_ns();
-        if (deadline_ns && now >= deadline_ns)
-            return;
-        if (spin < 16) {
-            rl_host_yield();
-            continue;
-        }
-        uint64_t step = JOBJ_PARK_STEP_NS;
-        if (deadline_ns && deadline_ns - now < step)
-            step = deadline_ns - now;
-        rl_sleep_ns(step);
+    if (jobj_g.det) {
+        jobj_det_park(e, deadline_ns);
+        return;
     }
+    jobj_lock *l = &e->priv->park;
+    jobj_lock_take(l);
+    while (!e->priv->permit) {
+        int64_t wait = -1;
+        if (deadline_ns) {
+            uint64_t now = rl_clock_ns();
+            if (now >= deadline_ns)
+                break;
+            uint64_t left = deadline_ns - now;
+            wait = left > (uint64_t)INT64_MAX ? INT64_MAX : (int64_t)left;
+        }
+        jobj_lock_wait(l, wait);
+    }
+    e->priv->permit = 0;
+    jobj_lock_give(l);
 }
 
-void jobj_unpark(rl_j_env *e) { __atomic_store_n(&e->priv->permit, 1u, __ATOMIC_RELEASE); }
+void jobj_unpark(rl_j_env *e)
+{
+    if (jobj_g.det) {
+        jobj_det_unpark(e);
+        return;
+    }
+    jobj_lock *l = &e->priv->park;
+    jobj_lock_take(l);
+    e->priv->permit = 1;
+    rl_cond_signal(&l->c);
+    jobj_lock_give(l);
+}
 
 void jobj_unpark_all(void)
 {
@@ -55,4 +83,10 @@ void jobj_unpark_all(void)
     for (uint32_t i = 0; i < jobj_g.env_count; i++)
         jobj_unpark(jobj_g.envs[i]);
     jobj_lock_give(&jobj_g.env_lock);
+}
+
+bool jobj_lock_try(jobj_lock *l)
+{
+    ready(l);
+    return rl_mutex_trylock(&l->m);
 }

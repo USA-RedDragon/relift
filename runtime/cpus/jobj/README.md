@@ -27,12 +27,13 @@ slot) pairs.
 | `heap.c` | `rl_j_init`, the heap region (a core reservation, `cfg->heap_base`, or host memory without the core), the address-ordered first-fit free list over a bump region, the object-start bitmap, heap accounting, global roots, the hash map |
 | `gc.c` | The collector (stop-the-world, non-moving mark-sweep), the environment registry and the safepoint handshake |
 | `monitor.c` | Thin and inflated monitors, `wait`/`notify`/`notifyAll`, identity hashes, interrupts |
-| `sync.c` | The lock and park layer every wait, monitor and handshake goes through (a stopgap, see below) |
+| `sync.c` | The lock and park layer every wait, monitor and handshake goes through, on core's `rl_mutex` and `rl_cond` |
 | `class.c` | Class initialization (JLS 12.4.2), `rl_j_new`, `instanceof`/`checkcast`, virtual and interface dispatch, `Class` mirrors, `forName`, `newInstance`, `clone` |
 | `exc.c` | Throwing, the exceptions jobj makes, catch matching, stack traces from the CPU layer's walker, resources |
 | `string.c` | Modified UTF-8 in and out, string constants, the intern table |
 | `array.c` | Array creation (one and many dimensions), checked reference stores, `System.arraycopy`, fill-array-data |
-| `stub.c` | Single-threaded Java threads, sleeps and joins, posted tasks and clocks, until stage 2b-3 replaces them |
+| `threads.c` | Java threads, `rl_j_attach`/`rl_j_detach`, the post queue, suspend, resume and stop of all threads, the clock |
+| `sched.c` | The deterministic scheduler (`jobj.sched=deterministic`): fibers of one host thread, a virtual clock |
 | `tests/test_jobj.c` | The tests over a synthetic class table (`make -C runtime jobj_tests`) |
 
 ## Collector
@@ -66,11 +67,36 @@ the collector deflates a record, with every other thread stopped. Blocking parks
 collection does not wait for it. An untimed wait with no other thread registered returns at once (a spurious
 wakeup, which Java allows), since nothing could notify it.
 
-The lock and park layer in `sync.c` (lock, unlock, park with a deadline, unpark one or all) is a single-thread
-stopgap built on C11 atomics, `rl_host_yield` and `rl_sleep_ns`, until runtime/core has a mutex and condition
-variable; stage 2b-3 replaces its bodies with that API and nothing else changes.
+A thread rl_j_stop_all ends returns from a blocked monitor enter without the monitor, and a thread that ends releases
+every monitor it still holds.
 
-## State
+## Threads
 
-Stage 2b-2: everything but Java threads and the deterministic scheduler. The single-threaded stubs in `stub.c` behave
-as Java specifies for a program with one Java thread.
+- `rl_j_thread_start` gives the thread its own environment and runs `lib->thread_run` on a host thread from
+  `cfg->backend->spawn`, else on a core thread (`rl_thread_alloc`, `rl_thread_spawn`; the thread's `guest` is the
+  environment, its context is `e->cpu`). The Thread object's `lib->thread_handle` field holds jobj's handle. An
+  exception `run()` leaves goes to `cfg->uncaught` (default: its stack trace in the log) and ends only that thread.
+  An ended thread's memory and host thread are freed by the next start, attach, detach, join or stop (`jobj_reap`).
+- Every live environment takes part in the safepoint handshake. A thread blocked in sleep, join, wait, a monitor
+  enter or another thread's class initializer is outside Java code meanwhile.
+- `rl_j_attach` registers the calling host thread with a new Thread object; `rl_j_detach` ends it as if `run()`
+  returned. Attaching an attached thread returns its environment.
+- Posted tasks run on the main thread from `rl_j_run_posted`, and while the main thread sleeps; an `Object.wait` of
+  the main thread returns early (a spurious wakeup) once for each task that comes due.
+- `rl_j_suspend_all` holds every other thread at its next safepoint or when it re-enters Java code; it nests.
+  `rl_j_stop_all` makes every other thread unwind with a throwable no catch clause matches, from its next safepoint
+  or at once from sleep, join, wait or a monitor enter, and waits for every started thread to end. The main thread
+  and attached threads unwind the same way, but their host threads are not jobj's, so it does not wait for them.
+
+## Deterministic mode
+
+The setting `jobj.sched` (`free` by default, or `deterministic`) is read by `rl_j_init`. Deterministic: every Java
+thread is a fiber (core/fiber.h) of the host thread that called `rl_j_init`, exactly one runs, and it switches only at
+safepoints (every 64th, or at once for a runnable thread of higher priority), when it blocks, yields, starts a thread
+or ends. The run queue is priority, then first come. The clock is virtual: `rl_j_time_ms` is `jobj.epoch_ms`
+(default 0) plus the virtual time, which advances only when no thread can run, to the earliest sleep or wait deadline
+or queued `rl_j_post` time, whichever is first, so an idle program does not skip past a replayed input.
+
+Host threads cannot attach (`rl_j_attach` returns NULL); they reach Java code through `rl_j_post`. Native code that
+blocks the host thread between `rl_j_leave_java` and `rl_j_enter_java` blocks every Java thread, and the virtual clock
+stands still meanwhile. A deterministic run is repeatable only when its host threads post at fixed virtual times.

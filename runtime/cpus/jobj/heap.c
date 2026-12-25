@@ -8,6 +8,8 @@
 
 #include "core.h"
 
+#include <relift/settings.h>
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -132,9 +134,16 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
     jobj_g.instantiation_exc = find_or_null("java/lang/InstantiationException");
     jobj_g.illegal_access_exc = find_or_null("java/lang/IllegalAccessException");
     jobj_g.illegal_argument = find_or_null("java/lang/IllegalArgumentException");
+    jobj_declare_settings();
+    jobj_g.det = rl_setting_enum("jobj.sched") == 1;
+    jobj_g.epoch_ms = (uint64_t)rl_setting_int("jobj.epoch_ms");
     rl_j_env *e = &jobj_g.main_env;
     e->priv = &jobj_g.main_priv;
     jobj_g.main_priv.handle = 1;
+    jobj_g.main_priv.kind = JOBJ_KIND_MAIN;
+    jobj_g.main_priv.priority = 5;
+    if (jobj_g.det && !jobj_det_init())
+        goto fail;
     jobj_g.next_handle = 2;
     jobj_g.thread_count = 1;
     if (jobj_env_add(e) != 0)
@@ -143,6 +152,9 @@ int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
     jobj_cur = e;
     jobj_g.oome = jobj_alloc(e, jobj_g.lib->out_of_memory, jobj_g.lib->out_of_memory->size);
     if (!jobj_g.oome)
+        goto fail;
+    jobj_g.stop_exc = jobj_alloc(e, jobj_g.lib->throwable, jobj_g.lib->throwable->size);
+    if (!jobj_g.stop_exc)
         goto fail;
     e->thread = jobj_alloc(e, jobj_g.lib->thread, jobj_g.lib->thread->size);
     if (!e->thread)
@@ -167,6 +179,38 @@ fail:
 rl_j_env *rl_j_main_env(void) { return jobj_g.prog ? &jobj_g.main_env : NULL; }
 
 rl_j_env *rl_j_current(void) { return jobj_cur; }
+
+void jobj_set_current(rl_j_env *e) { jobj_cur = e; }
+
+static const char *const sched_choices[] = { "free", "deterministic" };
+
+static const rl_setting_def jobj_settings[] = {
+    {
+        .key = "jobj.sched",
+        .type = RL_SETTING_ENUM,
+        .label = "Java thread scheduling",
+        .description = "free runs Java threads on host threads; deterministic runs them all on one host thread with "
+                       "a virtual clock, so a run with the same input repeats exactly",
+        .apply = RL_APPLY_START,
+        .def_int = 0,
+        .choices = sched_choices,
+        .nchoices = 2,
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "jobj.epoch_ms",
+        .type = RL_SETTING_INT,
+        .label = "Java clock start",
+        .description = "In deterministic scheduling, the Java clock's start in milliseconds since 1970",
+        .apply = RL_APPLY_START,
+        .def_int = 0,
+        .min_int = 0,
+        .max_int = INT64_MAX / 2,
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+};
+
+void jobj_declare_settings(void) { rl_settings_declare(jobj_settings, sizeof jobj_settings / sizeof jobj_settings[0]); }
 
 uint8_t *rl_j_heap_base(void) { return jobj_g.base; }
 
@@ -249,23 +293,28 @@ rl_j_ref jobj_alloc(rl_j_env *e, const rl_j_class *cls, uint64_t size)
             break;
         if (attempt)
             jobj_collect(e);
+        jobj_lock_take(&jobj_g.heap_lock);
         if (size <= jobj_g.limit && jobj_g.used + jobj_g.reserved + size <= jobj_g.limit)
             r = take_block((uint32_t)size);
+        if (r) {
+            memset(jobj_g.base + r, 0, (size_t)size);
+            jobj_set32(r, 0, cls->id);
+            set_bit(jobj_g.alloc_bits, r, true);
+            jobj_g.used += size;
+        }
+        jobj_lock_give(&jobj_g.heap_lock);
     }
     if (!r) {
         if (e)
             e->exc = jobj_g.oome;
         return 0;
     }
-    memset(jobj_g.base + r, 0, (size_t)size);
-    jobj_set32(r, 0, cls->id);
-    set_bit(jobj_g.alloc_bits, r, true);
-    jobj_g.used += size;
     return r;
 }
 
 void jobj_free(rl_j_ref r)
 {
+    jobj_lock_take(&jobj_g.heap_lock);
     uint32_t size = jobj_object_size(r);
     uint32_t lw = jobj_get32(r, 4);
     if ((lw & JOBJ_LW_SHAPE_MASK) == JOBJ_LW_INFLATED)
@@ -274,33 +323,47 @@ void jobj_free(rl_j_ref r)
     jobj_g.used -= size;
     if (r + size == jobj_g.top) {
         jobj_g.top = r;
-        return;
+    } else {
+        jobj_set32(r, 0, size);
+        jobj_set32(r, 4, jobj_g.free_head);
+        jobj_g.free_head = r;
     }
-    jobj_set32(r, 0, size);
-    jobj_set32(r, 4, jobj_g.free_head);
-    jobj_g.free_head = r;
+    jobj_lock_give(&jobj_g.heap_lock);
 }
 
 uint64_t rl_j_heap_free(void) { return jobj_g.limit - jobj_g.used - jobj_g.reserved; }
 
 uint64_t rl_j_heap_total(void) { return jobj_g.limit; }
 
-bool rl_j_heap_reserve(rl_j_env *e, uint64_t bytes)
+static bool try_reserve(uint64_t bytes)
 {
-    if (bytes > rl_j_heap_free()) {
-        jobj_collect(e);
-        if (bytes > rl_j_heap_free()) {
-            e->exc = jobj_g.oome;
-            return false;
-        }
-    }
-    jobj_g.reserved += bytes;
-    return true;
+    jobj_lock_take(&jobj_g.heap_lock);
+    bool ok = bytes <= rl_j_heap_free();
+    if (ok)
+        jobj_g.reserved += bytes;
+    jobj_lock_give(&jobj_g.heap_lock);
+    return ok;
 }
 
-void rl_j_heap_release(uint64_t bytes) { jobj_g.reserved -= bytes < jobj_g.reserved ? bytes : jobj_g.reserved; }
+bool rl_j_heap_reserve(rl_j_env *e, uint64_t bytes)
+{
+    if (try_reserve(bytes))
+        return true;
+    jobj_collect(e);
+    if (try_reserve(bytes))
+        return true;
+    e->exc = jobj_g.oome;
+    return false;
+}
 
-uint32_t rl_j_root_add(rl_j_ref r)
+void rl_j_heap_release(uint64_t bytes)
+{
+    jobj_lock_take(&jobj_g.heap_lock);
+    jobj_g.reserved -= bytes < jobj_g.reserved ? bytes : jobj_g.reserved;
+    jobj_lock_give(&jobj_g.heap_lock);
+}
+
+static uint32_t root_add_locked(rl_j_ref r)
 {
     uint64_t v = (1ull << 32) | r;
     for (uint32_t i = 0; i < jobj_g.root_cap; i++)
@@ -322,12 +385,22 @@ uint32_t rl_j_root_add(rl_j_ref r)
     return i + 1;
 }
 
+uint32_t rl_j_root_add(rl_j_ref r)
+{
+    jobj_lock_take(&jobj_g.heap_lock);
+    uint32_t h = root_add_locked(r);
+    jobj_lock_give(&jobj_g.heap_lock);
+    return h;
+}
+
 void rl_j_root_remove(uint32_t handle)
 {
-    if (handle == 0 || handle > jobj_g.root_cap || !jobj_g.roots[handle - 1])
-        return;
-    jobj_g.roots[handle - 1] = 0;
-    jobj_g.root_count--;
+    jobj_lock_take(&jobj_g.heap_lock);
+    if (handle != 0 && handle <= jobj_g.root_cap && jobj_g.roots[handle - 1]) {
+        jobj_g.roots[handle - 1] = 0;
+        jobj_g.root_count--;
+    }
+    jobj_lock_give(&jobj_g.heap_lock);
 }
 
 static uint32_t map_slot(uint32_t key, uint32_t cap) { return (key * 2654435761u) & (cap - 1); }
