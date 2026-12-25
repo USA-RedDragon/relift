@@ -1,0 +1,18 @@
+[package]
+name = "relift-apple2-formats"
+description = "Apple II disk and ROM images: DSK/DO/PO/D13/NIB, WOZ 1 and 2, 2IMG, sector order detection, 6-and-2 and 5-and-3 nibblizing to a bit-level track model, DOS 3.3 and ProDOS catalogs, ROM size and model checks; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

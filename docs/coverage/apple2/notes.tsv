@@ -1,0 +1,6 @@
+# title: apple2: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+formats	partial	woz.chunk.writ woz.chunk.flux	the chunk is found and listed, but its contents are not read: no WRIT replay, and FLUX timing is not used for tracks
+formats	partial	gcr.5and3	checked only by round trips of synthetic images, never against a real 13-sector disk

@@ -119,6 +119,8 @@ guests/a8/formats	a8	Media images
 guests/a8/tools	-		command line tool over the formats crate
 guests/amiga/formats	amiga	Disks, files and ROMs	
 guests/amiga/tools	-		command line tool over the formats crate
+guests/apple2/formats	apple2	Disk and ROM images	
+guests/apple2/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
 guests/android/formats	android	Native ABIs	
 guests/atarist/analyze	-		function discovery tool for lifting, no platform part

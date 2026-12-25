@@ -1,0 +1,29 @@
+# title: Apple II disk and ROM images: containers, sector orders, track codes, WOZ chunks, catalogs and ROM kinds
+# source: Applesauce WOZ 1.0, 2.0 and 2.1 reference; the 2IMG specification; layouts published in "Beneath Apple DOS" and "Beneath Apple ProDOS"; retrieved 2026-12-25
+# scope: Each container, sector order, track code, WOZ chunk, file system listing and ROM size class the readers take. The ROM check is size and reset vector only; no Apple ROM content is held.
+id	name	group
+container.dsk	.dsk sector image (140 KiB, order probed)	Formats
+container.do	.do sector image (DOS 3.3 order)	Formats
+container.po	.po sector image (ProDOS order)	Formats
+container.d13	.d13 13-sector image (116,480 bytes)	Formats
+container.nib	.nib nibble image (35 x 6656)	Formats
+container.woz1	WOZ 1	Formats
+container.woz2	WOZ 2 and 2.1	Formats
+container.2mg	2IMG	Formats
+woz.chunk.info	WOZ INFO chunk	Formats
+woz.chunk.tmap	WOZ TMAP chunk	Formats
+woz.chunk.trks	WOZ TRKS chunk	Formats
+woz.chunk.meta	WOZ META chunk	Formats
+woz.chunk.writ	WOZ WRIT chunk (listed, skipped)	Formats
+woz.chunk.flux	WOZ FLUX chunk (listed, skipped)	Formats
+order.dos	DOS 3.3 sector order	Formats
+order.prodos	ProDOS sector order	Formats
+gcr.6and2	6-and-2 GCR, 16 sectors	Formats
+gcr.5and3	5-and-3 GCR, 13 sectors	Formats
+catalog.dos33	DOS 3.3 VTOC and catalog	Formats
+catalog.prodos	ProDOS volume directory	Formats
+rom.ii	Apple ][ and ][ plus 12 KiB ROM	Formats
+rom.iie	Apple //e 16 KiB ROM	Formats
+rom.iic	Apple //c 16 and 32 KiB ROM	Formats
+rom.diskii	Disk II 256-byte PROM	Formats
+rom.char	Character generator ROM	Formats

@@ -2248,6 +2248,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-apple2-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-apple2-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-apple2-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-atarist-analyze"
 version = "0.0.0"
 dependencies = [
