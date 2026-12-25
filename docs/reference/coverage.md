@@ -42,6 +42,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | genesis | registers | 85 | 68 | 9 | 6 | 2 | 81% |
 | genesis | sound | 216 | 214 | 1 | 1 | 0 | 99% |
 | **genesis** | all | **557** | **412** | **13** | **130** | **2** | **74%** |
+| intv | formats | 22 | 21 | 1 | 0 | 0 | 95% |
+| **intv** | all | **22** | **21** | **1** | **0** | **0** | **95%** |
 | ios | platforms | 12 | 2 | 0 | 0 | 10 | 100% |
 | **ios** | all | **12** | **2** | **0** | **0** | **10** | **100%** |
 | jaguar | formats | 6 | 0 | 0 | 6 | 0 | 0% |
@@ -235,6 +237,7 @@ How to read the numbers per guest:
 | gc | Wii homebrew tests (wii-examples) | missing | unclear (per example) | Build with devkitPPC; IOS-dependent examples run only after a Hollywood and IPC layer exists. | Wiimote, network, USB, SD and IPC behavior; start only after the GameCube core runs. |
 | gc | Gekko instruction tests (own set) | missing | n/a | Run the same ELF on the oracle emulator and on lifted code, compare register dumps; no harness. | Integer, FP rounding and estimates, paired singles, quantization, cache, SPR access. |
 | genesis | VDPFIFOTesting | missing | unclear | self-judging: run headless until the result screen and read the per-test pass flags (122 tests) from VRAM; reference is the ROM's own expectations measured on a Mega Drive | VDP ports, FIFO, read buffer, DMA, status bits, H/V counter, interrupts |
+| intv | 22 | 21 | 1 | 0 | 0 / 0 / 0 |  |
 | genesis | r57shell smd_emu_tests | missing | MIT | frame hashes of each result screen against an oracle emulator; the BCD and opcode size tests print their own verdict | 68000 BCD and opcode sizes, VDP behaviors, 6-button pad response, Team Player and 4-Way Play reading |
 | genesis | 240p Test Suite (Mega Drive) | missing | GPL-3.0-only | frame hashes of each pattern against an oracle emulator; no self-check | H32/H40, interlace, scroll, sprites, sound tests |
 | genesis | SingleStepTests m68000 | missing | MIT | per-instruction JSON cases run on the lifted instruction bodies like scripts/ci/z80-sst.sh; expected state is the cases' own (MAME microcoded core) | 68000 registers, flags, memory and bus cycles per instruction; needs a 68000 CPU crate |

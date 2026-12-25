@@ -1,0 +1,17 @@
+[package]
+name = "relift-intv-formats"
+description = "Intellivision cartridge formats: BIN with or without a CFG (mapping, PAGE, preload, memattr, bankswitch, vars), Intellicart and CC3 .ROM with its access and fine tables, CRC-16 checks and metadata tags, and LUIGI with its tables, packed data hunks and metadata, all read into one memory map with the ECS, Intellivoice and JLP flags; reads bytes only and refuses encrypted LUIGI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

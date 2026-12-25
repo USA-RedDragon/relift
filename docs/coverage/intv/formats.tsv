@@ -1,0 +1,26 @@
+# title: Intellivision cartridge images: BIN+CFG, Intellicart and CC3 .ROM, LUIGI
+# source: Intellicart manual (Chad Schell, 2000); LUIGI V1.0 (Left Turn Only, 6-Jul-2019), http://ltoflash.leftturnonly.info/; ROM metadata tag draft v0.13 (Joseph Zbiciak, 14-Apr-2019), retrieved 2026-12-25, facts only
+# scope: Every structure of the three containers relift reads. The jzIntv CFG sections for keys, labels and the debugger are not tabled: they do not describe the cartridge.
+id	name	group
+bin.raw	BIN image: big-endian 16-bit words, no header	BIN+CFG
+bin.default	BIN without a CFG: relift's default map	BIN+CFG
+cfg.mapping	CFG [mapping]: BIN words placed at an address	BIN+CFG
+cfg.page	CFG [mapping] PAGE: Mattel page-flipped segment	BIN+CFG
+cfg.preload	CFG [preload]: words loaded into cartridge memory only	BIN+CFG
+cfg.memattr	CFG [memattr]: RAM, ROM, WOM, 8 or 16 bits	BIN+CFG
+cfg.bankswitch	CFG [bankswitch]: Intellicart bankswitched half-pages	BIN+CFG
+cfg.vars	CFG [vars]: CFGVARs (ecs, voice, compat fields, JLP, metadata)	BIN+CFG
+rom.header	Intellicart .ROM header: 0xA8, segment count and complement	ROM
+rom.cc3	CC3 .ROM variant: first byte 0x41	ROM
+rom.segment	ROM segment: first and last 256-word page, big-endian words	ROM
+rom.crc	Intellicart CRC-16 on segments and tables	ROM
+rom.access	Access table: 32 nibbles of read, write, bankswitch per 2K	ROM
+rom.fine	Fine address restriction table: 64 nibble ranges	ROM
+rom.tags	Metadata tags after the tables (draft v0.13)	ROM
+luigi.header	LUIGI header: LTO magic, version 0 or 1, DOWCRC	LUIGI
+luigi.flags	LUIGI feature flags: compat fields, JLP, LTO mapper	LUIGI
+luigi.tables	Block 0x01: memory mapping, permissions, page flipping tables	LUIGI
+luigi.hunk	Block 0x02: data hunk with 8-, 10- and 16-bit packing	LUIGI
+luigi.meta	Block 0x03: program metadata	LUIGI
+luigi.end	Block 0xFF: end of data	LUIGI
+luigi.encrypted	Block 0x00: start of encryption (refused)	LUIGI
