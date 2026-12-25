@@ -1,8 +1,8 @@
 //! Every one of the 65536 instruction words decodes to one SH-2 encoding
 //! or is illegal, and the legal words are those of the 142 instruction
 //! codes of the SH-1/SH-2 Programming Manual's Appendix A: 53752 legal,
-//! 11784 illegal. The SH-4 overlay's integer and system part adds 28 codes
-//! and 1331 words; its FPU words are still illegal. The census of
+//! 11784 illegal. The SH-4 overlay adds 28 integer and system codes (1331
+//! words) and 39 FPU codes (3918 words). The census of
 //! `census.tsv` is written by `RELIFT_BLESS=1 cargo test --test census`.
 
 use relift_cpu_sh::{Variant, decode, encodings, has_template};
@@ -38,11 +38,8 @@ fn every_sh4_word_decodes_to_at_most_one_row() {
             legal += 1;
             assert!(has_template(Variant::Sh4, e), "{e:?} has no template");
         }
-        if op >> 12 == 0xF {
-            assert_eq!(decode(op, Variant::Sh4), None, "{op:#06x} is an FPU word");
-        }
     }
-    assert_eq!(rows.len(), 142 + 28);
+    assert_eq!(rows.len(), 142 + 28 + 39);
     assert_eq!(legal, LEGAL + SH4_LEGAL, "legal SH-4 words");
 }
 
@@ -50,7 +47,13 @@ fn every_sh4_word_decodes_to_at_most_one_row() {
 /// SSR, SPC, SGR and DBR, LDC and LDC.L of SSR, SPC and DBR, PREF, OCBI,
 /// OCBP, OCBWB and MOVCA.L (16 each); the eight Rn_BANK forms of LDC,
 /// LDC.L, STC and STC.L (128 each); SHAD and SHLD (256 each).
-const SH4_LEGAL: u32 = 3 + 16 * (8 + 6 + 5) + 128 * 4 + 256 * 2;
+/// The FPU adds FRCHG and FSCHG; FTRV (4); FSCA, FCNVSD and FCNVDS (8
+/// each); FIPR (16); LDS, LDS.L, STS and STS.L of FPUL and FPSCR, FSTS,
+/// FLDS, FLOAT, FTRC, FNEG, FABS, FSQRT, FSRRA, FLDI0 and FLDI1 (16 each);
+/// and the fourteen FRn, FRm forms (256 each).
+const SH4_LEGAL: u32 = 3 + 16 * (8 + 6 + 5) + 128 * 4 + 256 * 2 + SH4_FPU;
+
+const SH4_FPU: u32 = 2 + 4 + 8 * 3 + 16 + 16 * 18 + 256 * 14;
 
 #[test]
 fn the_census_is_current() {

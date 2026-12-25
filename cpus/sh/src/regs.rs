@@ -51,10 +51,12 @@ const SH2: [RegDecl; 28] = [
 ];
 
 /// The SH-4 slots: the SH-2's, then the SR bits MD, RB, BL and FD, SSR,
-/// SPC, SGR, DBR, TRA, EXPEVT, INTEVT and the other bank's R0 to R7.
-pub static SH4_DECLS: [RegDecl; 47] = sh4_decls();
+/// SPC, SGR, DBR, TRA, EXPEVT, INTEVT, the other bank's R0 to R7, FPSCR,
+/// FPUL, FR0 to FR15 (the bank FPSCR.FR selects) and XF0 to XF15 (the
+/// other).
+pub static SH4_DECLS: [RegDecl; 81] = sh4_decls();
 
-const SH4_MORE: [RegDecl; 19] = [
+const SH4_MORE: [RegDecl; 53] = [
     d("md", Width::W1),
     d("rb", Width::W1),
     d("bl", Width::W1),
@@ -74,16 +76,50 @@ const SH4_MORE: [RegDecl; 19] = [
     d("r5_bank", Width::W32),
     d("r6_bank", Width::W32),
     d("r7_bank", Width::W32),
+    d("fpscr", Width::W32),
+    d("fpul", Width::W32),
+    d("fr0", Width::W32),
+    d("fr1", Width::W32),
+    d("fr2", Width::W32),
+    d("fr3", Width::W32),
+    d("fr4", Width::W32),
+    d("fr5", Width::W32),
+    d("fr6", Width::W32),
+    d("fr7", Width::W32),
+    d("fr8", Width::W32),
+    d("fr9", Width::W32),
+    d("fr10", Width::W32),
+    d("fr11", Width::W32),
+    d("fr12", Width::W32),
+    d("fr13", Width::W32),
+    d("fr14", Width::W32),
+    d("fr15", Width::W32),
+    d("xf0", Width::W32),
+    d("xf1", Width::W32),
+    d("xf2", Width::W32),
+    d("xf3", Width::W32),
+    d("xf4", Width::W32),
+    d("xf5", Width::W32),
+    d("xf6", Width::W32),
+    d("xf7", Width::W32),
+    d("xf8", Width::W32),
+    d("xf9", Width::W32),
+    d("xf10", Width::W32),
+    d("xf11", Width::W32),
+    d("xf12", Width::W32),
+    d("xf13", Width::W32),
+    d("xf14", Width::W32),
+    d("xf15", Width::W32),
 ];
 
-const fn sh4_decls() -> [RegDecl; 47] {
-    let mut out = [d("", Width::W1); 47];
+const fn sh4_decls() -> [RegDecl; 81] {
+    let mut out = [d("", Width::W1); 81];
     let mut i = 0;
     while i < 28 {
         out[i] = SH2[i];
         i += 1;
     }
-    while i < 47 {
+    while i < 81 {
         out[i] = SH4_MORE[i - 28];
         i += 1;
     }
@@ -150,6 +186,21 @@ pub const fn bank(n: u16) -> Reg {
     Reg(39 + (n & 7))
 }
 
+/// FPSCR (SH-4): bits 21 to 0 (FR, SZ, PR, DN, cause, enable, flag, RM).
+pub const FPSCR: Reg = Reg(47);
+/// FPUL (SH-4): the FPU's communication register.
+pub const FPUL: Reg = Reg(48);
+
+/// FR`n` (SH-4), `n` 0 to 15: the floating-point bank FPSCR.FR selects.
+pub const fn fr(n: u16) -> Reg {
+    Reg(49 + (n & 15))
+}
+
+/// XF`n` (SH-4), `n` 0 to 15: the other floating-point bank.
+pub const fn xf(n: u16) -> Reg {
+    Reg(65 + (n & 15))
+}
+
 /// The SH-2 register file.
 pub fn regs() -> RegFile {
     RegFile::new("sh2", &DECLS)
@@ -174,9 +225,14 @@ mod tests {
         assert_eq!(f.decls()[SP.index()].name, "r15");
         assert_eq!(f.decls()[LEVEL.index()].name, "level");
         let f = file(crate::Variant::Sh4);
-        assert_eq!(f.len(), 47);
+        assert_eq!(f.len(), 81);
         assert_eq!(f.decls()[..28], DECLS);
         assert_eq!(f.decls()[INTEVT.index()].name, "intevt");
         assert_eq!(f.decls()[bank(7).index()].name, "r7_bank");
+        assert_eq!(f.decls()[FPSCR.index()].name, "fpscr");
+        assert_eq!(f.decls()[FPUL.index()].name, "fpul");
+        assert_eq!(f.decls()[fr(15).index()].name, "fr15");
+        assert_eq!(f.decls()[xf(0).index()].name, "xf0");
+        assert_eq!(f.decls()[xf(15).index()].name, "xf15");
     }
 }

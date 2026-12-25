@@ -345,6 +345,84 @@ pub enum Encoding {
     Shad,
     /// `SHLD`.
     Shld,
+    /// `STS_FPUL`.
+    StsFpul,
+    /// `STS_FPSCR`.
+    StsFpscr,
+    /// `STSL_FPUL`.
+    StslFpul,
+    /// `STSL_FPSCR`.
+    StslFpscr,
+    /// `LDS_FPUL`.
+    LdsFpul,
+    /// `LDS_FPSCR`.
+    LdsFpscr,
+    /// `LDSL_FPUL`.
+    LdslFpul,
+    /// `LDSL_FPSCR`.
+    LdslFpscr,
+    /// `FRCHG`.
+    Frchg,
+    /// `FSCHG`.
+    Fschg,
+    /// `FTRV`.
+    Ftrv,
+    /// `FSCA`.
+    Fsca,
+    /// `FIPR`.
+    Fipr,
+    /// `FCNVSD`.
+    Fcnvsd,
+    /// `FCNVDS`.
+    Fcnvds,
+    /// `FSTS`.
+    Fsts,
+    /// `FLDS`.
+    Flds,
+    /// `FLOAT`.
+    Float,
+    /// `FTRC`.
+    Ftrc,
+    /// `FNEG`.
+    Fneg,
+    /// `FABS`.
+    Fabs,
+    /// `FSQRT`.
+    Fsqrt,
+    /// `FSRRA`.
+    Fsrra,
+    /// `FLDI0`.
+    Fldi0,
+    /// `FLDI1`.
+    Fldi1,
+    /// `FADD`.
+    Fadd,
+    /// `FSUB`.
+    Fsub,
+    /// `FMUL`.
+    Fmul,
+    /// `FDIV`.
+    Fdiv,
+    /// `FCMP_EQ`.
+    FcmpEq,
+    /// `FCMP_GT`.
+    FcmpGt,
+    /// `FMOV_LOAD_R0`.
+    FmovLoadR0,
+    /// `FMOV_STORE_R0`.
+    FmovStoreR0,
+    /// `FMOV_LOAD`.
+    FmovLoad,
+    /// `FMOV_POP`.
+    FmovPop,
+    /// `FMOV_STORE`.
+    FmovStore,
+    /// `FMOV_PUSH`.
+    FmovPush,
+    /// `FMOV`.
+    Fmov,
+    /// `FMAC`.
+    Fmac,
 }
 
 /// The mnemonic of every row, in `FORMS` order.
@@ -519,6 +597,45 @@ pub(super) const NAMES: &[&str] = &[
     "LDCL_BANK",
     "SHAD",
     "SHLD",
+    "STS_FPUL",
+    "STS_FPSCR",
+    "STSL_FPUL",
+    "STSL_FPSCR",
+    "LDS_FPUL",
+    "LDS_FPSCR",
+    "LDSL_FPUL",
+    "LDSL_FPSCR",
+    "FRCHG",
+    "FSCHG",
+    "FTRV",
+    "FSCA",
+    "FIPR",
+    "FCNVSD",
+    "FCNVDS",
+    "FSTS",
+    "FLDS",
+    "FLOAT",
+    "FTRC",
+    "FNEG",
+    "FABS",
+    "FSQRT",
+    "FSRRA",
+    "FLDI0",
+    "FLDI1",
+    "FADD",
+    "FSUB",
+    "FMUL",
+    "FDIV",
+    "FCMP_EQ",
+    "FCMP_GT",
+    "FMOV_LOAD_R0",
+    "FMOV_STORE_R0",
+    "FMOV_LOAD",
+    "FMOV_POP",
+    "FMOV_STORE",
+    "FMOV_PUSH",
+    "FMOV",
+    "FMAC",
 ];
 
 /// Every row: the encoding, its fixed bits and their values, and the
@@ -694,4 +811,43 @@ pub(super) static FORMS: &[(Encoding, u16, u16, u8)] = &[
     (Encoding::LdclBank, 0xf08f, 0x4087, 2),
     (Encoding::Shad, 0xf00f, 0x400c, 2),
     (Encoding::Shld, 0xf00f, 0x400d, 2),
+    (Encoding::StsFpul, 0xf0ff, 0x005a, 2),
+    (Encoding::StsFpscr, 0xf0ff, 0x006a, 2),
+    (Encoding::StslFpul, 0xf0ff, 0x4052, 2),
+    (Encoding::StslFpscr, 0xf0ff, 0x4062, 2),
+    (Encoding::LdsFpul, 0xf0ff, 0x405a, 2),
+    (Encoding::LdsFpscr, 0xf0ff, 0x406a, 2),
+    (Encoding::LdslFpul, 0xf0ff, 0x4056, 2),
+    (Encoding::LdslFpscr, 0xf0ff, 0x4066, 2),
+    (Encoding::Frchg, 0xffff, 0xfbfd, 2),
+    (Encoding::Fschg, 0xffff, 0xf3fd, 2),
+    (Encoding::Ftrv, 0xf3ff, 0xf1fd, 2),
+    (Encoding::Fsca, 0xf1ff, 0xf0fd, 2),
+    (Encoding::Fipr, 0xf0ff, 0xf0ed, 2),
+    (Encoding::Fcnvsd, 0xf1ff, 0xf0ad, 2),
+    (Encoding::Fcnvds, 0xf1ff, 0xf0bd, 2),
+    (Encoding::Fsts, 0xf0ff, 0xf00d, 2),
+    (Encoding::Flds, 0xf0ff, 0xf01d, 2),
+    (Encoding::Float, 0xf0ff, 0xf02d, 2),
+    (Encoding::Ftrc, 0xf0ff, 0xf03d, 2),
+    (Encoding::Fneg, 0xf0ff, 0xf04d, 2),
+    (Encoding::Fabs, 0xf0ff, 0xf05d, 2),
+    (Encoding::Fsqrt, 0xf0ff, 0xf06d, 2),
+    (Encoding::Fsrra, 0xf0ff, 0xf07d, 2),
+    (Encoding::Fldi0, 0xf0ff, 0xf08d, 2),
+    (Encoding::Fldi1, 0xf0ff, 0xf09d, 2),
+    (Encoding::Fadd, 0xf00f, 0xf000, 2),
+    (Encoding::Fsub, 0xf00f, 0xf001, 2),
+    (Encoding::Fmul, 0xf00f, 0xf002, 2),
+    (Encoding::Fdiv, 0xf00f, 0xf003, 2),
+    (Encoding::FcmpEq, 0xf00f, 0xf004, 2),
+    (Encoding::FcmpGt, 0xf00f, 0xf005, 2),
+    (Encoding::FmovLoadR0, 0xf00f, 0xf006, 2),
+    (Encoding::FmovStoreR0, 0xf00f, 0xf007, 2),
+    (Encoding::FmovLoad, 0xf00f, 0xf008, 2),
+    (Encoding::FmovPop, 0xf00f, 0xf009, 2),
+    (Encoding::FmovStore, 0xf00f, 0xf00a, 2),
+    (Encoding::FmovPush, 0xf00f, 0xf00b, 2),
+    (Encoding::Fmov, 0xf00f, 0xf00c, 2),
+    (Encoding::Fmac, 0xf00f, 0xf00e, 2),
 ];

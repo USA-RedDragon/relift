@@ -73,10 +73,8 @@ impl Frontend for Sh {
 
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
         let opts = Options {
-            map: self.map.clone(),
             sync: self.sync,
-            variant: self.variant,
-            endian: None,
+            ..Options::new(self.map.clone(), self.variant)
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)

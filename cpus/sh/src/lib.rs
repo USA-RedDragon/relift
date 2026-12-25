@@ -15,8 +15,9 @@ pub mod regs;
 pub use decode::{Encoding, decode, encodings};
 pub use frontend::Sh;
 pub use lift::{
-    CACHE, ENTRY, Entry, ILLEGAL, LDTLB, LiftError, Lifted, Options, PREF, SLEEP, SLOT_ILLEGAL,
-    SyncPolicy, entry, has_template, lift_bytes,
+    CACHE, ENTRY, Entry, FPSCR_MODE, FPSCR_MODE_BITS, FPSCR_RESET, FPU_DISABLED, ILLEGAL, LDTLB,
+    LiftError, Lifted, Options, PREF, SLEEP, SLOT_FPU_DISABLED, SLOT_ILLEGAL, SyncPolicy, entry,
+    has_template, lift_bytes,
 };
 
 use relift_ir::Endian;

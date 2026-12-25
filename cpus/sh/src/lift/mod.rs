@@ -69,6 +69,29 @@ pub const CACHE: &str = "sh4_cache";
 /// entry MMUCR.URC names.
 pub const LDTLB: &str = "sh4_ldtlb";
 
+/// The guard code of an FPU instruction while SR.FD is set: the runtime
+/// takes the FPU disabled exception (EXPEVT 0x800) at the block's address
+/// through the entry block of kind [`Entry::Exception`], vector 0x40.
+pub const FPU_DISABLED: u32 = 0x800;
+
+/// The guard code of an FPU instruction in a delay slot while SR.FD is set:
+/// the slot FPU disabled exception (EXPEVT 0x820, vector 0x41) at the
+/// branch's address.
+pub const SLOT_FPU_DISABLED: u32 = 0x820;
+
+/// The guard code of an FPU instruction run with FPSCR mode bits
+/// ([`FPSCR_MODE_BITS`]) other than those its block was lifted for
+/// ([`Options::fpscr`]): the runtime goes on in the block lifted for the
+/// mode in force.
+pub const FPSCR_MODE: u32 = 0x1_0000;
+
+/// The FPSCR bits that change what an FPU instruction does: SZ (20), PR
+/// (19), DN (18) and RM (1 to 0).
+pub const FPSCR_MODE_BITS: u32 = 0x001C_0003;
+
+/// FPSCR after a reset: DN set, RM = 01 (round to zero).
+pub const FPSCR_RESET: u32 = 0x0004_0001;
+
 /// The kind of an entry block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -113,6 +136,9 @@ pub struct Options {
     /// The byte order of data and instruction words, when not the
     /// variant's own ([`Variant::endian`]).
     pub endian: Option<Endian>,
+    /// The FPSCR the block runs with (SH-4): its mode bits
+    /// ([`FPSCR_MODE_BITS`]) are lift-time values, which a guard checks.
+    pub fpscr: u32,
 }
 
 impl Options {
@@ -124,6 +150,7 @@ impl Options {
             sync: SyncPolicy::default(),
             variant,
             endian: None,
+            fpscr: FPSCR_RESET,
         }
     }
 
@@ -204,12 +231,24 @@ fn run(
     ret: Option<u32>,
     opts: &Options,
 ) -> Result<(Block, bool), LiftError> {
-    let mut b = Builder::new(regs::file(opts.variant), Width::W32, u64::from(pc));
-    let mut st = St::new(opts.variant, opts.byte_order(), words, pc);
-    if let Some(r) = ret {
-        st.set_ret(r);
-    }
+    let start = |slot_fpu: bool| {
+        let mut b = Builder::new(regs::file(opts.variant), Width::W32, u64::from(pc));
+        let mut st = St::new(opts.variant, opts.byte_order(), words, pc);
+        st.set_fp_mode(opts.fpscr);
+        if let Some(r) = ret {
+            st.set_ret(r);
+        }
+        if slot_fpu {
+            st.slot_fpu_check(&mut b);
+        }
+        (b, st)
+    };
+    let (mut b, mut st) = start(false);
     f(word, &mut b, &mut st)?;
+    if st.slot_fpu {
+        (b, st) = start(true);
+        f(word, &mut b, &mut st)?;
+    }
     let slept = st.slept;
     let fin = st.finish(&mut b).map_err(LiftError::Template)?;
     let block = b.finish(

@@ -19,6 +19,15 @@
 //!   (`st.bank`, `st.set_bank`).
 //! - SYS: `SH4_Pref`, `SH4_Cache` and `SH4_Ldtlb`, the SH-4's cache and TLB
 //!   operations, intrinsics the runtime implements.
+//! - FPR: `rFR`, `wFR`, `rXF` and `wXF`, the SH-4's floating-point banks
+//!   (`st.fr`, `st.set_fr`, `st.xf`, `st.set_xf`); `MemRead64` and
+//!   `MemWrite64` move a pair.
+//! - FPU: `FpMode`, the FPSCR mode bits the block is lifted for (a
+//!   lift-time value), and `FpuCheck`, the guards every FPU instruction
+//!   starts with (`st.fpu_check`).
+//! - FP: the IEEE primitives (`F32`, `F64`, `Fma32`, `Fma64`, `Sqrt32`,
+//!   `Sqrt64`, `F32to64`, `F64to32`, `I32toF32`, `I32toF64`, `F64toI32`),
+//!   as IR `FpOp`s.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -51,6 +60,8 @@ pub const SLOTS: &[(&str, &str, u32)] = &[
     ("TRA", "TRA", 32),
     ("EXPEVT", "EXPEVT", 32),
     ("INTEVT", "INTEVT", 32),
+    ("FPSCR", "FPSCR", 32),
+    ("FPUL", "FPUL", 32),
 ];
 
 /// Every cut function with its key in the template's doc line.
@@ -75,7 +86,29 @@ const CUT: &[(&str, &str)] = &[
     ("SH4_Pref", "SYS"),
     ("SH4_Cache", "SYS"),
     ("SH4_Ldtlb", "SYS"),
+    ("rFR", "FPR"),
+    ("wFR", "FPR"),
+    ("rXF", "FPR"),
+    ("wXF", "FPR"),
+    ("MemRead64", "FPR"),
+    ("MemWrite64", "FPR"),
+    ("FpMode", "FPU"),
+    ("FpuCheck", "FPU"),
+    ("F32", "FP"),
+    ("F64", "FP"),
+    ("Fma32", "FP"),
+    ("Fma64", "FP"),
+    ("Sqrt32", "FP"),
+    ("Sqrt64", "FP"),
+    ("F32to64", "FP"),
+    ("F64to32", "FP"),
+    ("I32toF32", "FP"),
+    ("I32toF64", "FP"),
+    ("F64toI32", "FP"),
 ];
+
+/// The conversions, in the order of `st.fcvt`'s kinds.
+const CONVERSIONS: &[&str] = &["F32to64", "F64to32", "I32toF32", "I32toF64", "F64toI32"];
 
 /// Checks that every St slot the cut emits is a register of the lifter's
 /// file with the width the cut gives it.
@@ -144,6 +177,12 @@ impl Stage for Sh {
         "st.pc(",
         "st.pc_data(",
         "st.bank(",
+        "st.fr(",
+        "st.xf(",
+        "st.fp2(",
+        "st.fma(",
+        "st.sqrt(",
+        "st.fcvt(",
     ];
 }
 
@@ -151,8 +190,14 @@ fn size_of(name: &str) -> u32 {
     match name.trim_start_matches(|c: char| c.is_ascii_alphabetic()) {
         "8" => 1,
         "16" => 2,
+        "64" => 8,
         _ => 4,
     }
+}
+
+fn operand(g: &mut Gen<'_, Sh>, v: &V) -> R<String> {
+    let v = g.bitify(v)?;
+    Ok(g.dx(&v)?.to_string())
 }
 
 fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
@@ -173,7 +218,7 @@ fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.set_r(b, {n}, {x}, {gd});"));
             V::Unit
         }
-        "MemRead8" | "MemRead16" | "MemRead32" => {
+        "MemRead8" | "MemRead16" | "MemRead32" | "MemRead64" => {
             let size = size_of(name);
             let addr = g.bitify(&a[0])?;
             let x = g.dx(&addr)?;
@@ -190,7 +235,7 @@ fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
                 ),
             }
         }
-        "MemWrite8" | "MemWrite16" | "MemWrite32" => {
+        "MemWrite8" | "MemWrite16" | "MemWrite32" | "MemWrite64" => {
             let size = size_of(name);
             let addr = g.bitify(&a[0])?;
             let x = g.dx(&addr)?;
@@ -272,6 +317,51 @@ fn cut(g: &mut Gen<'_, Sh>, name: &str, a: &[V]) -> R<Option<V>> {
             let gd = g.gd();
             g.effect(format!("st.ldtlb(b, {gd});"));
             V::Unit
+        }
+        "rFR" | "rXF" => {
+            let n = reg_no(&a[0])?;
+            let f = if name == "rFR" { "fr" } else { "xf" };
+            g.dy(K::Bits(32), format!("st.{f}(b, {n})"))
+        }
+        "wFR" | "wXF" => {
+            let n = reg_no(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            let f = if name == "wFR" { "fr" } else { "xf" };
+            g.effect(format!("st.set_{f}(b, {n}, {x}, {gd});"));
+            V::Unit
+        }
+        "FpMode" => V::S(K::Bits(32), "st.fp_mode()".into(), 0),
+        "FpuCheck" => {
+            let gd = g.gd();
+            g.effect(format!("st.fpu_check(b, {gd});"));
+            V::Unit
+        }
+        "F32" | "F64" => {
+            let k = g.cint(&a[0])?;
+            let x = operand(g, &a[1])?;
+            let y = operand(g, &a[2])?;
+            let w = if name == "F32" { 32 } else { 64 };
+            g.dy(K::Bits(w), format!("st.fp2(b, {k}, {w}, {x}, {y})"))
+        }
+        "Fma32" | "Fma64" => {
+            let x = operand(g, &a[0])?;
+            let y = operand(g, &a[1])?;
+            let z = operand(g, &a[2])?;
+            let w = if name == "Fma32" { 32 } else { 64 };
+            g.dy(K::Bits(w), format!("st.fma(b, {w}, {x}, {y}, {z})"))
+        }
+        "Sqrt32" | "Sqrt64" => {
+            let x = operand(g, &a[0])?;
+            let w = if name == "Sqrt32" { 32 } else { 64 };
+            g.dy(K::Bits(w), format!("st.sqrt(b, {w}, {x})"))
+        }
+        _ if CONVERSIONS.contains(&name) => {
+            let k = CONVERSIONS.iter().position(|c| *c == name).unwrap_or(0);
+            let x = operand(g, &a[0])?;
+            let w = if name.ends_with("64") { 64 } else { 32 };
+            g.dy(K::Bits(w), format!("st.fcvt(b, {k}, {x})"))
         }
         _ => unreachable!(),
     };

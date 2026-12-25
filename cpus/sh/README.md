@@ -11,14 +11,22 @@ return address (`ret`) and interrupt level (`level`). The SH-4
 (`regs::file(Variant::Sh4)`) appends its own after them: the SR bits MD,
 RB, BL and FD, SSR, SPC, SGR, DBR, TRA, EXPEVT, INTEVT and the other bank's
 R0 to R7 (`r0_bank` to `r7_bank`; the banks are physical, so R0 to R7 are
-always the bank in use).
+always the bank in use), FPSCR, FPUL, FR0 to FR15 and XF0 to XF15 (physical
+too: FR is the bank FPSCR.FR selects).
 
 The SH-4 overlay (`sail/sh4.sail`) has the integer and system part: SR
 whole with the register banks, the SH-4 control registers and their LDC and
 STC forms, CLRS, SETS, SHAD, SHLD, its TRAPA, RTE and exception entry
 (SSR, SPC, SGR; VBR plus 0x100, 0x400 or 0x600), and PREF, OCBI, OCBP,
 OCBWB, MOVCA.L and LDTLB as intrinsics (`PREF`, `CACHE`, `LDTLB`) for the
-runtime. Its FPU encodings decode as illegal for now.
+runtime. It also has the FPU: every FMOV form (SZ = 1 pairs and XD
+included), the single and double (PR = 1) arithmetic, FCMP, FLOAT, FTRC,
+FCNVSD, FCNVDS, FIPR, FTRV, FSCA, FSRRA, FRCHG, FSCHG and the FPSCR and FPUL
+moves. FPSCR's SZ, PR, DN and RM are lift-time values (`Options::fpscr`);
+each FPU instruction starts with guards that leave the block when SR.FD is
+set (`FPU_DISABLED`, `SLOT_FPU_DISABLED`) or when FPSCR's mode bits differ
+(`FPSCR_MODE`). Round to zero and DN = 1 are built on the IR's
+round-to-nearest primitives with exact error terms and explicit flushes.
 
 Lifting (`src/lift`): a block is one instruction, or a delayed branch and
 its delay slot (4 bytes, the slot's template run inline). An illegal word
@@ -29,9 +37,10 @@ instruction words are in the variant's byte order (`Variant::endian`, or
 `Options::endian`); the model itself has none.
 
 Tests: `tests/census.rs` (all 65536 words: 53752 legal, the manual's 142
-codes exactly) and `tests/lift.rs` (every word lifts and verifies alone and
+codes exactly; the SH-4 adds 67 codes) and `tests/lift.rs` (every word lifts and verifies alone and
 in a delay slot; every encoding's state, memory, cycles and exit on the IR
 interpreter; DIV1, MAC.W and MAC.L against reference models), and
 SingleStepTests sh4 (`tests/sst.rs` for the SH-2's encodings,
-`tests/sst_sh4.rs` for the SH-4's integer and system ones, with
-`RELIFT_SH_SST` or `RELIFT_SH4_SST` set to the suite's directory).
+`tests/sst_sh4.rs` for every SH-4 file, with `RELIFT_SH_SST` or
+`RELIFT_SH4_SST` set to the suite's directory), and `tests/fpu_modes.rs`,
+known answers for round to zero, DN = 1 and the FPU guards.

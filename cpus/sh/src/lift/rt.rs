@@ -3,9 +3,12 @@
 //! its clock, its delay slot and its exit. The hand-written side of the
 //! cut line (`cpus/sh/gen/src/cut.rs`); it holds no instruction semantics.
 
-use relift_ir::{Builder, Endian, Flow, IoKind, Next, Reg, Value, Width};
+use relift_ir::{Builder, CmpOp, Endian, Flow, FpOp, FpRound, IoKind, Next, Reg, Value, Width};
 
-use super::{CACHE, LDTLB, LiftError, PREF, SLEEP, generated};
+use super::{
+    CACHE, FPSCR_MODE, FPSCR_MODE_BITS, FPU_DISABLED, LDTLB, LiftError, PREF, SLEEP,
+    SLOT_FPU_DISABLED, generated,
+};
 use crate::{Variant, decode, regs};
 
 /// Where a branch goes.
@@ -49,6 +52,11 @@ pub struct St {
     guarded: Vec<(u32, Value)>,
     exit: Option<(Target, Option<Value>, Kind)>,
     bad: Option<&'static str>,
+    fp_mode: u32,
+    fpu_checked: bool,
+    /// Whether the delay slot holds an FPU instruction, whose checks the
+    /// block must make before the branch's effects ([`St::slot_fpu_check`]).
+    pub slot_fpu: bool,
     /// Whether the template ran a delay slot.
     pub slot: bool,
     /// Whether the template called [`SLEEP`].
@@ -83,6 +91,9 @@ impl St {
             guarded: Vec::new(),
             exit: None,
             bad: None,
+            fp_mode: 0,
+            fpu_checked: false,
+            slot_fpu: false,
             slot: false,
             slept: false,
         }
@@ -92,6 +103,17 @@ impl St {
     /// illegal instruction's) instead of [`regs::RET`].
     pub fn set_ret(&mut self, ret: u32) {
         self.ret = Some(ret);
+    }
+
+    /// Lifts for FPSCR `fpscr`: its mode bits (SZ, PR, DN, RM) are the
+    /// lift-time `FpMode` (SH-4).
+    pub fn set_fp_mode(&mut self, fpscr: u32) {
+        self.fp_mode = fpscr & FPSCR_MODE_BITS;
+    }
+
+    /// The FPSCR mode bits the block is lifted for.
+    pub fn fp_mode(&self) -> u128 {
+        u128::from(self.fp_mode)
     }
 
     /// The address of the instruction running: the slot's in a delay slot.
@@ -219,6 +241,92 @@ impl St {
     /// Writes R`n` of the other bank (SH-4).
     pub fn set_bank(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
         self.set(b, regs::bank(n as u16), v, g);
+    }
+
+    /// FPU register FR`n` (SH-4).
+    pub fn fr(&mut self, b: &mut Builder, n: u32) -> Value {
+        self.get(b, regs::fr(n as u16))
+    }
+
+    /// Writes FR`n` (SH-4).
+    pub fn set_fr(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        self.set(b, regs::fr(n as u16), v, g);
+    }
+
+    /// FPU register XF`n`, the other bank (SH-4).
+    pub fn xf(&mut self, b: &mut Builder, n: u32) -> Value {
+        self.get(b, regs::xf(n as u16))
+    }
+
+    /// Writes XF`n` (SH-4).
+    pub fn set_xf(&mut self, b: &mut Builder, n: u32, v: Value, g: Option<Value>) {
+        self.set(b, regs::xf(n as u16), v, g);
+    }
+
+    /// The checks an FPU instruction starts with: it leaves the block for
+    /// [`FPU_DISABLED`] when SR.FD is set and for [`FPSCR_MODE`] when FPSCR's
+    /// mode bits are not those the block is lifted for. In a delay slot the
+    /// block makes them first ([`St::slot_fpu_check`]).
+    pub fn fpu_check(&mut self, b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("an FPU check under a run-time condition");
+            return;
+        }
+        if self.in_slot {
+            if !self.fpu_checked {
+                self.slot_fpu = true;
+            }
+            return;
+        }
+        self.guards(b, FPU_DISABLED);
+    }
+
+    /// The checks of an FPU instruction in the delay slot, before the
+    /// branch's own effects; the FPU disabled code is the slot's.
+    pub fn slot_fpu_check(&mut self, b: &mut Builder) {
+        self.guards(b, SLOT_FPU_DISABLED);
+        self.fpu_checked = true;
+    }
+
+    fn guards(&mut self, b: &mut Builder, disabled: u32) {
+        let fd = self.get(b, regs::FD);
+        b.guard(fd, disabled);
+        let fpscr = self.get(b, regs::FPSCR);
+        let bits = b.konst(Width::W32, u128::from(FPSCR_MODE_BITS));
+        let mode = b.and(fpscr, bits);
+        let want = b.konst(Width::W32, u128::from(self.fp_mode));
+        let differs = b.cmp(CmpOp::Ne, mode, want);
+        b.guard(differs, FPSCR_MODE);
+    }
+
+    /// `x` op `y` on `w`-bit floats, op `k` 0 add, 1 sub, 2 mul, 3 div.
+    pub fn fp2(&mut self, b: &mut Builder, k: u32, w: u32, x: Value, y: Value) -> Value {
+        let op = [FpOp::Add, FpOp::Sub, FpOp::Mul, FpOp::Div][k as usize & 3];
+        b.fp(op, &[x, y], Width::new(w))
+    }
+
+    /// `x * y + z` on `w`-bit floats with one rounding.
+    pub fn fma(&mut self, b: &mut Builder, w: u32, x: Value, y: Value, z: Value) -> Value {
+        b.fp(FpOp::MulAdd, &[x, y, z], Width::new(w))
+    }
+
+    /// The square root of the `w`-bit float `x`.
+    pub fn sqrt(&mut self, b: &mut Builder, w: u32, x: Value) -> Value {
+        b.fp(FpOp::Sqrt, &[x], Width::new(w))
+    }
+
+    /// A conversion: `k` 0 single to double, 1 double to single, 2 and 3
+    /// the signed integer to single and double, 4 double to a signed
+    /// integer toward zero (saturating, a NaN 0).
+    pub fn fcvt(&mut self, b: &mut Builder, k: u32, x: Value) -> Value {
+        let (op, w) = match k {
+            0 => (FpOp::Convert, Width::W64),
+            1 => (FpOp::Convert, Width::W32),
+            2 => (FpOp::FromSInt, Width::W32),
+            3 => (FpOp::FromSInt, Width::W64),
+            _ => (FpOp::ToSInt(FpRound::Zero), Width::W32),
+        };
+        b.fp(op, &[x], w)
     }
 
     fn call(&mut self, b: &mut Builder, name: &'static str, args: &[Value], g: Option<Value>) {

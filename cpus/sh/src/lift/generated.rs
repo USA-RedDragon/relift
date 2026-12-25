@@ -372,6 +372,84 @@ pub enum Template {
     Shad,
     /// `Shld`.
     Shld,
+    /// `StsFpul`.
+    StsFpul,
+    /// `StsFpscr`.
+    StsFpscr,
+    /// `StslFpul`.
+    StslFpul,
+    /// `StslFpscr`.
+    StslFpscr,
+    /// `LdsFpul`.
+    LdsFpul,
+    /// `LdsFpscr`.
+    LdsFpscr,
+    /// `LdslFpul`.
+    LdslFpul,
+    /// `LdslFpscr`.
+    LdslFpscr,
+    /// `Frchg`.
+    Frchg,
+    /// `Fschg`.
+    Fschg,
+    /// `Ftrv`.
+    Ftrv,
+    /// `Fsca`.
+    Fsca,
+    /// `Fipr`.
+    Fipr,
+    /// `Fcnvsd`.
+    Fcnvsd,
+    /// `Fcnvds`.
+    Fcnvds,
+    /// `Fsts`.
+    Fsts,
+    /// `Flds`.
+    Flds,
+    /// `Float`.
+    Float,
+    /// `Ftrc`.
+    Ftrc,
+    /// `Fneg`.
+    Fneg,
+    /// `Fabs`.
+    Fabs,
+    /// `Fsqrt`.
+    Fsqrt,
+    /// `Fsrra`.
+    Fsrra,
+    /// `Fldi0`.
+    Fldi0,
+    /// `Fldi1`.
+    Fldi1,
+    /// `Fadd`.
+    Fadd,
+    /// `Fsub`.
+    Fsub,
+    /// `Fmul`.
+    Fmul,
+    /// `Fdiv`.
+    Fdiv,
+    /// `FcmpEq`.
+    FcmpEq,
+    /// `FcmpGt`.
+    FcmpGt,
+    /// `FmovLoadR0`.
+    FmovLoadR0,
+    /// `FmovStoreR0`.
+    FmovStoreR0,
+    /// `FmovLoad`.
+    FmovLoad,
+    /// `FmovPop`.
+    FmovPop,
+    /// `FmovStore`.
+    FmovStore,
+    /// `FmovPush`.
+    FmovPush,
+    /// `Fmov`.
+    Fmov,
+    /// `Fmac`.
+    Fmac,
     /// `EntryExceptionSh4`.
     EntryExceptionSh4,
     /// `EntryInterruptSh4`.
@@ -4217,6 +4295,3665 @@ pub(super) fn Shld(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     Ok(())
 }
 
+/// `StsFpul`.
+///
+/// Cut: FPU, REG, STATE, TIME.
+pub(super) fn StsFpul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::StsFpul;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.get(b, regs::FPUL);
+    st.set_r(b, ((s1) as u32), v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `StsFpscr`.
+///
+/// Cut: FPU, REG, STATE, TIME.
+pub(super) fn StsFpscr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::StsFpscr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.get(b, regs::FPSCR);
+    st.set_r(b, ((s1) as u32), v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `StslFpul`.
+///
+/// Cut: BUS, FPU, REG, STATE, TIME.
+pub(super) fn StslFpul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::StslFpul;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.get(b, regs::FPUL);
+    let v3 = st.r(b, ((s1) as u32));
+    let v4 = b.konst(Width::new(32), 0x4);
+    let v5 = b.bin(BinOp::Sub, v3, v4);
+    st.set_r(b, ((s1) as u32), v5, None);
+    st.write(b, v5, 4, v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `StslFpscr`.
+///
+/// Cut: BUS, FPU, REG, STATE, TIME.
+pub(super) fn StslFpscr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::StslFpscr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.get(b, regs::FPSCR);
+    let v3 = st.r(b, ((s1) as u32));
+    let v4 = b.konst(Width::new(32), 0x4);
+    let v5 = b.bin(BinOp::Sub, v3, v4);
+    st.set_r(b, ((s1) as u32), v5, None);
+    st.write(b, v5, 4, v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `LdsFpul`.
+///
+/// Cut: FPU, REG, STATE, TIME.
+pub(super) fn LdsFpul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LdsFpul;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.r(b, ((s1) as u32));
+    st.set(b, regs::FPUL, v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `LdsFpscr`.
+///
+/// Cut: FPR, FPU, REG, STATE, TIME.
+pub(super) fn LdsFpscr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LdsFpscr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.r(b, ((s1) as u32));
+    let v3 = b.konst(Width::new(32), 0x3fffff);
+    let v4 = b.bin(BinOp::And, v2, v3);
+    let v5 = b.extract(v4, 21, Width::new(1));
+    let v6 = st.get(b, regs::FPSCR);
+    let v7 = b.extract(v6, 21, Width::new(1));
+    let v8 = b.cmp(CmpOp::Ne, v5, v7);
+    let v9 = st.fr(b, 0u32);
+    let v10 = st.xf(b, 0u32);
+    st.set_fr(b, 0u32, v10, Some(v8));
+    st.set_xf(b, 0u32, v9, Some(v8));
+    let v11 = st.fr(b, 1u32);
+    let v12 = st.xf(b, 1u32);
+    st.set_fr(b, 1u32, v12, Some(v8));
+    st.set_xf(b, 1u32, v11, Some(v8));
+    let v13 = st.fr(b, 2u32);
+    let v14 = st.xf(b, 2u32);
+    st.set_fr(b, 2u32, v14, Some(v8));
+    st.set_xf(b, 2u32, v13, Some(v8));
+    let v15 = st.fr(b, 3u32);
+    let v16 = st.xf(b, 3u32);
+    st.set_fr(b, 3u32, v16, Some(v8));
+    st.set_xf(b, 3u32, v15, Some(v8));
+    let v17 = st.fr(b, 4u32);
+    let v18 = st.xf(b, 4u32);
+    st.set_fr(b, 4u32, v18, Some(v8));
+    st.set_xf(b, 4u32, v17, Some(v8));
+    let v19 = st.fr(b, 5u32);
+    let v20 = st.xf(b, 5u32);
+    st.set_fr(b, 5u32, v20, Some(v8));
+    st.set_xf(b, 5u32, v19, Some(v8));
+    let v21 = st.fr(b, 6u32);
+    let v22 = st.xf(b, 6u32);
+    st.set_fr(b, 6u32, v22, Some(v8));
+    st.set_xf(b, 6u32, v21, Some(v8));
+    let v23 = st.fr(b, 7u32);
+    let v24 = st.xf(b, 7u32);
+    st.set_fr(b, 7u32, v24, Some(v8));
+    st.set_xf(b, 7u32, v23, Some(v8));
+    let v25 = st.fr(b, 8u32);
+    let v26 = st.xf(b, 8u32);
+    st.set_fr(b, 8u32, v26, Some(v8));
+    st.set_xf(b, 8u32, v25, Some(v8));
+    let v27 = st.fr(b, 9u32);
+    let v28 = st.xf(b, 9u32);
+    st.set_fr(b, 9u32, v28, Some(v8));
+    st.set_xf(b, 9u32, v27, Some(v8));
+    let v29 = st.fr(b, 10u32);
+    let v30 = st.xf(b, 10u32);
+    st.set_fr(b, 10u32, v30, Some(v8));
+    st.set_xf(b, 10u32, v29, Some(v8));
+    let v31 = st.fr(b, 11u32);
+    let v32 = st.xf(b, 11u32);
+    st.set_fr(b, 11u32, v32, Some(v8));
+    st.set_xf(b, 11u32, v31, Some(v8));
+    let v33 = st.fr(b, 12u32);
+    let v34 = st.xf(b, 12u32);
+    st.set_fr(b, 12u32, v34, Some(v8));
+    st.set_xf(b, 12u32, v33, Some(v8));
+    let v35 = st.fr(b, 13u32);
+    let v36 = st.xf(b, 13u32);
+    st.set_fr(b, 13u32, v36, Some(v8));
+    st.set_xf(b, 13u32, v35, Some(v8));
+    let v37 = st.fr(b, 14u32);
+    let v38 = st.xf(b, 14u32);
+    st.set_fr(b, 14u32, v38, Some(v8));
+    st.set_xf(b, 14u32, v37, Some(v8));
+    let v39 = st.fr(b, 15u32);
+    let v40 = st.xf(b, 15u32);
+    st.set_fr(b, 15u32, v40, Some(v8));
+    st.set_xf(b, 15u32, v39, Some(v8));
+    st.set(b, regs::FPSCR, v4, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `LdslFpul`.
+///
+/// Cut: BUS, FPU, REG, STATE, TIME.
+pub(super) fn LdslFpul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LdslFpul;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.r(b, ((s1) as u32));
+    let v3 = st.read(b, v2, 4, None);
+    let v4 = b.konst(Width::new(32), 0x4);
+    let v5 = b.bin(BinOp::Add, v2, v4);
+    st.set_r(b, ((s1) as u32), v5, None);
+    st.set(b, regs::FPUL, v3, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `LdslFpscr`.
+///
+/// Cut: BUS, FPR, FPU, REG, STATE, TIME.
+pub(super) fn LdslFpscr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LdslFpscr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.r(b, ((s1) as u32));
+    let v3 = st.read(b, v2, 4, None);
+    let v4 = b.konst(Width::new(32), 0x4);
+    let v5 = b.bin(BinOp::Add, v2, v4);
+    st.set_r(b, ((s1) as u32), v5, None);
+    let v6 = b.konst(Width::new(32), 0x3fffff);
+    let v7 = b.bin(BinOp::And, v3, v6);
+    let v8 = b.extract(v7, 21, Width::new(1));
+    let v9 = st.get(b, regs::FPSCR);
+    let v10 = b.extract(v9, 21, Width::new(1));
+    let v11 = b.cmp(CmpOp::Ne, v8, v10);
+    let v12 = st.fr(b, 0u32);
+    let v13 = st.xf(b, 0u32);
+    st.set_fr(b, 0u32, v13, Some(v11));
+    st.set_xf(b, 0u32, v12, Some(v11));
+    let v14 = st.fr(b, 1u32);
+    let v15 = st.xf(b, 1u32);
+    st.set_fr(b, 1u32, v15, Some(v11));
+    st.set_xf(b, 1u32, v14, Some(v11));
+    let v16 = st.fr(b, 2u32);
+    let v17 = st.xf(b, 2u32);
+    st.set_fr(b, 2u32, v17, Some(v11));
+    st.set_xf(b, 2u32, v16, Some(v11));
+    let v18 = st.fr(b, 3u32);
+    let v19 = st.xf(b, 3u32);
+    st.set_fr(b, 3u32, v19, Some(v11));
+    st.set_xf(b, 3u32, v18, Some(v11));
+    let v20 = st.fr(b, 4u32);
+    let v21 = st.xf(b, 4u32);
+    st.set_fr(b, 4u32, v21, Some(v11));
+    st.set_xf(b, 4u32, v20, Some(v11));
+    let v22 = st.fr(b, 5u32);
+    let v23 = st.xf(b, 5u32);
+    st.set_fr(b, 5u32, v23, Some(v11));
+    st.set_xf(b, 5u32, v22, Some(v11));
+    let v24 = st.fr(b, 6u32);
+    let v25 = st.xf(b, 6u32);
+    st.set_fr(b, 6u32, v25, Some(v11));
+    st.set_xf(b, 6u32, v24, Some(v11));
+    let v26 = st.fr(b, 7u32);
+    let v27 = st.xf(b, 7u32);
+    st.set_fr(b, 7u32, v27, Some(v11));
+    st.set_xf(b, 7u32, v26, Some(v11));
+    let v28 = st.fr(b, 8u32);
+    let v29 = st.xf(b, 8u32);
+    st.set_fr(b, 8u32, v29, Some(v11));
+    st.set_xf(b, 8u32, v28, Some(v11));
+    let v30 = st.fr(b, 9u32);
+    let v31 = st.xf(b, 9u32);
+    st.set_fr(b, 9u32, v31, Some(v11));
+    st.set_xf(b, 9u32, v30, Some(v11));
+    let v32 = st.fr(b, 10u32);
+    let v33 = st.xf(b, 10u32);
+    st.set_fr(b, 10u32, v33, Some(v11));
+    st.set_xf(b, 10u32, v32, Some(v11));
+    let v34 = st.fr(b, 11u32);
+    let v35 = st.xf(b, 11u32);
+    st.set_fr(b, 11u32, v35, Some(v11));
+    st.set_xf(b, 11u32, v34, Some(v11));
+    let v36 = st.fr(b, 12u32);
+    let v37 = st.xf(b, 12u32);
+    st.set_fr(b, 12u32, v37, Some(v11));
+    st.set_xf(b, 12u32, v36, Some(v11));
+    let v38 = st.fr(b, 13u32);
+    let v39 = st.xf(b, 13u32);
+    st.set_fr(b, 13u32, v39, Some(v11));
+    st.set_xf(b, 13u32, v38, Some(v11));
+    let v40 = st.fr(b, 14u32);
+    let v41 = st.xf(b, 14u32);
+    st.set_fr(b, 14u32, v41, Some(v11));
+    st.set_xf(b, 14u32, v40, Some(v11));
+    let v42 = st.fr(b, 15u32);
+    let v43 = st.xf(b, 15u32);
+    st.set_fr(b, 15u32, v43, Some(v11));
+    st.set_xf(b, 15u32, v42, Some(v11));
+    st.set(b, regs::FPSCR, v7, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Frchg`.
+///
+/// Cut: FPR, FPU, STATE, TIME.
+pub(super) fn Frchg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Frchg;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fpu_check(b, None);
+    let v1 = st.fr(b, 0u32);
+    let v2 = st.xf(b, 0u32);
+    st.set_fr(b, 0u32, v2, None);
+    st.set_xf(b, 0u32, v1, None);
+    let v3 = st.fr(b, 1u32);
+    let v4 = st.xf(b, 1u32);
+    st.set_fr(b, 1u32, v4, None);
+    st.set_xf(b, 1u32, v3, None);
+    let v5 = st.fr(b, 2u32);
+    let v6 = st.xf(b, 2u32);
+    st.set_fr(b, 2u32, v6, None);
+    st.set_xf(b, 2u32, v5, None);
+    let v7 = st.fr(b, 3u32);
+    let v8 = st.xf(b, 3u32);
+    st.set_fr(b, 3u32, v8, None);
+    st.set_xf(b, 3u32, v7, None);
+    let v9 = st.fr(b, 4u32);
+    let v10 = st.xf(b, 4u32);
+    st.set_fr(b, 4u32, v10, None);
+    st.set_xf(b, 4u32, v9, None);
+    let v11 = st.fr(b, 5u32);
+    let v12 = st.xf(b, 5u32);
+    st.set_fr(b, 5u32, v12, None);
+    st.set_xf(b, 5u32, v11, None);
+    let v13 = st.fr(b, 6u32);
+    let v14 = st.xf(b, 6u32);
+    st.set_fr(b, 6u32, v14, None);
+    st.set_xf(b, 6u32, v13, None);
+    let v15 = st.fr(b, 7u32);
+    let v16 = st.xf(b, 7u32);
+    st.set_fr(b, 7u32, v16, None);
+    st.set_xf(b, 7u32, v15, None);
+    let v17 = st.fr(b, 8u32);
+    let v18 = st.xf(b, 8u32);
+    st.set_fr(b, 8u32, v18, None);
+    st.set_xf(b, 8u32, v17, None);
+    let v19 = st.fr(b, 9u32);
+    let v20 = st.xf(b, 9u32);
+    st.set_fr(b, 9u32, v20, None);
+    st.set_xf(b, 9u32, v19, None);
+    let v21 = st.fr(b, 10u32);
+    let v22 = st.xf(b, 10u32);
+    st.set_fr(b, 10u32, v22, None);
+    st.set_xf(b, 10u32, v21, None);
+    let v23 = st.fr(b, 11u32);
+    let v24 = st.xf(b, 11u32);
+    st.set_fr(b, 11u32, v24, None);
+    st.set_xf(b, 11u32, v23, None);
+    let v25 = st.fr(b, 12u32);
+    let v26 = st.xf(b, 12u32);
+    st.set_fr(b, 12u32, v26, None);
+    st.set_xf(b, 12u32, v25, None);
+    let v27 = st.fr(b, 13u32);
+    let v28 = st.xf(b, 13u32);
+    st.set_fr(b, 13u32, v28, None);
+    st.set_xf(b, 13u32, v27, None);
+    let v29 = st.fr(b, 14u32);
+    let v30 = st.xf(b, 14u32);
+    st.set_fr(b, 14u32, v30, None);
+    st.set_xf(b, 14u32, v29, None);
+    let v31 = st.fr(b, 15u32);
+    let v32 = st.xf(b, 15u32);
+    st.set_fr(b, 15u32, v32, None);
+    st.set_xf(b, 15u32, v31, None);
+    let v33 = st.get(b, regs::FPSCR);
+    let v34 = b.konst(Width::new(32), 0x200000);
+    let v35 = b.bin(BinOp::Xor, v33, v34);
+    st.set(b, regs::FPSCR, v35, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fschg`.
+///
+/// Cut: FPU, STATE, TIME.
+pub(super) fn Fschg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fschg;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    st.fpu_check(b, None);
+    let v1 = st.get(b, regs::FPSCR);
+    let v2 = b.konst(Width::new(32), 0x100000);
+    let v3 = b.bin(BinOp::Xor, v1, v2);
+    st.set(b, regs::FPSCR, v3, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Ftrv`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Ftrv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Ftrv;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 10) & 0x3;
+    st.fpu_check(b, None);
+    let s2: u128 = (s1 << 2) | 0x0u128;
+    let v3 = st.fr(b, ((s2) as u32));
+    let s4: u128 = s2 | 0x1u128;
+    let v5 = st.fr(b, ((s4) as u32));
+    let s6: u128 = s2 | 0x2u128;
+    let v7 = st.fr(b, ((s6) as u32));
+    let s8: u128 = s2 | 0x3u128;
+    let v9 = st.fr(b, ((s8) as u32));
+    let v10 = st.xf(b, 0u32);
+    let s11: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s12: bool = s11 == 0x1u128;
+    let v13 = b.extract(v10, 23, Width::new(8));
+    let v14 = b.konst(Width::new(8), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let v16 = b.konst(Width::new(32), 0x7fffffff);
+    let v17 = b.bin(BinOp::And, v10, v16);
+    let v18 = b.konst(Width::new(32), 0x0);
+    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    let v20 = b.not(v19);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(32), 0x80000000);
+    let v23 = b.bin(BinOp::And, v10, v22);
+    let v25 = b.select(v21, v23, v10);
+    let v27 = if s12 { v25 } else { v10 };
+    let v28 = st.fcvt(b, 0, v27);
+    let s29: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s30: bool = s29 == 0x1u128;
+    let v31 = b.extract(v3, 23, Width::new(8));
+    let v32 = b.konst(Width::new(8), 0x0);
+    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    let v34 = b.konst(Width::new(32), 0x7fffffff);
+    let v35 = b.bin(BinOp::And, v3, v34);
+    let v36 = b.konst(Width::new(32), 0x0);
+    let v37 = b.cmp(CmpOp::Eq, v35, v36);
+    let v38 = b.not(v37);
+    let v39 = b.and(v33, v38);
+    let v40 = b.konst(Width::new(32), 0x80000000);
+    let v41 = b.bin(BinOp::And, v3, v40);
+    let v43 = b.select(v39, v41, v3);
+    let v45 = if s30 { v43 } else { v3 };
+    let v46 = st.fcvt(b, 0, v45);
+    let v47 = st.fp2(b, 2, 64, v28, v46);
+    let v48 = st.xf(b, 4u32);
+    let s49: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s50: bool = s49 == 0x1u128;
+    let v51 = b.extract(v48, 23, Width::new(8));
+    let v52 = b.konst(Width::new(8), 0x0);
+    let v53 = b.cmp(CmpOp::Eq, v51, v52);
+    let v54 = b.konst(Width::new(32), 0x7fffffff);
+    let v55 = b.bin(BinOp::And, v48, v54);
+    let v56 = b.konst(Width::new(32), 0x0);
+    let v57 = b.cmp(CmpOp::Eq, v55, v56);
+    let v58 = b.not(v57);
+    let v59 = b.and(v53, v58);
+    let v60 = b.konst(Width::new(32), 0x80000000);
+    let v61 = b.bin(BinOp::And, v48, v60);
+    let v63 = b.select(v59, v61, v48);
+    let v65 = if s50 { v63 } else { v48 };
+    let v66 = st.fcvt(b, 0, v65);
+    let s67: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s68: bool = s67 == 0x1u128;
+    let v69 = b.extract(v5, 23, Width::new(8));
+    let v70 = b.konst(Width::new(8), 0x0);
+    let v71 = b.cmp(CmpOp::Eq, v69, v70);
+    let v72 = b.konst(Width::new(32), 0x7fffffff);
+    let v73 = b.bin(BinOp::And, v5, v72);
+    let v74 = b.konst(Width::new(32), 0x0);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v76 = b.not(v75);
+    let v77 = b.and(v71, v76);
+    let v78 = b.konst(Width::new(32), 0x80000000);
+    let v79 = b.bin(BinOp::And, v5, v78);
+    let v81 = b.select(v77, v79, v5);
+    let v83 = if s68 { v81 } else { v5 };
+    let v84 = st.fcvt(b, 0, v83);
+    let v85 = st.fp2(b, 2, 64, v66, v84);
+    let v86 = st.xf(b, 8u32);
+    let s87: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s88: bool = s87 == 0x1u128;
+    let v89 = b.extract(v86, 23, Width::new(8));
+    let v90 = b.konst(Width::new(8), 0x0);
+    let v91 = b.cmp(CmpOp::Eq, v89, v90);
+    let v92 = b.konst(Width::new(32), 0x7fffffff);
+    let v93 = b.bin(BinOp::And, v86, v92);
+    let v94 = b.konst(Width::new(32), 0x0);
+    let v95 = b.cmp(CmpOp::Eq, v93, v94);
+    let v96 = b.not(v95);
+    let v97 = b.and(v91, v96);
+    let v98 = b.konst(Width::new(32), 0x80000000);
+    let v99 = b.bin(BinOp::And, v86, v98);
+    let v101 = b.select(v97, v99, v86);
+    let v103 = if s88 { v101 } else { v86 };
+    let v104 = st.fcvt(b, 0, v103);
+    let s105: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s106: bool = s105 == 0x1u128;
+    let v107 = b.extract(v7, 23, Width::new(8));
+    let v108 = b.konst(Width::new(8), 0x0);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v110 = b.konst(Width::new(32), 0x7fffffff);
+    let v111 = b.bin(BinOp::And, v7, v110);
+    let v112 = b.konst(Width::new(32), 0x0);
+    let v113 = b.cmp(CmpOp::Eq, v111, v112);
+    let v114 = b.not(v113);
+    let v115 = b.and(v109, v114);
+    let v116 = b.konst(Width::new(32), 0x80000000);
+    let v117 = b.bin(BinOp::And, v7, v116);
+    let v119 = b.select(v115, v117, v7);
+    let v121 = if s106 { v119 } else { v7 };
+    let v122 = st.fcvt(b, 0, v121);
+    let v123 = st.fp2(b, 2, 64, v104, v122);
+    let v124 = st.xf(b, 12u32);
+    let s125: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s126: bool = s125 == 0x1u128;
+    let v127 = b.extract(v124, 23, Width::new(8));
+    let v128 = b.konst(Width::new(8), 0x0);
+    let v129 = b.cmp(CmpOp::Eq, v127, v128);
+    let v130 = b.konst(Width::new(32), 0x7fffffff);
+    let v131 = b.bin(BinOp::And, v124, v130);
+    let v132 = b.konst(Width::new(32), 0x0);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v133);
+    let v135 = b.and(v129, v134);
+    let v136 = b.konst(Width::new(32), 0x80000000);
+    let v137 = b.bin(BinOp::And, v124, v136);
+    let v139 = b.select(v135, v137, v124);
+    let v141 = if s126 { v139 } else { v124 };
+    let v142 = st.fcvt(b, 0, v141);
+    let s143: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s144: bool = s143 == 0x1u128;
+    let v145 = b.extract(v9, 23, Width::new(8));
+    let v146 = b.konst(Width::new(8), 0x0);
+    let v147 = b.cmp(CmpOp::Eq, v145, v146);
+    let v148 = b.konst(Width::new(32), 0x7fffffff);
+    let v149 = b.bin(BinOp::And, v9, v148);
+    let v150 = b.konst(Width::new(32), 0x0);
+    let v151 = b.cmp(CmpOp::Eq, v149, v150);
+    let v152 = b.not(v151);
+    let v153 = b.and(v147, v152);
+    let v154 = b.konst(Width::new(32), 0x80000000);
+    let v155 = b.bin(BinOp::And, v9, v154);
+    let v157 = b.select(v153, v155, v9);
+    let v159 = if s144 { v157 } else { v9 };
+    let v160 = st.fcvt(b, 0, v159);
+    let v161 = st.fp2(b, 2, 64, v142, v160);
+    let v162 = st.fp2(b, 0, 64, v47, v85);
+    let v163 = st.fp2(b, 0, 64, v162, v123);
+    let v164 = st.fp2(b, 0, 64, v163, v161);
+    let v165 = st.fcvt(b, 1, v164);
+    let v166 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v167 = b.bin(BinOp::And, v164, v166);
+    let v168 = b.zext(v167, Width::W128);
+    let v169 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v170 = b.cmp(CmpOp::Slt, v169, v168);
+    let s172: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s173: bool = s172 == 0x1u128;
+    let v174 = b.extract(v165, 23, Width::new(8));
+    let v175 = b.konst(Width::new(8), 0x0);
+    let v176 = b.cmp(CmpOp::Eq, v174, v175);
+    let v177 = b.konst(Width::new(32), 0x7fffffff);
+    let v178 = b.bin(BinOp::And, v165, v177);
+    let v179 = b.konst(Width::new(32), 0x0);
+    let v180 = b.cmp(CmpOp::Eq, v178, v179);
+    let v181 = b.not(v180);
+    let v182 = b.and(v176, v181);
+    let v184 = b.konst(Width::new(32), 0x80000000);
+    let v185 = b.bin(BinOp::And, v165, v184);
+    let v188 = b.select(v182, v185, v165);
+    let v190 = if s173 { v188 } else { v165 };
+    let v191 = b.konst(Width::new(32), 0x7fbfffff);
+    let v192 = b.select(v170, v191, v190);
+    let v193 = st.xf(b, 1u32);
+    let s194: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s195: bool = s194 == 0x1u128;
+    let v196 = b.extract(v193, 23, Width::new(8));
+    let v197 = b.konst(Width::new(8), 0x0);
+    let v198 = b.cmp(CmpOp::Eq, v196, v197);
+    let v199 = b.konst(Width::new(32), 0x7fffffff);
+    let v200 = b.bin(BinOp::And, v193, v199);
+    let v201 = b.konst(Width::new(32), 0x0);
+    let v202 = b.cmp(CmpOp::Eq, v200, v201);
+    let v203 = b.not(v202);
+    let v204 = b.and(v198, v203);
+    let v205 = b.konst(Width::new(32), 0x80000000);
+    let v206 = b.bin(BinOp::And, v193, v205);
+    let v208 = b.select(v204, v206, v193);
+    let v210 = if s195 { v208 } else { v193 };
+    let v211 = st.fcvt(b, 0, v210);
+    let s212: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s213: bool = s212 == 0x1u128;
+    let v214 = b.extract(v3, 23, Width::new(8));
+    let v215 = b.konst(Width::new(8), 0x0);
+    let v216 = b.cmp(CmpOp::Eq, v214, v215);
+    let v217 = b.konst(Width::new(32), 0x7fffffff);
+    let v218 = b.bin(BinOp::And, v3, v217);
+    let v219 = b.konst(Width::new(32), 0x0);
+    let v220 = b.cmp(CmpOp::Eq, v218, v219);
+    let v221 = b.not(v220);
+    let v222 = b.and(v216, v221);
+    let v223 = b.konst(Width::new(32), 0x80000000);
+    let v224 = b.bin(BinOp::And, v3, v223);
+    let v226 = b.select(v222, v224, v3);
+    let v228 = if s213 { v226 } else { v3 };
+    let v229 = st.fcvt(b, 0, v228);
+    let v230 = st.fp2(b, 2, 64, v211, v229);
+    let v231 = st.xf(b, 5u32);
+    let s232: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s233: bool = s232 == 0x1u128;
+    let v234 = b.extract(v231, 23, Width::new(8));
+    let v235 = b.konst(Width::new(8), 0x0);
+    let v236 = b.cmp(CmpOp::Eq, v234, v235);
+    let v237 = b.konst(Width::new(32), 0x7fffffff);
+    let v238 = b.bin(BinOp::And, v231, v237);
+    let v239 = b.konst(Width::new(32), 0x0);
+    let v240 = b.cmp(CmpOp::Eq, v238, v239);
+    let v241 = b.not(v240);
+    let v242 = b.and(v236, v241);
+    let v243 = b.konst(Width::new(32), 0x80000000);
+    let v244 = b.bin(BinOp::And, v231, v243);
+    let v246 = b.select(v242, v244, v231);
+    let v248 = if s233 { v246 } else { v231 };
+    let v249 = st.fcvt(b, 0, v248);
+    let s250: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s251: bool = s250 == 0x1u128;
+    let v252 = b.extract(v5, 23, Width::new(8));
+    let v253 = b.konst(Width::new(8), 0x0);
+    let v254 = b.cmp(CmpOp::Eq, v252, v253);
+    let v255 = b.konst(Width::new(32), 0x7fffffff);
+    let v256 = b.bin(BinOp::And, v5, v255);
+    let v257 = b.konst(Width::new(32), 0x0);
+    let v258 = b.cmp(CmpOp::Eq, v256, v257);
+    let v259 = b.not(v258);
+    let v260 = b.and(v254, v259);
+    let v261 = b.konst(Width::new(32), 0x80000000);
+    let v262 = b.bin(BinOp::And, v5, v261);
+    let v264 = b.select(v260, v262, v5);
+    let v266 = if s251 { v264 } else { v5 };
+    let v267 = st.fcvt(b, 0, v266);
+    let v268 = st.fp2(b, 2, 64, v249, v267);
+    let v269 = st.xf(b, 9u32);
+    let s270: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s271: bool = s270 == 0x1u128;
+    let v272 = b.extract(v269, 23, Width::new(8));
+    let v273 = b.konst(Width::new(8), 0x0);
+    let v274 = b.cmp(CmpOp::Eq, v272, v273);
+    let v275 = b.konst(Width::new(32), 0x7fffffff);
+    let v276 = b.bin(BinOp::And, v269, v275);
+    let v277 = b.konst(Width::new(32), 0x0);
+    let v278 = b.cmp(CmpOp::Eq, v276, v277);
+    let v279 = b.not(v278);
+    let v280 = b.and(v274, v279);
+    let v281 = b.konst(Width::new(32), 0x80000000);
+    let v282 = b.bin(BinOp::And, v269, v281);
+    let v284 = b.select(v280, v282, v269);
+    let v286 = if s271 { v284 } else { v269 };
+    let v287 = st.fcvt(b, 0, v286);
+    let s288: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s289: bool = s288 == 0x1u128;
+    let v290 = b.extract(v7, 23, Width::new(8));
+    let v291 = b.konst(Width::new(8), 0x0);
+    let v292 = b.cmp(CmpOp::Eq, v290, v291);
+    let v293 = b.konst(Width::new(32), 0x7fffffff);
+    let v294 = b.bin(BinOp::And, v7, v293);
+    let v295 = b.konst(Width::new(32), 0x0);
+    let v296 = b.cmp(CmpOp::Eq, v294, v295);
+    let v297 = b.not(v296);
+    let v298 = b.and(v292, v297);
+    let v299 = b.konst(Width::new(32), 0x80000000);
+    let v300 = b.bin(BinOp::And, v7, v299);
+    let v302 = b.select(v298, v300, v7);
+    let v304 = if s289 { v302 } else { v7 };
+    let v305 = st.fcvt(b, 0, v304);
+    let v306 = st.fp2(b, 2, 64, v287, v305);
+    let v307 = st.xf(b, 13u32);
+    let s308: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s309: bool = s308 == 0x1u128;
+    let v310 = b.extract(v307, 23, Width::new(8));
+    let v311 = b.konst(Width::new(8), 0x0);
+    let v312 = b.cmp(CmpOp::Eq, v310, v311);
+    let v313 = b.konst(Width::new(32), 0x7fffffff);
+    let v314 = b.bin(BinOp::And, v307, v313);
+    let v315 = b.konst(Width::new(32), 0x0);
+    let v316 = b.cmp(CmpOp::Eq, v314, v315);
+    let v317 = b.not(v316);
+    let v318 = b.and(v312, v317);
+    let v319 = b.konst(Width::new(32), 0x80000000);
+    let v320 = b.bin(BinOp::And, v307, v319);
+    let v322 = b.select(v318, v320, v307);
+    let v324 = if s309 { v322 } else { v307 };
+    let v325 = st.fcvt(b, 0, v324);
+    let s326: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s327: bool = s326 == 0x1u128;
+    let v328 = b.extract(v9, 23, Width::new(8));
+    let v329 = b.konst(Width::new(8), 0x0);
+    let v330 = b.cmp(CmpOp::Eq, v328, v329);
+    let v331 = b.konst(Width::new(32), 0x7fffffff);
+    let v332 = b.bin(BinOp::And, v9, v331);
+    let v333 = b.konst(Width::new(32), 0x0);
+    let v334 = b.cmp(CmpOp::Eq, v332, v333);
+    let v335 = b.not(v334);
+    let v336 = b.and(v330, v335);
+    let v337 = b.konst(Width::new(32), 0x80000000);
+    let v338 = b.bin(BinOp::And, v9, v337);
+    let v340 = b.select(v336, v338, v9);
+    let v342 = if s327 { v340 } else { v9 };
+    let v343 = st.fcvt(b, 0, v342);
+    let v344 = st.fp2(b, 2, 64, v325, v343);
+    let v345 = st.fp2(b, 0, 64, v230, v268);
+    let v346 = st.fp2(b, 0, 64, v345, v306);
+    let v347 = st.fp2(b, 0, 64, v346, v344);
+    let v348 = st.fcvt(b, 1, v347);
+    let v349 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v350 = b.bin(BinOp::And, v347, v349);
+    let v351 = b.zext(v350, Width::W128);
+    let v352 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v353 = b.cmp(CmpOp::Slt, v352, v351);
+    let s355: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s356: bool = s355 == 0x1u128;
+    let v357 = b.extract(v348, 23, Width::new(8));
+    let v358 = b.konst(Width::new(8), 0x0);
+    let v359 = b.cmp(CmpOp::Eq, v357, v358);
+    let v360 = b.konst(Width::new(32), 0x7fffffff);
+    let v361 = b.bin(BinOp::And, v348, v360);
+    let v362 = b.konst(Width::new(32), 0x0);
+    let v363 = b.cmp(CmpOp::Eq, v361, v362);
+    let v364 = b.not(v363);
+    let v365 = b.and(v359, v364);
+    let v367 = b.konst(Width::new(32), 0x80000000);
+    let v368 = b.bin(BinOp::And, v348, v367);
+    let v371 = b.select(v365, v368, v348);
+    let v373 = if s356 { v371 } else { v348 };
+    let v374 = b.konst(Width::new(32), 0x7fbfffff);
+    let v375 = b.select(v353, v374, v373);
+    let v376 = st.xf(b, 2u32);
+    let s377: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s378: bool = s377 == 0x1u128;
+    let v379 = b.extract(v376, 23, Width::new(8));
+    let v380 = b.konst(Width::new(8), 0x0);
+    let v381 = b.cmp(CmpOp::Eq, v379, v380);
+    let v382 = b.konst(Width::new(32), 0x7fffffff);
+    let v383 = b.bin(BinOp::And, v376, v382);
+    let v384 = b.konst(Width::new(32), 0x0);
+    let v385 = b.cmp(CmpOp::Eq, v383, v384);
+    let v386 = b.not(v385);
+    let v387 = b.and(v381, v386);
+    let v388 = b.konst(Width::new(32), 0x80000000);
+    let v389 = b.bin(BinOp::And, v376, v388);
+    let v391 = b.select(v387, v389, v376);
+    let v393 = if s378 { v391 } else { v376 };
+    let v394 = st.fcvt(b, 0, v393);
+    let s395: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s396: bool = s395 == 0x1u128;
+    let v397 = b.extract(v3, 23, Width::new(8));
+    let v398 = b.konst(Width::new(8), 0x0);
+    let v399 = b.cmp(CmpOp::Eq, v397, v398);
+    let v400 = b.konst(Width::new(32), 0x7fffffff);
+    let v401 = b.bin(BinOp::And, v3, v400);
+    let v402 = b.konst(Width::new(32), 0x0);
+    let v403 = b.cmp(CmpOp::Eq, v401, v402);
+    let v404 = b.not(v403);
+    let v405 = b.and(v399, v404);
+    let v406 = b.konst(Width::new(32), 0x80000000);
+    let v407 = b.bin(BinOp::And, v3, v406);
+    let v409 = b.select(v405, v407, v3);
+    let v411 = if s396 { v409 } else { v3 };
+    let v412 = st.fcvt(b, 0, v411);
+    let v413 = st.fp2(b, 2, 64, v394, v412);
+    let v414 = st.xf(b, 6u32);
+    let s415: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s416: bool = s415 == 0x1u128;
+    let v417 = b.extract(v414, 23, Width::new(8));
+    let v418 = b.konst(Width::new(8), 0x0);
+    let v419 = b.cmp(CmpOp::Eq, v417, v418);
+    let v420 = b.konst(Width::new(32), 0x7fffffff);
+    let v421 = b.bin(BinOp::And, v414, v420);
+    let v422 = b.konst(Width::new(32), 0x0);
+    let v423 = b.cmp(CmpOp::Eq, v421, v422);
+    let v424 = b.not(v423);
+    let v425 = b.and(v419, v424);
+    let v426 = b.konst(Width::new(32), 0x80000000);
+    let v427 = b.bin(BinOp::And, v414, v426);
+    let v429 = b.select(v425, v427, v414);
+    let v431 = if s416 { v429 } else { v414 };
+    let v432 = st.fcvt(b, 0, v431);
+    let s433: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s434: bool = s433 == 0x1u128;
+    let v435 = b.extract(v5, 23, Width::new(8));
+    let v436 = b.konst(Width::new(8), 0x0);
+    let v437 = b.cmp(CmpOp::Eq, v435, v436);
+    let v438 = b.konst(Width::new(32), 0x7fffffff);
+    let v439 = b.bin(BinOp::And, v5, v438);
+    let v440 = b.konst(Width::new(32), 0x0);
+    let v441 = b.cmp(CmpOp::Eq, v439, v440);
+    let v442 = b.not(v441);
+    let v443 = b.and(v437, v442);
+    let v444 = b.konst(Width::new(32), 0x80000000);
+    let v445 = b.bin(BinOp::And, v5, v444);
+    let v447 = b.select(v443, v445, v5);
+    let v449 = if s434 { v447 } else { v5 };
+    let v450 = st.fcvt(b, 0, v449);
+    let v451 = st.fp2(b, 2, 64, v432, v450);
+    let v452 = st.xf(b, 10u32);
+    let s453: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s454: bool = s453 == 0x1u128;
+    let v455 = b.extract(v452, 23, Width::new(8));
+    let v456 = b.konst(Width::new(8), 0x0);
+    let v457 = b.cmp(CmpOp::Eq, v455, v456);
+    let v458 = b.konst(Width::new(32), 0x7fffffff);
+    let v459 = b.bin(BinOp::And, v452, v458);
+    let v460 = b.konst(Width::new(32), 0x0);
+    let v461 = b.cmp(CmpOp::Eq, v459, v460);
+    let v462 = b.not(v461);
+    let v463 = b.and(v457, v462);
+    let v464 = b.konst(Width::new(32), 0x80000000);
+    let v465 = b.bin(BinOp::And, v452, v464);
+    let v467 = b.select(v463, v465, v452);
+    let v469 = if s454 { v467 } else { v452 };
+    let v470 = st.fcvt(b, 0, v469);
+    let s471: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s472: bool = s471 == 0x1u128;
+    let v473 = b.extract(v7, 23, Width::new(8));
+    let v474 = b.konst(Width::new(8), 0x0);
+    let v475 = b.cmp(CmpOp::Eq, v473, v474);
+    let v476 = b.konst(Width::new(32), 0x7fffffff);
+    let v477 = b.bin(BinOp::And, v7, v476);
+    let v478 = b.konst(Width::new(32), 0x0);
+    let v479 = b.cmp(CmpOp::Eq, v477, v478);
+    let v480 = b.not(v479);
+    let v481 = b.and(v475, v480);
+    let v482 = b.konst(Width::new(32), 0x80000000);
+    let v483 = b.bin(BinOp::And, v7, v482);
+    let v485 = b.select(v481, v483, v7);
+    let v487 = if s472 { v485 } else { v7 };
+    let v488 = st.fcvt(b, 0, v487);
+    let v489 = st.fp2(b, 2, 64, v470, v488);
+    let v490 = st.xf(b, 14u32);
+    let s491: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s492: bool = s491 == 0x1u128;
+    let v493 = b.extract(v490, 23, Width::new(8));
+    let v494 = b.konst(Width::new(8), 0x0);
+    let v495 = b.cmp(CmpOp::Eq, v493, v494);
+    let v496 = b.konst(Width::new(32), 0x7fffffff);
+    let v497 = b.bin(BinOp::And, v490, v496);
+    let v498 = b.konst(Width::new(32), 0x0);
+    let v499 = b.cmp(CmpOp::Eq, v497, v498);
+    let v500 = b.not(v499);
+    let v501 = b.and(v495, v500);
+    let v502 = b.konst(Width::new(32), 0x80000000);
+    let v503 = b.bin(BinOp::And, v490, v502);
+    let v505 = b.select(v501, v503, v490);
+    let v507 = if s492 { v505 } else { v490 };
+    let v508 = st.fcvt(b, 0, v507);
+    let s509: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s510: bool = s509 == 0x1u128;
+    let v511 = b.extract(v9, 23, Width::new(8));
+    let v512 = b.konst(Width::new(8), 0x0);
+    let v513 = b.cmp(CmpOp::Eq, v511, v512);
+    let v514 = b.konst(Width::new(32), 0x7fffffff);
+    let v515 = b.bin(BinOp::And, v9, v514);
+    let v516 = b.konst(Width::new(32), 0x0);
+    let v517 = b.cmp(CmpOp::Eq, v515, v516);
+    let v518 = b.not(v517);
+    let v519 = b.and(v513, v518);
+    let v520 = b.konst(Width::new(32), 0x80000000);
+    let v521 = b.bin(BinOp::And, v9, v520);
+    let v523 = b.select(v519, v521, v9);
+    let v525 = if s510 { v523 } else { v9 };
+    let v526 = st.fcvt(b, 0, v525);
+    let v527 = st.fp2(b, 2, 64, v508, v526);
+    let v528 = st.fp2(b, 0, 64, v413, v451);
+    let v529 = st.fp2(b, 0, 64, v528, v489);
+    let v530 = st.fp2(b, 0, 64, v529, v527);
+    let v531 = st.fcvt(b, 1, v530);
+    let v532 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v533 = b.bin(BinOp::And, v530, v532);
+    let v534 = b.zext(v533, Width::W128);
+    let v535 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v536 = b.cmp(CmpOp::Slt, v535, v534);
+    let s538: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s539: bool = s538 == 0x1u128;
+    let v540 = b.extract(v531, 23, Width::new(8));
+    let v541 = b.konst(Width::new(8), 0x0);
+    let v542 = b.cmp(CmpOp::Eq, v540, v541);
+    let v543 = b.konst(Width::new(32), 0x7fffffff);
+    let v544 = b.bin(BinOp::And, v531, v543);
+    let v545 = b.konst(Width::new(32), 0x0);
+    let v546 = b.cmp(CmpOp::Eq, v544, v545);
+    let v547 = b.not(v546);
+    let v548 = b.and(v542, v547);
+    let v550 = b.konst(Width::new(32), 0x80000000);
+    let v551 = b.bin(BinOp::And, v531, v550);
+    let v554 = b.select(v548, v551, v531);
+    let v556 = if s539 { v554 } else { v531 };
+    let v557 = b.konst(Width::new(32), 0x7fbfffff);
+    let v558 = b.select(v536, v557, v556);
+    let v559 = st.xf(b, 3u32);
+    let s560: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s561: bool = s560 == 0x1u128;
+    let v562 = b.extract(v559, 23, Width::new(8));
+    let v563 = b.konst(Width::new(8), 0x0);
+    let v564 = b.cmp(CmpOp::Eq, v562, v563);
+    let v565 = b.konst(Width::new(32), 0x7fffffff);
+    let v566 = b.bin(BinOp::And, v559, v565);
+    let v567 = b.konst(Width::new(32), 0x0);
+    let v568 = b.cmp(CmpOp::Eq, v566, v567);
+    let v569 = b.not(v568);
+    let v570 = b.and(v564, v569);
+    let v571 = b.konst(Width::new(32), 0x80000000);
+    let v572 = b.bin(BinOp::And, v559, v571);
+    let v574 = b.select(v570, v572, v559);
+    let v576 = if s561 { v574 } else { v559 };
+    let v577 = st.fcvt(b, 0, v576);
+    let s578: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s579: bool = s578 == 0x1u128;
+    let v580 = b.extract(v3, 23, Width::new(8));
+    let v581 = b.konst(Width::new(8), 0x0);
+    let v582 = b.cmp(CmpOp::Eq, v580, v581);
+    let v583 = b.konst(Width::new(32), 0x7fffffff);
+    let v584 = b.bin(BinOp::And, v3, v583);
+    let v585 = b.konst(Width::new(32), 0x0);
+    let v586 = b.cmp(CmpOp::Eq, v584, v585);
+    let v587 = b.not(v586);
+    let v588 = b.and(v582, v587);
+    let v589 = b.konst(Width::new(32), 0x80000000);
+    let v590 = b.bin(BinOp::And, v3, v589);
+    let v592 = b.select(v588, v590, v3);
+    let v594 = if s579 { v592 } else { v3 };
+    let v595 = st.fcvt(b, 0, v594);
+    let v596 = st.fp2(b, 2, 64, v577, v595);
+    let v597 = st.xf(b, 7u32);
+    let s598: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s599: bool = s598 == 0x1u128;
+    let v600 = b.extract(v597, 23, Width::new(8));
+    let v601 = b.konst(Width::new(8), 0x0);
+    let v602 = b.cmp(CmpOp::Eq, v600, v601);
+    let v603 = b.konst(Width::new(32), 0x7fffffff);
+    let v604 = b.bin(BinOp::And, v597, v603);
+    let v605 = b.konst(Width::new(32), 0x0);
+    let v606 = b.cmp(CmpOp::Eq, v604, v605);
+    let v607 = b.not(v606);
+    let v608 = b.and(v602, v607);
+    let v609 = b.konst(Width::new(32), 0x80000000);
+    let v610 = b.bin(BinOp::And, v597, v609);
+    let v612 = b.select(v608, v610, v597);
+    let v614 = if s599 { v612 } else { v597 };
+    let v615 = st.fcvt(b, 0, v614);
+    let s616: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s617: bool = s616 == 0x1u128;
+    let v618 = b.extract(v5, 23, Width::new(8));
+    let v619 = b.konst(Width::new(8), 0x0);
+    let v620 = b.cmp(CmpOp::Eq, v618, v619);
+    let v621 = b.konst(Width::new(32), 0x7fffffff);
+    let v622 = b.bin(BinOp::And, v5, v621);
+    let v623 = b.konst(Width::new(32), 0x0);
+    let v624 = b.cmp(CmpOp::Eq, v622, v623);
+    let v625 = b.not(v624);
+    let v626 = b.and(v620, v625);
+    let v627 = b.konst(Width::new(32), 0x80000000);
+    let v628 = b.bin(BinOp::And, v5, v627);
+    let v630 = b.select(v626, v628, v5);
+    let v632 = if s617 { v630 } else { v5 };
+    let v633 = st.fcvt(b, 0, v632);
+    let v634 = st.fp2(b, 2, 64, v615, v633);
+    let v635 = st.xf(b, 11u32);
+    let s636: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s637: bool = s636 == 0x1u128;
+    let v638 = b.extract(v635, 23, Width::new(8));
+    let v639 = b.konst(Width::new(8), 0x0);
+    let v640 = b.cmp(CmpOp::Eq, v638, v639);
+    let v641 = b.konst(Width::new(32), 0x7fffffff);
+    let v642 = b.bin(BinOp::And, v635, v641);
+    let v643 = b.konst(Width::new(32), 0x0);
+    let v644 = b.cmp(CmpOp::Eq, v642, v643);
+    let v645 = b.not(v644);
+    let v646 = b.and(v640, v645);
+    let v647 = b.konst(Width::new(32), 0x80000000);
+    let v648 = b.bin(BinOp::And, v635, v647);
+    let v650 = b.select(v646, v648, v635);
+    let v652 = if s637 { v650 } else { v635 };
+    let v653 = st.fcvt(b, 0, v652);
+    let s654: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s655: bool = s654 == 0x1u128;
+    let v656 = b.extract(v7, 23, Width::new(8));
+    let v657 = b.konst(Width::new(8), 0x0);
+    let v658 = b.cmp(CmpOp::Eq, v656, v657);
+    let v659 = b.konst(Width::new(32), 0x7fffffff);
+    let v660 = b.bin(BinOp::And, v7, v659);
+    let v661 = b.konst(Width::new(32), 0x0);
+    let v662 = b.cmp(CmpOp::Eq, v660, v661);
+    let v663 = b.not(v662);
+    let v664 = b.and(v658, v663);
+    let v665 = b.konst(Width::new(32), 0x80000000);
+    let v666 = b.bin(BinOp::And, v7, v665);
+    let v668 = b.select(v664, v666, v7);
+    let v670 = if s655 { v668 } else { v7 };
+    let v671 = st.fcvt(b, 0, v670);
+    let v672 = st.fp2(b, 2, 64, v653, v671);
+    let v673 = st.xf(b, 15u32);
+    let s674: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s675: bool = s674 == 0x1u128;
+    let v676 = b.extract(v673, 23, Width::new(8));
+    let v677 = b.konst(Width::new(8), 0x0);
+    let v678 = b.cmp(CmpOp::Eq, v676, v677);
+    let v679 = b.konst(Width::new(32), 0x7fffffff);
+    let v680 = b.bin(BinOp::And, v673, v679);
+    let v681 = b.konst(Width::new(32), 0x0);
+    let v682 = b.cmp(CmpOp::Eq, v680, v681);
+    let v683 = b.not(v682);
+    let v684 = b.and(v678, v683);
+    let v685 = b.konst(Width::new(32), 0x80000000);
+    let v686 = b.bin(BinOp::And, v673, v685);
+    let v688 = b.select(v684, v686, v673);
+    let v690 = if s675 { v688 } else { v673 };
+    let v691 = st.fcvt(b, 0, v690);
+    let s692: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s693: bool = s692 == 0x1u128;
+    let v694 = b.extract(v9, 23, Width::new(8));
+    let v695 = b.konst(Width::new(8), 0x0);
+    let v696 = b.cmp(CmpOp::Eq, v694, v695);
+    let v697 = b.konst(Width::new(32), 0x7fffffff);
+    let v698 = b.bin(BinOp::And, v9, v697);
+    let v699 = b.konst(Width::new(32), 0x0);
+    let v700 = b.cmp(CmpOp::Eq, v698, v699);
+    let v701 = b.not(v700);
+    let v702 = b.and(v696, v701);
+    let v703 = b.konst(Width::new(32), 0x80000000);
+    let v704 = b.bin(BinOp::And, v9, v703);
+    let v706 = b.select(v702, v704, v9);
+    let v708 = if s693 { v706 } else { v9 };
+    let v709 = st.fcvt(b, 0, v708);
+    let v710 = st.fp2(b, 2, 64, v691, v709);
+    let v711 = st.fp2(b, 0, 64, v596, v634);
+    let v712 = st.fp2(b, 0, 64, v711, v672);
+    let v713 = st.fp2(b, 0, 64, v712, v710);
+    let v714 = st.fcvt(b, 1, v713);
+    let v715 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v716 = b.bin(BinOp::And, v713, v715);
+    let v717 = b.zext(v716, Width::W128);
+    let v718 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v719 = b.cmp(CmpOp::Slt, v718, v717);
+    let s721: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s722: bool = s721 == 0x1u128;
+    let v723 = b.extract(v714, 23, Width::new(8));
+    let v724 = b.konst(Width::new(8), 0x0);
+    let v725 = b.cmp(CmpOp::Eq, v723, v724);
+    let v726 = b.konst(Width::new(32), 0x7fffffff);
+    let v727 = b.bin(BinOp::And, v714, v726);
+    let v728 = b.konst(Width::new(32), 0x0);
+    let v729 = b.cmp(CmpOp::Eq, v727, v728);
+    let v730 = b.not(v729);
+    let v731 = b.and(v725, v730);
+    let v733 = b.konst(Width::new(32), 0x80000000);
+    let v734 = b.bin(BinOp::And, v714, v733);
+    let v737 = b.select(v731, v734, v714);
+    let v739 = if s722 { v737 } else { v714 };
+    let v740 = b.konst(Width::new(32), 0x7fbfffff);
+    let v741 = b.select(v719, v740, v739);
+    st.set_fr(b, ((s2) as u32), v192, None);
+    let s742: u128 = s2 | 0x1u128;
+    st.set_fr(b, ((s742) as u32), v375, None);
+    let s743: u128 = s2 | 0x2u128;
+    st.set_fr(b, ((s743) as u32), v558, None);
+    let s744: u128 = s2 | 0x3u128;
+    st.set_fr(b, ((s744) as u32), v741, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fsca`.
+///
+/// Cut: FP, FPR, FPU, STATE, TIME.
+pub(super) fn Fsca(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fsca;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 9) & 0x7;
+    let s2: u128 = (s1 << 1) | 0x0u128;
+    st.fpu_check(b, None);
+    let v3 = st.get(b, regs::FPUL);
+    let v4 = b.konst(Width::new(32), 0x3fff);
+    let v5 = b.bin(BinOp::And, v3, v4);
+    let v6 = st.fcvt(b, 3, v5);
+    let v7 = b.konst(Width::new(64), 0x3f1921fb54442d18);
+    let v8 = st.fp2(b, 2, 64, v6, v7);
+    let v9 = st.fp2(b, 2, 64, v8, v8);
+    let v10 = b.konst(Width::new(64), 0x3ce952c77030ad4a);
+    let v11 = st.fp2(b, 2, 64, v9, v10);
+    let v12 = b.konst(Width::new(64), 0xbd6ae7f3e733b81f);
+    let v13 = st.fp2(b, 0, 64, v12, v11);
+    let v14 = st.fp2(b, 2, 64, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x3de6124613a86d09);
+    let v16 = st.fp2(b, 0, 64, v15, v14);
+    let v17 = st.fp2(b, 2, 64, v9, v16);
+    let v18 = b.konst(Width::new(64), 0xbe5ae64567f544e4);
+    let v19 = st.fp2(b, 0, 64, v18, v17);
+    let v20 = st.fp2(b, 2, 64, v9, v19);
+    let v21 = b.konst(Width::new(64), 0x3ec71de3a556c734);
+    let v22 = st.fp2(b, 0, 64, v21, v20);
+    let v23 = st.fp2(b, 2, 64, v9, v22);
+    let v24 = b.konst(Width::new(64), 0xbf2a01a01a01a01a);
+    let v25 = st.fp2(b, 0, 64, v24, v23);
+    let v26 = st.fp2(b, 2, 64, v9, v25);
+    let v27 = b.konst(Width::new(64), 0x3f81111111111111);
+    let v28 = st.fp2(b, 0, 64, v27, v26);
+    let v29 = st.fp2(b, 2, 64, v9, v28);
+    let v30 = b.konst(Width::new(64), 0xbfc5555555555555);
+    let v31 = st.fp2(b, 0, 64, v30, v29);
+    let v32 = st.fp2(b, 2, 64, v9, v31);
+    let v33 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v34 = st.fp2(b, 0, 64, v33, v32);
+    let v35 = st.fp2(b, 2, 64, v8, v34);
+    let v36 = st.fcvt(b, 1, v35);
+    let v37 = st.fp2(b, 2, 64, v8, v8);
+    let v38 = b.konst(Width::new(64), 0xbca6827863b97d97);
+    let v39 = st.fp2(b, 2, 64, v37, v38);
+    let v40 = b.konst(Width::new(64), 0x3d2ae7f3e733b81f);
+    let v41 = st.fp2(b, 0, 64, v40, v39);
+    let v42 = st.fp2(b, 2, 64, v37, v41);
+    let v43 = b.konst(Width::new(64), 0xbda93974a8c07c9d);
+    let v44 = st.fp2(b, 0, 64, v43, v42);
+    let v45 = st.fp2(b, 2, 64, v37, v44);
+    let v46 = b.konst(Width::new(64), 0x3e21eed8eff8d898);
+    let v47 = st.fp2(b, 0, 64, v46, v45);
+    let v48 = st.fp2(b, 2, 64, v37, v47);
+    let v49 = b.konst(Width::new(64), 0xbe927e4fb7789f5c);
+    let v50 = st.fp2(b, 0, 64, v49, v48);
+    let v51 = st.fp2(b, 2, 64, v37, v50);
+    let v52 = b.konst(Width::new(64), 0x3efa01a01a01a01a);
+    let v53 = st.fp2(b, 0, 64, v52, v51);
+    let v54 = st.fp2(b, 2, 64, v37, v53);
+    let v55 = b.konst(Width::new(64), 0xbf56c16c16c16c17);
+    let v56 = st.fp2(b, 0, 64, v55, v54);
+    let v57 = st.fp2(b, 2, 64, v37, v56);
+    let v58 = b.konst(Width::new(64), 0x3fa5555555555555);
+    let v59 = st.fp2(b, 0, 64, v58, v57);
+    let v60 = st.fp2(b, 2, 64, v37, v59);
+    let v61 = b.konst(Width::new(64), 0xbfe0000000000000);
+    let v62 = st.fp2(b, 0, 64, v61, v60);
+    let v63 = st.fp2(b, 2, 64, v37, v62);
+    let v64 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v65 = st.fp2(b, 0, 64, v64, v63);
+    let v66 = st.fcvt(b, 1, v65);
+    let v67 = b.extract(v3, 14, Width::new(2));
+    let v68 = b.konst(Width::new(2), 0x0);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v71 = b.konst(Width::new(2), 0x1);
+    let v72 = b.cmp(CmpOp::Eq, v67, v71);
+    let v76 = b.konst(Width::new(2), 0x2);
+    let v77 = b.cmp(CmpOp::Eq, v67, v76);
+    let v79 = b.konst(Width::new(32), 0x80000000);
+    let v80 = b.bin(BinOp::Xor, v36, v79);
+    let v83 = b.konst(Width::new(32), 0x80000000);
+    let v84 = b.bin(BinOp::Xor, v66, v83);
+    let v85 = b.select(v77, v80, v84);
+    let v86 = b.select(v72, v66, v85);
+    let v87 = b.select(v69, v36, v86);
+    let v88 = b.konst(Width::new(2), 0x0);
+    let v89 = b.cmp(CmpOp::Eq, v67, v88);
+    let v91 = b.konst(Width::new(2), 0x1);
+    let v92 = b.cmp(CmpOp::Eq, v67, v91);
+    let v94 = b.konst(Width::new(32), 0x80000000);
+    let v95 = b.bin(BinOp::Xor, v36, v94);
+    let v98 = b.konst(Width::new(2), 0x2);
+    let v99 = b.cmp(CmpOp::Eq, v67, v98);
+    let v101 = b.konst(Width::new(32), 0x80000000);
+    let v102 = b.bin(BinOp::Xor, v66, v101);
+    let v105 = b.select(v99, v102, v36);
+    let v106 = b.select(v92, v95, v105);
+    let v107 = b.select(v89, v66, v106);
+    let s108: u128 = s2 & 0xeu128;
+    st.set_fr(b, ((s108) as u32), v87, None);
+    let s109: u128 = s108 | 0x1u128;
+    st.set_fr(b, ((s109) as u32), v107, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fipr`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fipr(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fipr;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 10) & 0x3;
+    let s2: u128 = (w >> 8) & 0x3;
+    st.fpu_check(b, None);
+    let s3: u128 = (s1 << 2) | 0x0u128;
+    let s4: u128 = (s2 << 2) | 0x0u128;
+    let v5 = st.fr(b, ((s3) as u32));
+    let v6 = st.fr(b, ((s4) as u32));
+    let s7: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s8: bool = s7 == 0x1u128;
+    let v9 = b.extract(v5, 23, Width::new(8));
+    let v10 = b.konst(Width::new(8), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.konst(Width::new(32), 0x7fffffff);
+    let v13 = b.bin(BinOp::And, v5, v12);
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let v16 = b.not(v15);
+    let v17 = b.and(v11, v16);
+    let v18 = b.konst(Width::new(32), 0x80000000);
+    let v19 = b.bin(BinOp::And, v5, v18);
+    let v21 = b.select(v17, v19, v5);
+    let v23 = if s8 { v21 } else { v5 };
+    let v24 = st.fcvt(b, 0, v23);
+    let s25: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s26: bool = s25 == 0x1u128;
+    let v27 = b.extract(v6, 23, Width::new(8));
+    let v28 = b.konst(Width::new(8), 0x0);
+    let v29 = b.cmp(CmpOp::Eq, v27, v28);
+    let v30 = b.konst(Width::new(32), 0x7fffffff);
+    let v31 = b.bin(BinOp::And, v6, v30);
+    let v32 = b.konst(Width::new(32), 0x0);
+    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    let v34 = b.not(v33);
+    let v35 = b.and(v29, v34);
+    let v36 = b.konst(Width::new(32), 0x80000000);
+    let v37 = b.bin(BinOp::And, v6, v36);
+    let v39 = b.select(v35, v37, v6);
+    let v41 = if s26 { v39 } else { v6 };
+    let v42 = st.fcvt(b, 0, v41);
+    let v43 = st.fp2(b, 2, 64, v24, v42);
+    let s44: u128 = s3 | 0x1u128;
+    let v45 = st.fr(b, ((s44) as u32));
+    let s46: u128 = s4 | 0x1u128;
+    let v47 = st.fr(b, ((s46) as u32));
+    let s48: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s49: bool = s48 == 0x1u128;
+    let v50 = b.extract(v45, 23, Width::new(8));
+    let v51 = b.konst(Width::new(8), 0x0);
+    let v52 = b.cmp(CmpOp::Eq, v50, v51);
+    let v53 = b.konst(Width::new(32), 0x7fffffff);
+    let v54 = b.bin(BinOp::And, v45, v53);
+    let v55 = b.konst(Width::new(32), 0x0);
+    let v56 = b.cmp(CmpOp::Eq, v54, v55);
+    let v57 = b.not(v56);
+    let v58 = b.and(v52, v57);
+    let v59 = b.konst(Width::new(32), 0x80000000);
+    let v60 = b.bin(BinOp::And, v45, v59);
+    let v62 = b.select(v58, v60, v45);
+    let v64 = if s49 { v62 } else { v45 };
+    let v65 = st.fcvt(b, 0, v64);
+    let s66: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s67: bool = s66 == 0x1u128;
+    let v68 = b.extract(v47, 23, Width::new(8));
+    let v69 = b.konst(Width::new(8), 0x0);
+    let v70 = b.cmp(CmpOp::Eq, v68, v69);
+    let v71 = b.konst(Width::new(32), 0x7fffffff);
+    let v72 = b.bin(BinOp::And, v47, v71);
+    let v73 = b.konst(Width::new(32), 0x0);
+    let v74 = b.cmp(CmpOp::Eq, v72, v73);
+    let v75 = b.not(v74);
+    let v76 = b.and(v70, v75);
+    let v77 = b.konst(Width::new(32), 0x80000000);
+    let v78 = b.bin(BinOp::And, v47, v77);
+    let v80 = b.select(v76, v78, v47);
+    let v82 = if s67 { v80 } else { v47 };
+    let v83 = st.fcvt(b, 0, v82);
+    let v84 = st.fp2(b, 2, 64, v65, v83);
+    let s85: u128 = s3 | 0x2u128;
+    let v86 = st.fr(b, ((s85) as u32));
+    let s87: u128 = s4 | 0x2u128;
+    let v88 = st.fr(b, ((s87) as u32));
+    let s89: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s90: bool = s89 == 0x1u128;
+    let v91 = b.extract(v86, 23, Width::new(8));
+    let v92 = b.konst(Width::new(8), 0x0);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.konst(Width::new(32), 0x7fffffff);
+    let v95 = b.bin(BinOp::And, v86, v94);
+    let v96 = b.konst(Width::new(32), 0x0);
+    let v97 = b.cmp(CmpOp::Eq, v95, v96);
+    let v98 = b.not(v97);
+    let v99 = b.and(v93, v98);
+    let v100 = b.konst(Width::new(32), 0x80000000);
+    let v101 = b.bin(BinOp::And, v86, v100);
+    let v103 = b.select(v99, v101, v86);
+    let v105 = if s90 { v103 } else { v86 };
+    let v106 = st.fcvt(b, 0, v105);
+    let s107: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s108: bool = s107 == 0x1u128;
+    let v109 = b.extract(v88, 23, Width::new(8));
+    let v110 = b.konst(Width::new(8), 0x0);
+    let v111 = b.cmp(CmpOp::Eq, v109, v110);
+    let v112 = b.konst(Width::new(32), 0x7fffffff);
+    let v113 = b.bin(BinOp::And, v88, v112);
+    let v114 = b.konst(Width::new(32), 0x0);
+    let v115 = b.cmp(CmpOp::Eq, v113, v114);
+    let v116 = b.not(v115);
+    let v117 = b.and(v111, v116);
+    let v118 = b.konst(Width::new(32), 0x80000000);
+    let v119 = b.bin(BinOp::And, v88, v118);
+    let v121 = b.select(v117, v119, v88);
+    let v123 = if s108 { v121 } else { v88 };
+    let v124 = st.fcvt(b, 0, v123);
+    let v125 = st.fp2(b, 2, 64, v106, v124);
+    let s126: u128 = s3 | 0x3u128;
+    let v127 = st.fr(b, ((s126) as u32));
+    let s128: u128 = s4 | 0x3u128;
+    let v129 = st.fr(b, ((s128) as u32));
+    let s130: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s131: bool = s130 == 0x1u128;
+    let v132 = b.extract(v127, 23, Width::new(8));
+    let v133 = b.konst(Width::new(8), 0x0);
+    let v134 = b.cmp(CmpOp::Eq, v132, v133);
+    let v135 = b.konst(Width::new(32), 0x7fffffff);
+    let v136 = b.bin(BinOp::And, v127, v135);
+    let v137 = b.konst(Width::new(32), 0x0);
+    let v138 = b.cmp(CmpOp::Eq, v136, v137);
+    let v139 = b.not(v138);
+    let v140 = b.and(v134, v139);
+    let v141 = b.konst(Width::new(32), 0x80000000);
+    let v142 = b.bin(BinOp::And, v127, v141);
+    let v144 = b.select(v140, v142, v127);
+    let v146 = if s131 { v144 } else { v127 };
+    let v147 = st.fcvt(b, 0, v146);
+    let s148: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s149: bool = s148 == 0x1u128;
+    let v150 = b.extract(v129, 23, Width::new(8));
+    let v151 = b.konst(Width::new(8), 0x0);
+    let v152 = b.cmp(CmpOp::Eq, v150, v151);
+    let v153 = b.konst(Width::new(32), 0x7fffffff);
+    let v154 = b.bin(BinOp::And, v129, v153);
+    let v155 = b.konst(Width::new(32), 0x0);
+    let v156 = b.cmp(CmpOp::Eq, v154, v155);
+    let v157 = b.not(v156);
+    let v158 = b.and(v152, v157);
+    let v159 = b.konst(Width::new(32), 0x80000000);
+    let v160 = b.bin(BinOp::And, v129, v159);
+    let v162 = b.select(v158, v160, v129);
+    let v164 = if s149 { v162 } else { v129 };
+    let v165 = st.fcvt(b, 0, v164);
+    let v166 = st.fp2(b, 2, 64, v147, v165);
+    let v167 = st.fp2(b, 0, 64, v43, v84);
+    let v168 = st.fp2(b, 0, 64, v167, v125);
+    let v169 = st.fp2(b, 0, 64, v168, v166);
+    let v170 = st.fcvt(b, 1, v169);
+    let v171 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v172 = b.bin(BinOp::And, v169, v171);
+    let v173 = b.zext(v172, Width::W128);
+    let v174 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v175 = b.cmp(CmpOp::Slt, v174, v173);
+    let s177: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s178: bool = s177 == 0x1u128;
+    let v179 = b.extract(v170, 23, Width::new(8));
+    let v180 = b.konst(Width::new(8), 0x0);
+    let v181 = b.cmp(CmpOp::Eq, v179, v180);
+    let v182 = b.konst(Width::new(32), 0x7fffffff);
+    let v183 = b.bin(BinOp::And, v170, v182);
+    let v184 = b.konst(Width::new(32), 0x0);
+    let v185 = b.cmp(CmpOp::Eq, v183, v184);
+    let v186 = b.not(v185);
+    let v187 = b.and(v181, v186);
+    let v189 = b.konst(Width::new(32), 0x80000000);
+    let v190 = b.bin(BinOp::And, v170, v189);
+    let v193 = b.select(v187, v190, v170);
+    let v195 = if s178 { v193 } else { v170 };
+    let v196 = b.konst(Width::new(32), 0x7fbfffff);
+    let v197 = b.select(v175, v196, v195);
+    let s198: u128 = s3 | 0x3u128;
+    st.set_fr(b, ((s198) as u32), v197, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fcnvsd`.
+///
+/// Cut: FP, FPR, FPU, STATE, TIME.
+pub(super) fn Fcnvsd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fcnvsd;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 9) & 0x7;
+    let s2: u128 = (s1 << 1) | 0x0u128;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let v5 = st.get(b, regs::FPUL);
+    let s6: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s7: bool = s6 == 0x1u128;
+    let v9 = b.extract(v5, 23, Width::new(8));
+    let v10 = b.konst(Width::new(8), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.konst(Width::new(32), 0x7fffffff);
+    let v13 = b.bin(BinOp::And, v5, v12);
+    let v14 = b.konst(Width::new(32), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let v16 = b.not(v15);
+    let v17 = b.and(v11, v16);
+    let v18 = b.konst(Width::new(32), 0x80000000);
+    let v19 = b.bin(BinOp::And, v5, v18);
+    let v21 = b.select(v17, v19, v5);
+    let v24 = if s7 { v21 } else { v5 };
+    let v25 = b.konst(Width::new(32), 0x7fffffff);
+    let v26 = b.bin(BinOp::And, v24, v25);
+    let v27 = b.zext(v26, Width::W128);
+    let v28 = b.konst(Width::new(128), 2139095040u128);
+    let v29 = b.cmp(CmpOp::Slt, v28, v27);
+    let v31 = st.fcvt(b, 0, v24);
+    let v32 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v33 = b.select(v29, v32, v31);
+    let s34: u128 = s2 & 0xeu128;
+    let v35 = b.extract(v33, 32, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s34) as u32), v35, None);
+    }
+    let s36: u128 = s2 | 0x1u128;
+    let v37 = b.extract(v33, 0, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s36) as u32), v37, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fcnvds`.
+///
+/// Cut: FP, FPR, FPU, STATE, TIME.
+pub(super) fn Fcnvds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fcnvds;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 9) & 0x7;
+    let s2: u128 = (s1 << 1) | 0x0u128;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s2 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s2 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let v30 = st.fcvt(b, 1, v29);
+    let v31 = st.fcvt(b, 0, v30);
+    let v32 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v33 = b.bin(BinOp::And, v29, v32);
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v36 = b.bin(BinOp::And, v31, v35);
+    let v37 = b.zext(v36, Width::W128);
+    let v38 = b.cmp(CmpOp::Slt, v34, v37);
+    let v39 = b.konst(Width::new(32), 0x7fffffff);
+    let v40 = b.bin(BinOp::And, v30, v39);
+    let v41 = b.zext(v40, Width::W128);
+    let v42 = b.konst(Width::new(128), 2139095040u128);
+    let v43 = b.cmp(CmpOp::Slt, v42, v41);
+    let s45: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s46: bool = s45 == 0x1u128;
+    let v49 = b.konst(Width::new(32), 0x1);
+    let v50 = b.bin(BinOp::Sub, v30, v49);
+    let v53 = b.select(v38, v50, v30);
+    let v56 = if s46 { v53 } else { v30 };
+    let s57: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s58: bool = s57 == 0x1u128;
+    let v60 = b.extract(v56, 23, Width::new(8));
+    let v61 = b.konst(Width::new(8), 0x0);
+    let v62 = b.cmp(CmpOp::Eq, v60, v61);
+    let v63 = b.konst(Width::new(32), 0x7fffffff);
+    let v64 = b.bin(BinOp::And, v56, v63);
+    let v65 = b.konst(Width::new(32), 0x0);
+    let v66 = b.cmp(CmpOp::Eq, v64, v65);
+    let v67 = b.not(v66);
+    let v68 = b.and(v62, v67);
+    let v70 = b.konst(Width::new(32), 0x80000000);
+    let v71 = b.bin(BinOp::And, v56, v70);
+    let v74 = b.select(v68, v71, v56);
+    let v77 = if s58 { v74 } else { v56 };
+    let v78 = b.konst(Width::new(32), 0x7fbfffff);
+    let v79 = b.select(v43, v78, v77);
+    if s4 {
+        st.set(b, regs::FPUL, v79, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fsts`.
+///
+/// Cut: FPR, FPU, STATE, TIME.
+pub(super) fn Fsts(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fsts;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.get(b, regs::FPUL);
+    st.set_fr(b, ((s1) as u32), v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Flds`.
+///
+/// Cut: FPR, FPU, STATE, TIME.
+pub(super) fn Flds(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Flds;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.fr(b, ((s1) as u32));
+    st.set(b, regs::FPUL, v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Float`.
+///
+/// Cut: FP, FPR, FPU, STATE, TIME.
+pub(super) fn Float(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Float;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let s2: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s3: bool = s2 == 0x1u128;
+    let v4 = st.get(b, regs::FPUL);
+    let v5 = st.fcvt(b, 3, v4);
+    let s6: u128 = s1 & 0xeu128;
+    let v7 = b.extract(v5, 32, Width::new(32));
+    if s3 {
+        st.set_fr(b, ((s6) as u32), v7, None);
+    }
+    let s8: u128 = s1 | 0x1u128;
+    let v9 = b.extract(v5, 0, Width::new(32));
+    if s3 {
+        st.set_fr(b, ((s8) as u32), v9, None);
+    }
+    let s10: bool = !s3;
+    let v11 = st.get(b, regs::FPUL);
+    let v12 = st.fcvt(b, 2, v11);
+    let v13 = st.get(b, regs::FPUL);
+    let v14 = st.fcvt(b, 3, v13);
+    let v15 = st.fcvt(b, 0, v12);
+    let v16 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v17 = b.bin(BinOp::And, v14, v16);
+    let v18 = b.zext(v17, Width::W128);
+    let v19 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v20 = b.bin(BinOp::And, v15, v19);
+    let v21 = b.zext(v20, Width::W128);
+    let v22 = b.cmp(CmpOp::Slt, v18, v21);
+    let v23 = b.konst(Width::new(32), 0x7fffffff);
+    let v24 = b.bin(BinOp::And, v12, v23);
+    let v25 = b.zext(v24, Width::W128);
+    let v26 = b.konst(Width::new(128), 2139095040u128);
+    let v27 = b.cmp(CmpOp::Slt, v26, v25);
+    let s29: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s30: bool = s29 == 0x1u128;
+    let v33 = b.konst(Width::new(32), 0x1);
+    let v34 = b.bin(BinOp::Sub, v12, v33);
+    let v37 = b.select(v22, v34, v12);
+    let v40 = if s30 { v37 } else { v12 };
+    let s41: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s42: bool = s41 == 0x1u128;
+    let v44 = b.extract(v40, 23, Width::new(8));
+    let v45 = b.konst(Width::new(8), 0x0);
+    let v46 = b.cmp(CmpOp::Eq, v44, v45);
+    let v47 = b.konst(Width::new(32), 0x7fffffff);
+    let v48 = b.bin(BinOp::And, v40, v47);
+    let v49 = b.konst(Width::new(32), 0x0);
+    let v50 = b.cmp(CmpOp::Eq, v48, v49);
+    let v51 = b.not(v50);
+    let v52 = b.and(v46, v51);
+    let v54 = b.konst(Width::new(32), 0x80000000);
+    let v55 = b.bin(BinOp::And, v40, v54);
+    let v58 = b.select(v52, v55, v40);
+    let v61 = if s42 { v58 } else { v40 };
+    let v62 = b.konst(Width::new(32), 0x7fbfffff);
+    let v63 = b.select(v27, v62, v61);
+    if s10 {
+        st.set_fr(b, ((s1) as u32), v63, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Ftrc`.
+///
+/// Cut: FP, FPR, FPU, STATE, TIME.
+pub(super) fn Ftrc(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Ftrc;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let s2: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s3: bool = s2 == 0x1u128;
+    let s4: u128 = s1 & 0xeu128;
+    let v5 = st.fr(b, ((s4) as u32));
+    let s6: u128 = s1 | 0x1u128;
+    let v7 = st.fr(b, ((s6) as u32));
+    let v8 = b.concat(v5, v7);
+    let s9: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s10: bool = s9 == 0x1u128;
+    let v12 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v13 = b.bin(BinOp::And, v8, v12);
+    let v14 = b.konst(Width::new(64), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let v16 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v17 = b.bin(BinOp::And, v8, v16);
+    let v18 = b.konst(Width::new(64), 0x0);
+    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    let v20 = b.not(v19);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(64), 0x8000000000000000);
+    let v23 = b.bin(BinOp::And, v8, v22);
+    let v25 = b.select(v21, v23, v8);
+    let v28 = if s10 { v25 } else { v8 };
+    let v30 = st.fr(b, ((s1) as u32));
+    let s31: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s32: bool = s31 == 0x1u128;
+    let v34 = b.extract(v30, 23, Width::new(8));
+    let v35 = b.konst(Width::new(8), 0x0);
+    let v36 = b.cmp(CmpOp::Eq, v34, v35);
+    let v37 = b.konst(Width::new(32), 0x7fffffff);
+    let v38 = b.bin(BinOp::And, v30, v37);
+    let v39 = b.konst(Width::new(32), 0x0);
+    let v40 = b.cmp(CmpOp::Eq, v38, v39);
+    let v41 = b.not(v40);
+    let v42 = b.and(v36, v41);
+    let v43 = b.konst(Width::new(32), 0x80000000);
+    let v44 = b.bin(BinOp::And, v30, v43);
+    let v46 = b.select(v42, v44, v30);
+    let v49 = if s32 { v46 } else { v30 };
+    let v50 = st.fcvt(b, 0, v49);
+    let v51 = if s3 { v28 } else { v50 };
+    let v52 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v53 = b.bin(BinOp::And, v51, v52);
+    let v54 = b.zext(v53, Width::W128);
+    let v55 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v54);
+    let v58 = st.fcvt(b, 4, v51);
+    let v59 = b.konst(Width::new(32), 0x80000000);
+    let v60 = b.select(v56, v59, v58);
+    st.set(b, regs::FPUL, v60, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fneg`.
+///
+/// Cut: FPR, FPU, TIME.
+pub(super) fn Fneg(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fneg;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let s2: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s3: bool = s2 == 0x1u128;
+    let s4: u128 = s1 & 0xeu128;
+    let s6: u128 = if s3 { s4 } else { s1 };
+    let v7 = st.fr(b, ((s6) as u32));
+    let v8 = b.konst(Width::new(32), 0x80000000);
+    let v9 = b.bin(BinOp::Xor, v7, v8);
+    st.set_fr(b, ((s6) as u32), v9, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fabs`.
+///
+/// Cut: FPR, FPU, TIME.
+pub(super) fn Fabs(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fabs;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let s2: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s3: bool = s2 == 0x1u128;
+    let s4: u128 = s1 & 0xeu128;
+    let s6: u128 = if s3 { s4 } else { s1 };
+    let v7 = st.fr(b, ((s6) as u32));
+    let v8 = b.konst(Width::new(32), 0x7fffffff);
+    let v9 = b.bin(BinOp::And, v7, v8);
+    st.set_fr(b, ((s6) as u32), v9, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fsqrt`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fsqrt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fsqrt;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let s2: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s3: bool = s2 == 0x1u128;
+    let s4: u128 = s1 & 0xeu128;
+    let v5 = st.fr(b, ((s4) as u32));
+    let s6: u128 = s1 | 0x1u128;
+    let v7 = st.fr(b, ((s6) as u32));
+    let v8 = b.concat(v5, v7);
+    let s9: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s10: bool = s9 == 0x1u128;
+    let v12 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v13 = b.bin(BinOp::And, v8, v12);
+    let v14 = b.konst(Width::new(64), 0x0);
+    let v15 = b.cmp(CmpOp::Eq, v13, v14);
+    let v16 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v17 = b.bin(BinOp::And, v8, v16);
+    let v18 = b.konst(Width::new(64), 0x0);
+    let v19 = b.cmp(CmpOp::Eq, v17, v18);
+    let v20 = b.not(v19);
+    let v21 = b.and(v15, v20);
+    let v22 = b.konst(Width::new(64), 0x8000000000000000);
+    let v23 = b.bin(BinOp::And, v8, v22);
+    let v25 = b.select(v21, v23, v8);
+    let v28 = if s10 { v25 } else { v8 };
+    let v29 = st.sqrt(b, 64, v28);
+    let v30 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v31 = b.bin(BinOp::And, v28, v30);
+    let v32 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v33 = b.cmp(CmpOp::Eq, v31, v32);
+    let v34 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v35 = b.bin(BinOp::And, v29, v34);
+    let v36 = b.zext(v35, Width::W128);
+    let v37 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v38 = b.cmp(CmpOp::Slt, v37, v36);
+    let v39 = b.or(v33, v38);
+    let v41 = b.konst(Width::new(64), 0x8000000000000000);
+    let v42 = b.bin(BinOp::Xor, v29, v41);
+    let v43 = st.fma(b, 64, v42, v29, v28);
+    let v44 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v45 = b.bin(BinOp::And, v43, v44);
+    let v46 = b.konst(Width::new(64), 0x0);
+    let v47 = b.cmp(CmpOp::Eq, v45, v46);
+    let v48 = b.not(v47);
+    let v49 = b.extract(v43, 63, Width::new(1));
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    let v52 = b.and(v48, v51);
+    let v53 = b.konst(Width::new(1), 0);
+    let v54 = b.select(v39, v53, v52);
+    let v55 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v56 = b.bin(BinOp::And, v29, v55);
+    let v57 = b.zext(v56, Width::W128);
+    let v58 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v59 = b.cmp(CmpOp::Slt, v58, v57);
+    let s61: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s62: bool = s61 == 0x1u128;
+    let v65 = b.konst(Width::new(64), 0x1);
+    let v66 = b.bin(BinOp::Sub, v29, v65);
+    let v69 = b.select(v54, v66, v29);
+    let v72 = if s62 { v69 } else { v29 };
+    let s73: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s74: bool = s73 == 0x1u128;
+    let v76 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v77 = b.bin(BinOp::And, v72, v76);
+    let v78 = b.konst(Width::new(64), 0x0);
+    let v79 = b.cmp(CmpOp::Eq, v77, v78);
+    let v80 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v81 = b.bin(BinOp::And, v72, v80);
+    let v82 = b.konst(Width::new(64), 0x0);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v84 = b.not(v83);
+    let v85 = b.and(v79, v84);
+    let v87 = b.konst(Width::new(64), 0x8000000000000000);
+    let v88 = b.bin(BinOp::And, v72, v87);
+    let v91 = b.select(v85, v88, v72);
+    let v94 = if s74 { v91 } else { v72 };
+    let v95 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v96 = b.select(v59, v95, v94);
+    let s97: u128 = s1 & 0xeu128;
+    let v98 = b.extract(v96, 32, Width::new(32));
+    if s3 {
+        st.set_fr(b, ((s97) as u32), v98, None);
+    }
+    let s99: u128 = s1 | 0x1u128;
+    let v100 = b.extract(v96, 0, Width::new(32));
+    if s3 {
+        st.set_fr(b, ((s99) as u32), v100, None);
+    }
+    let s101: bool = !s3;
+    let v102 = st.fr(b, ((s1) as u32));
+    let s103: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s104: bool = s103 == 0x1u128;
+    let v106 = b.extract(v102, 23, Width::new(8));
+    let v107 = b.konst(Width::new(8), 0x0);
+    let v108 = b.cmp(CmpOp::Eq, v106, v107);
+    let v109 = b.konst(Width::new(32), 0x7fffffff);
+    let v110 = b.bin(BinOp::And, v102, v109);
+    let v111 = b.konst(Width::new(32), 0x0);
+    let v112 = b.cmp(CmpOp::Eq, v110, v111);
+    let v113 = b.not(v112);
+    let v114 = b.and(v108, v113);
+    let v115 = b.konst(Width::new(32), 0x80000000);
+    let v116 = b.bin(BinOp::And, v102, v115);
+    let v118 = b.select(v114, v116, v102);
+    let v121 = if s104 { v118 } else { v102 };
+    let v122 = st.sqrt(b, 32, v121);
+    let v123 = b.konst(Width::new(32), 0x7fffffff);
+    let v124 = b.bin(BinOp::And, v121, v123);
+    let v125 = b.konst(Width::new(32), 0x7f800000);
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.konst(Width::new(32), 0x7fffffff);
+    let v128 = b.bin(BinOp::And, v122, v127);
+    let v129 = b.zext(v128, Width::W128);
+    let v130 = b.konst(Width::new(128), 2139095040u128);
+    let v131 = b.cmp(CmpOp::Slt, v130, v129);
+    let v132 = b.or(v126, v131);
+    let v134 = st.fcvt(b, 0, v121);
+    let v135 = st.fcvt(b, 0, v122);
+    let v136 = st.fcvt(b, 0, v122);
+    let v137 = st.fp2(b, 2, 64, v135, v136);
+    let v138 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v139 = b.bin(BinOp::And, v134, v138);
+    let v140 = b.zext(v139, Width::W128);
+    let v141 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v142 = b.bin(BinOp::And, v137, v141);
+    let v143 = b.zext(v142, Width::W128);
+    let v144 = b.cmp(CmpOp::Slt, v140, v143);
+    let v145 = b.konst(Width::new(1), 0);
+    let v146 = b.select(v132, v145, v144);
+    let v147 = b.konst(Width::new(32), 0x7fffffff);
+    let v148 = b.bin(BinOp::And, v122, v147);
+    let v149 = b.zext(v148, Width::W128);
+    let v150 = b.konst(Width::new(128), 2139095040u128);
+    let v151 = b.cmp(CmpOp::Slt, v150, v149);
+    let s153: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s154: bool = s153 == 0x1u128;
+    let v157 = b.konst(Width::new(32), 0x1);
+    let v158 = b.bin(BinOp::Sub, v122, v157);
+    let v161 = b.select(v146, v158, v122);
+    let v164 = if s154 { v161 } else { v122 };
+    let s165: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s166: bool = s165 == 0x1u128;
+    let v168 = b.extract(v164, 23, Width::new(8));
+    let v169 = b.konst(Width::new(8), 0x0);
+    let v170 = b.cmp(CmpOp::Eq, v168, v169);
+    let v171 = b.konst(Width::new(32), 0x7fffffff);
+    let v172 = b.bin(BinOp::And, v164, v171);
+    let v173 = b.konst(Width::new(32), 0x0);
+    let v174 = b.cmp(CmpOp::Eq, v172, v173);
+    let v175 = b.not(v174);
+    let v176 = b.and(v170, v175);
+    let v178 = b.konst(Width::new(32), 0x80000000);
+    let v179 = b.bin(BinOp::And, v164, v178);
+    let v182 = b.select(v176, v179, v164);
+    let v185 = if s166 { v182 } else { v164 };
+    let v186 = b.konst(Width::new(32), 0x7fbfffff);
+    let v187 = b.select(v151, v186, v185);
+    if s101 {
+        st.set_fr(b, ((s1) as u32), v187, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fsrra`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fsrra(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fsrra;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = st.fr(b, ((s1) as u32));
+    let s3: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let v5 = b.extract(v2, 23, Width::new(8));
+    let v6 = b.konst(Width::new(8), 0x0);
+    let v7 = b.cmp(CmpOp::Eq, v5, v6);
+    let v8 = b.konst(Width::new(32), 0x7fffffff);
+    let v9 = b.bin(BinOp::And, v2, v8);
+    let v10 = b.konst(Width::new(32), 0x0);
+    let v11 = b.cmp(CmpOp::Eq, v9, v10);
+    let v12 = b.not(v11);
+    let v13 = b.and(v7, v12);
+    let v14 = b.konst(Width::new(32), 0x80000000);
+    let v15 = b.bin(BinOp::And, v2, v14);
+    let v17 = b.select(v13, v15, v2);
+    let v19 = if s4 { v17 } else { v2 };
+    let v20 = st.fcvt(b, 0, v19);
+    let v21 = st.sqrt(b, 64, v20);
+    let v22 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v23 = st.fp2(b, 3, 64, v22, v21);
+    let v24 = st.fcvt(b, 1, v23);
+    let v25 = b.konst(Width::new(32), 0x7fffffff);
+    let v26 = b.bin(BinOp::And, v24, v25);
+    let v27 = b.zext(v26, Width::W128);
+    let v28 = b.konst(Width::new(128), 2139095040u128);
+    let v29 = b.cmp(CmpOp::Slt, v28, v27);
+    let s31: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s32: bool = s31 == 0x1u128;
+    let v33 = b.extract(v24, 23, Width::new(8));
+    let v34 = b.konst(Width::new(8), 0x0);
+    let v35 = b.cmp(CmpOp::Eq, v33, v34);
+    let v36 = b.konst(Width::new(32), 0x7fffffff);
+    let v37 = b.bin(BinOp::And, v24, v36);
+    let v38 = b.konst(Width::new(32), 0x0);
+    let v39 = b.cmp(CmpOp::Eq, v37, v38);
+    let v40 = b.not(v39);
+    let v41 = b.and(v35, v40);
+    let v43 = b.konst(Width::new(32), 0x80000000);
+    let v44 = b.bin(BinOp::And, v24, v43);
+    let v47 = b.select(v41, v44, v24);
+    let v49 = if s32 { v47 } else { v24 };
+    let v50 = b.konst(Width::new(32), 0x7fbfffff);
+    let v51 = b.select(v29, v50, v49);
+    st.set_fr(b, ((s1) as u32), v51, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fldi0`.
+///
+/// Cut: FPR, FPU, TIME.
+pub(super) fn Fldi0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fldi0;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = b.konst(Width::new(32), 0x0);
+    st.set_fr(b, ((s1) as u32), v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fldi1`.
+///
+/// Cut: FPR, FPU, TIME.
+pub(super) fn Fldi1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fldi1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    st.fpu_check(b, None);
+    let v2 = b.konst(Width::new(32), 0x3f800000);
+    st.set_fr(b, ((s1) as u32), v2, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fadd`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fadd(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fadd;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = st.fp2(b, 0, 64, v29, v54);
+    let v56 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v57 = b.bin(BinOp::And, v29, v56);
+    let v58 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v59 = b.cmp(CmpOp::Eq, v57, v58);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.or(v59, v63);
+    let v66 = st.fp2(b, 1, 64, v55, v29);
+    let v67 = st.fp2(b, 1, 64, v55, v66);
+    let v68 = st.fp2(b, 1, 64, v29, v67);
+    let v69 = st.fp2(b, 1, 64, v54, v66);
+    let v70 = st.fp2(b, 0, 64, v68, v69);
+    let v71 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v72 = b.bin(BinOp::And, v55, v71);
+    let v73 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v74 = b.cmp(CmpOp::Eq, v72, v73);
+    let v78 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v79 = b.bin(BinOp::And, v70, v78);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.cmp(CmpOp::Eq, v79, v80);
+    let v82 = b.not(v81);
+    let v83 = b.extract(v70, 63, Width::new(1));
+    let v84 = b.extract(v55, 63, Width::new(1));
+    let v85 = b.cmp(CmpOp::Ne, v83, v84);
+    let v86 = b.and(v82, v85);
+    let v87 = b.konst(Width::new(1), 1);
+    let v88 = b.select(v74, v87, v86);
+    let v89 = b.konst(Width::new(1), 0);
+    let v90 = b.select(v64, v89, v88);
+    let v91 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v92 = b.bin(BinOp::And, v55, v91);
+    let v93 = b.zext(v92, Width::W128);
+    let v94 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v95 = b.cmp(CmpOp::Slt, v94, v93);
+    let s97: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s98: bool = s97 == 0x1u128;
+    let v101 = b.konst(Width::new(64), 0x1);
+    let v102 = b.bin(BinOp::Sub, v55, v101);
+    let v105 = b.select(v90, v102, v55);
+    let v108 = if s98 { v105 } else { v55 };
+    let s109: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s110: bool = s109 == 0x1u128;
+    let v112 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v113 = b.bin(BinOp::And, v108, v112);
+    let v114 = b.konst(Width::new(64), 0x0);
+    let v115 = b.cmp(CmpOp::Eq, v113, v114);
+    let v116 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v117 = b.bin(BinOp::And, v108, v116);
+    let v118 = b.konst(Width::new(64), 0x0);
+    let v119 = b.cmp(CmpOp::Eq, v117, v118);
+    let v120 = b.not(v119);
+    let v121 = b.and(v115, v120);
+    let v123 = b.konst(Width::new(64), 0x8000000000000000);
+    let v124 = b.bin(BinOp::And, v108, v123);
+    let v127 = b.select(v121, v124, v108);
+    let v130 = if s110 { v127 } else { v108 };
+    let v131 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v132 = b.select(v95, v131, v130);
+    let s133: u128 = s1 & 0xeu128;
+    let v134 = b.extract(v132, 32, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s133) as u32), v134, None);
+    }
+    let s135: u128 = s1 | 0x1u128;
+    let v136 = b.extract(v132, 0, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s135) as u32), v136, None);
+    }
+    let s137: bool = !s4;
+    let v138 = st.fr(b, ((s1) as u32));
+    let s139: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s140: bool = s139 == 0x1u128;
+    let v142 = b.extract(v138, 23, Width::new(8));
+    let v143 = b.konst(Width::new(8), 0x0);
+    let v144 = b.cmp(CmpOp::Eq, v142, v143);
+    let v145 = b.konst(Width::new(32), 0x7fffffff);
+    let v146 = b.bin(BinOp::And, v138, v145);
+    let v147 = b.konst(Width::new(32), 0x0);
+    let v148 = b.cmp(CmpOp::Eq, v146, v147);
+    let v149 = b.not(v148);
+    let v150 = b.and(v144, v149);
+    let v151 = b.konst(Width::new(32), 0x80000000);
+    let v152 = b.bin(BinOp::And, v138, v151);
+    let v154 = b.select(v150, v152, v138);
+    let v157 = if s140 { v154 } else { v138 };
+    let v158 = st.fr(b, ((s2) as u32));
+    let s159: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s160: bool = s159 == 0x1u128;
+    let v162 = b.extract(v158, 23, Width::new(8));
+    let v163 = b.konst(Width::new(8), 0x0);
+    let v164 = b.cmp(CmpOp::Eq, v162, v163);
+    let v165 = b.konst(Width::new(32), 0x7fffffff);
+    let v166 = b.bin(BinOp::And, v158, v165);
+    let v167 = b.konst(Width::new(32), 0x0);
+    let v168 = b.cmp(CmpOp::Eq, v166, v167);
+    let v169 = b.not(v168);
+    let v170 = b.and(v164, v169);
+    let v171 = b.konst(Width::new(32), 0x80000000);
+    let v172 = b.bin(BinOp::And, v158, v171);
+    let v174 = b.select(v170, v172, v158);
+    let v177 = if s160 { v174 } else { v158 };
+    let v178 = st.fp2(b, 0, 32, v157, v177);
+    let v179 = st.fp2(b, 1, 32, v178, v157);
+    let v180 = st.fp2(b, 1, 32, v178, v179);
+    let v181 = st.fp2(b, 1, 32, v157, v180);
+    let v182 = st.fp2(b, 1, 32, v177, v179);
+    let v183 = st.fp2(b, 0, 32, v181, v182);
+    let v184 = b.konst(Width::new(32), 0x7fffffff);
+    let v185 = b.bin(BinOp::And, v178, v184);
+    let v186 = b.konst(Width::new(32), 0x7f800000);
+    let v187 = b.cmp(CmpOp::Eq, v185, v186);
+    let v188 = b.konst(Width::new(32), 0x7fffffff);
+    let v189 = b.bin(BinOp::And, v157, v188);
+    let v190 = b.konst(Width::new(32), 0x7f800000);
+    let v191 = b.cmp(CmpOp::Eq, v189, v190);
+    let v192 = b.konst(Width::new(32), 0x7fffffff);
+    let v193 = b.bin(BinOp::And, v177, v192);
+    let v194 = b.konst(Width::new(32), 0x7f800000);
+    let v195 = b.cmp(CmpOp::Eq, v193, v194);
+    let v196 = b.or(v191, v195);
+    let v197 = b.not(v196);
+    let v199 = b.konst(Width::new(32), 0x7fffffff);
+    let v200 = b.bin(BinOp::And, v183, v199);
+    let v201 = b.konst(Width::new(32), 0x0);
+    let v202 = b.cmp(CmpOp::Eq, v200, v201);
+    let v203 = b.not(v202);
+    let v204 = b.extract(v183, 31, Width::new(1));
+    let v205 = b.extract(v178, 31, Width::new(1));
+    let v206 = b.cmp(CmpOp::Ne, v204, v205);
+    let v207 = b.and(v203, v206);
+    let v208 = b.select(v187, v197, v207);
+    let v209 = b.konst(Width::new(32), 0x7fffffff);
+    let v210 = b.bin(BinOp::And, v178, v209);
+    let v211 = b.zext(v210, Width::W128);
+    let v212 = b.konst(Width::new(128), 2139095040u128);
+    let v213 = b.cmp(CmpOp::Slt, v212, v211);
+    let s215: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s216: bool = s215 == 0x1u128;
+    let v219 = b.konst(Width::new(32), 0x1);
+    let v220 = b.bin(BinOp::Sub, v178, v219);
+    let v223 = b.select(v208, v220, v178);
+    let v226 = if s216 { v223 } else { v178 };
+    let s227: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s228: bool = s227 == 0x1u128;
+    let v230 = b.extract(v226, 23, Width::new(8));
+    let v231 = b.konst(Width::new(8), 0x0);
+    let v232 = b.cmp(CmpOp::Eq, v230, v231);
+    let v233 = b.konst(Width::new(32), 0x7fffffff);
+    let v234 = b.bin(BinOp::And, v226, v233);
+    let v235 = b.konst(Width::new(32), 0x0);
+    let v236 = b.cmp(CmpOp::Eq, v234, v235);
+    let v237 = b.not(v236);
+    let v238 = b.and(v232, v237);
+    let v240 = b.konst(Width::new(32), 0x80000000);
+    let v241 = b.bin(BinOp::And, v226, v240);
+    let v244 = b.select(v238, v241, v226);
+    let v247 = if s228 { v244 } else { v226 };
+    let v248 = b.konst(Width::new(32), 0x7fbfffff);
+    let v249 = b.select(v213, v248, v247);
+    if s137 {
+        st.set_fr(b, ((s1) as u32), v249, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fsub`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fsub(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fsub;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = st.fp2(b, 1, 64, v29, v54);
+    let v56 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v57 = b.bin(BinOp::And, v29, v56);
+    let v58 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v59 = b.cmp(CmpOp::Eq, v57, v58);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.or(v59, v63);
+    let v66 = b.konst(Width::new(64), 0x8000000000000000);
+    let v67 = b.bin(BinOp::Xor, v54, v66);
+    let v68 = st.fp2(b, 1, 64, v55, v29);
+    let v69 = st.fp2(b, 1, 64, v55, v68);
+    let v70 = st.fp2(b, 1, 64, v29, v69);
+    let v71 = st.fp2(b, 1, 64, v67, v68);
+    let v72 = st.fp2(b, 0, 64, v70, v71);
+    let v73 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v74 = b.bin(BinOp::And, v55, v73);
+    let v75 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v76 = b.cmp(CmpOp::Eq, v74, v75);
+    let v80 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v81 = b.bin(BinOp::And, v72, v80);
+    let v82 = b.konst(Width::new(64), 0x0);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v84 = b.not(v83);
+    let v85 = b.extract(v72, 63, Width::new(1));
+    let v86 = b.extract(v55, 63, Width::new(1));
+    let v87 = b.cmp(CmpOp::Ne, v85, v86);
+    let v88 = b.and(v84, v87);
+    let v89 = b.konst(Width::new(1), 1);
+    let v90 = b.select(v76, v89, v88);
+    let v91 = b.konst(Width::new(1), 0);
+    let v92 = b.select(v64, v91, v90);
+    let v93 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v94 = b.bin(BinOp::And, v55, v93);
+    let v95 = b.zext(v94, Width::W128);
+    let v96 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v97 = b.cmp(CmpOp::Slt, v96, v95);
+    let s99: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s100: bool = s99 == 0x1u128;
+    let v103 = b.konst(Width::new(64), 0x1);
+    let v104 = b.bin(BinOp::Sub, v55, v103);
+    let v107 = b.select(v92, v104, v55);
+    let v110 = if s100 { v107 } else { v55 };
+    let s111: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s112: bool = s111 == 0x1u128;
+    let v114 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v115 = b.bin(BinOp::And, v110, v114);
+    let v116 = b.konst(Width::new(64), 0x0);
+    let v117 = b.cmp(CmpOp::Eq, v115, v116);
+    let v118 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v119 = b.bin(BinOp::And, v110, v118);
+    let v120 = b.konst(Width::new(64), 0x0);
+    let v121 = b.cmp(CmpOp::Eq, v119, v120);
+    let v122 = b.not(v121);
+    let v123 = b.and(v117, v122);
+    let v125 = b.konst(Width::new(64), 0x8000000000000000);
+    let v126 = b.bin(BinOp::And, v110, v125);
+    let v129 = b.select(v123, v126, v110);
+    let v132 = if s112 { v129 } else { v110 };
+    let v133 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v134 = b.select(v97, v133, v132);
+    let s135: u128 = s1 & 0xeu128;
+    let v136 = b.extract(v134, 32, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s135) as u32), v136, None);
+    }
+    let s137: u128 = s1 | 0x1u128;
+    let v138 = b.extract(v134, 0, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s137) as u32), v138, None);
+    }
+    let s139: bool = !s4;
+    let v140 = st.fr(b, ((s1) as u32));
+    let s141: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s142: bool = s141 == 0x1u128;
+    let v144 = b.extract(v140, 23, Width::new(8));
+    let v145 = b.konst(Width::new(8), 0x0);
+    let v146 = b.cmp(CmpOp::Eq, v144, v145);
+    let v147 = b.konst(Width::new(32), 0x7fffffff);
+    let v148 = b.bin(BinOp::And, v140, v147);
+    let v149 = b.konst(Width::new(32), 0x0);
+    let v150 = b.cmp(CmpOp::Eq, v148, v149);
+    let v151 = b.not(v150);
+    let v152 = b.and(v146, v151);
+    let v153 = b.konst(Width::new(32), 0x80000000);
+    let v154 = b.bin(BinOp::And, v140, v153);
+    let v156 = b.select(v152, v154, v140);
+    let v159 = if s142 { v156 } else { v140 };
+    let v160 = st.fr(b, ((s2) as u32));
+    let s161: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s162: bool = s161 == 0x1u128;
+    let v164 = b.extract(v160, 23, Width::new(8));
+    let v165 = b.konst(Width::new(8), 0x0);
+    let v166 = b.cmp(CmpOp::Eq, v164, v165);
+    let v167 = b.konst(Width::new(32), 0x7fffffff);
+    let v168 = b.bin(BinOp::And, v160, v167);
+    let v169 = b.konst(Width::new(32), 0x0);
+    let v170 = b.cmp(CmpOp::Eq, v168, v169);
+    let v171 = b.not(v170);
+    let v172 = b.and(v166, v171);
+    let v173 = b.konst(Width::new(32), 0x80000000);
+    let v174 = b.bin(BinOp::And, v160, v173);
+    let v176 = b.select(v172, v174, v160);
+    let v179 = if s162 { v176 } else { v160 };
+    let v180 = st.fp2(b, 1, 32, v159, v179);
+    let v181 = b.konst(Width::new(32), 0x80000000);
+    let v182 = b.bin(BinOp::Xor, v179, v181);
+    let v183 = st.fp2(b, 1, 32, v180, v159);
+    let v184 = st.fp2(b, 1, 32, v180, v183);
+    let v185 = st.fp2(b, 1, 32, v159, v184);
+    let v186 = st.fp2(b, 1, 32, v182, v183);
+    let v187 = st.fp2(b, 0, 32, v185, v186);
+    let v188 = b.konst(Width::new(32), 0x7fffffff);
+    let v189 = b.bin(BinOp::And, v180, v188);
+    let v190 = b.konst(Width::new(32), 0x7f800000);
+    let v191 = b.cmp(CmpOp::Eq, v189, v190);
+    let v192 = b.konst(Width::new(32), 0x7fffffff);
+    let v193 = b.bin(BinOp::And, v159, v192);
+    let v194 = b.konst(Width::new(32), 0x7f800000);
+    let v195 = b.cmp(CmpOp::Eq, v193, v194);
+    let v196 = b.konst(Width::new(32), 0x7fffffff);
+    let v197 = b.bin(BinOp::And, v182, v196);
+    let v198 = b.konst(Width::new(32), 0x7f800000);
+    let v199 = b.cmp(CmpOp::Eq, v197, v198);
+    let v200 = b.or(v195, v199);
+    let v201 = b.not(v200);
+    let v203 = b.konst(Width::new(32), 0x7fffffff);
+    let v204 = b.bin(BinOp::And, v187, v203);
+    let v205 = b.konst(Width::new(32), 0x0);
+    let v206 = b.cmp(CmpOp::Eq, v204, v205);
+    let v207 = b.not(v206);
+    let v208 = b.extract(v187, 31, Width::new(1));
+    let v209 = b.extract(v180, 31, Width::new(1));
+    let v210 = b.cmp(CmpOp::Ne, v208, v209);
+    let v211 = b.and(v207, v210);
+    let v212 = b.select(v191, v201, v211);
+    let v213 = b.konst(Width::new(32), 0x7fffffff);
+    let v214 = b.bin(BinOp::And, v180, v213);
+    let v215 = b.zext(v214, Width::W128);
+    let v216 = b.konst(Width::new(128), 2139095040u128);
+    let v217 = b.cmp(CmpOp::Slt, v216, v215);
+    let s219: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s220: bool = s219 == 0x1u128;
+    let v223 = b.konst(Width::new(32), 0x1);
+    let v224 = b.bin(BinOp::Sub, v180, v223);
+    let v227 = b.select(v212, v224, v180);
+    let v230 = if s220 { v227 } else { v180 };
+    let s231: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s232: bool = s231 == 0x1u128;
+    let v234 = b.extract(v230, 23, Width::new(8));
+    let v235 = b.konst(Width::new(8), 0x0);
+    let v236 = b.cmp(CmpOp::Eq, v234, v235);
+    let v237 = b.konst(Width::new(32), 0x7fffffff);
+    let v238 = b.bin(BinOp::And, v230, v237);
+    let v239 = b.konst(Width::new(32), 0x0);
+    let v240 = b.cmp(CmpOp::Eq, v238, v239);
+    let v241 = b.not(v240);
+    let v242 = b.and(v236, v241);
+    let v244 = b.konst(Width::new(32), 0x80000000);
+    let v245 = b.bin(BinOp::And, v230, v244);
+    let v248 = b.select(v242, v245, v230);
+    let v251 = if s232 { v248 } else { v230 };
+    let v252 = b.konst(Width::new(32), 0x7fbfffff);
+    let v253 = b.select(v217, v252, v251);
+    if s139 {
+        st.set_fr(b, ((s1) as u32), v253, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fmul`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fmul(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fmul;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = st.fp2(b, 2, 64, v29, v54);
+    let v56 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v57 = b.bin(BinOp::And, v29, v56);
+    let v58 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v59 = b.cmp(CmpOp::Eq, v57, v58);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.or(v59, v63);
+    let v66 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v67 = b.bin(BinOp::And, v55, v66);
+    let v68 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v73 = b.konst(Width::new(64), 0x8000000000000000);
+    let v74 = b.bin(BinOp::Xor, v55, v73);
+    let v75 = st.fma(b, 64, v29, v54, v74);
+    let v76 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v77 = b.bin(BinOp::And, v75, v76);
+    let v78 = b.konst(Width::new(64), 0x0);
+    let v79 = b.cmp(CmpOp::Eq, v77, v78);
+    let v80 = b.not(v79);
+    let v81 = b.extract(v75, 63, Width::new(1));
+    let v82 = b.extract(v55, 63, Width::new(1));
+    let v83 = b.cmp(CmpOp::Ne, v81, v82);
+    let v84 = b.and(v80, v83);
+    let v85 = b.konst(Width::new(1), 1);
+    let v86 = b.select(v69, v85, v84);
+    let v87 = b.konst(Width::new(1), 0);
+    let v88 = b.select(v64, v87, v86);
+    let v89 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v90 = b.bin(BinOp::And, v55, v89);
+    let v91 = b.zext(v90, Width::W128);
+    let v92 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v93 = b.cmp(CmpOp::Slt, v92, v91);
+    let s95: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s96: bool = s95 == 0x1u128;
+    let v99 = b.konst(Width::new(64), 0x1);
+    let v100 = b.bin(BinOp::Sub, v55, v99);
+    let v103 = b.select(v88, v100, v55);
+    let v106 = if s96 { v103 } else { v55 };
+    let s107: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s108: bool = s107 == 0x1u128;
+    let v110 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v111 = b.bin(BinOp::And, v106, v110);
+    let v112 = b.konst(Width::new(64), 0x0);
+    let v113 = b.cmp(CmpOp::Eq, v111, v112);
+    let v114 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v115 = b.bin(BinOp::And, v106, v114);
+    let v116 = b.konst(Width::new(64), 0x0);
+    let v117 = b.cmp(CmpOp::Eq, v115, v116);
+    let v118 = b.not(v117);
+    let v119 = b.and(v113, v118);
+    let v121 = b.konst(Width::new(64), 0x8000000000000000);
+    let v122 = b.bin(BinOp::And, v106, v121);
+    let v125 = b.select(v119, v122, v106);
+    let v128 = if s108 { v125 } else { v106 };
+    let v129 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v130 = b.select(v93, v129, v128);
+    let s131: u128 = s1 & 0xeu128;
+    let v132 = b.extract(v130, 32, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s131) as u32), v132, None);
+    }
+    let s133: u128 = s1 | 0x1u128;
+    let v134 = b.extract(v130, 0, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s133) as u32), v134, None);
+    }
+    let s135: bool = !s4;
+    let v136 = st.fr(b, ((s1) as u32));
+    let s137: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s138: bool = s137 == 0x1u128;
+    let v140 = b.extract(v136, 23, Width::new(8));
+    let v141 = b.konst(Width::new(8), 0x0);
+    let v142 = b.cmp(CmpOp::Eq, v140, v141);
+    let v143 = b.konst(Width::new(32), 0x7fffffff);
+    let v144 = b.bin(BinOp::And, v136, v143);
+    let v145 = b.konst(Width::new(32), 0x0);
+    let v146 = b.cmp(CmpOp::Eq, v144, v145);
+    let v147 = b.not(v146);
+    let v148 = b.and(v142, v147);
+    let v149 = b.konst(Width::new(32), 0x80000000);
+    let v150 = b.bin(BinOp::And, v136, v149);
+    let v152 = b.select(v148, v150, v136);
+    let v155 = if s138 { v152 } else { v136 };
+    let v156 = st.fr(b, ((s2) as u32));
+    let s157: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s158: bool = s157 == 0x1u128;
+    let v160 = b.extract(v156, 23, Width::new(8));
+    let v161 = b.konst(Width::new(8), 0x0);
+    let v162 = b.cmp(CmpOp::Eq, v160, v161);
+    let v163 = b.konst(Width::new(32), 0x7fffffff);
+    let v164 = b.bin(BinOp::And, v156, v163);
+    let v165 = b.konst(Width::new(32), 0x0);
+    let v166 = b.cmp(CmpOp::Eq, v164, v165);
+    let v167 = b.not(v166);
+    let v168 = b.and(v162, v167);
+    let v169 = b.konst(Width::new(32), 0x80000000);
+    let v170 = b.bin(BinOp::And, v156, v169);
+    let v172 = b.select(v168, v170, v156);
+    let v175 = if s158 { v172 } else { v156 };
+    let v176 = st.fp2(b, 2, 32, v155, v175);
+    let v177 = st.fcvt(b, 0, v155);
+    let v178 = st.fcvt(b, 0, v175);
+    let v179 = st.fp2(b, 2, 64, v177, v178);
+    let v180 = st.fcvt(b, 0, v176);
+    let v181 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v182 = b.bin(BinOp::And, v179, v181);
+    let v183 = b.zext(v182, Width::W128);
+    let v184 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v185 = b.bin(BinOp::And, v180, v184);
+    let v186 = b.zext(v185, Width::W128);
+    let v187 = b.cmp(CmpOp::Slt, v183, v186);
+    let v188 = b.konst(Width::new(32), 0x7fffffff);
+    let v189 = b.bin(BinOp::And, v176, v188);
+    let v190 = b.zext(v189, Width::W128);
+    let v191 = b.konst(Width::new(128), 2139095040u128);
+    let v192 = b.cmp(CmpOp::Slt, v191, v190);
+    let s194: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s195: bool = s194 == 0x1u128;
+    let v198 = b.konst(Width::new(32), 0x1);
+    let v199 = b.bin(BinOp::Sub, v176, v198);
+    let v202 = b.select(v187, v199, v176);
+    let v205 = if s195 { v202 } else { v176 };
+    let s206: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s207: bool = s206 == 0x1u128;
+    let v209 = b.extract(v205, 23, Width::new(8));
+    let v210 = b.konst(Width::new(8), 0x0);
+    let v211 = b.cmp(CmpOp::Eq, v209, v210);
+    let v212 = b.konst(Width::new(32), 0x7fffffff);
+    let v213 = b.bin(BinOp::And, v205, v212);
+    let v214 = b.konst(Width::new(32), 0x0);
+    let v215 = b.cmp(CmpOp::Eq, v213, v214);
+    let v216 = b.not(v215);
+    let v217 = b.and(v211, v216);
+    let v219 = b.konst(Width::new(32), 0x80000000);
+    let v220 = b.bin(BinOp::And, v205, v219);
+    let v223 = b.select(v217, v220, v205);
+    let v226 = if s207 { v223 } else { v205 };
+    let v227 = b.konst(Width::new(32), 0x7fbfffff);
+    let v228 = b.select(v192, v227, v226);
+    if s135 {
+        st.set_fr(b, ((s1) as u32), v228, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fdiv`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fdiv(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fdiv;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = st.fp2(b, 3, 64, v29, v54);
+    let v56 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v57 = b.bin(BinOp::And, v29, v56);
+    let v58 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v59 = b.cmp(CmpOp::Eq, v57, v58);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v63 = b.cmp(CmpOp::Eq, v61, v62);
+    let v64 = b.or(v59, v63);
+    let v66 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v67 = b.bin(BinOp::And, v54, v66);
+    let v68 = b.konst(Width::new(64), 0x0);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v73 = b.konst(Width::new(64), 0x8000000000000000);
+    let v74 = b.bin(BinOp::Xor, v55, v73);
+    let v75 = st.fma(b, 64, v74, v54, v29);
+    let v76 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v77 = b.bin(BinOp::And, v75, v76);
+    let v78 = b.konst(Width::new(64), 0x0);
+    let v79 = b.cmp(CmpOp::Eq, v77, v78);
+    let v80 = b.not(v79);
+    let v81 = b.extract(v75, 63, Width::new(1));
+    let v82 = b.extract(v29, 63, Width::new(1));
+    let v83 = b.cmp(CmpOp::Ne, v81, v82);
+    let v84 = b.and(v80, v83);
+    let v85 = b.konst(Width::new(1), 0);
+    let v86 = b.select(v69, v85, v84);
+    let v87 = b.konst(Width::new(1), 0);
+    let v88 = b.select(v64, v87, v86);
+    let v89 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v90 = b.bin(BinOp::And, v55, v89);
+    let v91 = b.zext(v90, Width::W128);
+    let v92 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v93 = b.cmp(CmpOp::Slt, v92, v91);
+    let s95: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s96: bool = s95 == 0x1u128;
+    let v99 = b.konst(Width::new(64), 0x1);
+    let v100 = b.bin(BinOp::Sub, v55, v99);
+    let v103 = b.select(v88, v100, v55);
+    let v106 = if s96 { v103 } else { v55 };
+    let s107: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s108: bool = s107 == 0x1u128;
+    let v110 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v111 = b.bin(BinOp::And, v106, v110);
+    let v112 = b.konst(Width::new(64), 0x0);
+    let v113 = b.cmp(CmpOp::Eq, v111, v112);
+    let v114 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v115 = b.bin(BinOp::And, v106, v114);
+    let v116 = b.konst(Width::new(64), 0x0);
+    let v117 = b.cmp(CmpOp::Eq, v115, v116);
+    let v118 = b.not(v117);
+    let v119 = b.and(v113, v118);
+    let v121 = b.konst(Width::new(64), 0x8000000000000000);
+    let v122 = b.bin(BinOp::And, v106, v121);
+    let v125 = b.select(v119, v122, v106);
+    let v128 = if s108 { v125 } else { v106 };
+    let v129 = b.konst(Width::new(64), 0x7ff7ffffffffffff);
+    let v130 = b.select(v93, v129, v128);
+    let s131: u128 = s1 & 0xeu128;
+    let v132 = b.extract(v130, 32, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s131) as u32), v132, None);
+    }
+    let s133: u128 = s1 | 0x1u128;
+    let v134 = b.extract(v130, 0, Width::new(32));
+    if s4 {
+        st.set_fr(b, ((s133) as u32), v134, None);
+    }
+    let s135: bool = !s4;
+    let v136 = st.fr(b, ((s1) as u32));
+    let s137: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s138: bool = s137 == 0x1u128;
+    let v140 = b.extract(v136, 23, Width::new(8));
+    let v141 = b.konst(Width::new(8), 0x0);
+    let v142 = b.cmp(CmpOp::Eq, v140, v141);
+    let v143 = b.konst(Width::new(32), 0x7fffffff);
+    let v144 = b.bin(BinOp::And, v136, v143);
+    let v145 = b.konst(Width::new(32), 0x0);
+    let v146 = b.cmp(CmpOp::Eq, v144, v145);
+    let v147 = b.not(v146);
+    let v148 = b.and(v142, v147);
+    let v149 = b.konst(Width::new(32), 0x80000000);
+    let v150 = b.bin(BinOp::And, v136, v149);
+    let v152 = b.select(v148, v150, v136);
+    let v155 = if s138 { v152 } else { v136 };
+    let v156 = st.fr(b, ((s2) as u32));
+    let s157: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s158: bool = s157 == 0x1u128;
+    let v160 = b.extract(v156, 23, Width::new(8));
+    let v161 = b.konst(Width::new(8), 0x0);
+    let v162 = b.cmp(CmpOp::Eq, v160, v161);
+    let v163 = b.konst(Width::new(32), 0x7fffffff);
+    let v164 = b.bin(BinOp::And, v156, v163);
+    let v165 = b.konst(Width::new(32), 0x0);
+    let v166 = b.cmp(CmpOp::Eq, v164, v165);
+    let v167 = b.not(v166);
+    let v168 = b.and(v162, v167);
+    let v169 = b.konst(Width::new(32), 0x80000000);
+    let v170 = b.bin(BinOp::And, v156, v169);
+    let v172 = b.select(v168, v170, v156);
+    let v175 = if s158 { v172 } else { v156 };
+    let v176 = st.fp2(b, 3, 32, v155, v175);
+    let v177 = b.konst(Width::new(32), 0x7fffffff);
+    let v178 = b.bin(BinOp::And, v175, v177);
+    let v179 = b.konst(Width::new(32), 0x0);
+    let v180 = b.cmp(CmpOp::Eq, v178, v179);
+    let v181 = b.konst(Width::new(32), 0x7fffffff);
+    let v182 = b.bin(BinOp::And, v175, v181);
+    let v183 = b.konst(Width::new(32), 0x7f800000);
+    let v184 = b.cmp(CmpOp::Eq, v182, v183);
+    let v185 = b.konst(Width::new(32), 0x7fffffff);
+    let v186 = b.bin(BinOp::And, v155, v185);
+    let v187 = b.konst(Width::new(32), 0x7f800000);
+    let v188 = b.cmp(CmpOp::Eq, v186, v187);
+    let v189 = b.or(v184, v188);
+    let v190 = b.or(v180, v189);
+    let v192 = st.fcvt(b, 0, v155);
+    let v193 = st.fcvt(b, 0, v176);
+    let v194 = st.fcvt(b, 0, v175);
+    let v195 = st.fp2(b, 2, 64, v193, v194);
+    let v196 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v197 = b.bin(BinOp::And, v192, v196);
+    let v198 = b.zext(v197, Width::W128);
+    let v199 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v200 = b.bin(BinOp::And, v195, v199);
+    let v201 = b.zext(v200, Width::W128);
+    let v202 = b.cmp(CmpOp::Slt, v198, v201);
+    let v203 = b.konst(Width::new(1), 0);
+    let v204 = b.select(v190, v203, v202);
+    let v205 = b.konst(Width::new(32), 0x7fffffff);
+    let v206 = b.bin(BinOp::And, v176, v205);
+    let v207 = b.zext(v206, Width::W128);
+    let v208 = b.konst(Width::new(128), 2139095040u128);
+    let v209 = b.cmp(CmpOp::Slt, v208, v207);
+    let s211: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s212: bool = s211 == 0x1u128;
+    let v215 = b.konst(Width::new(32), 0x1);
+    let v216 = b.bin(BinOp::Sub, v176, v215);
+    let v219 = b.select(v204, v216, v176);
+    let v222 = if s212 { v219 } else { v176 };
+    let s223: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s224: bool = s223 == 0x1u128;
+    let v226 = b.extract(v222, 23, Width::new(8));
+    let v227 = b.konst(Width::new(8), 0x0);
+    let v228 = b.cmp(CmpOp::Eq, v226, v227);
+    let v229 = b.konst(Width::new(32), 0x7fffffff);
+    let v230 = b.bin(BinOp::And, v222, v229);
+    let v231 = b.konst(Width::new(32), 0x0);
+    let v232 = b.cmp(CmpOp::Eq, v230, v231);
+    let v233 = b.not(v232);
+    let v234 = b.and(v228, v233);
+    let v236 = b.konst(Width::new(32), 0x80000000);
+    let v237 = b.bin(BinOp::And, v222, v236);
+    let v240 = b.select(v234, v237, v222);
+    let v243 = if s224 { v240 } else { v222 };
+    let v244 = b.konst(Width::new(32), 0x7fbfffff);
+    let v245 = b.select(v209, v244, v243);
+    if s135 {
+        st.set_fr(b, ((s1) as u32), v245, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FcmpEq`.
+///
+/// Cut: FPR, FPU, STATE, TIME.
+pub(super) fn FcmpEq(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FcmpEq;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v56 = b.bin(BinOp::And, v29, v55);
+    let v57 = b.zext(v56, Width::W128);
+    let v58 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v59 = b.cmp(CmpOp::Slt, v58, v57);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.zext(v61, Width::W128);
+    let v63 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v64 = b.cmp(CmpOp::Slt, v63, v62);
+    let v65 = b.or(v59, v64);
+    let v66 = b.not(v65);
+    let v67 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v68 = b.bin(BinOp::And, v29, v67);
+    let v69 = b.konst(Width::new(64), 0x0);
+    let v70 = b.cmp(CmpOp::Eq, v68, v69);
+    let v72 = b.extract(v29, 63, Width::new(1));
+    let v73 = b.konst(Width::new(1), 0x1);
+    let v74 = b.cmp(CmpOp::Eq, v72, v73);
+    let v76 = b.not(v29);
+    let v79 = b.konst(Width::new(64), 0x8000000000000000);
+    let v80 = b.bin(BinOp::Xor, v29, v79);
+    let v81 = b.select(v74, v76, v80);
+    let v82 = b.konst(Width::new(64), 0x8000000000000000);
+    let v83 = b.select(v70, v82, v81);
+    let v84 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v85 = b.bin(BinOp::And, v54, v84);
+    let v86 = b.konst(Width::new(64), 0x0);
+    let v87 = b.cmp(CmpOp::Eq, v85, v86);
+    let v89 = b.extract(v54, 63, Width::new(1));
+    let v90 = b.konst(Width::new(1), 0x1);
+    let v91 = b.cmp(CmpOp::Eq, v89, v90);
+    let v93 = b.not(v54);
+    let v96 = b.konst(Width::new(64), 0x8000000000000000);
+    let v97 = b.bin(BinOp::Xor, v54, v96);
+    let v98 = b.select(v91, v93, v97);
+    let v99 = b.konst(Width::new(64), 0x8000000000000000);
+    let v100 = b.select(v87, v99, v98);
+    let v101 = b.cmp(CmpOp::Eq, v83, v100);
+    let v102 = b.and(v66, v101);
+    let v104 = st.fr(b, ((s1) as u32));
+    let s105: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s106: bool = s105 == 0x1u128;
+    let v108 = b.extract(v104, 23, Width::new(8));
+    let v109 = b.konst(Width::new(8), 0x0);
+    let v110 = b.cmp(CmpOp::Eq, v108, v109);
+    let v111 = b.konst(Width::new(32), 0x7fffffff);
+    let v112 = b.bin(BinOp::And, v104, v111);
+    let v113 = b.konst(Width::new(32), 0x0);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.not(v114);
+    let v116 = b.and(v110, v115);
+    let v117 = b.konst(Width::new(32), 0x80000000);
+    let v118 = b.bin(BinOp::And, v104, v117);
+    let v120 = b.select(v116, v118, v104);
+    let v123 = if s106 { v120 } else { v104 };
+    let v124 = st.fr(b, ((s2) as u32));
+    let s125: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s126: bool = s125 == 0x1u128;
+    let v128 = b.extract(v124, 23, Width::new(8));
+    let v129 = b.konst(Width::new(8), 0x0);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.konst(Width::new(32), 0x7fffffff);
+    let v132 = b.bin(BinOp::And, v124, v131);
+    let v133 = b.konst(Width::new(32), 0x0);
+    let v134 = b.cmp(CmpOp::Eq, v132, v133);
+    let v135 = b.not(v134);
+    let v136 = b.and(v130, v135);
+    let v137 = b.konst(Width::new(32), 0x80000000);
+    let v138 = b.bin(BinOp::And, v124, v137);
+    let v140 = b.select(v136, v138, v124);
+    let v143 = if s126 { v140 } else { v124 };
+    let v144 = b.konst(Width::new(32), 0x7fffffff);
+    let v145 = b.bin(BinOp::And, v123, v144);
+    let v146 = b.zext(v145, Width::W128);
+    let v147 = b.konst(Width::new(128), 2139095040u128);
+    let v148 = b.cmp(CmpOp::Slt, v147, v146);
+    let v149 = b.konst(Width::new(32), 0x7fffffff);
+    let v150 = b.bin(BinOp::And, v143, v149);
+    let v151 = b.zext(v150, Width::W128);
+    let v152 = b.konst(Width::new(128), 2139095040u128);
+    let v153 = b.cmp(CmpOp::Slt, v152, v151);
+    let v154 = b.or(v148, v153);
+    let v155 = b.not(v154);
+    let v156 = b.konst(Width::new(32), 0x7fffffff);
+    let v157 = b.bin(BinOp::And, v123, v156);
+    let v158 = b.konst(Width::new(32), 0x0);
+    let v159 = b.cmp(CmpOp::Eq, v157, v158);
+    let v161 = b.extract(v123, 31, Width::new(1));
+    let v162 = b.konst(Width::new(1), 0x1);
+    let v163 = b.cmp(CmpOp::Eq, v161, v162);
+    let v165 = b.not(v123);
+    let v168 = b.konst(Width::new(32), 0x80000000);
+    let v169 = b.bin(BinOp::Xor, v123, v168);
+    let v170 = b.select(v163, v165, v169);
+    let v171 = b.konst(Width::new(32), 0x80000000);
+    let v172 = b.select(v159, v171, v170);
+    let v173 = b.konst(Width::new(32), 0x7fffffff);
+    let v174 = b.bin(BinOp::And, v143, v173);
+    let v175 = b.konst(Width::new(32), 0x0);
+    let v176 = b.cmp(CmpOp::Eq, v174, v175);
+    let v178 = b.extract(v143, 31, Width::new(1));
+    let v179 = b.konst(Width::new(1), 0x1);
+    let v180 = b.cmp(CmpOp::Eq, v178, v179);
+    let v182 = b.not(v143);
+    let v185 = b.konst(Width::new(32), 0x80000000);
+    let v186 = b.bin(BinOp::Xor, v143, v185);
+    let v187 = b.select(v180, v182, v186);
+    let v188 = b.konst(Width::new(32), 0x80000000);
+    let v189 = b.select(v176, v188, v187);
+    let v190 = b.cmp(CmpOp::Eq, v172, v189);
+    let v191 = b.and(v155, v190);
+    let v192 = if s4 { v102 } else { v191 };
+    let v194 = b.konst(Width::new(1), 0x1);
+    let v195 = b.konst(Width::new(1), 0x0);
+    let v196 = b.select(v192, v194, v195);
+    st.set(b, regs::T, v196, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FcmpGt`.
+///
+/// Cut: FPR, FPU, STATE, TIME.
+pub(super) fn FcmpGt(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FcmpGt;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 19) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s1 & 0xeu128;
+    let v6 = st.fr(b, ((s5) as u32));
+    let s7: u128 = s1 | 0x1u128;
+    let v8 = st.fr(b, ((s7) as u32));
+    let v9 = b.concat(v6, v8);
+    let s10: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s11: bool = s10 == 0x1u128;
+    let v13 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v14 = b.bin(BinOp::And, v9, v13);
+    let v15 = b.konst(Width::new(64), 0x0);
+    let v16 = b.cmp(CmpOp::Eq, v14, v15);
+    let v17 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v18 = b.bin(BinOp::And, v9, v17);
+    let v19 = b.konst(Width::new(64), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v18, v19);
+    let v21 = b.not(v20);
+    let v22 = b.and(v16, v21);
+    let v23 = b.konst(Width::new(64), 0x8000000000000000);
+    let v24 = b.bin(BinOp::And, v9, v23);
+    let v26 = b.select(v22, v24, v9);
+    let v29 = if s11 { v26 } else { v9 };
+    let s30: u128 = s2 & 0xeu128;
+    let v31 = st.fr(b, ((s30) as u32));
+    let s32: u128 = s2 | 0x1u128;
+    let v33 = st.fr(b, ((s32) as u32));
+    let v34 = b.concat(v31, v33);
+    let s35: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s36: bool = s35 == 0x1u128;
+    let v38 = b.konst(Width::new(64), 0x7ff0000000000000);
+    let v39 = b.bin(BinOp::And, v34, v38);
+    let v40 = b.konst(Width::new(64), 0x0);
+    let v41 = b.cmp(CmpOp::Eq, v39, v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v34, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Eq, v43, v44);
+    let v46 = b.not(v45);
+    let v47 = b.and(v41, v46);
+    let v48 = b.konst(Width::new(64), 0x8000000000000000);
+    let v49 = b.bin(BinOp::And, v34, v48);
+    let v51 = b.select(v47, v49, v34);
+    let v54 = if s36 { v51 } else { v34 };
+    let v55 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v56 = b.bin(BinOp::And, v29, v55);
+    let v57 = b.zext(v56, Width::W128);
+    let v58 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v59 = b.cmp(CmpOp::Slt, v58, v57);
+    let v60 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v61 = b.bin(BinOp::And, v54, v60);
+    let v62 = b.zext(v61, Width::W128);
+    let v63 = b.konst(Width::new(128), 9218868437227405312u128);
+    let v64 = b.cmp(CmpOp::Slt, v63, v62);
+    let v65 = b.or(v59, v64);
+    let v66 = b.not(v65);
+    let v67 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v68 = b.bin(BinOp::And, v29, v67);
+    let v69 = b.konst(Width::new(64), 0x0);
+    let v70 = b.cmp(CmpOp::Eq, v68, v69);
+    let v72 = b.extract(v29, 63, Width::new(1));
+    let v73 = b.konst(Width::new(1), 0x1);
+    let v74 = b.cmp(CmpOp::Eq, v72, v73);
+    let v76 = b.not(v29);
+    let v79 = b.konst(Width::new(64), 0x8000000000000000);
+    let v80 = b.bin(BinOp::Xor, v29, v79);
+    let v81 = b.select(v74, v76, v80);
+    let v82 = b.konst(Width::new(64), 0x8000000000000000);
+    let v83 = b.select(v70, v82, v81);
+    let v84 = b.zext(v83, Width::W128);
+    let v85 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v86 = b.bin(BinOp::And, v54, v85);
+    let v87 = b.konst(Width::new(64), 0x0);
+    let v88 = b.cmp(CmpOp::Eq, v86, v87);
+    let v90 = b.extract(v54, 63, Width::new(1));
+    let v91 = b.konst(Width::new(1), 0x1);
+    let v92 = b.cmp(CmpOp::Eq, v90, v91);
+    let v94 = b.not(v54);
+    let v97 = b.konst(Width::new(64), 0x8000000000000000);
+    let v98 = b.bin(BinOp::Xor, v54, v97);
+    let v99 = b.select(v92, v94, v98);
+    let v100 = b.konst(Width::new(64), 0x8000000000000000);
+    let v101 = b.select(v88, v100, v99);
+    let v102 = b.zext(v101, Width::W128);
+    let v103 = b.cmp(CmpOp::Slt, v102, v84);
+    let v104 = b.and(v66, v103);
+    let v106 = st.fr(b, ((s1) as u32));
+    let s107: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s108: bool = s107 == 0x1u128;
+    let v110 = b.extract(v106, 23, Width::new(8));
+    let v111 = b.konst(Width::new(8), 0x0);
+    let v112 = b.cmp(CmpOp::Eq, v110, v111);
+    let v113 = b.konst(Width::new(32), 0x7fffffff);
+    let v114 = b.bin(BinOp::And, v106, v113);
+    let v115 = b.konst(Width::new(32), 0x0);
+    let v116 = b.cmp(CmpOp::Eq, v114, v115);
+    let v117 = b.not(v116);
+    let v118 = b.and(v112, v117);
+    let v119 = b.konst(Width::new(32), 0x80000000);
+    let v120 = b.bin(BinOp::And, v106, v119);
+    let v122 = b.select(v118, v120, v106);
+    let v125 = if s108 { v122 } else { v106 };
+    let v126 = st.fr(b, ((s2) as u32));
+    let s127: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s128: bool = s127 == 0x1u128;
+    let v130 = b.extract(v126, 23, Width::new(8));
+    let v131 = b.konst(Width::new(8), 0x0);
+    let v132 = b.cmp(CmpOp::Eq, v130, v131);
+    let v133 = b.konst(Width::new(32), 0x7fffffff);
+    let v134 = b.bin(BinOp::And, v126, v133);
+    let v135 = b.konst(Width::new(32), 0x0);
+    let v136 = b.cmp(CmpOp::Eq, v134, v135);
+    let v137 = b.not(v136);
+    let v138 = b.and(v132, v137);
+    let v139 = b.konst(Width::new(32), 0x80000000);
+    let v140 = b.bin(BinOp::And, v126, v139);
+    let v142 = b.select(v138, v140, v126);
+    let v145 = if s128 { v142 } else { v126 };
+    let v146 = b.konst(Width::new(32), 0x7fffffff);
+    let v147 = b.bin(BinOp::And, v125, v146);
+    let v148 = b.zext(v147, Width::W128);
+    let v149 = b.konst(Width::new(128), 2139095040u128);
+    let v150 = b.cmp(CmpOp::Slt, v149, v148);
+    let v151 = b.konst(Width::new(32), 0x7fffffff);
+    let v152 = b.bin(BinOp::And, v145, v151);
+    let v153 = b.zext(v152, Width::W128);
+    let v154 = b.konst(Width::new(128), 2139095040u128);
+    let v155 = b.cmp(CmpOp::Slt, v154, v153);
+    let v156 = b.or(v150, v155);
+    let v157 = b.not(v156);
+    let v158 = b.konst(Width::new(32), 0x7fffffff);
+    let v159 = b.bin(BinOp::And, v125, v158);
+    let v160 = b.konst(Width::new(32), 0x0);
+    let v161 = b.cmp(CmpOp::Eq, v159, v160);
+    let v163 = b.extract(v125, 31, Width::new(1));
+    let v164 = b.konst(Width::new(1), 0x1);
+    let v165 = b.cmp(CmpOp::Eq, v163, v164);
+    let v167 = b.not(v125);
+    let v170 = b.konst(Width::new(32), 0x80000000);
+    let v171 = b.bin(BinOp::Xor, v125, v170);
+    let v172 = b.select(v165, v167, v171);
+    let v173 = b.konst(Width::new(32), 0x80000000);
+    let v174 = b.select(v161, v173, v172);
+    let v175 = b.zext(v174, Width::W128);
+    let v176 = b.konst(Width::new(32), 0x7fffffff);
+    let v177 = b.bin(BinOp::And, v145, v176);
+    let v178 = b.konst(Width::new(32), 0x0);
+    let v179 = b.cmp(CmpOp::Eq, v177, v178);
+    let v181 = b.extract(v145, 31, Width::new(1));
+    let v182 = b.konst(Width::new(1), 0x1);
+    let v183 = b.cmp(CmpOp::Eq, v181, v182);
+    let v185 = b.not(v145);
+    let v188 = b.konst(Width::new(32), 0x80000000);
+    let v189 = b.bin(BinOp::Xor, v145, v188);
+    let v190 = b.select(v183, v185, v189);
+    let v191 = b.konst(Width::new(32), 0x80000000);
+    let v192 = b.select(v179, v191, v190);
+    let v193 = b.zext(v192, Width::W128);
+    let v194 = b.cmp(CmpOp::Slt, v193, v175);
+    let v195 = b.and(v157, v194);
+    let v196 = if s4 { v104 } else { v195 };
+    let v198 = b.konst(Width::new(1), 0x1);
+    let v199 = b.konst(Width::new(1), 0x0);
+    let v200 = b.select(v196, v198, v199);
+    st.set(b, regs::T, v200, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovLoadR0`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovLoadR0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovLoadR0;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.r(b, 0u32);
+    let v4 = st.r(b, ((s2) as u32));
+    let v5 = b.bin(BinOp::Add, v3, v4);
+    let s6: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s7: bool = s6 == 0x1u128;
+    let v8 = if s7 {
+        st.read(b, v5, 8, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
+    let s9: u128 = s1 & 0xeu128;
+    let s10: u128 = (w >> 8) & 0x1;
+    let s11: bool = s10 == 0x0u128;
+    let s12: bool = s7 && s11;
+    let v13 = b.extract(v8, 0, Width::new(32));
+    if s12 {
+        st.set_fr(b, ((s9) as u32), v13, None);
+    }
+    let s14: u128 = s9 | 0x1u128;
+    let v15 = b.extract(v8, 32, Width::new(32));
+    if s12 {
+        st.set_fr(b, ((s14) as u32), v15, None);
+    }
+    let s16: bool = !s11;
+    let s17: bool = s7 && s16;
+    let v18 = b.extract(v8, 0, Width::new(32));
+    if s17 {
+        st.set_xf(b, ((s9) as u32), v18, None);
+    }
+    let s19: u128 = s9 | 0x1u128;
+    let v20 = b.extract(v8, 32, Width::new(32));
+    if s17 {
+        st.set_xf(b, ((s19) as u32), v20, None);
+    }
+    let s21: bool = !s7;
+    let v22 = if s21 {
+        st.read(b, v5, 4, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    if s21 {
+        st.set_fr(b, ((s1) as u32), v22, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovStoreR0`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovStoreR0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovStoreR0;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.r(b, 0u32);
+    let v4 = st.r(b, ((s1) as u32));
+    let v5 = b.bin(BinOp::Add, v3, v4);
+    let s6: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s7: bool = s6 == 0x1u128;
+    let s8: u128 = s2 & 0xeu128;
+    let s9: u128 = (w >> 4) & 0x1;
+    let s10: bool = s9 == 0x0u128;
+    let s12: u128 = s8 | 0x1u128;
+    let v13 = st.fr(b, ((s12) as u32));
+    let v14 = st.fr(b, ((s8) as u32));
+    let v15 = b.concat(v13, v14);
+    let s18: u128 = s8 | 0x1u128;
+    let v19 = st.xf(b, ((s18) as u32));
+    let v20 = st.xf(b, ((s8) as u32));
+    let v21 = b.concat(v19, v20);
+    let v22 = if s10 { v15 } else { v21 };
+    if s7 {
+        st.write(b, v5, 8, v22, None);
+    }
+    let s23: bool = !s7;
+    let v24 = st.fr(b, ((s2) as u32));
+    if s23 {
+        st.write(b, v5, 4, v24, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovLoad`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovLoad(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovLoad;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.r(b, ((s2) as u32));
+    let s4: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s5: bool = s4 == 0x1u128;
+    let v6 = if s5 {
+        st.read(b, v3, 8, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
+    let s7: u128 = s1 & 0xeu128;
+    let s8: u128 = (w >> 8) & 0x1;
+    let s9: bool = s8 == 0x0u128;
+    let s10: bool = s5 && s9;
+    let v11 = b.extract(v6, 0, Width::new(32));
+    if s10 {
+        st.set_fr(b, ((s7) as u32), v11, None);
+    }
+    let s12: u128 = s7 | 0x1u128;
+    let v13 = b.extract(v6, 32, Width::new(32));
+    if s10 {
+        st.set_fr(b, ((s12) as u32), v13, None);
+    }
+    let s14: bool = !s9;
+    let s15: bool = s5 && s14;
+    let v16 = b.extract(v6, 0, Width::new(32));
+    if s15 {
+        st.set_xf(b, ((s7) as u32), v16, None);
+    }
+    let s17: u128 = s7 | 0x1u128;
+    let v18 = b.extract(v6, 32, Width::new(32));
+    if s15 {
+        st.set_xf(b, ((s17) as u32), v18, None);
+    }
+    let s19: bool = !s5;
+    let v20 = if s19 {
+        st.read(b, v3, 4, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    if s19 {
+        st.set_fr(b, ((s1) as u32), v20, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovPop`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovPop(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovPop;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.r(b, ((s2) as u32));
+    let s4: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s5: bool = s4 == 0x1u128;
+    let v6 = if s5 {
+        st.read(b, v3, 8, None)
+    } else {
+        b.konst(Width::new(64), 0)
+    };
+    let s7: u128 = s1 & 0xeu128;
+    let s8: u128 = (w >> 8) & 0x1;
+    let s9: bool = s8 == 0x0u128;
+    let s10: bool = s5 && s9;
+    let v11 = b.extract(v6, 0, Width::new(32));
+    if s10 {
+        st.set_fr(b, ((s7) as u32), v11, None);
+    }
+    let s12: u128 = s7 | 0x1u128;
+    let v13 = b.extract(v6, 32, Width::new(32));
+    if s10 {
+        st.set_fr(b, ((s12) as u32), v13, None);
+    }
+    let s14: bool = !s9;
+    let s15: bool = s5 && s14;
+    let v16 = b.extract(v6, 0, Width::new(32));
+    if s15 {
+        st.set_xf(b, ((s7) as u32), v16, None);
+    }
+    let s17: u128 = s7 | 0x1u128;
+    let v18 = b.extract(v6, 32, Width::new(32));
+    if s15 {
+        st.set_xf(b, ((s17) as u32), v18, None);
+    }
+    let v19 = b.konst(Width::new(32), 0x8);
+    let v20 = b.bin(BinOp::Add, v3, v19);
+    if s5 {
+        st.set_r(b, ((s2) as u32), v20, None);
+    }
+    let s21: bool = !s5;
+    let v22 = if s21 {
+        st.read(b, v3, 4, None)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    if s21 {
+        st.set_fr(b, ((s1) as u32), v22, None);
+    }
+    let v23 = b.konst(Width::new(32), 0x4);
+    let v24 = b.bin(BinOp::Add, v3, v23);
+    if s21 {
+        st.set_r(b, ((s2) as u32), v24, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovStore`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovStore(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovStore;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.r(b, ((s1) as u32));
+    let s4: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s5: bool = s4 == 0x1u128;
+    let s6: u128 = s2 & 0xeu128;
+    let s7: u128 = (w >> 4) & 0x1;
+    let s8: bool = s7 == 0x0u128;
+    let s10: u128 = s6 | 0x1u128;
+    let v11 = st.fr(b, ((s10) as u32));
+    let v12 = st.fr(b, ((s6) as u32));
+    let v13 = b.concat(v11, v12);
+    let s16: u128 = s6 | 0x1u128;
+    let v17 = st.xf(b, ((s16) as u32));
+    let v18 = st.xf(b, ((s6) as u32));
+    let v19 = b.concat(v17, v18);
+    let v20 = if s8 { v13 } else { v19 };
+    if s5 {
+        st.write(b, v3, 8, v20, None);
+    }
+    let s21: bool = !s5;
+    let v22 = st.fr(b, ((s2) as u32));
+    if s21 {
+        st.write(b, v3, 4, v22, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `FmovPush`.
+///
+/// Cut: BUS, FPR, FPU, REG, TIME.
+pub(super) fn FmovPush(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::FmovPush;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let v5 = st.r(b, ((s1) as u32));
+    let v6 = b.konst(Width::new(32), 0x8);
+    let v7 = b.bin(BinOp::Sub, v5, v6);
+    if s4 {
+        st.set_r(b, ((s1) as u32), v7, None);
+    }
+    let s8: u128 = s2 & 0xeu128;
+    let s9: u128 = (w >> 4) & 0x1;
+    let s10: bool = s9 == 0x0u128;
+    let s12: u128 = s8 | 0x1u128;
+    let v13 = st.fr(b, ((s12) as u32));
+    let v14 = st.fr(b, ((s8) as u32));
+    let v15 = b.concat(v13, v14);
+    let s18: u128 = s8 | 0x1u128;
+    let v19 = st.xf(b, ((s18) as u32));
+    let v20 = st.xf(b, ((s8) as u32));
+    let v21 = b.concat(v19, v20);
+    let v22 = if s10 { v15 } else { v21 };
+    if s4 {
+        st.write(b, v7, 8, v22, None);
+    }
+    let s23: bool = !s4;
+    let v24 = st.r(b, ((s1) as u32));
+    let v25 = b.konst(Width::new(32), 0x4);
+    let v26 = b.bin(BinOp::Sub, v24, v25);
+    if s23 {
+        st.set_r(b, ((s1) as u32), v26, None);
+    }
+    let v27 = st.fr(b, ((s2) as u32));
+    if s23 {
+        st.write(b, v26, 4, v27, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fmov`.
+///
+/// Cut: FPR, FPU, TIME.
+pub(super) fn Fmov(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fmov;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let s3: u128 = (st.fp_mode() >> 20) & 0x1;
+    let s4: bool = s3 == 0x1u128;
+    let s5: u128 = s2 & 0xeu128;
+    let s6: u128 = (w >> 4) & 0x1;
+    let s7: bool = s6 == 0x0u128;
+    let s9: u128 = s5 | 0x1u128;
+    let v10 = st.fr(b, ((s9) as u32));
+    let v11 = st.fr(b, ((s5) as u32));
+    let v12 = b.concat(v10, v11);
+    let s15: u128 = s5 | 0x1u128;
+    let v16 = st.xf(b, ((s15) as u32));
+    let v17 = st.xf(b, ((s5) as u32));
+    let v18 = b.concat(v16, v17);
+    let v19 = if s7 { v12 } else { v18 };
+    let s20: u128 = s1 & 0xeu128;
+    let s21: u128 = (w >> 8) & 0x1;
+    let s22: bool = s21 == 0x0u128;
+    let s23: bool = s4 && s22;
+    let v24 = b.extract(v19, 0, Width::new(32));
+    if s23 {
+        st.set_fr(b, ((s20) as u32), v24, None);
+    }
+    let s25: u128 = s20 | 0x1u128;
+    let v26 = b.extract(v19, 32, Width::new(32));
+    if s23 {
+        st.set_fr(b, ((s25) as u32), v26, None);
+    }
+    let s27: bool = !s22;
+    let s28: bool = s4 && s27;
+    let v29 = b.extract(v19, 0, Width::new(32));
+    if s28 {
+        st.set_xf(b, ((s20) as u32), v29, None);
+    }
+    let s30: u128 = s20 | 0x1u128;
+    let v31 = b.extract(v19, 32, Width::new(32));
+    if s28 {
+        st.set_xf(b, ((s30) as u32), v31, None);
+    }
+    let s32: bool = !s4;
+    let v33 = st.fr(b, ((s2) as u32));
+    if s32 {
+        st.set_fr(b, ((s1) as u32), v33, None);
+    }
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
+/// `Fmac`.
+///
+/// Cut: FP, FPR, FPU, TIME.
+pub(super) fn Fmac(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::Fmac;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 8) & 0xf;
+    let s2: u128 = (w >> 4) & 0xf;
+    st.fpu_check(b, None);
+    let v3 = st.fr(b, 0u32);
+    let s4: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s5: bool = s4 == 0x1u128;
+    let v6 = b.extract(v3, 23, Width::new(8));
+    let v7 = b.konst(Width::new(8), 0x0);
+    let v8 = b.cmp(CmpOp::Eq, v6, v7);
+    let v9 = b.konst(Width::new(32), 0x7fffffff);
+    let v10 = b.bin(BinOp::And, v3, v9);
+    let v11 = b.konst(Width::new(32), 0x0);
+    let v12 = b.cmp(CmpOp::Eq, v10, v11);
+    let v13 = b.not(v12);
+    let v14 = b.and(v8, v13);
+    let v15 = b.konst(Width::new(32), 0x80000000);
+    let v16 = b.bin(BinOp::And, v3, v15);
+    let v18 = b.select(v14, v16, v3);
+    let v20 = if s5 { v18 } else { v3 };
+    let v21 = st.fr(b, ((s2) as u32));
+    let s22: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s23: bool = s22 == 0x1u128;
+    let v24 = b.extract(v21, 23, Width::new(8));
+    let v25 = b.konst(Width::new(8), 0x0);
+    let v26 = b.cmp(CmpOp::Eq, v24, v25);
+    let v27 = b.konst(Width::new(32), 0x7fffffff);
+    let v28 = b.bin(BinOp::And, v21, v27);
+    let v29 = b.konst(Width::new(32), 0x0);
+    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    let v31 = b.not(v30);
+    let v32 = b.and(v26, v31);
+    let v33 = b.konst(Width::new(32), 0x80000000);
+    let v34 = b.bin(BinOp::And, v21, v33);
+    let v36 = b.select(v32, v34, v21);
+    let v38 = if s23 { v36 } else { v21 };
+    let v39 = st.fr(b, ((s1) as u32));
+    let s40: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s41: bool = s40 == 0x1u128;
+    let v42 = b.extract(v39, 23, Width::new(8));
+    let v43 = b.konst(Width::new(8), 0x0);
+    let v44 = b.cmp(CmpOp::Eq, v42, v43);
+    let v45 = b.konst(Width::new(32), 0x7fffffff);
+    let v46 = b.bin(BinOp::And, v39, v45);
+    let v47 = b.konst(Width::new(32), 0x0);
+    let v48 = b.cmp(CmpOp::Eq, v46, v47);
+    let v49 = b.not(v48);
+    let v50 = b.and(v44, v49);
+    let v51 = b.konst(Width::new(32), 0x80000000);
+    let v52 = b.bin(BinOp::And, v39, v51);
+    let v54 = b.select(v50, v52, v39);
+    let v56 = if s41 { v54 } else { v39 };
+    let v57 = st.fma(b, 32, v20, v38, v56);
+    let v58 = b.konst(Width::new(32), 0x7fffffff);
+    let v59 = b.bin(BinOp::And, v20, v58);
+    let v60 = b.konst(Width::new(32), 0x7f800000);
+    let v61 = b.cmp(CmpOp::Eq, v59, v60);
+    let v62 = b.konst(Width::new(32), 0x7fffffff);
+    let v63 = b.bin(BinOp::And, v38, v62);
+    let v64 = b.konst(Width::new(32), 0x7f800000);
+    let v65 = b.cmp(CmpOp::Eq, v63, v64);
+    let v66 = b.konst(Width::new(32), 0x7fffffff);
+    let v67 = b.bin(BinOp::And, v56, v66);
+    let v68 = b.konst(Width::new(32), 0x7f800000);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v70 = b.or(v65, v69);
+    let v71 = b.or(v61, v70);
+    let v73 = b.konst(Width::new(32), 0x7fffffff);
+    let v74 = b.bin(BinOp::And, v57, v73);
+    let v75 = b.konst(Width::new(32), 0x7f800000);
+    let v76 = b.cmp(CmpOp::Eq, v74, v75);
+    let v80 = st.fcvt(b, 0, v20);
+    let v81 = st.fcvt(b, 0, v38);
+    let v82 = st.fp2(b, 2, 64, v80, v81);
+    let v83 = st.fcvt(b, 0, v56);
+    let v84 = st.fp2(b, 0, 64, v82, v83);
+    let v85 = st.fp2(b, 1, 64, v84, v82);
+    let v86 = st.fp2(b, 1, 64, v84, v85);
+    let v87 = st.fp2(b, 1, 64, v82, v86);
+    let v88 = st.fp2(b, 1, 64, v83, v85);
+    let v89 = st.fp2(b, 0, 64, v87, v88);
+    let v90 = st.fcvt(b, 0, v57);
+    let v91 = st.fp2(b, 1, 64, v84, v90);
+    let v92 = st.fp2(b, 0, 64, v91, v89);
+    let v93 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v94 = b.bin(BinOp::And, v92, v93);
+    let v95 = b.konst(Width::new(64), 0x0);
+    let v96 = b.cmp(CmpOp::Eq, v94, v95);
+    let v97 = b.not(v96);
+    let v98 = b.extract(v92, 63, Width::new(1));
+    let v99 = b.extract(v57, 31, Width::new(1));
+    let v100 = b.cmp(CmpOp::Ne, v98, v99);
+    let v101 = b.and(v97, v100);
+    let v102 = b.konst(Width::new(1), 1);
+    let v103 = b.select(v76, v102, v101);
+    let v104 = b.konst(Width::new(1), 0);
+    let v105 = b.select(v71, v104, v103);
+    let v106 = b.konst(Width::new(32), 0x7fffffff);
+    let v107 = b.bin(BinOp::And, v57, v106);
+    let v108 = b.zext(v107, Width::W128);
+    let v109 = b.konst(Width::new(128), 2139095040u128);
+    let v110 = b.cmp(CmpOp::Slt, v109, v108);
+    let s112: u128 = (st.fp_mode() >> 0) & 0x3;
+    let s113: bool = s112 == 0x1u128;
+    let v115 = b.konst(Width::new(32), 0x1);
+    let v116 = b.bin(BinOp::Sub, v57, v115);
+    let v119 = b.select(v105, v116, v57);
+    let v121 = if s113 { v119 } else { v57 };
+    let s122: u128 = (st.fp_mode() >> 18) & 0x1;
+    let s123: bool = s122 == 0x1u128;
+    let v124 = b.extract(v121, 23, Width::new(8));
+    let v125 = b.konst(Width::new(8), 0x0);
+    let v126 = b.cmp(CmpOp::Eq, v124, v125);
+    let v127 = b.konst(Width::new(32), 0x7fffffff);
+    let v128 = b.bin(BinOp::And, v121, v127);
+    let v129 = b.konst(Width::new(32), 0x0);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.not(v130);
+    let v132 = b.and(v126, v131);
+    let v134 = b.konst(Width::new(32), 0x80000000);
+    let v135 = b.bin(BinOp::And, v121, v134);
+    let v138 = b.select(v132, v135, v121);
+    let v140 = if s123 { v138 } else { v121 };
+    let v141 = b.konst(Width::new(32), 0x7fbfffff);
+    let v142 = b.select(v110, v141, v140);
+    st.set_fr(b, ((s1) as u32), v142, None);
+    st.cycles(b, 1, None);
+    Ok(())
+}
+
 /// `EntryExceptionSh4`.
 ///
 /// Cut: BANK, CTRL, ENTRY, REG, STATE, TIME.
@@ -4931,6 +8668,45 @@ pub(super) fn template(v: Variant, e: E) -> Option<GenFn> {
         (Variant::Sh4, E::LdclBank) => LdclBank,
         (Variant::Sh4, E::Shad) => Shad,
         (Variant::Sh4, E::Shld) => Shld,
+        (Variant::Sh4, E::StsFpul) => StsFpul,
+        (Variant::Sh4, E::StsFpscr) => StsFpscr,
+        (Variant::Sh4, E::StslFpul) => StslFpul,
+        (Variant::Sh4, E::StslFpscr) => StslFpscr,
+        (Variant::Sh4, E::LdsFpul) => LdsFpul,
+        (Variant::Sh4, E::LdsFpscr) => LdsFpscr,
+        (Variant::Sh4, E::LdslFpul) => LdslFpul,
+        (Variant::Sh4, E::LdslFpscr) => LdslFpscr,
+        (Variant::Sh4, E::Frchg) => Frchg,
+        (Variant::Sh4, E::Fschg) => Fschg,
+        (Variant::Sh4, E::Ftrv) => Ftrv,
+        (Variant::Sh4, E::Fsca) => Fsca,
+        (Variant::Sh4, E::Fipr) => Fipr,
+        (Variant::Sh4, E::Fcnvsd) => Fcnvsd,
+        (Variant::Sh4, E::Fcnvds) => Fcnvds,
+        (Variant::Sh4, E::Fsts) => Fsts,
+        (Variant::Sh4, E::Flds) => Flds,
+        (Variant::Sh4, E::Float) => Float,
+        (Variant::Sh4, E::Ftrc) => Ftrc,
+        (Variant::Sh4, E::Fneg) => Fneg,
+        (Variant::Sh4, E::Fabs) => Fabs,
+        (Variant::Sh4, E::Fsqrt) => Fsqrt,
+        (Variant::Sh4, E::Fsrra) => Fsrra,
+        (Variant::Sh4, E::Fldi0) => Fldi0,
+        (Variant::Sh4, E::Fldi1) => Fldi1,
+        (Variant::Sh4, E::Fadd) => Fadd,
+        (Variant::Sh4, E::Fsub) => Fsub,
+        (Variant::Sh4, E::Fmul) => Fmul,
+        (Variant::Sh4, E::Fdiv) => Fdiv,
+        (Variant::Sh4, E::FcmpEq) => FcmpEq,
+        (Variant::Sh4, E::FcmpGt) => FcmpGt,
+        (Variant::Sh4, E::FmovLoadR0) => FmovLoadR0,
+        (Variant::Sh4, E::FmovStoreR0) => FmovStoreR0,
+        (Variant::Sh4, E::FmovLoad) => FmovLoad,
+        (Variant::Sh4, E::FmovPop) => FmovPop,
+        (Variant::Sh4, E::FmovStore) => FmovStore,
+        (Variant::Sh4, E::FmovPush) => FmovPush,
+        (Variant::Sh4, E::Fmov) => Fmov,
+        (Variant::Sh4, E::Fmac) => Fmac,
         _ => return None,
     })
 }
