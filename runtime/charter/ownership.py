@@ -76,6 +76,7 @@ def compiler(unit):
         "ngp": "tlcs900h",
         "odyssey2": "mcs48",
         "channelf": "f8",
+        "supervision": "mos6502",
         "gb": "sm83",
         "linux": "x64",
         "orbis": "x64",

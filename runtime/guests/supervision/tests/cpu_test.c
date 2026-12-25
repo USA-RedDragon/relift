@@ -1,0 +1,181 @@
+/**
+ * @file cpu_test.c
+ * @brief The machine bound to the 6502 layer and the scheduler, run with
+ * hand-written blocks shaped as lifted code is: the frame NMI entered at
+ * the first boundary after its clock, the timer IRQ with I masking and its
+ * acknowledge, the LCD DMA's stall on the clock, and bank-aware dispatch.
+ */
+#include "cpu.h"
+#include "runner.h"
+
+#include <string.h>
+
+static sv_machine m;
+static sv_cpu h;
+static uint8_t mem[0x10000];
+static uint8_t rom[4 * SV_BANK_SIZE];
+
+static struct {
+    uint64_t entry_at[8];
+    uint32_t entry_kind[8];
+    int entries;
+    int stop_after;
+    int ran_a, ran_b;
+    uint64_t budget_until;
+} g;
+
+static int sync_at(rl_ctx *c, uint8_t *mem_, uint64_t next)
+{
+    if (c->time.budget <= 0)
+        return rl_sync(c, mem_, next);
+    return RL_OK;
+}
+
+static int insn(rl_ctx *c, uint8_t *mem_, uint32_t n, uint64_t next)
+{
+    c->time.budget -= n;
+    return sync_at(c, mem_, next);
+}
+
+static uint64_t entry(rl_ctx *c, uint8_t *mem_, uint32_t kind)
+{
+    if (g.entries < 8) {
+        g.entry_at[g.entries] = sv_cpu_now(&h);
+        g.entry_kind[g.entries] = kind;
+    }
+    g.entries++;
+    uint8_t p = (uint8_t)(rl_mos6502_p(c) & ~0x10u);
+    mem_[0x100u | c->s] = (uint8_t)(c->ret >> 8);
+    c->s--;
+    mem_[0x100u | c->s] = (uint8_t)c->ret;
+    c->s--;
+    mem_[0x100u | c->s] = p;
+    c->s--;
+    c->fi = 1;
+    c->time.budget -= 7;
+    if (kind == RL_MOS6502_ENTRY_IRQ)
+        (void)rl_io_read(c, mem_, 0x2024, 1);
+    c->s++;
+    rl_mos6502_set_p(c, mem_[0x100u | c->s]);
+    c->s = (uint8_t)(c->s + 2u);
+    return RL_OK;
+}
+
+static uint64_t entry_irq(rl_ctx *c, uint8_t *mem_) { return entry(c, mem_, RL_MOS6502_ENTRY_IRQ); }
+static uint64_t entry_nmi(rl_ctx *c, uint8_t *mem_) { return entry(c, mem_, RL_MOS6502_ENTRY_NMI); }
+
+static uint64_t nops(rl_ctx *c, uint8_t *mem_)
+{
+    for (uint64_t i = 0; i < 2000000 && g.entries < g.stop_after; i++) {
+        if (g.budget_until && sv_cpu_now(&h) >= g.budget_until)
+            break;
+        int r = insn(c, mem_, 2, 0x0200);
+        if (r != RL_OK)
+            return (uint64_t)r;
+    }
+    return RL_OK;
+}
+
+static uint64_t bank_a(rl_ctx *c, uint8_t *mem_)
+{
+    (void)c;
+    (void)mem_;
+    g.ran_a++;
+    return RL_OK;
+}
+
+static uint64_t bank_b(rl_ctx *c, uint8_t *mem_)
+{
+    (void)c;
+    (void)mem_;
+    g.ran_b++;
+    return RL_OK;
+}
+
+static const rl_fn_entry fns[] = {
+    {0x0200, 1, 0, nops},
+    {RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_IRQ, 1, 0, entry_irq},
+    {RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI, 1, 0, entry_nmi},
+};
+
+static rl_unit unit;
+
+static void boot(void)
+{
+    memset(&g, 0, sizeof g);
+    memset(rom, 0xEA, sizeof rom);
+    CHECK_EQ(sv_init(&m, mem, rom, sizeof rom, 44100), 0);
+    memset(&unit, 0, sizeof unit);
+    unit.abi_version = RL_ABI_VERSION;
+    unit.ctx_size = sizeof(rl_ctx);
+    unit.fn_count = (uint32_t)(sizeof fns / sizeof fns[0]);
+    unit.fns = fns;
+    unit.name = "sv-cpu-test";
+    const rl_unit *list[] = {&unit};
+    static const sv_code code[] = {{0, 0x100, bank_a}, {2, 0x100, bank_b}};
+    CHECK_EQ(sv_cpu_init(&h, &m, list, 1, code, 2), 0);
+    h.ctx->s = 0xFF;
+}
+
+TEST(sv_cpu_nmi_at_the_boundary_after_65536)
+{
+    boot();
+    sv_write(&m, 0x2026, SV_SYS_NMI, 0);
+    sv_cpu_changed(&h);
+    g.stop_after = 2;
+    CHECK_EQ(sv_cpu_run(&h, 0x0200), RL_OK);
+    CHECK_EQ(g.entry_kind[0], RL_MOS6502_ENTRY_NMI);
+    CHECK_EQ(g.entry_at[0], 65536u);
+    CHECK_EQ(g.entry_kind[1], RL_MOS6502_ENTRY_NMI);
+    CHECK(g.entry_at[1] >= 2u * 65536u && g.entry_at[1] < 2u * 65536u + 2u + 7u);
+    sv_cpu_free(&h);
+}
+
+TEST(sv_cpu_timer_irq_and_mask)
+{
+    boot();
+    sv_write(&m, 0x2026, SV_SYS_IRQ, 0);
+    sv_write(&m, 0x2023, 4, 0);
+    sv_cpu_changed(&h);
+    g.stop_after = 1;
+    h.ctx->fi = 1;
+    g.budget_until = 3000;
+    CHECK_EQ(sv_cpu_run(&h, 0x0200), RL_OK);
+    CHECK_EQ(g.entries, 0);
+    CHECK(sv_irq(&m));
+    sv_cpu_free(&h);
+    boot();
+    sv_write(&m, 0x2026, SV_SYS_IRQ, 0);
+    sv_write(&m, 0x2023, 4, 0);
+    sv_cpu_changed(&h);
+    g.stop_after = 1;
+    h.ctx->fi = 0;
+    CHECK_EQ(sv_cpu_run(&h, 0x0200), RL_OK);
+    CHECK_EQ(g.entry_kind[0], RL_MOS6502_ENTRY_IRQ);
+    CHECK_EQ(g.entry_at[0], 4u * 256u);
+    CHECK(!sv_irq(&m));
+    sv_cpu_free(&h);
+}
+
+TEST(sv_cpu_lcd_dma_stalls_the_clock)
+{
+    boot();
+    rl_sched_run(h.cpu);
+    uint64_t before = sv_cpu_now(&h);
+    rl_io_write(h.ctx, mem, 0x200B, 1, 0x40);
+    rl_io_write(h.ctx, mem, 0x200C, 1, 4);
+    rl_io_write(h.ctx, mem, 0x200D, 1, 0x80);
+    CHECK_EQ(sv_cpu_now(&h) - before, 64u);
+    CHECK_EQ(h.stalls, 64u);
+    sv_cpu_free(&h);
+}
+
+TEST(sv_cpu_dispatch_follows_the_bank)
+{
+    boot();
+    CHECK(sv_cpu_find(&h, 0x8100) == bank_a);
+    sv_write(&m, 0x2026, 2u << 5, 0);
+    CHECK(sv_cpu_find(&h, 0x8100) == bank_b);
+    CHECK(sv_cpu_find(&h, 0xC100) == NULL);
+    sv_cpu_free(&h);
+}
