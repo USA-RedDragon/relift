@@ -141,6 +141,12 @@
       "runtime/third_party/emu2149/LICENSE": "e0db14654c1f977ec384c3fad3baf6e1f4d21c8369946823bbb6d4e06ebc372b",
       "runtime/third_party/emu2149/NOTICE": "55faf4f44616cb6a49236938cd520fe82ec138b59594e0fabf91d2735b4415f0"
     },
+    "MAME floppy disk and drive": {
+      "runtime/chips/floppy/NOTICE": "1ded1972f12ce31fc4b4a9490f91cdda8ee4d2b97e162e7f2721197e231a3d29"
+    },
+    "MAME Western Digital floppy controllers": {
+      "runtime/chips/wd/NOTICE": "b197c7efc669778e2b16873820382f8221095755a8582586e690cd91213169cc"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
