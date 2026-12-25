@@ -1,0 +1,1 @@
+# Opcodes without a template: 47 of 47 generate.

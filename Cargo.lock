@@ -2199,6 +2199,7 @@ dependencies = [
  "relift-cpu-x86-t32-m0f-2",
  "relift-cpu-x86-t32-m0f38-0",
  "relift-cpu-x86-t32-m0f3a-0",
+ "relift-cpu-x86-t32-sys",
  "relift-cpu-x86-t32-v0f-0",
  "relift-cpu-x86-t32-v0f-1",
  "relift-cpu-x86-t32-v0f-2",
@@ -2318,6 +2319,14 @@ dependencies = [
 
 [[package]]
 name = "relift-cpu-x86-t32-shared"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-x86-rt",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-t32-sys"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-x86-rt",
