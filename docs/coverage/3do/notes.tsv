@@ -1,0 +1,7 @@
+# title: 3do: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+formats	partial	entry.burst entry.gap	read and kept, not used: the sources give no meaning
+formats	partial	aif.compressed	detected from word 0 and reported; the image is not decompressed
+formats	n/a	aif.debuginit aif.zicode	code the image runs, not fields a reader interprets

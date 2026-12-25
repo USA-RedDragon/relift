@@ -40,6 +40,10 @@ gpus/flipper/src/vertex.rs	coverage	gc/modes	vtx.comp.u8 vtx.comp.s8 vtx.comp.u1
 gpus/flipper/src/vertex.rs	coverage	gc/modes	vtx.color.rgb565 vtx.color.rgb8 vtx.color.rgbx8 vtx.color.rgba4 vtx.color.rgba6 vtx.color.rgba8
 gpus/flipper/src/xf.rs	coverage	gc/modes	xf.func.lightingcha
 gpus/flipper/src/xf.rs	coverage	gc/modes	xf.func.projectiontyp
+guests/3do/formats/src/aif.rs	coverage	3do/formats	aif.decompress aif.selfreloc aif.zeroinit aif.entry aif.exit aif.rosize aif.rwsize aif.debugsize aif.zisize aif.debugtype aif.base aif.workspace aif.addrmode aif.database aif.compressed
+guests/3do/formats/src/image.rs	coverage	3do/formats	raw.sync raw.mode1
+guests/3do/formats/src/opera.rs	coverage	3do/formats	dir.next dir.prev dir.flags dir.firstfree dir.firstentry entry.flags entry.id entry.type entry.blocksize entry.bytes entry.blocks entry.burst entry.gap entry.name entry.copies entry.avatars kind.file kind.special kind.dir flag.lastinblock flag.lastindir
+guests/3do/formats/src/opera.rs	coverage	3do/formats	label.type label.sync label.version label.flags label.comment label.name label.id label.blocksize label.blockcount label.rootid label.rootblocks label.rootblocksize label.rootcopies label.rootavatars
 guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.disc di.fst
 guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.apploader
 guests/gc/formats/src/dol.rs	coverage	gc/modes	fmt.dol

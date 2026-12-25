@@ -1,0 +1,34 @@
+[package]
+name = "relift-3do-tools"
+description = "`relift-3dodisc`: prints the label and directory tree of an Opera file system image as text or JSON, extracts a file by path, and prints an AIF executable header"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-3do-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+relift-3do-formats = { workspace = true }
+relift-proc = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-3dodisc"
+path = "src/bin/relift-3dodisc.rs"
+test = false

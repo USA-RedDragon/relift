@@ -1,0 +1,60 @@
+# title: 3DO disc and program formats: the Opera file system's volume label, directory blocks and entries, raw Mode 1 sectors, and the ARM Image Format header
+# source: OperaFS format notes of barbeque/3dodump, https://github.com/barbeque/3dodump/blob/master/OperaFS-Format.md (rendered 2026-12-24); ARM Image Format, Acorn 1993, https://www.chiark.greenend.org.uk/~theom/riscos/docs/CodeStds/AIF-1993.txt (rendered 2026-12-24)
+# scope: Every field of the volume header, directory header and directory entry tables of the OperaFS notes, the entry kinds and the two end flags; the Mode 1 sector layout a raw image needs; every word of the AIF header layout, the executable and non-executable flavours and the compressed image. The ROM tags after the label, the 3DO binary header and the relocation list are not tabled: neither source lists their fields.
+id	name	group
+label.type	Record type 1	Volume label
+label.sync	Five sync bytes 0x5A	Volume label
+label.version	Record version	Volume label
+label.flags	Volume flags	Volume label
+label.comment	Volume comment, 32 bytes	Volume label
+label.name	Volume label, 32 bytes	Volume label
+label.id	Volume identifier	Volume label
+label.blocksize	Block size	Volume label
+label.blockcount	Block count on disc	Volume label
+label.rootid	Root directory identifier	Volume label
+label.rootblocks	Root directory size in blocks	Volume label
+label.rootblocksize	Block size in the root directory	Volume label
+label.rootcopies	Number of copies of the root directory (up to 7)	Volume label
+label.rootavatars	Root directory copy block locations	Volume label
+dir.next	Next block in the directory, -1 at the last	Directory header
+dir.prev	Previous block in the directory, -1 at the first	Directory header
+dir.flags	Directory block flags	Directory header
+dir.firstfree	Offset to the end of the directory block's contents	Directory header
+dir.firstentry	Offset to the first entry of the block	Directory header
+entry.flags	Entry flags	Directory entry
+entry.id	Entry identifier	Directory entry
+entry.type	Entry type, four ASCII bytes	Directory entry
+entry.blocksize	Block size	Directory entry
+entry.bytes	Length in bytes	Directory entry
+entry.blocks	Length in blocks	Directory entry
+entry.burst	Burst	Directory entry
+entry.gap	Gap	Directory entry
+entry.name	File name, 32 bytes	Directory entry
+entry.copies	Number of copies of the entry's data	Directory entry
+entry.avatars	Block locations of the original and its copies; a directory's points at its header	Directory entry
+kind.file	Kind 0x02: file	Entry kinds and flags
+kind.special	Kind 0x06: special file	Entry kinds and flags
+kind.dir	Kind 0x07: directory	Entry kinds and flags
+flag.lastinblock	Last entry in the block	Entry kinds and flags
+flag.lastindir	Last entry in the directory	Entry kinds and flags
+raw.sync	Raw sector sync pattern 00 FF*10 00	Raw sectors
+raw.mode1	Mode 1 sector: 2048 data bytes after the 16-byte header	Raw sectors
+aif.decompress	Word 0: BL DecompressCode, or NOP	AIF header
+aif.selfreloc	Word 1: BL SelfRelocCode, or NOP	AIF header
+aif.zeroinit	Word 2: BL DBGInit/ZeroInit, or NOP	AIF header
+aif.entry	Word 3: BL ImageEntryPoint (executable AIF)	AIF header
+aif.entryoffset	Word 3: entry point offset (non-executable AIF)	AIF header
+aif.exit	Word 4: program exit instruction	AIF header
+aif.rosize	Word 5: image read-only size	AIF header
+aif.rwsize	Word 6: image read-write size	AIF header
+aif.debugsize	Word 7: image debug size	AIF header
+aif.zisize	Word 8: image zero-init size	AIF header
+aif.debugtype	Word 9: image debug type	AIF header
+aif.base	Word 10: image base	AIF header
+aif.workspace	Word 11: work space	AIF header
+aif.addrmode	Word 12: address mode 26/32, bit 8 separate data base	AIF header
+aif.database	Word 13: data base	AIF header
+aif.reserved	Words 14 and 15: reserved	AIF header
+aif.debuginit	Word 16: debug init instruction	AIF header
+aif.zicode	Words 17 to 31: zero-init code	AIF header
+aif.compressed	Compressed image: header, compressed image, decompression data and code	AIF header

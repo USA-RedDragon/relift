@@ -55,6 +55,8 @@ gpus/sm86	switch	Maxwell shader forms and operand variants
 gpus/spvi	switch	Maxwell shader forms and operand variants	
 gpus/table	switch	Maxwell shader forms and operand variants	
 gpus/xlate	switch	Maxwell shader forms and operand variants	
+guests/3do/formats	3do	Disc and program formats	
+guests/3do/tools	-		command line tool over the formats crate
 guests/3ds/analyze	-		function discovery tool for lifting, no platform part
 guests/3ds/formats	-		3DSX, NCCH, SMDH and CRO readers: the 3DS reference lists GPU registers, IPC services and SVCs only
 guests/3ds/guest	3ds	ARMv6K instructions	

@@ -1855,6 +1855,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-3do-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-3do-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-3do-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-3ds"
 version = "0.0.0"
 dependencies = [
