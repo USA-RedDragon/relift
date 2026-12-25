@@ -95,3 +95,47 @@ to `<cache>/ep-run/out` and prints one comparison line per test.
 Where MAME does not model a part, relift follows Istvan Varga's DAVE notes
 and is checked against ep128emu (`check/oracle/ep128emu`), where every sound
 and timer script above is exact.
+
+## uPD765A (upd765)
+
+`upd765/run.sh` builds MAME unmodified at commit
+`ccc8b7dcbe95d5ee34cf2a45fa625e6edc1601eb`, the commit
+`runtime/chips/upd765` is ported from, with only the ZX Spectrum +3 driver
+(`SOURCES=src/mame/sinclair/specpls3.cpp`; the tarball is checked against
+its SHA-256), and runs its uPD765A from a Lua script. The +3 ROMs are fetched
+from the Fuse project at run time and checked against MAME's CRCs; they are
+never stored in relift. `upd765/gen_edsk.py` writes a synthetic EDSK disk.
+`upd765/oracle.lua` parks the Z80 in a polling loop in RAM, writes the
+commands of `scenario.txt` and `scenario-wp.txt` to the FDC ports, lets the
+Z80 move the data bytes as a non-DMA +3 program does, and logs for every
+step the bytes moved, their FNV-1a hash, the result phase and the emulated
+time the last command byte was written. `upd765/gen_test.py` turns the two
+logs into `runtime/chips/upd765/tests/upd765_mame_steps.h`, which
+`upd765_mame_test.c` replays on `rl_upd765` with the same disk at the same
+times (`make -C runtime test-floppy-chips`).
+
+    check/oracle/mame/upd765/run.sh [cache dir]
+    cp <cache>/upd765/out/upd765_mame_steps.h runtime/chips/upd765/tests/
+
+Needs curl, sha256sum, python3, a C++ compiler and the SDL2, ALSA,
+fontconfig and X11 development packages; the partial build takes about
+2.5 GB in the cache dir.
+
+The disk's rotational phase in MAME depends on the ROM's motor use before
+the scenario, so two READ ID steps (`cal`, at the start and at the end) are
+timed by the Z80's polls: the test moves its drive's phase until both find
+MAME's sector within half a millisecond, which also checks the rotation
+speed over the 53 s of the scenario.
+
+### Results (relift at the commit adding this section)
+
+| Scenario | Compared | Result |
+|---|---|---|
+| specify, sense interrupt, sense drive status, recalibrate, seek, read ID; read data, deleted data, skip, multi-sector, end of cylinder, missing sector, wrong cylinder, data CRC error, missing data mark, duplicate IDs; write data, format track, scan equal; write-protected write | bytes moved, data hash, result bytes of each of 39 steps | 39 of 39 equal; READ ID timing 3.4 us off at worst over 2 points |
+
+Where the disk itself differs, the scenario avoids it rather than compare it:
+MAME's EDSK loader writes a data CRC error sector as weak cells from its 256th
+byte (only the count and result bytes of such a read are compared), and fills
+a missing data field with gap bytes of its length where relift's floppy model
+leaves it out (that sector is last on its track).
+
