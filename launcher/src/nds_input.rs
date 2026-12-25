@@ -365,7 +365,7 @@ fn cartridge_inputs(
 ) -> Result<Vec<InputRequirement>, InputError> {
     // Only the CLI consumers of import_dir_of use cache-relative paths.
     // Other manifests store an absolute import or a path relative to cwd.
-    let cached_import = matches!(guest, "gb" | "switch" | "gc" | "wasm" | "ps1");
+    let cached_import = matches!(guest, "gb" | "switch" | "gc" | "wasm" | "ps1" | "ps3");
     let import_name = game.get("import_dir").map(string).transpose()?;
     let local_import = import_name.and_then(|name| bundled(dir, name));
     let import = if cached_import {
@@ -373,13 +373,15 @@ fn cartridge_inputs(
     } else {
         local_import.clone()
     };
-    let (key, cached) = match guest {
-        "nds" => ("rom", "rom.nds"),
-        "gb" => ("rom", "rom.gb"),
-        "gba" => ("rom", "rom.gba"),
-        "n64" => ("rom", "rom.z64"),
-        "sms" => ("rom", "rom.bin"),
-        "linux" | "macos" => ("program", "program"),
+    let (key, names): (&str, &[&str]) = match guest {
+        "nds" => ("rom", &["rom.nds"]),
+        "gb" => ("rom", &["rom.gb"]),
+        "gba" => ("rom", &["rom.gba"]),
+        "n64" => ("rom", &["rom.z64"]),
+        "sms" | "ngp" | "vb" | "odyssey2" | "channelf" => ("rom", &["rom.bin"]),
+        "3ds" => ("rom", &["program.3dsx", "program.cxi"]),
+        "ps3" => ("program", &["EBOOT.ELF"]),
+        "linux" | "macos" => ("program", &["program"]),
         "ps1" if game.contains_key("disc") => {
             return Ok(vec![InputRequirement {
                 key: "game.disc".into(),
@@ -412,6 +414,15 @@ fn cartridge_inputs(
                 .collect())
         }
         _ => return Err(invalid("game.guest")),
+    };
+    let cached = names[0];
+    let format = if matches!(
+        guest,
+        "ngp" | "vb" | "odyssey2" | "channelf" | "3ds" | "ps3"
+    ) {
+        "data"
+    } else {
+        guest
     };
     let pin = format!("{key}_sha256");
     let sha256 = game
@@ -470,7 +481,10 @@ fn cartridge_inputs(
         Ok::<_, InputError>((offset, version))
     })
     .transpose()?;
-    let mut candidates: Vec<_> = import.into_iter().map(|p| p.join(cached)).collect();
+    let mut candidates: Vec<_> = import
+        .into_iter()
+        .flat_map(|p| names.iter().map(move |name| p.join(name)))
+        .collect();
     // Without a pin the native CLI cannot accept --original. It reads only
     // the import copy; game.rom is source metadata, not a fallback.
     if !import_only {
@@ -478,7 +492,7 @@ fn cartridge_inputs(
             candidates.push(original);
         } else if cached_import {
             if let Some(local) = &local_import {
-                candidates.push(local.join(cached));
+                candidates.extend(names.iter().map(|name| local.join(name)));
             }
         }
     }
@@ -487,7 +501,7 @@ fn cartridge_inputs(
         kind: InputKind::File,
         candidates,
         sha256,
-        format: guest.into(),
+        format: format.into(),
         revision,
         linux_import: local_import.clone().filter(|_| guest == "linux"),
         linux_program_sha256: None,
@@ -1005,11 +1019,15 @@ mod tests {
         assert_eq!(only[0].candidates, [Path::new("p/import/disk.n64dd")]);
         files.write(Path::new("picked.n64dd"), &disk).unwrap();
         assert_eq!(
-            only[0].resolve(&files, Some(Path::new("picked.n64dd"))).unwrap(),
+            only[0]
+                .resolve(&files, Some(Path::new("picked.n64dd")))
+                .unwrap(),
             Path::new("picked.n64dd")
         );
         files.write(Path::new("other.n64dd"), &[8u8; 64]).unwrap();
-        assert!(only[0].resolve(&files, Some(Path::new("other.n64dd"))).is_err());
+        assert!(only[0]
+            .resolve(&files, Some(Path::new("other.n64dd")))
+            .is_err());
         files
             .write(
                 manifest,
@@ -1180,5 +1198,95 @@ mod tests {
         assert!(
             matches!(project_inputs(&files, dir), Err(InputError::Invalid(e)) if e.to_string().contains("relift.local.toml"))
         );
+    }
+
+    fn registered_guests() -> Vec<String> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let table = std::fs::read_to_string(root.join("relift/src/guests.rs")).unwrap();
+        let mut keys = Vec::new();
+        for line in table.lines().map(str::trim) {
+            if let Some(name) = line
+                .strip_prefix("Guest::stage(&relift_")
+                .or_else(|| line.strip_prefix("..Guest::stage(&relift_"))
+                .and_then(|rest| rest.split("_stage::").next())
+            {
+                let lib = root.join(format!("guests/{name}/stage/src/lib.rs"));
+                let source = std::fs::read_to_string(&lib).unwrap();
+                let key = source
+                    .lines()
+                    .find_map(|l| l.trim().strip_prefix("key: \""))
+                    .and_then(|l| l.split('"').next())
+                    .unwrap();
+                keys.push(key.to_owned());
+            } else if let Some(key) = line
+                .strip_prefix("key: \"")
+                .and_then(|l| l.split('"').next())
+            {
+                keys.push(key.to_owned());
+            }
+        }
+        keys
+    }
+
+    #[test]
+    fn every_registered_guest_has_a_launcher_input() {
+        let guests = registered_guests();
+        assert!(guests.len() > 12, "{guests:?}");
+        let pin = hex(&sha256(b"image"));
+        for guest in guests {
+            let files = MemFiles::default();
+            let manifest = Path::new("p/relift.toml");
+            let field = if matches!(guest.as_str(), "ps3" | "linux" | "macos" | "windows") {
+                "program"
+            } else {
+                "rom"
+            };
+            files
+                .write(
+                    manifest,
+                    format!("[game]\nguest='{guest}'\nimport_dir='import'\n{field}_sha256='{pin}'")
+                        .as_bytes(),
+                )
+                .unwrap();
+            let result = project_inputs(&files, manifest);
+            assert!(
+                !matches!(&result, Err(InputError::Invalid(e)) if e.to_string().contains("game.guest")),
+                "{guest}"
+            );
+        }
+    }
+
+    #[test]
+    fn new_cartridge_guests_resolve_their_imported_rom() {
+        for (guest, name) in [
+            ("ngp", "rom.bin"),
+            ("vb", "rom.bin"),
+            ("odyssey2", "rom.bin"),
+            ("channelf", "rom.bin"),
+            ("3ds", "program.3dsx"),
+            ("3ds", "program.cxi"),
+        ] {
+            let files = MemFiles::default();
+            let dir = Path::new("p");
+            files
+                .write(
+                    &dir.join("relift.toml"),
+                    format!(
+                        "[game]\nguest='{guest}'\nimport_dir='import'\nrom_sha256='{}'",
+                        hex(&sha256(b"image"))
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            let inputs = project_inputs(&files, dir).unwrap();
+            assert_eq!(inputs.len(), 1);
+            assert_eq!(inputs[0].key, "game.rom");
+            let imported = dir.join("import").join(name);
+            files.write(&imported, b"image").unwrap();
+            assert_eq!(inputs[0].resolve(&files, None).unwrap(), imported);
+            let picked = Path::new("uploads/other");
+            files.write(picked, b"changed").unwrap();
+            assert!(inputs[0].resolve(&files, Some(picked)).is_err());
+        }
     }
 }
