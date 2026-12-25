@@ -156,7 +156,9 @@ impl Frontend for Ppc {
             _ if (regs::sr(0).index()..regs::spr(0).index()).contains(&i) => {
                 format!("c->sr[{}]", at(regs::sr(0)))
             }
-            _ if i >= regs::spr(0).index() => format!("c->spr[{}]", at(regs::spr(0))),
+            _ if (regs::spr(0).index()..regs::VRSAVE.index()).contains(&i) => {
+                format!("c->spr[{}]", at(regs::spr(0)))
+            }
             _ => format!("c->{}", regs::DECLS[i].name),
         })
     }
@@ -255,6 +257,8 @@ mod tests {
             (regs::vr(127), "c->v[127]"),
             (regs::VSCR, "c->vscr"),
             (regs::PC, "c->pc"),
+            (regs::spr(regs::SPRS - 1), "c->spr[67]"),
+            (regs::VRSAVE, "c->vrsave"),
         ];
         for (r, h) in want {
             assert_eq!(f.home(r), Home::Field(h.into()));

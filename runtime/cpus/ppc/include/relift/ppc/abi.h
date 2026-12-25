@@ -178,8 +178,10 @@ struct rl_ctx {
     uint8_t xerbc;
     /** @brief The reservation. */
     rl_excl excl;
+    /** @brief VMX's register save mask (SPR 256) on CPUs with VMX: software reads and writes it, nothing else uses it. */
+    uint32_t vrsave;
     /** @brief Reserved, zero. */
-    uint64_t reserved0;
+    uint32_t reserved0;
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
@@ -212,6 +214,7 @@ _Static_assert(offsetof(rl_ctx, pc) == 2832, "pc");
 _Static_assert(offsetof(rl_ctx, fpscr) == 2856, "fpscr");
 _Static_assert(offsetof(rl_ctx, cr) == 2900, "cr");
 _Static_assert(offsetof(rl_ctx, excl) == 2936, "excl");
+_Static_assert(offsetof(rl_ctx, vrsave) == 2968, "vrsave");
 _Static_assert(offsetof(rl_ctx, pend) == 2976, "pend");
 
 /** @brief Offset of the core's block (rl_ctx_common) in rl_ctx: pend to disp_count. */

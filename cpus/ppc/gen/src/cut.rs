@@ -55,6 +55,7 @@ const SYS: &[(&str, u32, &str)] = &[
     ("GQR6", 32, "gqr(6)"),
     ("GQR7", 32, "gqr(7)"),
     ("HID2", 32, "HID2"),
+    ("VRSAVE", 32, "VRSAVE"),
     ("VSCR", 32, "VSCR"),
     ("MSR", 32, "MSR"),
 ];
@@ -125,6 +126,7 @@ impl Cpu for Ppc {
         match name {
             "CIA" => Some(Ok(V::S(K::Bits(64), "st.pc()".into(), 0))),
             "Impl64" => Some(Ok(V::S(K::Bits(1), "st.impl64()".into(), 0))),
+            "HasVMX" => Some(Ok(V::S(K::Bits(1), "st.has_vmx()".into(), 0))),
             "DcbzAll" => Some(Ok(V::S(K::Bits(1), "st.dcbz128()".into(), 0))),
             "Mode64" => Some(Ok(V::S(K::Bits(1), "st.mode64()".into(), 0))),
             "Supervisor" => Some(Ok(V::S(K::Bits(1), "st.supervisor()".into(), 0))),

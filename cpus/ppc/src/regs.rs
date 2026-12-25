@@ -6,7 +6,7 @@
 //! `f0` to `f31` and FPSCR, and the 750's paired-single second halves `p0`
 //! to `p31` (ps1 of `f0` to `f31`), its graphics quantization registers
 //! GQR0 to GQR7 and HID2, and Xenon's vector registers `v0` to `v127`
-//! (VMX's 32 and VMX128's 96 more) and VSCR. The PC is not a slot: a
+//! (VMX's 32 and VMX128's 96 more), VSCR and VRSAVE. The PC is not a slot: a
 //! block's exit gives it.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
@@ -16,7 +16,7 @@ const fn decl(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slot declarations, in slot order.
-pub static DECLS: [RegDecl; 359] = [
+pub static DECLS: [RegDecl; 360] = [
     decl("r0", Width::W64),
     decl("r1", Width::W64),
     decl("r2", Width::W64),
@@ -376,6 +376,7 @@ pub static DECLS: [RegDecl; 359] = [
     decl("asr", Width::W32),
     decl("usda", Width::W32),
     decl("sda", Width::W32),
+    decl("vrsave", Width::W32),
 ];
 
 /// Validate slot names once, not on every lifted instruction.
@@ -464,3 +465,7 @@ pub fn spr(k: usize) -> Reg {
     assert!(k < SPRS, "spr slot {k} does not exist");
     Reg(291 + k as u16)
 }
+
+/// VMX's register save mask (SPR 256), on profiles with VMX: software
+/// reads and writes it, and nothing else uses it.
+pub const VRSAVE: Reg = Reg(359);

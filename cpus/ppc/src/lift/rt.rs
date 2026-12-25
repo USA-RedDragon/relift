@@ -106,6 +106,11 @@ impl St {
         u128::from(self.profile.is_64())
     }
 
+    /// 1 when the CPU has VMX (and VRSAVE).
+    pub fn has_vmx(&self) -> u128 {
+        u128::from(self.profile.has_vmx())
+    }
+
     /// 1 when `dcbz` zeroes 128 bytes whatever its L field says (the Cell
     /// PPE).
     pub fn dcbz128(&self) -> u128 {

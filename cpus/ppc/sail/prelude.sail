@@ -14,7 +14,8 @@ Modes. `Impl64` says the CPU is a 64-bit implementation (Xenon) and
 SF = 0, so carries, overflows, CR0, the CTR test of a branch and effective
 addresses use the low word while the 64-bit registers keep their high
 words; 64-bit Linux runs with SF = 1. Gekko and Broadway are 32-bit
-implementations, whose cut keeps the high words zero.
+implementations, whose cut keeps the high words zero. `HasVMX` says the
+CPU has VMX and with it the VRSAVE register (SPR 256), a lift-time value.
 
 Changes from the original model, besides the syntax and bit order:
 - carry and overflow follow the mode (AddFlags): the original always took
@@ -84,6 +85,10 @@ register GQR6 : bits(32)
 register GQR7 : bits(32)
 register HID2 : bits(32)
 
+/** VMX's register save mask (SPR 256): software reads and writes it, and
+    nothing else uses it. */
+register VRSAVE : bits(32)
+
 /* The 750's machine state register (system.sail). */
 register MSR : bits(32)
 
@@ -91,6 +96,7 @@ register MSR : bits(32)
 register CIA : bits(64)
 register Mode64 : bits(1)
 register Impl64 : bits(1)
+register HasVMX : bits(1)
 register DcbzAll : bits(1)
 /* 1 when the guest runs privileged (MSR[PR] = 0: the consoles), 0 for user
    programs; 1 on Broadway, 0 on Gekko and Xenon. */

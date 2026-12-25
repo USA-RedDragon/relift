@@ -47,6 +47,13 @@ impl Profile {
         matches!(self, Profile::CellPpe)
     }
 
+    /// Whether the CPU has VMX (AltiVec) and with it VRSAVE, SPR 256: Xenon
+    /// and the Cell PPE. Without it `mfspr` and `mtspr` of SPR 256 are
+    /// undefined.
+    pub fn has_vmx(self) -> bool {
+        matches!(self, Profile::Xenon | Profile::CellPpe)
+    }
+
     /// Whether the CPU has Xenon's VMX128 (the 128-register vector file):
     /// the Cell PPE has VMX's 32 registers only.
     pub fn has_vmx128(self) -> bool {
