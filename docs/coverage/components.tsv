@@ -295,10 +295,10 @@ runtime/chips/i8259	-		shared Intel chip used by several guests; no area measure
 runtime/chips/gcr1541	-		Commodore 64H156 (1541 GCR gate array): no guest has a spec table that measures it yet
 runtime/chips/acia6850	-		MC6850 ACIA shared chip: no guest spec table measures it yet
 runtime/chips/mfp68901	-		MC68901 MFP shared chip: no guest spec table measures it yet
+runtime/chips/saa1099	-		Philips SAA1099 (SAM Coupé): its one spec id, samcoupe audio.saa1099, is partial until the analogue stage is modelled, so no area counts it implemented yet
 runtime/chips/sid	c64	Audio: SID	
 runtime/chips/via6522	-		MOS 6522 VIA shared chip: no guest spec tables use it yet, so no area measures it
 runtime/chips/vic2	-		MOS 6567 and 6569 VIC-II: no guest has a spec table that measures it yet
-runtime/chips/saa1099	samcoupe	Audio: SAA1099 and beeper	
 runtime/cpus/allegrex	psp	Allegrex instructions	
 runtime/cpus/arm32	gba	ARMv4T instructions	
 runtime/cpus/arm32	nds	ARMv5TE instructions	
@@ -432,8 +432,6 @@ runtime/guests/psp	psp	Firmware imports (HLE)
 runtime/guests/samcoupe	samcoupe	Audio: SAA1099 and beeper	
 runtime/guests/samcoupe	samcoupe	Graphics: ASIC video	
 runtime/guests/samcoupe	samcoupe	Hardware: CPU timing and interrupts	
-runtime/guests/samcoupe	samcoupe	Hardware: memory, disk and I/O	
-runtime/guests/samcoupe	samcoupe	Input	
 runtime/guests/enterprise	enterprise	Audio: Dave	
 runtime/guests/enterprise	enterprise	Graphics: Nick	
 runtime/guests/enterprise	enterprise	Hardware: memory, disk and I/O	
