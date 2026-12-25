@@ -172,6 +172,7 @@ Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 TLCS900H_INC := $(CORE_INC) -Icpus/tlcs900h/include -Icpus/tlcs900h
 M68K_INC := $(CORE_INC) -Icpus/m68k/include -Icpus/m68k
 MCS48_INC := $(CORE_INC) -Icpus/mcs48/include -Icpus/mcs48
+F8_INC := $(CORE_INC) -Icpus/f8/include -Icpus/f8
 SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 SATURN_INC := $(SH_INC) -Iguests/saturn
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
@@ -210,6 +211,7 @@ Z80_SRCS := $(wildcard cpus/z80/*.c)
 TLCS900H_SRCS := $(wildcard cpus/tlcs900h/*.c)
 M68K_SRCS := $(wildcard cpus/m68k/*.c)
 MCS48_SRCS := $(wildcard cpus/mcs48/*.c)
+F8_SRCS := $(wildcard cpus/f8/*.c)
 SH_SRCS := $(wildcard cpus/sh/*.c cpus/sh/sh7604/*.c)
 SATURN_SRCS := $(wildcard guests/saturn/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
@@ -223,6 +225,7 @@ Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h
 TLCS900H_HDRS := $(CORE_HDRS) $(wildcard cpus/tlcs900h/include/relift/tlcs900h/*.h cpus/tlcs900h/*.h)
 M68K_HDRS := $(CORE_HDRS) $(wildcard cpus/m68k/include/relift/m68k/*.h cpus/m68k/*.h)
 MCS48_HDRS := $(CORE_HDRS) $(wildcard cpus/mcs48/include/relift/mcs48/*.h cpus/mcs48/*.h)
+F8_HDRS := $(CORE_HDRS) $(wildcard cpus/f8/include/relift/f8/*.h cpus/f8/*.h)
 SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpus/sh/sh7604/*.h)
 SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
@@ -334,6 +337,7 @@ Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
 TLCS900H_TEST_SRCS := $(wildcard cpus/tlcs900h/tests/*.c)
 M68K_TEST_SRCS := $(wildcard cpus/m68k/tests/*.c)
 MCS48_TEST_SRCS := $(wildcard cpus/mcs48/tests/*.c)
+F8_TEST_SRCS := $(wildcard cpus/f8/tests/*.c)
 SH_TEST_SRCS := $(wildcard cpus/sh/tests/*.c)
 SATURN_TEST_SRCS := $(wildcard guests/saturn/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
@@ -401,6 +405,7 @@ Z80_OBJS := $(call obj,$(Z80_SRCS))
 TLCS900H_OBJS := $(call obj,$(TLCS900H_SRCS))
 M68K_OBJS := $(call obj,$(M68K_SRCS))
 MCS48_OBJS := $(call obj,$(MCS48_SRCS))
+F8_OBJS := $(call obj,$(F8_SRCS))
 SH_OBJS := $(call obj,$(SH_SRCS))
 SATURN_OBJS := $(call obj,$(SATURN_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
@@ -491,6 +496,7 @@ Z80_TEST_OBJS := $(call obj,$(Z80_TEST_SRCS))
 TLCS900H_TEST_OBJS := $(call obj,$(TLCS900H_TEST_SRCS))
 M68K_TEST_OBJS := $(call obj,$(M68K_TEST_SRCS))
 MCS48_TEST_OBJS := $(call obj,$(MCS48_TEST_SRCS))
+F8_TEST_OBJS := $(call obj,$(F8_TEST_SRCS))
 SH_TEST_OBJS := $(call obj,$(SH_TEST_SRCS))
 SATURN_TEST_OBJS := $(call obj,$(SATURN_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
@@ -520,6 +526,7 @@ Z80_LIB := $(BUILD)/librelift_z80.a
 TLCS900H_LIB := $(BUILD)/librelift_tlcs900h.a
 M68K_LIB := $(BUILD)/librelift_m68k.a
 MCS48_LIB := $(BUILD)/librelift_mcs48.a
+F8_LIB := $(BUILD)/librelift_f8.a
 SH_LIB := $(BUILD)/librelift_sh.a
 SATURN_LIB := $(BUILD)/librelift_saturn.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
@@ -567,6 +574,7 @@ Z80_TESTS := $(BUILD)/z80_tests
 TLCS900H_TESTS := $(BUILD)/tlcs900h_tests
 M68K_TESTS := $(BUILD)/m68k_tests
 MCS48_TESTS := $(BUILD)/mcs48_tests
+F8_TESTS := $(BUILD)/f8_tests
 SH_TESTS := $(BUILD)/sh_tests
 SATURN_TESTS := $(BUILD)/saturn_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
@@ -623,6 +631,7 @@ TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
 TESTS += $(MCS48_TESTS)
+TESTS += $(F8_TESTS)
 TESTS += $(SH_TESTS)
 TESTS += $(SATURN_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
@@ -663,6 +672,7 @@ all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
 all: $(MCS48_LIB)
+all: $(F8_LIB)
 all: $(SH_LIB)
 all: $(SATURN_LIB)
 all: $(GENESIS_LIB)
@@ -673,6 +683,7 @@ libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(AR
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
 libs: $(MCS48_LIB)
+libs: $(F8_LIB)
 libs: $(SH_LIB)
 libs: $(SATURN_LIB)
 libs: $(GENESIS_LIB)
@@ -730,6 +741,9 @@ $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 $(MCS48_OBJS): $(BUILD)/obj/%.o: %.c $(MCS48_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MCS48_INC) $(CFLAGS) -c $< -o $@
+$(F8_OBJS): $(BUILD)/obj/%.o: %.c $(F8_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(F8_INC) $(CFLAGS) -c $< -o $@
 $(SH_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SH_INC) $(CFLAGS) -c $< -o $@
@@ -761,6 +775,9 @@ $(M68K_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS) $(RUNNER_HDRS)
 $(MCS48_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MCS48_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MCS48_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(F8_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(F8_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(F8_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(SH_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SH_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1122,6 +1139,9 @@ $(M68K_LIB): $(M68K_OBJS)
 $(MCS48_LIB): $(MCS48_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(F8_LIB): $(F8_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(SH_LIB): $(SH_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1224,6 +1244,7 @@ $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 $(TLCS900H_TESTS): $(TLCS900H_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TLCS900H_OBJS)
 $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
 $(MCS48_TESTS): $(MCS48_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS)
+$(F8_TESTS): $(F8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS)
 $(SH_TESTS): $(SH_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS)
 $(SATURN_TESTS): $(SATURN_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS) $(SATURN_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
@@ -1471,6 +1492,7 @@ TEST_RUN += $(TLCS900H_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
 TEST_RUN += $(MCS48_TESTS)
+TEST_RUN += $(F8_TESTS)
 TEST_RUN += $(SH_TESTS)
 TEST_RUN += $(SATURN_TESTS)
 TEST_RUN += $(GENESIS_TESTS)

@@ -1,6 +1,6 @@
 //! The F8 [`Frontend`]: lifting through [`crate::lift`]. Each register
 //! slot is a field of the context with the slot's name; the context layout
-//! belongs to the per-CPU runtime (`runtime/cpus/f8`, not written yet).
+//! belongs to the per-CPU runtime (`runtime/cpus/f8`, `relift/f8/abi.h`).
 
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
