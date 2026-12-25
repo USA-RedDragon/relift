@@ -17,6 +17,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "lxmisc.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -92,7 +93,8 @@ int64_t lx_itimer_run(void)
         }
     }
     lx_mutex_unlock(&g_lock);
-    return next;
+    int64_t p = lx_ptimer_run();
+    return p >= 0 && (next < 0 || p < next) ? p : next;
 }
 
 void lx_itimer_fork_child(void)
@@ -100,6 +102,7 @@ void lx_itimer_fork_child(void)
     static const lx_mutex fresh = LX_MUTEX_INIT;
     g_lock = fresh;
     memset(g_timers, 0, sizeof g_timers);
+    lx_ptimer_fork_child();
 }
 
 int lx_itimer_save(char *out, size_t cap)
@@ -131,6 +134,22 @@ void lx_itimer_restore(const char *s)
             s++;
     }
     lx_mutex_unlock(&g_lock);
+}
+
+uint32_t lx_itimer_alarm(uint32_t seconds)
+{
+    int64_t old[4];
+    lx_mutex_lock(&g_lock);
+    get_locked(L_ITIMER_REAL, old);
+    itimer *t = &g_timers[L_ITIMER_REAL];
+    t->interval = 0;
+    t->due = seconds ? clock_of(L_ITIMER_REAL) + (int64_t)seconds * 1000000000ll : 0;
+    lx_mutex_unlock(&g_lock);
+    lx_helper_kick();
+    int64_t sec = old[2];
+    if ((!sec && old[3]) || old[3] >= 500000)
+        sec++;
+    return (uint32_t)sec;
 }
 
 static int64_t sys_getitimer(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

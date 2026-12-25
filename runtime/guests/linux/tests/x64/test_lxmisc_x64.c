@@ -112,3 +112,28 @@ TEST(x64_memory_calls_reach_the_shared_handlers)
     CHECK_EQ(sys(c, X64_fadvise64, 999, 0, 0, 3, 0, 0), -L_EBADF);
     CHECK_EQ(sys(c, X64_cachestat, 999, 0, 0, 0, 0, 0), -L_EBADF);
 }
+
+TEST(x64_time_calls_reach_the_shared_handlers)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t m = IMG + L_PAGE;
+    memset(rl_mem_base() + m, 0, 256);
+    CHECK_EQ(sys(c, X64_clock_settime, 0, m, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, X64_clock_settime, 1, m, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_settimeofday, 0, 0, 0, 0, 0, 0), -L_EPERM);
+    CHECK(sys(c, X64_adjtimex, m, 0, 0, 0, 0, 0) >= 0);
+    memset(rl_mem_base() + m, 0, 256);
+    CHECK_EQ(sys(c, X64_clock_adjtime, 1, m, 0, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(sys(c, X64_alarm, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_utime, 8, 0, 0, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, X64_utimes, 8, 0, 0, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys(c, X64_timer_create, 1, 0, m + 0x80, 0, 0, 0), 0);
+    uint32_t id;
+    memcpy(&id, rl_mem_base() + m + 0x80, 4);
+    CHECK_EQ(sys(c, X64_timer_gettime, id, m + 0x40, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_timer_settime, id, 0, m, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_timer_getoverrun, id, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_timer_delete, id, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_timer_delete, id, 0, 0, 0, 0, 0), -L_EINVAL);
+}

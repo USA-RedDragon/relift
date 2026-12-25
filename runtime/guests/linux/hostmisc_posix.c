@@ -13,14 +13,23 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 #if defined(__linux__)
 #include <linux/membarrier.h>
 #include <sys/syscall.h>
 #endif
+#if defined(__linux__)
+#include <sys/timex.h>
+#endif
 #if defined(__APPLE__)
+#include <libproc.h>
 #include <mach/mach.h>
+#include <mach/mach_time.h>
 #include <mach/thread_state.h>
 #endif
 
@@ -199,6 +208,175 @@ int64_t hmx_fadvise(int fd, int64_t off, int64_t len, int advice)
     int r = posix_fadvise(fd, (off_t)off, (off_t)len, map[advice]);
     return r == 0 ? 0 : -lx_errno(r);
 #endif
+}
+
+/** @brief The NTP view of a host clock that has none: unsynchronized, as Linux reports a clock no NTP daemon has touched. */
+static int64_t unsynced(int64_t v[HMX_TIMEX_FIELDS])
+{
+    memset(v, 0, HMX_TIMEX_FIELDS * sizeof v[0]);
+    v[HMX_TIMEX_MAXERROR] = 16000000;
+    v[HMX_TIMEX_ESTERROR] = 16000000;
+    v[HMX_TIMEX_STATUS] = 0x40;
+    v[HMX_TIMEX_CONSTANT] = 2;
+    v[HMX_TIMEX_PRECISION] = 1;
+    v[HMX_TIMEX_TOLERANCE] = 32768000;
+    v[HMX_TIMEX_TICK] = 10000;
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    v[HMX_TIMEX_SEC] = (int64_t)tv.tv_sec;
+    v[HMX_TIMEX_USEC] = (int64_t)tv.tv_usec;
+    return 5;
+}
+
+int64_t hmx_timex(bool adjtime_left, int64_t v[HMX_TIMEX_FIELDS])
+{
+#if defined(__linux__)
+    struct timex t;
+    memset(&t, 0, sizeof t);
+    t.modes = adjtime_left ? 0xa001 : 0;
+    int r = (int)syscall(SYS_adjtimex, &t);
+    if (r < 0)
+        return unsynced(v);
+    const long f[HMX_TIMEX_FIELDS] = { t.offset, t.freq, t.maxerror, t.esterror, t.status, t.constant, t.precision, t.tolerance,
+                                       (long)t.time.tv_sec, (long)t.time.tv_usec, t.tick, t.ppsfreq, t.jitter, t.shift,
+                                       t.stabil, t.jitcnt, t.calcnt, t.errcnt, t.stbcnt, t.tai };
+    for (int i = 0; i < HMX_TIMEX_FIELDS; i++)
+        v[i] = f[i];
+    return r;
+#else
+    (void)adjtime_left;
+    return unsynced(v);
+#endif
+}
+
+static int64_t tv_ns(struct timeval tv) { return (int64_t)tv.tv_sec * 1000000000ll + (int64_t)tv.tv_usec * 1000; }
+
+void hmx_times(int64_t ns[4])
+{
+    struct rusage self, kids;
+    memset(&self, 0, sizeof self);
+    memset(&kids, 0, sizeof kids);
+    getrusage(RUSAGE_SELF, &self);
+    getrusage(RUSAGE_CHILDREN, &kids);
+    ns[0] = tv_ns(self.ru_utime);
+    ns[1] = tv_ns(self.ru_stime);
+    ns[2] = tv_ns(kids.ru_utime);
+    ns[3] = tv_ns(kids.ru_stime);
+}
+
+static int64_t ts_ns(struct timespec t) { return (int64_t)t.tv_sec * 1000000000ll + t.tv_nsec; }
+
+uint64_t hmx_thread_self(void)
+{
+#if defined(__APPLE__)
+    return (uint64_t)pthread_mach_thread_np(pthread_self());
+#else
+    clockid_t id;
+    if (pthread_getcpuclockid(pthread_self(), &id) != 0)
+        return 0;
+    return (uint64_t)(uint32_t)id | (1ull << 32);
+#endif
+}
+
+#if defined(__APPLE__)
+static int64_t mach_thread_ns(mach_port_t th, bool user, int64_t *ns)
+{
+    thread_basic_info_data_t info;
+    mach_msg_type_number_t n = THREAD_BASIC_INFO_COUNT;
+    if (thread_info(th, THREAD_BASIC_INFO, (thread_info_t)&info, &n) != KERN_SUCCESS)
+        return -L_EINVAL;
+    int64_t u = (int64_t)info.user_time.seconds * 1000000000ll + (int64_t)info.user_time.microseconds * 1000;
+    int64_t s = (int64_t)info.system_time.seconds * 1000000000ll + (int64_t)info.system_time.microseconds * 1000;
+    *ns = user ? u : u + s;
+    return 0;
+}
+#endif
+
+int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t *ns)
+{
+#if defined(__APPLE__)
+    if (host)
+        return mach_thread_ns(pthread_mach_thread_np(*(const pthread_t *)host), false, ns);
+    if (handle)
+        return mach_thread_ns((mach_port_t)handle, false, ns);
+    mach_port_t self = mach_thread_self();
+    int64_t r = mach_thread_ns(self, user, ns);
+    mach_port_deallocate(mach_task_self(), self);
+    return r;
+#else
+    clockid_t id;
+    if (host) {
+        if (pthread_getcpuclockid(*(const pthread_t *)host, &id) != 0)
+            return -L_EINVAL;
+    } else if (handle) {
+        id = (clockid_t)(int32_t)(uint32_t)handle;
+    } else {
+#if defined(__linux__) && defined(RUSAGE_THREAD)
+        if (user) {
+            struct rusage ru;
+            if (getrusage(RUSAGE_THREAD, &ru) != 0)
+                return lx_fail();
+            *ns = (int64_t)ru.ru_utime.tv_sec * 1000000000ll + (int64_t)ru.ru_utime.tv_usec * 1000;
+            return 0;
+        }
+#endif
+        id = CLOCK_THREAD_CPUTIME_ID;
+    }
+    struct timespec t;
+    if (clock_gettime(id, &t) != 0)
+        return -L_EINVAL;
+    *ns = ts_ns(t);
+    return 0;
+#endif
+}
+
+int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
+{
+    if (pid == 0 || pid == (int32_t)getpid()) {
+        if (!user) {
+            struct timespec t;
+            if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0)
+                return lx_fail();
+            *ns = ts_ns(t);
+            return 0;
+        }
+        struct rusage ru;
+        if (getrusage(RUSAGE_SELF, &ru) != 0)
+            return lx_fail();
+        *ns = (int64_t)ru.ru_utime.tv_sec * 1000000000ll + (int64_t)ru.ru_utime.tv_usec * 1000;
+        return 0;
+    }
+#if defined(__linux__)
+    clockid_t id = (clockid_t)(((unsigned)~pid << 3) | (user ? 1u : 2u));
+    struct timespec t;
+    if (clock_gettime(id, &t) != 0)
+        return errno == EINVAL ? -L_EINVAL : lx_fail();
+    *ns = ts_ns(t);
+    return 0;
+#elif defined(__APPLE__)
+    struct rusage_info_v2 ri;
+    if (proc_pid_rusage(pid, RUSAGE_INFO_V2, (rusage_info_t *)&ri) != 0)
+        return -L_EINVAL;
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    uint64_t u = ri.ri_user_time * tb.numer / tb.denom, s = ri.ri_system_time * tb.numer / tb.denom;
+    *ns = (int64_t)(user ? u : u + s);
+    return 0;
+#else
+    (void)user;
+    (void)ns;
+    return -L_EINVAL;
+#endif
+}
+
+int64_t hmx_tick_ns(void)
+{
+#if defined(__linux__) && defined(CLOCK_REALTIME_COARSE)
+    struct timespec t;
+    if (clock_getres(CLOCK_REALTIME_COARSE, &t) == 0 && (t.tv_sec || t.tv_nsec))
+        return ts_ns(t);
+#endif
+    return 4000000;
 }
 
 int64_t hmx_punch(int fd, uint64_t off, uint64_t len)

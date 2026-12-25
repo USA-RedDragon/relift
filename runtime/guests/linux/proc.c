@@ -106,32 +106,6 @@ static int64_t clock_ns(uint32_t clk, int64_t *ns)
     }
 }
 
-static int64_t put_ns(uint64_t addr, int64_t ns)
-{
-    return lx_put_timespec(addr, ns / 1000000000, ns % 1000000000) ? 0 : -L_EFAULT;
-}
-
-static int64_t sys_clock_gettime(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    int64_t ns;
-    int64_t rc = clock_ns((uint32_t)a[0], &ns);
-    return rc < 0 ? rc : put_ns(a[1], ns);
-}
-
-static int64_t sys_clock_getres(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t clk = (uint32_t)a[0];
-    if (clk > L_CLOCK_BOOTTIME)
-        return -L_EINVAL;
-    if (!a[1])
-        return 0;
-    return put_ns(a[1], clk == L_CLOCK_REALTIME_COARSE || clk == L_CLOCK_MONOTONIC_COARSE ? 4000000 : 1);
-}
-
 static int64_t sys_gettimeofday(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -147,60 +121,6 @@ static int64_t sys_gettimeofday(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EFAULT;
     }
     return 0;
-}
-
-/**
- * @brief nanosleep and clock_nanosleep: sleeps until the interval or the
- * absolute time passes. A signal with a handler interrupts it: the call
- * returns -ERESTART_RESTARTBLOCK, which the return path makes -EINTR, and a
- * relative sleep stores the time left in rem first.
- */
-static int64_t sleep_for(uint64_t req, uint64_t rem, bool absolute, uint32_t clk)
-{
-    l_timespec ts;
-    if (!lx_get_timespec(req, &ts))
-        return -L_EFAULT;
-    if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
-        return -L_EINVAL;
-    int64_t ns = ts.sec * 1000000000ll + ts.nsec;
-    if (absolute) {
-        int64_t now;
-        int64_t rc = clock_ns(clk, &now);
-        if (rc < 0)
-            return rc;
-        ns -= now;
-    }
-    int64_t start = (int64_t)rl_clock_ns();
-    if (ns > 0 && lx_wait(-1, 0, ns) == -L_EINTR) {
-        if (rem && !absolute) {
-            int64_t left = ns - ((int64_t)rl_clock_ns() - start);
-            if (!lx_put_timespec(rem, left > 0 ? left / 1000000000 : 0, left > 0 ? left % 1000000000 : 0))
-                return -L_EFAULT;
-        }
-        return -L_ERESTART_RESTARTBLOCK;
-    }
-    if (rem && !absolute) {
-        if (!lx_put_timespec(rem, 0, 0))
-            return -L_EFAULT;
-    }
-    return 0;
-}
-
-static int64_t sys_nanosleep(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    return sleep_for(a[0], a[1], false, 0);
-}
-
-static int64_t sys_clock_nanosleep(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t clk = (uint32_t)a[0];
-    if (clk == L_CLOCK_PROCESS_CPUTIME_ID || clk > L_CLOCK_BOOTTIME)
-        return -L_EINVAL;
-    return sleep_for(a[2], a[3], (a[1] & L_TIMER_ABSTIME) != 0, clk);
 }
 
 static int64_t sys_sched_yield(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -294,19 +214,6 @@ static int64_t sys_prlimit64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return rc;
     }
     return a[2] ? rlimit_set(res, a[2]) : 0;
-}
-
-static int64_t sys_times(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    int64_t cpu = hio_cputime_ns() / 10000000;
-    if (a[0]) {
-        int64_t t[4] = { cpu, 0, 0, 0 };
-        if (!lx_put_longs(a[0], t, 4))
-            return -L_EFAULT;
-    }
-    return (int64_t)(rl_clock_ns() / 10000000);
 }
 
 static int64_t sys_sysinfo(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -459,18 +366,13 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_getpid: return sys_getpid;
     case NR_gettid: return sys_gettid;
     case NR_getppid: return sys_getppid;
-    case NR_clock_gettime: return sys_clock_gettime;
-    case NR_clock_getres: return sys_clock_getres;
     case NR_gettimeofday: return sys_gettimeofday;
-    case NR_nanosleep: return sys_nanosleep;
-    case NR_clock_nanosleep: return sys_clock_nanosleep;
     case NR_sched_yield: return sys_sched_yield;
     case NR_uname: return sys_uname;
     case NR_getrandom: return sys_getrandom;
     case NR_getrlimit: return sys_getrlimit;
     case NR_setrlimit: return sys_setrlimit;
     case NR_prlimit64: return sys_prlimit64;
-    case NR_times: return sys_times;
     case NR_sysinfo: return sys_sysinfo;
     case NR_prctl: return sys_prctl;
     case NR_futex: return sys_futex;

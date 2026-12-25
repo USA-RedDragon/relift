@@ -34,6 +34,36 @@ bool hmx_has_system(void);
 int64_t hmx_barrier_system(void);
 /** @brief posix_fadvise's advice (0 to 5, Linux numbering) for [off, off + len) of host descriptor fd; len 0 is to the end. */
 int64_t hmx_fadvise(int fd, int64_t off, int64_t len, int advice);
+/** @brief The fields hmx_timex reads, in struct __kernel_timex order after modes. */
+enum {
+    HMX_TIMEX_OFFSET, HMX_TIMEX_FREQ, HMX_TIMEX_MAXERROR, HMX_TIMEX_ESTERROR, HMX_TIMEX_STATUS, HMX_TIMEX_CONSTANT,
+    HMX_TIMEX_PRECISION, HMX_TIMEX_TOLERANCE, HMX_TIMEX_SEC, HMX_TIMEX_USEC, HMX_TIMEX_TICK, HMX_TIMEX_PPSFREQ,
+    HMX_TIMEX_JITTER, HMX_TIMEX_SHIFT, HMX_TIMEX_STABIL, HMX_TIMEX_JITCNT, HMX_TIMEX_CALCNT, HMX_TIMEX_ERRCNT,
+    HMX_TIMEX_STBCNT, HMX_TIMEX_TAI, HMX_TIMEX_FIELDS
+};
+/**
+ * @brief Reads the host clock's NTP state as Linux's adjtimex reports it
+ * (with adjtime_left, the remaining adjtime as ADJ_OFFSET_SS_READ reads it,
+ * in HMX_TIMEX_OFFSET): the clock state (TIME_OK to TIME_ERROR). A host with
+ * no NTP view answers as an unsynchronized Linux clock does (STA_UNSYNC,
+ * TIME_ERROR).
+ */
+int64_t hmx_timex(bool adjtime_left, int64_t v[HMX_TIMEX_FIELDS]);
+/** @brief The process's user and system processor time and its waited-for children's, in nanoseconds. */
+void hmx_times(int64_t ns[4]);
+/** @brief A handle for the calling thread's processor clock, for hmx_thread_cpu_ns from another thread; 0 when the host has none. */
+uint64_t hmx_thread_self(void);
+/**
+ * @brief The processor time of a thread in nanoseconds: the calling thread
+ * when host and handle are both 0 (user only when user), else the thread whose
+ * runtime host handle (rl_thread.host) is host, or whose hmx_thread_self
+ * handle is handle (user and system together for those). 0 or -EINVAL.
+ */
+int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t *ns);
+/** @brief The processor time of process pid (0: this one) in nanoseconds: user only when user, else user and system. 0, -ESRCH or -EINVAL. */
+int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns);
+/** @brief The host's clock tick (the resolution of its coarse clocks) in nanoseconds. */
+int64_t hmx_tick_ns(void);
 /** @brief Makes [off, off + len) of host descriptor fd read as zeros, freeing its blocks where the host can (MADV_REMOVE). */
 int64_t hmx_punch(int fd, uint64_t off, uint64_t len);
 /**

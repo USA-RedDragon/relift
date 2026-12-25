@@ -143,6 +143,73 @@ int64_t hmx_fadvise(int fd, int64_t off, int64_t len, int advice)
     return 0;
 }
 
+int64_t hmx_timex(bool adjtime_left, int64_t v[HMX_TIMEX_FIELDS])
+{
+    (void)adjtime_left;
+    memset(v, 0, HMX_TIMEX_FIELDS * sizeof v[0]);
+    v[HMX_TIMEX_MAXERROR] = 16000000;
+    v[HMX_TIMEX_ESTERROR] = 16000000;
+    v[HMX_TIMEX_STATUS] = 0x40;
+    v[HMX_TIMEX_CONSTANT] = 2;
+    v[HMX_TIMEX_PRECISION] = 1;
+    v[HMX_TIMEX_TOLERANCE] = 32768000;
+    v[HMX_TIMEX_TICK] = 10000;
+    FILETIME ft;
+    GetSystemTimePreciseAsFileTime(&ft);
+    uint64_t t = (((uint64_t)ft.dwHighDateTime << 32) | ft.dwLowDateTime) - 116444736000000000ull;
+    v[HMX_TIMEX_SEC] = (int64_t)(t / 10000000);
+    v[HMX_TIMEX_USEC] = (int64_t)(t % 10000000 / 10);
+    return 5;
+}
+
+void hmx_times(int64_t ns[4])
+{
+    FILETIME c, e, k, u;
+    ns[0] = ns[1] = ns[2] = ns[3] = 0;
+    if (!GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u))
+        return;
+    ns[0] = (int64_t)((((uint64_t)u.dwHighDateTime << 32) | u.dwLowDateTime) * 100);
+    ns[1] = (int64_t)((((uint64_t)k.dwHighDateTime << 32) | k.dwLowDateTime) * 100);
+}
+
+static int64_t ft_ns(FILETIME f) { return (int64_t)((((uint64_t)f.dwHighDateTime << 32) | f.dwLowDateTime) * 100); }
+
+uint64_t hmx_thread_self(void)
+{
+    HANDLE h = NULL;
+    if (!DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &h, THREAD_QUERY_LIMITED_INFORMATION, FALSE, 0))
+        return 0;
+    return (uint64_t)(uintptr_t)h;
+}
+
+int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t *ns)
+{
+    HANDLE h = host ? (HANDLE)host : handle ? (HANDLE)(uintptr_t)handle : GetCurrentThread();
+    FILETIME c, e, k, u;
+    if (!GetThreadTimes(h, &c, &e, &k, &u))
+        return -L_EINVAL;
+    *ns = user && !host && !handle ? ft_ns(u) : ft_ns(u) + ft_ns(k);
+    return 0;
+}
+
+int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
+{
+    bool self = pid == 0 || (DWORD)pid == GetCurrentProcessId();
+    HANDLE h = self ? GetCurrentProcess() : OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!h)
+        return -L_EINVAL;
+    FILETIME c, e, k, u;
+    BOOL ok = GetProcessTimes(h, &c, &e, &k, &u);
+    if (!self)
+        CloseHandle(h);
+    if (!ok)
+        return -L_EINVAL;
+    *ns = user ? ft_ns(u) : ft_ns(u) + ft_ns(k);
+    return 0;
+}
+
+int64_t hmx_tick_ns(void) { return 15625000; }
+
 int64_t hmx_punch(int fd, uint64_t off, uint64_t len)
 {
     HANDLE h = (HANDLE)_get_osfhandle(fd);

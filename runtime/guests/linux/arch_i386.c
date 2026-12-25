@@ -780,6 +780,39 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_mprotect: id = NR_mprotect; break;
     case I386_mremap: id = NR_mremap; break;
     case I386_madvise: id = NR_madvise; break;
+    case I386_time: id = NR_lx_time; break;
+    case I386_stime: id = NR_lx_stime; break;
+    case I386_alarm: id = NR_lx_alarm; break;
+    case I386_utime: id = NR_lx_utime; break;
+    case I386_utimes: id = NR_lx_utimes; break;
+    case I386_settimeofday: id = NR_settimeofday; break;
+    case I386_adjtimex:
+        lx_ts32 = true;
+        id = NR_adjtimex;
+        break;
+    case I386_clock_adjtime:
+        lx_ts32 = true;
+        id = NR_clock_adjtime;
+        break;
+    case I386_clock_adjtime64: id = NR_clock_adjtime; break;
+    case I386_clock_settime:
+        lx_ts32 = true;
+        id = NR_clock_settime;
+        break;
+    case I386_clock_settime64: id = NR_clock_settime; break;
+    case I386_timer_create: id = NR_timer_create; break;
+    case I386_timer_settime:
+        lx_ts32 = true;
+        id = NR_timer_settime;
+        break;
+    case I386_timer_settime64: id = NR_timer_settime; break;
+    case I386_timer_gettime:
+        lx_ts32 = true;
+        id = NR_timer_gettime;
+        break;
+    case I386_timer_gettime64: id = NR_timer_gettime; break;
+    case I386_timer_getoverrun: id = NR_timer_getoverrun; break;
+    case I386_timer_delete: id = NR_timer_delete; break;
     case I386_msync: id = NR_msync; break;
     case I386_mincore: id = NR_mincore; break;
     case I386_mlock: id = NR_mlock; break;

@@ -195,6 +195,26 @@ enum {
     I386_map_shadow_stack = 453,
 };
 
+/** @brief relift's own numbers for calls the arm64 table lacks (i386 time and stime, alarm, utime, utimes): the x86 maps send them here. */
+enum { NR_lx_time = 1500, NR_lx_stime = 1501, NR_lx_alarm = 1502, NR_lx_utime = 1503, NR_lx_utimes = 1504 };
+
+/** @brief Called on the host thread the guest's main thread runs on: records it, for the per-thread processor clocks other threads read. */
+void lx_time_main_here(void);
+
+/** @brief Reads clock id (a static clock or a process or thread processor clock): 0 and *ns, or -EINVAL. */
+int64_t lx_time_clock_read(int32_t id, int64_t *ns);
+/** @brief Whether timer_create takes clock id: 0, -EINVAL (no such clock), -ENOTSUP (no timers on it) or -EPERM (an alarm clock without CAP_WAKE_ALARM). */
+int64_t lx_time_timer_clock(int32_t id);
+/** @brief The POSIX timers of sys_ptimer.c (timer_create to timer_delete), or NULL. */
+lx_sys_fn *lx_ptimer_call(uint32_t nr);
+/** @brief The helper thread's POSIX timer work: fires the timers that are due and returns the nanoseconds until the next, -1 for none. */
+int64_t lx_ptimer_run(void);
+/** @brief In a forked child: no POSIX timers (they are not inherited). */
+void lx_ptimer_fork_child(void);
+
+/** @brief alarm(2): sets ITIMER_REAL to seconds with no interval (0 disarms) and returns the seconds the old one had left, rounded as the kernel rounds. */
+uint32_t lx_itimer_alarm(uint32_t seconds);
+
 /** @brief The calls of these files that take a descriptor, run under lx_io_call: NULL for a number they do not take. */
 lx_sys_fn *lx_misc_io_call(uint32_t nr);
 /** @brief The other calls of these files: NULL for a number they do not take. */

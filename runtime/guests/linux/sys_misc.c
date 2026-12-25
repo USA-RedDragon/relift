@@ -8,4 +8,10 @@
 
 lx_sys_fn *lx_misc_io_call(uint32_t nr) { return lx_mem_io_call(nr); }
 
-lx_sys_fn *lx_misc_call(uint32_t nr) { return lx_mem_call(nr); }
+lx_sys_fn *lx_misc_call(uint32_t nr)
+{
+    lx_sys_fn *f = lx_mem_call(nr);
+    if (!f)
+        f = lx_time_call(nr);
+    return f ? f : lx_ptimer_call(nr);
+}

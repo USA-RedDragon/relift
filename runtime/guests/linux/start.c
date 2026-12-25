@@ -555,6 +555,7 @@ void lx_main_thread_here(void)
     for (lx_thread *t = lx.threads; t; t = t->next)
         if (t->main) {
             rl_thread_bind(t->rt);
+            lx_time_main_here();
             return;
         }
 }
