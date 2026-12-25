@@ -88,7 +88,7 @@ pub(crate) fn run_call(env: &Env<'_>, callee: Loc, args: Args) -> Option<Written
 /// a value it does not know first. The bytes after the call are the ones
 /// the caller's copy holds there.
 pub(crate) fn run_return(env: &Env<'_>, site: Loc, callee: Loc, args: Args) -> Option<Loc> {
-    let lr = site.addr.wrapping_add(site.size()) | u32::from(site.thumb);
+    let lr = env.image.next(site).addr | u32::from(site.thumb);
     let mut st = State::entry(callee.thumb);
     for (i, r) in st.regs.iter_mut().enumerate().take(15) {
         *r = match args.get(i) {
@@ -124,7 +124,7 @@ pub(crate) fn run_return(env: &Env<'_>, site: Loc, callee: Loc, args: Args) -> O
             return None;
         }
         if !out.may_run {
-            loc.addr = loc.addr.wrapping_add(loc.size());
+            loc.addr = loc.addr.wrapping_add(block.len);
             continue;
         }
         let [Abs::K(t)] = out.targets[..] else {
@@ -308,7 +308,7 @@ fn walk(
             }
         }
         let next = Loc {
-            addr: loc.addr.wrapping_add(loc.size()),
+            addr: loc.addr.wrapping_add(block.len),
             ..loc
         };
         if !out.may_run {

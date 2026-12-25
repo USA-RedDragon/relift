@@ -1,0 +1,25 @@
+[package]
+name = "relift-vita-analyze"
+description = "PS Vita function discovery: `relift-cpu-arm32-analyze` on the ARMv7 profile (ARM and Thumb-2) over a decrypted module mapped in the user range, with the module entry, module_start/stop/exit and every export as roots, SCE relocation targets in code and code addresses in data as seeds, and each import stub a call by library and function NID"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-arm32-analyze = { workspace = true }
+relift-vita-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

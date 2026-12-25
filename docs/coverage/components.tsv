@@ -258,7 +258,9 @@ guests/vectrex/tools	-		command line tool over the formats crate
 guests/symbian/formats	symbian	Drive trees and resources	
 guests/symbian/formats	symbian	E32 images	
 guests/symbian/formats	symbian	SIS installers	
+guests/vita/analyze	-		function discovery tool for lifting, no platform part
 guests/vita/formats	vita	Executable relocations	
+guests/vita/guest	-		frontend and lifting over cpus/arm32; the vita ARMv7 instruction area has no census row yet
 guests/vita/nids	-		NID name tables for the import tables, no platform part until the guest maps imports
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	

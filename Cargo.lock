@@ -4601,6 +4601,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-vita"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-arm32",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-proc",
+ "relift-vita-analyze",
+ "relift-vita-formats",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-vita-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-arm32-analyze",
+ "relift-proc",
+ "relift-vita-formats",
+]
+
+[[package]]
 name = "relift-vita-formats"
 version = "0.0.0"
 dependencies = [

@@ -411,7 +411,16 @@ pub(crate) fn in_scratch(image: &Image<'_>, a: u32) -> bool {
 /// since the rest of a copy may be variables the program changes.
 pub(crate) fn pc_relative(enc: Encoding, word: u32, thumb: bool) -> bool {
     if thumb {
-        return enc == Encoding::LDR_l_T1;
+        return matches!(
+            enc,
+            Encoding::LDR_l_T1
+                | Encoding::LDR_l_T2
+                | Encoding::LDRB_l_T1
+                | Encoding::LDRH_l_T1
+                | Encoding::LDRSB_l_T1
+                | Encoding::LDRSH_l_T1
+                | Encoding::LDRD_l_T1
+        ) || (enc == Encoding::TBB_T1 && word & 0xF == 15);
     }
     let load = word >> 20 & 1 == 1;
     let rn_pc = word >> 16 & 0xF == 15;

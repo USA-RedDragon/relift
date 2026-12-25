@@ -3,6 +3,9 @@
 
 use std::collections::HashSet;
 
+use relift_cpu_arm32::decode::{self, Profile};
+use relift_cpu_arm32::lift::{self, LiftError, Lifted, VecMode};
+
 use crate::config::Options;
 use crate::loc::Loc;
 use crate::platform::{Kind, Platform};
@@ -36,6 +39,89 @@ impl<'a> Image<'a> {
             written: HashSet::new(),
             seeds: Vec::new(),
         }
+    }
+
+    /// Whether Thumb code has 32-bit instructions (ARMv7 Thumb-2).
+    pub(crate) fn wide_thumb(&self) -> bool {
+        self.platform.profile() == Profile::V7
+    }
+
+    /// The length in bytes of the instruction at `loc`: 4 in ARM state
+    /// and for a 32-bit Thumb instruction, else 2.
+    pub(crate) fn ilen(&self, loc: Loc) -> u32 {
+        if loc.thumb
+            && self.wide_thumb()
+            && self
+                .read(loc.copy, loc.addr, 2)
+                .is_some_and(|h| decode::is_t32(h as u16))
+        {
+            4
+        } else {
+            loc.size()
+        }
+    }
+
+    /// The location of the instruction after the one at `loc`.
+    pub(crate) fn next(&self, loc: Loc) -> Loc {
+        Loc {
+            addr: loc.addr.wrapping_add(self.ilen(loc)),
+            ..loc
+        }
+    }
+
+    /// The IT state the Thumb instruction at `loc` runs in on ARMv7: that
+    /// of the nearest `IT` before it (a halfword `0xBFxy` with a mask `y`
+    /// other than zero, up to four instructions back) whose block, walked
+    /// forward by instruction lengths, reaches `loc` while the state is
+    /// still set; 0 outside an IT block. It is read from the bytes alone,
+    /// so it does not depend on the order code is lifted in.
+    pub(crate) fn it_at(&self, loc: Loc) -> u8 {
+        if !loc.thumb || !self.wide_thumb() {
+            return 0;
+        }
+        for back in 1..=8u32 {
+            let Some(at) = loc.addr.checked_sub(2 * back) else {
+                break;
+            };
+            let Some(h) = self.read(loc.copy, at, 2) else {
+                break;
+            };
+            if h & 0xFF00 != 0xBF00 || h & 0xF == 0 {
+                continue;
+            }
+            let mut st = (h & 0xFF) as u8;
+            let mut a = at.wrapping_add(2);
+            while st != 0 && a < loc.addr {
+                a = a.wrapping_add(self.ilen(Loc { addr: a, ..loc }));
+                st = lift::t32::advance(st);
+            }
+            if a == loc.addr && st != 0 {
+                return st;
+            }
+        }
+        0
+    }
+
+    /// Lifts `word`, the instruction fetched at `loc` ([`Image::fetch`]),
+    /// on the platform's profile: a Thumb instruction on ARMv7 in the IT
+    /// state [`Image::it_at`] gives. An
+    /// instruction the profile does not lift is lifted from the
+    /// platform's stand-in.
+    pub(crate) fn lift(&self, loc: Loc, word: u32) -> Result<Lifted, LiftError> {
+        let profile = self.platform.profile();
+        let one = |w: u32| {
+            if loc.thumb && self.wide_thumb() {
+                let t =
+                    lift::t32::lift_thumb(w, loc.addr, profile, VecMode::SCALAR, self.it_at(loc))?;
+                Ok(t.lifted)
+            } else {
+                lift::lift_for(w, loc.addr, loc.thumb, profile)
+            }
+        };
+        one(word).or_else(|e| {
+            let w = self.platform.stand_in(word, loc.thumb).ok_or(e)?;
+            one(w)
+        })
     }
 
     /// Whether code stores to one of the image bytes `addr..addr + n`.
@@ -73,15 +159,23 @@ impl<'a> Image<'a> {
     }
 
     /// The instruction word or halfword at `loc`.
+    /// A 32-bit Thumb instruction is its two halfwords, the first in the
+    /// low 16 bits.
     pub(crate) fn fetch(&self, loc: Loc) -> Option<u32> {
         if !loc.addr.is_multiple_of(loc.size()) {
             return None;
         }
-        match (self.kind(loc.addr), loc.copy) {
-            (Kind::Image, None) => self.read(None, loc.addr, loc.size()),
-            (Kind::Ram, Some(_)) => self.read(loc.copy, loc.addr, loc.size()),
-            _ => None,
+        let copy = match (self.kind(loc.addr), loc.copy) {
+            (Kind::Image, None) => None,
+            (Kind::Ram, Some(c)) => Some(c),
+            _ => return None,
+        };
+        let first = self.read(copy, loc.addr, loc.size())?;
+        if loc.thumb && self.wide_thumb() && decode::is_t32(first as u16) {
+            let second = self.read(copy, loc.addr.wrapping_add(2), 2)?;
+            return Some(first | second << 16);
         }
+        Some(first)
     }
 
     /// The copies whose destination holds `addr`, but for rewrites, which

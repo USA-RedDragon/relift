@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use relift_cpu_arm32::decode::Encoding;
-use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError};
+use relift_cpu_arm32::lift::{COND_FAIL, LiftError};
 use relift_cpu_arm32::regs::{self, Mode};
 use relift_ir::{Block, Flow, Next, Op, Value};
 
@@ -367,6 +367,9 @@ pub(crate) struct Env<'a> {
 }
 
 impl Env<'_> {
+    /// Lifts `word` at `loc` through the cache: the IT state of a Thumb
+    /// instruction follows from the bytes before it, so the location and
+    /// word fix the result.
     pub(crate) fn lift(&self, loc: Loc, word: u32) -> Lifted {
         if let Some(l) = self.cache.borrow().get(&(loc, word)) {
             return l.clone();
@@ -378,12 +381,8 @@ impl Env<'_> {
 
     /// Lifts the instruction `word` at `loc` without keeping it.
     pub(crate) fn lift_uncached(&self, loc: Loc, word: u32) -> Lifted {
-        let profile = self.image.platform.profile();
-        lift::lift_for(word, loc.addr, loc.thumb, profile)
-            .or_else(|e| {
-                let w = self.image.platform.stand_in(word, loc.thumb).ok_or(e)?;
-                lift::lift_for(w, loc.addr, loc.thumb, profile)
-            })
+        self.image
+            .lift(loc, word)
             .map(|l| Rc::new((l.enc, relift_ir::simplify(&l.block))))
     }
 
@@ -501,7 +500,7 @@ const MAX_PROBE_LIFTS: usize = 1 << 20;
 /// nor the state.
 pub(crate) fn falls_through(block: &relift_ir::Block, l: Loc) -> bool {
     block.exit.flow == Flow::Jump
-        && block.exit.next == relift_ir::Next::Const(u64::from(l.addr.wrapping_add(l.size())))
+        && block.exit.next == relift_ir::Next::Const(u64::from(l.addr.wrapping_add(block.len)))
         && !block
             .insts
             .iter()
@@ -601,6 +600,22 @@ const MAX_COMPARE_GAP: usize = 8;
 /// when its length is not constant.
 const MAX_TABLE_COPY: u32 = 0x1000;
 
+/// The value of a Thumb-2 modified immediate whose `imm12` is
+/// `i:imm3:imm8` (`ThumbExpandImm`), `None` for a reserved form.
+fn thumb_expand_imm(imm12: u32) -> Option<u32> {
+    let b = imm12 & 0xFF;
+    if imm12 >> 10 == 0 {
+        return match imm12 >> 8 & 3 {
+            0 => Some(b),
+            1 if b != 0 => Some(b << 16 | b),
+            2 if b != 0 => Some(b << 24 | b << 8),
+            3 if b != 0 => Some(b << 24 | b << 16 | b << 8 | b),
+            _ => None,
+        };
+    }
+    Some((0x80 | (imm12 & 0x7F)).rotate_right(imm12 >> 7))
+}
+
 /// Whether `b` takes the state from bit 0 of the address it jumps to
 /// (`BX`; on ARMv5 also `BLX` with a register and the loads of the PC):
 /// it writes the Thumb bit with bit 0 of a value the target is computed
@@ -651,7 +666,7 @@ pub(crate) fn opens_frame(image: &Image<'_>, loc: Loc) -> bool {
     let Some(word) = image.fetch(loc) else {
         return false;
     };
-    let Ok(l) = lift::lift_for(word, loc.addr, loc.thumb, image.platform.profile()) else {
+    let Ok(l) = image.lift(loc, word) else {
         return false;
     };
     let block = relift_ir::simplify(&l.block);
@@ -771,6 +786,7 @@ pub(crate) fn locs(
                 .collect())
         }
         Kind::Bios => Err(UnresolvedKind::Bios),
+        Kind::Other if image.platform.external(addr) => Ok(Vec::new()),
         _ => Err(UnresolvedKind::OutsideCode),
     }
 }
@@ -899,7 +915,7 @@ impl Run<'_> {
     }
 
     fn succ(&mut self, from: Loc, to: Loc, st: State) {
-        if to != Self::fall_loc(from) {
+        if to != self.fall_loc(from) {
             self.out.branches.insert((from, to));
         }
         self.add(to, st);
@@ -930,10 +946,32 @@ impl Run<'_> {
         }
     }
 
-    fn fall_loc(loc: Loc) -> Loc {
-        Loc {
-            addr: loc.addr.wrapping_add(loc.size()),
-            ..loc
+    fn fall_loc(&self, loc: Loc) -> Loc {
+        self.env.image.next(loc)
+    }
+
+    /// The instruction before `l` in this run: the one ending at `l`
+    /// among those the run reached, for Thumb-2 code where instructions
+    /// are 2 or 4 bytes; otherwise the one a fixed size before.
+    fn prev(&self, l: Loc) -> Option<Loc> {
+        let short = Loc {
+            addr: l.addr.checked_sub(l.size())?,
+            ..l
+        };
+        if !l.thumb || !self.env.image.wide_thumb() {
+            return Some(short);
+        }
+        if self.merged.contains_key(&short) && self.env.image.ilen(short) == 2 {
+            return Some(short);
+        }
+        let long = Loc {
+            addr: l.addr.checked_sub(4)?,
+            ..l
+        };
+        if self.env.image.ilen(long) == 4 {
+            Some(long)
+        } else {
+            Some(short)
         }
     }
 
@@ -976,9 +1014,10 @@ impl Run<'_> {
             }
         };
         let (enc, block) = &*lifted;
-        self.out.body.insert(loc, loc.size() as u8);
+        let len = block.len;
+        self.out.body.insert(loc, len as u8);
         if self.probe.is_some() {
-            let runs_literal = (0..loc.size()).any(|i| {
+            let runs_literal = (0..len).any(|i| {
                 let a = loc.addr.wrapping_add(i);
                 self.own_code.insert(a);
                 self.own_literals.contains(&a)
@@ -990,7 +1029,7 @@ impl Run<'_> {
         }
         if let Some(p) = self.probe
             && (self.lone_bl_suffix(loc, word, *enc)
-                || (0..loc.size()).any(|i| {
+                || (0..len).any(|i| {
                     let a = loc.addr.wrapping_add(i);
                     p.data.contains(&a)
                         || p.code.get(&a).is_some_and(|c| *c != (loc.addr, loc.thumb))
@@ -1003,7 +1042,7 @@ impl Run<'_> {
             }
             return;
         }
-        let fall = Self::fall_loc(loc);
+        let fall = self.fall_loc(loc);
         let arm_cond = (!loc.thumb && word >> 28 < 0xE && cond_flag(word >> 28).is_some())
             .then_some(word >> 28);
         if let Some(c) = arm_cond {
@@ -1019,7 +1058,7 @@ impl Run<'_> {
     }
 
     fn execute(&mut self, loc: Loc, word: u32, enc: Encoding, block: &Block, st: &State) {
-        let fall = Self::fall_loc(loc);
+        let fall = self.fall_loc(loc);
         let literal = eval::pc_relative(enc, word, loc.thumb);
         let out = eval::eval(block, loc, st, self.env.image, literal, None);
         if matches!(enc, Encoding::SVC_A1 | Encoding::SVC_T1) {
@@ -1095,23 +1134,28 @@ impl Run<'_> {
             return;
         }
         self.effects(loc, &out);
-        if enc == Encoding::B_T1
-            && cond_flag((word >> 8) & 0xF).is_some()
+        let thumb_cond = match enc {
+            Encoding::B_T1 => Some((word >> 8) & 0xF),
+            Encoding::B_T3 | Encoding::B_T3_ => Some((word >> 6) & 0xF),
+            _ => None,
+        };
+        if let Some(c) = thumb_cond
+            && cond_flag(c).is_some()
             && let [Abs::K(taken), Abs::K(_)] = out.targets[..]
         {
-            if let Some(s) = refine(&out.st, (word >> 8) & 0xF, true) {
+            if let Some(s) = refine(&out.st, c, true) {
                 let to = Loc {
                     addr: taken as u32,
                     ..loc
                 };
                 self.succ(loc, to, s);
             }
-            if let Some(s) = refine(&out.st, (word >> 8) & 0xF, false) {
+            if let Some(s) = refine(&out.st, c, false) {
                 self.succ(loc, fall, s);
             }
             return;
         }
-        let link = Self::linked(&out.st, loc);
+        let link = Self::linked(&out.st, loc, block.len);
         let bx = interworks(block);
         match out.flow {
             Flow::Call { .. } => {
@@ -1130,8 +1174,8 @@ impl Run<'_> {
 
     /// Whether the link register holds the address after `loc` with the
     /// state bit of `loc`'s state, so a jump from `loc` is a call.
-    fn linked(st: &State, loc: Loc) -> bool {
-        let fall = loc.addr.wrapping_add(loc.size());
+    fn linked(st: &State, loc: Loc, len: u32) -> bool {
+        let fall = loc.addr.wrapping_add(len);
         st.reg(LR).k32() == Some(fall | u32::from(loc.thumb))
     }
 
@@ -1523,7 +1567,7 @@ impl Run<'_> {
         let mut t = after.regs.clone();
         t[relift_cpu_arm32::regs::T.index()] = Abs::K(u128::from(site.thumb));
         after.regs = t;
-        let fall = Self::fall_loc(site);
+        let fall = self.fall_loc(site);
         self.succ(site, fall, after);
     }
 
@@ -2070,7 +2114,7 @@ impl Run<'_> {
             let own = self.out.summary.get_or_insert(Summary::new(false, 0x7FFF));
             own.ret_lr = true;
         }
-        if link && !matches!(t, Abs::K(v) if v as u32 == Self::fall_loc(site).addr) {
+        if link && !matches!(t, Abs::K(v) if v as u32 == self.fall_loc(site).addr) {
             self.out.linked.insert(site);
         }
         if !link
@@ -2091,7 +2135,7 @@ impl Run<'_> {
                     );
                     return;
                 };
-                let fall = Self::fall_loc(site);
+                let fall = self.fall_loc(site);
                 if v == fall.addr && thumb == site.thumb {
                     self.succ(site, fall, st.clone());
                     return;
@@ -2238,7 +2282,7 @@ impl Run<'_> {
             // A callee that only ends in a conditional `BX LR` is no
             // computed return: where it goes on lies past the call and
             // within reach of the caller's own code.
-            let past = t.addr.wrapping_sub(site.addr.wrapping_add(site.size()));
+            let past = t.addr.wrapping_sub(self.fall_loc(site).addr);
             if t.copy != site.copy || past > MAX_RETURN_SKIP {
                 return false;
             }
@@ -2262,9 +2306,8 @@ impl Run<'_> {
     /// instruction after it.
     fn bound(&self, site: Loc) -> Option<(Loc, u8, u32)> {
         let mut check = None;
-        for k in 0..12u32 {
-            let addr = site.addr.checked_sub(k * site.size())?;
-            let l = Loc { addr, ..site };
+        let mut l = site;
+        for _ in 0..12u32 {
             if !self.merged.contains_key(&l) {
                 break;
             }
@@ -2272,15 +2315,13 @@ impl Run<'_> {
                 check = Some((l, c));
                 break;
             }
+            l = self.prev(l)?;
         }
         let (cond_at, cond) = check?;
         if !matches!(cond, 0 | 1 | 2 | 3 | 8 | 9) {
             return None;
         }
-        let mut cmp_at = Loc {
-            addr: cond_at.addr.checked_sub(site.size())?,
-            ..site
-        };
+        let mut cmp_at = self.prev(cond_at)?;
         let mut cmp = self.compare(cmp_at);
         if self.env.image.options.switches {
             for _ in 0..MAX_COMPARE_GAP {
@@ -2288,10 +2329,7 @@ impl Run<'_> {
                 {
                     break;
                 }
-                cmp_at = Loc {
-                    addr: cmp_at.addr.checked_sub(site.size())?,
-                    ..site
-                };
+                cmp_at = self.prev(cmp_at)?;
                 cmp = self.compare(cmp_at);
             }
         }
@@ -2326,7 +2364,7 @@ impl Run<'_> {
                     copy: l.copy,
                 }
             } else {
-                Self::fall_loc(l)
+                self.fall_loc(l)
             };
             if next.thumb != l.thumb || next.addr < from.addr || next.addr > site.addr {
                 return Ok(None);
@@ -2342,6 +2380,10 @@ impl Run<'_> {
         let (enc, _) = &*self.lift(l, w).ok()?;
         match enc {
             Encoding::CMP_i_T1 => Some((((w >> 8) & 7) as u8, w & 0xFF)),
+            Encoding::CMP_i_T2 => {
+                let imm12 = (w >> 10 & 1) << 11 | (w >> 28 & 7) << 8 | (w >> 16 & 0xFF);
+                Some(((w & 0xF) as u8, thumb_expand_imm(imm12)?))
+            }
             Encoding::CMP_i_A1 if w >> 28 == 0xE => {
                 let rot = (w >> 8) & 0xF;
                 Some((((w >> 16) & 0xF) as u8, (w & 0xFF).rotate_right(2 * rot)))
@@ -2376,7 +2418,7 @@ impl Run<'_> {
         };
         let b = &lifted.1;
         b.exit.flow == Flow::Jump
-            && b.exit.next == Next::Const(u64::from(Self::fall_loc(l).addr))
+            && b.exit.next == Next::Const(u64::from(self.fall_loc(l).addr))
             && !b
                 .insts
                 .iter()
@@ -2424,7 +2466,7 @@ impl Run<'_> {
             .any(|i| matches!(i.op, Op::Guard(_, COND_FAIL)));
         !guarded
             && b.exit.flow == Flow::Jump
-            && matches!(b.exit.next, Next::Const(t) if t != u64::from(Self::fall_loc(l).addr))
+            && matches!(b.exit.next, Next::Const(t) if t != u64::from(self.fall_loc(l).addr))
     }
 
     /// A jump into the code after it by an index with no bound: every
@@ -2474,7 +2516,7 @@ impl Run<'_> {
             return false;
         };
         let b = &lifted.1;
-        b.exit.flow == Flow::Jump && b.exit.next == Next::Const(u64::from(Self::fall_loc(l).addr))
+        b.exit.flow == Flow::Jump && b.exit.next == Next::Const(u64::from(self.fall_loc(l).addr))
     }
 
     /// The condition field of a conditional instruction at `l`.
@@ -2483,6 +2525,7 @@ impl Run<'_> {
         let (enc, _) = &*self.lift(l, w).ok()?;
         let c = match enc {
             Encoding::B_T1 => (w >> 8) & 0xF,
+            Encoding::B_T3 | Encoding::B_T3_ => (w >> 6) & 0xF,
             _ if !l.thumb => w >> 28,
             _ => return None,
         };
@@ -2537,7 +2580,7 @@ impl Run<'_> {
                 if l == site {
                     return Ok(None);
                 }
-                Self::fall_loc(l)
+                self.fall_loc(l)
             };
             if next.thumb != l.thumb || next.addr < from.addr || next.addr > site.addr {
                 return Ok(None);
@@ -2578,11 +2621,11 @@ impl Run<'_> {
     /// Enumerate the cases reaching a computed jump under a constant bound.
     fn table(&mut self, site: Loc, out: &Out) -> bool {
         let mut check = None;
-        for k in 0..12u32 {
-            let Some(addr) = site.addr.checked_sub(k * site.size()) else {
+        let mut at = Some(site);
+        for _ in 0..12u32 {
+            let Some(l) = at else {
                 break;
             };
-            let l = Loc { addr, ..site };
             if !self.merged.contains_key(&l) {
                 break;
             }
@@ -2590,6 +2633,7 @@ impl Run<'_> {
                 check = Some((l, c));
                 break;
             }
+            at = self.prev(l);
         }
         let Some((cond_at, cond)) = check else {
             return false;
@@ -2602,10 +2646,10 @@ impl Run<'_> {
                 range
             }
             0 | 1 | 2 | 3 | 8 | 9 => {
-                let Some(addr) = cond_at.addr.checked_sub(site.size()) else {
+                let Some(l) = self.prev(cond_at) else {
                     return false;
                 };
-                (Loc { addr, ..site }, 0)
+                (l, 0)
             }
             _ => return false,
         };
@@ -2616,10 +2660,10 @@ impl Run<'_> {
                 {
                     break;
                 }
-                let Some(a) = cmp_at.addr.checked_sub(site.size()) else {
+                let Some(l) = self.prev(cmp_at) else {
                     break;
                 };
-                cmp_at = Loc { addr: a, ..site };
+                cmp_at = l;
                 cmp = self.compare(cmp_at);
             }
         }
@@ -2655,9 +2699,11 @@ impl Run<'_> {
         self.out.data.extend(data);
         let mut targets = Vec::new();
         for (addr, thumb) in raw {
+            let mut st = out.st.clone();
+            st.regs[regs::T.index()] = Abs::K(u128::from(thumb));
             for t in self.targets(site, addr, thumb) {
                 targets.push(t);
-                self.succ(site, t, out.st.clone());
+                self.succ(site, t, st.clone());
             }
         }
         // SUBS can overflow on extreme negative selectors. BMI then falls

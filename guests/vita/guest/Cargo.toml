@@ -1,0 +1,30 @@
+[package]
+name = "relift-vita"
+description = "The PS Vita guest: the Cortex-A9 (ARMv7, ARM and Thumb-2 with IT blocks, VFPv3 and NEON) frontend for the runtime's Vita layer, with each import stub a function that calls the runtime by library and function NID, SVCs as traps, the TLS register read and exclusives through the runtime, and a decrypted module's discovered code lifted and emitted"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-arm32 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-vita-analyze = { workspace = true }
+relift-vita-formats = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
