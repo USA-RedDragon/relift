@@ -1,0 +1,18 @@
+[package]
+name = "relift-snes-formats"
+description = "SNES / Super Famicom cartridge format: copier header, internal header found by scoring the LoROM, HiROM and ExHiROM locations, the extended header, chipset and region, checksum over mirrored sizes, the CPU address map of each board (LoROM, HiROM, ExHiROM, SA-1, Super FX, S-DD1, SPC7110) and its save RAM; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

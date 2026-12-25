@@ -234,6 +234,8 @@ guests/sms/formats	sms	Cartridge and mappers
 guests/sms/guest	sms	Z80 opcodes	
 guests/sms/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/sms/tools	-		command line tool over the formats and analysis crates
+guests/snes/formats	snes	Cartridge: header and mappers	
+guests/snes/tools	-		command line tool over the formats crate
 guests/switch/fonts	-		open fallback fonts: data, not a platform part with a spec list
 guests/switch/formats	-		Switch formats reader: the Switch reference lists services, calls, shader forms and input only
 guests/switch/guest	switch	A64 encodings (Cortex-A57)	
