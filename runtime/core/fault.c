@@ -296,7 +296,7 @@ static void crash_extra(char *buf, size_t n)
 #endif
     if (!t)
         t = rl_thread_current();
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = t && t->ctx ? rl_ctx_cpu(t->ctx) : NULL;
     buf[0] = 0;
     if (!t || !t->ctx || !cpu || !cpu->describe)
         return;

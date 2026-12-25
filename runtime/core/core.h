@@ -165,8 +165,54 @@ typedef struct rl_cpu_desc {
 RL_RUNTIME_API int rl_core_init(const rl_guest_desc *guest, const rl_cpu_desc *cpu);
 /** @brief The guest descriptor, NULL before rl_core_init. */
 RL_RUNTIME_API const rl_guest_desc *rl_core_guest(void);
-/** @brief The CPU descriptor, NULL before rl_core_init. */
+/** @brief The CPU descriptor rl_core_init set (CPU id 0), NULL before rl_core_init. */
 RL_RUNTIME_API const rl_cpu_desc *rl_core_cpu(void);
+
+/** @brief Most CPU descriptors one process has (rl_core_add_cpu). */
+#define RL_CORE_MAX_CPUS 8u
+/** @brief Most live contexts of the CPU descriptors after the first. */
+#define RL_CORE_MAX_CONTEXTS 64u
+/**
+ * @brief Adds the descriptor of another CPU family, after rl_core_init (which
+ * starts over with its own descriptor as id 0): a program whose guest has CPUs
+ * of several families. Returns the new descriptor's id, from 1, or -1 when
+ * the descriptor is malformed, rl_core_init has not run or RL_CORE_MAX_CPUS
+ * is reached. The id names the family, not a CPU: the CPUs of one family
+ * share it, and the scheduler's rl_sched_cpu is the handle of each CPU.
+ */
+RL_RUNTIME_API int rl_core_add_cpu(const rl_cpu_desc *cpu);
+/** @brief The number of CPU descriptors, 0 before rl_core_init. */
+RL_RUNTIME_API uint32_t rl_core_cpu_count(void);
+/** @brief The descriptor of id, or NULL. */
+RL_RUNTIME_API const rl_cpu_desc *rl_core_cpu_at(uint32_t id);
+/** @brief The descriptor c was allocated for (rl_thread_alloc_cpu); id 0's for a context the core did not allocate. */
+RL_RUNTIME_API const rl_cpu_desc *rl_ctx_cpu(const rl_ctx *c);
+/** @brief The id of rl_ctx_cpu(c). */
+RL_RUNTIME_API uint32_t rl_ctx_cpu_id(const rl_ctx *c);
+/** @brief Records that c belongs to descriptor id (nothing for id 0). Returns 0, or -1 when RL_CORE_MAX_CONTEXTS are live. */
+RL_RUNTIME_API int rl_core_own_ctx(rl_ctx *c, uint32_t id);
+/** @brief Forgets c's record of rl_core_own_ctx. */
+RL_RUNTIME_API void rl_core_disown_ctx(rl_ctx *c);
+
+/** @brief A dispatch table of one CPU family's own (rl_cpu_table_build), for rl_dispatch_own. */
+typedef struct rl_cpu_table {
+    /** @brief One slot per code granule from lo, NULL where no function starts. */
+    rl_fn *table;
+    /** @brief The guest address of slot 0. */
+    uint64_t lo;
+    /** @brief Slots. */
+    uint64_t count;
+} rl_cpu_table;
+/**
+ * @brief Builds the dispatch table of the units of descriptor id's family:
+ * each unit must carry RL_ABI_VERSION and that descriptor's ctx_size, and its
+ * entries its code granule, else the table is refused. RL_FN_RANGE entries
+ * fill their empty slots; an RL_FN_OVERRIDE entry replaces its slot. Returns 0
+ * (an empty table for no entries), or -1 with *out zeroed.
+ */
+RL_RUNTIME_API int rl_cpu_table_build(uint32_t id, const rl_unit *const *units, uint32_t count, rl_cpu_table *out);
+/** @brief Frees a table of rl_cpu_table_build and zeroes it. */
+RL_RUNTIME_API void rl_cpu_table_free(rl_cpu_table *t);
 /** @brief The core's block of a context. */
 RL_RUNTIME_API rl_ctx_common *rl_common(rl_ctx *c);
 /** @brief The clock of a context (rl_cpu_desc.time_offset), or NULL when the CPU has none. */
@@ -1042,6 +1088,12 @@ RL_RUNTIME_API struct rl_thread *rl_thread_current(void);
 RL_RUNTIME_API void rl_thread_bind(struct rl_thread *t);
 /** @brief Allocates a thread object with a zeroed, aligned context (dispatch view copied in, then the CPU layer's ctx_init); NULL before rl_core_init. */
 RL_RUNTIME_API struct rl_thread *rl_thread_alloc(void);
+/**
+ * @brief rl_thread_alloc for the CPU family of descriptor id (rl_core_add_cpu): the context has that descriptor's
+ * size, layout and initial state, and an empty dispatch view of its own until rl_dispatch_own gives it its family's
+ * table. NULL for an unknown id.
+ */
+RL_RUNTIME_API struct rl_thread *rl_thread_alloc_cpu(uint32_t id);
 /** @brief Frees a thread object and its context. */
 RL_RUNTIME_API void rl_thread_free(struct rl_thread *t);
 /** @brief Host thread body type. */

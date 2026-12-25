@@ -585,7 +585,7 @@ rl_fn rl_dispatch_find_ctx(rl_ctx *c, uint64_t a)
 {
     rl_code_bind(1);
     const rl_ctx_common *k = rl_common(c);
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = rl_ctx_cpu(c);
     if (!k->thread || !k->thread->own_view || !cpu)
         return rl_dispatch_find(a);
     uint64_t x = cx(a);
@@ -1387,7 +1387,7 @@ rl_fn rl_core_cold(uint64_t target)
 
 rl_miss_info rl_core_miss_classify(rl_ctx *c, uint64_t target, uintptr_t host_ret)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = rl_ctx_cpu(c);
     rl_miss_info m = { target, RL_SITE_NONE, RL_MISS_ENTRY, 0 };
     rl_fn_hit h;
     if (host_ret && rl_fn_find_host(host_ret - 1, &h)) {
@@ -1417,7 +1417,7 @@ int rl_core_miss_at(rl_ctx *c, uint8_t *mem, const rl_miss_info *m)
 int rl_core_miss(rl_ctx *c, uint8_t *mem, uint64_t target, uintptr_t host_ret)
 {
     rl_code_bind(1);
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = rl_ctx_cpu(c);
     if (cpu && cpu->miss_lookup && !host_ret) {
         rl_fn f = cpu->miss_lookup(c, target);
         if (f)

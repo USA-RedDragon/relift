@@ -21,6 +21,11 @@ static void before_call(long nr, ...);
 rl_ctx_common *rl_common(rl_ctx *c) { return (rl_ctx_common *)c; }
 static const rl_cpu_desc cpu;
 const rl_cpu_desc *rl_core_cpu(void) { return &cpu; }
+const rl_cpu_desc *rl_ctx_cpu(const rl_ctx *c)
+{
+    (void)c;
+    return &cpu;
+}
 void rl_fault_thread_init(void) {}
 void rl_place_guest_thread(void) {}
 

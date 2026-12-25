@@ -45,7 +45,7 @@ void rl_set_mem_base(uint8_t *base) { g_mem = base; }
 
 void rl_thread_bind(struct rl_thread *t)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = t && t->ctx ? rl_ctx_cpu(t->ctx) : NULL;
     rl_code_bind(t != NULL);
     t_self = t;
 #if !defined(RL_CARTRIDGE)
@@ -57,9 +57,11 @@ void rl_thread_bind(struct rl_thread *t)
         cpu->bind(t->ctx);
 }
 
-struct rl_thread *rl_thread_alloc(void)
+struct rl_thread *rl_thread_alloc(void) { return rl_thread_alloc_cpu(0); }
+
+struct rl_thread *rl_thread_alloc_cpu(uint32_t id)
 {
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = rl_core_cpu_at(id);
     if (!cpu)
         return NULL;
     struct rl_thread *t = calloc(1, sizeof *t);
@@ -79,11 +81,23 @@ struct rl_thread *rl_thread_alloc(void)
         return NULL;
     }
     memset(p, 0, cpu->ctx_size);
+    if (rl_core_own_ctx(p, id) != 0) {
+#if defined(_WIN32)
+        _aligned_free(p);
+#else
+        free(p);
+#endif
+        free(t);
+        return NULL;
+    }
     t->ctx = p;
     rl_ctx_common *k = rl_common(t->ctx);
     k->thread = t;
     k->pend.sp = RL_SP_NONE;
-    rl_dispatch_view(t->ctx);
+    if (id)
+        rl_dispatch_own(t->ctx, NULL, 0, 0);
+    else
+        rl_dispatch_view(t->ctx);
     if (cpu->ctx_init)
         cpu->ctx_init(t->ctx);
     return t;
@@ -95,6 +109,8 @@ void rl_thread_free(struct rl_thread *t)
         return;
     if (t->release_context)
         t->release_context(t->ctx);
+    if (t->ctx)
+        rl_core_disown_ctx(t->ctx);
 #if defined(_WIN32)
     _aligned_free(t->ctx);
 #else

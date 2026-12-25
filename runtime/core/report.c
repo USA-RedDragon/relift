@@ -318,7 +318,7 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
 {
     out_buf o = { buf, n, 0 };
     buf[0] = 0;
-    const rl_cpu_desc *cpu = rl_core_cpu();
+    const rl_cpu_desc *cpu = c ? rl_ctx_cpu(c) : rl_core_cpu();
     const rl_guest_desc *guest = rl_core_guest();
     put(&o, "relift stop report %d\n", RL_REPORT_FORMAT);
     put(&o, "kind: %s\n", kind);
@@ -329,6 +329,8 @@ static size_t format(rl_ctx *c, const char *kind, const char *summary, const rl_
         put(&o, "guest layer: %s\n", guest->name);
     if (cpu)
         put(&o, "cpu: %s\n", cpu->name);
+    if (cpu && rl_core_cpu_count() > 1)
+        put(&o, "cpu id: %u\n", c ? (unsigned)rl_ctx_cpu_id(c) : 0u);
     const uint8_t *id = rl_dispatch_image();
     if (id) {
         put(&o, "image: ");
