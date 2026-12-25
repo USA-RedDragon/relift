@@ -1,0 +1,295 @@
+/**
+ * @file test_dd.c
+ * @brief The 64DD behind the PI: the ASIC registers and commands, the MECHA
+ * and BM interrupts on IP3, a sector read and write through the data buffer
+ * in the order the drive's library drives them, the C2 and MSEQ buffers, the
+ * IPL ROM view, the RTC and the disk save.
+ */
+#include "runner.h"
+
+#include "n64.h"
+#include "n64_int.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+enum {
+    ASIC_DATA = 0x05000500u,
+    ASIC_STATUS = 0x05000508u,
+    ASIC_CMD = 0x05000508u,
+    ASIC_CUR_TK = 0x0500050Cu,
+    ASIC_BM_CTL = 0x05000510u,
+    ASIC_SEQ_CTL = 0x05000518u,
+    ASIC_HARD_RESET = 0x05000520u,
+    ASIC_HOST_SECBYTE = 0x05000528u,
+    ASIC_C1_S2 = 0x0500052Cu,
+    ASIC_SEC_BYTE = 0x05000530u,
+    ASIC_ID = 0x05000540u,
+    DS = 0x05000400u,
+    C2 = 0x05000000u,
+    MS = 0x05000580u,
+    IPL = 0x06000000u,
+    ST_MECHA = 1u << 25,
+    ST_BM = 1u << 26,
+    ST_BUSY = 1u << 23,
+    ST_PRESENT = 1u << 24,
+    ST_REQ_USER = 1u << 30,
+    ST_REQ_C2 = 1u << 28,
+    ST_ERROR = 1u << 17,
+    ST_WP = 1u << 18,
+};
+
+typedef struct mach {
+    rl_sched *s;
+    rl_sched_cpu *k;
+    rl_n64 *m;
+    uint8_t rom[0x2000];
+} mach;
+
+static uint8_t *g_disk;
+
+static void mach_new(mach *t, const uint8_t *ipl, size_t ipl_len, bool disk)
+{
+    memset(t->rom, 0x55, sizeof t->rom);
+    t->s = rl_sched_create(NULL);
+    t->k = rl_sched_add_cpu(t->s, 1);
+    t->m = rl_n64_create(t->rom, sizeof t->rom);
+    rl_n64_attach(t->m, t->s, t->k);
+    rl_n64_mi_lower(t->m, RL_N64_IRQ_ALL);
+    rl_n64_dd_attach(t->m, ipl, ipl_len);
+    if (disk) {
+        if (!g_disk)
+            g_disk = calloc(1, RL_N64_DD_DISK_SIZE);
+        rl_n64_dd_insert(t->m, g_disk, NULL);
+    }
+}
+
+static void mach_free(mach *t)
+{
+    rl_n64_destroy(t->m);
+    rl_sched_destroy(t->s);
+}
+
+static void advance(mach *t, uint64_t n)
+{
+    rl_sched_stall(t->k, n);
+    rl_sched_run(t->k);
+}
+
+static void wr(mach *t, uint32_t a, uint32_t v)
+{
+    rl_n64_write(t->m, a, 4, v);
+    advance(t, 200);
+}
+
+static uint32_t rd(mach *t, uint32_t a) { return (uint32_t)rl_n64_read(t->m, a, 4); }
+
+/** @brief Runs a drive command with data and waits for MECHA, which it acknowledges. */
+static uint32_t cmd(mach *t, uint32_t c, uint32_t data)
+{
+    wr(t, ASIC_DATA, data << 16);
+    wr(t, ASIC_CMD, c << 16);
+    uint64_t waited = 0;
+    while (!(rd(t, ASIC_STATUS) & ST_MECHA) && waited < 200000000u) {
+        advance(t, 100000);
+        waited += 100000;
+    }
+    uint32_t status = rd(t, ASIC_STATUS);
+    wr(t, ASIC_BM_CTL, 0x0100u << 16);
+    return status;
+}
+
+/** @brief Waits for the BM interrupt; returns the status read (which acknowledges it). */
+static uint32_t wait_bm(mach *t)
+{
+    uint64_t waited = 0;
+    while (!rl_n64_dd_irq(t->m) && waited < 10000000u) {
+        advance(t, 1000);
+        waited += 1000;
+    }
+    return rd(t, ASIC_STATUS);
+}
+
+TEST(n64_dd_answers_its_id_version_and_flags)
+{
+    mach t;
+    mach_new(&t, NULL, 0, false);
+    CHECK_EQ(rd(&t, ASIC_ID) >> 16, 3u);
+    uint32_t s = rd(&t, ASIC_STATUS);
+    CHECK(s & (1u << 22));
+    CHECK(s & (1u << 16));
+    CHECK(!(s & ST_PRESENT));
+    CHECK(!rl_n64_dd_irq(t.m));
+    s = cmd(&t, 0x0A, 0);
+    CHECK(s & ST_MECHA);
+    CHECK_EQ(rd(&t, ASIC_DATA) >> 16, 0x0114u);
+    cmd(&t, 0x0A, 1);
+    CHECK_EQ(rd(&t, ASIC_DATA) >> 16, 0x5300u);
+    cmd(&t, 0x1B, 0);
+    CHECK_EQ(rd(&t, ASIC_DATA) >> 16, 3u);
+    CHECK(!rl_n64_dd_irq(t.m));
+    cmd(&t, 0x09, 0);
+    s = rd(&t, ASIC_STATUS);
+    CHECK(!(s & (1u << 22)));
+    CHECK(!(s & (1u << 16)));
+    wr(&t, ASIC_HARD_RESET, 0xAAAAu << 16);
+    CHECK(rd(&t, ASIC_STATUS) & (1u << 22));
+    mach_free(&t);
+}
+
+TEST(n64_dd_seek_without_a_disk_and_a_bad_command_report_errors)
+{
+    mach t;
+    mach_new(&t, NULL, 0, false);
+    uint32_t s = cmd(&t, 0x01, 0x10);
+    CHECK(s & ST_ERROR);
+    s = cmd(&t, 0x1F, 0);
+    CHECK(s & ST_ERROR);
+    s = cmd(&t, 0x0C, 0x7F);
+    CHECK(!(s & ST_ERROR));
+    CHECK_EQ((rd(&t, ASIC_DATA) >> 16) & 0x7Fu, 0u);
+    mach_free(&t);
+}
+
+TEST(n64_dd_reads_a_sector_through_the_data_buffer)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    uint32_t off, len;
+    CHECK(rl_n64_dd_block_span(2u * 0x10u, &off, &len));
+    CHECK_EQ(len, 0x4D08u);
+    for (uint32_t i = 0; i < 0xE8u * 2u; i++)
+        g_disk[off + i] = (uint8_t)(i * 7u + 1u);
+    cmd(&t, 0x0B, 0);
+    uint32_t s = cmd(&t, 0x01, 0x10);
+    CHECK(!(s & ST_ERROR));
+    CHECK_EQ(rd(&t, ASIC_CUR_TK) >> 16, 0x6010u);
+    wr(&t, ASIC_HOST_SECBYTE, (0xE8u - 1u) << 16);
+    wr(&t, ASIC_C1_S2, ((0xE8u - 1u) | 0x59u << 8) << 16);
+    wr(&t, ASIC_BM_CTL, 0x1000u << 16);
+    wr(&t, ASIC_BM_CTL, 0);
+    wr(&t, ASIC_BM_CTL, (0x8000u | 0x4000u) << 16);
+    s = wait_bm(&t);
+    CHECK(s & ST_REQ_USER);
+    CHECK(s & ST_BM);
+    CHECK(!rl_n64_dd_irq(t.m));
+    CHECK_EQ(rd(&t, DS), 0x01080F16u);
+    s = wait_bm(&t);
+    CHECK(s & ST_REQ_USER);
+    CHECK_EQ(rd(&t, DS) >> 24, (uint8_t)(0xE8u * 7u + 1u));
+    mach_free(&t);
+}
+
+TEST(n64_dd_writes_the_ram_area_and_saves_what_it_wrote)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    memset(g_disk, 0, RL_N64_DD_DISK_SIZE);
+    cmd(&t, 0x0B, 0);
+    uint32_t s = cmd(&t, 0x02, 0x10);
+    CHECK(s & ST_WP);
+    s = cmd(&t, 0x02, 0x400);
+    CHECK(!(s & ST_WP));
+    wr(&t, ASIC_HOST_SECBYTE, (0x70u - 1u) << 16);
+    wr(&t, ASIC_BM_CTL, 0x1000u << 16);
+    wr(&t, ASIC_BM_CTL, 0);
+    wr(&t, ASIC_BM_CTL, 0x8000u << 16);
+    s = wait_bm(&t);
+    CHECK(s & ST_REQ_USER);
+    for (uint32_t i = 0; i < 0x70u; i += 4)
+        wr(&t, DS + i, 0xC0DE0000u | i);
+    s = wait_bm(&t);
+    CHECK(s & ST_REQ_USER);
+    CHECK(rl_n64_dd_dirty(t.m));
+    uint32_t block = 0x400u * 2u, off, len;
+    CHECK(rl_n64_dd_block_span(block, &off, &len));
+    CHECK(rl_n64_dd_block_dirty(t.m, block));
+    CHECK_EQ(g_disk[off], 0xC0);
+    CHECK_EQ(g_disk[off + 0x6F], 0x6C);
+    char dir[] = "dd-save-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    char path[64];
+    snprintf(path, sizeof path, "%s/disk.ndr", dir);
+    CHECK_EQ(rl_n64_dd_save_write(t.m, path, 1000), 1);
+    CHECK(!rl_n64_dd_dirty(t.m));
+    mach_free(&t);
+
+    memset(g_disk, 0, RL_N64_DD_DISK_SIZE);
+    mach u;
+    mach_new(&u, NULL, 0, true);
+    CHECK_EQ(rl_n64_dd_save_load(u.m, path, 1000), 1);
+    CHECK_EQ(g_disk[off], 0xC0);
+    CHECK_EQ(g_disk[off + 0x6F], 0x6C);
+    mach_free(&u);
+    remove(path);
+    rmdir(dir);
+}
+
+TEST(n64_dd_rtc_is_set_read_and_counts_seconds)
+{
+    mach t;
+    mach_new(&t, NULL, 0, false);
+    cmd(&t, 0x0F, 0x9912);
+    cmd(&t, 0x10, 0x3123);
+    cmd(&t, 0x11, 0x5959);
+    cmd(&t, 0x12, 0);
+    CHECK_EQ(rd(&t, ASIC_DATA) >> 16, 0x9912u);
+    cmd(&t, 0x14, 0);
+    CHECK_EQ(rd(&t, ASIC_DATA) >> 16, 0x5959u);
+    uint8_t r[6];
+    rl_n64_dd_rtc_get(t.m, r);
+    rl_n64_dd_rtc_second(r);
+    const uint8_t want[6] = {0x00, 0x01, 0x01, 0x00, 0x00, 0x00};
+    CHECK(!memcmp(r, want, 6));
+    const uint8_t leap[6] = {0x24, 0x02, 0x28, 0x23, 0x59, 0x59};
+    memcpy(r, leap, 6);
+    rl_n64_dd_rtc_second(r);
+    CHECK_EQ(r[2], 0x29);
+    const uint8_t bad[6] = {0x24, 0x13, 0x01, 0x00, 0x00, 0x00};
+    CHECK(!rl_n64_dd_rtc_valid(bad));
+    mach_free(&t);
+}
+
+TEST(n64_dd_maps_the_ipl_rom_and_the_buffers)
+{
+    static uint8_t ipl[0x100];
+    for (unsigned i = 0; i < sizeof ipl; i++)
+        ipl[i] = (uint8_t)i;
+    mach t;
+    mach_new(&t, ipl, sizeof ipl, false);
+    CHECK_EQ(rd(&t, IPL + 0x10), 0x10111213u);
+    wr(&t, C2 + 0x3FC, 0xAABBCCDDu);
+    CHECK_EQ(rd(&t, C2 + 0x3FC), 0xAABBCCDDu);
+    wr(&t, MS + 0x3C, 0x11223344u);
+    CHECK_EQ(rd(&t, MS + 0x3C), 0x11223344u);
+    wr(&t, ASIC_SEQ_CTL, 0x4000u << 16);
+    mach_free(&t);
+    mach u;
+    mach_new(&u, NULL, 0, false);
+    CHECK_EQ(rd(&u, IPL + 0x10), 0x00100010u);
+    mach_free(&u);
+}
+TEST(n64_dd_high_level_boot_copies_the_boot_load_to_rdram)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    for (uint32_t i = 0; i < 0x200u; i++)
+        g_disk[0x1000u + i] = (uint8_t)(i ^ 0x5Au);
+    const rl_n64_dd_boot_copy copies[] = {{0x1000u, 0x100u, 0x80000400u}, {0x1100u, 0x100u, 0x00000600u}};
+    CHECK(rl_n64_dd_boot(t.m, copies, 2));
+    uint8_t b[4];
+    rl_n64_rdram_get(t.m, 0x400u, b, 4);
+    CHECK_EQ(b[1], (uint8_t)(1u ^ 0x5Au));
+    rl_n64_rdram_get(t.m, 0x6FFu, b, 1);
+    CHECK_EQ(b[0], (uint8_t)(0x1FFu ^ 0x5Au));
+    rl_n64_rdram_get(t.m, 0x318u, b, 4);
+    CHECK_EQ(b[1], 0x80);
+    const rl_n64_dd_boot_copy bad[] = {{RL_N64_DD_DISK_SIZE - 4u, 8u, 0}};
+    CHECK(!rl_n64_dd_boot(t.m, bad, 1));
+    rl_n64_dd_eject(t.m);
+    CHECK(!rl_n64_dd_boot(t.m, copies, 1));
+    CHECK(!(rd(&t, ASIC_STATUS) & ST_PRESENT));
+    mach_free(&t);
+}

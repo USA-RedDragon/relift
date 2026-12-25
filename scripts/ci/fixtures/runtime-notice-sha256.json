@@ -24,7 +24,7 @@
       "runtime/guests/gba/bios/NOTICE": "c27984e64b1a2d54a7b315e7bdd263c1112eebb78cb6fdb65839b48673dc76c2"
     },
     "ares · Nintendo 64": {
-      "runtime/guests/n64/NOTICE": "6ee045e251170c605ed491bc4aca07be35380ec670e64192d6018af3da37ec55"
+      "runtime/guests/n64/NOTICE": "06685a8eca2402202af701068db6517209de043bbb554cdebc6a0b872c61e2e0"
     },
     "parallel-rdp and volk": {
       "runtime/guests/n64/rdp/NOTICE": "74eeed72d375e85f3494cd91ae1a664ab2430f750a09cfdfe25d192a227b0dec"

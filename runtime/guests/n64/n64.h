@@ -57,6 +57,83 @@ enum {
 /** @brief The machine; opaque. */
 typedef struct rl_n64 rl_n64;
 
+/** @brief The CPU's cartridge interrupt line, IP3: the 64DD's MECHA and BM interrupts. */
+#define RL_N64_LINE_CART 3u
+/** @brief Bytes of a 64DD disk in physical order (head, track, block), as guests/n64/formats converts it. */
+#define RL_N64_DD_DISK_SIZE 0x435B0C0u
+/** @brief Blocks of a 64DD disk: 2 heads, 1175 tracks, 2 blocks per track. */
+#define RL_N64_DD_BLOCKS 4700u
+/** @brief The 64DD drive's state; opaque. */
+typedef struct n64_dd n64_dd;
+
+/**
+ * @brief Attaches a 64DD to the machine, with the IPL ROM (kept, not copied;
+ * NULL when the user supplied none, ipl_len at most 4 MiB). The drive answers
+ * at 0x05000000 (buffers and the ASIC) and the IPL at 0x06000000; its
+ * interrupts are RL_N64_LINE_CART. Returns 0 or -1.
+ */
+RL_RUNTIME_API int rl_n64_dd_attach(rl_n64 *m, const uint8_t *ipl, size_t ipl_len);
+/** @brief One run of a disk's boot load in the high-level disk boot: bytes [offset, offset + len) of the physical image to RDRAM at dram. */
+typedef struct rl_n64_dd_boot_copy {
+    uint32_t offset;
+    uint32_t len;
+    uint32_t dram;
+} rl_n64_dd_boot_copy;
+/**
+ * @brief The high-level disk boot, for a disk title without the user's IPL:
+ * copies each run of the boot load from the inserted disk to RDRAM (as a
+ * DMA, so lifted code there binds at its next entry) and writes the RDRAM
+ * size word at 0x80000318; the PI timing stays as the PIF leaves it. The CPU
+ * registers are the run layer's. Returns false when no disk is in.
+ */
+RL_RUNTIME_API bool rl_n64_dd_boot(rl_n64 *m, const rl_n64_dd_boot_copy *copies, uint32_t count);
+/** @brief Removes the 64DD from the machine (the disk stays the caller's). */
+RL_RUNTIME_API void rl_n64_dd_free(rl_n64 *m);
+/**
+ * @brief Inserts disk (RL_N64_DD_DISK_SIZE bytes in physical order, kept and
+ * written by the drive) with its error table (RL_N64_DD_BLOCKS bytes, nonzero
+ * for a block that reads with C1 errors; NULL for none). Returns 0 or -1.
+ */
+RL_RUNTIME_API int rl_n64_dd_insert(rl_n64 *m, uint8_t *disk, const uint8_t *errors);
+/** @brief Takes the disk out; a command or transfer in progress ends with an error. */
+RL_RUNTIME_API void rl_n64_dd_eject(rl_n64 *m);
+/** @brief Whether the drive's MECHA or BM interrupt is up. */
+RL_RUNTIME_API bool rl_n64_dd_irq(const rl_n64 *m);
+/** @brief Sets the drive's clock: BCD year, month, day, hour, minute, second. */
+RL_RUNTIME_API void rl_n64_dd_rtc_set(rl_n64 *m, const uint8_t bcd6[6]);
+/** @brief The drive's clock, as rl_n64_dd_rtc_set takes it. */
+RL_RUNTIME_API void rl_n64_dd_rtc_get(const rl_n64 *m, uint8_t bcd6[6]);
+/** @brief Whether the six BCD clock bytes are a valid date and time. */
+RL_RUNTIME_API bool rl_n64_dd_rtc_valid(const uint8_t bcd6[6]);
+/** @brief Advances the six BCD clock bytes by one second, as the drive's clock counts; an invalid clock stays. */
+RL_RUNTIME_API void rl_n64_dd_rtc_second(uint8_t bcd6[6]);
+/** @brief Whether the drive wrote block (head * 2350 + track * 2 + block) since the last rl_n64_dd_clean. */
+RL_RUNTIME_API bool rl_n64_dd_block_dirty(const rl_n64 *m, uint32_t block);
+/** @brief Whether the drive wrote any block since the last rl_n64_dd_clean. */
+RL_RUNTIME_API bool rl_n64_dd_dirty(const rl_n64 *m);
+/** @brief The CPU tick of the drive's last write. */
+RL_RUNTIME_API uint64_t rl_n64_dd_changed(const rl_n64 *m);
+/** @brief Forgets which blocks were written since the last call (after a save). */
+RL_RUNTIME_API void rl_n64_dd_clean(rl_n64 *m);
+/**
+ * @brief Writes the disk's save to path, atomically: the drive's clock with
+ * host_time (seconds since 1970) and every block the drive wrote since the
+ * disk went in (or that a loaded save held), whole. The disk image itself is
+ * never written. Returns the blocks written or -1.
+ */
+RL_RUNTIME_API int rl_n64_dd_save_write(rl_n64 *m, const char *path, uint64_t host_time);
+/**
+ * @brief Puts the blocks of the save at path on the inserted disk and sets the
+ * drive's clock to the saved one, moved on by the seconds from the save's
+ * host time to host_time. Returns the blocks loaded, 0 when there is no file,
+ * -1 when it is not a disk save of this format (the disk may then hold some of it).
+ */
+RL_RUNTIME_API int rl_n64_dd_save_load(rl_n64 *m, const char *path, uint64_t host_time);
+/** @brief rl_n64_dd_save_write once the drive wrote and nothing changed for quiet CPU cycles; 1 when it wrote, 0 when not, -1 on an error. */
+RL_RUNTIME_API int rl_n64_dd_save_poll(rl_n64 *m, const char *path, uint64_t quiet, uint64_t host_time);
+/** @brief Where block lies in the physical disk image and its length; false for a block past the disk. */
+RL_RUNTIME_API bool rl_n64_dd_block_span(uint32_t block, uint32_t *offset, uint32_t *len);
+
 /**
  * @brief A run of lifted code words as the program lists it: the unit that
  * holds its functions, where its bytes come from and where they are linked,

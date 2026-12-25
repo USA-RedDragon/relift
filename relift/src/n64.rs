@@ -365,6 +365,7 @@ fn build_for(
                     launch: cross
                         .as_ref()
                         .map_or(relift_guest::Entry::Main, cross::Build::entry),
+                    dd: None,
                 },
                 !mods.is_empty(),
             ),

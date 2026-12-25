@@ -64,6 +64,8 @@ typedef struct host {
     bool have;
     bool framed;
     char save[RL_FILE_SAVE_PATH_CAP];
+    char disk_save[RL_FILE_SAVE_PATH_CAP];
+    uint8_t *disk;
     void *rdp;
 } host;
 
@@ -155,10 +157,34 @@ static void last_picture(host *H)
         scan(H);
 }
 
+static uint64_t host_seconds(void) { return (uint64_t)time(NULL); }
+
 static void save_now(host *H)
 {
     if (H->save[0] && rl_n64_save_write(H->run.m, H->save) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the save %s", H->save);
+    if (H->disk && H->disk_save[0] && rl_n64_dd_dirty(H->run.m) &&
+        rl_n64_dd_save_write(H->run.m, H->disk_save, host_seconds()) < 0)
+        rl_log(RL_LOG_WARN, "n64", "could not write the disk save %s", H->disk_save);
+}
+
+/** @brief Reads the disk the program names into a physical image the drive keeps; NULL with a warning when it cannot. */
+static uint8_t *disk_load(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        rl_log(RL_LOG_ERROR, "n64", "cannot open the disk %s", path);
+        return NULL;
+    }
+    uint8_t *d = malloc(RL_N64_DD_DISK_SIZE + 1u);
+    size_t n = d ? fread(d, 1, RL_N64_DD_DISK_SIZE + 1u, f) : 0;
+    fclose(f);
+    if (n != RL_N64_DD_DISK_SIZE) {
+        rl_log(RL_LOG_ERROR, "n64", "the disk %s is not a physical 64DD image (relift import writes one)", path);
+        free(d);
+        return NULL;
+    }
+    return d;
 }
 
 static void print_stats(host *H)
@@ -234,6 +260,8 @@ static void on_frame(void *user, rl_n64 *m)
     rl_ports_script_frame(H->frames);
     if (H->save[0] && rl_n64_save_poll(m, H->save, RL_N64_HZ) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the save %s", H->save);
+    if (H->disk && H->disk_save[0] && rl_n64_dd_save_poll(m, H->disk_save, RL_N64_HZ, host_seconds()) < 0)
+        rl_log(RL_LOG_WARN, "n64", "could not write the disk save %s", H->disk_save);
     if (H->png_dir || H->png || H->win) {
         scan(H);
         H->framed = H->have;
@@ -333,7 +361,23 @@ static int run_body(void *arg)
         fprintf(stderr, "relift-n64: the lifted units do not match this runtime\n");
         return 1;
     }
-    if (rl_n64_run_init(&H->run, m, p->cic, p->entry) != 0) {
+    bool disk = p->disk_path && *p->disk_path;
+    if (disk) {
+        H->disk = disk_load(p->disk_path);
+        if (!H->disk || rl_n64_dd_attach(m, NULL, 0) != 0 || rl_n64_dd_insert(m, H->disk, NULL) != 0) {
+            rl_startup_abort(tx);
+            fprintf(stderr, "relift-n64: cannot insert the disk %s\n", p->disk_path);
+            return 1;
+        }
+        if (H->save[0])
+            snprintf(H->disk_save, sizeof H->disk_save, "%s.ndr", H->save);
+        if (H->disk_save[0] && rl_n64_dd_save_load(m, H->disk_save, host_seconds()) < 0)
+            rl_log(RL_LOG_WARN, "n64", "the disk save %s is not one; it is ignored", H->disk_save);
+    }
+    int booted = disk && p->dd_boot && (!p->rom || !p->rom_len)
+                     ? rl_n64_run_init_disk(&H->run, m, p->dd_boot, p->dd_boot_count, p->dd_entry)
+                     : rl_n64_run_init(&H->run, m, p->cic, p->entry);
+    if (booted != 0) {
         rl_startup_abort(tx);
         fprintf(stderr, "relift-n64: cannot create the machine\n");
         return 1;
@@ -384,6 +428,9 @@ static int run_body(void *arg)
     }
     int r = rl_n64_run_start(&H->run);
     finish(H);
+    rl_n64_dd_free(H->run.m);
+    free(H->disk);
+    H->disk = NULL;
     rl_audio_close(H->out);
     H->out = NULL;
     if (H->win)

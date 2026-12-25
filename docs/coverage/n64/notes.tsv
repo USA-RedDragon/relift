@@ -65,3 +65,8 @@ registers	n/a	joybus:0x14.gba joybus:0x15	GameCube and GBA link command; no N64 
 registers	n/a	joybus:0x16 joybus:0x55	Unknown to the spec; no device uses them
 registers	n/a	joybus:0x30 joybus:0x40 joybus:0x41 joybus:0x42 joybus:0x43 joybus:0x54	GameCube only
 registers	n/a	0x13FF0000 0x13FF0014	Host debug output, left out by decision; writes there are dropped
+disk	partial	cmd.0x06 cmd.0x07	As ares: the enable bit is read from bit 24 of the 16-bit data register, so the timer is always turned off
+disk	partial	cmd.0x15	Accepted; the LED is not shown
+disk	partial	cmd.timing	ares' estimates for seeks, spin-up and sector times, not measured on a drive
+disk	partial	bm.c1	A block the error table marks reads with the C1 flags set; no other C1 or C2 error is produced
+disk	partial	drive.mseq	The microsequencer RAM and its enable bit are kept; its program is not run, the drive's own sequence is

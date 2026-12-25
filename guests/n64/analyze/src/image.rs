@@ -1,5 +1,5 @@
 //! Where code bytes come from and where they are linked: the sources (the
-//! ROM and every compressed stream decoded from it) and the segments that
+//! ROM, every compressed stream decoded from it and the disk's data) and the segments that
 //! place a run of a source's bytes at a link address.
 
 use relift_n64_formats::Stream;
@@ -11,12 +11,16 @@ pub enum Source {
     Rom,
     /// The decoded bytes of [`crate::Report::streams`] entry `n`.
     Stream(u32),
+    /// The 64DD disk's data in LBA order from LBA 24 up to the end of the
+    /// ROM area, by offset from the start of LBA 24.
+    Disk,
 }
 
-/// The ROM and its decoded streams.
+/// The ROM, its decoded streams and the disk's ROM-area data.
 pub(crate) struct Sources<'a> {
     pub rom: &'a [u8],
     pub streams: Vec<(Stream, Vec<u8>)>,
+    pub disk: Option<Vec<u8>>,
 }
 
 impl Sources<'_> {
@@ -24,6 +28,16 @@ impl Sources<'_> {
         match s {
             Source::Rom => self.rom,
             Source::Stream(i) => &self.streams[i as usize].1,
+            Source::Disk => self.disk.as_deref().unwrap_or(&[]),
+        }
+    }
+
+    /// The position of `s` in [`Sources::all`].
+    pub(crate) fn index(&self, s: Source) -> usize {
+        match s {
+            Source::Rom => 0,
+            Source::Stream(i) => i as usize + 1,
+            Source::Disk => self.streams.len() + 1,
         }
     }
 
@@ -35,7 +49,9 @@ impl Sources<'_> {
     }
 
     pub(crate) fn all(&self) -> impl Iterator<Item = Source> + '_ {
-        std::iter::once(Source::Rom).chain((0..self.streams.len() as u32).map(Source::Stream))
+        std::iter::once(Source::Rom)
+            .chain((0..self.streams.len() as u32).map(Source::Stream))
+            .chain(self.disk.is_some().then_some(Source::Disk))
     }
 }
 
@@ -61,6 +77,10 @@ pub enum SegmentOrigin {
         /// The votes for the link address (zero when not linked).
         votes: u32,
     },
+    /// The first stage a 64DD disk's boot loads: the first `load_blocks`
+    /// LBAs from LBA 24 of the disk, linked at the system area's load
+    /// address, where the IPL starts the CPU.
+    DiskBoot,
     /// A ROM range and its link address from a segment table in a source:
     /// a word that is the range's start, the next its end, and the next a
     /// kseg0 address, the shape a build tool's segment table gives each

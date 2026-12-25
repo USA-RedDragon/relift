@@ -80,6 +80,7 @@ void rl_n64_destroy(rl_n64 *m)
         rl_n64_si_detach(m);
         rl_n64_cart_detach(m);
     }
+    rl_n64_dd_free(m);
     free(m->code.state);
     free(m->code.sp_runs);
     free(m->code.order);

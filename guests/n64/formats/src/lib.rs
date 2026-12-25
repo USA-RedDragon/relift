@@ -12,6 +12,7 @@
 pub mod checksum;
 pub mod cic;
 pub mod compress;
+pub mod disk;
 pub mod error;
 pub mod header;
 pub mod order;
@@ -20,6 +21,7 @@ pub mod scan;
 pub mod synth;
 
 pub use cic::Cic;
+pub use disk::{Disk, DiskFormat, LoadInfo, Region};
 pub use error::{Error, Result};
 pub use header::Header;
 pub use order::ByteOrder;

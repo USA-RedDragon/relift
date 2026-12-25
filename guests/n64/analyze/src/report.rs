@@ -17,6 +17,14 @@ pub enum Boot {
     /// An unknown boot variant without one: as [`Boot::Standard`] with
     /// the header's entry point unchanged.
     Unknown,
+    /// A 64DD disk without a cartridge: the IPL loads `blocks` LBAs from
+    /// LBA 24 to `load_addr` and starts the CPU there.
+    Disk {
+        /// The kseg0 load address and entry point.
+        load_addr: u32,
+        /// The number of LBAs loaded.
+        blocks: u16,
+    },
 }
 
 /// Why an address is a function entry.

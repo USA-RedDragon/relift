@@ -14,9 +14,14 @@ Graphics: RDP and VI	gpu	registers	RDP|VI
 CPU: exceptions, COP0, TLB and RSP	cpu	registers	RSP
 Audio: AI	audio	registers	AI
 Input: controllers	input	registers	Joybus|PIF RAM|SI
-Saves and cartridge	formats	registers	Cartridge|64DD
+64DD: drive and ASIC	hardware	registers	64DD ASIC
+64DD: IPL, boot and RTC	hardware	registers	64DD IPL
+Saves and cartridge	formats	registers	Cartridge
 Registers: PI, MI, RI, RDRAM	registers	registers	*
 Saves and cartridge	formats	header	*
+64DD: drive and ASIC	hardware	disk	Command|Interrupt|Drive
+64DD: disk formats and saves	formats	disk	Disk layout|Disk type|Format|Save
+64DD: IPL, boot and RTC	hardware	disk	RTC|IPL and boot
 VR4300 instructions	cpu	census:cpus/mips/census.tsv	vr4300
 RSP instructions	cpu	census:cpus/rsp/census.tsv	rsp
 System software	os	n/a	the N64 has no BIOS calls; libultra is linked into each game and lifted with it

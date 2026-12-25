@@ -101,3 +101,40 @@ audio output in a window, `--wav FILE` captures it (also headless) and
 Tests build their input with `synth`; no game data is used.
 `relift/tests/e2e_n64.rs` builds and runs a synthetic ROM that loads a
 routine with a PI DMA and calls it.
+
+## 64DD
+
+The 64DD drive sits behind the PI (`runtime/guests/n64/dd.c`, ported from
+ares, ISC): the C2 and data sector buffers, the ASIC registers, the
+microsequencer RAM and the IPL ROM window at `0x06000000`, the drive's
+commands, the buffer manager that moves one sector at a time, and the MECHA
+and BM interrupts on the CPU's cartridge line (IP3). The drive keeps the disk
+in physical order (head, track, block). `guests/n64/formats` (`disk.rs`) reads
+the three image formats the 64DD community uses: NDD (every LBA in order),
+D64 (a development header and only the LBAs the disk uses) and the physical
+order ares and MAME keep. It converts between them and maps LBAs to zones,
+tracks and blocks for the seven disk types, defect tracks included.
+
+```sh
+relift-n64rom disk info disk.ndd
+relift-n64rom disk ndd disk.d64 disk.ndd
+relift-n64rom functions --disk disk.ndd            # a disk-only title
+relift-n64rom functions --disk disk.ndd rom.z64    # cartridge and disk
+```
+
+Code on the disk is lifted ahead of time like the cartridge's. The analysis
+takes the disk's ROM area in LBA order (from LBA 24) as one more code source.
+It runs the same region scan, `JAL` link-address vote, segment tables,
+prologue roots and sweep over it, so the analysis finds code that the game
+loads from any LBA range at run time without knowing that range. A disk-only
+title boots at a high level from the system area: the boot load (its block
+count and load address) is copied to RDRAM and the CPU starts at the load
+address. The user's own IPL ROM, if supplied, is mapped and read for its fonts.
+At run time, each sector the drive's data buffer hands to RDRAM through a PI
+DMA makes the runs there check their hash again, as for a cartridge DMA.
+Nothing is interpreted: code the analysis did not find stops with a report.
+
+Writes to the disk's RAM area never touch the disk image. The written blocks
+and the drive's clock go to a save next to the cartridge saves
+(`<base>.ndr`). That save restores the blocks and moves the clock on by the
+time that passed on the host. The IPL is never shipped.

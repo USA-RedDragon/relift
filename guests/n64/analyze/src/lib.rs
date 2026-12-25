@@ -84,6 +84,26 @@
 //! that point into it are its relocation fields. Nothing here is
 //! interpreted at run time; the runtime binds units to the RDRAM ranges
 //! it sees them loaded at.
+//!
+//! # 64DD disks
+//!
+//! [`analyze_disk`] takes a disk beside or instead of a cartridge. The
+//! disk's data from LBA 24 up to the end of its ROM area, in LBA order, is
+//! [`Source::Disk`] (the RAM area is writable save data and is not
+//! scanned). Disk only: the boot is the high-level disk boot
+//! ([`Boot::Disk`]), the first `load_blocks` LBAs of the data as a segment
+//! linked at the system area's load address
+//! ([`SegmentOrigin::DiskBoot`]), entered there. With a cartridge the
+//! cartridge boots as usual and the disk is one more source. In both the
+//! region scan, link address vote, segment tables and sweep run over the
+//! disk exactly as over the ROM and its streams, so code that libleo reads
+//! into RDRAM later, any LBA range, sector by sector through the 64DD data
+//! buffer and PI DMA, is found ahead of time, linked at the address its
+//! own `JAL`s agree on. Nothing is interpreted: at run time, when a PI DMA
+//! from the data buffer (`0x05000400`) lands bytes in RDRAM, the runtime
+//! reports the write (`rl_n64_code_written`) and binds the unit whose
+//! hash the bytes match; bytes that match no unit stop the run with a
+//! report.
 
 mod analysis;
 mod boot;
@@ -95,7 +115,8 @@ mod scan;
 mod ucode;
 mod val;
 
-pub use analysis::{AnalyzeError, Options, analyze, analyze_with};
+pub use analysis::{AnalyzeError, Options, analyze, analyze_disk, analyze_with};
+pub use boot::disk_data;
 pub use image::{Segment, SegmentOrigin, Source};
 pub use report::{
     Boot, Function, Origin, PiDma, Report, RspImage, RspOrigin, Stats, Unit, Unresolved,

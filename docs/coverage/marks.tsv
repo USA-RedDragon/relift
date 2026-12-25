@@ -224,3 +224,13 @@ guests/trs80/formats/src/dmk.rs	coverage	trs80/formats	dmk.header dmk.realdisk d
 guests/trs80/formats/src/crc.rs	coverage	trs80/formats	disk.crc
 guests/trs80/formats/src/disk.rs	coverage	trs80/formats	disk.lookup
 guests/trs80/formats/src/image.rs	coverage	trs80/formats	machine.guess
+guests/n64/analyze/src/analysis.rs	coverage	n64/disk	boot.combo code.disk
+guests/n64/analyze/src/boot.rs	coverage	n64/disk	boot.hle
+guests/n64/analyze/tests/disk.rs	coverage-test	n64/disk	code.disk boot.hle boot.combo
+guests/n64/formats/src/disk.rs	coverage	n64/disk	fmt.ndd fmt.d64 fmt.physical layout.lba layout.defects type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area fmt.dev layout.disk-id fmt.convert
+guests/n64/formats/tests/disk.rs	coverage-test	n64/disk	fmt.ndd fmt.physical fmt.convert type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area layout.disk-id fmt.d64 fmt.dev layout.lba layout.defects layout.zones
+runtime/guests/n64/dd.c	coverage	n64/registers	0x05000000 0x05000400 0x05000580 0x06000000 0x05000500 0x05000508 0x0500050C 0x05000510 0x05000514 0x0500051C 0x05000528 0x05000530 0x05000540 0x05000504 0x05000518 0x05000520 0x05000524 0x0500052C 0x05000534 0x05000538 0x0500053C 0x05000544 0x05000548
+runtime/guests/n64/dd.c	coverage	n64/disk	irq.mecha irq.bm drive.motor drive.write-protect layout.zones bm.read bm.c1 bm.block-transfer bm.write save.ram-area rtc.tick cmd.timing drive.disk-change rtc.bcd cmd.undefined irq.ack bm.reset drive.mseq drive.hard-reset ipl.font rtc.save boot.hle
+runtime/guests/n64/dd.c	coverage	n64/modes	save.64dd
+runtime/guests/n64/tests/test_dd.c	coverage-test	n64/disk	cmd.0x0A cmd.0x1B cmd.0x08 cmd.0x09 irq.mecha drive.hard-reset cmd.0x01 cmd.undefined cmd.0x0C irq.bm irq.ack bm.read cmd.0x0B bm.write cmd.0x02 drive.write-protect save.ram-area cmd.0x0F cmd.0x10 cmd.0x11 cmd.0x12 cmd.0x13 cmd.0x14 rtc.bcd rtc.tick rtc.save ipl.font drive.mseq boot.hle
+runtime/guests/n64/dd.c	region	n64/disk	anchor=has_disk prefix=cmd.

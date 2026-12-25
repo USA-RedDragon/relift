@@ -122,6 +122,8 @@ static uint64_t irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
     if (r->check)
         r->check(r->check_user, c);
     uint32_t ip = rl_n64_irq_pending(machine(c)) ? 1u << RL_N64_LINE_MI : 0u;
+    if (rl_n64_dd_irq(machine(c)))
+        ip |= 1u << RL_N64_LINE_CART;
     uint64_t pc = rl_mips_irq_enter(c, next, ip);
     if (pc != RL_NO_IRQ)
         c->pc = pc;
@@ -350,7 +352,8 @@ static void publish_run(void *data)
     __atomic_store_n(&g_run, r, __ATOMIC_RELEASE);
 }
 
-int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
+static int run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry, const rl_n64_dd_boot_copy *dd,
+                    uint32_t dd_count)
 {
     memset(r, 0, sizeof *r);
     r->m = m;
@@ -370,7 +373,14 @@ int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
     rl_n64_code_set_stub(m, entry_check);
     r->timer.fire = timer_fire;
     r->timer.opaque = r;
-    if (rl_n64_pif_boot(m)) {
+    if (dd) {
+        if (!rl_n64_dd_boot(m, dd, dd_count)) {
+            rl_n64_run_free(r);
+            return -1;
+        }
+        boot_cpu(r->c, cic, rl_n64_is_pal(m), 0xA4001550u);
+        r->entry = sext(entry);
+    } else if (rl_n64_pif_boot(m)) {
         boot_cpu(r->c, cic, rl_n64_is_pal(m), 0xA4001554u);
         r->entry = sext(BOOT_CODE);
     } else {
@@ -392,6 +402,16 @@ int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
         publish_run(r);
     }
     return 0;
+}
+
+int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry)
+{
+    return run_init(r, m, cic, entry, NULL, 0);
+}
+
+int rl_n64_run_init_disk(rl_n64_run *r, rl_n64 *m, const rl_n64_dd_boot_copy *copies, uint32_t count, uint32_t entry)
+{
+    return run_init(r, m, 8303, entry, copies, count);
 }
 
 void rl_n64_run_free(rl_n64_run *r)

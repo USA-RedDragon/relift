@@ -142,7 +142,8 @@ guests/lynx/tools	-		command line tool over the formats crate
 guests/macos/formats	-		dyld shared cache reader: the macOS reference lists syscalls, traps and services only
 guests/macos/guest	macos	A64 encodings (Apple M2)	
 guests/macos/guest	macos	x86-64 opcodes	
-guests/n64/analyze	-		function discovery tool for lifting, no platform part
+guests/n64/analyze	n64	64DD: IPL, boot and RTC	
+guests/n64/formats	n64	64DD: disk formats and saves	
 guests/n64/formats	n64	Hardware: PIF, PI, SI	
 guests/n64/formats	n64	Saves and cartridge	
 guests/n64/guest	n64	RSP instructions	
@@ -277,6 +278,9 @@ runtime/guests/linux	linux	x86-64 syscalls
 runtime/guests/macos	macos	BSD syscalls	
 runtime/guests/macos	macos	MIG services	
 runtime/guests/macos	macos	Mach traps	
+runtime/guests/n64	n64	64DD: IPL, boot and RTC	
+runtime/guests/n64	n64	64DD: disk formats and saves	
+runtime/guests/n64	n64	64DD: drive and ASIC	
 runtime/guests/n64	n64	Audio: AI	
 runtime/guests/n64	n64	CPU: exceptions, COP0, TLB and RSP	
 runtime/guests/n64	n64	Graphics: RDP and VI	

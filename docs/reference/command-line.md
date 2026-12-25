@@ -2671,6 +2671,7 @@ Commands:
   info       Show the byte order, header, boot variant and checksum check
   streams    List the Yay0, Yaz0 and MIO0 streams that decode completely
   functions  Find the code: function entries, code units by source and link address, RSP images and what stays unknown
+  disk       Inspect and convert 64DD disk images
   ir         Print the IR of MIPS or RSP instruction words, as the Nintendo 64 guest lifts them
   normalize  Write the image as big-endian (`.z64`)
   help       Print this message or the help of the given subcommand(s)

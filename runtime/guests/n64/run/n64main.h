@@ -44,6 +44,13 @@ typedef struct rl_n64_program {
     /** @brief Optional hook-only bundled mod table. */
     const rl_mods *mods;
     const rl_n64_rom_identity *rom_identity;
+    /** @brief The high-level disk boot's copies (NULL for a cartridge title). */
+    const rl_n64_dd_boot_copy *dd_boot;
+    uint32_t dd_boot_count;
+    /** @brief Where the high-level disk boot starts the CPU. */
+    uint32_t dd_entry;
+    /** @brief The disk the project imported (its physical image), \"\" or NULL for none. */
+    const char *disk_path;
 } rl_n64_program;
 
 /**

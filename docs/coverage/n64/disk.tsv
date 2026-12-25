@@ -1,0 +1,72 @@
+# title: Nintendo 64DD: drive commands, interrupts, disk layout, image formats, saves, RTC and boot
+# source: n64brew wiki (64DD, 64DD Disk Format, 64DD IPL, 64DD Registers), https://n64brew.dev/, retrieved 2026-12-25; ares n64/dd and mia/medium/nintendo-64dd.cpp at 0b928930af4cc59ed99e942996f0d3c815379388 (ISC); LuigiBlood's D64 header description as ares reads it
+# scope: In: every ASIC command 0x00-0x1B the drive answers, both interrupt sources, the buffer manager modes, the physical layout (heads, zones, tracks, blocks, sectors, C2), the seven disk types and their ROM/RAM split, the three image formats (NDD, D64, the physical order ares and MAME keep), writing the RAM area back as a save, the RTC, the IPL boot and the ahead-of-time discovery of code the disk loads. Out: the drive's servo and spindle physics, and the retail copy protection's C1 error pattern beyond carrying the error table (no game data is read to model it)
+# evidence: tests
+id	name	group
+cmd.0x00	Nop	Command
+cmd.0x01	Seek for read	Command
+cmd.0x02	Seek for write	Command
+cmd.0x03	Recalibrate	Command
+cmd.0x04	Sleep (stop the motor, retract the heads)	Command
+cmd.0x05	Start	Command
+cmd.0x06	Set the standby time	Command
+cmd.0x07	Set the sleep time	Command
+cmd.0x08	Clear the disk changed flag	Command
+cmd.0x09	Clear the reset and disk changed flags	Command
+cmd.0x0A	Read the ASIC version	Command
+cmd.0x0B	Set the disk type	Command
+cmd.0x0C	Request the drive's error status	Command
+cmd.0x0D	Standby (heads set)	Command
+cmd.0x0E	Index lock retry	Command
+cmd.0x0F	Set RTC year and month	Command
+cmd.0x10	Set RTC day and hour	Command
+cmd.0x11	Set RTC minute and second	Command
+cmd.0x12	Get RTC year and month	Command
+cmd.0x13	Get RTC day and hour	Command
+cmd.0x14	Get RTC minute and second	Command
+cmd.0x15	Set the LED blink rate	Command
+cmd.0x1B	Read the program version	Command
+cmd.undefined	Undefined command error	Command
+cmd.timing	Command, seek and spin-up durations	Command
+irq.mecha	MECHA interrupt (command done) on CPU IP3	Interrupt
+irq.bm	BM interrupt (sector ready) on CPU IP3	Interrupt
+irq.ack	Reading ASIC_STATUS acknowledges BM; BM_CTL bit 8 clears MECHA	Interrupt
+bm.read	Buffer manager read: user sectors to DS, C2 sectors	Drive
+bm.write	Buffer manager write: DS to the disk, sector by sector	Drive
+bm.block-transfer	Block transfer: both blocks of a track in one start	Drive
+bm.reset	Buffer manager reset (BM_CTL bit 12)	Drive
+bm.c1	C1 error flags (retail error table)	Drive
+drive.motor	Motor states: active, standby, sleep and their timers	Drive
+drive.disk-change	Disk insert, removal and the changed flag	Drive
+drive.write-protect	Write seek into the ROM area reports write protect	Drive
+drive.hard-reset	ASIC_HARD_RESET 0xAAAA	Drive
+drive.mseq	Microsequencer program load and enable	Drive
+layout.zones	Sixteen physical zones over two heads, track and block sizes	Disk layout
+layout.lba	LBA to head, track and block by disk type	Disk layout
+layout.defects	Defect track tables of the system area	Disk layout
+layout.system-area	System area: disk type, IPL load blocks, load address, repeated in LBAs 0, 1, 8, 9	Disk layout
+layout.disk-id	Disk ID in LBAs 14 and 15	Disk layout
+type.0	Disk type 0	Disk type
+type.1	Disk type 1	Disk type
+type.2	Disk type 2	Disk type
+type.3	Disk type 3	Disk type
+type.4	Disk type 4	Disk type
+type.5	Disk type 5	Disk type
+type.6	Disk type 6	Disk type
+fmt.ndd	NDD: every LBA in order (0x3DEC800 bytes)	Format
+fmt.d64	D64: development header and the LBAs the disk uses	Format
+fmt.physical	Physical order (0x435B0C0 bytes, as ares and MAME keep it)	Format
+fmt.dev	Development disk system area (LBAs 2, 3, 10, 11)	Format
+fmt.convert	Conversion between the formats	Format
+save.ram-area	Writes to the RAM area kept as a save	Save
+save.disk-swap	Saves kept per disk when disks are swapped	Save
+rtc.bcd	RTC: BCD year, month, day, hour, minute, second	RTC
+rtc.tick	RTC counts seconds while the program runs	RTC
+rtc.save	RTC offset from the host clock kept across runs	RTC
+ipl.import	User-supplied IPL ROM, imported like a game file	IPL and boot
+ipl.font	Font reads from the IPL ROM	IPL and boot
+ipl.lift	IPL code lifted ahead of time	IPL and boot
+boot.hle	High-level disk boot from the system area (no IPL)	IPL and boot
+boot.ipl	Boot through the IPL's own code	IPL and boot
+boot.combo	Cartridge and disk together	IPL and boot
+code.disk	Code the disk loads at run time, found and lifted ahead of time	IPL and boot

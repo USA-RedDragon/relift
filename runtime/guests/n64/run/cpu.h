@@ -41,6 +41,13 @@ rl_n64_run *rl_n64_run_current(void);
  */
 int rl_n64_run_init(rl_n64_run *r, rl_n64 *m, uint32_t cic, uint32_t entry);
 /**
+ * @brief rl_n64_run_init for a disk title booted at a high level: the
+ * machine's 64DD with its disk in, the boot load's copies put in RDRAM
+ * (rl_n64_dd_boot) and the CPU started at entry with the registers the boot
+ * leaves. Returns 0, or -1 when no disk is in or a copy does not fit.
+ */
+int rl_n64_run_init_disk(rl_n64_run *r, rl_n64 *m, const rl_n64_dd_boot_copy *copies, uint32_t count, uint32_t entry);
+/**
  * @brief Gives the machine an RSP that runs the lifted images (kept, not
  * copied) out of the machine's IMEM. Returns 0, or -1 when the images do
  * not fit this runtime (why says why) or memory runs out.

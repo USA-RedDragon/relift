@@ -18,6 +18,8 @@ pub enum Error {
     Truncated(&'static str),
     /// A compressed stream is malformed; the reason is attached.
     Invalid(&'static str),
+    /// A disk image is malformed; the reason is attached.
+    Disk(&'static str),
 }
 
 /// The result type of the cartridge reader.
@@ -33,6 +35,7 @@ impl fmt::Display for Error {
             Error::UnknownOrder(w) => write!(f, "unknown byte order: first word is {w:08X}"),
             Error::Truncated(what) => write!(f, "truncated stream: {what}"),
             Error::Invalid(why) => write!(f, "invalid stream: {why}"),
+            Error::Disk(why) => write!(f, "invalid disk image: {why}"),
         }
     }
 }

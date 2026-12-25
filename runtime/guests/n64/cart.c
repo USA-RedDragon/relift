@@ -66,6 +66,7 @@ void rl_n64_cart_attach(rl_n64 *m)
     m->pi.bus_write.opaque = m;
     rl_n64_flash_attach(m);
     rl_n64_eeprom_attach(m);
+    rl_n64_dd_sched(m);
 }
 
 void rl_n64_cart_detach(rl_n64 *m)
@@ -75,6 +76,7 @@ void rl_n64_cart_detach(rl_n64 *m)
     rl_sched_cancel(m->s, &m->pi.bus_write);
     rl_sched_cancel(m->s, &m->cart.fl.done);
     rl_sched_cancel(m->s, &m->cart.eeprom_done);
+    rl_n64_dd_detach(m);
 }
 
 void rl_n64_cart_touch(rl_n64 *m, uint8_t stores)
@@ -89,7 +91,9 @@ void rl_n64_bus_select(rl_n64 *m, uint32_t a)
     /* coverage: n64/modes pi.open-bus */
     m->pi.latch = (uint32_t)(a & 0xFFFFu) << 16 | (a & 0xFFFFu);
     m->cart.dev = BUS_NONE;
-    if (a >= ROM_BASE && a - ROM_BASE < m->rom_len) {
+    if (a < DOMAIN2 && rl_n64_dd_select(m, a)) {
+        m->cart.dev = BUS_DD;
+    } else if (a >= ROM_BASE && a - ROM_BASE < m->rom_len) {
         m->cart.dev = BUS_ROM;
         m->cart.view = a - ROM_BASE;
     } else if (a >= DOMAIN2 && a <= DOMAIN2_END) {
@@ -129,6 +133,8 @@ uint16_t rl_n64_bus_read_half(rl_n64 *m)
         }
     } else if (m->cart.dev == BUS_FLASH && rl_n64_flash_read(m, &data)) {
         return give(m, data);
+    } else if (m->cart.dev == BUS_DD) {
+        return give(m, rl_n64_dd_read_half(m));
     }
     return (uint16_t)m->pi.latch;
 }
@@ -144,7 +150,9 @@ void rl_n64_bus_write_half(rl_n64 *m, uint16_t v)
             rl_n64_flash_select(m, m->cart.raw);
         }
     }
-    if (m->cart.dev == BUS_FLASH) {
+    if (m->cart.dev == BUS_DD) {
+        rl_n64_dd_write_half(m, v);
+    } else if (m->cart.dev == BUS_FLASH) {
         rl_n64_flash_write(m, v);
     } else if (m->cart.dev == BUS_SRAM) {
         uint32_t o = m->cart.view;

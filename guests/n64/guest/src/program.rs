@@ -28,7 +28,8 @@ use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::{Entry, LiftFailure};
 use relift_ir::{Block, Flow, Next, Op};
 use relift_n64_analyze::{Boot, Report, Source};
-use relift_n64_formats::Cic;
+use relift_n64_formats::disk::{USER_LBA, lba_to_physical};
+use relift_n64_formats::{Cic, Disk};
 
 use crate::frontend::{
     ICACHE_LINE, JR_RA, N64, RDRAM_END, dispatch_exit, fetch_check, in_sp_memory, io_map,
@@ -36,6 +37,12 @@ use crate::frontend::{
 
 /// The physical address bits of a kseg0 or kseg1 address.
 const PHYS: u32 = 0x1FFF_FFFF;
+
+/// The [`Code::source`] of code that runs from the 64DD disk: its
+/// [`Code::offset`] is the offset in the disk's data in LBA order from
+/// LBA 24 ([`relift_n64_analyze::disk_data`]). The ROM is 0 and decoded
+/// stream `n` is `1 + n`.
+pub const DISK_SOURCE: u32 = 0xFFFF_FFFE;
 
 /// An instruction that did not lift.
 #[derive(Clone, Debug)]
@@ -68,7 +75,8 @@ pub struct SegmentUnit {
 pub struct Code {
     /// The lifted unit, an index into [`Lifted::units`].
     pub unit: usize,
-    /// 0 for the ROM, `1 + n` for decoded stream `n`.
+    /// 0 for the ROM, `1 + n` for decoded stream `n`, [`DISK_SOURCE`] for
+    /// the disk.
     pub source: u32,
     /// The offset in the source.
     pub offset: u32,
@@ -218,10 +226,11 @@ fn reach(blocks: &Blocks, entry: u64, taken: &BTreeSet<u64>) -> BTreeSet<u64> {
     seen
 }
 
-/// The bytes of `source`: the ROM or a decoded stream.
-fn source_bytes<'a>(rom: &'a [u8], streams: &'a [Vec<u8>], s: Source) -> &'a [u8] {
+/// The bytes of `source`: the ROM, a decoded stream or the disk's data.
+fn source_bytes<'a>(rom: &'a [u8], disk: &'a [u8], streams: &'a [Vec<u8>], s: Source) -> &'a [u8] {
     match s {
         Source::Rom => rom,
+        Source::Disk => disk,
         Source::Stream(i) => streams.get(i as usize).map_or(&[][..], Vec::as_slice),
     }
 }
@@ -239,6 +248,19 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Lifted {
 #[must_use]
 pub fn lift_with_hooks(
     rom: &[u8],
+    report: &Report,
+    image_id: [u8; 32],
+    hooks: Option<relift_emit::HookSource<'_>>,
+) -> Lifted {
+    lift_with_disk(rom, &[], report, image_id, hooks)
+}
+
+/// [`lift_with_hooks`] for a title with a 64DD disk: `disk` is the disk's
+/// data ([`relift_n64_analyze::disk_data`]) that [`Source::Disk`] names.
+#[must_use]
+pub fn lift_with_disk(
+    rom: &[u8],
+    disk: &[u8],
     report: &Report,
     image_id: [u8; 32],
     hooks: Option<relift_emit::HookSource<'_>>,
@@ -264,7 +286,7 @@ pub fn lift_with_hooks(
             out.skipped.push((si, "linked outside RDRAM and SP memory"));
             continue;
         }
-        let bytes = source_bytes(rom, &streams, seg.source);
+        let bytes = source_bytes(rom, disk, &streams, seg.source);
         let end = seg.offset.saturating_add(seg.len) as usize;
         let runs = Runs(
             units
@@ -379,6 +401,7 @@ pub fn lift_with_hooks(
             let source = match u.source {
                 Source::Rom => 0,
                 Source::Stream(n) => n + 1,
+                Source::Disk => DISK_SOURCE,
             };
             let first = sext(u.link.unwrap_or(link));
             out.code.push(Code {
@@ -464,8 +487,64 @@ pub fn cic_number(boot: Boot) -> u32 {
             Cic::C8303 => 8303,
             _ => 0,
         },
-        Boot::Elf(_) | Boot::Unknown => 0,
+        Boot::Elf(_) | Boot::Unknown | Boot::Disk { .. } => 0,
     }
+}
+
+/// One copy of the high-level disk boot: `len` bytes at `offset` of the
+/// physical disk image go to RDRAM physical address `dram`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DdBootCopy {
+    /// The offset in the physical image.
+    pub offset: u32,
+    /// The length in bytes.
+    pub len: u32,
+    /// The RDRAM physical address.
+    pub dram: u32,
+}
+
+/// What a disk title adds to the program: its boot copies, the entry and
+/// the imported disk's path.
+#[derive(Clone, Debug)]
+pub struct DdBoot<'a> {
+    /// The boot copies, in LBA order.
+    pub copies: Vec<DdBootCopy>,
+    /// The entry point (the load address).
+    pub entry: u32,
+    /// The path of the imported disk, which names its save files; empty
+    /// for none.
+    pub disk_path: &'a str,
+}
+
+/// The boot copies of `disk` for the high-level disk boot: for each LBA of
+/// `[24, 24 + load_blocks)` its place in the physical image
+/// (`lba_to_physical`, so the runtime does no LBA math) and its RDRAM
+/// physical address, from the load address on.
+///
+/// # Errors
+///
+/// An LBA does not map inside the physical image.
+pub fn dd_boot<'a>(
+    disk: &Disk,
+    disk_path: &'a str,
+) -> Result<DdBoot<'a>, relift_n64_formats::Error> {
+    let info = disk.load_info();
+    let mut dram = info.load_addr & PHYS;
+    let mut copies = Vec::new();
+    for lba in USER_LBA..USER_LBA + u32::from(info.load_blocks) {
+        let (offset, len) = lba_to_physical(disk.disk_type, &disk.system, lba)?;
+        copies.push(DdBootCopy {
+            offset: offset as u32,
+            len: len as u32,
+            dram,
+        });
+        dram = dram.wrapping_add(len as u32);
+    }
+    Ok(DdBoot {
+        copies,
+        entry: info.load_addr,
+        disk_path,
+    })
 }
 
 /// What the program file needs besides the units.
@@ -492,6 +571,9 @@ pub struct Program<'a> {
     /// How the program starts. An app's saves are named after `game` in
     /// its files folder, not after `rom_path`.
     pub launch: Entry,
+    /// The disk boot of a 64DD title; `None` for a cartridge-only program,
+    /// whose output is then unchanged.
+    pub dd: Option<DdBoot<'a>>,
 }
 
 #[cfg(test)]
@@ -584,6 +666,28 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
             "#include <stdio.h>\n#include <relift/{header}>\n#include <relift/settings.h>\n{sig}\n{{\n    {init}();\n    rl_settings_set_app(\"relift\");\n    if (argc > 1 && strcmp(argv[1], \"--relift-info\") == 0)\n        return rl_finish_main(relift_info_main());\n    const char *dir = {dir}();\n    char rom_path[4096];\n    snprintf(rom_path, sizeof rom_path, \"%s/game\", dir ? dir : \".\");\n"
         );
     };
+    if let Some(dd) = &p.dd {
+        s.push_str("static const rl_n64_dd_boot_copy dd_boot[] = {\n");
+        for c in &dd.copies {
+            let _ = writeln!(
+                s,
+                "    {{ {:#x}u, {:#x}u, {:#x}u }},",
+                c.offset, c.len, c.dram
+            );
+        }
+        if dd.copies.is_empty() {
+            s.push_str("    { 0u, 0u, 0u },\n");
+        }
+        s.push_str("};\n");
+    }
+    let dd_tail = p.dd.as_ref().map_or_else(String::new, |dd| {
+        format!(
+            ", dd_boot, {}u, {:#x}u, {}",
+            dd.copies.len(),
+            dd.entry,
+            c_string(dd.disk_path)
+        )
+    });
     let rom_path = match p.launch {
         Entry::Android => {
             mobile(
@@ -612,7 +716,7 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom{dd_tail} }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
@@ -796,6 +900,7 @@ mod tests {
             picture: &["upscale=2x".into()],
             rdp_variants: "",
             launch: Entry::Main,
+            dd: None,
         });
         assert!(p.contains("units[] = { &rl_unit_n64_s0 }"), "{p}");
         assert!(p.contains("picture[] = { \"upscale=2x\", NULL };"), "{p}");
@@ -823,6 +928,7 @@ mod tests {
             picture: &[],
             rdp_variants: "0123 0=1\n",
             launch: Entry::Ios,
+            dd: None,
         });
         assert!(app.contains("int rl_ios_main(int argc"), "{app}");
         assert!(app.contains("rl_ios_documents_dir()"), "{app}");
@@ -838,6 +944,64 @@ mod tests {
         assert!(
             !app.contains("/home/rom.z64") && !app.contains("int main("),
             "{app}"
+        );
+    }
+
+    #[test]
+    fn a_disk_title_lists_its_boot_copies_and_a_cartridge_one_does_not() {
+        use relift_n64_formats::synth;
+        let boot = vec![0u8; 0x4D08 + 0x100];
+        let disk = Disk::parse(&synth::disk(0, 0x8010_0000, &boot)).expect("parses");
+        let dd = dd_boot(&disk, "/g/disk.ndd").expect("copies");
+        assert_eq!(dd.entry, 0x8010_0000);
+        assert_eq!(dd.copies.len(), 2);
+        let (o0, l0) = lba_to_physical(0, &disk.system, 24).expect("lba");
+        let (o1, l1) = lba_to_physical(0, &disk.system, 25).expect("lba");
+        assert_eq!(
+            dd.copies[..],
+            [
+                DdBootCopy {
+                    offset: o0 as u32,
+                    len: l0 as u32,
+                    dram: 0x0010_0000
+                },
+                DdBootCopy {
+                    offset: o1 as u32,
+                    len: l1 as u32,
+                    dram: 0x0010_0000 + l0 as u32
+                },
+            ]
+        );
+        let base = Program {
+            title: "T",
+            rom_path: "",
+            units: &[],
+            code: &[],
+            cic: 0,
+            entry: 0x8010_0000,
+            picture: &[],
+            rdp_variants: "",
+            launch: Entry::Main,
+            dd: None,
+        };
+        let cart = program_c(&base);
+        assert!(!cart.contains("dd_boot"), "{cart}");
+        assert!(cart.contains("&rl_n64_embedded_rom };"), "{cart}");
+        let p = program_c(&Program {
+            dd: Some(dd),
+            ..base
+        });
+        assert!(
+            p.contains("static const rl_n64_dd_boot_copy dd_boot[] = {"),
+            "{p}"
+        );
+        assert!(
+            p.contains(&format!("{{ {o0:#x}u, {l0:#x}u, 0x100000u }},")),
+            "{p}"
+        );
+        assert!(
+            p.contains("&rl_n64_embedded_rom, dd_boot, 2u, 0x80100000u, \"/g/disk.ndd\" };"),
+            "{p}"
         );
     }
 }

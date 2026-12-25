@@ -74,10 +74,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | macos | mach-traps | 64 | 15 | 15 | 33 | 1 | 23% |
 | macos | mig | 294 | 4 | 8 | 282 | 0 | 1% |
 | **macos** | all | **916** | **68** | **42** | **701** | **105** | **8%** |
+| n64 | disk | 67 | 47 | 16 | 4 | 0 | 70% |
 | n64 | header | 18 | 18 | 0 | 0 | 0 | 100% |
-| n64 | modes | 295 | 218 | 24 | 27 | 26 | 81% |
-| n64 | registers | 150 | 61 | 34 | 19 | 36 | 53% |
-| **n64** | all | **463** | **297** | **58** | **46** | **62** | **74%** |
+| n64 | modes | 295 | 219 | 24 | 26 | 26 | 81% |
+| n64 | registers | 171 | 84 | 34 | 17 | 36 | 62% |
+| **n64** | all | **551** | **368** | **74** | **47** | **62** | **75%** |
 | nds | formats | 35 | 26 | 0 | 9 | 0 | 74% |
 | nds | modes | 269 | 226 | 2 | 20 | 21 | 91% |
 | nds | registers | 365 | 285 | 12 | 66 | 2 | 78% |
@@ -170,7 +171,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **44752** | **6854** | **812** | **35948** | **1138** | **15%** |
+| **all** | all | **44840** | **6925** | **828** | **35949** | **1138** | **15%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -435,7 +436,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | linux | 4057 | 408 | 8 | 3641 | 1 / 0 / 4 | syscalls-arm file system: 179, syscalls-mips-o32 file system: 175, syscalls-mips-n32 file system: 166 |
 | lynx | 4 | 0 | 0 | 4 | 0 / 0 / 0 | formats Formats: 4 |
 | macos | 811 | 68 | 42 | 701 | 0 / 1 / 3 | bsd-syscalls AUE_NULL: 98, mig task: 61, mig mach_port: 43 |
-| n64 | 401 | 297 | 58 | 46 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
+| n64 | 489 | 368 | 74 | 47 | 1 / 5 / 6 | registers Joybus command: 7, modes Controller: 4, modes Controller accessory: 4 |
 | nds | 646 | 537 | 14 | 95 | 3 / 1 / 7 | registers dsi: 62, modes dsi features: 19, formats header: 6 |
 | neogeo | 310 | 295 | 1 | 14 | 0 / 1 / 1 | formats File types: 11, formats Disc structure: 2, formats IPL file: 1 |
 | nes | 733 | 0 | 0 | 733 | 0 / 0 / 13 | mappers plane 1: bootleg boards (not MMC3): 70, mappers plane 0: bootleg boards (not MMC3): 41, modes Input and I/O devices: 39 |
@@ -1277,6 +1278,26 @@ Status read from: 12 `coverage:` marks.
 ### Nintendo 64
 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest n64" code=false -->
+#### n64 `disk`
+
+Nintendo 64DD: drive commands, interrupts, disk layout, image formats, saves, RTC and boot. Source: n64brew wiki (64DD, 64DD Disk Format, 64DD IPL, 64DD Registers), https://n64brew.dev/, retrieved 2026-12-25; ares n64/dd and mia/medium/nintendo-64dd.cpp at 0b928930af4cc59ed99e942996f0d3c815379388 (ISC); LuigiBlood's D64 header description as ares reads it. Scope: In: every ASIC command 0x00-0x1B the drive answers, both interrupt sources, the buffer manager modes, the physical layout (heads, zones, tracks, blocks, sectors, C2), the seven disk types and their ROM/RAM split, the three image formats (NDD, D64, the physical order ares and MAME keep), writing the RAM area back as a save, the RTC, the IPL boot and the ahead-of-time discovery of code the disk loads. Out: the drive's servo and spindle physics, and the retail copy protection's C1 error pattern beyond carrying the error table (no game data is read to model it)
+
+Status read from: the dispatch table in `runtime/guests/n64/dd.c`; 4 `coverage:` marks; 48 entries with a `coverage-test:` mark; code with no test is partial.
+
+67 entries: 47 implemented, 16 partial, 4 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| Command | 25 | 15 | 10 | 0 | 0 |
+| Disk layout | 5 | 5 | 0 | 0 | 0 |
+| Disk type | 7 | 7 | 0 | 0 | 0 |
+| Drive | 10 | 4 | 6 | 0 | 0 |
+| Format | 5 | 5 | 0 | 0 | 0 |
+| IPL and boot | 7 | 4 | 0 | 3 | 0 |
+| Interrupt | 3 | 3 | 0 | 0 | 0 |
+| RTC | 3 | 3 | 0 | 0 | 0 |
+| Save | 2 | 1 | 0 | 1 | 0 |
+
 #### n64 `header`
 
 Nintendo 64 ROM header, 0000h-003Fh, byte orders and compressed streams. Source: n64brew wiki, ROM Header, https://n64brew.dev/wiki/ROM_Header, the page as served on 2026-12-23. Scope: In: each field of the 40h-byte header, the three byte orders of a dump, and the three compression formats cartridges carry (Yay0, Yaz0, MIO0). Out: the boot code (IPL3) bytes and the CIC lockout seeds beyond the checksum variant
@@ -1295,9 +1316,9 @@ Status read from: 4 `coverage:` marks.
 
 Nintendo 64 CPU, RCP and peripheral modes. Source: n64brew wiki (VR4300, Reality Display Processor/Commands, Video Interface, Audio Interface, Parallel Interface, Serial Interface, PIF-NUS, Joybus Protocol, Controller Pak, Rumble Pak, Transfer Pak, Flash) and the NEC VR4300 user's manual, https://n64brew.dev/, retrieved 2026-12-07. Scope: VR4300 COP0 registers, exceptions, TLB, address spaces, caches and FPU modes; the RSP as a group (the per-instruction vector unit table is in cpus/rsp/tests); every RDP command 0x00 to 0x3F and the cycle modes; VI, AI, PI, SI and PIF modes; controller devices and accessories; save types and FlashRAM commands. The bits of other_modes and the per-instruction CPU table are not rows.
 
-Status read from: 156 `coverage:` marks.
+Status read from: 157 `coverage:` marks.
 
-295 entries: 218 implemented, 24 partial, 27 missing, 26 n/a.
+295 entries: 219 implemented, 24 partial, 26 missing, 26 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -1311,7 +1332,7 @@ Status read from: 156 `coverage:` marks.
 | RDP interface | 5 | 2 | 2 | 1 | 0 |
 | RSP | 9 | 6 | 3 | 0 | 0 |
 | SI | 6 | 4 | 1 | 1 | 0 |
-| Save type | 20 | 15 | 2 | 3 | 0 |
+| Save type | 20 | 16 | 2 | 2 | 0 |
 | VI mode | 20 | 16 | 1 | 2 | 1 |
 | VR4300 COP0 register | 32 | 21 | 4 | 0 | 7 |
 | VR4300 FPU | 11 | 11 | 0 | 0 | 0 |
@@ -1326,13 +1347,14 @@ Status read from: 156 `coverage:` marks.
 
 Nintendo 64 memory-mapped registers and command bytes. Source: n64brew wiki (Memory map, Reality Signal Processor/Interface, Reality Display Processor/Interface, MIPS Interface, Video Interface, Audio Interface, Parallel Interface, RDRAM Interface, RDRAM, Serial Interface, PIF-NUS, Joybus Protocol), https://n64brew.dev/, retrieved 2026-12-07. Scope: Every physical-address register of the RCP and the cartridge domains, the PIF RAM command byte bits and the joybus commands. Bit fields are in the notes, not rows. RDRAM modules share one register file, so only module 0's ten registers are listed. iQue-only registers and the unused address ranges are n/a; ISViewer is left n/a.
 
-Status read from: 79 `coverage:` marks.
+Status read from: 80 `coverage:` marks.
 
-150 entries: 61 implemented, 34 partial, 19 missing, 36 n/a.
+171 entries: 84 implemented, 34 partial, 17 missing, 36 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
-| 64DD | 2 | 0 | 0 | 2 | 0 |
+| 64DD ASIC | 22 | 22 | 0 | 0 | 0 |
+| 64DD IPL | 1 | 1 | 0 | 0 | 0 |
 | AI | 6 | 5 | 1 | 0 | 0 |
 | Cartridge | 5 | 3 | 0 | 0 | 2 |
 | Joybus command | 27 | 5 | 2 | 7 | 13 |

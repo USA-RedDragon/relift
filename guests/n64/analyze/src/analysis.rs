@@ -8,7 +8,7 @@ use std::fmt;
 use relift_cpu_mips::decode::{self as mdecode, Encoding};
 use relift_cpu_mips::lift;
 use relift_ir::Next;
-use relift_n64_formats::{Cic, Rom};
+use relift_n64_formats::{Cic, Disk, Rom};
 
 use crate::boot;
 use crate::eval;
@@ -82,27 +82,51 @@ pub fn analyze(rom: &[u8]) -> Result<Report, AnalyzeError> {
 ///
 /// As [`analyze`].
 pub fn analyze_with(rom: &[u8], opts: Options) -> Result<Report, AnalyzeError> {
-    let rom = Rom::new(rom).map_err(AnalyzeError::Format)?;
-    let cic = opts.cic.or_else(|| rom.cic());
-    let (boot_kind, entry, boot_segs) = boot::boot(&rom, cic);
+    analyze_disk(Some(rom), None, opts)
+}
+
+/// Analyzes a cartridge, a 64DD disk or both. With a cartridge the boot is
+/// the cartridge's and the disk is one more source; with the disk alone the
+/// boot is the high-level disk boot ([`Boot::Disk`]). Either must be given.
+///
+/// # Errors
+///
+/// A cartridge is no ROM, or no segment holds the entry point.
+pub fn analyze_disk(
+    rom: Option<&[u8]>,
+    disk: Option<&Disk>,
+    opts: Options,
+) -> Result<Report, AnalyzeError> {
+    let rom = rom
+        .map(Rom::new)
+        .transpose()
+        .map_err(AnalyzeError::Format)?;
+    let data = disk.map(boot::disk_data).filter(|d| !d.is_empty());
+    let (boot_kind, entry, boot_segs) = match (&rom, disk) {
+        (Some(r), _) => boot::boot(r, opts.cic.or_else(|| r.cic())),
+        (None, Some(d)) => boot::disk_boot(d, data.as_ref().map_or(0, Vec::len)),
+        (None, None) => return Err(AnalyzeError::NoEntry(0)),
+    };
+    let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
     let streams: Vec<_> = rom
-        .streams()
-        .into_iter()
+        .iter()
+        .flat_map(Rom::streams)
         .filter_map(|s| {
-            let d = s.kind.decode(&rom.bytes[s.offset..]).ok()?;
+            let d = s.kind.decode(&rom_bytes[s.offset..]).ok()?;
             Some((s, d))
         })
         .collect();
     let src = Sources {
-        rom: &rom.bytes,
+        rom: rom_bytes,
         streams,
+        disk: data,
     };
     let mut stats = Stats::default();
 
     let mut known = boot_segs;
-    known.extend(tables(&rom.bytes));
+    known.extend(tables(rom_bytes));
     let mut taken: BTreeSet<Loc> = BTreeSet::new();
-    let rom_len = rom.bytes.len() as u32;
+    let rom_len = rom_bytes.len() as u32;
     loop {
         stats.rounds += 1;
         let mut d = Driver::new(Image {
@@ -183,6 +207,9 @@ pub fn analyze_with(rom: &[u8], opts: Options) -> Result<Report, AnalyzeError> {
         } else {
             0
         };
+        if w.w.len() <= from {
+            continue;
+        }
         for r in scan::regions(w, from) {
             stats.regions += 1;
             let mut pieces = vec![r];
@@ -292,7 +319,7 @@ pub fn analyze_with(rom: &[u8], opts: Options) -> Result<Report, AnalyzeError> {
         if s.len == 0 {
             continue;
         }
-        let si = source_index(s.source);
+        let si = src.index(s.source);
         let w = &words[si];
         let a = s.offset as usize / 4;
         let ranges: Vec<(usize, usize)> = if i < nknown {
@@ -317,13 +344,6 @@ pub fn analyze_with(rom: &[u8], opts: Options) -> Result<Report, AnalyzeError> {
     stats.runs = d.nruns;
     stats.rejected = d.rejected.len() as u32;
     Ok(d.report(boot_kind, entry, &words, &areas, nknown, stats))
-}
-
-fn source_index(s: Source) -> usize {
-    match s {
-        Source::Rom => 0,
-        Source::Stream(i) => i as usize + 1,
-    }
 }
 
 struct Func {
@@ -622,7 +642,7 @@ impl<'a> Driver<'a> {
             }
         }
         for (i, s) in segs.iter().enumerate() {
-            let w = &words[source_index(s.source)];
+            let w = &words[self.image.src.index(s.source)];
             let a = s.offset as usize / 4;
             let n = s.len as usize / 4;
             let ranges: Vec<(usize, usize)> = if i < nknown {
@@ -649,7 +669,7 @@ impl<'a> Driver<'a> {
         }
         let mut units = Vec::new();
         for (i, s) in segs.iter().enumerate() {
-            let w = &words[source_index(s.source)];
+            let w = &words[self.image.src.index(s.source)];
             let a = s.offset as usize / 4;
             let f = &found[i];
             let masks = match s.link {

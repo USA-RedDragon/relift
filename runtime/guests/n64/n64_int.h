@@ -56,11 +56,57 @@ typedef struct n64_flash {
     rl_event done;
 } n64_flash;
 
+/** @brief The drive's state; its timings are ares' queue units, two per CPU tick. */
+struct n64_dd {
+    const uint8_t *ipl;
+    size_t ipl_len;
+    uint8_t *disk;
+    const uint8_t *errors;
+    uint8_t dirty[RL_N64_DD_BLOCKS / 8u];
+    uint8_t touched[RL_N64_DD_BLOCKS / 8u];
+    uint64_t changed;
+    bool any_dirty;
+    uint8_t c2[0x400];
+    uint8_t ds[0x100];
+    uint8_t ms[0x40];
+    uint8_t rtc[6];
+    uint8_t view;
+    uint32_t off;
+    bool mecha_line, bm_line;
+    struct {
+        uint8_t disk_type;
+        bool self_diag, servo_ng, index_gap_ng, timeout, undefined, invalid_param, unknown;
+        bool standby_off, sleep_off;
+        uint16_t standby_delay, sleep_delay;
+        uint8_t led_on, led_off;
+    } ctl;
+    struct {
+        uint16_t data;
+        bool req_user, req_c2, busy, reset_state, spindle_stopped, head_retracted, write_protect, mecha_error,
+            disk_changed, disk_present;
+        uint16_t track;
+        uint8_t sector;
+        uint8_t secsize_buf, secsize, sec_block;
+        uint16_t id;
+    } io;
+    struct {
+        bool start, reset, error, block_transfer, c1_correct, c1_double, c1_single, c1_error, read_mode, no_or,
+            no_c1;
+    } bm;
+    struct {
+        bool am, spindle, overrun, off_track, clock_unlock, self_stop;
+        uint8_t sector;
+    } err;
+    bool micro_enable, micro_error;
+    bool seek;
+    rl_event mecha, bm_ev, motor, clock;
+};
+
 /** @brief The save stores, bits of the dirty mask. */
 enum { SAVE_EEPROM = 1, SAVE_SRAM = 2, SAVE_FLASH = 4 };
 
 /** @brief The PI device a cartridge bus access reaches. */
-enum { BUS_NONE, BUS_ROM, BUS_SRAM, BUS_FLASH };
+enum { BUS_NONE, BUS_ROM, BUS_SRAM, BUS_FLASH, BUS_DD };
 
 /** @brief Where a code run is: not loaded, loaded and not checked, or checked and in dispatch. */
 enum { CODE_OUT, CODE_LOADED, CODE_LIVE };
@@ -243,6 +289,9 @@ struct rl_n64 {
         rl_n64_frame_hook *hook;
         void *hook_user;
     } vi;
+
+    /** @brief The 64DD, or NULL when none is attached. */
+    n64_dd *dd;
 
     struct {
         const rl_unit *const *units;
@@ -444,5 +493,16 @@ uint32_t rl_n64_dp_read(rl_n64 *m, unsigned i);
 void rl_n64_dp_write(rl_n64 *m, unsigned i, uint32_t v);
 /** @brief IMEM [offset, offset + len) was written by the CPU. */
 void rl_n64_imem_written(rl_n64 *m, uint32_t offset, uint32_t len);
+
+/** @brief Selects the 64DD's buffer, register or IPL ROM at cartridge bus address a; false when the drive has nothing there. */
+bool rl_n64_dd_select(rl_n64 *m, uint32_t a);
+/** @brief The next halfword of the selected 64DD view. */
+uint16_t rl_n64_dd_read_half(rl_n64 *m);
+/** @brief Writes a halfword to the selected 64DD view. */
+void rl_n64_dd_write_half(rl_n64 *m, uint16_t v);
+/** @brief Starts the 64DD's events after the machine attaches to its scheduler. */
+void rl_n64_dd_sched(rl_n64 *m);
+/** @brief Removes the 64DD's events from the scheduler. */
+void rl_n64_dd_detach(rl_n64 *m);
 
 #endif

@@ -817,6 +817,10 @@ vi.c      the VI registers, the line counter, field and leap pattern, the
 ai.c      the AI registers, the DMA FIFO, the address carry, the
           interrupt at the start of each buffer, the DAC's rate and decay
                                    n64/ai/ai.cpp, io.cpp
+dd.c      the 64DD's registers, commands, buffer manager sequence, zone
+          tables, RTC counting and timing constants
+                                   n64/dd/dd.cpp, io.cpp, controller.cpp,
+                                   drive.cpp, rtc.cpp
 
 machine.c (MI, RI, the boot words), save.c and code.c are
 relift's own, written from the public n64brew documentation.

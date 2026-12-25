@@ -1,6 +1,6 @@
 //! `relift-n64rom`: print the header of a Nintendo 64 ROM with its byte
 //! order, boot variant and checksum check, list its Yay0, Yaz0 and MIO0
-//! streams, list the code static discovery finds, or write it back as
+//! streams, list the code static discovery finds, inspect or convert 64DD disks, or write it back as
 //! big-endian, or print the IR of instruction words.
 
 use std::io::Write;
@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Args, Parser, Subcommand};
-use relift_n64_analyze::{Boot, Report, RspOrigin, Segment, SegmentOrigin, Source, analyze_with};
-use relift_n64_formats::{Cic, CrcCheck, Rom};
+use relift_n64_analyze::{Boot, Report, RspOrigin, Segment, SegmentOrigin, Source, analyze_disk};
+use relift_n64_formats::{Cic, CrcCheck, Disk, DiskFormat, Region, Rom};
 use relift_n64_tools::ir::{self, IrArgs};
 use relift_n64_tools::{BoxError, input, output, print_json, run};
 use serde_json::{Value, json};
@@ -54,12 +54,23 @@ enum Command {
     /// Find the code: function entries, code units by source and link
     /// address, RSP images and what stays unknown.
     Functions {
-        #[command(flatten)]
-        common: Common,
+        /// The ROM image in any byte order, or - for stdin; omit for a
+        /// disk-only title.
+        rom: Option<PathBuf>,
+        /// A 64DD disk (NDD, D64 or physical): its code is a source too, and
+        /// without a ROM it boots the title.
+        #[arg(long, value_name = "DISK")]
+        disk: Option<PathBuf>,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
         /// Boot as this variant (such as 6102) instead of the detected one.
         #[arg(long, value_name = "CIC")]
         cic: Option<String>,
     },
+    /// Inspect and convert 64DD disk images.
+    #[command(subcommand)]
+    Disk(DiskCommand),
     /// Print the IR of MIPS or RSP instruction words, as the Nintendo 64
     /// guest lifts them.
     Ir(IrArgs),
@@ -70,6 +81,82 @@ enum Command {
         /// The file to write.
         out: PathBuf,
     },
+}
+
+#[derive(Subcommand, Debug)]
+enum DiskCommand {
+    /// Show the format, region, disk type, id, load info and the ROM and
+    /// RAM LBA ranges.
+    Info {
+        /// The disk image (NDD, D64 or physical), or - for stdin.
+        disk: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write the disk as an NDD dump (every LBA in order).
+    Ndd {
+        /// The disk image (NDD, D64 or physical), or - for stdin.
+        disk: PathBuf,
+        /// The file to write.
+        out: PathBuf,
+    },
+}
+
+fn open_disk(path: &std::path::Path) -> Result<(Disk, DiskFormat), BoxError> {
+    let bytes = input(path)?;
+    let fmt = DiskFormat::detect(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let disk = Disk::parse(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((disk, fmt))
+}
+
+fn region_name(r: Region) -> &'static str {
+    match r {
+        Region::Japan => "japan",
+        Region::Usa => "usa",
+        Region::Dev => "development",
+    }
+}
+
+fn format_name(f: DiskFormat) -> &'static str {
+    match f {
+        DiskFormat::Ndd => "ndd",
+        DiskFormat::D64 => "d64",
+        DiskFormat::Physical => "physical",
+    }
+}
+
+fn disk_info(path: &std::path::Path, as_json: bool) -> Result<(), BoxError> {
+    let (d, fmt) = open_disk(path)?;
+    let load = d.load_info();
+    let (rom, ram) = (d.rom_lba_range(), d.ram_lba_range());
+    let id: String = d.id.iter().map(|b| format!("{b:02X}")).collect();
+    if as_json {
+        return print_json(&json!({
+            "format": format_name(fmt),
+            "region": region_name(d.region),
+            "disk_type": d.disk_type,
+            "id": id,
+            "load_addr": hex8(load.load_addr),
+            "load_blocks": load.load_blocks,
+            "rom_lba": [rom.start, rom.end],
+            "ram_lba": [ram.start, ram.end],
+        }));
+    }
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "format: {}", format_name(fmt))?;
+    writeln!(out, "region: {}", region_name(d.region))?;
+    writeln!(out, "disk type: {}", d.disk_type)?;
+    writeln!(out, "id: {id}")?;
+    writeln!(
+        out,
+        "load: {} blocks at {}",
+        load.load_blocks,
+        hex8(load.load_addr)
+    )?;
+    writeln!(out, "rom lba: {:#x}..{:#x}", rom.start, rom.end)?;
+    writeln!(out, "ram lba: {:#x}..{:#x}", ram.start, ram.end)?;
+    Ok(())
 }
 
 fn open(path: &std::path::Path) -> Result<Rom, BoxError> {
@@ -192,6 +279,7 @@ fn source_json(s: Source) -> Value {
     match s {
         Source::Rom => json!("rom"),
         Source::Stream(i) => json!({"stream": i}),
+        Source::Disk => json!("disk"),
     }
 }
 
@@ -199,12 +287,14 @@ fn source_text(s: Source) -> String {
     match s {
         Source::Rom => "rom".to_owned(),
         Source::Stream(i) => format!("stream{i}"),
+        Source::Disk => "disk".to_owned(),
     }
 }
 
 fn segment_json(s: &Segment) -> Value {
     let origin = match s.origin {
         SegmentOrigin::Boot => json!("boot"),
+        SegmentOrigin::DiskBoot => json!("disk_boot"),
         SegmentOrigin::BootCode => json!("boot_code"),
         SegmentOrigin::Copy { site } => json!({"copy": hex8(site)}),
         SegmentOrigin::Elf => json!("elf"),
@@ -227,6 +317,9 @@ fn boot_json(b: Boot) -> Value {
         Boot::Standard(c) => json!({"variant": c.name()}),
         Boot::Elf(off) => json!({"elf": off}),
         Boot::Unknown => json!("unknown"),
+        Boot::Disk { load_addr, blocks } => {
+            json!({"disk": {"load_addr": hex8(load_addr), "blocks": blocks}})
+        }
     }
 }
 
@@ -291,15 +384,28 @@ fn report_json(r: &Report) -> Value {
     })
 }
 
-fn functions(common: &Common, cic_arg: Option<&str>) -> Result<(), BoxError> {
-    let bytes = input(&common.rom)?;
+fn functions(
+    rom: Option<&std::path::Path>,
+    disk: Option<&std::path::Path>,
+    as_json: bool,
+    cic_arg: Option<&str>,
+) -> Result<(), BoxError> {
+    if rom.is_none() && disk.is_none() {
+        return Err("give a ROM, a --disk or both".into());
+    }
+    let bytes = rom.map(input).transpose()?;
+    let disk = disk.map(|p| open_disk(p).map(|d| d.0)).transpose()?;
     let cic = match cic_arg {
         Some(n) => Some(Cic::parse(n).ok_or_else(|| format!("--cic: unknown variant {n}"))?),
         None => None,
     };
-    let r = analyze_with(&bytes, relift_n64_analyze::Options { cic })
-        .map_err(|e| format!("{}: {e}", common.rom.display()))?;
-    if common.json {
+    let r = analyze_disk(
+        bytes.as_deref(),
+        disk.as_ref(),
+        relift_n64_analyze::Options { cic },
+    )
+    .map_err(|e| e.to_string())?;
+    if as_json {
         return print_json(&report_json(&r));
     }
     let mut out = std::io::stdout().lock();
@@ -307,6 +413,9 @@ fn functions(common: &Common, cic_arg: Option<&str>) -> Result<(), BoxError> {
         Boot::Standard(c) => format!("boot variant {}", c.name()),
         Boot::Elf(off) => format!("ELF image at {off:#x}"),
         Boot::Unknown => "unknown boot variant".to_owned(),
+        Boot::Disk { load_addr, blocks } => {
+            format!("disk boot, {blocks} blocks at {}", hex8(load_addr))
+        }
     };
     writeln!(out, "entry: {} ({boot})", hex8(r.entry))?;
     let s = r.stats;
@@ -409,7 +518,17 @@ fn main() -> ExitCode {
     run::<Cli>("relift-n64rom", |cli| match cli.command {
         Command::Info { common, cic, check } => info(&common, cic.as_deref(), check),
         Command::Streams { common } => streams(&common),
-        Command::Functions { common, cic } => functions(&common, cic.as_deref()),
+        Command::Functions {
+            rom,
+            disk,
+            json,
+            cic,
+        } => functions(rom.as_deref(), disk.as_deref(), json, cic.as_deref()),
+        Command::Disk(DiskCommand::Info { disk, json }) => disk_info(&disk, json),
+        Command::Disk(DiskCommand::Ndd { disk, out }) => {
+            let (d, _) = open_disk(&disk)?;
+            output(&out, &d.to_ndd())
+        }
         Command::Ir(a) => ir::run(&a),
         Command::Normalize { rom, out } => {
             let rom = open(&rom)?;

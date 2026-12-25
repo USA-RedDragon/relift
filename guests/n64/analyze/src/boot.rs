@@ -9,7 +9,8 @@
 //! a boot code not known by its hash loads (such a boot code is not
 //! lifted; the runtime then boots the game at a high level).
 
-use relift_n64_formats::{Cic, Rom};
+use relift_n64_formats::disk::{USER_LBA, lba_size};
+use relift_n64_formats::{Cic, Disk, Rom};
 
 use crate::image::{Segment, SegmentOrigin, Source};
 use crate::report::Boot;
@@ -120,4 +121,42 @@ fn elf(b: &[u8], off: usize) -> Option<(u32, Vec<Segment>)> {
     }
     let holds = segs.iter().any(|s| s.holds(entry));
     holds.then_some((entry, segs))
+}
+
+/// The ROM-area data of `disk` from LBA 24 in LBA order: what
+/// [`Source::Disk`] holds. Empty when the ROM area ends before LBA 24.
+pub fn disk_data(disk: &Disk) -> Vec<u8> {
+    let size = |l: u32| u64::from(lba_size(disk.disk_type, l));
+    let from: u64 = (0..USER_LBA).map(size).sum();
+    let to: u64 = (0..disk.rom_lba_range().end).map(size).sum();
+    if to <= from {
+        return Vec::new();
+    }
+    let all = disk.lba_order();
+    all.get(from as usize..to as usize)
+        .map_or_else(Vec::new, <[u8]>::to_vec)
+}
+
+/// The high-level disk boot: the first `load_blocks` LBAs from LBA 24 of
+/// `data` as a segment linked at the load address, which is the entry.
+pub(crate) fn disk_boot(disk: &Disk, data_len: usize) -> (Boot, u32, Vec<Segment>) {
+    let info = disk.load_info();
+    let want: u64 = (USER_LBA..USER_LBA + u32::from(info.load_blocks))
+        .map(|l| u64::from(lba_size(disk.disk_type, l)))
+        .sum();
+    let len = (want.min(data_len as u64) as u32) & !3;
+    (
+        Boot::Disk {
+            load_addr: info.load_addr,
+            blocks: info.load_blocks,
+        },
+        info.load_addr,
+        vec![Segment {
+            source: Source::Disk,
+            offset: 0,
+            len,
+            link: Some(info.load_addr),
+            origin: SegmentOrigin::DiskBoot,
+        }],
+    )
 }
