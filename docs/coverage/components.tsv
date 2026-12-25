@@ -224,6 +224,7 @@ guests/ticalc/tools	-		command line tool over the formats crate
 guests/vectrex/formats	vectrex	Cartridge image	
 guests/vectrex/tools	-		command line tool over the formats crate
 guests/vita/formats	vita	Executable relocations	
+guests/vita/nids	-		NID name tables for the import tables, no platform part until the guest maps imports
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/guest	wasm	WebAssembly operators	

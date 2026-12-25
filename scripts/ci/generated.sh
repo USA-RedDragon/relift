@@ -35,6 +35,8 @@ cpus/m68k/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-m68k/model"
 cpus/sh/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/v810/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/avm2/gen/regen.sh "$CI_WORK/sail/lib"
+guests/vita/nids/gen/fetch.sh "$CI_WORK/vita-nids" >/dev/null
+guests/vita/nids/gen/regen.sh "$CI_WORK/vita-nids/db"
 
 fail=0
 for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs \
@@ -51,7 +53,8 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated \
   cpus/sh/src/decode/generated.rs cpus/sh/src/lift/generated.rs \
   cpus/v810/src/decode/generated.rs cpus/v810/src/lift/generated.rs \
-  cpus/avm2/src/lift/generated.rs; do
+  cpus/avm2/src/lift/generated.rs \
+  guests/vita/nids/src/generated.rs; do
   diff -r -u "$ROOT/$p" "$src/$p" || fail=1
 done
 exit "$fail"

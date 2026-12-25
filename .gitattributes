@@ -73,3 +73,4 @@ cpus/v810/src/lift/generated.rs linguist-generated=true
 cpus/avm2/src/lift/generated.rs linguist-generated=true
 guests/a8/tools/altirraos/** linguist-vendored -text
 guests/a8/tools/altirraos/**/*.bin binary
+guests/vita/nids/src/generated.rs linguist-generated=true

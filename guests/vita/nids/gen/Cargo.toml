@@ -1,0 +1,17 @@
+[package]
+name = "relift-vita-nids-gen"
+description = "Generates the PS Vita NID name tables (`guests/vita/nids/src/generated.rs`) from the vita-headers NID database files that `fetch.sh` downloads at the pinned commit; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true

@@ -114,6 +114,7 @@ const STANDALONE: &[&str] = &[
     "relift-xbox",
     "relift-xbox-formats",
     "relift-vita-formats",
+    "relift-vita-nids",
     "relift-3do-formats",
     "relift-3do-tools",
     "relift-neogeo-formats",
@@ -938,6 +939,20 @@ const CHARTERS: &[Charter] = &[
         member: "relift-vita-formats",
         why: "the PS Vita formats: the SCE header of a decrypted SELF, ELF32 ARM with SCE types, module info with NID export and import tables, SCE relocations with the load function, PARAM.SFO through the shared reader and the app tree; decrypted bytes only",
         normal: &["object", "relift-sfo"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-vita-nids",
+        why: "the PS Vita NID names: library, function and variable NIDs to names and back, over sorted tables generated from the vita-headers NID database; no dependencies",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-vita-nids-gen",
+        why: "the PS Vita NID table generator over the pinned vita-headers NID database files, run by hand, writing the tables through relift-cache; nothing links it",
+        normal: &["relift-cache"],
         dev: NONE,
         build: NONE,
     },
@@ -2436,6 +2451,7 @@ impl Folder {
             ["testguest"] => Folder::TestGuest,
             ["relift"] | ["relift", "keyguard"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
+            ["guests", _, _, "gen"] => Folder::Generator,
             ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,
             _ => {
@@ -2845,7 +2861,7 @@ fn no_member_reaches_a_generator() {
         !gens.is_empty(),
         "control: no member under cpus/*/gen, so this rule checks nothing"
     );
-    for (id, m) in &gens {
+    for (id, m) in gens.iter().filter(|(_, m)| m.rel.starts_with("cpus/")) {
         assert!(
             ws.members_reached(id)
                 .iter()

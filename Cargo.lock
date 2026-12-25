@@ -4229,6 +4229,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-vita-nids"
+version = "0.0.0"
+
+[[package]]
+name = "relift-vita-nids-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+]
+
+[[package]]
 name = "relift-wasm"
 version = "0.0.0"
 dependencies = [

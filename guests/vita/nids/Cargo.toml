@@ -1,0 +1,17 @@
+[package]
+name = "relift-vita-nids"
+description = "PS Vita NID names: library NID to name and kernel flag, function and variable NIDs to names and names back to NIDs, over tables generated from the vita-headers NID database (MIT) for firmware 3.60 and the 3.63 kernel libraries"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
