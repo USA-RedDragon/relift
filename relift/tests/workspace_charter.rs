@@ -1806,6 +1806,20 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-odyssey2",
+        why: "the Odyssey 2 guest: the MCS-48 frontend under the console's map and a console's code lifted and emitted as one unit for the BIOS and cartridge pages and one for the interrupt entries, over the C emitter, for the runtime's Odyssey 2 run layer",
+        normal: &[
+            "relift-cpu-mcs48",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-odyssey2-analyze",
+            "relift-odyssey2-formats",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-ngp-analyze",
         why: "build-time Neo Geo Pocket code discovery over the lifted TLCS-900/H IR: the entry, the user interrupt vectors, BIOS exits, bounded jump tables and code copied to work RAM; analysis only",
         normal: &["relift-cpu-tlcs900h", "relift-ir"],

@@ -1,0 +1,25 @@
+[package]
+name = "relift-odyssey2"
+description = "Odyssey 2 / Videopac guest: the MCS-48 frontend under the console's map, the lifted units of a console's code (the BIOS and cartridge pages as one unit, the external and timer interrupt entries as another) and the program file that runs them on the runtime's Odyssey 2 layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-mcs48 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-odyssey2-analyze = { workspace = true }
+relift-odyssey2-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

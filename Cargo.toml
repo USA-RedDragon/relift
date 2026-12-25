@@ -108,6 +108,7 @@ relift-c64-formats = { path = "guests/c64/formats" }
 relift-a8-formats = { path = "guests/a8/formats" }
 relift-odyssey2-formats = { path = "guests/odyssey2/formats" }
 relift-odyssey2-analyze = { path = "guests/odyssey2/analyze" }
+relift-odyssey2 = { path = "guests/odyssey2/guest" }
 relift-channelf-formats = { path = "guests/channelf/formats" }
 relift-channelf-analyze = { path = "guests/channelf/analyze" }
 relift-channelf = { path = "guests/channelf/guest" }
