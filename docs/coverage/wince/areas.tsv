@@ -1,0 +1,15 @@
+# title: which area of the meter each group of each table of wince feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: ARM|MIPS|SH
+area	kind	table	groups
+Machines and setup CPUs	formats	machines	*
+ARM instructions (ARMv4, ARMv4T, ARMv5TE)	cpu	-	-
+MIPS instructions (R3000, R4000, MIPS16)	cpu	-	-
+SH instructions (SH-3, SH-3 DSP, SH-4)	cpu	-	-
+Kernel calls: coredll kernel	os	-	-	Kernel calls
+Libraries: coredll, GWES, aygshell and others	os	-	-	OS libraries and frameworks
+Graphics API: GDI, GAPI and DirectDraw	gpu	-	-
+Audio: waveOut and PlaySound	audio	-	-
+Input: stylus, keys and soft keys	input	-	-

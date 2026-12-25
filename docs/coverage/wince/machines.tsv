@@ -1,0 +1,38 @@
+# title: Windows CE machine identifiers: the PE machine values of CE programs and the CPU types of a setup .000 file
+# source: Microsoft PE format (IMAGE_FILE_MACHINE_ constants, winnt.h) and the public description of the CE installer setup file, https://www.cabextract.org.uk/wince_cab_format/ (Appendix A, facts only), retrieved 2026-12-25
+# scope: Every PE machine a Windows CE program can carry (ARM, Thumb, MIPS, SH) plus ARMNT, which is Windows RT and not CE; every CPU type of the setup file table. The id column is pe.<machine> or setup.<value>.
+id	name	group
+pe.0x1c0	IMAGE_FILE_MACHINE_ARM	PE machines
+pe.0x1c2	IMAGE_FILE_MACHINE_THUMB	PE machines
+pe.0x1c4	IMAGE_FILE_MACHINE_ARMNT	PE machines
+pe.0x162	IMAGE_FILE_MACHINE_R3000	PE machines
+pe.0x166	IMAGE_FILE_MACHINE_R4000	PE machines
+pe.0x169	IMAGE_FILE_MACHINE_WCEMIPSV2	PE machines
+pe.0x266	IMAGE_FILE_MACHINE_MIPS16	PE machines
+pe.0x366	IMAGE_FILE_MACHINE_MIPSFPU	PE machines
+pe.0x466	IMAGE_FILE_MACHINE_MIPSFPU16	PE machines
+pe.0x1a2	IMAGE_FILE_MACHINE_SH3	PE machines
+pe.0x1a3	IMAGE_FILE_MACHINE_SH3DSP	PE machines
+pe.0x1a4	IMAGE_FILE_MACHINE_SH3E	PE machines
+pe.0x1a6	IMAGE_FILE_MACHINE_SH4	PE machines
+setup.0	No specific architecture	Setup CPU types
+setup.103	SHx SH3	Setup CPU types
+setup.104	SHx SH4	Setup CPU types
+setup.386	Intel 386	Setup CPU types
+setup.486	Intel 486	Setup CPU types
+setup.586	Intel Pentium	Setup CPU types
+setup.601	PowerPC 601	Setup CPU types
+setup.603	PowerPC 603	Setup CPU types
+setup.604	PowerPC 604	Setup CPU types
+setup.620	PowerPC 620	Setup CPU types
+setup.821	Motorola 821	Setup CPU types
+setup.1824	ARM 720	Setup CPU types
+setup.2080	ARM 820	Setup CPU types
+setup.2336	ARM 920	Setup CPU types
+setup.2577	StrongARM	Setup CPU types
+setup.4000	MIPS R4000	Setup CPU types
+setup.10003	Hitachi SH3	Setup CPU types
+setup.10004	Hitachi SH3E	Setup CPU types
+setup.10005	Hitachi SH4	Setup CPU types
+setup.21064	Alpha 21064	Setup CPU types
+setup.70001	ARM 7TDMI	Setup CPU types

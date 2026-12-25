@@ -228,6 +228,7 @@ guests/wiiu/guest	wiiu	Broadway instructions
 guests/windows/guest	windows	Runtime	
 guests/windows/guest	windows	x86-64 opcodes	
 guests/windows/thunkgen	-		generator of the callback table, a tool
+guests/wince/formats	wince	Machines and setup CPUs	
 guests/ws/formats	ws	Cartridge image	
 guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel exports, devices and NV2A methods only
 guests/xbox/guest	xbox	x86 opcodes	

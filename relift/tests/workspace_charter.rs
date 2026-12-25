@@ -118,6 +118,7 @@ const STANDALONE: &[&str] = &[
     "relift-neogeo-formats",
     "relift-ios",
     "relift-ios-formats",
+    "relift-wince-formats",
     "relift-neogeo-tools",
     "relift-ngp-formats",
     "relift-ngp-tools",
@@ -1821,6 +1822,13 @@ const CHARTERS: &[Charter] = &[
         why: "an iOS or iPadOS app: the IPA or extracted .app, its Info.plist, embedded frameworks and the Mach-O platform and encryption checks, over the Mach-O reader",
         normal: &["plist", "relift-objfile", "zip"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-wince-formats",
+        why: "the Windows CE and Windows Mobile program files: CE PE32 images, CAB installers, the .000 and _setup.xml setup files and the replay of an install into an object store folder; reads bytes only",
+        normal: &["cab", "object", "relift-cache", "roxmltree"],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {
