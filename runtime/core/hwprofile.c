@@ -405,10 +405,16 @@ static void save(const char *path, const rl_hw *h, const rl_hw_choice *c, uint64
     fprintf(f, "\n}\n");
     bool ok = !ferror(f);
     ok = !fclose(f) && ok;
-    if (ok)
+    if (ok) {
+#if defined(_WIN32)
+        if (!MoveFileExA(tmp, path, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            remove(tmp);
+#else
         rename(tmp, path);
-    else
+#endif
+    } else {
         remove(tmp);
+    }
 }
 
 static const char *const g_quality_names[] = { "game", "native", "quality", "balanced", "performance",
