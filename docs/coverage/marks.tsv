@@ -270,3 +270,6 @@ guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.t
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
 guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date
 runtime/guests/vb/vb.c	coverage	vb/hardware	hw.sdlr hw.sdhr hw.scr hw.tlr hw.thr hw.tcr int.timer hw.wcr
+runtime/guests/samcoupe/sam.c	coverage	samcoupe/modes	cpu.contention cpu.interrupts video.clut video.line video.hpen audio.beeper input.keyboard input.joystick mem.lmpr mem.hmpr mem.vmpr mem.ext fdc.vl1772 io.midi
+runtime/guests/samcoupe/video.c	coverage	samcoupe/modes	video.mode1 video.mode2 video.mode3 video.mode4 video.border
+runtime/chips/saa1099/saa1099.c	coverage	samcoupe/modes	audio.saa1099

@@ -185,6 +185,7 @@ A2600_INC := $(CORE_INC) -Iguests/a2600
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
 TRS80_INC := $(CORE_INC) -Iguests/trs80 -Ichips/floppy -Ichips/wd
+SAMCOUPE_INC := $(CORE_INC) -Iguests/samcoupe -Ichips/saa1099 -Ichips/floppy -Ichips/wd
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari -Icpus/mos6502/include -Icpus/mos6502
@@ -240,6 +241,7 @@ A2600_SRCS := $(wildcard guests/a2600/*.c)
 ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 TICALC_SRCS := $(wildcard guests/ticalc/*.c)
 TRS80_SRCS := $(wildcard guests/trs80/*.c)
+SAMCOUPE_SRCS := $(wildcard guests/samcoupe/*.c chips/saa1099/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
@@ -269,6 +271,7 @@ A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
 TRS80_HDRS := $(CORE_HDRS) $(wildcard guests/trs80/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
+SAMCOUPE_HDRS := $(CORE_HDRS) $(wildcard guests/samcoupe/*.h chips/saa1099/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h) $(MOS6502_HDRS)
@@ -400,6 +403,7 @@ A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
 ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 TICALC_TEST_SRCS := $(wildcard guests/ticalc/tests/*.c)
 TRS80_TEST_SRCS := $(wildcard guests/trs80/tests/*.c)
+SAMCOUPE_TEST_SRCS := $(wildcard guests/samcoupe/tests/*.c)
 CHANNELF_TEST_SRCS := $(wildcard guests/channelf/tests/*.c)
 ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
@@ -483,6 +487,7 @@ ORBIS_OBJS := $(call obj,$(ORBIS_SRCS))
 ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
 TICALC_OBJS := $(call obj,$(TICALC_SRCS))
 TRS80_OBJS := $(call obj,$(TRS80_SRCS))
+SAMCOUPE_OBJS := $(call obj,$(SAMCOUPE_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
@@ -591,6 +596,7 @@ ORBIS_TEST_OBJS := $(call obj,$(ORBIS_TEST_SRCS))
 ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
 TICALC_TEST_OBJS := $(call obj,$(TICALC_TEST_SRCS))
 TRS80_TEST_OBJS := $(call obj,$(TRS80_TEST_SRCS))
+SAMCOUPE_TEST_OBJS := $(call obj,$(SAMCOUPE_TEST_SRCS))
 CHANNELF_TEST_OBJS := $(call obj,$(CHANNELF_TEST_SRCS))
 ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
@@ -636,6 +642,7 @@ ORBIS_LIB := $(BUILD)/librelift_orbis.a
 ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
 TICALC_LIB := $(BUILD)/librelift_ticalc.a
 TRS80_LIB := $(BUILD)/librelift_trs80.a
+SAMCOUPE_LIB := $(BUILD)/librelift_samcoupe.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
@@ -702,6 +709,7 @@ ORBIS_TESTS := $(BUILD)/orbis_tests
 ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
 TICALC_TESTS := $(BUILD)/ticalc_tests
 TRS80_TESTS := $(BUILD)/trs80_tests
+SAMCOUPE_TESTS := $(BUILD)/samcoupe_tests
 CHANNELF_TESTS := $(BUILD)/channelf_tests
 ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
@@ -772,6 +780,7 @@ TESTS += $(ORBIS_TESTS)
 TESTS += $(ODYSSEY2_TESTS)
 TESTS += $(TICALC_TESTS)
 TESTS += $(TRS80_TESTS)
+TESTS += $(SAMCOUPE_TESTS)
 TESTS += $(CHANNELF_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
@@ -828,6 +837,7 @@ all: $(ORBIS_LIB)
 all: $(ODYSSEY2_LIB)
 all: $(TICALC_LIB)
 all: $(TRS80_LIB)
+all: $(SAMCOUPE_LIB)
 all: $(CHANNELF_LIB)
 all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
@@ -854,6 +864,7 @@ libs: $(ORBIS_LIB)
 libs: $(ODYSSEY2_LIB)
 libs: $(TICALC_LIB)
 libs: $(TRS80_LIB)
+libs: $(SAMCOUPE_LIB)
 libs: $(CHANNELF_LIB)
 libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
@@ -957,6 +968,9 @@ $(TICALC_OBJS): $(BUILD)/obj/%.o: %.c $(TICALC_HDRS)
 $(TRS80_OBJS): $(BUILD)/obj/%.o: %.c $(TRS80_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(TRS80_INC) $(CFLAGS) -c $< -o $@
+$(SAMCOUPE_OBJS): $(BUILD)/obj/%.o: %.c $(SAMCOUPE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(SAMCOUPE_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(CFLAGS) -c $< -o $@
@@ -1040,6 +1054,9 @@ $(TICALC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TICALC_HDRS) $(RUNNER_HDRS)
 $(TRS80_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TRS80_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(TRS80_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(SAMCOUPE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SAMCOUPE_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(SAMCOUPE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(CHANNELF_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CHANNELF_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CHANNELF_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1443,6 +1460,7 @@ $(ORBIS_LIB): $(ORBIS_OBJS)
 	$(AR) rcs $@ $^
 $(ODYSSEY2_LIB): $(ODYSSEY2_OBJS)
 $(TICALC_LIB): $(TICALC_OBJS)
+$(SAMCOUPE_LIB): $(SAMCOUPE_OBJS)
 $(TRS80_LIB): $(TRS80_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1569,6 +1587,7 @@ $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORB
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
 $(TICALC_TESTS): $(TICALC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TICALC_OBJS)
 $(TRS80_TESTS): $(TRS80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TRS80_OBJS) $(FLOPPY_CHIPS_OBJS)
+$(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(CIA_CHIPS_TESTS): $(CIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CIA_CHIPS_OBJS)
@@ -1830,6 +1849,7 @@ TEST_RUN += $(ORBIS_TESTS)
 TEST_RUN += $(ODYSSEY2_TESTS)
 TEST_RUN += $(TICALC_TESTS)
 TEST_RUN += $(TRS80_TESTS)
+TEST_RUN += $(SAMCOUPE_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
@@ -1879,6 +1899,9 @@ test-ticalc: $(TICALC_TESTS)
 .PHONY: test-trs80
 test-trs80: $(TRS80_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(TRS80_TESTS))"
+.PHONY: test-samcoupe
+test-samcoupe: $(SAMCOUPE_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(SAMCOUPE_TESTS))"
 .PHONY: test-channelf
 test-channelf: $(CHANNELF_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CHANNELF_TESTS))"

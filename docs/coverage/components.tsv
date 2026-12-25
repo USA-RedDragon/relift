@@ -258,6 +258,7 @@ guests/xbox/guest	xbox	x86 opcodes
 runtime/chips/cia	-		MOS 6526, 6526A and 8520 CIA: no guest has a spec table that measures it yet
 runtime/chips/via6522	-		MOS 6522 VIA shared chip: no guest spec tables use it yet, so no area measures it
 runtime/chips/vic2	-		MOS 6567 and 6569 VIC-II: no guest has a spec table that measures it yet
+runtime/chips/saa1099	samcoupe	Audio: SAA1099 and beeper	
 runtime/cpus/allegrex	psp	Allegrex instructions	
 runtime/cpus/arm32	gba	ARMv4T instructions	
 runtime/cpus/arm32	nds	ARMv5TE instructions	
@@ -375,6 +376,11 @@ runtime/guests/ps2	ps2	Kernel and IOP modules
 runtime/guests/ps3	ps3	Graphics: RSX	
 runtime/guests/ps3	ps3	LV2 syscalls	
 runtime/guests/psp	psp	Firmware imports (HLE)	
+runtime/guests/samcoupe	samcoupe	Audio: SAA1099 and beeper	
+runtime/guests/samcoupe	samcoupe	Graphics: ASIC video	
+runtime/guests/samcoupe	samcoupe	Hardware: CPU timing and interrupts	
+runtime/guests/samcoupe	samcoupe	Hardware: memory, disk and I/O	
+runtime/guests/samcoupe	samcoupe	Input	
 runtime/guests/saturn	-		Saturn machine skeleton (memory map, SMPC, SCU, dual SH-2, HLE boot); the Saturn guest has no areas yet, so no meter measures it
 runtime/guests/segacd	segacd	Audio: PCM chip	
 runtime/guests/segacd	segacd	CD drive and controller	
