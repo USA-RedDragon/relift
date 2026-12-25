@@ -31,3 +31,36 @@ interpreter; MUL and DIV edge cases; the bit-string instructions against a
 bit-by-bit model; floating point against the host's IEEE single with the
 V810's flags) and `tests/mame.rs`, the differential against MAME's V810
 core (`check/oracle/mame`).
+
+## Zero-length arithmetic bit strings
+
+The one departure from MAME's core (`check/oracle/mame/README.md`): with
+r28 = 0, ORBSU to NOTBSU read their words and write the destination word
+back unchanged here, while MAME masks r26, r27, r29 and r30 and makes no
+access (`opBSU`, its `if (!R28)` branch). Registers, flags and cycles
+agree.
+
+The documents do not settle which side matches the hardware:
+
+- The architecture manual (U10082EJ1V0UM00) describes each instruction only
+  as `destination <- destination op source`, lists no exception, and gives
+  the zero-length case only as transfer type TYPE6 in Tables 5-13 and 5-14:
+  14 clocks on a 32-bit bus, against 32 or more for any non-empty string.
+  So few clocks leave room for little bus traffic, which leans towards
+  MAME's no-access reading, but the tables do not say what the bus does.
+- The hardware manual (U10661EJ5V0UM00, "Notes on bit string") says the
+  instructions work a word at a time, that up to 3 bytes past the end of the
+  destination may be written again with their original value, and that up
+  to 3 extra words may be read and discarded. Extra reads and rewrites of
+  unchanged data are documented behaviour; whether they happen for a zero
+  length is not stated.
+- MAME's zero-length branch is its own reading of the same manuals; its
+  change (mamedev/mame pull request 16583) cites no hardware test for this
+  case.
+
+So neither side is shown to be the hardware's. Only the bus differs: the
+value written is the value already there, so memory ends the same unless
+the destination word is a device register with side effects on write. The
+template keeps the write because the lifter makes no bus access under a
+run-time condition. Deciding it for a guest that aims a zero-length bit
+string at a device register would need a test on hardware.
