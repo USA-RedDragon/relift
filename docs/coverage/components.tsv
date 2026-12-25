@@ -231,6 +231,7 @@ runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)
 runtime/cpus/f8	-		the Fairchild F8 (3850) CPU layer, not yet used by a guest; it moves to the Channel F guest's CPU area when it lands
 runtime/cpus/m68k	neogeo	M68000 instructions	
 runtime/cpus/mcs48	-		the Intel 8048 (MCS-48) CPU layer, not yet used by a guest; it moves to the Odyssey 2 guest's CPU area when it lands
+runtime/cpus/mos6502	-		the 6502 family per-CPU runtime layer (context, interrupt entries, JAM, WAI and STP), not yet used by a guest; it moves to the Atari and PC Engine guests' CPU areas when they land
 runtime/cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
 runtime/cpus/mips	n64	VR4300 instructions	
 runtime/cpus/mips	ps1	R3000A and GTE instructions	

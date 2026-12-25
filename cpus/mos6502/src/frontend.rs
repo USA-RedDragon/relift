@@ -1,6 +1,9 @@
 //! The 6502 [`Frontend`]: lifting through [`crate::lift`]. Each register
-//! slot is a field of the context with the slot's name; the context layout
-//! belongs to the per-CPU runtime (`runtime/cpus/mos6502`, stage 2).
+//! slot is a field of the context with the slot's name, except
+//! [`regs::PC`], the address an interrupt entry returns to, which is
+//! `c->ret`: `c->pc` is the dispatch target the emitter and the runtime
+//! write. The context layout is `runtime/cpus/mos6502`'s
+//! `relift/mos6502/abi.h`.
 
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
@@ -74,6 +77,9 @@ impl Frontend for Mos6502 {
     }
 
     fn home(&self, reg: Reg) -> Home {
+        if reg == regs::PC {
+            return Home::Field("c->ret".to_string());
+        }
         Home::Field(format!("c->{}", regs::DECLS[reg.index()].name))
     }
 

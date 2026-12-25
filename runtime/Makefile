@@ -1,6 +1,6 @@
 # Builds the relift C runtime per layer and links the layers: core (no guest
 # OS, no guest CPU), cpus/arm64 (the ARM64 lifted-code ABI), cpus/sm83 (the
-# SM83 lifted-code ABI), cpus/z80 (the Z80 lifted-code ABI), cpus/m68k (the 68000 lifted-code ABI), cpus/x86 (the IA-32 lifted-code ABI), cpus/x64 (the x86-64 lifted-code ABI), cpus/arm32 (the ARMv4T lifted-code ABI), cpus/mips (the VR4300 lifted-code ABI), cpus/rsp (the RSP lifted-code ABI and its run), guests/switch (Horizon), guests/gb (the Game Boy
+# SM83 lifted-code ABI), cpus/z80 (the Z80 lifted-code ABI), cpus/m68k (the 68000 lifted-code ABI), cpus/mos6502 (the 6502 family lifted-code ABI), cpus/x86 (the IA-32 lifted-code ABI), cpus/x64 (the x86-64 lifted-code ABI), cpus/arm32 (the ARMv4T lifted-code ABI), cpus/mips (the VR4300 lifted-code ABI), cpus/rsp (the RSP lifted-code ABI and its run), guests/switch (Horizon), guests/gb (the Game Boy
 # memory map, over the core only), guests/gba (the Game Boy Advance machine and BIOS, over the core only) and
 # guests/gba/run (the GBA program: the machine under the ARMv4T layer), guests/n64 (the Nintendo 64 machine, over the core
 # only), guests/n64/run (the N64 program: the machine under the VR4300 and RSP layers), guests/gc (the GameCube machine, over the core only), guests/gc/run (the GameCube program: the machine under the PowerPC layer), guests/nds (the Nintendo DS
@@ -175,6 +175,7 @@ MCS48_INC := $(CORE_INC) -Icpus/mcs48/include -Icpus/mcs48
 F8_INC := $(CORE_INC) -Icpus/f8/include -Icpus/f8
 SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 SATURN_INC := $(SH_INC) -Iguests/saturn
+MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 A2600_INC := $(CORE_INC) -Iguests/a2600
 CHANNELF_INC := $(F8_INC) -Iguests/channelf
@@ -216,6 +217,7 @@ MCS48_SRCS := $(wildcard cpus/mcs48/*.c)
 F8_SRCS := $(wildcard cpus/f8/*.c)
 SH_SRCS := $(wildcard cpus/sh/*.c cpus/sh/sh7604/*.c)
 SATURN_SRCS := $(wildcard guests/saturn/*.c)
+MOS6502_SRCS := $(wildcard cpus/mos6502/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
 CHANNELF_SRCS := $(wildcard guests/channelf/*.c)
@@ -232,6 +234,7 @@ MCS48_HDRS := $(CORE_HDRS) $(wildcard cpus/mcs48/include/relift/mcs48/*.h cpus/m
 F8_HDRS := $(CORE_HDRS) $(wildcard cpus/f8/include/relift/f8/*.h cpus/f8/*.h)
 SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpus/sh/sh7604/*.h)
 SATURN_HDRS := $(SH_HDRS) $(wildcard guests/saturn/*.h guests/saturn/tests/*.h)
+MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h cpus/mos6502/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 CHANNELF_HDRS := $(F8_HDRS) $(wildcard guests/channelf/*.h)
@@ -346,6 +349,7 @@ MCS48_TEST_SRCS := $(wildcard cpus/mcs48/tests/*.c)
 F8_TEST_SRCS := $(wildcard cpus/f8/tests/*.c)
 SH_TEST_SRCS := $(wildcard cpus/sh/tests/*.c)
 SATURN_TEST_SRCS := $(wildcard guests/saturn/tests/*.c)
+MOS6502_TEST_SRCS := $(wildcard cpus/mos6502/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
@@ -416,6 +420,7 @@ MCS48_OBJS := $(call obj,$(MCS48_SRCS))
 F8_OBJS := $(call obj,$(F8_SRCS))
 SH_OBJS := $(call obj,$(SH_SRCS))
 SATURN_OBJS := $(call obj,$(SATURN_SRCS))
+MOS6502_OBJS := $(call obj,$(MOS6502_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
 CHANNELF_OBJS := $(call obj,$(CHANNELF_SRCS))
@@ -509,6 +514,7 @@ MCS48_TEST_OBJS := $(call obj,$(MCS48_TEST_SRCS))
 F8_TEST_OBJS := $(call obj,$(F8_TEST_SRCS))
 SH_TEST_OBJS := $(call obj,$(SH_TEST_SRCS))
 SATURN_TEST_OBJS := $(call obj,$(SATURN_TEST_SRCS))
+MOS6502_TEST_OBJS := $(call obj,$(MOS6502_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
@@ -541,6 +547,7 @@ MCS48_LIB := $(BUILD)/librelift_mcs48.a
 F8_LIB := $(BUILD)/librelift_f8.a
 SH_LIB := $(BUILD)/librelift_sh.a
 SATURN_LIB := $(BUILD)/librelift_saturn.a
+MOS6502_LIB := $(BUILD)/librelift_mos6502.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
 CHANNELF_LIB := $(BUILD)/librelift_channelf.a
@@ -591,6 +598,7 @@ MCS48_TESTS := $(BUILD)/mcs48_tests
 F8_TESTS := $(BUILD)/f8_tests
 SH_TESTS := $(BUILD)/sh_tests
 SATURN_TESTS := $(BUILD)/saturn_tests
+MOS6502_TESTS := $(BUILD)/mos6502_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
@@ -650,6 +658,7 @@ TESTS += $(MCS48_TESTS)
 TESTS += $(F8_TESTS)
 TESTS += $(SH_TESTS)
 TESTS += $(SATURN_TESTS)
+TESTS += $(MOS6502_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(A2600_TESTS)
 TESTS += $(CHANNELF_TESTS)
@@ -693,6 +702,7 @@ all: $(MCS48_LIB)
 all: $(F8_LIB)
 all: $(SH_LIB)
 all: $(SATURN_LIB)
+all: $(MOS6502_LIB)
 all: $(GENESIS_LIB)
 all: $(A2600_LIB)
 all: $(CHANNELF_LIB)
@@ -706,6 +716,7 @@ libs: $(MCS48_LIB)
 libs: $(F8_LIB)
 libs: $(SH_LIB)
 libs: $(SATURN_LIB)
+libs: $(MOS6502_LIB)
 libs: $(GENESIS_LIB)
 libs: $(A2600_LIB)
 libs: $(CHANNELF_LIB)
@@ -772,6 +783,9 @@ $(SH_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS)
 $(SATURN_OBJS): $(BUILD)/obj/%.o: %.c $(SATURN_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SATURN_INC) $(CFLAGS) -c $< -o $@
+$(MOS6502_OBJS): $(BUILD)/obj/%.o: %.c $(MOS6502_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(MOS6502_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
@@ -812,6 +826,9 @@ $(SH_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS) $(RUNNER_HDRS)
 $(SATURN_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SATURN_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(SATURN_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(MOS6502_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(MOS6502_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(MOS6502_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1177,6 +1194,7 @@ $(F8_LIB): $(F8_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(SH_LIB): $(SH_OBJS)
+$(MOS6502_LIB): $(MOS6502_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(SATURN_LIB): $(SATURN_OBJS)
@@ -1287,6 +1305,7 @@ $(MCS48_TESTS): $(MCS48_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS)
 $(F8_TESTS): $(F8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS)
 $(SH_TESTS): $(SH_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS)
 $(SATURN_TESTS): $(SATURN_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS) $(SATURN_OBJS)
+$(MOS6502_TESTS): $(MOS6502_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MOS6502_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
@@ -1537,6 +1556,7 @@ TEST_RUN += $(MCS48_TESTS)
 TEST_RUN += $(F8_TESTS)
 TEST_RUN += $(SH_TESTS)
 TEST_RUN += $(SATURN_TESTS)
+TEST_RUN += $(MOS6502_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(A2600_TESTS)
 TEST_RUN += $(CHANNELF_TESTS)

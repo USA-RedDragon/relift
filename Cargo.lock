@@ -1837,6 +1837,7 @@ dependencies = [
  "relift-cpu-f8",
  "relift-cpu-m68k",
  "relift-cpu-mcs48",
+ "relift-cpu-mos6502",
  "relift-cpu-ppc",
  "relift-cpu-sm83",
  "relift-cpu-tlcs900h",

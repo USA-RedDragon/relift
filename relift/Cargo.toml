@@ -106,6 +106,7 @@ relift-cpu-ppc = { workspace = true }
 relift-cpu-f8 = { workspace = true }
 relift-cpu-m68k = { workspace = true }
 relift-cpu-mcs48 = { workspace = true }
+relift-cpu-mos6502 = { workspace = true }
 relift-cpu-tlcs900h = { workspace = true }
 relift-cpu-x86 = { workspace = true }
 relift-cpu-z80 = { workspace = true }
