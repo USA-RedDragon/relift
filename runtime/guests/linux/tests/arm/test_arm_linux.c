@@ -159,6 +159,77 @@ TEST(arm_stat64_is_104_bytes_with_the_size_at_48)
     CHECK_EQ(o[104], 0xee);
 }
 
+TEST(arm_time32_calls_write_eight_byte_timespecs)
+{
+    start();
+    uint8_t *m = rl_mem_base();
+    memset(m + DATA + 512, 0xee, 24);
+    CHECK_EQ(sys(ARM_sched_rr_get_interval, 0, DATA + 512, 0, 0, 0, 0), 0);
+    uint32_t w;
+    memcpy(&w, m + DATA + 516, 4);
+    CHECK_EQ(w < 1000000000u, 1);
+    memcpy(&w, m + DATA + 520, 4);
+    CHECK_EQ(w, 0xeeeeeeeeu);
+    memset(m + DATA + 512, 0xee, 24);
+    CHECK_EQ(sys(ARM_clock_gettime, 1, DATA + 512, 0, 0, 0, 0), 0);
+    memcpy(&w, m + DATA + 516, 4);
+    CHECK_EQ(w < 1000000000u, 1);
+    memcpy(&w, m + DATA + 520, 4);
+    CHECK_EQ(w, 0xeeeeeeeeu);
+}
+
+TEST(arm_fadvise64_64_takes_advice_before_the_register_pairs)
+{
+    start();
+    memcpy(rl_mem_base() + DATA, "arm\0", 4);
+    int64_t fd = sys(ARM_memfd_create, DATA, 0, 0, 0, 0, 0);
+    CHECK_EQ(fd >= 0, 1);
+    CHECK_EQ(sys(ARM_arm_fadvise64_64, (uint32_t)fd, 0, 0, 0, 4096, 0), 0);
+    CHECK_EQ(sys(ARM_arm_fadvise64_64, (uint32_t)fd, 99, 0, 0, 4096, 0), -L_EINVAL);
+    CHECK_EQ(sys(ARM_arm_fadvise64_64, 0x7fffffff, 0, 0, 0, 0, 0), -L_EBADF);
+    sys(ARM_close, (uint32_t)fd, 0, 0, 0, 0, 0);
+}
+
+TEST(arm_fstatat64_fills_the_104_byte_layout)
+{
+    start();
+    uint8_t *m = rl_mem_base();
+    memcpy(m + DATA, "arm\0", 4);
+    int64_t fd = sys(ARM_memfd_create, DATA, 0, 0, 0, 0, 0);
+    CHECK_EQ(fd >= 0, 1);
+    memcpy(m + DATA + 64, "0123456789", 10);
+    CHECK_EQ(sys(ARM_write, (uint32_t)fd, DATA + 64, 10, 0, 0, 0), 10);
+    memset(m + DATA + 256, 0xee, 112);
+    m[DATA + 192] = 0;
+    CHECK_EQ(sys(ARM_fstatat64, (uint32_t)fd, DATA + 192, DATA + 256, 0x1000, 0, 0), 0);
+    uint64_t q;
+    uint32_t w;
+    memcpy(&q, m + DATA + 256 + 48, 8);
+    CHECK_EQ(q, 10u);
+    memcpy(&w, m + DATA + 256 + 16, 4);
+    CHECK_EQ((w & 0170000u), 0100000u);
+    CHECK_EQ(m[DATA + 256 + 104], 0xee);
+    memcpy(m + DATA + 192, "/\0", 2);
+    CHECK_EQ(sys(ARM_fstatat64, (uint32_t)-100, DATA + 192, DATA + 256, 0, 0, 0), 0);
+    memcpy(&w, m + DATA + 256 + 16, 4);
+    CHECK_EQ((w & 0170000u), 0040000u);
+    sys(ARM_close, (uint32_t)fd, 0, 0, 0, 0, 0);
+}
+
+TEST(arm_usr26_and_usr32_raise_sigill_and_return_zero)
+{
+    start();
+    lx_cur()->blocked = 1ull << (L_SIGILL - 1);
+    CHECK_EQ(lx_signal_pending_set() & (1ull << (L_SIGILL - 1)), 0u);
+    CHECK_EQ(sys(ARM_usr26, 5, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(lx_signal_pending_set() != 0, 1);
+    lx_cur()->blocked = 0;
+    start();
+    lx_cur()->blocked = 1ull << (L_SIGILL - 1);
+    CHECK_EQ(sys(ARM_usr32, 5, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(lx_signal_pending_set() != 0, 1);
+}
+
 TEST(arm_epoll_event_is_not_packed)
 {
     start();

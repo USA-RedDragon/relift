@@ -24,6 +24,7 @@
 #include "arm32.h"
 #include "compat.h"
 #include "gorder.h"
+#include "lxmisc.h"
 #include "sys_fs.h"
 #include "sys_proc.h"
 
@@ -497,6 +498,9 @@ static uint64_t sx(uint64_t v) { return (uint64_t)(int64_t)(int32_t)v; }
 
 /** @brief A 64-bit argument in an even/odd register pair, low word first (the EABI's little-endian order). */
 static uint64_t pair(uint64_t lo, uint64_t hi) { return (hi << 32) | (lo & 0xffffffffu); }
+
+/** @brief A 16-bit uid or gid argument widened, keeping -1 as -1. */
+static uint64_t uid16(uint64_t v) { return (uint16_t)v == 0xffff ? (uint64_t)(uint32_t)-1 : (uint16_t)v; }
 
 /** @brief struct statfs64 of Arm from the layer's generic struct statfs at g: packed, 84 bytes. */
 static void pack_statfs64(uint8_t *o, const uint8_t *g)
@@ -1007,6 +1011,289 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case ARM_setfsgid32: id = NR_setfsgid; break;
     case ARM_getgroups32: id = NR_getgroups; break;
     case ARM_setgroups32: id = NR_setgroups; break;
+    case ARM_restart_syscall: id = NR_restart_syscall; break;
+    case ARM_mount: id = NR_mount; break;
+    case ARM_nice: id = NR_nice; break;
+    case ARM_acct: id = NR_acct; break;
+    case ARM_umount2: id = NR_umount2; break;
+    case ARM_sethostname: id = NR_sethostname; break;
+    case ARM_settimeofday: id = NR_settimeofday; break;
+    case ARM_swapon: id = NR_swapon; break;
+    case ARM_reboot: id = NR_reboot; break;
+    case ARM_syslog: id = NR_syslog; break;
+    case ARM_vhangup: id = NR_vhangup; break;
+    case ARM_swapoff: id = NR_swapoff; break;
+    case ARM_setdomainname: id = NR_setdomainname; break;
+    case ARM_init_module: id = NR_init_module; break;
+    case ARM_delete_module: id = NR_delete_module; break;
+    case ARM_quotactl: id = NR_quotactl; break;
+    case ARM_personality: id = NR_personality; break;
+    case ARM_msync: id = NR_msync; break;
+    case ARM_mlock: id = NR_mlock; break;
+    case ARM_munlock: id = NR_munlock; break;
+    case ARM_mlockall: id = NR_mlockall; break;
+    case ARM_munlockall: id = NR_munlockall; break;
+    case ARM_sched_setparam: id = NR_sched_setparam; break;
+    case ARM_sched_getparam: id = NR_sched_getparam; break;
+    case ARM_sched_setscheduler: id = NR_sched_setscheduler; break;
+    case ARM_sched_get_priority_max: id = NR_sched_get_priority_max; break;
+    case ARM_sched_get_priority_min: id = NR_sched_get_priority_min; break;
+    case ARM_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case ARM_pivot_root: id = NR_pivot_root; break;
+    case ARM_mincore: id = NR_mincore; break;
+    case ARM_sendfile64: id = NR_sendfile; break;
+    case ARM_io_setup: id = NR_io_setup; break;
+    case ARM_io_destroy: id = NR_io_destroy; break;
+    case ARM_io_submit: id = NR_io_submit; break;
+    case ARM_io_cancel: id = NR_io_cancel; break;
+    case ARM_remap_file_pages: id = NR_remap_file_pages; break;
+    case ARM_timer_create: id = NR_timer_create; break;
+    case ARM_timer_getoverrun: id = NR_timer_getoverrun; break;
+    case ARM_timer_delete: id = NR_timer_delete; break;
+    case ARM_utimes: id = NR_lx_utimes; break;
+    case ARM_mq_open: id = NR_mq_open; break;
+    case ARM_mq_unlink: id = NR_mq_unlink; break;
+    case ARM_mq_notify: id = NR_mq_notify; break;
+    case ARM_mq_getsetattr: id = NR_mq_getsetattr; break;
+    case ARM_waitid: id = NR_waitid; break;
+    case ARM_semget: id = NR_semget; break;
+    case ARM_semctl: id = NR_semctl; break;
+    case ARM_msgsnd: id = NR_msgsnd; break;
+    case ARM_msgrcv: id = NR_msgrcv; break;
+    case ARM_msgget: id = NR_msgget; break;
+    case ARM_msgctl: id = NR_msgctl; break;
+    case ARM_shmat: id = NR_shmat; break;
+    case ARM_shmdt: id = NR_shmdt; break;
+    case ARM_shmget: id = NR_shmget; break;
+    case ARM_shmctl: id = NR_shmctl; break;
+    case ARM_ioprio_set: id = NR_ioprio_set; break;
+    case ARM_ioprio_get: id = NR_ioprio_get; break;
+    case ARM_mbind: id = NR_mbind; break;
+    case ARM_get_mempolicy: id = NR_get_mempolicy; break;
+    case ARM_set_mempolicy: id = NR_set_mempolicy; break;
+    case ARM_unshare: id = NR_unshare; break;
+    case ARM_move_pages: id = NR_move_pages; break;
+    case ARM_getcpu: id = NR_getcpu; break;
+    case ARM_kexec_load: id = NR_kexec_load; break;
+    case ARM_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
+    case ARM_name_to_handle_at: id = NR_name_to_handle_at; break;
+    case ARM_open_by_handle_at: id = NR_open_by_handle_at; break;
+    case ARM_sendmmsg: id = NR_sendmmsg; break;
+    case ARM_setns: id = NR_setns; break;
+    case ARM_kcmp: id = NR_kcmp; break;
+    case ARM_finit_module: id = NR_finit_module; break;
+    case ARM_sched_setattr: id = NR_sched_setattr; break;
+    case ARM_sched_getattr: id = NR_sched_getattr; break;
+    case ARM_bpf: id = NR_bpf; break;
+    case ARM_membarrier: id = NR_membarrier; break;
+    case ARM_mlock2: id = NR_mlock2; break;
+    case ARM_pkey_mprotect: id = NR_pkey_mprotect; break;
+    case ARM_pkey_alloc: id = NR_pkey_alloc; break;
+    case ARM_pkey_free: id = NR_pkey_free; break;
+    case ARM_migrate_pages: id = NR_migrate_pages; break;
+    case ARM_clock_settime64: id = NR_clock_settime; break;
+    case ARM_clock_adjtime64: id = NR_clock_adjtime; break;
+    case ARM_timer_gettime64: id = NR_timer_gettime; break;
+    case ARM_timer_settime64: id = NR_timer_settime; break;
+    case ARM_io_pgetevents_time64: id = NR_io_pgetevents; break;
+    case ARM_recvmmsg_time64: id = NR_recvmmsg; break;
+    case ARM_mq_timedsend_time64: id = NR_mq_timedsend; break;
+    case ARM_mq_timedreceive_time64: id = NR_mq_timedreceive; break;
+    case ARM_semtimedop_time64: id = NR_semtimedop; break;
+    case ARM_sched_rr_get_interval_time64: id = NR_sched_rr_get_interval; break;
+    case ARM_pidfd_send_signal: id = NR_pidfd_send_signal; break;
+    case ARM_open_tree: id = NR_open_tree; break;
+    case ARM_fsopen: id = NR_fsopen; break;
+    case ARM_fsconfig: id = NR_fsconfig; break;
+    case ARM_fsmount: id = NR_fsmount; break;
+    case ARM_pidfd_open: id = NR_pidfd_open; break;
+    case ARM_pidfd_getfd: id = NR_pidfd_getfd; break;
+    case ARM_process_madvise: id = NR_process_madvise; break;
+    case ARM_epoll_pwait2: id = NR_epoll_pwait2; break;
+    case ARM_quotactl_fd: id = NR_quotactl_fd; break;
+    case ARM_process_mrelease: id = NR_process_mrelease; break;
+    case ARM_set_mempolicy_home_node: id = NR_set_mempolicy_home_node; break;
+    case ARM_cachestat: id = NR_cachestat; break;
+    case ARM_map_shadow_stack: id = NR_map_shadow_stack; break;
+    case ARM_statmount: id = NR_statmount; break;
+    case ARM_listmount: id = NR_listmount; break;
+    case ARM_setxattrat: id = NR_setxattrat; break;
+    case ARM_getxattrat: id = NR_getxattrat; break;
+    case ARM_listxattrat: id = NR_listxattrat; break;
+    case ARM_removexattrat: id = NR_removexattrat; break;
+    case ARM_open_tree_attr: id = NR_open_tree_attr; break;
+    case ARM_file_getattr: id = NR_file_getattr; break;
+    case ARM_file_setattr: id = NR_file_setattr; break;
+    case ARM_creat:
+        id = NR_openat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = L_O_CREAT | L_O_WRONLY | L_O_TRUNC;
+        b[3] = a[1];
+        break;
+    case ARM_mknod:
+        id = NR_mknodat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = a[1];
+        b[3] = a[2];
+        break;
+    case ARM_chown:
+    case ARM_lchown:
+        id = NR_fchownat;
+        b[0] = cwd;
+        b[1] = a[0];
+        b[2] = uid16(a[1]);
+        b[3] = uid16(a[2]);
+        b[4] = nr == ARM_lchown ? L_AT_SYMLINK_NOFOLLOW : 0;
+        break;
+    case ARM_fchown:
+        id = NR_fchown;
+        b[1] = uid16(a[1]);
+        b[2] = uid16(a[2]);
+        break;
+    case ARM_getpgrp:
+        id = NR_getpgid;
+        b[0] = 0;
+        break;
+    case ARM_setuid:
+        return lx_i386_id16(c, mem, I386_setuid, a);
+    case ARM_setgid:
+        return lx_i386_id16(c, mem, I386_setgid, a);
+    case ARM_setreuid:
+        return lx_i386_id16(c, mem, I386_setreuid, a);
+    case ARM_setregid:
+        return lx_i386_id16(c, mem, I386_setregid, a);
+    case ARM_setresuid:
+        return lx_i386_id16(c, mem, I386_setresuid, a);
+    case ARM_getresuid:
+        return lx_i386_id16(c, mem, I386_getresuid, a);
+    case ARM_setresgid:
+        return lx_i386_id16(c, mem, I386_setresgid, a);
+    case ARM_getresgid:
+        return lx_i386_id16(c, mem, I386_getresgid, a);
+    case ARM_getgroups:
+        return lx_i386_id16(c, mem, I386_getgroups, a);
+    case ARM_setgroups:
+        return lx_i386_id16(c, mem, I386_setgroups, a);
+    case ARM_setfsuid:
+    case ARM_setfsgid: {
+        int64_t r = lx_dispatch(c, mem, nr == ARM_setfsuid ? NR_setfsuid : NR_setfsgid, (uint64_t[6]){ uid16(a[0]), 0, 0, 0, 0, 0 });
+        return r > 0xffff ? 65534 : r;
+    }
+    case ARM_sigaction:
+        return lx_i386_sig(c, mem, I386_sigaction, a);
+    case ARM_sigsuspend:
+        return lx_i386_sig(c, mem, I386_sigsuspend, (uint64_t[6]){ 0, 0, a[0], 0, 0, 0 });
+    case ARM_sigpending:
+        return lx_i386_sig(c, mem, I386_sigpending, a);
+    case ARM_sigprocmask:
+        return lx_i386_sig(c, mem, I386_sigprocmask, a);
+    case ARM_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
+    case ARM_uselib: return lx_io_call(lx_fs_uselib, c, mem, a);
+    case ARM_statfs: return lx_io_call(lx_fs_statfs32, c, mem, a);
+    case ARM_fstatfs: return lx_io_call(lx_fs_fstatfs32, c, mem, a);
+    case ARM_stat: return lx_io_call(lx_fs_stat32, c, mem, a);
+    case ARM_lstat: return lx_io_call(lx_fs_lstat32, c, mem, a);
+    case ARM_fstat: return lx_io_call(lx_fs_fstat32, c, mem, a);
+    case ARM_sysfs: return lx_fs_sysfs(c, mem, a);
+    case ARM_getdents: return lx_fs_getdents(c, mem, a);
+    case ARM__newselect: return lx_io_call(lx_fs_select, c, mem, a);
+    case ARM_adjtimex:
+    case ARM_sched_rr_get_interval:
+    case ARM_io_getevents:
+    case ARM_timer_settime:
+    case ARM_timer_gettime:
+    case ARM_clock_settime:
+    case ARM_mq_timedsend:
+    case ARM_mq_timedreceive:
+    case ARM_recvmmsg:
+    case ARM_clock_adjtime:
+    case ARM_io_pgetevents:
+    case ARM_semtimedop:
+        lx_ts32 = true;
+        id = nr == ARM_adjtimex ? NR_adjtimex
+            : nr == ARM_sched_rr_get_interval ? NR_sched_rr_get_interval
+            : nr == ARM_io_getevents ? NR_io_getevents
+            : nr == ARM_timer_settime ? NR_timer_settime
+            : nr == ARM_timer_gettime ? NR_timer_gettime
+            : nr == ARM_clock_settime ? NR_clock_settime
+            : nr == ARM_mq_timedsend ? NR_mq_timedsend
+            : nr == ARM_mq_timedreceive ? NR_mq_timedreceive
+            : nr == ARM_recvmmsg ? NR_recvmmsg
+            : nr == ARM_clock_adjtime ? NR_clock_adjtime
+            : nr == ARM_io_pgetevents ? NR_io_pgetevents
+            : NR_semtimedop;
+        break;
+    case ARM_semop:
+        id = NR_semtimedop;
+        b[3] = 0;
+        break;
+    case ARM_mseal: id = NR_mseal; break;
+    case ARM_readahead:
+        id = NR_readahead;
+        b[1] = pair(a[2], a[3]);
+        b[2] = a[4];
+        break;
+    case ARM_arm_fadvise64_64:
+        id = NR_fadvise64;
+        b[1] = pair(a[2], a[3]);
+        b[2] = pair(a[4], a[5]);
+        b[3] = a[1];
+        break;
+    case ARM_epoll_create:
+        if ((int32_t)a[0] <= 0)
+            return -L_EINVAL;
+        id = NR_epoll_create1;
+        b[0] = 0;
+        break;
+    case ARM_inotify_init:
+        id = NR_inotify_init1;
+        b[0] = 0;
+        break;
+    case ARM_signalfd:
+        id = NR_signalfd4;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case ARM_signalfd4:
+        id = NR_signalfd4;
+        b[0] = sx(a[0]);
+        break;
+    case ARM_eventfd:
+        id = NR_eventfd2;
+        b[1] = 0;
+        break;
+    case ARM_move_mount:
+        id = NR_move_mount;
+        b[0] = sx(a[0]);
+        b[2] = sx(a[2]);
+        break;
+    case ARM_fspick:
+        id = NR_fspick;
+        b[0] = sx(a[0]);
+        break;
+    case ARM_mount_setattr:
+        id = NR_mount_setattr;
+        b[0] = sx(a[0]);
+        break;
+    case ARM_perf_event_open: id = NR_perf_event_open; break;
+    case ARM_fanotify_init: id = NR_fanotify_init; break;
+    case ARM_fanotify_mark: id = NR_fanotify_mark; break;
+    case ARM_process_vm_readv: id = NR_process_vm_readv; break;
+    case ARM_process_vm_writev: id = NR_process_vm_writev; break;
+    case ARM_userfaultfd: id = NR_userfaultfd; break;
+    case ARM_kexec_file_load: id = NR_kexec_file_load; break;
+    case ARM_io_uring_setup: id = NR_io_uring_setup; break;
+    case ARM_io_uring_enter: id = NR_io_uring_enter; break;
+    case ARM_io_uring_register: id = NR_io_uring_register; break;
+    case ARM_landlock_create_ruleset: id = NR_landlock_create_ruleset; break;
+    case ARM_usr26:
+    case ARM_usr32: {
+        int64_t tid = lx_dispatch(c, mem, NR_gettid, b);
+        lx_dispatch(c, mem, NR_tkill, (uint64_t[6]){ (uint64_t)tid, L_SIGILL, 0, 0, 0, 0 });
+        return 0;
+    }
     case ARM_breakpoint: {
         int64_t tid = lx_dispatch(c, mem, NR_gettid, b);
         return lx_dispatch(c, mem, NR_tkill, (uint64_t[6]){ (uint64_t)tid, L_SIGTRAP, 0, 0, 0, 0 });
