@@ -1,0 +1,26 @@
+[package]
+name = "relift-dreamcast-formats"
+description = "Dreamcast disc and boot formats: GDI and cue sheets, raw and cooked sectors, the GD-ROM address map, ISO9660, the IP.BIN meta area, the boot program with MIL-CD descrambling, and SH-4 ELF; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
+
+[dependencies]
+object.workspace = true
+chd.workspace = true
+rcue.workspace = true
+
+[dev-dependencies]
+chd = { workspace = true, features = ["encode"] }

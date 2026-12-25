@@ -91,6 +91,7 @@ const STANDALONE: &[&str] = &[
     "relift-wasm",
     "relift-wasm-formats",
     "relift-flash-formats",
+    "relift-dreamcast-formats",
     "relift-android-formats",
     "relift-java-formats",
     "relift-gb-analyze",
@@ -1561,6 +1562,13 @@ const CHARTERS: &[Charter] = &[
             "serde_json",
             "tempfile",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-dreamcast-formats",
+        why: "the Dreamcast disc and boot formats: GDI and cue sheets, raw and cooked sectors, the GD-ROM address map, ISO9660, the IP.BIN meta area, the boot program with MIL-CD descrambling, and SH-4 ELF; reads bytes only",
+        normal: &["chd", "object", "rcue"],
+        dev: &["chd"],
         build: NONE,
     },
     Charter {

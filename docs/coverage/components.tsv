@@ -111,6 +111,7 @@ guests/android/formats	android	DEX files
 guests/android/formats	android	Native ABIs	
 guests/atarist/formats	atarist	Boot, file system and program formats	
 guests/atarist/tools	-		command line tool over the formats crate
+guests/dreamcast/formats	-		disc and boot readers: GDI, CUE, CHD, ISO 9660, IP.BIN and ELF; no spec table measures them
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
 guests/flash/formats	-		SWF format reader and census: the flash guest has no lifter or runtime yet, so no area measures it

@@ -37,6 +37,8 @@ relift-gpu-sm53 = { path = "gpus/sm53" }
 relift-gpu-sm86 = { path = "gpus/sm86" }
 relift-gpu-table = { path = "gpus/table" }
 relift-cpu-x86 = { path = "cpus/x86" }
+object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+chd = { version = "=0.4.0", default-features = false, features = ["std", "fast_lzma"] }
 relift-gpu-spvi = { path = "gpus/spvi" }
 relift-cpu-x86-rt = { path = "cpus/x86/rt" }
 relift-cpu-x86-t32-shared = { path = "cpus/x86/templates/32-shared" }
