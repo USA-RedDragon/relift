@@ -11,6 +11,7 @@
  * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "mhost.h"
 
 #include <stdlib.h>
@@ -50,15 +51,12 @@ enum {
     CLOCK_GET_ATTRIBUTES = 1001,
     CLOCK_GET_TIME_RES = 1,
     KERN_INVALID_ARGUMENT = 4,
-    SYSTEM_CLOCK_PORT = 0x803,
-    BOOTSTRAP_PORT = 0xa03,
     TASK_GET_SPECIAL_PORT = 3409,
     /* coverage: macos/mig 3410 */
     TASK_SET_SPECIAL_PORT = 3410,
     TASK_INFO = 3405,
     TASK_AUDIT_TOKEN = 15,
     KERN_INVALID_CAPABILITY = 0x35,
-    CALENDAR_CLOCK_PORT = 0x903,
 };
 
 /** @brief A clock's CLOCK_GET_TIME_RES on the Mac, in nanoseconds (migcap.c: both clocks). */
@@ -101,36 +99,43 @@ static void trailer(uint8_t *buf, uint32_t size)
     memcpy(buf + size, t, sizeof t);
 }
 
-static const char *port_name(uint32_t port)
+static const char *port_name(mac_ko ko)
 {
-    switch (port) {
-    case 0x103: return "task";
-    case 0x203: return "thread";
-    case 0x303: return "host";
-    case SYSTEM_CLOCK_PORT: return "system clock";
-    case CALENDAR_CLOCK_PORT: return "calendar clock";
-    default: return NULL;
+    switch (ko) {
+    case MAC_KO_TASK: return "task";
+    case MAC_KO_THREAD: return "thread";
+    case MAC_KO_HOST: return "host";
+    case MAC_KO_CLOCK: return "clock";
+    case MAC_KO_SEMAPHORE: return "semaphore";
+    case MAC_KO_BOOTSTRAP: return "bootstrap";
+    default: return "kernel";
     }
 }
 
 /**
  * @brief A reply moving one send right to port (host_get_clock_service's and semaphore_create's on the Mac: a complex
- * message with one port descriptor, disposition 0x11, no NDR or return code).
+ * message with one port descriptor, disposition 0x11, no NDR or return code). The right is the receiver's now: a new
+ * user reference under the name the space already has for the port (mach_space.c).
  */
-static uint32_t clock_service(uint8_t *buf, uint32_t local, int32_t id, uint32_t clock_port)
+static uint32_t send_right_reply(uint8_t *buf, uint32_t local, int32_t id, uint32_t name)
 {
-    uint32_t r[10] = { 0x80001200, 40, 0, local, 0, (uint32_t)(id + 100), 1, clock_port, 0, 0x00110000 };
+    uint32_t r[10] = { 0x80001200, 40, 0, local, 0, (uint32_t)(id + 100), 1, name, 0, 0x00110000 };
     memcpy(buf, r, sizeof r);
     return 40;
+}
+
+static uint32_t clock_service(uint8_t *buf, uint32_t local, int32_t id, uint32_t name)
+{
+    return send_right_reply(buf, local, id, mac_ipc_copyout_kernel_send(name));
 }
 
 /** @brief clock_get_time: the system clock counts from boot (the host's monotonic clock), the calendar clock is the
  * wall clock; a mach_timespec of 32-bit seconds and nanoseconds. */
 /* coverage: macos/mig 1000 */
-static uint32_t clock_time(uint8_t *buf, uint32_t port, uint32_t local, int32_t id)
+static uint32_t clock_time(uint8_t *buf, uint64_t clock, uint32_t local, int32_t id)
 {
     struct timespec ts;
-    clock_gettime(port == SYSTEM_CLOCK_PORT ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts);
+    clock_gettime(clock == 0 ? CLOCK_MONOTONIC : CLOCK_REALTIME, &ts);
     uint32_t t[2] = { (uint32_t)ts.tv_sec, (uint32_t)ts.tv_nsec };
     reply_head(buf, 44, local, id, 0);
     memcpy(buf + 36, t, sizeof t);
@@ -297,9 +302,9 @@ static uint32_t special_port(uint8_t *buf, uint32_t local, int32_t id)
         reply_head(buf, 36, local, id, KERN_INVALID_CAPABILITY);
         return 36;
     case 2:
-        return clock_service(buf, local, id, 0x303);
+        return clock_service(buf, local, id, MAC_NAME_HOST);
     case 4:
-        return clock_service(buf, local, id, BOOTSTRAP_PORT);
+        return clock_service(buf, local, id, MAC_NAME_BOOTSTRAP);
     default:
         rl_report_unknown(0x5350454349414c00ull ^ (uint64_t)(uint32_t)which, "macos",
                           "task_get_special_port %d is not answered (MIG_BAD_ID)", which);
@@ -336,51 +341,52 @@ static uint32_t task_info_reply(uint8_t *buf, uint32_t local, int32_t id)
     return 72;
 }
 
-/** @brief Answers MIG request id sent to the kernel port port; returns the reply's size. */
-static uint32_t answer(uint8_t *buf, uint32_t port, int32_t id, uint32_t local)
+/** @brief Answers MIG request id sent to the kernel port of kind ko (object kid); returns the reply's size. */
+static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32_t local)
 {
-    if (port == 0x103 && id == TASK_INFO)
+    bool task = ko == MAC_KO_TASK, host = ko == MAC_KO_HOST, clock = ko == MAC_KO_CLOCK;
+    if (task && id == TASK_INFO)
         return task_info_reply(buf, local, id);
-    if (port == 0x103 && id == TASK_SET_SPECIAL_PORT) {
+    if (task && id == TASK_SET_SPECIAL_PORT) {
         reply_head(buf, 36, local, id, 0);
         return 36;
     }
-    if (port == 0x103 && id == TASK_GET_SPECIAL_PORT)
+    if (task && id == TASK_GET_SPECIAL_PORT)
         return special_port(buf, local, id);
-    if (port == 0x103 && id == MACH_VM_MAP)
+    if (task && id == MACH_VM_MAP)
         return vm_map(buf, local, id);
-    if (port == 0x103 && id == RECLAIM_ALLOCATE)
+    if (task && id == RECLAIM_ALLOCATE)
         return reclaim_allocate(buf, local, id);
-    if (port == 0x103 && id == RESTARTABLE_SYNCHRONIZE) {
+    if (task && id == RESTARTABLE_SYNCHRONIZE) {
         reply_head(buf, 36, local, id, restartable_synchronize());
         return 36;
     }
-    if (port == 0x103 && id == RESTARTABLE_REGISTER) {
+    if (task && id == RESTARTABLE_REGISTER) {
         reply_head(buf, 36, local, id, restartable_register(buf));
         return 36;
     }
-    if (port == 0x103 && id == SEMAPHORE_CREATE) {
+    if (task && id == SEMAPHORE_CREATE) {
         int32_t pv[2] = { 0, 0 };
         memcpy(pv, buf + 32, 8);
         uint32_t sem = mac_sem_create(pv[1]);
         if (sem)
-            return clock_service(buf, local, id, sem);
+            return send_right_reply(buf, local, id, sem);
         reply_head(buf, 36, local, id, 6);
         return 36;
     }
-    if (port == 0x303 && id == HOST_GET_CLOCK_SERVICE) {
-        int32_t clock = -1;
-        memcpy(&clock, buf + 32, 4);
-        if (clock == 0)
-            return clock_service(buf, local, id, SYSTEM_CLOCK_PORT);
-        if (clock == 1)
-            return clock_service(buf, local, id, CALENDAR_CLOCK_PORT);
+    if (host && id == HOST_GET_CLOCK_SERVICE) {
+        int32_t which = -1;
+        memcpy(&which, buf + 32, 4);
+        if (which == 0)
+            return clock_service(buf, local, id, MAC_NAME_SYSTEM_CLOCK);
+        if (which == 1)
+            return clock_service(buf, local, id, MAC_NAME_CALENDAR_CLOCK);
         reply_head(buf, 36, local, id, KERN_INVALID_ARGUMENT);
         return 36;
     }
-    if ((port == SYSTEM_CLOCK_PORT || port == CALENDAR_CLOCK_PORT) && id == CLOCK_GET_TIME)
-        return clock_time(buf, port, local, id);
-    if ((port == SYSTEM_CLOCK_PORT || port == CALENDAR_CLOCK_PORT) && id == CLOCK_GET_ATTRIBUTES) {
+    if (clock && id == CLOCK_GET_TIME)
+        return clock_time(buf, kid, local, id);
+    if (clock && id == CLOCK_GET_ATTRIBUTES) {
         int32_t flavor = 0;
         memcpy(&flavor, buf + 32, 4);
         if (flavor == CLOCK_GET_TIME_RES) {
@@ -394,7 +400,7 @@ static uint32_t answer(uint8_t *buf, uint32_t port, int32_t id, uint32_t local)
         reply_head(buf, 36, local, id, MIG_BAD_ID);
         return 36;
     }
-    if (port == 0x303 && id == HOST_INFO) {
+    if (host && id == HOST_INFO) {
         int32_t flavor = 0;
         uint32_t cnt = 0;
         memcpy(&flavor, buf + 32, 4);
@@ -417,8 +423,8 @@ static uint32_t answer(uint8_t *buf, uint32_t port, int32_t id, uint32_t local)
         rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)id << 16) ^ (uint64_t)flavor, "macos",
                           "host_info flavor %d is not answered (MIG_BAD_ID)", flavor);
     } else {
-        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)port << 32) ^ (uint64_t)(uint32_t)id, "macos",
-                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(port));
+        rl_report_unknown(0x4d49470000000000ull ^ ((uint64_t)ko << 32) ^ (uint64_t)(uint32_t)id, "macos",
+                          "MIG routine %d to the %s port is not answered (MIG_BAD_ID)", id, port_name(ko));
         if (rl_cfg()->trace_os) {
             uint32_t w[16] = { 0 };
             memcpy(w, buf, sizeof w);
@@ -442,7 +448,9 @@ uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
                           (unsigned long long)opt);
         return MACH_SEND_INVALID_DEST;
     }
-    if (!port_name(remote)) {
+    uint64_t kid = 0;
+    mac_ko ko = mac_ipc_kobject(remote, &kid);
+    if (ko == MAC_KO_NONE || ko == MAC_KO_BOOTSTRAP) {
         rl_report_unknown(0x4d53473201000000ull ^ remote, "macos", "mach_msg2 to port 0x%x (id %d) is not answered", remote, id);
         return MACH_SEND_INVALID_DEST;
     }
@@ -450,7 +458,7 @@ uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
     uint32_t send = (uint32_t)(a[2] >> 32), receive = (uint32_t)a[6];
     if (send < MSGH_HDR || !mac_copyin(msg, buf, send < sizeof msg ? send : sizeof msg))
         return MACH_SEND_INVALID_MEMORY;
-    if (remote == 0x103 && id == RESTARTABLE_REGISTER) {
+    if (ko == MAC_KO_TASK && id == RESTARTABLE_REGISTER) {
         uint32_t n;
         memcpy(&n, msg + 32, sizeof n);
         if (send < 36 || (n <= RR_RANGES_MAX && send - 36 < n * sizeof(mac_rr)))
@@ -458,7 +466,7 @@ uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
     }
     if (!mac_user_span(buf, receive < sizeof msg ? receive : sizeof msg, RL_VM_W))
         return MACH_RCV_INVALID_DATA;
-    uint32_t size = answer(msg, remote, id, local);
+    uint32_t size = answer(msg, ko, kid, id, local);
     if (receive < size + 8)
         return MACH_RCV_TOO_LARGE;
     trailer(msg, size);

@@ -6,6 +6,7 @@
  */
 #include "crash.h"
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "relift/arm64/pac.h"
 #include "runner.h"
 #ifndef _WIN32
@@ -33,7 +34,7 @@ enum {
     KERN_OPERATION_TIMED_OUT = 49,
 };
 
-static void fresh(void) { mac.next_port = 0x1003; }
+static void fresh(void) { mac_ipc_reset(); }
 
 #ifndef _WIN32
 static const rl_macos_program *stop_program;
@@ -344,15 +345,7 @@ TEST(every_mach_trap_reaches_its_own_handler)
         CHECK(mac_mach_name(nr) != NULL);
         CHECK(strcmp(t->name, mac_mach_name(nr)) == 0);
     }
-    CHECK_EQ(answered, 28u);
-}
-
-TEST(port_traps_answer_success_and_never_block)
-{
-    static const uint32_t port_traps[] = { 12, 18, 19, 21, 25, 41, 42 };
-    const uint64_t a[8] = { 0x103, 0xa03, 0, 1, 0, 0, 0, 0 };
-    for (unsigned i = 0; i < sizeof port_traps / sizeof *port_traps; i++)
-        CHECK_EQ(mac_mach(NULL, NULL, port_traps[i], a), 0u);
+    CHECK_EQ(answered, 33u);
 }
 
 #ifndef _WIN32

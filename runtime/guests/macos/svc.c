@@ -7,6 +7,7 @@
  * with ENOSYS or KERN_FAILURE.
  */
 #include "mac_priv.h"
+#include "mach_ipc.h"
 
 #include <errno.h>
 #include <string.h>
@@ -216,13 +217,6 @@ void mac_commpage(void)
 
 #endif
 
-uint32_t mac_new_port(void)
-{
-    uint32_t n = mac.next_port;
-    mac.next_port += 0x100;
-    return n;
-}
-
 static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
@@ -260,59 +254,13 @@ static uint64_t t_vm_protect(rl_ctx *c, const uint64_t a[8])
     return rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP) ? 3 : 0;
 }
 
-static uint64_t t_port_allocate(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    if (!mac_user_span(a[2], 4, RL_VM_W))
-        return 1;
-    uint32_t port = mac_new_port();
-    return mac_copyout(a[2], &port, 4) ? 0 : 1;
-}
-
-static uint64_t t_port_construct(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    if (!mac_user_span(a[3], 4, RL_VM_W))
-        return 1;
-    uint32_t port = mac_new_port();
-    return mac_copyout(a[3], &port, 4) ? 0 : 1;
-}
-
-/** @brief A trap the layer answers with success and nothing else: port references and guards (no port rights are
- * tracked yet, GAPS.md), vm_deallocate (pages stay mapped), and the scheduling hints. */
+/** @brief A trap the layer answers with success and nothing else: vm_deallocate (pages stay mapped) and the
+ * scheduling hints. */
 static uint64_t t_success(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     (void)a;
     return 0;
-}
-
-static uint64_t t_new_port(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    (void)a;
-    return mac_new_port();
-}
-
-static uint64_t t_thread_self(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    (void)a;
-    return 0x203;
-}
-
-static uint64_t t_task_self(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    (void)a;
-    return 0x103;
-}
-
-static uint64_t t_host_self(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    (void)a;
-    return 0x303;
 }
 
 static uint64_t t_sem_signal(rl_ctx *c, const uint64_t a[8])
@@ -385,25 +333,31 @@ static const mac_trap mach_traps[] = {
     /* coverage: macos/mach-traps 15 */
     [15] = { "_kernelrpc_mach_vm_map_trap", t_vm_map },
     /* coverage: macos/mach-traps 16 */
-    [16] = { "_kernelrpc_mach_port_allocate_trap", t_port_allocate },
+    [16] = { "_kernelrpc_mach_port_allocate_trap", mac_t_port_allocate },
     /* coverage: macos/mach-traps 18 */
-    [18] = { "_kernelrpc_mach_port_deallocate_trap", t_success },
+    [18] = { "_kernelrpc_mach_port_deallocate_trap", mac_t_port_deallocate },
     /* coverage: macos/mach-traps 19 */
-    [19] = { "_kernelrpc_mach_port_mod_refs_trap", t_success },
+    [19] = { "_kernelrpc_mach_port_mod_refs_trap", mac_t_port_mod_refs },
+    /// coverage: macos/mach-traps 20
+    [20] = { "_kernelrpc_mach_port_move_member_trap", mac_t_port_move_member },
     /* coverage: macos/mach-traps 21 */
-    [21] = { "_kernelrpc_mach_port_insert_right_trap", t_success },
+    [21] = { "_kernelrpc_mach_port_insert_right_trap", mac_t_port_insert_right },
+    /// coverage: macos/mach-traps 22
+    [22] = { "_kernelrpc_mach_port_insert_member_trap", mac_t_port_insert_member },
+    /// coverage: macos/mach-traps 23
+    [23] = { "_kernelrpc_mach_port_extract_member_trap", mac_t_port_extract_member },
     /* coverage: macos/mach-traps 24 */
-    [24] = { "_kernelrpc_mach_port_construct_trap", t_port_construct },
+    [24] = { "_kernelrpc_mach_port_construct_trap", mac_t_port_construct },
     /* coverage: macos/mach-traps 25 */
-    [25] = { "_kernelrpc_mach_port_destruct_trap", t_success },
+    [25] = { "_kernelrpc_mach_port_destruct_trap", mac_t_port_destruct },
     /* coverage: macos/mach-traps 26 */
-    [26] = { "mach_reply_port", t_new_port },
+    [26] = { "mach_reply_port", mac_t_reply_port },
     /* coverage: macos/mach-traps 27 */
-    [27] = { "thread_self_trap", t_thread_self },
+    [27] = { "thread_self_trap", mac_t_thread_self },
     /* coverage: macos/mach-traps 28 */
-    [28] = { "task_self_trap", t_task_self },
+    [28] = { "task_self_trap", mac_t_task_self },
     /* coverage: macos/mach-traps 29 */
-    [29] = { "host_self_trap", t_host_self },
+    [29] = { "host_self_trap", mac_t_host_self },
     /* coverage: macos/mach-traps 33 */
     [33] = { "semaphore_signal_trap", t_sem_signal },
     /* coverage: macos/mach-traps 34 */
@@ -418,18 +372,22 @@ static const mac_trap mach_traps[] = {
     [38] = { "semaphore_timedwait_trap", t_sem_timedwait },
     /* coverage: macos/mach-traps 39 */
     [39] = { "semaphore_timedwait_signal_trap", t_sem_timedwait_signal },
+    /// coverage: macos/mach-traps 40
+    [40] = { "_kernelrpc_mach_port_get_attributes_trap", mac_t_port_get_attributes },
     /* coverage: macos/mach-traps 41 */
-    [41] = { "_kernelrpc_mach_port_guard_trap", t_success },
+    [41] = { "_kernelrpc_mach_port_guard_trap", mac_t_port_guard },
     /* coverage: macos/mach-traps 42 */
-    [42] = { "_kernelrpc_mach_port_unguard_trap", t_success },
+    [42] = { "_kernelrpc_mach_port_unguard_trap", mac_t_port_unguard },
     /* coverage: macos/mach-traps 47 */
     [47] = { "mach_msg2_trap", t_mach_msg2 },
     /* coverage: macos/mach-traps 50 */
-    [50] = { "thread_get_special_reply_port", t_new_port },
+    [50] = { "thread_get_special_reply_port", mac_t_special_reply_port },
     /* coverage: macos/mach-traps 59 */
     [59] = { "swtch_pri", t_success },
     /* coverage: macos/mach-traps 61 */
     [61] = { "thread_switch", t_success },
+    /// coverage: macos/mach-traps 76
+    [76] = { "_kernelrpc_mach_port_type_trap", mac_t_port_type },
     /* coverage: macos/mach-traps 89 */
     [89] = { "mach_timebase_info_trap", t_timebase_info },
 };

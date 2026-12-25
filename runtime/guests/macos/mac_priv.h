@@ -91,7 +91,6 @@ typedef struct mac_state {
     uint64_t cache_size;
     uint64_t heap_next;
     mac_fd fds[MAC_FDS];
-    uint32_t next_port;
     mac_sigframe sigframe;
     uint32_t signal_mask;
 } mac_state;
@@ -141,9 +140,6 @@ uint64_t mac_mach(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8]);
 
 /** @brief Logs a system call or trap under RELIFT_TRACE_OS (svc.c). */
 void mac_log_call(const char *kind, const char *name, int64_t nr, const uint64_t a[8]);
-
-/** @brief A fresh port name, the kernel's way (index << 8 | generation 3). */
-uint32_t mac_new_port(void);
 
 /** @brief proc_info (BSD 336): dyld's image list (call 0xf) and PROC_PIDT_SHORTBSDINFO (call 2); others ENOSYS, named. */
 int mac_proc_info(const uint64_t a[8], uint64_t r[2]);

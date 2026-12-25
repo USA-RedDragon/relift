@@ -6,9 +6,7 @@
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t ready = PTHREAD_COND_INITIALIZER;
 static bool awakened, resume_waiter;
-static uint32_t next_port, retired_port, wait_result;
-
-uint32_t mac_new_port(void) { return ++next_port; }
+static uint32_t retired_port, wait_result;
 
 int __real_pthread_cond_wait(pthread_cond_t *, pthread_mutex_t *);
 

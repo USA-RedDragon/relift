@@ -1,11 +1,13 @@
 /**
  * @file sem.c
- * @brief Mach semaphores as relift makes them: semaphore_create (task routine 3418) makes a new object with its own
- * port name and count, and the semaphore traps signal and wait on it, a wait blocking the calling host thread (every
- * guest thread is one) until a signal or its timeout. Only the reply layout of semaphore_create comes from the Mac
- * (mig.c); names, counts and blocking are this file's.
+ * @brief Mach semaphores as relift makes them: semaphore_create (task routine 3418) makes a new object with a send
+ * right to its own kernel port in the task's name space (mach_space.c) and a count, and the semaphore traps signal and
+ * wait on it, a wait blocking the calling host thread (every guest thread is one) until a signal or its timeout. A
+ * name that no longer denotes a send right to the semaphore's port answers KERN_INVALID_NAME, as xnu's
+ * port_name_to_semaphore does. Only the reply layout of semaphore_create comes from the Mac (mig.c).
  */
 #include "mac_priv.h"
+#include "mach_ipc.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -72,10 +74,10 @@ static sem g_sems[SEMS];
 
 static sem *find(uint32_t port)
 {
-    for (int i = 0; i < SEMS; i++)
-        if (port && g_sems[i].port == port)
-            return &g_sems[i];
-    return NULL;
+    uint64_t id = 0;
+    if (!port || mac_ipc_kobject(port, &id) != MAC_KO_SEMAPHORE || id >= SEMS || !g_sems[id].port)
+        return NULL;
+    return &g_sems[id];
 }
 
 uint32_t mac_sem_create(int32_t value)
@@ -92,7 +94,9 @@ uint32_t mac_sem_create(int32_t value)
             cond_init(&s->cond);
             s->initialized = true;
         }
-        port = mac_new_port();
+        port = mac_ipc_kernel_send(MAC_KO_SEMAPHORE, (uint64_t)i);
+        if (!port)
+            break;
         s->port = port;
         s->count = value;
         break;
@@ -106,6 +110,7 @@ uint32_t mac_sem_destroy(uint32_t port)
     lock(&g_lock);
     sem *s = find(port);
     if (s) {
+        mac_ipc_kernel_destroy(port);
         s->port = 0;
         cond_broadcast(&s->cond);
     }

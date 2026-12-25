@@ -6,6 +6,7 @@
  * indirect call, Mach traps, the GS base call, and ENOSYS for a class the kernel does not have.
  */
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "runner.h"
 
 #include <string.h>
@@ -26,7 +27,7 @@ static void make_space(void)
     rl_units_reset();
     memset(&mac, 0, sizeof mac);
     mac.heap_next = MAC_HEAP_LO;
-    mac.next_port = 0x1003;
+    mac_ipc_reset();
     for (int i = 0; i < 3; i++) {
         mac.fds[i].used = true;
         mac.fds[i].host = i;
@@ -135,7 +136,7 @@ TEST(syscall_classes_reach_bsd_mach_and_machdep)
     CHECK_EQ(c->cf, 1);
     /* Mach traps by positive number: task_self_trap, mach_timebase_info (1/1 for x86_64). */
     CHECK_EQ(sys(c, 0x100001c), RL_OK);
-    CHECK_EQ(c->r[RL_X64_RAX], 0x103);
+    CHECK_EQ(c->r[RL_X64_RAX], MAC_NAME_TASK);
     uint64_t tb = MAC_STACK_TOP - 0x1000;
     c->r[RL_X64_RDI] = tb;
     CHECK_EQ(sys(c, 0x1000059), RL_OK);
@@ -174,7 +175,7 @@ TEST(a_mach_trap_allocates_in_slot_0_through_guest_memory)
     /* _kernelrpc_mach_vm_allocate_trap reads and writes its address argument in guest memory. */
     uint64_t at = MAC_STACK_TOP - 0x2000, zero = 0;
     rl_vm_kernel_write(&mac.vm, at, &zero, 8);
-    c->r[RL_X64_RDI] = 0x103;
+    c->r[RL_X64_RDI] = MAC_NAME_TASK;
     c->r[RL_X64_RSI] = at;
     c->r[RL_X64_RDX] = 0x3000;
     c->r[RL_X64_R10] = 1;
@@ -184,6 +185,38 @@ TEST(a_mach_trap_allocates_in_slot_0_through_guest_memory)
     rl_vm_kernel_read(&mac.vm, &got, at, 8);
     CHECK(got >= MAC_HEAP_LO && got < MAC_HEAP_HI);
     CHECK(rl_vm_contains(&mac.vm, got, 0x3000));
+    done();
+}
+
+TEST(port_traps_take_their_arguments_from_the_x86_64_registers)
+{
+    SPACE();
+    uint64_t at = MAC_STACK_TOP - 0x2000;
+    c->r[RL_X64_RDI] = MAC_NAME_TASK;
+    c->r[RL_X64_RSI] = MAC_RIGHT_RECEIVE;
+    c->r[RL_X64_RDX] = at;
+    CHECK_EQ(sys(c, 0x1000010), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    uint32_t n = 0;
+    rl_vm_kernel_read(&mac.vm, &n, at, 4);
+    c->r[RL_X64_RDI] = MAC_NAME_TASK;
+    c->r[RL_X64_RSI] = n;
+    c->r[RL_X64_RDX] = n;
+    c->r[RL_X64_R10] = MAC_MSGT_MAKE_SEND;
+    CHECK_EQ(sys(c, 0x1000015), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    c->r[RL_X64_RDI] = MAC_NAME_TASK;
+    c->r[RL_X64_RSI] = n;
+    c->r[RL_X64_RDX] = MAC_RIGHT_SEND;
+    c->r[RL_X64_R10] = 2;
+    CHECK_EQ(sys(c, 0x1000013), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    uint32_t refs = 0;
+    CHECK_EQ(mac_ipc_get_refs(n, MAC_RIGHT_SEND, &refs), 0);
+    CHECK_EQ(refs, 3u);
+    c->r[RL_X64_RDI] = MAC_NAME_HOST;
+    CHECK_EQ(sys(c, 0x1000012), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], MAC_SEND_INVALID_DEST);
     done();
 }
 

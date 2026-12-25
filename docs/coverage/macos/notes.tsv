@@ -20,17 +20,8 @@ bsd-syscalls	partial	483	Only the check operation is answered.
 bsd-syscalls	partial	515	Returns 0 at once and does not wait.
 bsd-syscalls	partial	516	Returns 0 and wakes no one.
 mach-traps	partial	12	Answers success and leaves the pages mapped.
-mach-traps	partial	16	Hands out a fresh name; no port right is tracked, so the name is not a real right.
-mach-traps	partial	18	Answers success; no right is released.
-mach-traps	partial	19	Answers success; no reference count is kept.
-mach-traps	partial	21	Answers success; the right is not inserted.
-mach-traps	partial	24	Hands out a fresh name; no port state or guard is kept.
-mach-traps	partial	25	Answers success; nothing is destroyed.
-mach-traps	partial	26	Hands out a fresh name; the port is not a receive right anything can use.
 mach-traps	partial	35	Answers success and wakes no thread.
-mach-traps	partial	41 42	Answers success; no guard is kept.
-mach-traps	partial	47	Only a send and receive to the task, thread and host ports and the clock and semaphore ports are answered (mig.c); any other destination is MACH_SEND_INVALID_DEST.
-mach-traps	partial	50	Hands out a fresh name; no special reply port semantics.
+mach-traps	partial	47	Only a send and receive to a kernel port (task, thread, host, clock, semaphore) is answered (mig.c); a message to a port a task receives on is MACH_SEND_INVALID_DEST.
 mach-traps	partial	59	Returns at once without yielding.
 mach-traps	partial	61	Returns at once; the option and the timeout are ignored.
 mach-traps	n/a	88	Exclaves control: only on hardware with exclaves, and a user program on an M2 cannot reach it.

@@ -14,6 +14,7 @@
  * would skip that hand-over.
  */
 #include "mac_priv.h"
+#include "mach_ipc.h"
 #include "mhost.h"
 
 #if !defined(RL_MAC_X64)
@@ -523,7 +524,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
     memset(&mac, 0, sizeof mac);
     mac.prog = p;
     mac.heap_next = MAC_HEAP_LO;
-    mac.next_port = 0x1003;
+    mac_ipc_reset();
     if (!rl_cfg()->loaded)
         rl_config_load();
 #if defined(RL_MAC_X64)
