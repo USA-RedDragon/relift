@@ -1,4 +1,5 @@
-# title: MCS-48 opcode bytes and interrupt entries, and how many have a template (the rest are undefined); no guest profile yet
+# title: MCS-48 opcode bytes and interrupt entries, and how many have a template (the rest are undefined); i8048 counts the defined opcodes and the entries
 # profile	lifting	defined
+i8048	232	232
 Base	230	256
 Accept	2	2

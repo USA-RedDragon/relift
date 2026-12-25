@@ -5,7 +5,7 @@
 # cpus: F8
 area	kind	table	groups
 Cartridge image	formats	formats	*
-F8 (3850) instructions	cpu	census:cpus/f8/census.tsv	Base
+F8 (3850) instructions	cpu	census:cpus/f8/census.tsv	f3850
 Graphics: video RAM and display	gpu	-	-
 Audio: tone generator	audio	-	-
 Input: hand controllers and console buttons	input	-	-

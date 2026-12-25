@@ -5,7 +5,7 @@
 # cpus: 8048
 area	kind	table	groups
 Cartridge image	formats	formats	*
-8048 (MCS-48) instructions	cpu	census:cpus/mcs48/census.tsv	Base
+8048 (MCS-48) instructions	cpu	census:cpus/mcs48/census.tsv	i8048
 Graphics: Intel 8244 VDC	gpu	-	-
 Audio: 8244 sound	audio	-	-
 Input: joysticks and keyboard	input	-	-
