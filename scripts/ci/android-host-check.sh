@@ -11,7 +11,7 @@ for c in "${ANDROID_NDK_HOME:-}" "${ANDROID_NDK_ROOT:-}" "${ANDROID_NDK_LATEST_H
   [ -n "$c" ] && [ -x "$c/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] && { ndk=$c; break; }
 done
 if [ -z "$ndk" ]; then
-  ndk=$(ls -d /opt/android-sdk/ndk/*/ 2>/dev/null | sort -V | tail -1)
+  ndk=$(ls -d /opt/android-sdk/ndk/*/ 2>/dev/null | sort -V | tail -1 || true)
   ndk=${ndk%/}
 fi
 [ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ] || {
