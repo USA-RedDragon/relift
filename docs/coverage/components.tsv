@@ -288,6 +288,7 @@ runtime/guests/ps2	ps2	Kernel and IOP modules
 runtime/guests/ps3	ps3	Graphics: RSX	
 runtime/guests/ps3	ps3	LV2 syscalls	
 runtime/guests/psp	psp	Firmware imports (HLE)	
+runtime/guests/saturn	-		Saturn machine skeleton (memory map, SMPC, SCU, dual SH-2, HLE boot); the Saturn guest has no areas yet, so no meter measures it
 runtime/guests/segacd	segacd	Audio: PCM chip	
 runtime/guests/segacd	segacd	CD drive and controller	
 runtime/guests/segacd	segacd	Graphics: ASIC	
