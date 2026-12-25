@@ -4,17 +4,17 @@
 //! and the value in slot 0 must be the one the case table gives. The table
 //! is written from ECMA-262 3rd edition (9.3, 9.5, 9.6, 11.4 to 11.9) and
 //! the AVM2 Overview, with the tags Ruffle's interpreter gives (`es.sail`).
-//! Operands of other tags must leave through the slow path with the
-//! primitive and slots of the instruction, and domain memory out of bounds
-//! through the RangeError trap. With `RELIFT_AVM2_CORPUS` naming Ruffle's
-//! playerglobal ABC, every instruction of every body is lifted and the
-//! instructions with semantics counted.
+//! Operands of other tags, and domain memory out of bounds, must leave
+//! through the slow path with the primitive and slots of the instruction.
+//! With `RELIFT_AVM2_CORPUS` naming Ruffle's playerglobal ABC, every body
+//! is lifted (instructions, slow blocks and exception dispatch) and the
+//! instructions with semantics and the primitives they call counted.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use relift_cpu_avm2::lift::regs;
 use relift_cpu_avm2::{
-    LiftError, Module, Op, TRAP_RANGE, TRAP_SLOW, Verified, has_template, lift, verify,
+    LiftError, Module, Op, TRAP_SLOW, Verified, has_template, lift, lift_body, verify,
 };
 use relift_ir::interp::{self, Error, FlatMemory, Intrinsics, State};
 use relift_ir::{Block, Flow};
@@ -243,7 +243,6 @@ type Slow = Option<(&'static str, Vec<u32>)>;
 enum End {
     Value(Val),
     Slow(&'static str, Vec<u32>),
-    Range,
 }
 
 /// The runtime functions the templates call: C fmod, and the record of
@@ -320,7 +319,6 @@ fn run(items: &[It], num_locals: u32, locals: &[Val], mem: &[u8]) -> Run {
                 let (n, s) = slow.clone().expect("a slow trap without a primitive");
                 Some(End::Slow(n, s))
             }
-            Flow::Trap(TRAP_RANGE) => Some(End::Range),
             Flow::Trap(c) => panic!("trap {c} at {pc:#x}"),
             _ => None,
         };
@@ -1036,14 +1034,27 @@ fn table() -> Vec<(String, End, End)> {
     c("li8 of 0xff is 255", load(Op::Li8, 0), v(int(255)));
     c("li16 little-endian", load(Op::Li16, 0), v(int(0x80ff)));
     c("li32 at 12", load(Op::Li32, 12), v(int(0x0e0d0c0b)));
+    let range = |n: &'static str, s: Vec<u32>| End::Slow(n, s);
     c(
         "li32 at 13 is out of bounds",
         load(Op::Li32, 13),
-        End::Range,
+        range("rl_avm2_li32", vec![1]),
     );
-    c("li8 at 16 is out of bounds", load(Op::Li8, 16), End::Range);
-    c("li8 at -1 is out of bounds", load(Op::Li8, -1), End::Range);
-    c("lf64 at 9 is out of bounds", load(Op::Lf64, 9), End::Range);
+    c(
+        "li8 at 16 is out of bounds",
+        load(Op::Li8, 16),
+        range("rl_avm2_li8", vec![1]),
+    );
+    c(
+        "li8 at -1 is out of bounds",
+        load(Op::Li8, -1),
+        range("rl_avm2_li8", vec![1]),
+    );
+    c(
+        "lf64 at 9 is out of bounds",
+        load(Op::Lf64, 9),
+        range("rl_avm2_lf64", vec![1]),
+    );
     c(
         "si32 then li32",
         roundtrip(Op::Si32, Op::Li32, I(-2), 4),
@@ -1072,7 +1083,7 @@ fn table() -> Vec<(String, End, End)> {
     c(
         "si32 at 13 is out of bounds",
         roundtrip(Op::Si32, Op::Li32, I(1), 13),
-        End::Range,
+        range("rl_avm2_si32", vec![1, 2]),
     );
     t
 }
@@ -1103,8 +1114,7 @@ fn a_wrong_table_fails() {
                 End::Value(num(0.0))
             }
             End::Value(Val(tag, p)) => End::Value(Val(*tag, p ^ 1)),
-            End::Range => End::Value(int(0)),
-            End::Slow(..) => End::Range,
+            End::Slow(n, s) => End::Slow(n, s.iter().map(|x| x + 1).collect()),
         };
         let holds = match (got, &wrong) {
             (End::Value(g), End::Value(w)) => same(*g, *w),
@@ -1202,7 +1212,7 @@ fn other_tags_take_the_slow_path() {
 }
 
 #[test]
-fn object_model_ops_are_not_yet_lifted() {
+fn object_model_ops_lift() {
     let mut asm = Asm {
         ints: Vec::new(),
         uints: Vec::new(),
@@ -1216,10 +1226,9 @@ fn object_model_ops_are_not_yet_lifted() {
     let m = module(code, 1, asm);
     let v = verify(&m, 0).unwrap();
     assert!(lift(&m, 0, &v, 0, BASE).is_ok());
-    assert_eq!(
-        lift(&m, 0, &v, 1, BASE).err(),
-        Some(LiftError::NotYet("pushscope"))
-    );
+    let l = lift(&m, 0, &v, 1, BASE).unwrap();
+    assert_eq!(l.slow, Some(("rl_avm2_pushscope", vec![9, 1])));
+    assert!(l.slow_block.is_some());
 }
 
 #[test]
@@ -1230,9 +1239,10 @@ fn playerglobal_lifts() {
     };
     let bytes = std::fs::read(&path).unwrap();
     let module = Module::read(&bytes).unwrap();
-    let (mut bodies, mut lifted, mut not_yet) = (0usize, 0usize, 0usize);
+    let (mut bodies, mut lifted, mut not_yet, mut blocks) = (0usize, 0usize, 0usize, 0usize);
     let mut failed = Vec::new();
     let mut ops: HashMap<&'static str, (usize, bool)> = HashMap::new();
+    let mut prims: BTreeSet<&'static str> = BTreeSet::new();
     for b in 0..module.bodies().len() {
         let Ok(v) = verify(&module, b) else {
             continue;
@@ -1240,7 +1250,7 @@ fn playerglobal_lifts() {
         bodies += 1;
         for i in 0..v.instructions.len() {
             match lift(&module, b, &v, i, BASE) {
-                Ok(_) => {
+                Ok(l) => {
                     lifted += 1;
                     let n = relift_cpu_avm2::decode(
                         &module.bodies()[b].code,
@@ -1249,6 +1259,7 @@ fn playerglobal_lifts() {
                     .unwrap()
                     .name;
                     ops.entry(n).or_insert((0, true)).0 += 1;
+                    prims.extend(l.prim.iter().chain(l.slow.iter()).map(|(n, _)| *n));
                 }
                 Err(LiftError::NotYet(n)) => {
                     not_yet += 1;
@@ -1257,23 +1268,39 @@ fn playerglobal_lifts() {
                 Err(e) => failed.push(format!("body {b} instruction {i}: {e}")),
             }
         }
+        match lift_body(&module, b, &v, BASE) {
+            Ok(m) => {
+                blocks += m.len();
+                for blk in m.values() {
+                    for ins in &blk.insts {
+                        if let relift_ir::Op::Intrinsic(c) = &ins.op {
+                            prims.insert(c.name);
+                        }
+                    }
+                }
+            }
+            Err((i, e)) => failed.push(format!("body {b} at {i:?}: {e}")),
+        }
     }
     let with: usize = ops.values().filter(|(_, s)| *s).count();
     println!(
-        "playerglobal: {bodies} bodies, {} instructions: {lifted} with semantics, {not_yet} decode-only, {} failed; {with} of {} opcodes seen have semantics",
+        "playerglobal: {bodies} bodies, {} instructions: {lifted} with semantics, {not_yet} decode-only, {} failed; {with} of {} opcodes seen have semantics; {blocks} blocks",
         lifted + not_yet + failed.len(),
         failed.len(),
         ops.len()
     );
-    let mut top: Vec<_> = ops.iter().filter(|(_, (_, s))| !*s).collect();
-    top.sort_by_key(|a| std::cmp::Reverse(a.1.0));
-    let top: Vec<String> = top
+    let avm2: Vec<&str> = prims
         .iter()
-        .take(12)
-        .map(|(n, (c, _))| format!("{n} {c}"))
+        .copied()
+        .filter(|p| p.starts_with("rl_avm2_"))
         .collect();
-    println!("decode-only, most frequent: {}", top.join(", "));
+    println!(
+        "playerglobal primitives: {} rl_avm2_*: {}",
+        avm2.len(),
+        avm2.join(" ")
+    );
     assert!(lifted > 1000, "control: only {lifted} lifted");
+    assert_eq!(not_yet, 0, "decode-only instructions");
     assert!(
         failed.is_empty(),
         "{}",

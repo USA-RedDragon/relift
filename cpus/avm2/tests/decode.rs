@@ -175,7 +175,7 @@ fn fixture(name: &str) -> Vec<u8> {
 #[test]
 fn decode_matches_swf_reader_on_fixtures() {
     let mut total = 0;
-    for f in ["Hello.abc", "Flow.abc"] {
+    for f in ["Hello.abc", "Flow.abc", "Catch.abc"] {
         let (n, _, bad) = compare(f, &fixture(f));
         assert!(bad.is_empty(), "{}", bad.join("\n"));
         total += n;

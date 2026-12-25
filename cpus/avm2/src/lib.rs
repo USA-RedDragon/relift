@@ -13,10 +13,10 @@
 //! our Sail model `cpus/avm2/sail/avm2.sail` (`cpus/avm2/gen`); the
 //! verifier still reads code with the `swf` crate, and the two agree on
 //! every instruction of the corpus (`tests/decode.rs`). [`lift()`] lifts a
-//! verified instruction to `relift-ir` through the same templates, for the
-//! instructions whose semantics the model holds (stack, locals, branches,
-//! arithmetic, conversions and comparisons on number tags, domain memory);
-//! the rest touch the object model and are refused for now.
+//! verified instruction to `relift-ir` through the same templates: every
+//! opcode, the object model through `rl_avm2_*` runtime primitives, and
+//! [`lift_body`] a whole body with its slow blocks and the exception
+//! dispatch to its handlers (`cpus/avm2/README.md`, the primitive ABI).
 
 mod decode;
 mod effect;
@@ -28,7 +28,10 @@ mod verify;
 pub use decode::{DecodeError, Insn, Operand, decode};
 pub use effect::{Effect, ScopeEffect, can_throw, effect, is_terminator};
 pub use error::{Pool, ReadError, Refusal, VerifyError};
-pub use lift::{Group, LiftError, Lifted, TRAP_RANGE, TRAP_SLOW, has_template, lift};
+pub use lift::{
+    Group, LiftError, Lifted, RL_OK, RL_PENDING, RL_TAKEN, SLOW, Site, TRAP_SLOW, covering,
+    has_template, lift, lift_body, lift_handlers,
+};
 pub use module::Module;
 pub use swf::avm2::types::Op;
 pub use verify::{Block, Edge, EdgeKind, Handler, Instruction, Verified, verify};

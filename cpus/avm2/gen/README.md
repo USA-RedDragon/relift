@@ -12,18 +12,20 @@ The model was written from the ActionScript Virtual Machine 2 Overview
 Ruffle's `swf` crate 0.5.0 (MIT or Apache-2.0).
 
 Every template decodes: it reports its instruction's name, operands and
-length. The 98 instructions that compute on known tags also lift: stack and
+length, and lifts it. The instructions that compute on known tags (stack and
 locals, branches, lookupswitch, arithmetic, conversions and comparisons on
-int, Number and Boolean, and domain memory, with the ECMAScript rules in
-`es.sail` (its header documents the value tags, Ruffle's `Value`
-discriminants). Operands of other tags leave through a guard for an
-`rl_avm2_<op>` runtime primitive. The 69 instructions that touch the object
-model call `NotYet` and are refused by the lifter until stage 2b.3
-(`.work/design/570b-avm2-sail.md`).
+int, Number and Boolean, domain memory, the scope stack) follow the
+ECMAScript rules in `es.sail` (its header documents the value tags, Ruffle's
+`Value` discriminants); operands of other tags leave through a guard for an
+`rl_avm2_<op>` runtime primitive. The instructions that touch the object
+model call their `rl_avm2_<op>` primitive with the decoded operands and slot
+numbers. The primitive ABI, the exception routing and the Ruffle function
+behind each primitive are in `cpus/avm2/README.md`.
 
 The functions declared in `avm2.sail` and `es.sail` with `val` and no body
-are the cut line (`src/cut.rs`): the instruction's bytes, the stack height
-and the constant pools (known at lift time), what the decoder reports, the
+are the cut line (`src/cut.rs`): the instruction's bytes, the stack and scope
+heights, the runtime parts of a multiname and the constant pools (known at
+lift time), what the decoder reports, the
 two registers of each slot of the register window, the domain memory, the
 exits, IEEE operations, and the runtime primitives. Their lift-time side is
 `cpus/avm2/src/lift/rt.rs`.
@@ -45,4 +47,6 @@ Ruffle's playerglobal ABC, in every body of it, must decode to the opcode,
 length and operands of `swf::avm2::read::Reader::read_op`. The semantics
 oracle is `cpus/avm2/tests/semantics.rs`: a case table from ECMA-262 3rd
 edition run on the IR interpreter, and with the corpus every playerglobal
-instruction lifted.
+body lifted with its slow blocks and exception dispatch;
+`cpus/avm2/tests/objects.rs` runs the object-model primitives and the
+exception routing over a fake object model.

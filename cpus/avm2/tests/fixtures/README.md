@@ -12,3 +12,7 @@ it is not committed. The corpus test reads it from `RELIFT_AVM2_CORPUS`.
 - `Flow.as`: nested try/catch/finally, while and do-while, for-each, a
   fall-through switch, a rest-args closure, `in`, `delete`, `with` and a
   runtime-qualified name.
+- `Catch.as`: the exception routing cases of `tests/objects.rs`: nested
+  try ranges with typed and untyped catches, a catch that does not match,
+  a raise outside any try, `throw`, a catch returning the exception, and
+  `finally` with a rethrow.

@@ -4,19 +4,23 @@
 //!
 //! - CODE: `Byte`, byte `i` of the instruction, in a lookupswitch case
 //!   `CaseBase`, where the case table starts, `SP`, the first free slot of
-//!   the register window, and `PoolInt`, `PoolUint` and `PoolDouble`, the
-//!   module's constant pools; all known at lift time.
+//!   the register window, `ScopeBase` and `ScopeDepth`, the slot of local
+//!   scope 0 and the local scope height, `NameParts`, the runtime parts of
+//!   a multiname, and `PoolInt`, `PoolUint` and `PoolDouble`, the module's
+//!   constant pools; all known at lift time.
 //! - DECODE: `Name`, `Arg`, `Offset`, `Length` and `Cases`, what the
 //!   decoder reports.
 //! - FRAME: `SlotTag`, `SlotPayload`, `SlotSetTag` and `SlotSetPayload`,
 //!   the two halves of a slot of the register window by number, and
 //!   `DomainLength`, `DomainLoad` and `DomainStore`, the domain memory.
-//! - CTRL: `BranchTo`, `Return`, `RangeError` (a guard) and `NotYet` (an
-//!   instruction whose semantics are not in the model yet).
+//! - CTRL: `BranchTo`, `Return`, `Raise` (the instruction always goes to
+//!   its exception dispatch) and `NotYet` (an instruction without
+//!   semantics in the model).
 //! - FP: `F64` and `FConvert` (from `es.sail`), IEEE operations of the IR.
-//! - PRIM: every `rl_avm2_*` function, the slow path of an instruction
-//!   (a guard naming the runtime primitive and the operand slots, or a
-//!   call when unconditional), and `rl_es_fmod`, a call giving a value.
+//! - PRIM: every `rl_avm2_*` function, a runtime primitive with lift-time
+//!   arguments (slots and indexes): under a run-time condition the slow
+//!   path of an instruction, else its call, whose status the lifter
+//!   checks; and `rl_es_fmod`, a call giving a value.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -31,6 +35,9 @@ const CUT: &[(&str, &str)] = &[
     ("Byte", "CODE"),
     ("CaseBase", "CODE"),
     ("SP", "CODE"),
+    ("ScopeBase", "CODE"),
+    ("ScopeDepth", "CODE"),
+    ("NameParts", "CODE"),
     ("PoolInt", "CODE"),
     ("PoolUint", "CODE"),
     ("PoolDouble", "CODE"),
@@ -48,7 +55,7 @@ const CUT: &[(&str, &str)] = &[
     ("DomainStore", "FRAME"),
     ("BranchTo", "CTRL"),
     ("Return", "CTRL"),
-    ("RangeError", "CTRL"),
+    ("Raise", "CTRL"),
     ("NotYet", "CTRL"),
     ("F64", "FP"),
     ("FConvert", "FP"),
@@ -68,6 +75,9 @@ impl Stage for Avm2 {
         "st.byte(",
         "st.case_base(",
         "st.sp(",
+        "st.scope_base(",
+        "st.scope_depth(",
+        "st.name_parts(",
         "st.pool_int(",
         "st.pool_uint(",
         "st.pool_double(",
@@ -116,6 +126,12 @@ fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V]) -> R<Option<V>> {
         }
         "CaseBase" => g.st(K::Int, "st.case_base()", 0),
         "SP" => g.st(K::Int, "st.sp()", 0),
+        "ScopeBase" => g.st(K::Int, "st.scope_base()", 0),
+        "ScopeDepth" => g.st(K::Int, "st.scope_depth()", 0),
+        "NameParts" => {
+            let i = g.sx(&a[0])?;
+            g.st(K::Int, format!("st.name_parts({i})"), 0)
+        }
         "PoolInt" | "PoolUint" | "PoolDouble" => {
             let i = g.sx(&a[0])?;
             let (f, w) = match name {
@@ -197,18 +213,14 @@ fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.branch(b, ({off}) as u128, {gd});"));
             V::Unit
         }
-        "Return" | "RangeError" => {
-            let f = if name == "Return" {
-                "ret"
-            } else {
-                "range_error"
-            };
+        "Return" | "Raise" => {
+            let f = if name == "Return" { "ret" } else { "raise" };
             let gd = g.gd();
             g.effect(format!("st.{f}(b, {gd});"));
             V::Unit
         }
         "NotYet" => {
-            g.effect("st.not_yet();");
+            g.effect("st.not_yet = true;");
             V::Unit
         }
         "F64" => {

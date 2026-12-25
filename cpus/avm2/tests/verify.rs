@@ -597,7 +597,7 @@ fn check(m: &Module, body: usize, v: &Verified) {
 
 #[test]
 fn fixtures_verify() {
-    for name in ["Hello.abc", "Flow.abc"] {
+    for name in ["Hello.abc", "Flow.abc", "Catch.abc"] {
         let m = fixture(name);
         let (bodies, instructions, refused) = verify_all(&m);
         assert!(refused.is_empty(), "{name}: {refused:?}");
@@ -607,7 +607,7 @@ fn fixtures_verify() {
 
 #[test]
 fn fixtures_have_reached_handlers() {
-    for name in ["Hello.abc", "Flow.abc"] {
+    for name in ["Hello.abc", "Flow.abc", "Catch.abc"] {
         let m = fixture(name);
         let mut reached = 0;
         for i in 0..m.bodies().len() {

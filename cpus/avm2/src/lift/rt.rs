@@ -1,27 +1,40 @@
 //! What the generated templates call: the instruction's bytes, the
 //! module's constant pools, the decoded name, operands and length, the
-//! slots of the register window, the domain memory, the exits and the IR
-//! operations of the cut line. The hand-written side of the cut line
-//! (`cpus/avm2/gen/src/cut.rs`); it holds no instruction semantics.
+//! slots of the register window, the domain memory, the runtime
+//! primitives, the exits and the IR operations of the cut line. The
+//! hand-written side of the cut line (`cpus/avm2/gen/src/cut.rs`); it holds
+//! no instruction semantics.
 
 use std::cell::Cell;
 
-use relift_ir::{Builder, Endian, Flow, FpOp, Next, Order, Reg, Value, Width};
-use swf::avm2::types::ConstantPool;
+use relift_ir::{Builder, CmpOp, Endian, Flow, FpOp, Next, Order, Reg, Value, Width};
+use swf::avm2::types::{ConstantPool, Index};
 
 use crate::decode::Operand;
 
 /// The trap code of an instruction's slow path: its operands are not of
-/// the tags the model computes on, and the runtime primitive
-/// [`Lifted::slow`](super::Lifted::slow) names runs the whole instruction.
+/// the tags the model computes on (or a domain-memory access is out of
+/// bounds). The guard leaves before any effect of the instruction, and
+/// execution continues at the instruction's slow block
+/// ([`Site::Slow`](super::Site::Slow)), which calls the runtime primitive
+/// [`Lifted::slow`](super::Lifted::slow) names.
 pub const TRAP_SLOW: u32 = 1;
 
-/// The trap code of a domain-memory access out of bounds: the runtime
-/// throws RangeError 1506 at the instruction.
-pub const TRAP_RANGE: u32 = 2;
+/// The status of a primitive that completed the instruction.
+pub const RL_OK: u32 = 0;
+
+/// The status of a primitive that raised: an exception is pending in the
+/// runtime.
+pub const RL_PENDING: u32 = 1;
+
+/// The status of a branch's slow primitive that completed with the branch
+/// taken; a lookupswitch's gives `RL_TAKEN + i` for case `i` and
+/// [`RL_OK`] for the default.
+pub const RL_TAKEN: u32 = 2;
 
 /// What a lift sees of the method: its constant pool, the size of its
-/// register window and the first free slot before the instruction.
+/// register window, the first free slot and the scope height before the
+/// instruction.
 #[derive(Clone, Copy)]
 pub struct Frame<'a> {
     /// The module's constant pool.
@@ -32,6 +45,21 @@ pub struct Frame<'a> {
     /// The first free slot: `num_locals` plus the stack height before the
     /// instruction.
     pub sp: u32,
+    /// The slot of local scope 0: `num_locals` plus `max_stack`.
+    pub scope_base: u32,
+    /// The local scope-stack height before the instruction.
+    pub scope_depth: u32,
+}
+
+/// How the templates run: the instruction's own block, or its slow block,
+/// where the slow path's primitive is called and nothing else takes
+/// effect.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The instruction's block.
+    Fast,
+    /// The slow block.
+    Slow,
 }
 
 /// The state of one instruction while its templates run.
@@ -40,10 +68,14 @@ pub struct St<'a> {
     at: usize,
     case_base: i128,
     frame: Option<Frame<'a>>,
+    mode: Mode,
     bad: Cell<Option<&'static str>>,
     cur: Vec<Option<Value>>,
     exits: Vec<(Option<Value>, i64)>,
     ret: bool,
+    raise: bool,
+    wrote: bool,
+    status: Option<Value>,
     /// The instruction's name.
     pub name: Option<&'static str>,
     /// The instruction's operands, in the order of the encoding.
@@ -52,31 +84,44 @@ pub struct St<'a> {
     pub len: Option<i128>,
     /// A lookupswitch's case count and the position of its case table.
     pub cases: Option<(u128, i128)>,
-    /// The instruction's semantics are not in the model yet.
+    /// The instruction's semantics are not in the model: the template
+    /// sets it through the cut's `NotYet`.
     pub not_yet: bool,
     /// The runtime primitive of the slow path and its operand slots.
     pub slow: Option<(&'static str, Vec<u32>)>,
+    /// The runtime primitive the instruction calls and its arguments.
+    pub prim: Option<(&'static str, Vec<u32>)>,
 }
 
 impl<'a> St<'a> {
     /// The state of the instruction at byte `at` of `code`. With `frame`
     /// it lifts; without, it only decodes.
     pub fn new(code: &'a [u8], at: usize, frame: Option<Frame<'a>>) -> St<'a> {
+        St::with_mode(code, at, frame, Mode::Fast)
+    }
+
+    /// As [`St::new`], lifting the block of `mode`.
+    pub fn with_mode(code: &'a [u8], at: usize, frame: Option<Frame<'a>>, mode: Mode) -> St<'a> {
         St {
             code,
             at,
             case_base: 0,
             frame,
+            mode,
             bad: Cell::new(None),
             cur: Vec::new(),
             exits: Vec::new(),
             ret: false,
+            raise: false,
+            wrote: false,
+            status: None,
             name: None,
             ops: Vec::new(),
             len: None,
             cases: None,
             not_yet: false,
             slow: None,
+            prim: None,
         }
     }
 
@@ -102,6 +147,31 @@ impl<'a> St<'a> {
     /// The first free slot before the instruction; 0 when only decoding.
     pub fn sp(&self) -> i128 {
         self.frame.map_or(0, |f| i128::from(f.sp))
+    }
+
+    /// The slot of local scope 0; 0 when only decoding.
+    pub fn scope_base(&self) -> i128 {
+        self.frame.map_or(0, |f| i128::from(f.scope_base))
+    }
+
+    /// The local scope height before the instruction; 0 when only decoding.
+    pub fn scope_depth(&self) -> i128 {
+        self.frame.map_or(0, |f| i128::from(f.scope_depth))
+    }
+
+    /// The operand-stack entries multiname `i` takes at run time; 0 when
+    /// only decoding.
+    pub fn name_parts(&self, i: u128) -> i128 {
+        let Some(f) = self.frame else {
+            return 0;
+        };
+        match crate::effect::multiname(f.pool, Index::new(i as u32)) {
+            Ok(m) => crate::effect::runtime_parts(m) as i128,
+            Err(_) => {
+                self.bad.set(Some("a multiname index past the pool"));
+                0
+            }
+        }
     }
 
     fn pool<T: Copy>(&self, i: u128, pick: fn(&ConstantPool) -> &[T], zero: T) -> T {
@@ -150,6 +220,9 @@ impl<'a> St<'a> {
     }
 
     fn get(&mut self, b: &mut Builder, r: Reg) -> Value {
+        if self.mode == Mode::Fast && self.status.is_some() {
+            self.bad.set(Some("a slot read after a runtime primitive"));
+        }
         if let Some(Some(v)) = self.cur.get(r.index()) {
             return *v;
         }
@@ -157,6 +230,13 @@ impl<'a> St<'a> {
     }
 
     fn put(&mut self, b: &mut Builder, r: Reg, v: Value, g: Option<Value>) {
+        if self.mode == Mode::Slow {
+            return;
+        }
+        if self.status.is_some() {
+            self.bad.set(Some("a slot write after a runtime primitive"));
+        }
+        self.wrote = true;
         let v = match g {
             None => v,
             Some(g) => {
@@ -219,6 +299,9 @@ impl<'a> St<'a> {
     /// The `n`-bit little-endian load at byte `addr` of the domain memory.
     pub fn domain_load(&mut self, b: &mut Builder, addr: Value, n: i128) -> Value {
         let w = Width::new(n as u32);
+        if self.mode == Mode::Slow {
+            return b.konst(w, 0);
+        }
         match self.domain_addr(b, addr) {
             Some(a) => b.load(a, w, Endian::Little, Order::Plain),
             None => b.konst(w, 0),
@@ -227,6 +310,9 @@ impl<'a> St<'a> {
 
     /// The little-endian store of `v` at byte `addr` of the domain memory.
     pub fn domain_store(&mut self, b: &mut Builder, addr: Value, v: Value, g: Option<Value>) {
+        if self.mode == Mode::Slow {
+            return;
+        }
         if g.is_some() {
             self.bad.set(Some("a store under a run-time condition"));
         }
@@ -274,21 +360,12 @@ impl<'a> St<'a> {
         self.ret = true;
     }
 
-    /// A domain-memory access out of bounds when `g` is 1.
-    pub fn range_error(&mut self, b: &mut Builder, g: Option<Value>) {
-        if self.frame.is_none() {
-            return;
+    /// The instruction always raises.
+    pub fn raise(&mut self, _b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad.set(Some("a raise under a run-time condition"));
         }
-        let c = match g {
-            Some(c) => c,
-            None => b.konst(Width::W1, 1),
-        };
-        b.guard(c, TRAP_RANGE);
-    }
-
-    /// The instruction's semantics are not in the model yet.
-    pub fn not_yet(&mut self) {
-        self.not_yet = true;
+        self.raise = true;
     }
 
     /// An IEEE operation giving `w` bits.
@@ -298,49 +375,141 @@ impl<'a> St<'a> {
 
     /// A runtime function that gives `w` bits.
     pub fn call(&mut self, b: &mut Builder, name: &'static str, args: &[Value], w: u32) -> Value {
-        if self.frame.is_none() {
+        if self.frame.is_none() || self.mode == Mode::Slow {
             return b.konst(Width::new(w), 0);
         }
         b.intrinsic(name, args, Some(Width::new(w)))
     }
 
-    /// The runtime primitive `name` on the slots `args`: a guard leaving for
-    /// it when `g` is 1, or a call when it always runs.
+    /// The runtime primitive `name` with the lift-time arguments `args`: in
+    /// the instruction's block a guard leaving for the slow block when `g`
+    /// is 1, or a call when it always runs; in the slow block the call.
+    /// A call gives a 32-bit status ([`RL_OK`], [`RL_PENDING`],
+    /// [`RL_TAKEN`]) that [`St::finish`] routes on.
     pub fn prim(&mut self, b: &mut Builder, name: &'static str, args: &[u128], g: Option<Value>) {
         if self.frame.is_none() {
             return;
         }
         let slots: Vec<u32> = args.iter().map(|a| *a as u32).collect();
-        match g {
-            Some(c) => {
-                if self.slow.as_ref().is_some_and(|(n, _)| *n != name) {
-                    self.bad.set(Some("two slow paths in one instruction"));
-                }
-                self.slow = Some((name, slots));
-                b.guard(c, TRAP_SLOW);
+        if let (Mode::Fast, Some(c)) = (self.mode, g) {
+            if self.slow.as_ref().is_some_and(|(n, _)| *n != name) {
+                self.bad.set(Some("two slow paths in one instruction"));
             }
-            None => {
-                let args: Vec<Value> = slots
-                    .iter()
-                    .map(|a| b.konst(Width::W32, u128::from(*a)))
-                    .collect();
-                b.intrinsic(name, &args, None);
-            }
+            self.slow = Some((name, slots));
+            b.guard(c, TRAP_SLOW);
+            return;
         }
+        if self.status.is_some() {
+            self.bad
+                .set(Some("two runtime primitives in one instruction"));
+        }
+        if self.wrote {
+            self.bad.set(Some("a runtime primitive after a slot write"));
+        }
+        let args: Vec<Value> = slots
+            .iter()
+            .map(|a| b.konst(Width::W32, u128::from(*a)))
+            .collect();
+        self.status = Some(b.intrinsic(name, &args, Some(Width::W32)));
+        self.prim = Some((name, slots));
     }
 
-    /// The exit of the instruction at address `pc`, `len` bytes long.
+    /// The exit of the instruction at address `pc`, `len` bytes long, whose
+    /// exception dispatch starts at `raised`.
     ///
     /// # Errors
     ///
     /// The template did something `St` cannot express.
-    pub fn finish(&self, b: &mut Builder, pc: u64, len: u32) -> Result<(Next, Flow), &'static str> {
+    pub fn finish(
+        &self,
+        b: &mut Builder,
+        pc: u64,
+        len: u32,
+        raised: u64,
+    ) -> Result<(Next, Flow), &'static str> {
         if let Some(e) = self.bad.get() {
             return Err(e);
         }
+        if self.mode == Mode::Slow {
+            return self.finish_slow(b, pc, len, raised);
+        }
+        if self.raise {
+            return Ok((Next::Const(raised), Flow::Jump));
+        }
         if self.ret {
+            if self.status.is_some() {
+                return Err("a return after a runtime primitive");
+            }
             return Ok((Next::Const(0), Flow::Return));
         }
+        let next = self.fast_next(b, pc, len)?;
+        let Some(s) = self.status else {
+            return Ok((next, Flow::Jump));
+        };
+        let zero = b.konst(Width::W32, u128::from(RL_OK));
+        let cond = b.cmp(CmpOp::Ne, s, zero);
+        let next = match next {
+            Next::Const(t) => Next::Select {
+                cond,
+                taken: raised,
+                not_taken: t,
+            },
+            _ => return Err("a branch after a runtime primitive"),
+        };
+        Ok((next, Flow::Jump))
+    }
+
+    fn finish_slow(
+        &self,
+        b: &mut Builder,
+        pc: u64,
+        len: u32,
+        raised: u64,
+    ) -> Result<(Next, Flow), &'static str> {
+        let Some(s) = self.status else {
+            return Err("a slow block without a primitive");
+        };
+        let to = |off: i64| pc.wrapping_add(off as u64);
+        let after = to(i64::from(len));
+        let k = |b: &mut Builder, x: u64| b.konst(Width::W64, u128::from(x));
+        let is = |b: &mut Builder, x: u32| {
+            let c = b.konst(Width::W32, u128::from(x));
+            b.cmp(CmpOp::Eq, s, c)
+        };
+        let pending = is(b, RL_PENDING);
+        let mut v = match self.exits.as_slice() {
+            [] => {
+                return Ok((
+                    Next::Select {
+                        cond: pending,
+                        taken: raised,
+                        not_taken: after,
+                    },
+                    Flow::Jump,
+                ));
+            }
+            [(_, off)] => {
+                let taken = is(b, RL_TAKEN);
+                let t = k(b, to(*off));
+                let a = k(b, after);
+                b.select(taken, t, a)
+            }
+            [(_, default), cases @ ..] => {
+                let mut v = k(b, to(*default));
+                for (i, (_, off)) in cases.iter().enumerate() {
+                    let c = is(b, RL_TAKEN + i as u32);
+                    let t = k(b, to(*off));
+                    v = b.select(c, t, v);
+                }
+                v
+            }
+        };
+        let r = k(b, raised);
+        v = b.select(pending, r, v);
+        Ok((Next::Dynamic(v), Flow::Jump))
+    }
+
+    fn fast_next(&self, b: &mut Builder, pc: u64, len: u32) -> Result<Next, &'static str> {
         let to = |off: i64| pc.wrapping_add(off as u64);
         let after = to(i64::from(len));
         let next = match self.exits.as_slice() {
@@ -363,7 +532,7 @@ impl<'a> St<'a> {
                 Next::Dynamic(v)
             }
         };
-        Ok((next, Flow::Jump))
+        Ok(next)
     }
 }
 

@@ -351,14 +351,13 @@ pub enum Encoding {
 
 /// `Op01`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: DECODE.
 pub(super) fn Op01(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op01;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bkpt");
     st.length((1i128) as i128);
-    st.not_yet();
     Ok(())
 }
 
@@ -376,20 +375,24 @@ pub(super) fn Op02(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op03`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, CTRL, DECODE, PRIM.
 pub(super) fn Op03(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op03;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("throw");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_throw", &[(s3) as u128], None);
+    st.raise(b, None);
     Ok(())
 }
 
 /// `Op04`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op04;
     let w = u128::from(word);
@@ -439,13 +442,63 @@ pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_getsuper",
+        &[
+            (s87) as u128,
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op05`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op05;
     let w = u128::from(word);
@@ -495,13 +548,66 @@ pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((2i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    let s90: i128 = st.sp();
+    let s91: i128 = s90.wrapping_sub((1i128));
+    let s92: i128 = s91.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_setsuper",
+        &[
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+            (s92) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op06`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op06;
     let w = u128::from(word);
@@ -551,20 +657,57 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("string", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    st.prim(b, "rl_avm2_dxns", &[(s84) as u128], None);
     Ok(())
 }
 
 /// `Op07`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op07;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("dxnslate");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_dxnslate", &[(s3) as u128], None);
     Ok(())
 }
 
@@ -2657,53 +2800,105 @@ pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op1C`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op1C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushwith");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.scope_depth();
+    let s7: i128 = st.scope_base();
+    let s8: i128 = s7.wrapping_add(s6);
+    let v9 = b.konst(Width::new(8), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v4, v9);
+    let v11 = b.konst(Width::new(8), 0x1);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.or(v10, v12);
+    let s14: i128 = st.sp();
+    let s15: i128 = s14.wrapping_sub((1i128));
+    let s16: i128 = s15.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_pushwith",
+        &[(s8) as u128, (s16) as u128],
+        Some(v13),
+    );
+    let v18 = b.konst(Width::new(8), 0x80);
+    let v19 = b.bin(BinOp::Or, v4, v18);
+    st.set_tag(b, (s8) as i128, v19, None);
+    st.set_payload(b, (s8) as i128, v5, None);
     Ok(())
 }
 
 /// `Op1D`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: DECODE.
 pub(super) fn Op1D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("popscope");
     st.length((1i128) as i128);
-    st.not_yet();
     Ok(())
 }
 
 /// `Op1E`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("nextname");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_nextname",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op1F`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("hasnext");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_hasnext",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
@@ -2743,14 +2938,28 @@ pub(super) fn Op21(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op23`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op23(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op23;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("nextvalue");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_nextvalue",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
@@ -3377,20 +3586,43 @@ pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op30`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op30(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op30;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushscope");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.scope_depth();
+    let s7: i128 = st.scope_base();
+    let s8: i128 = s7.wrapping_add(s6);
+    let v9 = b.konst(Width::new(8), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v4, v9);
+    let v11 = b.konst(Width::new(8), 0x1);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.or(v10, v12);
+    let s14: i128 = st.sp();
+    let s15: i128 = s14.wrapping_sub((1i128));
+    let s16: i128 = s15.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_pushscope",
+        &[(s8) as u128, (s16) as u128],
+        Some(v13),
+    );
+    st.set_tag(b, (s8) as i128, v4, None);
+    st.set_payload(b, (s8) as i128, v5, None);
     Ok(())
 }
 
 /// `Op31`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op31;
     let w = u128::from(word);
@@ -3440,13 +3672,53 @@ pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("namespace", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    st.prim(
+        b,
+        "rl_avm2_pushnamespace",
+        &[(s85) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op32`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op32;
     let w = u128::from(word);
@@ -3544,13 +3816,100 @@ pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.sp();
+    let s178: i128 = s122 as i128;
+    let s179: i128 = s168 as i128;
+    st.prim(
+        b,
+        "rl_avm2_hasnext2",
+        &[(s177) as u128, (s178) as u128, (s179) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op35`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op35;
     let w = u128::from(word);
@@ -3562,41 +3921,41 @@ pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s3: i128 = s2.wrapping_sub((0i128));
     let v4 = st.slot_tag(b, (s3) as i128);
     let v5 = st.slot_payload(b, (s3) as i128);
-    let v6 = b.konst(Width::new(8), 0x2);
+    let v6 = b.konst(Width::new(8), 0x3);
     let v7 = b.cmp(CmpOp::Eq, v4, v6);
-    let v8 = b.konst(Width::new(8), 0x3);
-    let v9 = b.cmp(CmpOp::Eq, v4, v8);
-    let v10 = b.konst(Width::new(8), 0x4);
-    let v11 = b.cmp(CmpOp::Eq, v4, v10);
-    let v12 = b.or(v9, v11);
-    let v13 = b.or(v7, v12);
-    let v14 = b.not(v13);
-    let s15: i128 = st.sp();
-    let s16: i128 = s15.wrapping_sub((1i128));
-    let s17: i128 = s16.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_li8", &[(s17) as u128], Some(v14));
-    let v19 = b.konst(Width::new(8), 0x3);
+    let v8 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v9 = st.fp(b, FpOp::Mul, &[v5, v8], 64);
+    let v10 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v9], 64);
+    let v11 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v12 = st.fp(b, FpOp::Mul, &[v10, v11], 64);
+    let v13 = st.fp(b, FpOp::Sub, &[v5, v12], 64);
+    let v14 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v13], 64);
+    let v15 = b.extract(v14, 0, Width::new(32));
+    let v17 = b.extract(v5, 0, Width::new(32));
+    let v18 = b.select(v7, v15, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
     let v20 = b.cmp(CmpOp::Eq, v4, v19);
-    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
-    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
-    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
-    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
-    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
-    let v28 = b.extract(v27, 0, Width::new(32));
-    let v30 = b.extract(v5, 0, Width::new(32));
-    let v31 = b.select(v20, v28, v30);
-    let v32 = b.zext(v31, Width::new(64));
-    let v33 = b.konst(Width::new(64), 0x1);
-    let v34 = b.bin(BinOp::Add, v32, v33);
-    let v35 = b.zext(v34, Width::W128);
-    let v36 = st.domain_len(b);
-    let v37 = b.zext(v36, Width::new(64));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.cmp(CmpOp::Slt, v38, v35);
-    st.range_error(b, Some(v39));
-    let v41 = st.domain_load(b, v31, 8);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v4, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.not(v26);
+    let v28 = b.zext(v18, Width::new(64));
+    let v29 = b.konst(Width::new(64), 0x1);
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.zext(v30, Width::W128);
+    let v32 = st.domain_len(b);
+    let v33 = b.zext(v32, Width::new(64));
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.cmp(CmpOp::Slt, v34, v31);
+    let v36 = b.or(v27, v35);
+    let s37: i128 = st.sp();
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let s39: i128 = s38.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li8", &[(s39) as u128], Some(v36));
+    let v41 = st.domain_load(b, v18, 8);
     let v42 = b.zext(v41, Width::new(32));
     let v43 = b.sext(v42, Width::new(64));
     let s44: i128 = st.sp();
@@ -3610,7 +3969,7 @@ pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op36`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op36(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op36;
     let w = u128::from(word);
@@ -3622,41 +3981,41 @@ pub(super) fn Op36(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s3: i128 = s2.wrapping_sub((0i128));
     let v4 = st.slot_tag(b, (s3) as i128);
     let v5 = st.slot_payload(b, (s3) as i128);
-    let v6 = b.konst(Width::new(8), 0x2);
+    let v6 = b.konst(Width::new(8), 0x3);
     let v7 = b.cmp(CmpOp::Eq, v4, v6);
-    let v8 = b.konst(Width::new(8), 0x3);
-    let v9 = b.cmp(CmpOp::Eq, v4, v8);
-    let v10 = b.konst(Width::new(8), 0x4);
-    let v11 = b.cmp(CmpOp::Eq, v4, v10);
-    let v12 = b.or(v9, v11);
-    let v13 = b.or(v7, v12);
-    let v14 = b.not(v13);
-    let s15: i128 = st.sp();
-    let s16: i128 = s15.wrapping_sub((1i128));
-    let s17: i128 = s16.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_li16", &[(s17) as u128], Some(v14));
-    let v19 = b.konst(Width::new(8), 0x3);
+    let v8 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v9 = st.fp(b, FpOp::Mul, &[v5, v8], 64);
+    let v10 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v9], 64);
+    let v11 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v12 = st.fp(b, FpOp::Mul, &[v10, v11], 64);
+    let v13 = st.fp(b, FpOp::Sub, &[v5, v12], 64);
+    let v14 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v13], 64);
+    let v15 = b.extract(v14, 0, Width::new(32));
+    let v17 = b.extract(v5, 0, Width::new(32));
+    let v18 = b.select(v7, v15, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
     let v20 = b.cmp(CmpOp::Eq, v4, v19);
-    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
-    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
-    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
-    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
-    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
-    let v28 = b.extract(v27, 0, Width::new(32));
-    let v30 = b.extract(v5, 0, Width::new(32));
-    let v31 = b.select(v20, v28, v30);
-    let v32 = b.zext(v31, Width::new(64));
-    let v33 = b.konst(Width::new(64), 0x2);
-    let v34 = b.bin(BinOp::Add, v32, v33);
-    let v35 = b.zext(v34, Width::W128);
-    let v36 = st.domain_len(b);
-    let v37 = b.zext(v36, Width::new(64));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.cmp(CmpOp::Slt, v38, v35);
-    st.range_error(b, Some(v39));
-    let v41 = st.domain_load(b, v31, 16);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v4, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.not(v26);
+    let v28 = b.zext(v18, Width::new(64));
+    let v29 = b.konst(Width::new(64), 0x2);
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.zext(v30, Width::W128);
+    let v32 = st.domain_len(b);
+    let v33 = b.zext(v32, Width::new(64));
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.cmp(CmpOp::Slt, v34, v31);
+    let v36 = b.or(v27, v35);
+    let s37: i128 = st.sp();
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let s39: i128 = s38.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li16", &[(s39) as u128], Some(v36));
+    let v41 = st.domain_load(b, v18, 16);
     let v42 = b.zext(v41, Width::new(32));
     let v43 = b.sext(v42, Width::new(64));
     let s44: i128 = st.sp();
@@ -3670,7 +4029,7 @@ pub(super) fn Op36(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op37`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op37;
     let w = u128::from(word);
@@ -3682,41 +4041,41 @@ pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s3: i128 = s2.wrapping_sub((0i128));
     let v4 = st.slot_tag(b, (s3) as i128);
     let v5 = st.slot_payload(b, (s3) as i128);
-    let v6 = b.konst(Width::new(8), 0x2);
+    let v6 = b.konst(Width::new(8), 0x3);
     let v7 = b.cmp(CmpOp::Eq, v4, v6);
-    let v8 = b.konst(Width::new(8), 0x3);
-    let v9 = b.cmp(CmpOp::Eq, v4, v8);
-    let v10 = b.konst(Width::new(8), 0x4);
-    let v11 = b.cmp(CmpOp::Eq, v4, v10);
-    let v12 = b.or(v9, v11);
-    let v13 = b.or(v7, v12);
-    let v14 = b.not(v13);
-    let s15: i128 = st.sp();
-    let s16: i128 = s15.wrapping_sub((1i128));
-    let s17: i128 = s16.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_li32", &[(s17) as u128], Some(v14));
-    let v19 = b.konst(Width::new(8), 0x3);
+    let v8 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v9 = st.fp(b, FpOp::Mul, &[v5, v8], 64);
+    let v10 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v9], 64);
+    let v11 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v12 = st.fp(b, FpOp::Mul, &[v10, v11], 64);
+    let v13 = st.fp(b, FpOp::Sub, &[v5, v12], 64);
+    let v14 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v13], 64);
+    let v15 = b.extract(v14, 0, Width::new(32));
+    let v17 = b.extract(v5, 0, Width::new(32));
+    let v18 = b.select(v7, v15, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
     let v20 = b.cmp(CmpOp::Eq, v4, v19);
-    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
-    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
-    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
-    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
-    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
-    let v28 = b.extract(v27, 0, Width::new(32));
-    let v30 = b.extract(v5, 0, Width::new(32));
-    let v31 = b.select(v20, v28, v30);
-    let v32 = b.zext(v31, Width::new(64));
-    let v33 = b.konst(Width::new(64), 0x4);
-    let v34 = b.bin(BinOp::Add, v32, v33);
-    let v35 = b.zext(v34, Width::W128);
-    let v36 = st.domain_len(b);
-    let v37 = b.zext(v36, Width::new(64));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.cmp(CmpOp::Slt, v38, v35);
-    st.range_error(b, Some(v39));
-    let v41 = st.domain_load(b, v31, 32);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v4, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.not(v26);
+    let v28 = b.zext(v18, Width::new(64));
+    let v29 = b.konst(Width::new(64), 0x4);
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.zext(v30, Width::W128);
+    let v32 = st.domain_len(b);
+    let v33 = b.zext(v32, Width::new(64));
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.cmp(CmpOp::Slt, v34, v31);
+    let v36 = b.or(v27, v35);
+    let s37: i128 = st.sp();
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let s39: i128 = s38.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li32", &[(s39) as u128], Some(v36));
+    let v41 = st.domain_load(b, v18, 32);
     let v42 = b.sext(v41, Width::new(64));
     let s43: i128 = st.sp();
     let s44: i128 = s43.wrapping_sub((1i128));
@@ -3729,7 +4088,7 @@ pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op38`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op38;
     let w = u128::from(word);
@@ -3741,41 +4100,41 @@ pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s3: i128 = s2.wrapping_sub((0i128));
     let v4 = st.slot_tag(b, (s3) as i128);
     let v5 = st.slot_payload(b, (s3) as i128);
-    let v6 = b.konst(Width::new(8), 0x2);
+    let v6 = b.konst(Width::new(8), 0x3);
     let v7 = b.cmp(CmpOp::Eq, v4, v6);
-    let v8 = b.konst(Width::new(8), 0x3);
-    let v9 = b.cmp(CmpOp::Eq, v4, v8);
-    let v10 = b.konst(Width::new(8), 0x4);
-    let v11 = b.cmp(CmpOp::Eq, v4, v10);
-    let v12 = b.or(v9, v11);
-    let v13 = b.or(v7, v12);
-    let v14 = b.not(v13);
-    let s15: i128 = st.sp();
-    let s16: i128 = s15.wrapping_sub((1i128));
-    let s17: i128 = s16.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_lf32", &[(s17) as u128], Some(v14));
-    let v19 = b.konst(Width::new(8), 0x3);
+    let v8 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v9 = st.fp(b, FpOp::Mul, &[v5, v8], 64);
+    let v10 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v9], 64);
+    let v11 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v12 = st.fp(b, FpOp::Mul, &[v10, v11], 64);
+    let v13 = st.fp(b, FpOp::Sub, &[v5, v12], 64);
+    let v14 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v13], 64);
+    let v15 = b.extract(v14, 0, Width::new(32));
+    let v17 = b.extract(v5, 0, Width::new(32));
+    let v18 = b.select(v7, v15, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
     let v20 = b.cmp(CmpOp::Eq, v4, v19);
-    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
-    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
-    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
-    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
-    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
-    let v28 = b.extract(v27, 0, Width::new(32));
-    let v30 = b.extract(v5, 0, Width::new(32));
-    let v31 = b.select(v20, v28, v30);
-    let v32 = b.zext(v31, Width::new(64));
-    let v33 = b.konst(Width::new(64), 0x4);
-    let v34 = b.bin(BinOp::Add, v32, v33);
-    let v35 = b.zext(v34, Width::W128);
-    let v36 = st.domain_len(b);
-    let v37 = b.zext(v36, Width::new(64));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.cmp(CmpOp::Slt, v38, v35);
-    st.range_error(b, Some(v39));
-    let v41 = st.domain_load(b, v31, 32);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v4, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.not(v26);
+    let v28 = b.zext(v18, Width::new(64));
+    let v29 = b.konst(Width::new(64), 0x4);
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.zext(v30, Width::W128);
+    let v32 = st.domain_len(b);
+    let v33 = b.zext(v32, Width::new(64));
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.cmp(CmpOp::Slt, v34, v31);
+    let v36 = b.or(v27, v35);
+    let s37: i128 = st.sp();
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let s39: i128 = s38.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_lf32", &[(s39) as u128], Some(v36));
+    let v41 = st.domain_load(b, v18, 32);
     let v42 = st.fp(b, FpOp::Convert, &[v41], 64);
     let s43: i128 = st.sp();
     let s44: i128 = s43.wrapping_sub((1i128));
@@ -3788,7 +4147,7 @@ pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op39`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op39;
     let w = u128::from(word);
@@ -3800,41 +4159,41 @@ pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s3: i128 = s2.wrapping_sub((0i128));
     let v4 = st.slot_tag(b, (s3) as i128);
     let v5 = st.slot_payload(b, (s3) as i128);
-    let v6 = b.konst(Width::new(8), 0x2);
+    let v6 = b.konst(Width::new(8), 0x3);
     let v7 = b.cmp(CmpOp::Eq, v4, v6);
-    let v8 = b.konst(Width::new(8), 0x3);
-    let v9 = b.cmp(CmpOp::Eq, v4, v8);
-    let v10 = b.konst(Width::new(8), 0x4);
-    let v11 = b.cmp(CmpOp::Eq, v4, v10);
-    let v12 = b.or(v9, v11);
-    let v13 = b.or(v7, v12);
-    let v14 = b.not(v13);
-    let s15: i128 = st.sp();
-    let s16: i128 = s15.wrapping_sub((1i128));
-    let s17: i128 = s16.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_lf64", &[(s17) as u128], Some(v14));
-    let v19 = b.konst(Width::new(8), 0x3);
+    let v8 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v9 = st.fp(b, FpOp::Mul, &[v5, v8], 64);
+    let v10 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v9], 64);
+    let v11 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v12 = st.fp(b, FpOp::Mul, &[v10, v11], 64);
+    let v13 = st.fp(b, FpOp::Sub, &[v5, v12], 64);
+    let v14 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v13], 64);
+    let v15 = b.extract(v14, 0, Width::new(32));
+    let v17 = b.extract(v5, 0, Width::new(32));
+    let v18 = b.select(v7, v15, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
     let v20 = b.cmp(CmpOp::Eq, v4, v19);
-    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
-    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
-    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
-    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
-    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
-    let v28 = b.extract(v27, 0, Width::new(32));
-    let v30 = b.extract(v5, 0, Width::new(32));
-    let v31 = b.select(v20, v28, v30);
-    let v32 = b.zext(v31, Width::new(64));
-    let v33 = b.konst(Width::new(64), 0x8);
-    let v34 = b.bin(BinOp::Add, v32, v33);
-    let v35 = b.zext(v34, Width::W128);
-    let v36 = st.domain_len(b);
-    let v37 = b.zext(v36, Width::new(64));
-    let v38 = b.zext(v37, Width::W128);
-    let v39 = b.cmp(CmpOp::Slt, v38, v35);
-    st.range_error(b, Some(v39));
-    let v41 = st.domain_load(b, v31, 64);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v4, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.not(v26);
+    let v28 = b.zext(v18, Width::new(64));
+    let v29 = b.konst(Width::new(64), 0x8);
+    let v30 = b.bin(BinOp::Add, v28, v29);
+    let v31 = b.zext(v30, Width::W128);
+    let v32 = st.domain_len(b);
+    let v33 = b.zext(v32, Width::new(64));
+    let v34 = b.zext(v33, Width::W128);
+    let v35 = b.cmp(CmpOp::Slt, v34, v31);
+    let v36 = b.or(v27, v35);
+    let s37: i128 = st.sp();
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let s39: i128 = s38.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_lf64", &[(s39) as u128], Some(v36));
+    let v41 = st.domain_load(b, v18, 64);
     let s42: i128 = st.sp();
     let s43: i128 = s42.wrapping_sub((1i128));
     let s44: i128 = s43.wrapping_sub((0i128));
@@ -3846,7 +4205,7 @@ pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op3A`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3A;
     let w = u128::from(word);
@@ -3863,52 +4222,52 @@ pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: i128 = s7.wrapping_sub((0i128));
     let v9 = st.slot_tag(b, (s8) as i128);
     let v10 = st.slot_payload(b, (s8) as i128);
-    let v11 = b.konst(Width::new(8), 0x2);
-    let v12 = b.cmp(CmpOp::Eq, v4, v11);
-    let v13 = b.konst(Width::new(8), 0x3);
-    let v14 = b.cmp(CmpOp::Eq, v4, v13);
-    let v15 = b.konst(Width::new(8), 0x4);
-    let v16 = b.cmp(CmpOp::Eq, v4, v15);
-    let v17 = b.or(v14, v16);
-    let v18 = b.or(v12, v17);
-    let v19 = b.konst(Width::new(8), 0x2);
-    let v20 = b.cmp(CmpOp::Eq, v9, v19);
-    let v21 = b.konst(Width::new(8), 0x3);
-    let v22 = b.cmp(CmpOp::Eq, v9, v21);
-    let v23 = b.konst(Width::new(8), 0x4);
-    let v24 = b.cmp(CmpOp::Eq, v9, v23);
-    let v25 = b.or(v22, v24);
-    let v26 = b.or(v20, v25);
-    let v27 = b.and(v18, v26);
-    let v28 = b.not(v27);
-    let s29: i128 = st.sp();
-    let s30: i128 = s29.wrapping_sub((1i128));
-    let s31: i128 = s30.wrapping_sub((1i128));
-    let s32: i128 = st.sp();
-    let s33: i128 = s32.wrapping_sub((1i128));
-    let s34: i128 = s33.wrapping_sub((0i128));
-    st.prim(b, "rl_avm2_si8", &[(s31) as u128, (s34) as u128], Some(v28));
-    let v36 = b.konst(Width::new(8), 0x3);
+    let v11 = b.konst(Width::new(8), 0x3);
+    let v12 = b.cmp(CmpOp::Eq, v9, v11);
+    let v13 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v14 = st.fp(b, FpOp::Mul, &[v10, v13], 64);
+    let v15 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v14], 64);
+    let v16 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v17 = st.fp(b, FpOp::Mul, &[v15, v16], 64);
+    let v18 = st.fp(b, FpOp::Sub, &[v10, v17], 64);
+    let v19 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v18], 64);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v22 = b.extract(v10, 0, Width::new(32));
+    let v23 = b.select(v12, v20, v22);
+    let v24 = b.konst(Width::new(8), 0x2);
+    let v25 = b.cmp(CmpOp::Eq, v4, v24);
+    let v26 = b.konst(Width::new(8), 0x3);
+    let v27 = b.cmp(CmpOp::Eq, v4, v26);
+    let v28 = b.konst(Width::new(8), 0x4);
+    let v29 = b.cmp(CmpOp::Eq, v4, v28);
+    let v30 = b.or(v27, v29);
+    let v31 = b.or(v25, v30);
+    let v32 = b.konst(Width::new(8), 0x2);
+    let v33 = b.cmp(CmpOp::Eq, v9, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
     let v37 = b.cmp(CmpOp::Eq, v9, v36);
-    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
-    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
-    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
-    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
-    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
-    let v45 = b.extract(v44, 0, Width::new(32));
-    let v47 = b.extract(v10, 0, Width::new(32));
-    let v48 = b.select(v37, v45, v47);
-    let v49 = b.zext(v48, Width::new(64));
-    let v50 = b.konst(Width::new(64), 0x1);
-    let v51 = b.bin(BinOp::Add, v49, v50);
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = st.domain_len(b);
-    let v54 = b.zext(v53, Width::new(64));
-    let v55 = b.zext(v54, Width::W128);
-    let v56 = b.cmp(CmpOp::Slt, v55, v52);
-    st.range_error(b, Some(v56));
+    let v38 = b.or(v35, v37);
+    let v39 = b.or(v33, v38);
+    let v40 = b.and(v31, v39);
+    let v41 = b.not(v40);
+    let v42 = b.zext(v23, Width::new(64));
+    let v43 = b.konst(Width::new(64), 0x1);
+    let v44 = b.bin(BinOp::Add, v42, v43);
+    let v45 = b.zext(v44, Width::W128);
+    let v46 = st.domain_len(b);
+    let v47 = b.zext(v46, Width::new(64));
+    let v48 = b.zext(v47, Width::W128);
+    let v49 = b.cmp(CmpOp::Slt, v48, v45);
+    let v50 = b.or(v41, v49);
+    let s51: i128 = st.sp();
+    let s52: i128 = s51.wrapping_sub((1i128));
+    let s53: i128 = s52.wrapping_sub((1i128));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_si8", &[(s53) as u128, (s56) as u128], Some(v50));
     let v58 = b.konst(Width::new(8), 0x3);
     let v59 = b.cmp(CmpOp::Eq, v4, v58);
     let v60 = b.konst(Width::new(64), 0x3df0000000000000);
@@ -3922,13 +4281,13 @@ pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v69 = b.extract(v5, 0, Width::new(32));
     let v70 = b.select(v59, v67, v69);
     let v71 = b.extract(v70, 0, Width::new(8));
-    st.domain_store(b, v48, v71, None);
+    st.domain_store(b, v23, v71, None);
     Ok(())
 }
 
 /// `Op3B`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3B;
     let w = u128::from(word);
@@ -3945,57 +4304,57 @@ pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: i128 = s7.wrapping_sub((0i128));
     let v9 = st.slot_tag(b, (s8) as i128);
     let v10 = st.slot_payload(b, (s8) as i128);
-    let v11 = b.konst(Width::new(8), 0x2);
-    let v12 = b.cmp(CmpOp::Eq, v4, v11);
-    let v13 = b.konst(Width::new(8), 0x3);
-    let v14 = b.cmp(CmpOp::Eq, v4, v13);
-    let v15 = b.konst(Width::new(8), 0x4);
-    let v16 = b.cmp(CmpOp::Eq, v4, v15);
-    let v17 = b.or(v14, v16);
-    let v18 = b.or(v12, v17);
-    let v19 = b.konst(Width::new(8), 0x2);
-    let v20 = b.cmp(CmpOp::Eq, v9, v19);
-    let v21 = b.konst(Width::new(8), 0x3);
-    let v22 = b.cmp(CmpOp::Eq, v9, v21);
-    let v23 = b.konst(Width::new(8), 0x4);
-    let v24 = b.cmp(CmpOp::Eq, v9, v23);
-    let v25 = b.or(v22, v24);
-    let v26 = b.or(v20, v25);
-    let v27 = b.and(v18, v26);
-    let v28 = b.not(v27);
-    let s29: i128 = st.sp();
-    let s30: i128 = s29.wrapping_sub((1i128));
-    let s31: i128 = s30.wrapping_sub((1i128));
-    let s32: i128 = st.sp();
-    let s33: i128 = s32.wrapping_sub((1i128));
-    let s34: i128 = s33.wrapping_sub((0i128));
+    let v11 = b.konst(Width::new(8), 0x3);
+    let v12 = b.cmp(CmpOp::Eq, v9, v11);
+    let v13 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v14 = st.fp(b, FpOp::Mul, &[v10, v13], 64);
+    let v15 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v14], 64);
+    let v16 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v17 = st.fp(b, FpOp::Mul, &[v15, v16], 64);
+    let v18 = st.fp(b, FpOp::Sub, &[v10, v17], 64);
+    let v19 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v18], 64);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v22 = b.extract(v10, 0, Width::new(32));
+    let v23 = b.select(v12, v20, v22);
+    let v24 = b.konst(Width::new(8), 0x2);
+    let v25 = b.cmp(CmpOp::Eq, v4, v24);
+    let v26 = b.konst(Width::new(8), 0x3);
+    let v27 = b.cmp(CmpOp::Eq, v4, v26);
+    let v28 = b.konst(Width::new(8), 0x4);
+    let v29 = b.cmp(CmpOp::Eq, v4, v28);
+    let v30 = b.or(v27, v29);
+    let v31 = b.or(v25, v30);
+    let v32 = b.konst(Width::new(8), 0x2);
+    let v33 = b.cmp(CmpOp::Eq, v9, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.or(v35, v37);
+    let v39 = b.or(v33, v38);
+    let v40 = b.and(v31, v39);
+    let v41 = b.not(v40);
+    let v42 = b.zext(v23, Width::new(64));
+    let v43 = b.konst(Width::new(64), 0x2);
+    let v44 = b.bin(BinOp::Add, v42, v43);
+    let v45 = b.zext(v44, Width::W128);
+    let v46 = st.domain_len(b);
+    let v47 = b.zext(v46, Width::new(64));
+    let v48 = b.zext(v47, Width::W128);
+    let v49 = b.cmp(CmpOp::Slt, v48, v45);
+    let v50 = b.or(v41, v49);
+    let s51: i128 = st.sp();
+    let s52: i128 = s51.wrapping_sub((1i128));
+    let s53: i128 = s52.wrapping_sub((1i128));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
     st.prim(
         b,
         "rl_avm2_si16",
-        &[(s31) as u128, (s34) as u128],
-        Some(v28),
+        &[(s53) as u128, (s56) as u128],
+        Some(v50),
     );
-    let v36 = b.konst(Width::new(8), 0x3);
-    let v37 = b.cmp(CmpOp::Eq, v9, v36);
-    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
-    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
-    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
-    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
-    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
-    let v45 = b.extract(v44, 0, Width::new(32));
-    let v47 = b.extract(v10, 0, Width::new(32));
-    let v48 = b.select(v37, v45, v47);
-    let v49 = b.zext(v48, Width::new(64));
-    let v50 = b.konst(Width::new(64), 0x2);
-    let v51 = b.bin(BinOp::Add, v49, v50);
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = st.domain_len(b);
-    let v54 = b.zext(v53, Width::new(64));
-    let v55 = b.zext(v54, Width::W128);
-    let v56 = b.cmp(CmpOp::Slt, v55, v52);
-    st.range_error(b, Some(v56));
     let v58 = b.konst(Width::new(8), 0x3);
     let v59 = b.cmp(CmpOp::Eq, v4, v58);
     let v60 = b.konst(Width::new(64), 0x3df0000000000000);
@@ -4009,13 +4368,13 @@ pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v69 = b.extract(v5, 0, Width::new(32));
     let v70 = b.select(v59, v67, v69);
     let v71 = b.extract(v70, 0, Width::new(16));
-    st.domain_store(b, v48, v71, None);
+    st.domain_store(b, v23, v71, None);
     Ok(())
 }
 
 /// `Op3C`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3C;
     let w = u128::from(word);
@@ -4032,57 +4391,57 @@ pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: i128 = s7.wrapping_sub((0i128));
     let v9 = st.slot_tag(b, (s8) as i128);
     let v10 = st.slot_payload(b, (s8) as i128);
-    let v11 = b.konst(Width::new(8), 0x2);
-    let v12 = b.cmp(CmpOp::Eq, v4, v11);
-    let v13 = b.konst(Width::new(8), 0x3);
-    let v14 = b.cmp(CmpOp::Eq, v4, v13);
-    let v15 = b.konst(Width::new(8), 0x4);
-    let v16 = b.cmp(CmpOp::Eq, v4, v15);
-    let v17 = b.or(v14, v16);
-    let v18 = b.or(v12, v17);
-    let v19 = b.konst(Width::new(8), 0x2);
-    let v20 = b.cmp(CmpOp::Eq, v9, v19);
-    let v21 = b.konst(Width::new(8), 0x3);
-    let v22 = b.cmp(CmpOp::Eq, v9, v21);
-    let v23 = b.konst(Width::new(8), 0x4);
-    let v24 = b.cmp(CmpOp::Eq, v9, v23);
-    let v25 = b.or(v22, v24);
-    let v26 = b.or(v20, v25);
-    let v27 = b.and(v18, v26);
-    let v28 = b.not(v27);
-    let s29: i128 = st.sp();
-    let s30: i128 = s29.wrapping_sub((1i128));
-    let s31: i128 = s30.wrapping_sub((1i128));
-    let s32: i128 = st.sp();
-    let s33: i128 = s32.wrapping_sub((1i128));
-    let s34: i128 = s33.wrapping_sub((0i128));
+    let v11 = b.konst(Width::new(8), 0x3);
+    let v12 = b.cmp(CmpOp::Eq, v9, v11);
+    let v13 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v14 = st.fp(b, FpOp::Mul, &[v10, v13], 64);
+    let v15 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v14], 64);
+    let v16 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v17 = st.fp(b, FpOp::Mul, &[v15, v16], 64);
+    let v18 = st.fp(b, FpOp::Sub, &[v10, v17], 64);
+    let v19 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v18], 64);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v22 = b.extract(v10, 0, Width::new(32));
+    let v23 = b.select(v12, v20, v22);
+    let v24 = b.konst(Width::new(8), 0x2);
+    let v25 = b.cmp(CmpOp::Eq, v4, v24);
+    let v26 = b.konst(Width::new(8), 0x3);
+    let v27 = b.cmp(CmpOp::Eq, v4, v26);
+    let v28 = b.konst(Width::new(8), 0x4);
+    let v29 = b.cmp(CmpOp::Eq, v4, v28);
+    let v30 = b.or(v27, v29);
+    let v31 = b.or(v25, v30);
+    let v32 = b.konst(Width::new(8), 0x2);
+    let v33 = b.cmp(CmpOp::Eq, v9, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.or(v35, v37);
+    let v39 = b.or(v33, v38);
+    let v40 = b.and(v31, v39);
+    let v41 = b.not(v40);
+    let v42 = b.zext(v23, Width::new(64));
+    let v43 = b.konst(Width::new(64), 0x4);
+    let v44 = b.bin(BinOp::Add, v42, v43);
+    let v45 = b.zext(v44, Width::W128);
+    let v46 = st.domain_len(b);
+    let v47 = b.zext(v46, Width::new(64));
+    let v48 = b.zext(v47, Width::W128);
+    let v49 = b.cmp(CmpOp::Slt, v48, v45);
+    let v50 = b.or(v41, v49);
+    let s51: i128 = st.sp();
+    let s52: i128 = s51.wrapping_sub((1i128));
+    let s53: i128 = s52.wrapping_sub((1i128));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
     st.prim(
         b,
         "rl_avm2_si32",
-        &[(s31) as u128, (s34) as u128],
-        Some(v28),
+        &[(s53) as u128, (s56) as u128],
+        Some(v50),
     );
-    let v36 = b.konst(Width::new(8), 0x3);
-    let v37 = b.cmp(CmpOp::Eq, v9, v36);
-    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
-    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
-    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
-    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
-    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
-    let v45 = b.extract(v44, 0, Width::new(32));
-    let v47 = b.extract(v10, 0, Width::new(32));
-    let v48 = b.select(v37, v45, v47);
-    let v49 = b.zext(v48, Width::new(64));
-    let v50 = b.konst(Width::new(64), 0x4);
-    let v51 = b.bin(BinOp::Add, v49, v50);
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = st.domain_len(b);
-    let v54 = b.zext(v53, Width::new(64));
-    let v55 = b.zext(v54, Width::W128);
-    let v56 = b.cmp(CmpOp::Slt, v55, v52);
-    st.range_error(b, Some(v56));
     let v58 = b.konst(Width::new(8), 0x3);
     let v59 = b.cmp(CmpOp::Eq, v4, v58);
     let v60 = b.konst(Width::new(64), 0x3df0000000000000);
@@ -4095,13 +4454,13 @@ pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v67 = b.extract(v66, 0, Width::new(32));
     let v69 = b.extract(v5, 0, Width::new(32));
     let v70 = b.select(v59, v67, v69);
-    st.domain_store(b, v48, v70, None);
+    st.domain_store(b, v23, v70, None);
     Ok(())
 }
 
 /// `Op3D`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3D;
     let w = u128::from(word);
@@ -4118,57 +4477,57 @@ pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: i128 = s7.wrapping_sub((0i128));
     let v9 = st.slot_tag(b, (s8) as i128);
     let v10 = st.slot_payload(b, (s8) as i128);
-    let v11 = b.konst(Width::new(8), 0x2);
-    let v12 = b.cmp(CmpOp::Eq, v4, v11);
-    let v13 = b.konst(Width::new(8), 0x3);
-    let v14 = b.cmp(CmpOp::Eq, v4, v13);
-    let v15 = b.konst(Width::new(8), 0x4);
-    let v16 = b.cmp(CmpOp::Eq, v4, v15);
-    let v17 = b.or(v14, v16);
-    let v18 = b.or(v12, v17);
-    let v19 = b.konst(Width::new(8), 0x2);
-    let v20 = b.cmp(CmpOp::Eq, v9, v19);
-    let v21 = b.konst(Width::new(8), 0x3);
-    let v22 = b.cmp(CmpOp::Eq, v9, v21);
-    let v23 = b.konst(Width::new(8), 0x4);
-    let v24 = b.cmp(CmpOp::Eq, v9, v23);
-    let v25 = b.or(v22, v24);
-    let v26 = b.or(v20, v25);
-    let v27 = b.and(v18, v26);
-    let v28 = b.not(v27);
-    let s29: i128 = st.sp();
-    let s30: i128 = s29.wrapping_sub((1i128));
-    let s31: i128 = s30.wrapping_sub((1i128));
-    let s32: i128 = st.sp();
-    let s33: i128 = s32.wrapping_sub((1i128));
-    let s34: i128 = s33.wrapping_sub((0i128));
+    let v11 = b.konst(Width::new(8), 0x3);
+    let v12 = b.cmp(CmpOp::Eq, v9, v11);
+    let v13 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v14 = st.fp(b, FpOp::Mul, &[v10, v13], 64);
+    let v15 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v14], 64);
+    let v16 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v17 = st.fp(b, FpOp::Mul, &[v15, v16], 64);
+    let v18 = st.fp(b, FpOp::Sub, &[v10, v17], 64);
+    let v19 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v18], 64);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v22 = b.extract(v10, 0, Width::new(32));
+    let v23 = b.select(v12, v20, v22);
+    let v24 = b.konst(Width::new(8), 0x2);
+    let v25 = b.cmp(CmpOp::Eq, v4, v24);
+    let v26 = b.konst(Width::new(8), 0x3);
+    let v27 = b.cmp(CmpOp::Eq, v4, v26);
+    let v28 = b.konst(Width::new(8), 0x4);
+    let v29 = b.cmp(CmpOp::Eq, v4, v28);
+    let v30 = b.or(v27, v29);
+    let v31 = b.or(v25, v30);
+    let v32 = b.konst(Width::new(8), 0x2);
+    let v33 = b.cmp(CmpOp::Eq, v9, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.or(v35, v37);
+    let v39 = b.or(v33, v38);
+    let v40 = b.and(v31, v39);
+    let v41 = b.not(v40);
+    let v42 = b.zext(v23, Width::new(64));
+    let v43 = b.konst(Width::new(64), 0x4);
+    let v44 = b.bin(BinOp::Add, v42, v43);
+    let v45 = b.zext(v44, Width::W128);
+    let v46 = st.domain_len(b);
+    let v47 = b.zext(v46, Width::new(64));
+    let v48 = b.zext(v47, Width::W128);
+    let v49 = b.cmp(CmpOp::Slt, v48, v45);
+    let v50 = b.or(v41, v49);
+    let s51: i128 = st.sp();
+    let s52: i128 = s51.wrapping_sub((1i128));
+    let s53: i128 = s52.wrapping_sub((1i128));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
     st.prim(
         b,
         "rl_avm2_sf32",
-        &[(s31) as u128, (s34) as u128],
-        Some(v28),
+        &[(s53) as u128, (s56) as u128],
+        Some(v50),
     );
-    let v36 = b.konst(Width::new(8), 0x3);
-    let v37 = b.cmp(CmpOp::Eq, v9, v36);
-    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
-    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
-    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
-    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
-    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
-    let v45 = b.extract(v44, 0, Width::new(32));
-    let v47 = b.extract(v10, 0, Width::new(32));
-    let v48 = b.select(v37, v45, v47);
-    let v49 = b.zext(v48, Width::new(64));
-    let v50 = b.konst(Width::new(64), 0x4);
-    let v51 = b.bin(BinOp::Add, v49, v50);
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = st.domain_len(b);
-    let v54 = b.zext(v53, Width::new(64));
-    let v55 = b.zext(v54, Width::W128);
-    let v56 = b.cmp(CmpOp::Slt, v55, v52);
-    st.range_error(b, Some(v56));
     let v60 = b.konst(Width::new(64), 0x3df0000000000000);
     let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
     let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
@@ -4191,13 +4550,13 @@ pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v90 = b.select(v75, v78, v89);
     let v91 = b.select(v72, v5, v90);
     let v92 = st.fp(b, FpOp::Convert, &[v91], 32);
-    st.domain_store(b, v48, v92, None);
+    st.domain_store(b, v23, v92, None);
     Ok(())
 }
 
 /// `Op3E`.
 ///
-/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3E;
     let w = u128::from(word);
@@ -4214,57 +4573,57 @@ pub(super) fn Op3E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s8: i128 = s7.wrapping_sub((0i128));
     let v9 = st.slot_tag(b, (s8) as i128);
     let v10 = st.slot_payload(b, (s8) as i128);
-    let v11 = b.konst(Width::new(8), 0x2);
-    let v12 = b.cmp(CmpOp::Eq, v4, v11);
-    let v13 = b.konst(Width::new(8), 0x3);
-    let v14 = b.cmp(CmpOp::Eq, v4, v13);
-    let v15 = b.konst(Width::new(8), 0x4);
-    let v16 = b.cmp(CmpOp::Eq, v4, v15);
-    let v17 = b.or(v14, v16);
-    let v18 = b.or(v12, v17);
-    let v19 = b.konst(Width::new(8), 0x2);
-    let v20 = b.cmp(CmpOp::Eq, v9, v19);
-    let v21 = b.konst(Width::new(8), 0x3);
-    let v22 = b.cmp(CmpOp::Eq, v9, v21);
-    let v23 = b.konst(Width::new(8), 0x4);
-    let v24 = b.cmp(CmpOp::Eq, v9, v23);
-    let v25 = b.or(v22, v24);
-    let v26 = b.or(v20, v25);
-    let v27 = b.and(v18, v26);
-    let v28 = b.not(v27);
-    let s29: i128 = st.sp();
-    let s30: i128 = s29.wrapping_sub((1i128));
-    let s31: i128 = s30.wrapping_sub((1i128));
-    let s32: i128 = st.sp();
-    let s33: i128 = s32.wrapping_sub((1i128));
-    let s34: i128 = s33.wrapping_sub((0i128));
+    let v11 = b.konst(Width::new(8), 0x3);
+    let v12 = b.cmp(CmpOp::Eq, v9, v11);
+    let v13 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v14 = st.fp(b, FpOp::Mul, &[v10, v13], 64);
+    let v15 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v14], 64);
+    let v16 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v17 = st.fp(b, FpOp::Mul, &[v15, v16], 64);
+    let v18 = st.fp(b, FpOp::Sub, &[v10, v17], 64);
+    let v19 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v18], 64);
+    let v20 = b.extract(v19, 0, Width::new(32));
+    let v22 = b.extract(v10, 0, Width::new(32));
+    let v23 = b.select(v12, v20, v22);
+    let v24 = b.konst(Width::new(8), 0x2);
+    let v25 = b.cmp(CmpOp::Eq, v4, v24);
+    let v26 = b.konst(Width::new(8), 0x3);
+    let v27 = b.cmp(CmpOp::Eq, v4, v26);
+    let v28 = b.konst(Width::new(8), 0x4);
+    let v29 = b.cmp(CmpOp::Eq, v4, v28);
+    let v30 = b.or(v27, v29);
+    let v31 = b.or(v25, v30);
+    let v32 = b.konst(Width::new(8), 0x2);
+    let v33 = b.cmp(CmpOp::Eq, v9, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.or(v35, v37);
+    let v39 = b.or(v33, v38);
+    let v40 = b.and(v31, v39);
+    let v41 = b.not(v40);
+    let v42 = b.zext(v23, Width::new(64));
+    let v43 = b.konst(Width::new(64), 0x8);
+    let v44 = b.bin(BinOp::Add, v42, v43);
+    let v45 = b.zext(v44, Width::W128);
+    let v46 = st.domain_len(b);
+    let v47 = b.zext(v46, Width::new(64));
+    let v48 = b.zext(v47, Width::W128);
+    let v49 = b.cmp(CmpOp::Slt, v48, v45);
+    let v50 = b.or(v41, v49);
+    let s51: i128 = st.sp();
+    let s52: i128 = s51.wrapping_sub((1i128));
+    let s53: i128 = s52.wrapping_sub((1i128));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
     st.prim(
         b,
         "rl_avm2_sf64",
-        &[(s31) as u128, (s34) as u128],
-        Some(v28),
+        &[(s53) as u128, (s56) as u128],
+        Some(v50),
     );
-    let v36 = b.konst(Width::new(8), 0x3);
-    let v37 = b.cmp(CmpOp::Eq, v9, v36);
-    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
-    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
-    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
-    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
-    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
-    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
-    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
-    let v45 = b.extract(v44, 0, Width::new(32));
-    let v47 = b.extract(v10, 0, Width::new(32));
-    let v48 = b.select(v37, v45, v47);
-    let v49 = b.zext(v48, Width::new(64));
-    let v50 = b.konst(Width::new(64), 0x8);
-    let v51 = b.bin(BinOp::Add, v49, v50);
-    let v52 = b.zext(v51, Width::W128);
-    let v53 = st.domain_len(b);
-    let v54 = b.zext(v53, Width::new(64));
-    let v55 = b.zext(v54, Width::W128);
-    let v56 = b.cmp(CmpOp::Slt, v55, v52);
-    st.range_error(b, Some(v56));
     let v60 = b.konst(Width::new(64), 0x3df0000000000000);
     let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
     let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
@@ -4286,13 +4645,13 @@ pub(super) fn Op3E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let v89 = b.select(v83, v87, v88);
     let v90 = b.select(v75, v78, v89);
     let v91 = b.select(v72, v5, v90);
-    st.domain_store(b, v48, v91, None);
+    st.domain_store(b, v23, v91, None);
     Ok(())
 }
 
 /// `Op40`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op40;
     let w = u128::from(word);
@@ -4342,13 +4701,55 @@ pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("method", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = st.scope_base();
+    let s87: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_newfunction",
+        &[(s85) as u128, (s84) as u128, (s86) as u128, (s87) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op41`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op41;
     let w = u128::from(word);
@@ -4398,13 +4799,63 @@ pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((2i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s87.wrapping_add((1i128));
+    let s89: i128 = s87.wrapping_add((2i128));
+    st.prim(
+        b,
+        "rl_avm2_call",
+        &[
+            (s87) as u128,
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op42`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op42;
     let w = u128::from(word);
@@ -4454,13 +4905,56 @@ pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_construct",
+        &[(s87) as u128, (s87) as u128, (s88) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op43`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op43;
     let w = u128::from(word);
@@ -4558,13 +5052,109 @@ pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = s168 as i128;
+    let s178: i128 = st.sp();
+    let s179: i128 = s178.wrapping_sub((1i128));
+    let s180: i128 = s179.wrapping_sub(s177);
+    let s181: i128 = s122 as i128;
+    let s182: i128 = s180.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callmethod",
+        &[
+            (s180) as u128,
+            (s180) as u128,
+            (s181) as u128,
+            (s182) as u128,
+            (s177) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op44`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op44;
     let w = u128::from(word);
@@ -4662,13 +5252,113 @@ pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = s168 as i128;
+    let s178: i128 = st.sp();
+    let s179: i128 = s178.wrapping_sub((1i128));
+    let s180: i128 = s179.wrapping_sub(s177);
+    let s181: i128 = s122 as i128;
+    let s182: i128 = s180.wrapping_add((1i128));
+    let s183: i128 = st.scope_base();
+    let s184: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_callstatic",
+        &[
+            (s180) as u128,
+            (s180) as u128,
+            (s181) as u128,
+            (s182) as u128,
+            (s177) as u128,
+            (s183) as u128,
+            (s184) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op45`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op45;
     let w = u128::from(word);
@@ -4766,13 +5456,115 @@ pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callsuper",
+        &[
+            (s182) as u128,
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op46`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op46;
     let w = u128::from(word);
@@ -4870,7 +5662,109 @@ pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callproperty",
+        &[
+            (s182) as u128,
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
@@ -4913,7 +5807,7 @@ pub(super) fn Op48(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op49`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op49;
     let w = u128::from(word);
@@ -4963,13 +5857,56 @@ pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_constructsuper",
+        &[(s87) as u128, (s88) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op4A`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4A;
     let w = u128::from(word);
@@ -5067,13 +6004,115 @@ pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_constructprop",
+        &[
+            (s182) as u128,
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op4C`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4C;
     let w = u128::from(word);
@@ -5171,13 +6210,115 @@ pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callproplex",
+        &[
+            (s182) as u128,
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op4E`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4E;
     let w = u128::from(word);
@@ -5275,13 +6416,114 @@ pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callsupervoid",
+        &[
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op4F`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4F;
     let w = u128::from(word);
@@ -5379,7 +6621,108 @@ pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
-    st.not_yet();
+    let s90: u128 = st.byte((1i128));
+    let s91: u128 = st.byte((2i128));
+    let s92: u128 = st.byte((3i128));
+    let s93: u128 = st.byte((4i128));
+    let s94: u128 = st.byte((5i128));
+    let s95: u128 = (s90 >> 7) & 0x1;
+    let s96: u128 = (s91 >> 7) & 0x1;
+    let s97: u128 = s95 & s96;
+    let s98: u128 = (s92 >> 7) & 0x1;
+    let s99: u128 = s97 & s98;
+    let s100: u128 = (s93 >> 7) & 0x1;
+    let s101: u128 = s99 & s100;
+    let s102: u128 = (s90 >> 0) & 0x7f;
+    let s103: u128 = (s91 >> 0) & 0x7f;
+    let s104: u128 = rt::shl(s103, (7i128), 32);
+    let s105: u128 = rt::sext(s95, 1, 32);
+    let s106: u128 = s104 & s105;
+    let s107: u128 = (s92 >> 0) & 0x7f;
+    let s108: u128 = rt::shl(s107, (14i128), 32);
+    let s109: u128 = rt::sext(s97, 1, 32);
+    let s110: u128 = s108 & s109;
+    let s111: u128 = (s93 >> 0) & 0x7f;
+    let s112: u128 = rt::shl(s111, (21i128), 32);
+    let s113: u128 = rt::sext(s99, 1, 32);
+    let s114: u128 = s112 & s113;
+    let s115: u128 = (s94 >> 0) & 0x7f;
+    let s116: u128 = rt::shl(s115, (28i128), 32);
+    let s117: u128 = rt::sext(s101, 1, 32);
+    let s118: u128 = s116 & s117;
+    let s119: u128 = s102 | s106;
+    let s120: u128 = s110 | s114;
+    let s121: u128 = s119 | s120;
+    let s122: u128 = s121 | s118;
+    let s123: i128 = s95 as i128;
+    let s124: i128 = (1i128).wrapping_add(s123);
+    let s125: i128 = s97 as i128;
+    let s126: i128 = s124.wrapping_add(s125);
+    let s127: i128 = s99 as i128;
+    let s128: i128 = s126.wrapping_add(s127);
+    let s129: i128 = s101 as i128;
+    let s130: i128 = s128.wrapping_add(s129);
+    let s131: i128 = (1i128).wrapping_add(s130);
+    let s132: u128 = st.byte(s131);
+    let s133: i128 = s131.wrapping_add((1i128));
+    let s134: u128 = st.byte(s133);
+    let s135: i128 = s131.wrapping_add((2i128));
+    let s136: u128 = st.byte(s135);
+    let s137: i128 = s131.wrapping_add((3i128));
+    let s138: u128 = st.byte(s137);
+    let s139: i128 = s131.wrapping_add((4i128));
+    let s140: u128 = st.byte(s139);
+    let s141: u128 = (s132 >> 7) & 0x1;
+    let s142: u128 = (s134 >> 7) & 0x1;
+    let s143: u128 = s141 & s142;
+    let s144: u128 = (s136 >> 7) & 0x1;
+    let s145: u128 = s143 & s144;
+    let s146: u128 = (s138 >> 7) & 0x1;
+    let s147: u128 = s145 & s146;
+    let s148: u128 = (s132 >> 0) & 0x7f;
+    let s149: u128 = (s134 >> 0) & 0x7f;
+    let s150: u128 = rt::shl(s149, (7i128), 32);
+    let s151: u128 = rt::sext(s141, 1, 32);
+    let s152: u128 = s150 & s151;
+    let s153: u128 = (s136 >> 0) & 0x7f;
+    let s154: u128 = rt::shl(s153, (14i128), 32);
+    let s155: u128 = rt::sext(s143, 1, 32);
+    let s156: u128 = s154 & s155;
+    let s157: u128 = (s138 >> 0) & 0x7f;
+    let s158: u128 = rt::shl(s157, (21i128), 32);
+    let s159: u128 = rt::sext(s145, 1, 32);
+    let s160: u128 = s158 & s159;
+    let s161: u128 = (s140 >> 0) & 0x7f;
+    let s162: u128 = rt::shl(s161, (28i128), 32);
+    let s163: u128 = rt::sext(s147, 1, 32);
+    let s164: u128 = s162 & s163;
+    let s165: u128 = s148 | s152;
+    let s166: u128 = s156 | s160;
+    let s167: u128 = s165 | s166;
+    let s168: u128 = s167 | s164;
+    let s177: i128 = st.name_parts(s122);
+    let s178: i128 = s168 as i128;
+    let s179: i128 = st.sp();
+    let s180: i128 = s179.wrapping_sub((1i128));
+    let s181: i128 = s180.wrapping_sub(s177);
+    let s182: i128 = s181.wrapping_sub(s178);
+    let s183: i128 = s122 as i128;
+    let s184: i128 = s182.wrapping_add((1i128));
+    let s185: i128 = s184.wrapping_add(s177);
+    let s186: i128 = s182.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_callpropvoid",
+        &[
+            (s182) as u128,
+            (s183) as u128,
+            (s186) as u128,
+            (s177) as u128,
+            (s185) as u128,
+            (s178) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
@@ -5544,7 +6887,7 @@ pub(super) fn Op52(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op53`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op53;
     let w = u128::from(word);
@@ -5594,13 +6937,56 @@ pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_applytype",
+        &[(s87) as u128, (s87) as u128, (s88) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op55`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op55;
     let w = u128::from(word);
@@ -5650,13 +7036,55 @@ pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = (2i128).wrapping_mul(s84);
+    let s87: i128 = s85.wrapping_sub(s86);
+    st.prim(
+        b,
+        "rl_avm2_newobject",
+        &[(s87) as u128, (s87) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op56`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op56;
     let w = u128::from(word);
@@ -5706,26 +7134,68 @@ pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub(s84);
+    st.prim(
+        b,
+        "rl_avm2_newarray",
+        &[(s86) as u128, (s86) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op57`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op57(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op57;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("newactivation");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    st.prim(b, "rl_avm2_newactivation", &[(s1) as u128], None);
     Ok(())
 }
 
 /// `Op58`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op58;
     let w = u128::from(word);
@@ -5775,13 +7245,66 @@ pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("class", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    let s91: i128 = st.scope_base();
+    let s92: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_newclass",
+        &[
+            (s87) as u128,
+            (s90) as u128,
+            (s84) as u128,
+            (s91) as u128,
+            (s92) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op59`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op59;
     let w = u128::from(word);
@@ -5831,13 +7354,63 @@ pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_getdescendants",
+        &[
+            (s87) as u128,
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op5A`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5A;
     let w = u128::from(word);
@@ -5887,13 +7460,48 @@ pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("exception", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    st.prim(b, "rl_avm2_newcatch", &[(s85) as u128, (s84) as u128], None);
     Ok(())
 }
 
 /// `Op5D`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5D;
     let w = u128::from(word);
@@ -5943,13 +7551,64 @@ pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.name_parts(s75);
+    let s86: i128 = st.sp();
+    let s87: i128 = s86.wrapping_sub(s85);
+    let s88: i128 = st.scope_base();
+    let s89: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_findpropstrict",
+        &[
+            (s87) as u128,
+            (s84) as u128,
+            (s87) as u128,
+            (s85) as u128,
+            (s88) as u128,
+            (s89) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op5E`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5E;
     let w = u128::from(word);
@@ -5999,13 +7658,64 @@ pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.name_parts(s75);
+    let s86: i128 = st.sp();
+    let s87: i128 = s86.wrapping_sub(s85);
+    let s88: i128 = st.scope_base();
+    let s89: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_findproperty",
+        &[
+            (s87) as u128,
+            (s84) as u128,
+            (s87) as u128,
+            (s85) as u128,
+            (s88) as u128,
+            (s89) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op5F`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5F;
     let w = u128::from(word);
@@ -6055,13 +7765,48 @@ pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s88: i128 = st.sp();
+    st.prim(b, "rl_avm2_finddef", &[(s88) as u128, (s84) as u128], None);
     Ok(())
 }
 
 /// `Op60`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op60(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op60;
     let w = u128::from(word);
@@ -6111,13 +7856,55 @@ pub(super) fn Op60(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s88: i128 = st.sp();
+    let s89: i128 = st.scope_base();
+    let s90: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_getlex",
+        &[(s88) as u128, (s84) as u128, (s89) as u128, (s90) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op61`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op61;
     let w = u128::from(word);
@@ -6167,7 +7954,60 @@ pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((2i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    let s90: i128 = st.sp();
+    let s91: i128 = s90.wrapping_sub((1i128));
+    let s92: i128 = s91.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_setproperty",
+        &[
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+            (s92) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
@@ -6363,20 +8203,28 @@ pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op64`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op64(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op64;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("getglobalscope");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = st.scope_base();
+    let s3: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_getglobalscope",
+        &[(s1) as u128, (s2) as u128, (s3) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op65`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op65(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op65;
     let w = u128::from(word);
@@ -6385,13 +8233,23 @@ pub(super) fn Op65(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s1: u128 = st.byte((1i128));
     st.arg("scope", (s1) as u128);
     st.length((2i128) as i128);
-    st.not_yet();
+    let s2: u128 = st.byte((1i128));
+    let s3: i128 = s2 as i128;
+    let s4: i128 = st.scope_base();
+    let s5: i128 = s4.wrapping_add(s3);
+    let v6 = st.slot_tag(b, (s5) as i128);
+    let v7 = st.slot_payload(b, (s5) as i128);
+    let v8 = b.konst(Width::new(8), 0x7f);
+    let v9 = b.bin(BinOp::And, v6, v8);
+    let s10: i128 = st.sp();
+    st.set_tag(b, (s10) as i128, v9, None);
+    st.set_payload(b, (s10) as i128, v7, None);
     Ok(())
 }
 
 /// `Op66`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op66(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op66;
     let w = u128::from(word);
@@ -6441,13 +8299,63 @@ pub(super) fn Op66(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_getproperty",
+        &[
+            (s87) as u128,
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op67`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op67;
     let w = u128::from(word);
@@ -6497,13 +8405,53 @@ pub(super) fn Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("scope", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    st.prim(
+        b,
+        "rl_avm2_getouterscope",
+        &[(s85) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op68`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op68;
     let w = u128::from(word);
@@ -6553,13 +8501,66 @@ pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((2i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    let s90: i128 = st.sp();
+    let s91: i128 = s90.wrapping_sub((1i128));
+    let s92: i128 = s91.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_initproperty",
+        &[
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+            (s92) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op6A`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6A;
     let w = u128::from(word);
@@ -6609,13 +8610,63 @@ pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.name_parts(s75);
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub(s84);
+    let s88: i128 = s75 as i128;
+    let s89: i128 = s87.wrapping_add((1i128));
+    st.prim(
+        b,
+        "rl_avm2_deleteproperty",
+        &[
+            (s87) as u128,
+            (s87) as u128,
+            (s88) as u128,
+            (s89) as u128,
+            (s84) as u128,
+        ],
+        None,
+    );
     Ok(())
 }
 
 /// `Op6C`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op6C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6C;
     let w = u128::from(word);
@@ -6665,13 +8716,58 @@ pub(super) fn Op6C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_getslot",
+        &[(s87) as u128, (s90) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op6D`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6D;
     let w = u128::from(word);
@@ -6721,13 +8817,58 @@ pub(super) fn Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((1i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_setslot",
+        &[(s87) as u128, (s84) as u128, (s90) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op6E`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6E;
     let w = u128::from(word);
@@ -6777,13 +8918,55 @@ pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = st.scope_base();
+    let s87: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_getglobalslot",
+        &[(s85) as u128, (s84) as u128, (s86) as u128, (s87) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op6F`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6F;
     let w = u128::from(word);
@@ -6833,46 +9016,135 @@ pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.scope_base();
+    let s89: i128 = st.scope_depth();
+    st.prim(
+        b,
+        "rl_avm2_setglobalslot",
+        &[(s84) as u128, (s87) as u128, (s88) as u128, (s89) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op70`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op70;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_s");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x5);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.not(v7);
+    let s9: i128 = st.sp();
+    let s10: i128 = s9.wrapping_sub((1i128));
+    let s11: i128 = s10.wrapping_sub((0i128));
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_convert_s",
+        &[(s11) as u128, (s14) as u128],
+        Some(v8),
+    );
+    let s16: i128 = st.sp();
+    let s17: i128 = s16.wrapping_sub((1i128));
+    let s18: i128 = s17.wrapping_sub((0i128));
+    let v19 = b.konst(Width::new(8), 0x0);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(8), 0x1);
+    let v22 = b.cmp(CmpOp::Eq, v4, v21);
+    let v23 = b.or(v20, v22);
+    let v25 = b.konst(Width::new(8), 0x1);
+    let v26 = b.select(v23, v25, v4);
+    let v27 = b.konst(Width::new(64), 0x0);
+    let v28 = b.select(v23, v27, v5);
+    st.set_tag(b, (s18) as i128, v26, None);
+    st.set_payload(b, (s18) as i128, v28, None);
     Ok(())
 }
 
 /// `Op71`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op71;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("esc_xelem");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_esc_xelem", &[(s3) as u128, (s6) as u128], None);
     Ok(())
 }
 
 /// `Op72`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op72;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("esc_xattr");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_esc_xattr", &[(s3) as u128, (s6) as u128], None);
     Ok(())
 }
 
@@ -7111,33 +9383,65 @@ pub(super) fn Op76(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op77`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op77;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_o");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x0);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x1);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.or(v7, v9);
+    let s11: i128 = st.sp();
+    let s12: i128 = s11.wrapping_sub((1i128));
+    let s13: i128 = s12.wrapping_sub((0i128));
+    let s14: i128 = st.sp();
+    let s15: i128 = s14.wrapping_sub((1i128));
+    let s16: i128 = s15.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_convert_o",
+        &[(s13) as u128, (s16) as u128],
+        Some(v10),
+    );
     Ok(())
 }
 
 /// `Op78`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op78;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("checkfilter");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_checkfilter",
+        &[(s3) as u128, (s6) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op80`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op80;
     let w = u128::from(word);
@@ -7187,7 +9491,52 @@ pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_coerce",
+        &[(s87) as u128, (s90) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
@@ -7260,14 +9609,13 @@ pub(super) fn Op81(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op82`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: DECODE.
 pub(super) fn Op82(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op82;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_a");
     st.length((1i128) as i128);
-    st.not_yet();
     Ok(())
 }
 
@@ -7381,20 +9729,59 @@ pub(super) fn Op84(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op85`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op85(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op85;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_s");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x5);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x0);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x1);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    let s18: i128 = st.sp();
+    let s19: i128 = s18.wrapping_sub((1i128));
+    let s20: i128 = s19.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_coerce_s",
+        &[(s17) as u128, (s20) as u128],
+        Some(v14),
+    );
+    let s22: i128 = st.sp();
+    let s23: i128 = s22.wrapping_sub((1i128));
+    let s24: i128 = s23.wrapping_sub((0i128));
+    let v25 = b.konst(Width::new(8), 0x0);
+    let v26 = b.cmp(CmpOp::Eq, v4, v25);
+    let v27 = b.konst(Width::new(8), 0x1);
+    let v28 = b.cmp(CmpOp::Eq, v4, v27);
+    let v29 = b.or(v26, v28);
+    let v31 = b.konst(Width::new(8), 0x1);
+    let v32 = b.select(v29, v31, v4);
+    let v33 = b.konst(Width::new(64), 0x0);
+    let v34 = b.select(v29, v33, v5);
+    st.set_tag(b, (s24) as i128, v32, None);
+    st.set_payload(b, (s24) as i128, v34, None);
     Ok(())
 }
 
 /// `Op86`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op86;
     let w = u128::from(word);
@@ -7444,20 +9831,79 @@ pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_astype",
+        &[(s87) as u128, (s90) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op87`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op87(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op87;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("astypelate");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_astypelate",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
@@ -7521,14 +9967,29 @@ pub(super) fn Op88(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op89`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op89(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op89;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_o");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = b.konst(Width::new(8), 0x0);
+    let v10 = b.cmp(CmpOp::Eq, v4, v9);
+    let v12 = b.konst(Width::new(8), 0x1);
+    let v13 = b.select(v10, v12, v4);
+    let v14 = b.konst(Width::new(64), 0x0);
+    let v15 = b.select(v10, v14, v5);
+    st.set_tag(b, (s8) as i128, v13, None);
+    st.set_payload(b, (s8) as i128, v15, None);
     Ok(())
 }
 
@@ -7965,14 +10426,20 @@ pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op95`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op95(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op95;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("typeof");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_typeof", &[(s3) as u128, (s6) as u128], None);
     Ok(())
 }
 
@@ -9920,20 +12387,34 @@ pub(super) fn OpB0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `OpB1`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn OpB1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("instanceof");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_instanceof",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `OpB2`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB2;
     let w = u128::from(word);
@@ -9983,33 +12464,106 @@ pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let s88: i128 = st.sp();
+    let s89: i128 = s88.wrapping_sub((1i128));
+    let s90: i128 = s89.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_istype",
+        &[(s87) as u128, (s90) as u128, (s84) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `OpB3`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn OpB3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("istypelate");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_istypelate",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `OpB4`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn OpB4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("in");
     st.length((1i128) as i128);
-    st.not_yet();
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let s4: i128 = st.sp();
+    let s5: i128 = s4.wrapping_sub((1i128));
+    let s6: i128 = s5.wrapping_sub((1i128));
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_in",
+        &[(s3) as u128, (s6) as u128, (s9) as u128],
+        None,
+    );
     Ok(())
 }
 
@@ -10816,7 +13370,7 @@ pub(super) fn OpD7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `OpEF`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE.
 pub(super) fn OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpEF;
     let w = u128::from(word);
@@ -10919,13 +13473,12 @@ pub(super) fn OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s91: i128 = (3i128).wrapping_add(s42);
     let s92: i128 = s91.wrapping_add(s90);
     st.length((s92) as i128);
-    st.not_yet();
     Ok(())
 }
 
 /// `OpF0`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE.
 pub(super) fn OpF0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF0;
     let w = u128::from(word);
@@ -10975,13 +13528,12 @@ pub(super) fn OpF0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("line", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
     Ok(())
 }
 
 /// `OpF1`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE.
 pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF1;
     let w = u128::from(word);
@@ -11031,13 +13583,12 @@ pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("string", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
     Ok(())
 }
 
 /// `OpF2`.
 ///
-/// Cut: CODE, CTRL, DECODE.
+/// Cut: CODE, DECODE.
 pub(super) fn OpF2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF2;
     let w = u128::from(word);
@@ -11087,20 +13638,18 @@ pub(super) fn OpF2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("line", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
-    st.not_yet();
     Ok(())
 }
 
 /// `OpF3`.
 ///
-/// Cut: CTRL, DECODE.
+/// Cut: DECODE.
 pub(super) fn OpF3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("timestamp");
     st.length((1i128) as i128);
-    st.not_yet();
     Ok(())
 }
 
