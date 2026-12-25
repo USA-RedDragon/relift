@@ -1,0 +1,25 @@
+[package]
+name = "relift-cpu-s1c88"
+description = "Epson S1C88 decoder, lifter to `relift-ir` over the templates generated from the S1C88 Sail model (the base, 0xCE and 0xCF pages, the exception entries, the code banks and the clock of every bus access) and the `Frontend` for the C emitter; no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

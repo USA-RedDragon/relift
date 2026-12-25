@@ -80,6 +80,9 @@
     "MAME · MCS-48": {
       "cpus/mcs48/NOTICE-mame": "43c6821a342d93c0fecd70ec84508cc068bd0afb44918375e33fe54bebc63222"
     },
+    "MAME · S1C88": {
+      "cpus/s1c88/NOTICE-mame": "7de40478a6d337c7108c8f958686732c6b8bd6f37ece38ad3875109e55c0f4c9"
+    },
     "RetroMul · Allegrex VFPU function-unit coefficients": {
       "cpus/mips/NOTICE-retromul": "33d5b89ee4684682e2c11fd62c5a9d279e0e3bbec6f91cadd775746bfb4ce134"
     },

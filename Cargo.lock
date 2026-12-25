@@ -2253,6 +2253,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-s1c88"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-s1c88-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-s1c88",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-sh"
 version = "0.0.0"
 dependencies = [

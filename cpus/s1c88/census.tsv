@@ -1,0 +1,6 @@
+# title: S1C88 opcode bytes per page (the prefixes 0xCE and 0xCF are not opcodes), and how many are defined and lift; S1C88 is all three pages, the profile of a guest area
+# profile	lifting	defined
+S1C88	608	766
+Base	252	254
+Ce	222	256
+Cf	134	256

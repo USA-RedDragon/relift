@@ -5,7 +5,7 @@
 # cpus: S1C88
 area	kind	table	groups
 Cartridge image	formats	formats	*
-S1C88 instructions	cpu	-	-
+S1C88 instructions	cpu	census:cpus/s1c88/census.tsv	S1C88
 Graphics: PRC and LCD controller	gpu	-	-
 Audio: timer 3 PWM speaker	audio	-	-
 Input: keys and shock sensor	input	-	-

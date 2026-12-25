@@ -2041,6 +2041,56 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+===== MAME · S1C88 =====
+License: BSD-3-Clause
+Link: MAME source | https://github.com/mamedev/mame
+Source in relift: cpus/s1c88/NOTICE-mame
+
+MAME-derived S1C88 CPU components
+
+sail/s1c88.sail identifies MAME's minx core (src/devices/cpu/minx) as the
+source of the ported opcode map and operand order of the S1C88 pages; the
+semantics, flag rules and clock counts follow the Epson S1C88 Core CPU
+Manual where the two differ (cpus/s1c88/README.md lists the places). The
+generated implementation is src/lift/generated.rs. check/oracle/minx builds
+the unmodified minx files of the same revision into the oracle the model
+is checked against; MAME's source is not vendored.
+Upstream project: https://github.com/mamedev/mame
+Upstream revision: 6065dea60b64442a9a64076c61c2093893e6d400
+This supplements, and does not replace, existing model/source attribution.
+
+The license of the minx files (SPDX BSD-3-Clause, copyright-holders Wilbert
+Pol) follows:
+
+Copyright (c) Wilbert Pol
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
+THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
+PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ===== RetroMul · Allegrex VFPU function-unit coefficients =====
 License: MIT
 Link: RetroMul source | https://github.com/HemulGM/RetroMul/tree/78c486ae50199291d2df7fd4b4749828791996c0

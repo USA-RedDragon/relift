@@ -45,6 +45,7 @@ cpus/rsp	n64	RSP instructions
 cpus/sh	saturn	Master SH-2 instructions	
 cpus/sh	saturn	Slave SH-2 instructions	
 cpus/rtcode	-		the runtime-code CPU used by tests and the interpreter, not a guest CPU
+cpus/s1c88	pokemini	S1C88 instructions	
 cpus/sm83	gb	Hardware: CPU, timers, DMA, serial, SGB	
 cpus/sm83	gb	SM83 opcodes	
 cpus/spu	ps3	CPU: SPU and PPU	
