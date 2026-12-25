@@ -863,6 +863,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_getpriority: id = NR_getpriority; break;
     case X64_setpriority: id = NR_setpriority; break;
     case X64_waitid: id = NR_waitid; break;
+    case X64_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case X64_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
+    case X64_pidfd_send_signal: id = NR_pidfd_send_signal; break;
     case X64_personality: id = NR_personality; break;
     case X64_restart_syscall: id = NR_restart_syscall; break;
     case X64_sched_setparam: id = NR_sched_setparam; break;

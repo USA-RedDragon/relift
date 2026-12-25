@@ -964,6 +964,16 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_setpriority: id = NR_setpriority; break;
     case I386_nice: id = NR_nice; break;
     case I386_waitid: id = NR_waitid; break;
+    case I386_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case I386_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
+    case I386_pidfd_send_signal: id = NR_pidfd_send_signal; break;
+    case I386_signal:
+    case I386_sigaction:
+    case I386_sgetmask:
+    case I386_ssetmask:
+    case I386_sigsuspend:
+    case I386_sigpending:
+    case I386_sigprocmask: return lx_i386_sig(c, mem, nr, a);
     case I386_personality: id = NR_personality; break;
     case I386_restart_syscall: id = NR_restart_syscall; break;
     case I386_sched_setparam: id = NR_sched_setparam; break;

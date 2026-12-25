@@ -22,6 +22,9 @@ enum rl_linux_nr_proc {
     NR_setresgid = 149,
     NR_getgroups = 158,
     NR_setgroups = 159,
+    NR_rt_sigqueueinfo = 138,
+    NR_rt_tgsigqueueinfo = 240,
+    NR_pidfd_send_signal = 424,
     NR_personality = 92,
     NR_waitid = 95,
     NR_restart_syscall = 128,
@@ -57,6 +60,9 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_rt_sigqueueinfo = 129,
+    X64_rt_tgsigqueueinfo = 297,
+    X64_pidfd_send_signal = 424,
     X64_personality = 135,
     X64_restart_syscall = 219,
     X64_waitid = 247,
@@ -103,6 +109,16 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_signal = 48,
+    I386_sigaction = 67,
+    I386_sgetmask = 68,
+    I386_ssetmask = 69,
+    I386_sigsuspend = 72,
+    I386_sigpending = 73,
+    I386_sigprocmask = 126,
+    I386_rt_sigqueueinfo = 178,
+    I386_rt_tgsigqueueinfo = 335,
+    I386_pidfd_send_signal = 424,
     I386_restart_syscall = 0,
     I386_personality = 136,
     I386_waitid = 284,
@@ -192,6 +208,19 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_sig.c by id, or NULL. */
+lx_px_fn *lx_sig_call(uint32_t nr);
+/** @brief The i386 calls on the old 32-bit signal set (signal, sigaction, sgetmask, ssetmask, sigsuspend, sigpending, sigprocmask), by i386 number. */
+int64_t lx_i386_sig(struct rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6]);
+/** @brief A pidfd names a thread, not its process (PIDFD_THREAD). */
+#define LX_PIDFD_THREAD 1u
+/**
+ * @brief The pid a guest pidfd descriptor names, set by the file system
+ * calls that make pidfds: the pid and LX_PIDFD_THREAD in *flags for a
+ * thread's pidfd, or -EBADF for a descriptor that is no pidfd. NULL while
+ * no pidfd can exist, which pidfd_send_signal answers with EBADF.
+ */
+extern int32_t (*lx_pidfd_lookup)(int fd, uint32_t *flags);
 /** @brief The handlers of sys_wait.c by id, or NULL. */
 lx_px_fn *lx_wait_call(uint32_t nr);
 /** @brief The process's personality (PER_* and its flags): READ_IMPLIES_EXEC for a program that asks for an executable stack until personality(2) sets it. */

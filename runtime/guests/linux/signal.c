@@ -482,6 +482,27 @@ static int lx_signal_deliver_from(rl_ctx *c, uint8_t *mem)
     return RL_OK;
 }
 
+int64_t lx_sigaction_swap(int sig, const lx_sigaction *n, lx_sigaction *old)
+{
+    if (sig < 1 || sig > L_NSIG)
+        return -L_EINVAL;
+    if (n && (sig == L_SIGKILL || sig == L_SIGSTOP))
+        return -L_EINVAL;
+    if (old)
+        *old = lx.sig[sig];
+    if (!n)
+        return 0;
+    lx_sigaction v = *n;
+    v.mask &= ~unblockable();
+    lx.sig[sig] = v;
+    if (v.handler == L_SIG_IGN || (v.handler == L_SIG_DFL && default_ignores(sig))) {
+        lx_cur()->pending[sig].queued = false;
+        lx_pending_sig gone;
+        take_shared(sig, &gone);
+    }
+    return 0;
+}
+
 static int64_t sys_rt_sigaction(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -491,31 +512,19 @@ static int64_t sys_rt_sigaction(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (a[1] && (sig == L_SIGKILL || sig == L_SIGSTOP))
         return -L_EINVAL;
-    lx_sigaction old = lx.sig[sig];
+    lx_sigaction old = lx.sig[sig], n;
     if (a[1]) {
         uint64_t k[4];
         if (!lx_get_sigaction(a[1], k))
             return -L_EFAULT;
-        lx_sigaction n = { .handler = k[0], .flags = k[1], .restorer = k[2], .mask = k[3] & ~unblockable() };
-        if (a[2]) {
-            uint64_t o[4] = { old.handler, old.flags, old.restorer, old.mask };
-            if (!lx_put_sigaction(a[2], o))
-                return -L_EFAULT;
-        }
-        lx.sig[sig] = n;
-        if (n.handler == L_SIG_IGN || (n.handler == L_SIG_DFL && default_ignores(sig))) {
-            lx_cur()->pending[sig].queued = false;
-            lx_pending_sig gone;
-            take_shared(sig, &gone);
-        }
-        return 0;
+        n = (lx_sigaction){ .handler = k[0], .flags = k[1], .restorer = k[2], .mask = k[3] };
     }
     if (a[2]) {
         uint64_t o[4] = { old.handler, old.flags, old.restorer, old.mask };
         if (!lx_put_sigaction(a[2], o))
             return -L_EFAULT;
     }
-    return 0;
+    return a[1] ? lx_sigaction_swap(sig, &n, NULL) : 0;
 }
 
 static int64_t sys_rt_sigprocmask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -549,17 +558,24 @@ static int64_t sys_rt_sigprocmask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return 0;
 }
 
+uint64_t lx_signal_pending_set(void)
+{
+    uint64_t set = 0;
+    for (int s = 1; s <= L_NSIG; s++)
+        if (queued_for(lx_cur(), s) && (lx_cur()->blocked & bit(s)))
+            set |= bit(s);
+    return set;
+}
+
+void lx_signal_set_blocked(uint64_t set) { lx_cur()->blocked = set & ~unblockable(); }
+
 static int64_t sys_rt_sigpending(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     if (a[1] != L_SIGSET_BYTES)
         return -L_EINVAL;
-    uint64_t set = 0;
-    for (int s = 1; s <= L_NSIG; s++)
-        if (queued_for(lx_cur(), s) && (lx_cur()->blocked & bit(s)))
-            set |= bit(s);
-    return lx_put_sigset(a[0], set) ? 0 : -L_EFAULT;
+    return lx_put_sigset(a[0], lx_signal_pending_set()) ? 0 : -L_EFAULT;
 }
 
 static int64_t sys_sigaltstack(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -602,7 +618,7 @@ static int64_t send_to(lx_thread *t, int sig, int32_t code)
     return 0;
 }
 
-static lx_thread *find_thread(int32_t tid)
+lx_thread *lx_signal_find_thread(int32_t tid)
 {
     lx_thread *found = NULL;
     lx_mutex_lock(&lx_big);
@@ -641,7 +657,7 @@ static int64_t sys_tkill(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     if ((int32_t)a[0] <= 0)
         return -L_EINVAL;
-    lx_thread *t = find_thread((int32_t)a[0]);
+    lx_thread *t = lx_signal_find_thread((int32_t)a[0]);
     return t ? send_to(t, (int)a[1], L_SI_TKILL) : -L_ESRCH;
 }
 
@@ -653,7 +669,7 @@ static int64_t sys_tgkill(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if ((int32_t)a[0] != lx.pid)
         return -L_ESRCH;
-    lx_thread *t = find_thread((int32_t)a[1]);
+    lx_thread *t = lx_signal_find_thread((int32_t)a[1]);
     return t ? send_to(t, (int)a[2], L_SI_TKILL) : -L_ESRCH;
 }
 
@@ -693,12 +709,16 @@ static int64_t sys_rt_sigtimedwait(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 static int64_t sys_rt_sigsuspend(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
-    (void)c;
     if (a[1] != L_SIGSET_BYTES)
         return -L_EINVAL;
     uint64_t set;
     if (!lx_get_sigset(a[0], &set))
         return -L_EFAULT;
+    return lx_sigsuspend_mask(c, mem, set);
+}
+
+int64_t lx_sigsuspend_mask(rl_ctx *c, uint8_t *mem, uint64_t set)
+{
     uint64_t old = lx_cur()->blocked;
     lx_cur()->blocked = set & ~unblockable();
     while (lx_wait(-1, 0, -1) != -L_EINTR) {

@@ -436,6 +436,16 @@ int64_t lx_signal_wait_in(uint64_t mask, int64_t timeout_ns);
 void lx_signal_post_info(lx_thread *t, int sig, const uint8_t info[L_SIGINFO_BYTES]);
 /** @brief The guest siginfo of a pending signal p of number sig, in the guest's layout and byte order. */
 void lx_pending_siginfo(const lx_pending_sig *p, int sig, uint8_t info[L_SIGINFO_BYTES]);
+/** @brief sigaction for signal sig: new disposition n (NULL keeps it; its mask loses SIGKILL and SIGSTOP), the old one into old (may be NULL). 0, or -EINVAL for a bad signal or a change of SIGKILL or SIGSTOP. */
+int64_t lx_sigaction_swap(int sig, const lx_sigaction *n, lx_sigaction *old);
+/** @brief sigsuspend with blocked set set: waits for a signal, delivers it and returns -EINTR (or LX_PENDING when the process ends). */
+int64_t lx_sigsuspend_mask(rl_ctx *c, uint8_t *mem, uint64_t set);
+/** @brief The signals pending for the calling thread (its own or the process's) that it blocks, as rt_sigpending reports them. */
+uint64_t lx_signal_pending_set(void);
+/** @brief Makes the calling thread's blocked set set, without SIGKILL and SIGSTOP. */
+void lx_signal_set_blocked(uint64_t set);
+/** @brief The guest thread with thread id tid, or NULL. */
+lx_thread *lx_signal_find_thread(int32_t tid);
 /** @brief In a forked child: the process's queued signals are not inherited. */
 void lx_signal_fork_child(void);
 /** @brief Sets the signals' initial state. */
