@@ -14,7 +14,7 @@ use std::ffi::CString;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 /// The version of this ABI; `rlpc.h`'s `RLPC_ABI` must equal it.
-pub const ABI: u32 = 2;
+pub const ABI: u32 = 3;
 
 const _: () = assert!(VERTEX_FLOATS == 64, "RLPC_VERTEX_FLOATS");
 const _: () = assert!(relift_gpu_pica::frag::DATA_BINDING == 0, "RLPC_BIND_FRAG");
@@ -24,6 +24,43 @@ const _: () = assert!(
     relift_gpu_pica::translate::UNIFORM_BINDING == 6,
     "RLPC_BIND_VERT"
 );
+const _: () = assert!(
+    relift_gpu_pica::translate::IN_BINDING == 7,
+    "RLPC_BIND_GS_IN"
+);
+const _: () = assert!(
+    relift_gpu_pica::translate::OUT_BINDING == 8,
+    "RLPC_BIND_GS_OUT"
+);
+const _: () = assert!(
+    relift_gpu_pica::translate::GATHER_BINDING == 9,
+    "RLPC_BIND_GS_GATHER"
+);
+const _: () = assert!(
+    relift_gpu_pica::translate::RECORD_WORDS == 64,
+    "RLPC_RECORD_WORDS"
+);
+const _: () = assert!(
+    relift_gpu_pica::translate::DISPATCH_ROW == 65535,
+    "RLPC_DISPATCH_ROW"
+);
+
+/// `rlpc_geometry`.
+#[repr(C)]
+pub struct RlpcGeometry {
+    pub vs_key: u64,
+    pub gs_key: u64,
+    pub vs: *const u32,
+    pub vs_words: usize,
+    pub gs: *const u32,
+    pub gs_words: usize,
+    pub uniforms: *const u32,
+    pub uniform_words: u32,
+    pub gather: *const u32,
+    pub gather_words: u32,
+    pub invocations: u32,
+    pub capacity: u32,
+}
 
 /// `rlpc_read_fn`.
 pub type ReadFn = Option<unsafe extern "C" fn(*mut c_void, u32, u32) -> *const u8>;
@@ -110,6 +147,7 @@ pub struct RlpcDraw {
     pub scissor: [u32; 4],
     pub cull: u32,
     pub target: RlpcTarget,
+    pub geometry: *const RlpcGeometry,
 }
 
 /// `rlpc_sink`.
@@ -215,6 +253,20 @@ fn deliver(sink: &RlpcSink, d: &Draw) {
         stencil_reference: v.stencil.reference,
     };
     let t = &d.target;
+    let geo = d.geometry.as_ref().map(|g| RlpcGeometry {
+        vs_key: g.vs_key,
+        gs_key: g.gs_key,
+        vs: g.vs.as_ptr(),
+        vs_words: g.vs.len(),
+        gs: g.gs.as_ptr(),
+        gs_words: g.gs.len(),
+        uniforms: g.uniforms.as_ptr(),
+        uniform_words: g.uniforms.len() as u32,
+        gather: g.gather.as_ptr(),
+        gather_words: g.gather.len() as u32,
+        invocations: g.invocations,
+        capacity: g.capacity,
+    });
     let draw = RlpcDraw {
         vs_key: d.vs_key,
         fs_key: d.fs_key,
@@ -247,6 +299,9 @@ fn deliver(sink: &RlpcSink, d: &Draw) {
             color_format: t.color_format,
             depth_format: t.depth_format,
         },
+        geometry: geo
+            .as_ref()
+            .map_or(core::ptr::null(), |g| g as *const RlpcGeometry),
     };
     unsafe { f(sink.user, &draw) };
 }
@@ -534,22 +589,74 @@ mod tests {
         unsafe { *user.cast::<u32>() += 1 };
     }
 
+    unsafe extern "C" fn count_draw(user: *mut c_void, d: *const RlpcDraw) {
+        let d = unsafe { &*d };
+        assert!(!d.geometry.is_null(), "a geometry draw carries its passes");
+        let g = unsafe { &*d.geometry };
+        assert!(g.invocations > 0 && g.capacity > 0 && g.gs_words > 0 && g.vs_words > 0);
+        assert_eq!((d.vertex_count, g.invocations, g.capacity), (2, 2, 1));
+        unsafe { *user.cast::<u32>() += 1 };
+    }
+
+    unsafe extern "C" fn read_zero(_: *mut c_void, _: u32, len: u32) -> *const u8 {
+        static ZERO: [u8; 4096] = [0; 4096];
+        if len as usize <= ZERO.len() {
+            ZERO.as_ptr()
+        } else {
+            core::ptr::null()
+        }
+    }
+
     #[test]
-    fn a_geometry_shader_draw_is_a_stop_report() {
-        let mut stops = 0u32;
+    fn a_geometry_shader_draw_hands_over_its_passes() {
+        let mut n = 0u32;
         let sink = RlpcSink {
-            user: (&raw mut stops).cast(),
-            draw: None,
+            user: (&raw mut n).cast(),
+            draw: Some(count_draw),
             flush: None,
             stop: Some(count_stop),
         };
-        let g = unsafe { rlpc_new(None, core::ptr::null_mut(), &sink) };
-        let list = [2u32, 0x000F_0229, 0, 0x000F_022E];
+        let g = unsafe { rlpc_new(Some(read_zero), core::ptr::null_mut(), &sink) };
+        let mov = 0x13u32 << 26;
+        let list = [
+            2u32,
+            0x000F_0229,
+            1,
+            0x000F_0244,
+            0,
+            0x000F_029B,
+            mov,
+            0x003F_029C,
+            0x2b << 26 | 2 << 24 | 1 << 23,
+            0x2a << 26,
+            0x22 << 26,
+            0,
+            0,
+            0x000F_02A5,
+            0x36f,
+            0x000F_02A6,
+            1,
+            0x000F_028D,
+            1,
+            0x000F_02BD,
+            0x0800_0000,
+            0x000F_0289,
+            1,
+            0x000F_004F,
+            0x0302_0100,
+            0x000F_0050,
+            3 << 8,
+            0x000F_025E,
+            2,
+            0x000F_0228,
+            1,
+            0x000F_022E,
+        ];
         unsafe {
             rlpc_run(g, list.as_ptr(), list.len());
-            assert_eq!(rlpc_draws(g), 0);
+            assert_eq!(rlpc_draws(g), 1);
             rlpc_free(g);
         }
-        assert_eq!(stops, 1);
+        assert_eq!(n, 1);
     }
 }

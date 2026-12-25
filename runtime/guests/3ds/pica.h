@@ -51,7 +51,7 @@ void ctr_pica_stop(void);
 
 /** @brief Counters for tests and logs. */
 typedef struct ctr_pica_stats {
-    uint64_t lists, draws, triangles, stops, pipelines, textures, writebacks;
+    uint64_t lists, draws, triangles, stops, pipelines, textures, writebacks, geometry;
 } ctr_pica_stats;
 void ctr_pica_get_stats(ctr_pica_stats *s);
 

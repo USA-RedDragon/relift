@@ -11,6 +11,11 @@
  * Window coordinates are the guest buffer's: row y of the image is row y of the tiled buffer, and the viewport is
  * the guest's. Culling: GPUREG_FACECULLING_CONFIG 1 culls triangles counter-clockwise in those coordinates read
  * with y up, which is Vulkan's clockwise (assumed from libctru's GPU_CULL_FRONT_CCW).
+ *
+ * A draw with a geometry stage (rlpc_geometry) runs two compute passes outside the render pass first: the vertex
+ * program over the draw's vertices into records, then the geometry program over the records into a zeroed
+ * triangle list in the device-local geometry buffer, which the draw binds as its vertex buffer. Compute pipelines
+ * are kept by program key.
  */
 #include "pica.h"
 #include "ctr.h"
@@ -32,6 +37,11 @@
 #define STAGE (16u << 20)
 #define SETS 4096
 #define ALIGN 256u
+#define GEO (48u << 20)
+#define MAX_COMPUTE 128
+#define STAGE_VERTEX_INPUT 0x4u
+#define ACCESS_VERTEX_ATTRIBUTE_READ 0x4u
+#define ACCESS_UNIFORM_READ 0x8u
 
 #define ST_FORMAT_PROPERTIES 0
 #define FORMAT_D24S8 129
@@ -73,8 +83,10 @@ typedef struct pica {
     int32_t depth_format;
     rlvk_handle rp, dsl, layout, dpool, cpool, cmd, fence;
     rlvk_handle samplers[64];
-    rlvk_buf arena, stage, rb;
-    size_t arena_used, stage_used;
+    rlvk_buf arena, stage, rb, geo;
+    size_t arena_used, stage_used, geo_used;
+    pipe computes[MAX_COMPUTE];
+    uint32_t ncomputes;
     uint32_t sets_used;
     bool recording;
     target targets[MAX_TARGETS];
@@ -320,7 +332,7 @@ static bool submit(void)
     d->vkResetFences(d->device, 1, &g->fence);
     d->vkResetCommandBuffer(g->cmd, 0);
     g->f.vkResetDescriptorPool(d->device, g->dpool, 0);
-    g->arena_used = g->stage_used = 0;
+    g->arena_used = g->stage_used = g->geo_used = 0;
     g->sets_used = 0;
     if (nb) {
         if (!ok(rl_vkdev_read_begin(d, &g->rb), "readback"))
@@ -701,6 +713,148 @@ static void pass_begin(target *t)
     g->bound = t;
 }
 
+static rlvk_handle compute_get(uint64_t key, const uint32_t *w, size_t n)
+{
+    for (uint32_t i = 0; i < g->ncomputes; i++)
+        if (g->computes[i].key == key)
+            return g->computes[i].p;
+    const rlvk_dev *d = g->d;
+    rlvk_handle m = shader(w, n), p = 0;
+    if (!m)
+        return 0;
+    rlvk_compute_pipeline_create_info cp = {
+        .sType = RLVK_ST_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = { .sType = RLVK_ST_PIPELINE_SHADER_STAGE_CREATE_INFO,
+                   .stage = RLVK_SHADER_STAGE_COMPUTE_BIT,
+                   .module = m,
+                   .pName = "main" },
+        .layout = g->layout,
+        .basePipelineIndex = -1,
+    };
+    if (!ok(d->vkCreateComputePipelines(d->device, 0, 1, &cp, NULL, &p), "vkCreateComputePipelines"))
+        p = 0;
+    d->vkDestroyShaderModule(d->device, m, NULL);
+    if (!p)
+        return 0;
+    if (g->ncomputes == MAX_COMPUTE) {
+        submit();
+        for (uint32_t i = 0; i < g->ncomputes; i++)
+            d->vkDestroyPipeline(d->device, g->computes[i].p, NULL);
+        g->ncomputes = 0;
+    }
+    g->computes[g->ncomputes++] = (pipe){ key, p };
+    g->stats.pipelines++;
+    return p;
+}
+
+static size_t geo_alloc(size_t n)
+{
+    size_t off = (g->geo_used + ALIGN - 1u) & ~(size_t)(ALIGN - 1u);
+    if (off + n > g->geo.size)
+        return SIZE_MAX;
+    g->geo_used = off + n;
+    return off;
+}
+
+static void mem_barrier(uint32_t src_stage, uint32_t src_access, uint32_t dst_stage, uint32_t dst_access)
+{
+    rlvk_memory_barrier mb = { .sType = RLVK_ST_MEMORY_BARRIER, .srcAccessMask = src_access, .dstAccessMask = dst_access };
+    g->d->vkCmdPipelineBarrier(g->cmd, src_stage, dst_stage, 0, 1, &mb, 0, NULL, 0, NULL);
+}
+
+static bool dispatch(rlvk_handle pipe, uint32_t n, const rlvk_descriptor_buffer_info b[4])
+{
+    rlvk_descriptor_set_allocate_info ai = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                             .descriptorPool = g->dpool,
+                                             .descriptorSetCount = 1,
+                                             .pSetLayouts = &g->dsl };
+    rlvk_handle set = 0;
+    if (!ok(g->d->vkAllocateDescriptorSets(g->d->device, &ai, &set), "vkAllocateDescriptorSets"))
+        return false;
+    g->sets_used++;
+    static const uint32_t bind[4] = { RLPC_BIND_VERT, RLPC_BIND_GS_IN, RLPC_BIND_GS_OUT, RLPC_BIND_GS_GATHER };
+    rlvk_write_descriptor_set w[4];
+    for (int k = 0; k < 4; k++)
+        w[k] = (rlvk_write_descriptor_set){ .sType = RLVK_ST_WRITE_DESCRIPTOR_SET,
+                                            .dstSet = set,
+                                            .dstBinding = bind[k],
+                                            .descriptorCount = 1,
+                                            .descriptorType = k ? RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+                                                                : RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                                            .pBufferInfo = &b[k] };
+    g->d->vkUpdateDescriptorSets(g->d->device, 4, w, 0, NULL);
+    g->d->vkCmdBindPipeline(g->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, pipe);
+    g->d->vkCmdBindDescriptorSets(g->cmd, RLVK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &set, 0, NULL);
+    uint32_t x = n < RLPC_DISPATCH_ROW ? n : RLPC_DISPATCH_ROW;
+    g->d->vkCmdDispatch(g->cmd, x, (n + RLPC_DISPATCH_ROW - 1u) / RLPC_DISPATCH_ROW, 1);
+    return true;
+}
+
+/**
+ * @brief The geometry stage of dr: its two passes recorded outside the render pass. Returns the byte offset in
+ * g->geo of the triangle list it leaves and its vertex count in *count, or SIZE_MAX.
+ */
+static size_t geometry_run(const rlpc_draw *dr, uint32_t *count)
+{
+    const rlpc_geometry *ge = dr->geometry;
+    uint64_t tris = (uint64_t)ge->invocations * ge->capacity;
+    size_t rec_bytes = (size_t)dr->vertex_count * RLPC_RECORD_WORDS * 4u;
+    size_t out_bytes = (size_t)(3u * tris) * RLPC_RECORD_WORDS * 4u;
+    if (tris > UINT32_MAX / 3u || rec_bytes + out_bytes + 2u * ALIGN > g->geo.size)
+        return SIZE_MAX;
+    rlvk_handle vp = compute_get(ge->vs_key, ge->vs, ge->vs_words);
+    rlvk_handle gp = compute_get(ge->gs_key, ge->gs, ge->gs_words);
+    if (!vp || !gp)
+        return SIZE_MAX;
+    size_t ro = geo_alloc(rec_bytes), oo = geo_alloc(out_bytes);
+    size_t vbytes = (size_t)dr->vertex_count * RLPC_VERTEX_FLOATS * 4u;
+    size_t vo = arena_put(dr->vertices, vbytes);
+    size_t uo = arena_put(dr->vert_uniforms, (size_t)dr->vert_uniform_words * 4u);
+    size_t go = arena_put(ge->uniforms, (size_t)ge->uniform_words * 4u);
+    size_t to = arena_put(ge->gather, (size_t)ge->gather_words * 4u);
+    if (ro == SIZE_MAX || oo == SIZE_MAX || vo == SIZE_MAX || uo == SIZE_MAX || go == SIZE_MAX || to == SIZE_MAX ||
+        g->sets_used + 3 > SETS) {
+        submit();
+        if (!begin())
+            return SIZE_MAX;
+        ro = geo_alloc(rec_bytes);
+        oo = geo_alloc(out_bytes);
+        vo = arena_put(dr->vertices, vbytes);
+        uo = arena_put(dr->vert_uniforms, (size_t)dr->vert_uniform_words * 4u);
+        go = arena_put(ge->uniforms, (size_t)ge->uniform_words * 4u);
+        to = arena_put(ge->gather, (size_t)ge->gather_words * 4u);
+        if (ro == SIZE_MAX || oo == SIZE_MAX || vo == SIZE_MAX || uo == SIZE_MAX || go == SIZE_MAX ||
+            to == SIZE_MAX)
+            return SIZE_MAX;
+    }
+    pass_end();
+    const uint32_t cs = RLVK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+    g->d->vkCmdFillBuffer(g->cmd, g->geo.buffer, oo, out_bytes, 0);
+    mem_barrier(RLVK_PIPELINE_STAGE_TRANSFER_BIT | STAGE_VERTEX_INPUT, GXV_ACCESS_TRANSFER_WRITE, cs,
+                RLVK_ACCESS_SHADER_READ_BIT | RLVK_ACCESS_SHADER_WRITE_BIT);
+    rlvk_descriptor_buffer_info b1[4] = {
+        { g->arena.buffer, uo, (size_t)dr->vert_uniform_words * 4u },
+        { g->arena.buffer, vo, vbytes },
+        { g->geo.buffer, ro, rec_bytes },
+        { g->arena.buffer, to, (size_t)ge->gather_words * 4u },
+    };
+    if (!dispatch(vp, dr->vertex_count, b1))
+        return SIZE_MAX;
+    mem_barrier(cs, RLVK_ACCESS_SHADER_WRITE_BIT, cs, RLVK_ACCESS_SHADER_READ_BIT);
+    rlvk_descriptor_buffer_info b2[4] = {
+        { g->arena.buffer, go, (size_t)ge->uniform_words * 4u },
+        { g->geo.buffer, ro, rec_bytes },
+        { g->geo.buffer, oo, out_bytes },
+        { g->arena.buffer, to, (size_t)ge->gather_words * 4u },
+    };
+    if (!dispatch(gp, ge->invocations, b2))
+        return SIZE_MAX;
+    mem_barrier(cs, RLVK_ACCESS_SHADER_WRITE_BIT, STAGE_VERTEX_INPUT, ACCESS_VERTEX_ATTRIBUTE_READ);
+    *count = (uint32_t)(3u * tris);
+    g->stats.geometry++;
+    return oo;
+}
+
 static void on_draw(void *user, const rlpc_draw *dr)
 {
     (void)user;
@@ -731,12 +885,27 @@ static void on_draw(void *user, const rlpc_draw *dr)
     rlvk_handle p = pipe_get(dr);
     if (!p)
         return;
-    size_t vbytes = (size_t)dr->vertex_count * RLPC_VERTEX_FLOATS * 4u;
-    size_t vo = arena_put(dr->vertices, vbytes);
+    uint32_t vcount = dr->vertex_count;
+    size_t geo_at = SIZE_MAX;
+    if (dr->geometry) {
+        geo_at = geometry_run(dr, &vcount);
+        if (geo_at == SIZE_MAX) {
+            rl_log(RL_LOG_WARN, "3ds-gpu", "geometry stage skipped: %u invocations x %u triangles",
+                   dr->geometry->invocations, dr->geometry->capacity);
+            g->stats.stops++;
+            return;
+        }
+        if (!t->loaded && !target_load(t))
+            return;
+    }
+    size_t vbytes = dr->geometry ? 16u : (size_t)dr->vertex_count * RLPC_VERTEX_FLOATS * 4u;
+    size_t vo = arena_put(dr->geometry ? NULL : dr->vertices, vbytes);
     size_t uo = arena_put(dr->vert_uniforms, (size_t)dr->vert_uniform_words * 4u);
     size_t fo = arena_put(dr->frag_data, (size_t)dr->frag_data_words * 4u);
     size_t lo = arena_put(dr->luts, dr->lut_words ? (size_t)dr->lut_words * 4u : 16u);
     if (vo == SIZE_MAX || uo == SIZE_MAX || fo == SIZE_MAX || lo == SIZE_MAX || g->sets_used == SETS) {
+        if (dr->geometry)
+            return;
         submit();
         if (!begin() || !(t = target_get(&key)) || !target_load(t))
             return;
@@ -785,8 +954,8 @@ static void on_draw(void *user, const rlpc_draw *dr)
     pass_begin(t);
     g->d->vkCmdBindPipeline(g->cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, p);
     g->d->vkCmdBindDescriptorSets(g->cmd, GXV_PIPELINE_BIND_POINT_GRAPHICS, g->layout, 0, 1, &set, 0, NULL);
-    rlvk_size off = vo;
-    g->f.vkCmdBindVertexBuffers(g->cmd, 0, 1, &g->arena.buffer, &off);
+    rlvk_size off = dr->geometry ? geo_at : vo;
+    g->f.vkCmdBindVertexBuffers(g->cmd, 0, 1, dr->geometry ? &g->geo.buffer : &g->arena.buffer, &off);
     gxv_viewport vp = { dr->viewport[0], dr->viewport[1], dr->viewport[2], dr->viewport[3], 0.0f, 1.0f };
     if (vp.width <= 0.0f || vp.height <= 0.0f)
         return;
@@ -797,13 +966,13 @@ static void on_draw(void *user, const rlpc_draw *dr)
     uint32_t y1 = dr->scissor[3] < k->height ? dr->scissor[3] : k->height;
     gxv_rect2d sc = { (int32_t)x0, (int32_t)y0, x1 > x0 ? x1 - x0 : 0, y1 > y0 ? y1 - y0 : 0 };
     g->f.vkCmdSetScissor(g->cmd, 0, 1, &sc);
-    g->f.vkCmdDraw(g->cmd, dr->vertex_count, 1, 0, 0);
+    g->f.vkCmdDraw(g->cmd, vcount, 1, 0, 0);
     if (dr->vk.write_mask)
         t->color_dirty = true;
     if (dr->vk.depth_write || (dr->vk.stencil_test && dr->vk.stencil_write_mask))
         t->depth_dirty = true;
     g->stats.draws++;
-    g->stats.triangles += dr->vertex_count / 3u;
+    g->stats.triangles += vcount / 3u;
 }
 
 static void on_flush(void *user) { (void)user; }
@@ -891,16 +1060,20 @@ static bool setup(void)
                                         .pDependencies = dep };
     if (!ok(g->f.vkCreateRenderPass(d->device, &rpi, NULL, &g->rp), "vkCreateRenderPass"))
         return false;
-    rlvk_descriptor_set_layout_binding b[6] = {
+    rlvk_descriptor_set_layout_binding b[9] = {
         { RLPC_BIND_FRAG, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX + 1, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_TEX + 2, RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
         { RLPC_BIND_LUT, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, GXV_SHADER_STAGE_FRAGMENT, NULL },
-        { RLPC_BIND_VERT, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, GXV_SHADER_STAGE_VERTEX, NULL },
+        { RLPC_BIND_VERT, RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+          GXV_SHADER_STAGE_VERTEX | RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+        { RLPC_BIND_GS_IN, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+        { RLPC_BIND_GS_OUT, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
+        { RLPC_BIND_GS_GATHER, RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, RLVK_SHADER_STAGE_COMPUTE_BIT, NULL },
     };
     rlvk_descriptor_set_layout_create_info li = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-                                                  .bindingCount = 6,
+                                                  .bindingCount = 9,
                                                   .pBindings = b };
     if (!ok(d->vkCreateDescriptorSetLayout(d->device, &li, NULL, &g->dsl), "vkCreateDescriptorSetLayout"))
         return false;
@@ -911,7 +1084,7 @@ static bool setup(void)
         return false;
     rlvk_descriptor_pool_size ps[3] = {
         { RLVK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * SETS },
-        { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SETS },
+        { RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4 * SETS },
         { RLVK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * SETS },
     };
     rlvk_descriptor_pool_create_info dpi = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
@@ -939,6 +1112,10 @@ static bool setup(void)
                                RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                            true, false) ||
         !rl_vkdev_buf_make(d, &g->stage, STAGE, RLVK_BUFFER_USAGE_TRANSFER_SRC_BIT, true, false) ||
+        !rl_vkdev_buf_make(d, &g->geo, GEO,
+                           GXV_BUFFER_USAGE_VERTEX_BUFFER | RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                               RLVK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                           false, false) ||
         !rl_vkdev_buf_make(d, &g->rb, STAGE, RLVK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return false;
     g->dummy = (tex){ .w = 8, .h = 8, .levels = 1, .faces = 1 };
@@ -1003,6 +1180,8 @@ void ctr_pica_stop(void)
         target_free(&g->targets[i]);
     for (uint32_t i = 0; i < g->npipes; i++)
         d->vkDestroyPipeline(d->device, g->pipes[i].p, NULL);
+    for (uint32_t i = 0; i < g->ncomputes; i++)
+        d->vkDestroyPipeline(d->device, g->computes[i].p, NULL);
     for (uint32_t i = 0; i < g->ntex; i++)
         image_free(&g->texs[i].img, &g->texs[i].mem, &g->texs[i].view);
     image_free(&g->dummy.img, &g->dummy.mem, &g->dummy.view);
@@ -1012,6 +1191,7 @@ void ctr_pica_stop(void)
     rl_vkdev_buf_free(d, &g->arena);
     rl_vkdev_buf_free(d, &g->stage);
     rl_vkdev_buf_free(d, &g->rb);
+    rl_vkdev_buf_free(d, &g->geo);
     if (g->fence)
         d->vkDestroyFence(d->device, g->fence, NULL);
     if (g->cpool)

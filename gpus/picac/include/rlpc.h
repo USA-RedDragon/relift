@@ -21,7 +21,7 @@ extern "C" {
 #endif
 
 /** @brief The ABI version this header describes; rlpc_abi() must equal it. */
-#define RLPC_ABI 2
+#define RLPC_ABI 3
 
 /** @brief Floats a set-up vertex takes: the shader inputs v0..v15, four components each, at vertex locations 0..15. */
 #define RLPC_VERTEX_FLOATS 64
@@ -32,6 +32,17 @@ extern "C" {
 #define RLPC_BIND_TEX 1
 #define RLPC_BIND_LUT 5
 #define RLPC_BIND_VERT 6
+/** @brief The geometry stage's compute passes (rlpc_geometry), storage blocks of set 0: the pass's input (the
+ * vertices for the vertex pass, its records for the geometry pass), its output (records, or the triangles the
+ * geometry shader emitted, which the draw then reads as its vertex buffer) and the geometry pass's input table. */
+#define RLPC_BIND_GS_IN 7
+#define RLPC_BIND_GS_OUT 8
+#define RLPC_BIND_GS_GATHER 9
+/** @brief Words of a vertex record: the output registers o0..o15, four components each. */
+#define RLPC_RECORD_WORDS 64
+/** @brief A compute pass's invocation i runs as workgroup (i % RLPC_DISPATCH_ROW, i / RLPC_DISPATCH_ROW); each
+ * workgroup is one invocation. */
+#define RLPC_DISPATCH_ROW 65535u
 
 /** @brief The command processor; opaque. */
 typedef struct rlpc rlpc;
@@ -75,6 +86,27 @@ typedef struct rlpc_target {
     uint32_t color, depth, width, height, color_format, depth_format;
 } rlpc_target;
 
+/** @brief A draw's geometry stage, as two compute passes before it.
+ *
+ * Pass 1 runs vs once per vertex of rlpc_draw.vertices (vertex_count of them; RLPC_BIND_GS_IN) and writes one
+ * record of RLPC_RECORD_WORDS words per vertex (RLPC_BIND_GS_OUT). Pass 2 runs gs for `invocations` invocations
+ * with those records at RLPC_BIND_GS_IN, the gather table at RLPC_BIND_GS_GATHER and `uniforms` at
+ * RLPC_BIND_VERT, writing 3 * invocations * capacity vertices of RLPC_RECORD_WORDS words to RLPC_BIND_GS_OUT,
+ * which must start zeroed (slots no primitive filled then have no area). The draw then binds that buffer as its
+ * vertex buffer (RLPC_VERTEX_FLOATS floats a vertex) and draws all of them with rlpc_draw.vs. */
+typedef struct rlpc_geometry {
+    uint64_t vs_key, gs_key;
+    const uint32_t *vs;
+    size_t vs_words;
+    const uint32_t *gs;
+    size_t gs_words;
+    const uint32_t *uniforms;
+    uint32_t uniform_words;
+    const uint32_t *gather;
+    uint32_t gather_words;
+    uint32_t invocations, capacity;
+} rlpc_geometry;
+
 /** @brief One draw. */
 typedef struct rlpc_draw {
     /** @brief Keys of the programs: equal keys, byte-equal SPIR-V. Entry points are named "main". */
@@ -83,7 +115,8 @@ typedef struct rlpc_draw {
     size_t vs_words;
     const uint32_t *fs;
     size_t fs_words;
-    /** @brief A triangle list, RLPC_VERTEX_FLOATS floats a vertex. */
+    /** @brief A triangle list, RLPC_VERTEX_FLOATS floats a vertex; with a geometry stage, the vertices its vertex
+     * pass shades. */
     const float *vertices;
     uint32_t vertex_count;
     /** @brief The vertex uniforms (binding RLPC_BIND_VERT), the fragment data (RLPC_BIND_FRAG) and the lighting
@@ -103,6 +136,8 @@ typedef struct rlpc_draw {
     /** @brief 0 no culling, 1 cull counter-clockwise, 2 cull clockwise (GPUREG_FACECULLING_CONFIG). */
     uint32_t cull;
     rlpc_target target;
+    /** @brief The geometry stage, or NULL. */
+    const rlpc_geometry *geometry;
 } rlpc_draw;
 
 /** @brief Guest memory: a pointer to len bytes at physical address addr, or NULL when not all are mapped. */
