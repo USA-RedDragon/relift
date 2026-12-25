@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of atarist feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: M68000
+area	kind	table	groups
+Boot, file system and program formats	formats	formats	*
+M68000 instructions	cpu	census:cpus/m68k/census.tsv	m68000
+Graphics: Shifter video	gpu	-	-
+Audio: YM2149 and STE DMA sound	audio	-	-
+Input: IKBD keyboard, mouse and joysticks	input	-	-
+Hardware: MMU, GLUE, MFP, ACIA, FDC and Blitter	hardware	-	-
+System software: TOS calls (HLE)	os	-	-

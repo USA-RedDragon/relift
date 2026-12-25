@@ -1,0 +1,12 @@
+# title: Atari ST and STE inputs: the on-disk and ROM structures the formats crate reads
+# source: Atari ST BIOS and GEMDOS documentation (boot sector, BPB, FAT12 layout, executable header and relocation, cartridge header, TOS header), public, retrieved 2026-12-25
+# scope: One row per structure. Floppy image containers (.st, .msa, .stx, .dim) are read by the shared disk image crate and are not rows here; ACSI hard disk images and GEMDOS folder trees are left out until the guest needs them.
+id	name	group
+boot.bpb	Boot sector BIOS parameter block	File system
+boot.executable	Executable boot sector ($1234 word sum)	File system
+fs.volume	FAT volume laid out by its parameter block	File system
+fs.fat12	FAT12 directories and cluster chains	File system
+prg.header	GEMDOS executable header	Programs
+prg.reloc	GEMDOS relocation table	Programs
+tos.header	TOS ROM header (user-supplied ROM)	System ROM and cartridge
+cart.header	Cartridge header and program chain	System ROM and cartridge

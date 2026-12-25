@@ -99,6 +99,8 @@ guests/a8/formats	a8	Media images
 guests/a8/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
 guests/android/formats	android	Native ABIs	
+guests/atarist/formats	atarist	Boot, file system and program formats	
+guests/atarist/tools	-		command line tool over the formats crate
 guests/esp32/formats	esp32	Firmware images	
 guests/esp32/tools	-		command line tool over the formats crate
 guests/flash/formats	-		SWF format reader and census: the flash guest has no lifter or runtime yet, so no area measures it

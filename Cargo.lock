@@ -2034,6 +2034,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-atarist-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-atarist-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-atarist-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-build"
 version = "0.0.0"
 dependencies = [

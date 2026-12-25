@@ -1,0 +1,18 @@
+[package]
+name = "relift-atarist-formats"
+description = "Atari ST and STE inputs: the boot sector and its parameter block, a read-only FAT12 view over any sector source, GEMDOS executables and their relocation, TOS ROM and cartridge headers; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
