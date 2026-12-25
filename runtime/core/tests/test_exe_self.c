@@ -8,6 +8,7 @@
 
 #include "core.h"
 
+#include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
@@ -184,6 +185,35 @@ TEST(exe_asset_lookup_preserves_absolute_and_relative_symlink_launch_dirs)
     CHECK_EQ(wrote, 4);
     CHECK_EQ(asset_from_link(root.path, link, false), RAN);
     CHECK_EQ(asset_from_link(root.path, link, true), RAN);
+}
+
+TEST(scoped_dir_cleanup_removes_many_files_a_subdirectory_and_symlinks)
+{
+    T_SCOPED_DIR(root);
+    CHECK(t_scoped_dir_make(&root, "relift-clean-XXXXXX"));
+    char name[32];
+    for (int i = 0; i < 400; i++) {
+        snprintf(name, sizeof name, "file-%03d", i);
+        int fd = openat(root.fd, name, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        CHECK(fd >= 0);
+        CHECK_EQ(close(fd), 0);
+    }
+    CHECK_EQ(mkdirat(root.fd, "dir", 0700), 0);
+    CHECK_EQ(mkdirat(root.fd, "dir/inner", 0700), 0);
+    for (int i = 0; i < 100; i++) {
+        snprintf(name, sizeof name, "dir/file-%03d", i);
+        int fd = openat(root.fd, name, O_WRONLY | O_CREAT | O_EXCL, 0600);
+        CHECK(fd >= 0);
+        CHECK_EQ(close(fd), 0);
+    }
+    CHECK_EQ(symlinkat("file-000", root.fd, "link"), 0);
+    CHECK_EQ(symlinkat("nofile", root.fd, "dangling"), 0);
+    CHECK_EQ(symlinkat("dir", root.fd, "dirlink"), 0);
+    char path[PATH_MAX];
+    snprintf(path, sizeof path, "%s", root.path);
+    t_scoped_dir_cleanup(&root);
+    struct stat st;
+    CHECK(lstat(path, &st) != 0 && errno == ENOENT);
 }
 
 #endif

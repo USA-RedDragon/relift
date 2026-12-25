@@ -145,6 +145,7 @@ static int clear_staged_dir(int fd)
         return -1;
     }
     int rc = 0;
+    rewinddir(d);
     for (;;) {
         errno = 0;
         struct dirent *entry = readdir(d);
