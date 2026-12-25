@@ -4,8 +4,7 @@
 table	status	ids	note
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-arm64	partial	99	accepted and ignored (returns 0); the robust list is not walked at thread exit
-syscalls-arm64	partial	122	validates the mask against the host CPU count and returns; the placement is not changed
-syscalls-arm64	partial	140	keeps one process-wide nice value; no per-thread or per-user targets
+syscalls-arm64	partial	122	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
 syscalls-arm64	partial	165	fills only the user CPU time; every other field is zero
 syscalls-arm64	partial	33	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
 syscalls-arm64	partial	19 26 27 28	macOS and Windows hosts return ENOSYS for it, as a kernel built without eventfd and inotify does; Linux and Android hosts run the host's own
@@ -44,5 +43,5 @@ syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 624
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
-syscalls-x86_64	partial	141	keeps one process-wide nice value; no per-thread or per-user targets
-syscalls-i386	partial	97	keeps one process-wide nice value; no per-thread or per-user targets
+syscalls-x86_64	partial	203	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
+syscalls-i386	partial	241	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced

@@ -220,6 +220,7 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     me->tid = lx.pid;
     lx_itimer_fork_child();
     lx_mem_fork_child();
+    lx_px_fork_child();
     start_helper();
     if (vfork)
         hio_close(vp[0]);

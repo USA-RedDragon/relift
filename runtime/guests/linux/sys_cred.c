@@ -94,6 +94,7 @@ lx_px *lx_px_of(lx_thread *t)
         lx_mutex_lock(&g_px_lock);
         if (!t->px.ready) {
             start_cred(&t->px.cred);
+            lx_sched_start(t, &t->px);
             __atomic_store_n(&t->px.ready, true, __ATOMIC_RELEASE);
         }
         lx_mutex_unlock(&g_px_lock);
@@ -106,6 +107,7 @@ void lx_px_clone(lx_thread *child, lx_thread *parent)
     child->px = *lx_px_of(parent);
     child->px.robust_head = 0;
     child->px.robust_len = 0;
+    lx_sched_clone(&child->px);
     groups_ref(child->px.cred.groups);
 }
 

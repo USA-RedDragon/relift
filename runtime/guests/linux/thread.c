@@ -261,6 +261,7 @@ static void thread_body(struct rl_thread *rt)
 {
     lx_thread *t = rt->guest;
     rl_ctx *c = rt->ctx;
+    lx_px_start(t);
     int rc = lx_arch_start_guest(c, rl_mem_base(), t->start);
     if (rc == RL_PENDING && rl_common(c)->pend.kind == RL_PEND_EXIT_PROCESS)
         lx_exit_process(rl_common(c)->pend.code);

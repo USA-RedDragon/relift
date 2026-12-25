@@ -22,6 +22,17 @@ enum rl_linux_nr_proc {
     NR_setresgid = 149,
     NR_getgroups = 158,
     NR_setgroups = 159,
+    NR_sched_setparam = 118,
+    NR_sched_setscheduler = 119,
+    NR_sched_getparam = 121,
+    NR_sched_get_priority_max = 125,
+    NR_sched_get_priority_min = 126,
+    NR_sched_rr_get_interval = 127,
+    NR_getcpu = 168,
+    NR_sched_setattr = 274,
+    NR_sched_getattr = 275,
+    /** @brief nice(2) of i386: no asm-generic number, relift's own id. */
+    NR_nice = 1001,
 };
 
 /** @brief x86-64 numbers (syscall_64.tbl) of the calls sys_*.c handle. */
@@ -43,6 +54,16 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_sched_setparam = 142,
+    X64_sched_getparam = 143,
+    X64_sched_setscheduler = 144,
+    X64_sched_get_priority_max = 146,
+    X64_sched_get_priority_min = 147,
+    X64_sched_rr_get_interval = 148,
+    X64_sched_setaffinity = 203,
+    X64_getcpu = 309,
+    X64_sched_setattr = 314,
+    X64_sched_getattr = 315,
 };
 
 /** @brief i386 numbers (syscall_32.tbl) of the calls sys_*.c handle. */
@@ -76,6 +97,19 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_nice = 34,
+    I386_sched_setparam = 154,
+    I386_sched_getparam = 155,
+    I386_sched_setscheduler = 156,
+    I386_sched_getscheduler = 157,
+    I386_sched_get_priority_max = 159,
+    I386_sched_get_priority_min = 160,
+    I386_sched_rr_get_interval = 161,
+    I386_sched_setaffinity = 241,
+    I386_getcpu = 318,
+    I386_sched_setattr = 351,
+    I386_sched_getattr = 352,
+    I386_sched_rr_get_interval_time64 = 423,
 };
 
 /** @brief The most supplementary groups a process may have (NGROUPS_MAX). */
@@ -105,7 +139,23 @@ typedef struct lx_cred {
 typedef struct lx_px {
     bool ready;
     lx_cred cred;
+    /** @brief The nice value, -20 to 19. */
     int nice;
+    /** @brief SCHED_OTHER 0, FIFO 1, RR 2, BATCH 3, IDLE 5, DEADLINE 6 or EXT 7. */
+    int policy;
+    /** @brief The real-time priority, 1 to 99 for FIFO and RR, else 0. */
+    int rt_prio;
+    /** @brief SCHED_RESET_ON_FORK. */
+    bool reset_on_fork;
+    /** @brief SCHED_DEADLINE runtime, deadline and period in nanoseconds. */
+    uint64_t dl[3];
+    /** @brief The utilization clamps (sched_attr util_min and util_max). */
+    uint32_t util[2];
+    /** @brief The CPUs the thread may run on, bit n for CPU n. */
+    uint64_t affinity[16];
+    /** @brief The host thread the guest thread runs on (hsched_self), once host_known. */
+    uint64_t host;
+    bool host_known;
     uint64_t robust_head;
     uint64_t robust_len;
 } lx_px;
@@ -119,6 +169,20 @@ lx_px *lx_px_of(struct lx_thread *t);
 void lx_px_clone(struct lx_thread *child, struct lx_thread *parent);
 /** @brief Thread t ends: walks its robust list and lets go of its credentials. */
 void lx_px_end(struct lx_thread *t);
+/** @brief A new thread starts on its host thread: the host takes the scheduling state its parent gave it. */
+void lx_px_start(struct lx_thread *t);
+/** @brief A clone's copy of its parent's scheduling state: SCHED_RESET_ON_FORK applies, and the host thread is not known yet. */
+void lx_sched_clone(lx_px *px);
+/** @brief In a forked child: the calling thread's host thread changed, and SCHED_RESET_ON_FORK applies. */
+void lx_px_fork_child(void);
+/** @brief Reads the host's start values of the process calls' limits (RLIMIT_NICE, RLIMIT_RTPRIO). */
+void lx_px_init(void);
+/** @brief Fills the scheduling state of a thread's first use: the calling host thread's when t is the caller. */
+void lx_sched_start(struct lx_thread *t, lx_px *px);
+/** @brief The handlers of sys_sched.c by id, or NULL. */
+struct rl_ctx;
+typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
+lx_px_fn *lx_sched_call(uint32_t nr);
 /** @brief The calling thread's credentials. */
 lx_cred *lx_cred_cur(void);
 /** @brief Whether the calling thread has capability cap in its effective set. */
@@ -130,8 +194,6 @@ bool lx_cred_capable(int cap);
 void lx_cred_seed(const uint32_t uid[3], const uint32_t gid[3], const uint32_t *groups, uint32_t ngroups, bool privileged);
 
 /** @brief The handlers of sys_*.c by id, or NULL. */
-struct rl_ctx;
-typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_px_call(uint32_t nr);
 
 /** @brief The i386 16-bit uid calls (setuid, setreuid, getresuid, getgroups...): the call by i386 number, its arguments widened (-1 for 0xffff) and its results narrowed (65534 for an id above 65535). */

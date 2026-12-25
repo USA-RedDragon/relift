@@ -838,6 +838,16 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_getsid: id = NR_getsid; break;
     case X64_getpriority: id = NR_getpriority; break;
     case X64_setpriority: id = NR_setpriority; break;
+    case X64_sched_setparam: id = NR_sched_setparam; break;
+    case X64_sched_getparam: id = NR_sched_getparam; break;
+    case X64_sched_setscheduler: id = NR_sched_setscheduler; break;
+    case X64_sched_get_priority_max: id = NR_sched_get_priority_max; break;
+    case X64_sched_get_priority_min: id = NR_sched_get_priority_min; break;
+    case X64_sched_rr_get_interval: id = NR_sched_rr_get_interval; break;
+    case X64_sched_setaffinity: id = NR_sched_setaffinity; break;
+    case X64_getcpu: id = NR_getcpu; break;
+    case X64_sched_setattr: id = NR_sched_setattr; break;
+    case X64_sched_getattr: id = NR_sched_getattr; break;
     default: break;
     }
     /* coverage:end */

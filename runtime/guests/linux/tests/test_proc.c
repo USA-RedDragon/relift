@@ -10,6 +10,7 @@
 #include "gorder.h"
 #include "hostcred.h"
 #include "hostio.h"
+#include "hostsched.h"
 #include "linux_priv.h"
 #include "runner.h"
 #include "sys_proc.h"
@@ -324,4 +325,257 @@ TEST(the_runtime_keeps_its_file_access_whatever_ids_the_guest_takes_from_the_hos
     hio_close(fd);
     hio_unlink(HIO_CWD, path, false);
 #endif
+}
+
+static void sched_user(void)
+{
+    lx_cred_seed((const uint32_t[3]){ 1000, 1000, 1000 }, (const uint32_t[3]){ 1000, 1000, 1000 }, (const uint32_t[1]){ 1000 }, 1,
+                 false);
+    lx.rlim[13][0] = lx.rlim[13][1] = 30;
+    lx.rlim[14][0] = lx.rlim[14][1] = 0;
+}
+
+static int64_t setsched(rl_ctx *c, int32_t pid, uint32_t policy, uint32_t prio, bool null)
+{
+    lx_put_u32(M + 0x500, prio);
+    return px_sys(c, NR_sched_setscheduler, (uint64_t)(int64_t)pid, policy, null ? 0 : M + 0x500, 0);
+}
+
+static int64_t setattr(rl_ctx *c, uint32_t size, uint32_t policy, uint64_t flags, int32_t nice, uint32_t prio, uint32_t write)
+{
+    uint8_t b[128];
+    memset(b, 0, sizeof b);
+    uint32_t w[6] = { size, policy, (uint32_t)flags, (uint32_t)(flags >> 32), (uint32_t)nice, prio };
+    memcpy(b, w, sizeof w);
+    rl_vm_kernel_write(&lx.vm, M + 0x600, b, write ? write : sizeof b);
+    return px_sys(c, NR_sched_setattr, 0, M + 0x600, 0, 0);
+}
+
+TEST(scheduling_calls_check_and_keep_policy_priority_and_nice_as_the_kernel_does)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    sched_user();
+    static const int64_t maxes[9] = { -L_EINVAL, 0, 99, 99, 0, -L_EINVAL, 0, 0, 0 };
+    static const int64_t mins[9] = { -L_EINVAL, 0, 1, 1, 0, -L_EINVAL, 0, 0, 0 };
+    for (int p = -1; p <= 7; p++) {
+        CHECK_EQ(px_sys(c, NR_sched_get_priority_max, (uint64_t)(int64_t)p, 0, 0, 0), maxes[p + 1]);
+        CHECK_EQ(px_sys(c, NR_sched_get_priority_min, (uint64_t)(int64_t)p, 0, 0, 0), mins[p + 1]);
+    }
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, (uint64_t)-1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 2000000000u, 0, 0, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_sched_getparam, 0, 0, 0, 0), -L_EINVAL);
+    lx_put_u32(M + 0x500, 77);
+    CHECK_EQ(px_sys(c, NR_sched_getparam, 0, M + 0x500, 0, 0), 0);
+    CHECK_EQ(px_rd32(M + 0x500), 0);
+    CHECK_EQ(setsched(c, 0, 0, 0, false), 0);
+    CHECK_EQ(setsched(c, 0, 0, 1, false), -L_EINVAL);
+    CHECK_EQ(setsched(c, 0, 1, 1, false), -L_EPERM);
+    CHECK_EQ(setsched(c, 0, 1, 0, false), -L_EINVAL);
+    CHECK_EQ(setsched(c, 0, 9, 0, false), -L_EINVAL);
+    CHECK_EQ(setsched(c, 0, 0, 0, true), -L_EINVAL);
+    CHECK_EQ(setsched(c, 0, 3, 0, false), 0);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 3);
+    CHECK_EQ(setsched(c, 0, 0x40000000, 0, false), 0);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 0x40000000);
+    lx_put_u32(M + 0x500, 0);
+    CHECK_EQ(px_sys(c, NR_sched_setparam, 0, M + 0x500, 0, 0), 0);
+    lx_put_u32(M + 0x500, 5);
+    CHECK_EQ(px_sys(c, NR_sched_setparam, 0, M + 0x500, 0, 0), -L_EINVAL);
+    int64_t ts[2] = { 9, 9 };
+    rl_vm_kernel_write(&lx.vm, M + 0x540, ts, 16);
+    CHECK_EQ(px_sys(c, NR_sched_rr_get_interval, 0, M + 0x540, 0, 0), 0);
+    memcpy(ts, rl_mem_base() + M + 0x540, 16);
+    CHECK(ts[0] == 0 && ts[1] > 0 && ts[1] < 1000000000);
+    CHECK_EQ(px_sys(c, NR_sched_rr_get_interval, (uint64_t)-1, M + 0x540, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_rr_get_interval, 2000000000u, M + 0x540, 0, 0), -L_ESRCH);
+    memset(rl_mem_base() + M + 0x600, 0x55, 128);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 48, 0), 0);
+    CHECK(px_rd32(M + 0x600) == 48 && px_rd32(M + 0x604) == 0 && px_rd32(M + 0x608) == 1 && px_rd32(M + 0x610) == 0 &&
+          px_rd32(M + 0x614) == 0 && px_rd32(M + 0x630) == 0x55555555u);
+    memset(rl_mem_base() + M + 0x600, 0x55, 128);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 72, 0), 0);
+    CHECK(px_rd32(M + 0x600) == 56 && px_rd32(M + 0x630) == 0 && px_rd32(M + 0x634) == 1024 && px_rd32(M + 0x638) == 0 &&
+          px_rd32(M + 0x644) == 0 && px_rd32(M + 0x648) == 0x55555555u);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 47, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 48, 1), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 8192, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, 0, 0, 48, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getattr, (uint64_t)-1, M + 0x600, 48, 0), -L_EINVAL);
+    CHECK_EQ(setattr(c, 48, 0, 0, 3, 0, 0), -L_EPERM);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 20);
+    CHECK_EQ(setattr(c, 40, 0, 0, 1, 0, 0), -L_E2BIG);
+    CHECK_EQ(px_rd32(M + 0x600), 56);
+    CHECK_EQ(setattr(c, 0, 0, 0, 4, 0, 0), -L_EPERM);
+    CHECK_EQ(setattr(c, 64, 0, 0, 4, 0, 0), -L_EPERM);
+    rl_mem_base()[M + 0x600 + 70] = 0;
+    CHECK_EQ(setattr(c, 72, 0, 0, 4, 0, 0), -L_EPERM);
+    uint8_t one = 1;
+    lx_put(M + 0x600 + 70, &one, 1);
+    CHECK_EQ(px_sys(c, NR_sched_setattr, 0, M + 0x600, 0, 0), -L_E2BIG);
+    CHECK_EQ(px_rd32(M + 0x600), 56);
+    CHECK_EQ(setattr(c, 48, 1, 0, 0, 1, 0), -L_EPERM);
+    CHECK_EQ(setattr(c, 48, 6, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(setattr(c, 48, 9, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(setattr(c, 48, 0, 0x100, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_setattr, 0, M + 0x600, 1, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_setattr, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_setattr, (uint64_t)-1, M + 0x600, 0, 0), -L_EINVAL);
+    CHECK_EQ(setattr(c, 48, 0, 1, 2, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 18);
+}
+
+TEST(nice_values_belong_to_each_thread_and_are_limited_by_rlimit_nice)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    sched_user();
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, 10, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 10);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, 5, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, 40, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 1);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, (uint64_t)lx_cur()->tid, 19, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, (uint64_t)lx_cur()->tid, 0, 0), 1);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 2000000000u, 0, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 2000000000u, 1, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_getpriority, 3, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, (uint64_t)-1, 19, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, (uint64_t)-11, 0), -L_EACCES);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, (uint64_t)-10, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 30);
+    lx_thread other;
+    memset(&other, 0, sizeof other);
+    lx_px_clone(&other, lx_cur());
+    other.tid = lx_cur()->tid + 77;
+    CHECK_EQ(other.px.nice, -10);
+    lx_mutex_lock(&lx_big);
+    other.next = lx.threads;
+    lx.threads = &other;
+    lx_mutex_unlock(&lx_big);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, (uint64_t)other.tid, 7, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, (uint64_t)other.tid, 0, 0), 13);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 30);
+    CHECK(px_sys(c, NR_getpriority, 2, 0, 0, 0) >= 30);
+    lx_mutex_lock(&lx_big);
+    lx.threads = other.next;
+    lx_mutex_unlock(&lx_big);
+    lx_px_end(&other);
+}
+
+TEST(sched_setaffinity_places_the_thread_and_getaffinity_reads_it_back)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    sched_user();
+    uint64_t saved[16];
+    memcpy(saved, lx_px_of(lx_cur())->affinity, sizeof saved);
+    uint8_t m[128];
+    memset(m, 0, sizeof m);
+    rl_vm_kernel_write(&lx.vm, M + 0x700, m, sizeof m);
+    unsigned n = hio_cpu_count();
+    int64_t want = (int64_t)((n + 63) / 64 * 8);
+    CHECK_EQ(px_sys(c, NR_sched_getaffinity, 0, (uint64_t)want, M + 0x700, 0), want);
+    if (n > 32)
+        CHECK_EQ(px_sys(c, NR_sched_getaffinity, 0, 4, M + 0x700, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getaffinity, 0, 12, M + 0x700, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_sched_getaffinity, 0, 128, M + 0x700, 0), want);
+    m[0] = 1;
+    rl_vm_kernel_write(&lx.vm, M + 0x700, m, 8);
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, 0, 1, M + 0x700, 0), 0);
+    memset(rl_mem_base() + M + 0x700, 0xff, 8);
+    CHECK_EQ(px_sys(c, NR_sched_getaffinity, 0, 128, M + 0x700, 0), want);
+    CHECK_EQ(rl_mem_base()[M + 0x700], 1);
+    CHECK_EQ(rl_mem_base()[M + 0x701], 0);
+    uint64_t host[16];
+    hsched_affinity(hsched_self(), host);
+#if defined(__linux__)
+    CHECK_EQ(host[0], 1);
+#endif
+    uint32_t cpu = 99, node = 99;
+    lx_put_u32(M + 0x780, 99);
+    lx_put_u32(M + 0x784, 99);
+    CHECK_EQ(px_sys(c, NR_getcpu, M + 0x780, M + 0x784, 0, 0), 0);
+    cpu = px_rd32(M + 0x780);
+    node = px_rd32(M + 0x784);
+#if defined(__linux__)
+    CHECK_EQ(cpu, 0);
+#endif
+    CHECK(cpu < n && node < 64);
+    memset(m, 0, 8);
+    rl_vm_kernel_write(&lx.vm, M + 0x700, m, 8);
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, 0, 8, M + 0x700, 0), -L_EINVAL);
+    if (n < 64) {
+        uint64_t hi = 1ull << 63;
+        rl_vm_kernel_write(&lx.vm, M + 0x700, &hi, 8);
+        CHECK_EQ(px_sys(c, NR_sched_setaffinity, 0, 8, M + 0x700, 0), -L_EINVAL);
+    }
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, 2000000000u, 8, M + 0x700, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, 0, 8, 16, 0), -L_EFAULT);
+    CHECK_EQ(px_sys(c, NR_getcpu, 0, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getcpu, 16, 0, 0, 0), -L_EFAULT);
+    rl_vm_kernel_write(&lx.vm, M + 0x700, saved, sizeof saved);
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, 0, 128, M + 0x700, 0), 0);
+}
+
+TEST(a_privileged_thread_takes_a_real_time_policy_and_reset_on_fork_drops_it_in_a_clone)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    lx_cred_seed((const uint32_t[3]){ 0, 0, 0 }, (const uint32_t[3]){ 0, 0, 0 }, (const uint32_t[1]){ 0 }, 1, true);
+    lx.rlim[14][0] = lx.rlim[14][1] = 0;
+    CHECK_EQ(setsched(c, 0, 2 | 0x40000000, 10, false), 0);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 2 | 0x40000000);
+    CHECK_EQ(px_sys(c, NR_sched_getparam, 0, M + 0x500, 0, 0), 0);
+    CHECK_EQ(px_rd32(M + 0x500), 10);
+    int64_t ts[2];
+    CHECK_EQ(px_sys(c, NR_sched_rr_get_interval, 0, M + 0x540, 0, 0), 0);
+    memcpy(ts, rl_mem_base() + M + 0x540, 16);
+    CHECK(ts[0] == 0 && ts[1] == 100000000);
+    CHECK_EQ(px_sys(c, NR_sched_setattr, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(setattr(c, 48, 0, 0, -5, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 25);
+    CHECK_EQ(setsched(c, 0, 1 | 0x40000000, 3, false), 0);
+    lx_thread t;
+    memset(&t, 0, sizeof t);
+    lx_px_clone(&t, lx_cur());
+    CHECK_EQ(t.px.policy, 0);
+    CHECK_EQ(t.px.rt_prio, 0);
+    CHECK_EQ(t.px.nice, 0);
+    CHECK(!t.px.reset_on_fork);
+    lx_px_end(&t);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 1 | 0x40000000);
+}
+
+TEST(a_guest_root_never_raises_the_host_threads_priority_or_makes_it_real_time)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    uint64_t h = hsched_self();
+    int nice0 = hsched_nice(h), pol0, prio0;
+    hsched_policy(h, &pol0, &prio0);
+    lx_cred_seed((const uint32_t[3]){ 0, 0, 0 }, (const uint32_t[3]){ 0, 0, 0 }, (const uint32_t[1]){ 0 }, 1, true);
+    lx_px_start(lx_cur());
+    CHECK_EQ(setsched(c, 0, 1, 50, false), 0);
+    CHECK_EQ(px_sys(c, NR_sched_getscheduler, 0, 0, 0, 0), 1);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, (uint64_t)-20, 0), 0);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 40);
+    int pol, prio;
+    hsched_policy(h, &pol, &prio);
+    CHECK_EQ(pol, pol0);
+    CHECK_EQ(prio, prio0);
+    CHECK_EQ(hsched_nice(h), nice0);
+    CHECK_EQ(setsched(c, 0, 0, 0, false), 0);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, 0, nice0 < 19 ? (uint64_t)(nice0 + 1) : 19, 0), 0);
+#if defined(__linux__)
+    CHECK_EQ(hsched_nice(h), nice0 < 19 ? nice0 + 1 : 19);
+#endif
+    CHECK_EQ(px_sys(c, NR_setuid, 65534, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setpriority, 0, (uint64_t)hio_ppid(), 19, 0), -L_EPERM);
+    uint64_t one = 1;
+    rl_vm_kernel_write(&lx.vm, M + 0x700, &one, 8);
+    CHECK_EQ(px_sys(c, NR_sched_setaffinity, (uint64_t)hio_ppid(), 8, M + 0x700, 0), -L_EPERM);
+    CHECK_EQ(px_sys(c, NR_setpriority, 1, 0, 19, 0), 0);
+    CHECK_EQ(px_sys(c, NR_setpriority, 1, 2000000000u, 19, 0), -L_EPERM);
 }

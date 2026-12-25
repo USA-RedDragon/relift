@@ -932,6 +932,22 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_getsid: id = NR_getsid; break;
     case I386_getpriority: id = NR_getpriority; break;
     case I386_setpriority: id = NR_setpriority; break;
+    case I386_nice: id = NR_nice; break;
+    case I386_sched_setparam: id = NR_sched_setparam; break;
+    case I386_sched_getparam: id = NR_sched_getparam; break;
+    case I386_sched_setscheduler: id = NR_sched_setscheduler; break;
+    case I386_sched_getscheduler: id = NR_sched_getscheduler; break;
+    case I386_sched_get_priority_max: id = NR_sched_get_priority_max; break;
+    case I386_sched_get_priority_min: id = NR_sched_get_priority_min; break;
+    case I386_sched_rr_get_interval:
+        lx_ts32 = true;
+        id = NR_sched_rr_get_interval;
+        break;
+    case I386_sched_rr_get_interval_time64: id = NR_sched_rr_get_interval; break;
+    case I386_sched_setaffinity: id = NR_sched_setaffinity; break;
+    case I386_getcpu: id = NR_getcpu; break;
+    case I386_sched_setattr: id = NR_sched_setattr; break;
+    case I386_sched_getattr: id = NR_sched_getattr; break;
     case I386_uname: id = NR_uname; break;
     case I386_sysinfo: id = NR_sysinfo; break;
     case I386_times: id = NR_times; break;
