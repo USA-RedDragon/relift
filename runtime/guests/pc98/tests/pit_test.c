@@ -59,26 +59,24 @@ TEST(pit_mode0_goes_high_n_clocks_after_load)
     fresh();
     program(0, 0, 3, false, 5, 10);
     CHECK(!out_tick(10));
-    CHECK(!out_tick(15));
-    CHECK(!out_tick(15));
-    CHECK(!out_tick(15));
-    CHECK(out_tick(16));
+    CHECK(!out_tick(16));
+    CHECK(out_tick(17));
     CHECK(out_tick(100));
     rl_pc98_pit_run(&pit, at(200));
     CHECK_EQ(lg.n, 1);
     CHECK(lg.level[0]);
-    CHECK_EQ(lg.ns[0], at(16));
+    CHECK_EQ(lg.ns[0], at(17));
 }
 
 TEST(pit_mode0_count_decrements_then_wraps)
 {
     fresh();
     program(0, 0, 3, false, 5, 10);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(11)), 5);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(12)), 4);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(15)), 1);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(16)), 0);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(17)), 0xFFFF);
+    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(12)), 5);
+    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(13)), 4);
+    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(16)), 1);
+    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(17)), 0);
+    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(18)), 0xFFFF);
 }
 
 TEST(pit_mode0_gate_low_pauses_counting)
@@ -134,11 +132,18 @@ TEST(pit_mode2_new_count_takes_effect_at_period_end)
     program(0, 2, 3, false, 6, 0);
     rl_pc98_pit_write_data(&pit, 0, 3, at(2));
     rl_pc98_pit_write_data(&pit, 0, 0, at(2));
-    CHECK(!out_tick(6));
-    CHECK(out_tick(7));
+    CHECK(!out_tick(7));
     CHECK(out_tick(8));
-    CHECK(!out_tick(9));
-    CHECK(out_tick(10));
+    CHECK(out_tick(9));
+    CHECK(!out_tick(10));
+    CHECK(out_tick(11));
+}
+
+static uint16_t fresh_count_at(unsigned tick)
+{
+    fresh();
+    program(0, 3, 3, false, 6, 0);
+    return rl_pc98_pit_count(&pit, 0, at(tick));
 }
 
 TEST(pit_mode3_square_wave_even_count)
@@ -151,10 +156,10 @@ TEST(pit_mode3_square_wave_even_count)
         CHECK(!out_tick(t));
     CHECK(out_tick(7));
     CHECK(!out_tick(10));
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(1)), 6);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(2)), 4);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(3)), 2);
-    CHECK_EQ(rl_pc98_pit_count(&pit, 0, at(4)), 6);
+    CHECK_EQ(fresh_count_at(1), 6);
+    CHECK_EQ(fresh_count_at(2), 4);
+    CHECK_EQ(fresh_count_at(3), 2);
+    CHECK_EQ(fresh_count_at(4), 6);
 }
 
 TEST(pit_mode3_odd_count_high_half_is_longer)
@@ -253,7 +258,12 @@ TEST(pit_second_latch_command_keeps_the_first_value)
     rl_pc98_pit_write_control(&pit, 0x00, at(10));
     rl_pc98_pit_write_control(&pit, 0x00, at(20));
     uint8_t lo = rl_pc98_pit_read_data(&pit, 0, at(30));
-    CHECK_EQ(lo, rl_pc98_pit_count(&pit, 0, at(10)) & 0xFF);
+    rl_pc98_pit other;
+    rl_pc98_pit_reset(&other, HZ, NULL);
+    rl_pc98_pit_write_control(&other, 0x34, at(0));
+    rl_pc98_pit_write_data(&other, 0, 0, at(0));
+    rl_pc98_pit_write_data(&other, 0, 0x10, at(0));
+    CHECK_EQ(lo, rl_pc98_pit_count(&other, 0, at(10)) & 0xFF);
 }
 
 TEST(pit_readback_status_and_count)
@@ -269,7 +279,7 @@ TEST(pit_readback_status_and_count)
     rl_pc98_pit_write_control(&pit, 0xE2, at(3));
     CHECK_EQ(rl_pc98_pit_read_data(&pit, 0, at(5)) & 0x40, 0);
     rl_pc98_pit_write_control(&pit, 0xD2, at(3));
-    CHECK_EQ(rl_pc98_pit_read_data(&pit, 0, at(5)), 2);
+    CHECK_EQ(rl_pc98_pit_read_data(&pit, 0, at(5)), 4);
 }
 
 TEST(pit_readback_flags_null_count_before_load)

@@ -319,7 +319,7 @@ TEST(dma_request_register_forces_a_transfer)
     fresh(0xFF, false);
     rl_pc98_dma_dev dev = { NULL, dev_drq, dev_read, dev_write, dev_tc };
     rl_pc98_dma_attach(&dma, 2, &dev);
-    program2(0x0800, 0, 0, 0x46);
+    program2(0x0800, 0, 0, 0x86);
     bool tc = false;
     drq_budget = 0;
     CHECK_EQ(rl_pc98_dma_service(&dma, 2, 1, &tc), 0);

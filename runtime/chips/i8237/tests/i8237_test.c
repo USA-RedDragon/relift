@@ -144,3 +144,39 @@ TEST(i8237_save_and_load_round_trip)
     CHECK_EQ(e.page_mask, 0xFF);
     CHECK(!rl_i8237_load(&e, buf, 7));
 }
+
+static bool dev_idle(void *u)
+{
+    (void)u;
+    return false;
+}
+
+TEST(i8237_software_request_is_serviced_in_block_mode_only)
+{
+    fresh();
+    rl_i8237_dev dev = { NULL, dev_idle, dev_read, NULL, dev_tc };
+    rl_i8237_attach(&d, 1, &dev);
+    bool tc = false;
+    program(1, 0x0100, 1, 0x44);
+    rl_i8237_write(&d, 9, 5);
+    CHECK_EQ(rl_i8237_service(&d, 1, 8, &tc), 0);
+    program(1, 0x0100, 1, 0x84);
+    rl_i8237_write(&d, 9, 5);
+    CHECK_EQ(rl_i8237_service(&d, 1, 8, &tc), 2);
+    CHECK(tc);
+}
+
+TEST(i8237_software_request_ignores_the_mask_and_clears_at_terminal_count)
+{
+    fresh();
+    rl_i8237_dev dev = { NULL, dev_idle, dev_read, NULL, dev_tc };
+    rl_i8237_attach(&d, 1, &dev);
+    bool tc = false;
+    program(1, 0x0100, 1, 0x84);
+    rl_i8237_write(&d, 10, 5);
+    rl_i8237_write(&d, 9, 5);
+    CHECK_EQ(rl_i8237_service(&d, 1, 8, &tc), 2);
+    CHECK(tc);
+    CHECK_EQ(d.request & 2, 0);
+    CHECK_EQ(rl_i8237_service(&d, 1, 8, &tc), 0);
+}

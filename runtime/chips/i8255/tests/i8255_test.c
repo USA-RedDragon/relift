@@ -92,7 +92,7 @@ TEST(i8255_save_and_load_round_trip)
 {
     fresh(0x91);
     rl_i8255_write(&ppi, RL_I8255_C, 0x30, 0);
-    uint8_t buf[8];
+    uint8_t buf[32];
     CHECK_EQ(rl_i8255_state_size() <= sizeof buf, 1);
     rl_i8255_save(&ppi, buf);
     rl_i8255 q;

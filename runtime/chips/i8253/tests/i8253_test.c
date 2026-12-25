@@ -76,9 +76,10 @@ TEST(i8253_counter_latch_freezes_the_read)
     fresh(RL_I8253_VARIANT_8253);
     program(0, 2, 1000, 0);
     rl_i8253_write_control(&pit, 0x00, at(100));
+    uint16_t live = rl_i8253_count(&pit, 0, at(100));
     uint8_t lo = rl_i8253_read_data(&pit, 0, at(500));
     uint8_t hi = rl_i8253_read_data(&pit, 0, at(500));
-    CHECK_EQ((uint16_t)(lo | (hi << 8)), rl_i8253_count(&pit, 0, at(100)));
+    CHECK_EQ((uint16_t)(lo | (hi << 8)), live);
 }
 
 TEST(i8253_gate_low_stops_mode2)

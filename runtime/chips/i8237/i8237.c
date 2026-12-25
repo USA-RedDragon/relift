@@ -172,12 +172,15 @@ unsigned rl_i8237_service(rl_i8237 *d, unsigned ch, unsigned max, bool *tc)
     if (d->command & CMD_DISABLE)
         return 0;
     const rl_i8237_dev *dev = &d->dev[n];
-    while (moved < max && rl_i8237_unmasked(d, n)) {
+    while (moved < max) {
         rl_i8237_ch *c = &d->ch[n];
         unsigned kind = c->mode & MODE_KIND;
         if (kind == MODE_KIND)
             break;
-        bool wanted = (d->request & (1u << n)) || !dev->drq || dev->drq(dev->user);
+        bool soft = (d->request & (1u << n)) && kind == KIND_BLOCK;
+        if (!soft && !rl_i8237_unmasked(d, n))
+            break;
+        bool wanted = soft || !dev->drq || dev->drq(dev->user);
         if (!wanted)
             break;
         uint32_t addr = unit_address(c);
@@ -194,6 +197,7 @@ unsigned rl_i8237_service(rl_i8237 *d, unsigned ch, unsigned max, bool *tc)
         moved++;
         if (step(d, n)) {
             *tc = true;
+            d->request = (uint8_t)(d->request & ~(1u << n));
             if (dev->tc)
                 dev->tc(dev->user);
             break;
