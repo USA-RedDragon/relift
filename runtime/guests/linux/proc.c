@@ -84,14 +84,6 @@ static int64_t sys_getppid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return hio_ppid();
 }
 
-static int64_t sys_zero(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    (void)a;
-    return 0;
-}
-
 static int64_t clock_ns(uint32_t clk, int64_t *ns)
 {
     switch (clk) {
@@ -304,19 +296,6 @@ static int64_t sys_prlimit64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return a[2] ? rlimit_set(res, a[2]) : 0;
 }
 
-static int64_t sys_getrusage(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    if ((int64_t)a[0] != 0 && (int64_t)a[0] != -1 && (int64_t)a[0] != 1)
-        return -L_EINVAL;
-    int64_t ru[18] = { 0 };
-    int64_t ns = hio_cputime_ns();
-    ru[0] = ns / 1000000000;
-    ru[1] = (ns % 1000000000) / 1000;
-    return lx_put_longs(a[1], ru, 18) ? 0 : -L_EFAULT;
-}
-
 static int64_t sys_times(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -480,7 +459,6 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_getpid: return sys_getpid;
     case NR_gettid: return sys_gettid;
     case NR_getppid: return sys_getppid;
-    case NR_set_robust_list: return sys_zero;
     case NR_clock_gettime: return sys_clock_gettime;
     case NR_clock_getres: return sys_clock_getres;
     case NR_gettimeofday: return sys_gettimeofday;
@@ -492,7 +470,6 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_getrlimit: return sys_getrlimit;
     case NR_setrlimit: return sys_setrlimit;
     case NR_prlimit64: return sys_prlimit64;
-    case NR_getrusage: return sys_getrusage;
     case NR_times: return sys_times;
     case NR_sysinfo: return sys_sysinfo;
     case NR_prctl: return sys_prctl;

@@ -579,3 +579,201 @@ TEST(a_guest_root_never_raises_the_host_threads_priority_or_makes_it_real_time)
     CHECK_EQ(px_sys(c, NR_setpriority, 1, 0, 19, 0), 0);
     CHECK_EQ(px_sys(c, NR_setpriority, 1, 2000000000u, 19, 0), -L_EPERM);
 }
+
+static int64_t waitid_(rl_ctx *c, int which, int32_t id, uint64_t info, uint32_t opts, uint64_t ru)
+{
+    c->x[4] = ru;
+    c->x[0] = (uint64_t)(int64_t)which;
+    c->x[1] = (uint64_t)(int64_t)id;
+    c->x[2] = info;
+    c->x[3] = opts;
+    c->x[5] = 0;
+    c->x[8] = NR_waitid;
+    int rc = rl_svc(c, rl_mem_base(), 0);
+    return rc == RL_PENDING ? INT64_MIN : (int64_t)c->x[0];
+}
+
+static int32_t si32(uint64_t info, unsigned off) { return (int32_t)px_rd32(info + off); }
+
+#if !defined(_WIN32)
+TEST(waitid_reports_exits_kills_stops_and_continues_with_the_kernels_siginfo)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    const uint64_t I = M + 0x800, R = M + 0xa00;
+    CHECK_EQ(waitid_(c, 0, 0, I, 4, 0), -L_ECHILD);
+    CHECK_EQ(waitid_(c, 9, 0, I, 4, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 0, 0, I, 0, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 0, 0, I, 4 | 0x100, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 1, -1, I, 4, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 1, 0, I, 4, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 2, -1, I, 4, 0), -L_EINVAL);
+    CHECK_EQ(waitid_(c, 3, 99, I, 4, 0), -L_EBADF);
+    int p[2];
+    CHECK_EQ(hio_pipe(p), 0);
+    int64_t pid = px_sys(c, NR_clone, L_SIGCHLD, 0, 0, 0);
+    if (pid == 0) {
+        char b;
+        while (hio_read(p[0], &b, 1) == -L_EINTR) {
+        }
+        _Exit(7);
+    }
+    CHECK(pid > 0);
+    memset(rl_mem_base() + I, 0x55, 128);
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 4 | 1, 0), 0);
+    CHECK_EQ(si32(I, 0), 0);
+    CHECK_EQ(si32(I, 16), 0);
+    CHECK_EQ(si32(I, 32), 0x55555555);
+    CHECK_EQ(hio_write(p[1], "x", 1), 1);
+    memset(rl_mem_base() + I, 0, 128);
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 4 | 0x01000000, 0), 0);
+    CHECK(si32(I, 0) == L_SIGCHLD && si32(I, 4) == 0 && si32(I, 8) == 1 && si32(I, 16) == (int32_t)pid && si32(I, 24) == 7);
+    CHECK_EQ((uint32_t)si32(I, 20), hio_uid());
+    memset(rl_mem_base() + I, 0, 128);
+    memset(rl_mem_base() + R, 0x55, 144);
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 4, R), 0);
+    CHECK(si32(I, 0) == L_SIGCHLD && si32(I, 8) == 1 && si32(I, 24) == 7);
+    int64_t ru[18];
+    memcpy(ru, rl_mem_base() + R, sizeof ru);
+    CHECK(ru[1] >= 0 && ru[1] < 1000000 && ru[10] == 0);
+#if defined(__linux__)
+    CHECK(ru[4] > 0 && ru[8] > 0);
+#endif
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 4, 0), -L_ECHILD);
+    hio_close(p[0]);
+    hio_close(p[1]);
+    pid = px_sys(c, NR_clone, L_SIGCHLD, 0, 0, 0);
+    if (pid == 0)
+        hio_die_by_signal(L_SIGKILL);
+    CHECK(pid > 0);
+    CHECK_EQ(waitid_(c, 0, 0, I, 4, 0), 0);
+    CHECK(si32(I, 8) == 2 && si32(I, 16) == (int32_t)pid && si32(I, 24) == L_SIGKILL);
+    CHECK_EQ(hio_pipe(p), 0);
+    pid = px_sys(c, NR_clone, L_SIGCHLD, 0, 0, 0);
+    if (pid == 0) {
+        hio_kill(hio_pid(), L_SIGSTOP);
+        char b;
+        while (hio_read(p[0], &b, 1) == -L_EINTR) {
+        }
+        _Exit(3);
+    }
+    CHECK(pid > 0);
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 2, 0), 0);
+    CHECK(si32(I, 8) == 5 && si32(I, 24) == L_SIGSTOP);
+    CHECK_EQ(hio_kill((int32_t)pid, L_SIGCONT), 0);
+    CHECK_EQ(waitid_(c, 1, (int32_t)pid, I, 8, 0), 0);
+    CHECK(si32(I, 8) == 6 && si32(I, 24) == L_SIGCONT);
+    CHECK_EQ(hio_write(p[1], "x", 1), 1);
+    hio_close(p[0]);
+    hio_close(p[1]);
+    CHECK_EQ(waitid_(c, 2, 0, I, 4, 0), 0);
+    CHECK(si32(I, 8) == 1 && si32(I, 16) == (int32_t)pid && si32(I, 24) == 3);
+    CHECK_EQ(waitid_(c, 0, 0, 0, 4, 0), -L_ECHILD);
+    CHECK_EQ(waitid_(c, 0, 0, 16, 4, 0), -L_ECHILD);
+    pid = px_sys(c, NR_clone, L_SIGCHLD, 0, 0, 0);
+    if (pid == 0)
+        _Exit(0);
+    CHECK_EQ(waitid_(c, 0, 0, 16, 4, 0), -L_EFAULT);
+    CHECK_EQ(waitid_(c, 0, 0, I, 4, 0), -L_ECHILD);
+}
+#endif
+
+TEST(getrusage_fills_every_field_the_host_counts_and_checks_who)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    const uint64_t R = M + 0xa00;
+    int64_t ru[18];
+    for (int who = -1; who <= 1; who++) {
+        memset(rl_mem_base() + R, 0x55, 144);
+        CHECK_EQ(px_sys(c, NR_getrusage, (uint64_t)(int64_t)who, R, 0, 0), 0);
+        memcpy(ru, rl_mem_base() + R, sizeof ru);
+        CHECK(ru[1] >= 0 && ru[1] < 1000000 && ru[3] >= 0 && ru[3] < 1000000);
+        for (int i = 0; i < 18; i++)
+            CHECK(ru[i] != 0x5555555555555555ll);
+        if (who >= 0) {
+            CHECK(ru[0] * 1000000 + ru[1] + ru[2] * 1000000 + ru[3] > 0);
+#if defined(__linux__) || defined(__APPLE__) || defined(_WIN32)
+            CHECK(ru[4] > 0);
+#endif
+        }
+    }
+    CHECK_EQ(px_sys(c, NR_getrusage, 2, R, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_getrusage, (uint64_t)-2, R, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_getrusage, 0, 16, 0, 0), -L_EFAULT);
+}
+
+TEST(personality_queries_sets_and_truncates_and_restart_syscall_is_eintr)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    lx_personality_restore(0);
+    CHECK_EQ(px_sys(c, NR_personality, 0xffffffffu, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_personality, 0x0400000, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_personality, 0xffffffffu, 0, 0, 0), 0x0400000);
+    CHECK_EQ(px_sys(c, NR_personality, 8, 0, 0, 0), 0x0400000);
+    CHECK_EQ(px_sys(c, NR_personality, 0x7fffffff, 0, 0, 0), 8);
+    CHECK_EQ(px_sys(c, NR_personality, 0, 0, 0, 0), 0x7fffffff);
+    CHECK_EQ(px_sys(c, NR_personality, 0x100000000ull, 0, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_personality, 0xffffffffu, 0, 0, 0), 0);
+    CHECK_EQ(lx_personality(), 0);
+    CHECK_EQ(px_sys(c, NR_restart_syscall, 0, 0, 0, 0), -L_EINTR);
+}
+
+static uint64_t rd_ptr(uint64_t a)
+{
+    uint64_t v;
+    memcpy(&v, rl_mem_base() + a, 8);
+    return v;
+}
+
+TEST(robust_list_registers_reads_back_and_marks_held_locks_owner_died_at_thread_end)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    const uint64_t H = M + 0xc00, L1 = M + 0xc40, L2 = M + 0xc80, P = M + 0xcc0, OUT = M + 0xd00;
+    CHECK_EQ(px_sys(c, NR_get_robust_list, 0, OUT, OUT + 8, 0), 0);
+    CHECK_EQ(rd_ptr(OUT), 0);
+    CHECK_EQ(rd_ptr(OUT + 8), 24);
+    CHECK_EQ(px_sys(c, NR_set_robust_list, H, 23, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, NR_set_robust_list, H, 24, 0, 0), 0);
+    CHECK_EQ(px_sys(c, NR_get_robust_list, (uint64_t)lx_cur()->tid, OUT, OUT + 8, 0), 0);
+    CHECK_EQ(rd_ptr(OUT), H);
+    CHECK_EQ(px_sys(c, NR_get_robust_list, 2000000000u, OUT, OUT + 8, 0), -L_ESRCH);
+    CHECK_EQ(px_sys(c, NR_get_robust_list, 0, OUT, 16, 0), -L_EFAULT);
+    CHECK_EQ(px_sys(c, NR_get_robust_list, 0, 16, OUT + 8, 0), -L_EFAULT);
+    CHECK_EQ(px_sys(c, NR_get_robust_list, (uint64_t)-1, OUT, OUT + 8, 0), -L_ESRCH);
+    lx_thread t;
+    memset(&t, 0, sizeof t);
+    lx_px_clone(&t, lx_cur());
+    t.tid = 4242;
+    CHECK_EQ(t.px.robust_head, 0);
+    t.px.robust_head = H;
+    const int64_t off = 16;
+    uint64_t head[3] = { L1, (uint64_t)off, P };
+    uint64_t e1[1] = { L2 }, e2[1] = { H };
+    memcpy(rl_mem_base() + H, head, 24);
+    memcpy(rl_mem_base() + L1, e1, 8);
+    memcpy(rl_mem_base() + L2, e2, 8);
+    uint32_t w1 = 4242u | 0x80000000u, w2 = 1234, wp = 4242;
+    memcpy(rl_mem_base() + L1 + off, &w1, 4);
+    memcpy(rl_mem_base() + L2 + off, &w2, 4);
+    memcpy(rl_mem_base() + P + off, &wp, 4);
+    lx_px_end(&t);
+    CHECK_EQ(px_rd32(L1 + off), 0xc0000000u);
+    CHECK_EQ(px_rd32(L2 + off), 1234);
+    CHECK_EQ(px_rd32(P + off), 0x40000000u);
+    CHECK_EQ(t.px.robust_head, 0);
+    uint64_t loop[1] = { L1 };
+    memcpy(rl_mem_base() + L1, loop, 8);
+    w1 = 4242;
+    memcpy(rl_mem_base() + L1 + off, &w1, 4);
+    head[2] = 0;
+    memcpy(rl_mem_base() + H, head, 24);
+    memset(&t, 0, sizeof t);
+    lx_px_clone(&t, lx_cur());
+    t.tid = 4242;
+    t.px.robust_head = H;
+    lx_px_end(&t);
+    CHECK_EQ(px_rd32(L1 + off), 0x40000000u);
+}

@@ -22,6 +22,9 @@ enum rl_linux_nr_proc {
     NR_setresgid = 149,
     NR_getgroups = 158,
     NR_setgroups = 159,
+    NR_personality = 92,
+    NR_waitid = 95,
+    NR_restart_syscall = 128,
     NR_sched_setparam = 118,
     NR_sched_setscheduler = 119,
     NR_sched_getparam = 121,
@@ -54,6 +57,9 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_personality = 135,
+    X64_restart_syscall = 219,
+    X64_waitid = 247,
     X64_sched_setparam = 142,
     X64_sched_getparam = 143,
     X64_sched_setscheduler = 144,
@@ -97,6 +103,9 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_restart_syscall = 0,
+    I386_personality = 136,
+    I386_waitid = 284,
     I386_nice = 34,
     I386_sched_setparam = 154,
     I386_sched_getparam = 155,
@@ -183,6 +192,16 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_wait.c by id, or NULL. */
+lx_px_fn *lx_wait_call(uint32_t nr);
+/** @brief The process's personality (PER_* and its flags): READ_IMPLIES_EXEC for a program that asks for an executable stack until personality(2) sets it. */
+uint32_t lx_personality(void);
+/** @brief Sets the personality without the checks of personality(2) (an execve passing it on). */
+void lx_personality_restore(uint32_t v);
+/** @brief Walks thread t's robust futex list as the kernel does when t ends, and forgets it. */
+void lx_robust_exit(struct lx_thread *t);
+/** @brief Walks every thread's robust list: the process ends or execs. */
+void lx_robust_exit_all(void);
 /** @brief The calling thread's credentials. */
 lx_cred *lx_cred_cur(void);
 /** @brief Whether the calling thread has capability cap in its effective set. */

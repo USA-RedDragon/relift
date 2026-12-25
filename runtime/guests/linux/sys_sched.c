@@ -111,6 +111,7 @@ static void reset_for_fork(lx_px *px)
 void lx_px_fork_child(void)
 {
     lx_px *px = lx_px_of(lx_cur());
+    px->robust_head = 0;
     px->host = hsched_self();
     px->host_known = true;
     if (px->reset_on_fork) {

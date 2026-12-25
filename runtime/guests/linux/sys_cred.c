@@ -534,6 +534,7 @@ lx_px_fn *lx_px_call(uint32_t nr)
 
 void lx_px_end(lx_thread *t)
 {
+    lx_robust_exit(t);
     if (t->px.ready)
         groups_unref(t->px.cred.groups);
     t->px.ready = false;

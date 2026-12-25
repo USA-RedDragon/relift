@@ -167,6 +167,9 @@ void lx_process_start(lx_thread *main_thread)
         for (int s = 1; s <= L_NSIG; s++)
             if (bits & (1ull << (s - 1)))
                 lx.sig[s].handler = L_SIG_IGN;
+        const char *per = field(exec, "per");
+        if (per)
+            lx_personality_restore((uint32_t)strtoul(per, NULL, 16));
         lx_itimer_restore(field(exec, "it"));
         hio_unsetenv(EXEC_ENV);
     }
@@ -345,54 +348,21 @@ static int64_t sys_execve(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     for (int s = 1; s <= L_NSIG; s++)
         if (lx.sig[s].handler == L_SIG_IGN)
             ign |= 1ull << (s - 1);
-    size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;it=", (unsigned long long)lx_cur()->blocked,
-                                 (unsigned long long)ign);
+    size_t at = (size_t)snprintf(state, cap, EXEC_ENV "=mask=%llx;ign=%llx;per=%x;it=", (unsigned long long)lx_cur()->blocked,
+                                 (unsigned long long)ign, lx_personality());
     at += (size_t)lx_itimer_save(state + at, cap - at);
     at += (size_t)snprintf(state + at, cap - at, ";fds=");
     for (int i = 0; i < n && at < cap; i++)
         at += (size_t)snprintf(state + at, cap - at, i ? ",%d" : "%d", keep[i][0]);
     envp[ne++] = state;
     envp[ne] = NULL;
+    lx_robust_exit_all();
     stop_helper();
     rc = hio_exec(g_self, argv, envp, (const int (*)[2])keep, n);
     start_helper();
     free_strings(argv);
     free_strings(envp);
     return rc;
-}
-
-static int64_t sys_wait4(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    int32_t pid = (int32_t)a[0];
-    uint32_t opts = (uint32_t)a[2];
-    if (opts & ~(1u | 2u | 8u | 0x20000000u | 0x40000000u | 0x80000000u))
-        return -L_EINVAL;
-    for (;;) {
-        uint64_t gen = lx_child_gen();
-        int32_t st = 0;
-        int64_t cpu[2] = { 0, 0 };
-        int64_t r = hio_wait4(pid, &st, opts, cpu);
-        if (r > 0) {
-            if (a[1] && !lx_put_u32(a[1], (uint32_t)st))
-                return -L_EFAULT;
-            if (a[3]) {
-                int64_t ru[18] = { 0 };
-                ru[0] = cpu[0] / 1000000000;
-                ru[1] = (cpu[0] % 1000000000) / 1000;
-                ru[2] = cpu[1] / 1000000000;
-                ru[3] = (cpu[1] % 1000000000) / 1000;
-                if (!lx_put_longs(a[3], ru, 18))
-                    return -L_EFAULT;
-            }
-            return r;
-        }
-        if (r < 0 || (opts & 1))
-            return r;
-        if (lx_child_wait(gen))
-            return -L_ERESTARTSYS;
-    }
 }
 
 static int64_t sys_setsid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -429,7 +399,6 @@ lx_sys_fn *lx_process_call(uint32_t nr)
     /* coverage:region linux/syscalls-arm64 */
     switch (nr) {
     case NR_execve: return sys_execve;
-    case NR_wait4: return sys_wait4;
     case NR_setsid: return sys_setsid;
     case NR_setpgid: return sys_setpgid;
     case NR_getpgid: return sys_getpgid;

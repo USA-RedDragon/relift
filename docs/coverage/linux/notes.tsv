@@ -3,9 +3,8 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 syscalls-arm64	n/a	18 42	the kernel returns ENOSYS for this number at all times
-syscalls-arm64	partial	99	accepted and ignored (returns 0); the robust list is not walked at thread exit
 syscalls-arm64	partial	122	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
-syscalls-arm64	partial	165	fills only the user CPU time; every other field is zero
+syscalls-arm64	partial	165	every field on Linux and Android; macOS has no RUSAGE_THREAD (a thread gets its own CPU times, the other counts are the process's), and Windows counts no block I/O, messages, signals or context switches, so those fields are zero there
 syscalls-arm64	partial	33	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
 syscalls-arm64	partial	19 26 27 28	macOS and Windows hosts return ENOSYS for it, as a kernel built without eventfd and inotify does; Linux and Android hosts run the host's own
 syscalls-arm64	partial	20 21 22	a Windows host returns ENOSYS for it, as a kernel built without epoll does; Linux and Android hosts run the host's own and macOS runs it on kqueue
@@ -15,8 +14,7 @@ syscalls-arm64	partial	437	O_PATH opens give EINVAL (the layer has no path-only 
 syscalls-arm64	partial	77	on macOS the bytes are read out of the input and put back through the process's own write end of that pipe: with no such end it gives EINVAL, and another writer of the input in that moment can interleave
 syscalls-arm64	partial	76 285	a file the program carries in its build (served from memory, not the host disk) cannot be either end: EBADF
 syscalls-i386	n/a	17 31 32 35 44 53 56 58 98 112 127 130 134 137 149 167 169 188 189 253 273	the kernel returns ENOSYS for this number at all times
-syscalls-i386	partial	77	fills only the user CPU time; every other field is zero
-syscalls-i386	partial	311	accepted and ignored (returns 0); the robust list is not walked at thread exit
+syscalls-i386	partial	77	every field on Linux and Android; macOS has no RUSAGE_THREAD (a thread gets its own CPU times, the other counts are the process's), and Windows counts no block I/O, messages, signals or context switches, so those fields are zero there
 syscalls-i386	partial	14 297	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
 syscalls-i386	partial	291 292 293 323 328 332	macOS and Windows hosts return ENOSYS for it, as a kernel built without eventfd and inotify does; Linux and Android hosts run the host's own
 syscalls-i386	partial	254 255 256 319 329	a Windows host returns ENOSYS for it, as a kernel built without epoll does; Linux and Android hosts run the host's own and macOS runs it on kqueue
@@ -25,9 +23,8 @@ syscalls-i386	partial	379	RWF_NOSIGNAL on a pipe or socket still raises SIGPIPE 
 syscalls-i386	partial	437	O_PATH opens give EINVAL (the layer has no path-only descriptors); the RESOLVE_ flags are walked one component at a time by the layer, so a rename during the walk can race
 syscalls-i386	partial	315	on macOS the bytes are read out of the input and put back through the process's own write end of that pipe: with no such end it gives EINVAL, and another writer of the input in that moment can interleave
 syscalls-i386	partial	313 377	a file the program carries in its build (served from memory, not the host disk) cannot be either end: EBADF
-syscalls-x86_64	partial	98	fills only the user CPU time; every other field is zero
+syscalls-x86_64	partial	98	every field on Linux and Android; macOS has no RUSAGE_THREAD (a thread gets its own CPU times, the other counts are the process's), and Windows counts no block I/O, messages, signals or context switches, so those fields are zero there
 syscalls-x86_64	n/a	134 156 174 177 178 180 181 182 183 184 185 205 211 212 214 215 236	the kernel returns ENOSYS for this number at all times
-syscalls-x86_64	partial	273	accepted and ignored (returns 0); the robust list is not walked at thread exit
 syscalls-x86_64	n/a	335	used only by the kernel's uprobe return trampoline
 syscalls-x86_64	partial	133 259	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
 syscalls-x86_64	partial	253 254 255 284 290 294	macOS and Windows hosts return ENOSYS for it, as a kernel built without eventfd and inotify does; Linux and Android hosts run the host's own
