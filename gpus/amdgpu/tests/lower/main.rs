@@ -6,6 +6,9 @@
 
 mod common;
 mod coverage;
+mod graphics;
+mod image;
 mod salu;
+mod smem;
 mod valu;
 mod vmem;

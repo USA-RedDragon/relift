@@ -106,34 +106,123 @@ compares with runs of spaces folded, a pure spelling difference.
 
 ## Lowering
 
-`lower` takes a decoded gfx1030 program to SPIR-V through
+`lower` takes a decoded gfx1030 wave32 program to SPIR-V through
 `relift_gpu_nv::spirv` (the builder `gpus/r700`, `gpus/pica` and
-`gpus/nv40` use). Only the known-answer form lowers so far: one GLCompute
-invocation runs the whole wave32, and one storage buffer (set 0, binding
-`KAT_BINDING`) holds the scalar file by operand code (SCC in the `NULL`
-slot), a fault word, the vector file (`v * 32 + lane`) and a 16 KiB memory
-window that GLOBAL and raw MUBUF addresses index. A vector instruction is a
-loop over the lanes `EXEC_LO` enables; its scalar results (VCC, carry-out,
-compare masks, EXEC) are written after the loop, with zero bits for lanes
-EXEC leaves out. The program is a loop over basic blocks with a switch on
-the program counter, as r700's dispatch form.
+`gpus/nv40` use), in one of two forms.
+
+The known-answer form (`Options::known_answer_compute`, any of compute,
+vertex and pixel) is for `relift-gpu-spvi`: one GLCompute invocation runs
+the whole wave, and one storage buffer (set 0, binding `KAT_BINDING`)
+holds the scalar file by operand code (SCC in the `NULL` slot), the fault
+word, the pixel valid mask (`KAT_VALID`) and DONE bits (`KAT_DONE`), the
+vector file (`v * 32 + lane`), a 16 KiB memory window that GLOBAL, MUBUF,
+SMEM and image addresses index, the exports (`KAT_EXPORT`: target `t`,
+component `c`, lane `l` at `(4t + c) * 32 + l`, and per target the lanes
+that exported) and the interpolation parameters (`KAT_PARAM`: P0, P10, P20
+per primitive, attribute and channel). A vector instruction is a loop over
+the lanes `EXEC_LO` enables; its scalar results (VCC, carry-out, compare
+masks, EXEC) are written after the loop, with zero bits for lanes EXEC
+leaves out. The program is a loop over basic blocks with a switch on the
+program counter, as r700's dispatch form.
+
+The graphics form (`Options::graphics(stage, user_sgprs, ps_input_addr)`)
+is a Vulkan vertex or fragment entry point in which one invocation is lane
+0 of a one-lane wave: registers are function variables, EXEC starts as 1,
+and instructions that read another lane (V_READLANE, V_WRITELANE) answer
+`Unsupported`. Scalar work runs in every invocation, so a program whose
+scalar state depends on other lanes' vector data, or on scalar
+instructions in a block only other lanes enter, gives a different result
+than the wave would; the known-answer form runs the whole wave exactly.
+
+### The ABI the PS5 runtime binds (graphics form)
+
+- Set 0 binding `ABI_BINDING` (0): a storage buffer of `ABI_WORDS` words.
+  Words `ABI_USER_SGPR + k` (k below `user_sgprs`, at most 32) are user
+  SGPRs `s[k]` the wave starts with (descriptor table pointers and other
+  user data, `SPI_SHADER_USER_DATA_*`). `ABI_BASE_INSTANCE` is the draw's
+  first instance. `ABI_MEMORY_BASE` and the word after it are the guest GPU
+  address (low, high; a multiple of 4) of the memory window's first byte.
+  The program ORs `fault` bits into `ABI_FAULT` atomically.
+- Set 0 binding `MEMORY_BINDING` (1): a storage buffer of words, the
+  guest memory window. Every scalar load, buffer, global and image access
+  addresses it by guest address; an access outside it reads zero or is
+  dropped and sets `fault::OUTSIDE`. Byte and short stores use atomics, so
+  other invocations' bytes of the word stay.
+- Vertex stage VGPRs (gfx10 legacy VS order): `v0` is `VertexIndex` and
+  `v3` is `InstanceIndex - ABI_BASE_INSTANCE`. The hardware's VertexID
+  does not add a base vertex the guest passes in user SGPRs, so the runtime
+  draws with a vertex offset that makes `VertexIndex` the guest's VertexID.
+- Pixel stage VGPRs: the inputs `ps_input_addr` (SPI_PS_INPUT_ADDR) enables,
+  packed in bit order with the hardware's widths (PERSP_SAMPLE 2,
+  PERSP_CENTER 2, PERSP_CENTROID 2, PERSP_PULL_MODEL 3, LINEAR_SAMPLE 2,
+  LINEAR_CENTER 2, LINEAR_CENTROID 2, then one each for LINE_STIPPLE_TEX,
+  POS_X..W_FLOAT, FRONT_FACE, ANCILLARY, SAMPLE_COVERAGE, POS_FIXED_PT).
+  The barycentric pairs lower: (I, J) are the second and third weights of
+  `BaryCoordKHR` (perspective) or `BaryCoordNoPerspKHR` (linear),
+  decorated `Sample` or `Centroid` per field (SPV_KHR_fragment_shader_barycentric).
+  Any other enabled input answers `Unsupported` naming the field.
+- Interpolation: attribute `a` of V_INTERP_* is the `PerVertexKHR` input
+  `vec4[3]` at location `a`; P0 is vertex 0's value and P10, P20 are
+  vertex 1 and 2 minus vertex 0 rounded to single (the hardware's LDS holds
+  them; relift computes them). M0's LDS offset and primitive mask are not
+  read in this form.
+- Exports: a vertex program's POS0 is `Position` and PARAMn output location
+  `n` (`vec4`); a pixel program's MRTn is output location `n` (`vec4`
+  float bits), Z is `FragDepth` (component 0) and NULL only carries VM.
+  A pixel whose last VM export left it out of EXEC is discarded. POS1-3,
+  primitive data, compressed exports and the other targets answer
+  `Unsupported`.
+
+### Memory, formats and images
+
+SMEM loads 1 to 16 dwords at `base + inst_offset + {M0, SGPR or 0}` with
+the two LSBs dropped (§7.2); S_BUFFER_LOAD takes a V# with stride 0 and
+reads zero past NUM_RECORDS bytes per dword (a stride other than 0 is a
+`fault::RESOURCE`). BUFFER_LOAD_FORMAT_X..XYZW read the V#'s format and
+DST_SEL with OOB_SELECT 0 to 3 (Table 35), all or nothing per element.
+The formats that lower are the 8-bit UNORM, SNORM, UINT and SINT formats
+with 1, 2 and 4 channels, 16-bit UINT and SINT with 1, 2 and 4, and
+32-bit UINT, SINT and FLOAT with 1 to 4; a normalized channel reads as the
+single nearest its exact value (`relift_gpu_nv::spirv::norm_f32`, shared
+with r700). Other formats read zero and set `fault::IMAGE`.
+
+IMAGE_LOAD, IMAGE_STORE, IMAGE_SAMPLE, IMAGE_SAMPLE_LZ and IMAGE_SAMPLE_L
+lower for 1D and 2D linear surfaces (SW_MODE 0, BASE_LEVEL 0) that a
+256-bit T# describes: texel (x, y) at `base * 256 + (y * pitch + x) *
+bytes`, with the row pitch less one in DEPTH (bits 140:128) and bit 141
+as gfx10.3 keeps it for a linear surface. Sampling takes a point S#
+(filters 0, no anisotropy, TRUNC_COORD 1) with Wrap, Mirror,
+ClampLastTexel or MirrorOnceLastTexel; the texel is `floor(u * size)` in
+single precision, exact at texel centres. A tiled surface, another filter
+or clamp mode, or a format outside the subset reads zero or drops the
+store and sets `fault::IMAGE`; stores of a value a channel cannot hold do
+the same. Images are read from the memory window, not Vulkan image
+descriptors, so `relift-gpu-spvi` runs them; the runtime must keep the
+surfaces linear (or detile them) in guest memory.
 
 Semantics follow the instruction pages of AMD's "RDNA 2" Instruction Set
-Architecture reference (document 70648, 2020-11-30). Floats are IEEE
-binary32 with round to nearest even and denormals kept (`FLOAT_MODE`
-0xf0; other modes answer `Unsupported`); the module asks for
-`DenormPreserve`, `SignedZeroInfNanPreserve` and `RoundingModeRTE`. The
-min, max and median family follow the pages to the bit, including
-signalling NaNs in IEEE mode; the payload of a NaN that arithmetic makes is
-not modelled. OMOD is ignored because output denormals are on (ISA §6.2.2).
+Architecture reference (document 70648, 2020-11-30); register layouts for
+the pixel inputs and the linear pitch come from Mesa's MIT-licensed
+`src/amd` (facts only). Floats are IEEE binary32 with round to nearest
+even and denormals kept (`FLOAT_MODE` 0xf0; other modes answer
+`Unsupported`); the module asks for `DenormPreserve`,
+`SignedZeroInfNanPreserve` and `RoundingModeRTE`. The min, max and median
+family follow the pages to the bit, including signalling NaNs in IEEE
+mode; the payload of a NaN that arithmetic makes is not modelled. OMOD is
+ignored because output denormals are on (ISA §6.2.2). V_INTERP_P1_F32 and
+V_INTERP_P2_F32 are each one fused multiply-add, P1 then P2.
 
 What lowers: the scalar ALU (SOP1, SOP2, SOPK, SOPC; SOPP branches,
-S_ENDPGM and the waits and hints), 32-bit integer and float VOP1, VOP2,
-VOPC and VOP3 (with VOP3B carries, ABS and NEG), V_READFIRSTLANE,
-V_READLANE and V_WRITELANE, and GLOBAL and raw MUBUF dword, byte and short
-loads and stores. Everything else answers `LowerError::Unsupported` naming
-the instruction: transcendentals, 16- and 64-bit vector ALU, packed math,
-DPP, SDWA, CLAMP, OP_SEL, LDS, images, scalar memory, atomics, format
-loads, swizzled or ADD_TID buffers, subroutines, indirect jumps and
-S_SETREG. `tests/lower/coverage.rs` tries every known-answer row and counts
-the instructions that lower.
+S_ENDPGM and the waits and hints), SMEM loads and cache invalidations,
+32-bit integer and float VOP1, VOP2, VOPC and VOP3 (with VOP3B carries,
+ABS and NEG), V_READFIRSTLANE, V_READLANE and V_WRITELANE (known-answer
+form), GLOBAL and raw MUBUF dword, byte and short loads and stores,
+BUFFER_LOAD_FORMAT_*, EXP, V_INTERP_P1/P2/MOV_F32 and the five image
+instructions above. Everything else answers `LowerError::Unsupported`
+naming the instruction: transcendentals, 16- and 64-bit vector ALU,
+packed math, DPP, SDWA, CLAMP, OP_SEL, LDS, other image operations (MIP,
+gather, compare, derivative, bias, offset, atomics, resinfo), D16, A16,
+TFE, LWE, cube and array images, atomics, format stores, swizzled or
+ADD_TID buffers, S_MEMTIME, subroutines, indirect jumps and S_SETREG.
+`tests/lower/coverage.rs` tries every known-answer row and counts the
+instructions that lower.

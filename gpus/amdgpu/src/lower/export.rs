@@ -1,0 +1,309 @@
+//! Exports (ISA chapter 11) and parameter interpolation (§10.4.2).
+//!
+//! EXP: targets MRT0-7 (0-7), Z (8), NULL (9), POS0-3 (12-15) and
+//! PARAM0-31 (32-63), 32-bit data only (COMPR clear). The lanes EXEC
+//! holds export the components EN enables; VM makes EXEC the pixel valid
+//! mask, and DONE marks the last colour or position export. In the
+//! known-answer form exports land in the buffer ([`super::KAT_EXPORT`]); in
+//! the graphics form a vertex program's POS0 is `Position` and PARAMn
+//! output location `n`, and a pixel program's MRTn is output location
+//! `n`, Z is `FragDepth`, and a pixel whose last VM export left it out of
+//! EXEC is discarded.
+//!
+//! V_INTERP_P1_F32 is `D = P10 * S + P0` and V_INTERP_P2_F32
+//! `D = P20 * S + D`, each one fused multiply-add, and V_INTERP_MOV_F32
+//! `D = {P10, P20, P0}[S]`. In the known-answer form P0, P10 and P20 come
+//! from [`super::KAT_PARAM`] for the lane's primitive, which M0's
+//! `new_prim_mask` (bits 30:16, one bit per quad after the first) gives;
+//! `lds_param_offset` is not modelled. In the graphics form attribute `a`
+//! is the `PerVertexKHR` input at location `a`, with `P0 = P[0]`,
+//! `P10 = P[1] - P[0]` and `P20 = P[2] - P[0]` rounded to single.
+
+use super::tx::{
+    DECO_CENTROID, DECO_NO_CONTRACTION, DECO_PER_VERTEX, DECO_SAMPLE, EXEC_LO, Res, STORAGE_INPUT,
+    STORAGE_OUTPUT, Tx, unsupported,
+};
+use super::{
+    KAT_ATTRS, KAT_DONE, KAT_EXPORT, KAT_EXPORTED, KAT_PARAM, KAT_VALID, LowerError, Stage,
+};
+use crate::Inst;
+use relift_gpu_nv::spirv::op;
+
+const M0: u32 = 124;
+const BUILTIN_POSITION: u32 = 0;
+const BUILTIN_FRAG_DEPTH: u32 = 22;
+const BUILTIN_BARY_COORD: u32 = 5286;
+const BUILTIN_BARY_COORD_NO_PERSP: u32 = 5287;
+
+/// SPI_PS_INPUT_ADDR's fields in bit order with the VGPRs each takes.
+const PS_INPUTS: [(&str, u32); 16] = [
+    ("PERSP_SAMPLE_ENA", 2),
+    ("PERSP_CENTER_ENA", 2),
+    ("PERSP_CENTROID_ENA", 2),
+    ("PERSP_PULL_MODEL_ENA", 3),
+    ("LINEAR_SAMPLE_ENA", 2),
+    ("LINEAR_CENTER_ENA", 2),
+    ("LINEAR_CENTROID_ENA", 2),
+    ("LINE_STIPPLE_TEX_ENA", 1),
+    ("POS_X_FLOAT_ENA", 1),
+    ("POS_Y_FLOAT_ENA", 1),
+    ("POS_Z_FLOAT_ENA", 1),
+    ("POS_W_FLOAT_ENA", 1),
+    ("FRONT_FACE_ENA", 1),
+    ("ANCILLARY_ENA", 1),
+    ("SAMPLE_COVERAGE_ENA", 1),
+    ("POS_FIXED_PT_ENA", 1),
+];
+
+impl Tx {
+    fn xfield(&self, i: &Inst, name: &str) -> Res<u32> {
+        match i.field(name) {
+            Some(v) => Ok(v),
+            None => unsupported(i, &format!("no {name} field")),
+        }
+    }
+
+    /// The graphics form's output variable of export target `tgt`.
+    fn target_var(&mut self, i: &Inst, tgt: u32) -> Res<Option<u32>> {
+        let (vertex, pixel) = (self.stage == Stage::Vertex, self.stage == Stage::Pixel);
+        let (loc, builtin, scalar) = match tgt {
+            0..=7 if pixel => (Some(tgt), None, false),
+            8 if pixel => (None, Some(BUILTIN_FRAG_DEPTH), true),
+            9 if pixel => return Ok(None),
+            12 if vertex => (None, Some(BUILTIN_POSITION), false),
+            32..=63 if vertex => (Some(tgt - 32), None, false),
+            _ => {
+                return unsupported(
+                    i,
+                    &format!("target {tgt} has no output in this stage's graphics form"),
+                );
+            }
+        };
+        if let Some(&v) = self.outputs.get(&tgt) {
+            return Ok(Some(v));
+        }
+        let ty = if scalar {
+            self.f32t
+        } else {
+            self.m.t_vec(self.f32t, 4)
+        };
+        let v = self.io_var(STORAGE_OUTPUT, ty, loc, builtin);
+        self.outputs.insert(tgt, v);
+        Ok(Some(v))
+    }
+
+    pub(super) fn export(&mut self, i: &Inst) -> Res<()> {
+        if self.xfield(i, "COMPR")? != 0 {
+            return unsupported(i, "COMPR");
+        }
+        let tgt = self.xfield(i, "TGT")?;
+        if !matches!(tgt, 0..=9 | 12..=15 | 32..=63) {
+            return unsupported(i, &format!("target {tgt}"));
+        }
+        let en = self.xfield(i, "EN")?;
+        let done = self.xfield(i, "DONE")? != 0;
+        let vm = self.xfield(i, "VM")? != 0;
+        let mut src = [0; 4];
+        for (c, s) in src.iter_mut().enumerate() {
+            *s = self.xfield(i, &format!("VSRC{c}"))?;
+        }
+        let exec = self.sreg(EXEC_LO);
+        if !self.kat {
+            let var = self.target_var(i, tgt)?;
+            if let Some(var) = var {
+                let scalar = tgt == 8;
+                self.lanes(exec, |t, lane| {
+                    for c in 0..4u32 {
+                        if en >> c & 1 == 0 || scalar && c > 0 {
+                            continue;
+                        }
+                        let v = t.vreg(src[c as usize], lane);
+                        let fv = t.f(v);
+                        let p = if scalar {
+                            var
+                        } else {
+                            let pt = t.m.t_ptr(STORAGE_OUTPUT, t.f32t);
+                            let k = t.cu(c);
+                            t.m.emit(op::ACCESS_CHAIN, pt, &[var, k])
+                        };
+                        t.m.emit_void(op::STORE, &[p, fv]);
+                    }
+                    Ok(())
+                })?;
+            }
+            if vm {
+                let v = match self.valid {
+                    Some(v) => v,
+                    None => {
+                        let v = self.var(1);
+                        self.valid = Some(v);
+                        v
+                    }
+                };
+                self.st(v, exec);
+            }
+            return Ok(());
+        }
+        if tgt != 9 {
+            self.lanes(exec, |t, lane| {
+                for c in 0..4u32 {
+                    if en >> c & 1 == 0 {
+                        continue;
+                    }
+                    let v = t.vreg(src[c as usize], lane);
+                    let at = t.opk(op::I_ADD, lane, KAT_EXPORT + (4 * tgt + c) * 32);
+                    t.store_at(at, v);
+                }
+                Ok(())
+            })?;
+        }
+        let e = self.load_word(KAT_EXPORTED + tgt);
+        let e = self.op(op::BITWISE_OR, e, exec);
+        self.store_word(KAT_EXPORTED + tgt, e);
+        if vm {
+            self.store_word(KAT_VALID, exec);
+        }
+        if done {
+            let bit = if (12..=15).contains(&tgt) { 2 } else { 1 };
+            let d = self.load_word(KAT_DONE);
+            let d = self.opk(op::BITWISE_OR, d, bit);
+            self.store_word(KAT_DONE, d);
+        }
+        Ok(())
+    }
+
+    /// The graphics form's `PerVertexKHR` input of attribute `a`.
+    fn attr_var(&mut self, a: u32) -> u32 {
+        if let Some(&v) = self.attrs.get(&a) {
+            return v;
+        }
+        let v4 = self.m.t_vec(self.f32t, 4);
+        let arr = self.m.t_array(v4, 3);
+        let v = self.io_var(STORAGE_INPUT, arr, Some(a), None);
+        self.m.deco(v, DECO_PER_VERTEX, &[]);
+        self.barycentric = true;
+        self.attrs.insert(a, v);
+        v
+    }
+
+    /// P0, P10 or P20 (`sel` 0, 1, 2) of attribute `a`, channel `c` for
+    /// `lane`.
+    fn param(&mut self, a: u32, c: u32, sel: u32, lane: u32) -> u32 {
+        if self.kat {
+            let m0 = self.sreg(M0);
+            let quad = self.opk(op::SHIFT_RIGHT_LOGICAL, lane, 2);
+            let one = self.cu(1);
+            let bits = self.op(op::SHIFT_LEFT_LOGICAL, one, quad);
+            let bits = self.opk(op::I_SUB, bits, 1);
+            let mask = self.opk(op::SHIFT_RIGHT_LOGICAL, m0, 16);
+            let mask = self.opk(op::BITWISE_AND, mask, 0x7fff);
+            let mine = self.op(op::BITWISE_AND, mask, bits);
+            let prim = self.m.emit(op::BIT_COUNT, self.u32t, &[mine]);
+            let k = self.opk(op::I_MUL, prim, KAT_ATTRS * 12);
+            let at = self.opk(op::I_ADD, k, KAT_PARAM + (a * 4 + c) * 3 + sel);
+            return self.load_at(at);
+        }
+        let var = self.attr_var(a);
+        let pt = self.m.t_ptr(STORAGE_INPUT, self.f32t);
+        let ck = self.cu(c);
+        let vert = |t: &mut Tx, k: u32| {
+            let kk = t.cu(k);
+            let p = t.m.emit(op::ACCESS_CHAIN, pt, &[var, kk, ck]);
+            t.m.emit(op::LOAD, t.f32t, &[p])
+        };
+        let p0 = vert(self, 0);
+        if sel == 0 {
+            return self.u(p0);
+        }
+        let pk = vert(self, sel);
+        let d = self.m.emit(op::F_SUB, self.f32t, &[pk, p0]);
+        self.m.deco(d, DECO_NO_CONTRACTION, &[]);
+        self.u(d)
+    }
+
+    pub(super) fn vintrp(&mut self, i: &Inst) -> Res<()> {
+        let name = i.name();
+        let vdst = self.xfield(i, "VDST")?;
+        let vsrc = self.xfield(i, "VSRC")?;
+        let a = self.xfield(i, "ATTR")?;
+        let c = self.xfield(i, "ATTRCHAN")?;
+        if a > 32 {
+            return unsupported(i, "ATTR");
+        }
+        let mov_sel = match (name, vsrc) {
+            ("V_INTERP_MOV_F32", 0) => Some(1),
+            ("V_INTERP_MOV_F32", 1) => Some(2),
+            ("V_INTERP_MOV_F32", 2) => Some(0),
+            ("V_INTERP_MOV_F32", _) => return unsupported(i, "parameter select"),
+            ("V_INTERP_P1_F32" | "V_INTERP_P2_F32", _) => None,
+            _ => return unsupported(i, "interpolation"),
+        };
+        let exec = self.sreg(EXEC_LO);
+        self.lanes(exec, |t, lane| {
+            let r = match mov_sel {
+                Some(sel) => t.param(a, c, sel, lane),
+                None if name == "V_INTERP_P1_F32" => {
+                    let s = t.vreg(vsrc, lane);
+                    let p10 = t.param(a, c, 1, lane);
+                    let p0 = t.param(a, c, 0, lane);
+                    t.fma(p10, s, p0)
+                }
+                None => {
+                    let s = t.vreg(vsrc, lane);
+                    let d = t.vreg(vdst, lane);
+                    let p20 = t.param(a, c, 2, lane);
+                    t.fma(p20, s, d)
+                }
+            };
+            t.set_vreg(vdst, lane, r);
+            Ok(())
+        })
+    }
+
+    /// The pixel stage's VGPR inputs in the graphics form, in
+    /// SPI_PS_INPUT_ADDR order: the barycentric pairs (I, J) are the
+    /// second and third weights of `BaryCoordKHR` (perspective) or
+    /// `BaryCoordNoPerspKHR` (linear), decorated `Sample` or `Centroid` as
+    /// the field says.
+    pub(super) fn pixel_inputs(&mut self, addr: u32) -> Res<()> {
+        let mut next = 0;
+        let zero = self.cu(0);
+        for (bit, &(name, n)) in PS_INPUTS.iter().enumerate() {
+            if addr >> bit & 1 == 0 {
+                continue;
+            }
+            let (builtin, deco) = match bit {
+                0 => (BUILTIN_BARY_COORD, Some(DECO_SAMPLE)),
+                1 => (BUILTIN_BARY_COORD, None),
+                2 => (BUILTIN_BARY_COORD, Some(DECO_CENTROID)),
+                4 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_SAMPLE)),
+                5 => (BUILTIN_BARY_COORD_NO_PERSP, None),
+                6 => (BUILTIN_BARY_COORD_NO_PERSP, Some(DECO_CENTROID)),
+                _ => {
+                    return Err(LowerError::Unsupported(format!(
+                        "gfx10_3: SPI_PS_INPUT_ADDR {name} in the graphics form"
+                    )));
+                }
+            };
+            let v3 = self.m.t_vec(self.f32t, 3);
+            let var = self.io_var(STORAGE_INPUT, v3, None, Some(builtin));
+            if let Some(d) = deco {
+                self.m.deco(var, d, &[]);
+                if d == DECO_SAMPLE {
+                    self.sample_rate = true;
+                }
+            }
+            self.barycentric = true;
+            let pt = self.m.t_ptr(STORAGE_INPUT, self.f32t);
+            for k in 1..3 {
+                let kk = self.cu(k);
+                let p = self.m.emit(op::ACCESS_CHAIN, pt, &[var, kk]);
+                let w = self.m.emit(op::LOAD, self.f32t, &[p]);
+                let w = self.u(w);
+                self.set_vreg(next + k - 1, zero, w);
+            }
+            next += n;
+        }
+        Ok(())
+    }
+}

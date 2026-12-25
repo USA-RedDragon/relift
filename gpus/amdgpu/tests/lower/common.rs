@@ -4,12 +4,13 @@
 //! form, validates with `spirv-val` when it is installed and runs the
 //! module on `relift-gpu-spvi`, as `gpus/r700/tests/common` does.
 
+use relift_gpu_amdgpu::lower::{ABI_BINDING, ABI_WORDS, MEMORY_BINDING};
 use relift_gpu_amdgpu::lower::{
-    KAT_BINDING, KAT_FAULT, KAT_MEMORY, KAT_MEMORY_BYTES, KAT_SCC, KAT_SGPR, KAT_VGPR, KAT_WORDS,
-    Lower, LowerError, Options,
+    KAT_BINDING, KAT_DONE, KAT_EXPORT, KAT_EXPORTED, KAT_FAULT, KAT_MEMORY, KAT_MEMORY_BYTES,
+    KAT_PARAM, KAT_SCC, KAT_SGPR, KAT_VALID, KAT_VGPR, KAT_WORDS, Lower, LowerError, Options,
 };
 use relift_gpu_amdgpu::{Decode, Isa};
-use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
+use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run, io_key};
 use std::collections::HashMap;
 
 pub const VCC_LO: u32 = 106;
@@ -105,6 +106,56 @@ pub fn global(op: u32, vdst: u32, addr: u32, data: u32, saddr: u32, offset: i32)
     ]
 }
 
+/// IDXEN for [`mubuf_x`].
+pub const IDXEN: u32 = 2;
+/// A MUBUF instruction with `en` holding [`IDXEN`] and OFFEN (1).
+pub fn mubuf_x(
+    op: u32,
+    vdata: u32,
+    vaddr: u32,
+    srsrc: u32,
+    soffset: u32,
+    offset: u32,
+    en: u32,
+) -> Vec<u32> {
+    vec![
+        0xe000_0000 | (op & 0x7f) << 18 | (op >> 7) << 25 | en << 12 | offset,
+        vaddr | vdata << 8 | srsrc << 16 | soffset << 24,
+    ]
+}
+
+/// An SMEM instruction: `sbase` is the SGPR pair (or quad) number
+/// divided by two, `offset` a signed 21-bit byte offset.
+pub fn smem(op: u32, sdata: u32, sbase: u32, soffset: u32, offset: i32) -> Vec<u32> {
+    vec![
+        0xf400_0000 | op << 18 | sdata << 6 | sbase,
+        (offset as u32 & 0x1f_ffff) | soffset << 25,
+    ]
+}
+
+/// An EXP instruction: `en` enables VSRC0..3.
+pub fn exp(tgt: u32, en: u32, done: bool, vm: bool, src: [u32; 4]) -> Vec<u32> {
+    vec![
+        0xf800_0000 | u32::from(vm) << 12 | u32::from(done) << 11 | tgt << 4 | en,
+        src[0] | src[1] << 8 | src[2] << 16 | src[3] << 24,
+    ]
+}
+
+/// A VINTRP instruction (0 P1, 1 P2, 2 MOV).
+pub fn vintrp(op: u32, vdst: u32, vsrc: u32, attr: u32, chan: u32) -> Vec<u32> {
+    vec![0xc800_0000 | vdst << 18 | op << 16 | attr << 10 | chan << 8 | vsrc]
+}
+
+/// A MIMG instruction (no NSA): `regs` are VADDR, VDATA, and SRSRC and
+/// SSAMP in SGPR quads.
+pub fn mimg(op: u32, dim: u32, dmask: u32, unorm: bool, regs: [u32; 4]) -> Vec<u32> {
+    let [vaddr, vdata, srsrc, ssamp] = regs;
+    vec![
+        0xf000_0000 | (op & 0x7f) << 18 | op >> 7 | u32::from(unorm) << 12 | dmask << 8 | dim << 3,
+        vaddr | vdata << 8 | srsrc << 16 | ssamp << 21,
+    ]
+}
+
 pub fn endpgm() -> Vec<u32> {
     sopp(1, 0)
 }
@@ -124,6 +175,13 @@ pub struct Wave {
     pub v: Vec<[u32; 32]>,
     pub mem: Vec<u32>,
     pub fault: u32,
+    /// Export target `t` component `c` lane `l` at `(4 * t + c) * 32 + l`.
+    pub exp: Vec<u32>,
+    pub exported: [u32; 64],
+    pub valid: u32,
+    pub done: u32,
+    /// The interpolation parameters ([`KAT_PARAM`] onwards).
+    pub param: Vec<u32>,
 }
 
 impl Wave {
@@ -140,7 +198,24 @@ impl Wave {
                 .collect(),
             mem: vec![0; (KAT_MEMORY_BYTES / 4) as usize],
             fault: 0,
+            exp: vec![0; 64 * 4 * 32],
+            exported: [0; 64],
+            valid: 0,
+            done: 0,
+            param: vec![0; (KAT_WORDS - KAT_PARAM) as usize],
         }
+    }
+
+    /// Lane `l` of component `c` of export target `t`.
+    pub fn exp_at(&self, t: u32, c: u32, l: u32) -> u32 {
+        self.exp[((4 * t + c) * 32 + l) as usize]
+    }
+
+    /// Sets `P0`, `P10` and `P20` of primitive `p`, attribute `a`,
+    /// channel `c`.
+    pub fn set_param(&mut self, p: u32, a: u32, c: u32, v: [u32; 3]) {
+        let at = (((p * 33 + a) * 4 + c) * 3) as usize;
+        self.param[at..at + 3].copy_from_slice(&v);
     }
 
     /// All 32 lanes of `v[n]` set to `x`.
@@ -174,6 +249,97 @@ pub fn run_with(words: &[u32], w: &Wave, o: &Options) -> Wave {
 
 const IO: u64 = 0x10_0000;
 
+fn env() -> Env {
+    Env {
+        denorm: Denorm::Preserve,
+        canonical_nan: false,
+        mul_zero_positive: false,
+        uniforms: HashMap::new(),
+        arrays: HashMap::new(),
+        io: HashMap::new(),
+        images: HashMap::new(),
+        log_stores: false,
+        local_id: [0; 3],
+        group_id: [0; 3],
+        local_index: 0,
+        subgroup_size: 1,
+        fold_identity: false,
+    }
+}
+
+/// One invocation of a graphics-form program: its ABI buffer, memory
+/// window and inputs, by `relift_gpu_spvi::io_key`.
+pub struct Invocation {
+    pub abi: [u32; ABI_WORDS as usize],
+    pub mem: Vec<u32>,
+    pub inputs: Vec<((u32, u32), Vec<u32>)>,
+    /// The outputs to read back, with how many words each has.
+    pub outputs: Vec<((u32, u32), usize)>,
+}
+
+/// What a graphics-form invocation left: its outputs in the order asked
+/// (each starts as `0xdead_beef`), the ABI buffer and the memory window.
+pub struct Ran {
+    pub outputs: Vec<Vec<u32>>,
+    pub abi: Vec<u32>,
+    pub mem: Vec<u32>,
+}
+
+/// Lowers `words` in the graphics form with `o`, checks the module with
+/// `spirv-val` and runs one invocation.
+pub fn run_graphics(words: &[u32], o: &Options, inv: &Invocation) -> Ran {
+    let spv = lower_with(words, o).expect("lower");
+    spirv_val(&spv);
+    let m = Module::parse(&spv);
+    let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|x| x.to_le_bytes()).collect() };
+    let abi_at = 0x1_0000u64;
+    let mem_at = 0x10_0000u64;
+    let mut env = env();
+    env.uniforms.insert((0, ABI_BINDING), abi_at);
+    env.uniforms.insert((0, MEMORY_BINDING), mem_at);
+    let mut regions = vec![(abi_at, bytes(&inv.abi)), (mem_at, bytes(&inv.mem))];
+    let mut at = 0x100_0000u64;
+    for (key, data) in &inv.inputs {
+        env.io.insert(*key, at);
+        regions.push((at, bytes(data)));
+        at += 0x1_0000;
+    }
+    let mut outs = Vec::new();
+    for (key, n) in &inv.outputs {
+        env.io.insert(*key, at);
+        regions.push((at, bytes(&vec![0xdead_beef; *n])));
+        outs.push((at, *n));
+        at += 0x1_0000;
+    }
+    let mut r = Run::new(&m, &env, Memory { regions });
+    r.main();
+    let mut read = |a: u64, n: usize| -> Vec<u32> {
+        (0..n as u64)
+            .map(|k| r.mem.read(a + 4 * k, 4) as u32)
+            .collect()
+    };
+    Ran {
+        outputs: outs.iter().map(|&(a, n)| read(a, n)).collect(),
+        abi: read(abi_at, ABI_WORDS as usize),
+        mem: read(mem_at, inv.mem.len()),
+    }
+}
+
+/// The `io_key` of output location `l`.
+pub fn out_loc(l: u32) -> (u32, u32) {
+    io_key(3, l, false)
+}
+
+/// The `io_key` of input location `l`.
+pub fn in_loc(l: u32) -> (u32, u32) {
+    io_key(1, l, false)
+}
+
+/// The `io_key` of built-in `b` of storage class `class`.
+pub fn builtin(class: u32, b: u32) -> (u32, u32) {
+    io_key(class, b, true)
+}
+
 fn run_module(m: &Module, w: &Wave) -> Wave {
     let mut words = vec![0u32; KAT_WORDS as usize];
     words[KAT_SGPR as usize..KAT_SGPR as usize + 128].copy_from_slice(&w.s);
@@ -185,22 +351,17 @@ fn run_module(m: &Module, w: &Wave) -> Wave {
     }
     let at = KAT_MEMORY as usize;
     words[at..at + w.mem.len()].copy_from_slice(&w.mem);
+    words[KAT_VALID as usize] = w.valid;
+    words[KAT_DONE as usize] = w.done;
+    let at = KAT_EXPORT as usize;
+    words[at..at + w.exp.len()].copy_from_slice(&w.exp);
+    let at = KAT_EXPORTED as usize;
+    words[at..at + 64].copy_from_slice(&w.exported);
+    let at = KAT_PARAM as usize;
+    words[at..at + w.param.len()].copy_from_slice(&w.param);
     let bytes: Vec<u8> = words.iter().flat_map(|x| x.to_le_bytes()).collect();
-    let env = Env {
-        denorm: Denorm::Preserve,
-        canonical_nan: false,
-        mul_zero_positive: false,
-        uniforms: HashMap::from([((0, KAT_BINDING), IO)]),
-        arrays: HashMap::new(),
-        io: HashMap::new(),
-        images: HashMap::new(),
-        log_stores: false,
-        local_id: [0; 3],
-        group_id: [0; 3],
-        local_index: 0,
-        subgroup_size: 1,
-        fold_identity: false,
-    };
+    let mut env = env();
+    env.uniforms.insert((0, KAT_BINDING), IO);
     let mut r = Run::new(
         m,
         &env,
@@ -224,6 +385,14 @@ fn run_module(m: &Module, w: &Wave) -> Wave {
     }
     for k in 0..KAT_MEMORY_BYTES / 4 {
         out.mem[k as usize] = word(KAT_MEMORY + k);
+    }
+    out.valid = word(KAT_VALID);
+    out.done = word(KAT_DONE);
+    for k in 0..64 * 4 * 32 {
+        out.exp[k as usize] = word(KAT_EXPORT + k);
+    }
+    for k in 0..64 {
+        out.exported[k as usize] = word(KAT_EXPORTED + k);
     }
     out
 }

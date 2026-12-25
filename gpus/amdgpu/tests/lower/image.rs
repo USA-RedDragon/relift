@@ -1,0 +1,276 @@
+//! Images: IMAGE_LOAD, IMAGE_STORE and IMAGE_SAMPLE(_LZ, _L) on linear
+//! 1D and 2D surfaces that a 256-bit T# describes (ISA §8.2.6: base
+//! address bits 47:8, format, width and height less one, DST_SEL, type;
+//! the row pitch less one in bits 141 and 140:128, as gfx10.3 reads it for
+//! a linear surface), with a point-sampling S# (§8.2.7). The texels lie in
+//! the known-answer memory window.
+
+use crate::common::*;
+use relift_gpu_amdgpu::lower::{LowerError, fault};
+use relift_gpu_nv::spirv::norm_f32;
+
+const IDENTITY: [u32; 4] = [4, 5, 6, 7];
+const R_ONLY: [u32; 4] = [4, 0, 0, 1];
+
+/// A linear T#: `ty` 8 (1D) or 9 (2D).
+fn tsharp(base: u32, format: u32, size: [u32; 3], dst: [u32; 4], ty: u32) -> [u32; 8] {
+    let [width, height, pitch] = size;
+    let (wm, hm, pm) = (width - 1, height - 1, pitch - 1);
+    [
+        base >> 8,
+        format << 20 | (wm & 3) << 30,
+        wm >> 2 | hm << 14 | 1 << 31,
+        dst[0] | dst[1] << 3 | dst[2] << 6 | dst[3] << 9 | ty << 28,
+        pm & 0x1fff | (pm >> 13 & 1) << 13,
+        0,
+        0,
+        0,
+    ]
+}
+
+/// A point-sampling S#: CLAMP_X and CLAMP_Y, TRUNC_COORD set.
+fn ssharp(clamp_x: u32, clamp_y: u32) -> [u32; 4] {
+    [clamp_x | clamp_y << 3 | 1 << 27, 0, 0, 0]
+}
+
+fn f(x: f32) -> u32 {
+    x.to_bits()
+}
+
+fn lanes(w: &Wave, from: usize, n: usize, l: usize) -> Vec<u32> {
+    w.v[from..from + n].iter().map(|r| r[l]).collect()
+}
+
+/// R32 UINT, 4 x 3 texels, pitch 6, at 0x1000: lanes address (l % 5,
+/// l / 5), so some fall outside and read zero; DMASK 1 and 0xF (the
+/// missing channels from DST_SEL: 0, 0 and integer 1).
+#[test]
+fn image_load_r32() {
+    let mut w = Wave::new();
+    for y in 0..3u32 {
+        for x in 0..6u32 {
+            w.mem[(0x400 + y * 6 + x) as usize] = 0x5000_0000 | y << 8 | x;
+        }
+    }
+    w.s[8..16].copy_from_slice(&tsharp(0x1000, 20, [4, 3, 6], R_ONLY, 9));
+    for l in 0..32u32 {
+        w.v[0][l as usize] = l % 5;
+        w.v[1][l as usize] = l / 5;
+    }
+    let code = prog(&[
+        mimg(0, 1, 1, true, [0, 4, 2, 0]),
+        mimg(0, 1, 0xf, true, [0, 8, 2, 0]),
+    ]);
+    assert_eq!(
+        dis(&code[0..2]),
+        "image_load v4, v[0:1], s[8:15] dmask:0x1 dim:SQ_RSRC_IMG_2D unorm"
+    );
+    assert_eq!(
+        dis(&code[2..4]),
+        "image_load v[8:11], v[0:1], s[8:15] dmask:0xf dim:SQ_RSRC_IMG_2D unorm"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let (x, y) = (l % 5, l / 5);
+        let inside = x < 4 && y < 3;
+        let t = if inside { 0x5000_0000 | y << 8 | x } else { 0 };
+        assert_eq!(w2.v[4][l as usize], t, "lane {l}");
+        let want = if inside { [t, 0, 0, 1] } else { [0; 4] };
+        assert_eq!(lanes(&w2, 8, 4, l as usize), want);
+    }
+    assert_eq!(w2.fault, 0);
+}
+
+/// RGBA8 UNORM with DST_SEL (B, G, R, A) and DMASK 0b1011, and a 1D image.
+#[test]
+fn image_load_rgba8_and_1d() {
+    let mut w = Wave::new();
+    for k in 0..16u32 {
+        w.mem[(0x400 + k) as usize] = 0x01f0_7f00 ^ k.wrapping_mul(0x1357_9bdf);
+    }
+    w.s[8..16].copy_from_slice(&tsharp(0x1000, 56, [4, 4, 4], [6, 5, 4, 7], 9));
+    w.s[16..24].copy_from_slice(&tsharp(0x1000, 20, [16, 1, 16], R_ONLY, 8));
+    for l in 0..32u32 {
+        w.v[0][l as usize] = l % 4;
+        w.v[1][l as usize] = (l / 4) % 4;
+    }
+    let code = prog(&[
+        mimg(0, 1, 0xb, true, [0, 4, 2, 0]),
+        mimg(0, 0, 1, true, [0, 8, 4, 0]),
+    ]);
+    assert_eq!(
+        dis(&code[2..4]),
+        "image_load v8, v0, s[16:23] dmask:0x1 dim:SQ_RSRC_IMG_1D unorm"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let t = w.mem[(0x400 + (l / 4 % 4) * 4 + l % 4) as usize];
+        let ch = |k: u32| norm_f32(t >> (8 * k) & 0xff, 8, false);
+        assert_eq!(lanes(&w2, 4, 3, l as usize), [ch(2), ch(1), ch(3)]);
+        assert_eq!(w2.v[8][l as usize], w.mem[(0x400 + l % 4) as usize]);
+    }
+    assert_eq!(w2.fault, 0);
+}
+
+/// R32 FLOAT with DMASK 1 and RGBA8 UINT with DMASK 0b0111 (alpha
+/// written as zero); writes outside the image are dropped; a value an 8-bit
+/// channel cannot hold is reported and its texel left alone.
+#[test]
+fn image_store_r32_and_rgba8() {
+    let exec = 0xefff_ffff;
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = exec;
+    w.s[8..16].copy_from_slice(&tsharp(0x1000, 22, [4, 4, 5], R_ONLY, 9));
+    w.s[16..24].copy_from_slice(&tsharp(0x2000, 60, [8, 4, 8], IDENTITY, 9));
+    for l in 0..32u32 {
+        let lu = l as usize;
+        w.v[0][lu] = l % 8;
+        w.v[1][lu] = l / 8;
+        w.v[4][lu] = f(l as f32 * 1.5);
+        w.v[8][lu] = l;
+        w.v[9][lu] = 100 + l;
+        w.v[10][lu] = if l == 9 { 256 } else { 200 - l };
+    }
+    for k in 0..0x800 {
+        w.mem[0x400 + k] = 0xcccc_cccc;
+    }
+    let code = prog(&[
+        mimg(8, 1, 1, true, [0, 4, 2, 0]),
+        mimg(8, 1, 7, true, [0, 8, 4, 0]),
+    ]);
+    assert_eq!(
+        dis(&code[2..4]),
+        "image_store v[8:10], v[0:1], s[16:23] dmask:0x7 dim:SQ_RSRC_IMG_2D unorm"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let on = exec >> l & 1 == 1;
+        let (x, y) = (l % 8, l / 8);
+        if x < 4 {
+            let at = (0x400 + y * 5 + x) as usize;
+            assert_eq!(w2.mem[at], if on { f(l as f32 * 1.5) } else { 0xcccc_cccc });
+        }
+        let at = (0x800 + y * 8 + x) as usize;
+        let want = if on && l != 9 {
+            l | (100 + l) << 8 | (200 - l) << 16
+        } else {
+            0xcccc_cccc
+        };
+        assert_eq!(w2.mem[at], want, "lane {l}");
+    }
+    for y in 0..4 {
+        assert_eq!(w2.mem[0x400 + y * 5 + 4], 0xcccc_cccc);
+    }
+    assert_eq!(w2.fault, fault::IMAGE);
+}
+
+/// Point sampling at texel centres of a 4 x 4 RGBA8 UNORM image:
+/// normalized coordinates, WRAP in X (one period on) and CLAMP_LAST_TEXEL
+/// in Y (past the edge), DMASK 0b0101; SAMPLE_LZ and SAMPLE_L the same.
+#[test]
+fn image_sample_point() {
+    let mut w = Wave::new();
+    for k in 0..16u32 {
+        w.mem[(0x400 + k) as usize] = 0x8040_20ff ^ k.wrapping_mul(0x0f1e_2d3c);
+    }
+    w.s[8..16].copy_from_slice(&tsharp(0x1000, 56, [4, 4, 4], IDENTITY, 9));
+    w.s[16..20].copy_from_slice(&ssharp(0, 2));
+    for l in 0..32u32 {
+        let lu = l as usize;
+        let (x, y) = (l % 4, l / 4);
+        let wrap = if l % 3 == 0 { 1.0 } else { 0.0 };
+        w.v[0][lu] = f((x as f32 + 0.5) / 4.0 + wrap);
+        w.v[1][lu] = f((y as f32 + 0.5) / 4.0);
+        w.v[2][lu] = f(3.0);
+    }
+    let code = prog(&[
+        mimg(32, 1, 5, false, [0, 4, 2, 4]),
+        mimg(39, 1, 5, false, [0, 6, 2, 4]),
+        mimg(36, 1, 5, false, [0, 8, 2, 4]),
+    ]);
+    assert_eq!(
+        dis(&code[0..2]),
+        "image_sample v[4:5], v[0:1], s[8:15], s[16:19] dmask:0x5 dim:SQ_RSRC_IMG_2D"
+    );
+    assert_eq!(
+        dis(&code[4..6]),
+        "image_sample_l v[8:9], v[0:2], s[8:15], s[16:19] dmask:0x5 dim:SQ_RSRC_IMG_2D"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let (x, y) = (l % 4, (l / 4).min(3));
+        let t = w.mem[(0x400 + y * 4 + x) as usize];
+        let ch = |k: u32| norm_f32(t >> (8 * k) & 0xff, 8, false);
+        let want = [ch(0), ch(2)];
+        for at in [4, 6, 8] {
+            assert_eq!(lanes(&w2, at, 2, l as usize), want, "lane {l} v{at}");
+        }
+    }
+    assert_eq!(w2.fault, 0);
+}
+
+/// MIRROR in X with unnormalized coordinates (the instruction's UNORM
+/// bit), and resources outside the subset: a tiled T#, a bilinear S# and
+/// TRUNC_COORD clear each read zero and are reported.
+#[test]
+fn image_sample_mirror_and_faults() {
+    let mut w = Wave::new();
+    for k in 0..4u32 {
+        w.mem[(0x400 + k) as usize] = 0x4000_0000 | k;
+    }
+    w.s[8..16].copy_from_slice(&tsharp(0x1000, 20, [4, 1, 4], R_ONLY, 9));
+    w.s[16..20].copy_from_slice(&ssharp(1, 0));
+    let mut tiled = tsharp(0x1000, 20, [4, 1, 4], R_ONLY, 9);
+    tiled[3] |= 1 << 20;
+    w.s[24..32].copy_from_slice(&tiled);
+    let mut bilinear = ssharp(1, 0);
+    bilinear[2] = 1 << 20 | 1 << 22;
+    w.s[32..36].copy_from_slice(&bilinear);
+    w.s[36..40].copy_from_slice(&[1, 0, 0, 0]);
+    for l in 0..32u32 {
+        w.v[0][l as usize] = f(l as f32 - 8.0 + 0.5);
+        w.v[1][l as usize] = f(0.5);
+    }
+    let code = prog(&[
+        mimg(32, 1, 1, true, [0, 4, 2, 4]),
+        mimg(32, 1, 1, true, [0, 5, 6, 4]),
+        mimg(32, 1, 1, true, [0, 6, 2, 8]),
+        mimg(32, 1, 1, true, [0, 7, 2, 9]),
+    ]);
+    let w2 = run(&code, &w);
+    for l in 0..32i32 {
+        let m = (l - 8).rem_euclid(8);
+        let x = if m >= 4 { 7 - m } else { m };
+        assert_eq!(w2.v[4][l as usize], 0x4000_0000 | x as u32, "lane {l}");
+        assert_eq!(lanes(&w2, 5, 3, l as usize), [0, 0, 0]);
+    }
+    assert_eq!(w2.fault, fault::IMAGE);
+}
+
+/// What the image lowering refuses by the instruction alone.
+#[test]
+fn image_refusals() {
+    let base = mimg(0, 1, 1, true, [0, 4, 2, 0]);
+    let d16 = vec![base[0], base[1] | 1 << 31];
+    let a16 = vec![base[0], base[1] | 1 << 30];
+    let tfe = vec![base[0] | 1 << 16, base[1]];
+    let r128 = vec![base[0] | 1 << 15, base[1]];
+    let cube = mimg(0, 3, 1, true, [0, 4, 2, 0]);
+    for (code, name, why) in [
+        (d16, "IMAGE_LOAD", "D16"),
+        (a16, "IMAGE_LOAD", "A16"),
+        (tfe, "IMAGE_LOAD", "TFE"),
+        (r128, "IMAGE_LOAD", "R128"),
+        (cube, "IMAGE_LOAD", "DIM"),
+        (mimg(1, 1, 1, true, [0, 4, 2, 0]), "IMAGE_LOAD_MIP", ""),
+        (mimg(40, 1, 1, false, [0, 4, 2, 4]), "IMAGE_SAMPLE_C", ""),
+        (mimg(14, 1, 1, true, [0, 4, 2, 0]), "IMAGE_GET_RESINFO", ""),
+    ] {
+        match lower_with(&prog(&[code]), &options()) {
+            Err(LowerError::Unsupported(m)) => {
+                assert!(m.starts_with(name) && m.contains(why), "{m}")
+            }
+            Ok(_) => panic!("{name} {why} lowered"),
+        }
+    }
+}

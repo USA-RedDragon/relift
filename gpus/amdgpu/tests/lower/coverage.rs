@@ -58,4 +58,4 @@ fn every_instruction_lowers_or_names_itself() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 356;
+const LOWERED: usize = 381;

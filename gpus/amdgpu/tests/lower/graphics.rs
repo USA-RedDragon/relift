@@ -1,0 +1,420 @@
+//! Vertex and pixel programs: attribute fetch with BUFFER_LOAD_FORMAT_*
+//! through a V# the program loads with SMEM (ISA §8.1.5, §8.1.8 and the
+//! format table, §8.2.8), position and parameter exports (§11.2.2),
+//! V_INTERP_P1/P2/MOV_F32 from the LDS parameters (§10.4.2) and colour
+//! exports with DONE and VM (§11.2.1). Each runs in the known-answer form
+//! and, where the stage's Vulkan interface has the values, in the graphics
+//! form on `relift-gpu-spvi`'s graphics I/O.
+
+use crate::common::*;
+use relift_gpu_amdgpu::lower::{
+    ABI_BASE_INSTANCE, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, ABI_WORDS, LowerError, Options,
+    Stage, fault,
+};
+use relift_gpu_nv::spirv::norm_f32;
+
+const ONE: u32 = 0x3f80_0000;
+
+/// A V#: `dst` the four DST_SEL fields, `oob` OOB_SELECT.
+fn vsharp(base: u32, stride: u32, num: u32, format: u32, dst: [u32; 4], oob: u32) -> [u32; 4] {
+    [
+        base,
+        stride << 16,
+        num,
+        dst[0] | dst[1] << 3 | dst[2] << 6 | dst[3] << 9 | format << 12 | 1 << 24 | oob << 28,
+    ]
+}
+
+fn put(mem: &mut [u32], byte: u32, words: &[u32]) {
+    let at = (byte / 4) as usize;
+    mem[at..at + words.len()].copy_from_slice(words);
+}
+
+fn f(x: f32) -> u32 {
+    x.to_bits()
+}
+
+/// Vertex `i`'s RGBA32F attribute.
+fn attr(i: u32) -> [u32; 4] {
+    [
+        f(i as f32),
+        f(2.0 * i as f32 + 0.25),
+        f(-(i as f32)),
+        f(1.5),
+    ]
+}
+
+/// The vertex program: V# from the user-SGPR pointer s[0:1], the
+/// attribute of the vertex index in v0, then POS0 (done) and two
+/// parameters, the second with only X and Y enabled.
+fn vertex_program() -> Vec<u32> {
+    prog(&[
+        smem(2, 4, 0, NULL, 0),
+        sopp(12, 0),
+        mubuf_x(3, 4, 0, 1, int(0), 0, IDXEN),
+        vop1(6, 8, v(0)),
+        vop1(6, 9, v(3)),
+        exp(12, 0xf, true, false, [4, 5, 6, 7]),
+        exp(32, 0xf, false, false, [8, 9, 6, 7]),
+        exp(33, 0x3, false, false, [4, 8, 0, 0]),
+    ])
+}
+
+#[test]
+fn vertex_program_disassembles() {
+    let p = vertex_program();
+    assert_eq!(dis(&p[0..2]), "s_load_dwordx4 s[4:7], s[0:1], null");
+    assert_eq!(
+        dis(&p[3..5]),
+        "buffer_load_format_xyzw v[4:7], v0, s[4:7], 0 idxen"
+    );
+    assert_eq!(dis(&p[7..9]), "exp pos0, v4, v5, v6, v7 done");
+    assert_eq!(dis(&p[9..11]), "exp param0, v8, v9, v6, v7");
+    assert_eq!(dis(&p[11..13]), "exp param1, v4, v8, off, off");
+}
+
+/// Known-answer form: 24 vertices of RGBA32F, stride 16, structured
+/// OOB_SELECT 1, so lanes 24 and up read zero; lane 3 is off.
+#[test]
+fn vertex_fetch_and_exports() {
+    let exec = 0xffff_fff7;
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = exec;
+    w.s[0] = 0x40;
+    w.s[1] = 0;
+    put(
+        &mut w.mem,
+        0x40,
+        &vsharp(0x400, 16, 24, 77, [4, 5, 6, 7], 1),
+    );
+    for i in 0..24 {
+        put(&mut w.mem, 0x400 + 16 * i, &attr(i));
+    }
+    w.splat(3, 7);
+    let o = Options {
+        stage: Stage::Vertex,
+        ..options()
+    };
+    let w2 = run_with(&vertex_program(), &w, &o);
+    for l in 0..32u32 {
+        let on = exec >> l & 1 == 1;
+        let a = if l < 24 { attr(l) } else { [0; 4] };
+        for c in 0..4 {
+            assert_eq!(w2.exp_at(12, c, l), if on { a[c as usize] } else { 0 });
+        }
+        let p0 = [f(l as f32), f(7.0), a[2], a[3]];
+        for c in 0..4 {
+            assert_eq!(w2.exp_at(32, c, l), if on { p0[c as usize] } else { 0 });
+        }
+        let p1 = [a[0], f(l as f32), 0, 0];
+        for c in 0..4 {
+            assert_eq!(w2.exp_at(33, c, l), if on { p1[c as usize] } else { 0 });
+        }
+    }
+    assert_eq!(w2.exported[12], exec);
+    assert_eq!(w2.exported[32], exec);
+    assert_eq!(w2.exported[33], exec);
+    assert_eq!(w2.done, 2);
+    assert_eq!(w2.valid, 0);
+    assert_eq!(w2.fault, 0);
+}
+
+/// RGBA8 UNORM with DST_SEL (B, G, R, 1), XY and XYZ loads, raw
+/// OOB_SELECT 3 (the element's last byte against NUM_RECORDS in bytes),
+/// 32_32 FLOAT with (X, Y, 0, 1), 8 SINT and a format outside the subset.
+#[test]
+fn format_loads() {
+    let mut w = Wave::new();
+    for l in 0..32u32 {
+        w.mem[0x100 + l as usize] = 0x80ff_0100 | ((l * 0x0101_0101) ^ 0x0c30_c30c);
+        w.mem[0x200 + 2 * l as usize] = f(l as f32 * 0.5);
+        w.mem[0x201 + 2 * l as usize] = f(-(l as f32));
+        w.mem[0x300 + l as usize] = 0xffff_ff00 | (l * 9);
+    }
+    w.s[8..12].copy_from_slice(&vsharp(0x400, 4, 0x70, 56, [6, 5, 4, 1], 3));
+    w.s[12..16].copy_from_slice(&vsharp(0x800, 8, 32, 64, [4, 5, 0, 1], 1));
+    w.s[16..20].copy_from_slice(&vsharp(0xc00, 4, 32, 6, [4, 0, 0, 1], 1));
+    w.s[20..24].copy_from_slice(&vsharp(0xc00, 4, 32, 13, [4, 5, 6, 7], 1));
+    for l in 0..32u32 {
+        w.v[0][l as usize] = l;
+    }
+    let code = prog(&[
+        mubuf_x(3, 4, 0, 2, int(0), 0, IDXEN),
+        mubuf_x(1, 8, 0, 2, int(0), 0, IDXEN),
+        mubuf_x(3, 12, 0, 3, int(0), 0, IDXEN),
+        mubuf_x(3, 16, 0, 4, int(0), 0, IDXEN),
+        mubuf_x(2, 20, 0, 5, int(0), 0, IDXEN),
+    ]);
+    assert_eq!(
+        dis(&code[2..4]),
+        "buffer_load_format_xy v[8:9], v0, s[8:11], 0 idxen"
+    );
+    assert_eq!(
+        dis(&code[8..10]),
+        "buffer_load_format_xyz v[20:22], v0, s[20:23], 0 idxen"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let lu = l as usize;
+        let t = w.mem[0x100 + lu];
+        let ch = |k: u32| norm_f32(t >> (8 * k) & 0xff, 8, false);
+        let inside = 4 * l + 4 <= 0x70;
+        let want = if inside {
+            [ch(2), ch(1), ch(0), ONE]
+        } else {
+            [0, 0, 0, ONE]
+        };
+        assert_eq!(
+            w2.v[4..8].iter().map(|r| r[lu]).collect::<Vec<_>>(),
+            want,
+            "lane {l}"
+        );
+        assert_eq!([w2.v[8][lu], w2.v[9][lu]], [want[0], want[1]]);
+        let want = [w.mem[0x200 + 2 * lu], w.mem[0x201 + 2 * lu], 0, ONE];
+        assert_eq!(w2.v[12..16].iter().map(|r| r[lu]).collect::<Vec<_>>(), want);
+        let s8 = (l * 9) as u8 as i8 as i32 as u32;
+        assert_eq!(
+            w2.v[16..20].iter().map(|r| r[lu]).collect::<Vec<_>>(),
+            [s8, 0, 0, 1]
+        );
+        assert_eq!([w2.v[20][lu], w2.v[21][lu], w2.v[22][lu]], [0, 0, 0]);
+    }
+    assert_eq!(w2.fault, fault::IMAGE);
+}
+
+/// Parameters of two primitives: lanes of quads 0 and 1 use primitive 0
+/// and the rest primitive 1 (M0's new_prim_mask has quad 2's bit).
+fn pixel_wave() -> Wave {
+    let mut w = Wave::new();
+    w.s[2] = 0x2_0000 | 0x40;
+    for p in 0..2u32 {
+        for c in 0..4u32 {
+            let k = (p * 4 + c) as f32;
+            w.set_param(p, 0, c, [f(0.5 + k), f(-1.25 * k), f(0.125 + k * 0.75)]);
+            w.set_param(p, 1, c, [f(3.0 - k), f(0.1 * k), f(k * k)]);
+        }
+    }
+    for l in 0..32u32 {
+        w.v[0][l as usize] = f(l as f32 / 32.0 + 0.01);
+        w.v[1][l as usize] = f(0.75 - l as f32 / 64.0);
+    }
+    w
+}
+
+fn pixel_program() -> Vec<u32> {
+    prog(&[
+        sop1(3, M0, 2),
+        vintrp(0, 4, 0, 0, 0),
+        vintrp(1, 4, 1, 0, 0),
+        vintrp(0, 5, 0, 0, 1),
+        vintrp(1, 5, 1, 0, 1),
+        vintrp(2, 6, 2, 1, 3),
+        vintrp(2, 7, 0, 1, 2),
+        exp(0, 0xf, true, true, [4, 5, 6, 7]),
+    ])
+}
+
+/// P1 then P2, each fused, as §10.4.2 gives them.
+fn interp(p: [u32; 3], i: u32, j: u32) -> u32 {
+    let g = |x: u32| f32::from_bits(x);
+    let d = g(p[1]).mul_add(g(i), g(p[0]));
+    g(p[2]).mul_add(g(j), d).to_bits()
+}
+
+#[test]
+fn pixel_program_disassembles() {
+    let p = pixel_program();
+    assert_eq!(dis(&p[1..2]), "v_interp_p1_f32_e32 v4, v0, attr0.x");
+    assert_eq!(dis(&p[2..3]), "v_interp_p2_f32_e32 v4, v1, attr0.x");
+    assert_eq!(dis(&p[5..6]), "v_interp_mov_f32_e32 v6, p0, attr1.w");
+    assert_eq!(dis(&p[6..7]), "v_interp_mov_f32_e32 v7, p10, attr1.z");
+    assert_eq!(dis(&p[7..9]), "exp mrt0, v4, v5, v6, v7 done vm");
+}
+
+#[test]
+fn pixel_interpolation_and_colour_export() {
+    let exec = 0xfff0_ff0f;
+    let mut w = pixel_wave();
+    w.s[EXEC_LO as usize] = exec;
+    let o = Options {
+        stage: Stage::Pixel,
+        ..options()
+    };
+    let w2 = run_with(&pixel_program(), &w, &o);
+    let param = |p: u32, a: u32, c: u32| {
+        let at = (((p * 33 + a) * 4 + c) * 3) as usize;
+        [w.param[at], w.param[at + 1], w.param[at + 2]]
+    };
+    for l in 0..32u32 {
+        let on = exec >> l & 1 == 1;
+        let p = if l / 4 >= 2 { 1 } else { 0 };
+        let (i, j) = (w.v[0][l as usize], w.v[1][l as usize]);
+        let want = [
+            interp(param(p, 0, 0), i, j),
+            interp(param(p, 0, 1), i, j),
+            param(p, 1, 3)[0],
+            param(p, 1, 2)[1],
+        ];
+        for c in 0..4 {
+            assert_eq!(
+                w2.exp_at(0, c, l),
+                if on { want[c as usize] } else { 0 },
+                "{l} {c}"
+            );
+        }
+        if on {
+            assert_eq!(w2.v[4][l as usize], want[0]);
+        }
+    }
+    assert_eq!(w2.exported[0], exec);
+    assert_eq!(w2.valid, exec);
+    assert_eq!(w2.done, 1);
+}
+
+/// Z, NULL with only the valid mask, a compressed export and a reserved
+/// target.
+#[test]
+fn export_targets() {
+    let mut w = Wave::new();
+    w.s[EXEC_LO as usize] = 0xff;
+    let code = prog(&[
+        exp(8, 1, false, false, [9, 0, 0, 0]),
+        sop1(3, EXEC_LO, int(3)),
+        exp(9, 0, true, true, [0; 4]),
+    ]);
+    assert_eq!(dis(&code[0..2]), "exp mrtz, v9, off, off, off");
+    assert_eq!(dis(&code[3..5]), "exp null, off, off, off, off done vm");
+    let w2 = run(&code, &w);
+    for l in 0..32 {
+        assert_eq!(w2.exp_at(8, 0, l), if l < 8 { 9 << 16 | l } else { 0 });
+    }
+    assert_eq!(w2.valid, 3);
+    assert_eq!(w2.done, 1);
+    for (code, why) in [
+        (prog(&[vec![0xf800_040f, 0x0403_0201]]), "EXP"),
+        (prog(&[exp(10, 0xf, false, false, [0; 4])]), "EXP"),
+        (prog(&[vintrp(2, 4, 3, 0, 0)]), "V_INTERP_MOV_F32"),
+    ] {
+        match lower_with(&code, &options()) {
+            Err(LowerError::Unsupported(m)) => assert!(m.starts_with(why), "{m}"),
+            Ok(_) => panic!("{why} lowered"),
+        }
+    }
+}
+
+fn abi(user: &[u32], base: u64) -> [u32; ABI_WORDS as usize] {
+    let mut a = [0; ABI_WORDS as usize];
+    a[ABI_USER_SGPR as usize..ABI_USER_SGPR as usize + user.len()].copy_from_slice(user);
+    a[ABI_BASE_INSTANCE as usize] = 2;
+    a[ABI_MEMORY_BASE as usize] = base as u32;
+    a[ABI_MEMORY_BASE as usize + 1] = (base >> 32) as u32;
+    a
+}
+
+/// Graphics form: one vertex per invocation; VertexIndex in v0,
+/// InstanceIndex less the ABI's base instance in v3, user SGPRs from the
+/// ABI buffer, guest memory from 0x1_0000 in the memory window; POS0 is
+/// `Position` and parameter `n` output location `n`.
+#[test]
+fn vertex_graphics_form() {
+    let base = 0x1_0000u32;
+    let mut mem = vec![0u32; 0x400];
+    put(
+        &mut mem,
+        0x40,
+        &vsharp(base + 0x400, 16, 24, 77, [4, 5, 6, 7], 1),
+    );
+    for i in 0..24 {
+        put(&mut mem, 0x400 + 16 * i, &attr(i));
+    }
+    let o = Options::graphics(Stage::Vertex, 2, 0);
+    for index in [5u32, 23, 30] {
+        let inv = Invocation {
+            abi: abi(&[base + 0x40, 0], u64::from(base)),
+            mem: mem.clone(),
+            inputs: vec![(builtin(1, 42), vec![index]), (builtin(1, 43), vec![9])],
+            outputs: vec![(builtin(3, 0), 4), (out_loc(0), 4), (out_loc(1), 4)],
+        };
+        let r = run_graphics(&vertex_program(), &o, &inv);
+        let a = if index < 24 { attr(index) } else { [0; 4] };
+        assert_eq!(r.outputs[0], a);
+        assert_eq!(r.outputs[1], [f(index as f32), f(7.0), a[2], a[3]]);
+        assert_eq!(r.outputs[2][..2], [a[0], f(index as f32)]);
+        assert_eq!(r.abi[ABI_FAULT as usize], 0);
+        assert_eq!(r.mem, mem);
+    }
+}
+
+/// Graphics form: PERSP_CENTER's I and J are `BaryCoordKHR`'s y and z
+/// in v0 and v1; attribute `a` is the `PerVertexKHR` input at location
+/// `a`, with P10 = P1 - P0 and P20 = P2 - P0; MRT0 is output location 0.
+#[test]
+fn pixel_graphics_form() {
+    let o = Options::graphics(Stage::Pixel, 3, 2);
+    let verts: Vec<[f32; 4]> = vec![
+        [0.5, -2.0, 7.25, 1.0],
+        [1.5, 3.0, -0.5, 2.0],
+        [4.0, 0.0, 1.0, 8.0],
+    ];
+    let verts1: Vec<[f32; 4]> = vec![
+        [9.0, 8.0, 7.0, 6.0],
+        [1.0, 2.5, 3.0, 4.0],
+        [0.0, 0.0, 0.0, 0.0],
+    ];
+    let flat = |v: &Vec<[f32; 4]>| v.iter().flatten().map(|x| x.to_bits()).collect::<Vec<_>>();
+    let (i, j) = (0.3f32, 0.45f32);
+    let inv = Invocation {
+        abi: abi(&[1, 2, 0x2_0000], 0),
+        mem: vec![0; 4],
+        inputs: vec![
+            (builtin(1, 5286), vec![f(1.0 - i - j), f(i), f(j)]),
+            (in_loc(0), flat(&verts)),
+            (in_loc(1), flat(&verts1)),
+        ],
+        outputs: vec![(out_loc(0), 4)],
+    };
+    let r = run_graphics(&pixel_program(), &o, &inv);
+    let p = |v: &Vec<[f32; 4]>, c: usize| {
+        [
+            v[0][c].to_bits(),
+            (v[1][c] - v[0][c]).to_bits(),
+            (v[2][c] - v[0][c]).to_bits(),
+        ]
+    };
+    assert_eq!(
+        r.outputs[0],
+        [
+            interp(p(&verts, 0), f(i), f(j)),
+            interp(p(&verts, 1), f(i), f(j)),
+            p(&verts1, 3)[0],
+            p(&verts1, 2)[1],
+        ]
+    );
+}
+
+/// Graphics-form refusals: inputs the pixel form cannot give, targets a
+/// stage has no output for, and lane access across invocations.
+#[test]
+fn graphics_form_refusals() {
+    let px = Options::graphics(Stage::Pixel, 0, 1 << 8);
+    match lower_with(&pixel_program(), &px) {
+        Err(LowerError::Unsupported(m)) => assert!(m.contains("POS_X_FLOAT"), "{m}"),
+        Ok(_) => panic!("POS_X_FLOAT lowered"),
+    }
+    let vs = Options::graphics(Stage::Vertex, 0, 0);
+    for (code, why) in [
+        (prog(&[exp(0, 0xf, true, true, [0; 4])]), "EXP"),
+        (prog(&[exp(13, 0xf, true, false, [0; 4])]), "EXP"),
+        (prog(&[vop3(0x360, 1, [v(0), int(1), 0])]), "V_READLANE_B32"),
+    ] {
+        match lower_with(&code, &vs) {
+            Err(LowerError::Unsupported(m)) => assert!(m.starts_with(why), "{m}"),
+            Ok(_) => panic!("{why} lowered"),
+        }
+    }
+    let cs = Options {
+        known_answer: false,
+        ..options()
+    };
+    assert!(lower_with(&prog(&[]), &cs).is_err());
+}

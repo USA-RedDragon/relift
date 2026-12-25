@@ -2,9 +2,9 @@
 //! `relift-gpu-nv`'s module builder ([`relift_gpu_nv::spirv`]), as
 //! `relift-gpu-r700` and `relift-gpu-pica` do.
 //!
-//! RDNA 2 (gfx1030) compute programs in wave32 lower in the known-answer
-//! form ([`Options::known_answer`]): one GLCompute invocation runs the
-//! whole wave. Every scalar register is a `u32` function variable, SCC is a
+//! RDNA 2 (gfx1030) programs in wave32 lower in the known-answer form
+//! ([`Options::known_answer`]): one GLCompute invocation runs the whole
+//! wave. Every scalar register is a `u32` function variable, SCC is a
 //! `u32` holding 0 or 1, and every vector register is a function variable
 //! of 32 `u32` lanes. A vector instruction becomes a loop over the 32 lanes
 //! that runs the lanes set in `EXEC_LO` and leaves the others unchanged;
@@ -35,12 +35,24 @@
 //! the min, max and median family follow the manual to the bit, quieting
 //! signalling NaNs in IEEE mode ([`Options::ieee`]).
 //!
+//! The known-answer form runs any stage: vertex and pixel programs write
+//! their exports to [`KAT_EXPORT`] and read their interpolation
+//! parameters from [`KAT_PARAM`]. The graphics form
+//! ([`Options::graphics`]) is a Vulkan vertex or fragment entry point in
+//! which one invocation is one lane of the wave; [`ABI_BINDING`] and
+//! [`MEMORY_BINDING`] are the interface the runtime binds, and the crate's
+//! README describes it.
+//!
 //! Anything else answers [`LowerError::Unsupported`] naming the
 //! instruction: transcendental and approximate operations, 16- and 64-bit
-//! vector arithmetic, DPP, SDWA, LDS, images, scalar memory, indirect and
-//! subroutine flow, and the CLAMP and OP_SEL modifiers.
+//! vector arithmetic, DPP, SDWA, LDS, indirect and subroutine flow, and the
+//! CLAMP and OP_SEL modifiers.
 
+mod export;
+mod format;
+mod mimg;
 mod salu;
+mod smem;
 mod tx;
 mod valu;
 mod vmem;
@@ -73,6 +85,12 @@ pub struct Options {
     pub float_mode: u8,
     /// MODE.IEEE: the min and max family quiet signalling NaNs.
     pub ieee: bool,
+    /// Graphics form: the user SGPRs the wave starts with
+    /// (`SPI_SHADER_PGM_RSRC2_*.USER_SGPR`), read from the ABI buffer.
+    pub user_sgprs: u32,
+    /// Graphics form, pixel stage: `SPI_PS_INPUT_ADDR`, which inputs the
+    /// wave's first VGPRs hold, in bit order.
+    pub ps_input_addr: u32,
 }
 
 impl Options {
@@ -85,6 +103,20 @@ impl Options {
             known_answer: true,
             float_mode: 0xf0,
             ieee: true,
+            user_sgprs: 0,
+            ps_input_addr: 0,
+        }
+    }
+
+    /// The graphics form of a wave32 vertex or pixel program with the
+    /// float mode of [`Options::known_answer_compute`].
+    pub fn graphics(stage: Stage, user_sgprs: u32, ps_input_addr: u32) -> Options {
+        Options {
+            stage,
+            known_answer: false,
+            user_sgprs,
+            ps_input_addr,
+            ..Options::known_answer_compute()
         }
     }
 }
@@ -135,8 +167,44 @@ pub const KAT_VGPR: u32 = 256;
 pub const KAT_MEMORY: u32 = KAT_VGPR + 256 * 32;
 /// Bytes of the memory window.
 pub const KAT_MEMORY_BYTES: u32 = 16384;
+/// The lanes of the last export with VM set (the pixel valid mask).
+pub const KAT_VALID: u32 = 129;
+/// Bit 0: an MRT, Z or NULL export with DONE ran; bit 1: a position
+/// export with DONE ran.
+pub const KAT_DONE: u32 = 130;
+/// Word of export target `t` component `c` lane `l`:
+/// `KAT_EXPORT + (4 * t + c) * 32 + l`.
+pub const KAT_EXPORT: u32 = KAT_MEMORY + KAT_MEMORY_BYTES / 4;
+/// Word `t`: the lanes that exported to target `t`.
+pub const KAT_EXPORTED: u32 = KAT_EXPORT + 64 * 4 * 32;
+/// Primitives of a wave's interpolation parameters.
+pub const KAT_PRIMS: u32 = 8;
+/// Attributes per primitive (`ATTR` 0 to 32).
+pub const KAT_ATTRS: u32 = 33;
+/// The interpolation parameters, as the LDS holds them for V_INTERP_*
+/// (ISA §10.4.2): `P0`, `P10` and `P20` of primitive `p`, attribute `a`,
+/// channel `c` at `KAT_PARAM + ((p * KAT_ATTRS + a) * 4 + c) * 3` and the
+/// two words after it.
+pub const KAT_PARAM: u32 = KAT_EXPORTED + 64;
 /// Length of the known-answer buffer in words.
-pub const KAT_WORDS: u32 = KAT_MEMORY + KAT_MEMORY_BYTES / 4;
+pub const KAT_WORDS: u32 = KAT_PARAM + KAT_PRIMS * KAT_ATTRS * 4 * 3;
+
+/// Graphics form: the descriptor set 0 binding of the ABI buffer, a
+/// storage buffer of [`ABI_WORDS`] words.
+pub const ABI_BINDING: u32 = 0;
+/// Graphics form: the binding of the memory window, a storage buffer of
+/// words (a runtime array) holding guest memory from [`ABI_MEMORY_BASE`].
+pub const MEMORY_BINDING: u32 = 1;
+/// Word of user SGPR `k` (`k` below 32).
+pub const ABI_USER_SGPR: u32 = 0;
+/// The instance the draw starts at, which `InstanceIndex` counts from.
+pub const ABI_BASE_INSTANCE: u32 = 32;
+/// The [`fault`] bits, ORed in atomically by every invocation.
+pub const ABI_FAULT: u32 = 33;
+/// The guest address of the memory window's first byte, low and high
+/// words (a multiple of 4).
+pub const ABI_MEMORY_BASE: u32 = 34;
+pub const ABI_WORDS: u32 = 36;
 
 /// [`KAT_FAULT`] bits.
 pub mod fault {
@@ -145,8 +213,13 @@ pub mod fault {
     /// A memory access fell outside the window.
     pub const OUTSIDE: u32 = 2;
     /// A buffer resource used swizzling, ADD_TID or an OOB_SELECT other
-    /// than 3; the access was dropped.
+    /// than 3 (other than 1 or 3 for a format load), or a scalar buffer
+    /// load's resource a stride other than 0; the access was dropped.
     pub const RESOURCE: u32 = 4;
     /// The program ran past its last instruction or into S_CODE_END.
     pub const RAN_OFF: u32 = 8;
+    /// An image or sampler resource, or a buffer resource's format, lies
+    /// outside the subset that lowers; the access read zero or was
+    /// dropped.
+    pub const IMAGE: u32 = 16;
 }

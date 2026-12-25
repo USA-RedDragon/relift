@@ -89,6 +89,7 @@ pub mod op {
     pub const IS_NAN: u16 = 156;
     pub const IS_INF: u16 = 157;
     pub const EXTENSION: u16 = 10;
+    pub const ARRAY_LENGTH: u16 = 68;
     pub const TYPE_RUNTIME_ARRAY: u16 = 29;
     pub const CONSTANT_COMPOSITE: u16 = 44;
     pub const SPEC_CONSTANT: u16 = 50;
@@ -241,6 +242,62 @@ fn inst2(out: &mut Vec<u32>, opcode: u16, head: &[u32], args: &[u32]) {
     out.push((((head.len() + args.len()) as u32 + 1) << 16) | u32::from(opcode));
     out.extend_from_slice(head);
     out.extend_from_slice(args);
+}
+
+const STORAGE_PRIVATE: u32 = 6;
+
+/// The single nearest to `num / den` (ties to even), for `0 <= num <= den`.
+pub fn ratio_f32(num: u64, den: u64) -> u32 {
+    if num == 0 {
+        return 0;
+    }
+    let mut e = (63 - num.leading_zeros() as i32) - (63 - den.leading_zeros() as i32);
+    let scaled = |e: i32| -> bool {
+        if e >= 0 {
+            u128::from(num) >= u128::from(den) << e
+        } else {
+            u128::from(num) << -e >= u128::from(den)
+        }
+    };
+    if !scaled(e) {
+        e -= 1;
+    }
+    let sh = 23 - e;
+    assert!((0..100).contains(&sh), "ratio out of range");
+    let n = u128::from(num) << sh;
+    let d = u128::from(den);
+    let mut q = n / d;
+    let r = n % d;
+    if 2 * r > d || 2 * r == d && q & 1 == 1 {
+        q += 1;
+    }
+    if q == 1 << 24 {
+        q = 1 << 23;
+        e += 1;
+    }
+    ((e + 127) as u32) << 23 | (q as u32 - (1 << 23))
+}
+
+/// The single nearest the NORM value of the `n`-bit field `raw`: unsigned
+/// `raw / (2^n - 1)`, signed `max(raw / (2^(n-1) - 1), -1)` with `raw`
+/// two's complement.
+pub fn norm_f32(raw: u32, n: u32, signed: bool) -> u32 {
+    if signed {
+        let v = ((raw << (32 - n)) as i32) >> (32 - n);
+        let m = (1u64 << (n - 1)) - 1;
+        if v < 0 {
+            let a = u64::from(v.unsigned_abs());
+            if a >= m {
+                0xbf80_0000
+            } else {
+                0x8000_0000 | ratio_f32(a, m)
+            }
+        } else {
+            ratio_f32(v as u64, m)
+        }
+    } else {
+        ratio_f32(u64::from(raw), (1u64 << n) - 1)
+    }
 }
 
 pub fn str_words(s: &str) -> Vec<u32> {
@@ -538,6 +595,34 @@ impl Module {
         let nan = self.emit(op::IS_NAN, boolt, &[fa]);
         let k = self.c_u32(0);
         self.select(u32t, nan, k, r)
+    }
+
+    /// A Private array variable of `u32`s initialized to the constants
+    /// `vals`, read with [`Module::table_load`]. A SPIR-V 1.4 or later
+    /// entry point lists it in its interface.
+    pub fn private_table(&mut self, vals: &[u32]) -> u32 {
+        let u32t = self.t_u32();
+        let lenc = self.c_u32(vals.len() as u32);
+        let arr = self.id();
+        inst(&mut self.types, op::TYPE_ARRAY, &[arr, u32t, lenc]);
+        let parts: Vec<u32> = vals.iter().map(|&v| self.c_u32(v)).collect();
+        let init = self.c_composite(arr, &parts);
+        let pt = self.t_ptr(STORAGE_PRIVATE, arr);
+        let var = self.id();
+        inst(
+            &mut self.types,
+            op::VARIABLE,
+            &[pt, var, STORAGE_PRIVATE, init],
+        );
+        var
+    }
+
+    /// Element `index` (a `u32` value) of a [`Module::private_table`].
+    pub fn table_load(&mut self, table: u32, index: u32) -> u32 {
+        let u32t = self.t_u32();
+        let pt = self.t_ptr(STORAGE_PRIVATE, u32t);
+        let p = self.emit(op::ACCESS_CHAIN, pt, &[table, index]);
+        self.emit(op::LOAD, u32t, &[p])
     }
 
     pub fn emit_void(&mut self, opcode: u16, args: &[u32]) {

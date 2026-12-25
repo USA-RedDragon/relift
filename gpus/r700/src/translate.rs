@@ -227,7 +227,6 @@ impl Options {
 const STORAGE_INPUT: u32 = 1;
 const STORAGE_UNIFORM: u32 = 2;
 const STORAGE_OUTPUT: u32 = 3;
-const STORAGE_PRIVATE: u32 = 6;
 const STORAGE_FUNCTION: u32 = 7;
 const STORAGE_BUFFER: u32 = 12;
 const DECO_BLOCK: u32 = 2;
@@ -2111,39 +2110,8 @@ fn fetch_format(df: u32) -> Option<FetchFormat> {
     })
 }
 
-/// The single nearest to `num / den` (ties to even), for `0 <= num <= den`.
-pub fn ratio_f32(num: u64, den: u64) -> u32 {
-    if num == 0 {
-        return 0;
-    }
-    // 2^e <= num / den < 2^(e + 1)
-    let mut e = (63 - num.leading_zeros() as i32) - (63 - den.leading_zeros() as i32);
-    let scaled = |e: i32| -> bool {
-        // num / den >= 2^e
-        if e >= 0 {
-            u128::from(num) >= u128::from(den) << e
-        } else {
-            u128::from(num) << -e >= u128::from(den)
-        }
-    };
-    if !scaled(e) {
-        e -= 1;
-    }
-    let sh = 23 - e;
-    assert!((0..100).contains(&sh), "ratio out of range");
-    let n = u128::from(num) << sh;
-    let d = u128::from(den);
-    let mut q = n / d;
-    let r = n % d;
-    if 2 * r > d || 2 * r == d && q & 1 == 1 {
-        q += 1;
-    }
-    if q == 1 << 24 {
-        q = 1 << 23;
-        e += 1;
-    }
-    ((e + 127) as u32) << 23 | (q as u32 - (1 << 23))
-}
+use relift_gpu_nv::spirv::norm_f32;
+pub use relift_gpu_nv::spirv::ratio_f32;
 
 impl Tx<'_> {
     fn fetch_const(&mut self, index: u32, chan: u32) -> u32 {
@@ -2238,38 +2206,8 @@ impl Tx<'_> {
             return v;
         }
         let len = 1u32 << n;
-        let vals: Vec<u32> = (0..len)
-            .map(|raw| {
-                if signed {
-                    let v = ((raw << (32 - n)) as i32) >> (32 - n);
-                    let m = (1u64 << (n - 1)) - 1;
-                    if v < 0 {
-                        let a = u64::from(v.unsigned_abs());
-                        if a >= m {
-                            0xbf80_0000
-                        } else {
-                            0x8000_0000 | ratio_f32(a, m)
-                        }
-                    } else {
-                        ratio_f32(v as u64, m)
-                    }
-                } else {
-                    ratio_f32(u64::from(raw), (1u64 << n) - 1)
-                }
-            })
-            .collect();
-        let lenc = self.cu(len);
-        let arr = self.m.id();
-        inst(&mut self.m.types, op::TYPE_ARRAY, &[arr, self.u32t, lenc]);
-        let parts: Vec<u32> = vals.iter().map(|&v| self.cu(v)).collect();
-        let init = self.m.c_composite(arr, &parts);
-        let pt = self.m.t_ptr(STORAGE_PRIVATE, arr);
-        let var = self.m.id();
-        inst(
-            &mut self.m.types,
-            op::VARIABLE,
-            &[pt, var, STORAGE_PRIVATE, init],
-        );
+        let vals: Vec<u32> = (0..len).map(|raw| norm_f32(raw, n, signed)).collect();
+        let var = self.m.private_table(&vals);
         self.interface.push(var);
         self.norm_tables.insert((n, signed), var);
         var
@@ -2301,12 +2239,6 @@ impl Tx<'_> {
         let r = self.sel(is_sp, special, normal);
         let r = self.sel(is_den, denorm, r);
         self.or(r, sign)
-    }
-
-    fn table_load(&mut self, table: u32, index: u32) -> u32 {
-        let pt = self.m.t_ptr(STORAGE_PRIVATE, self.u32t);
-        let p = self.m.emit(op::ACCESS_CHAIN, pt, &[table, index]);
-        self.m.emit(op::LOAD, self.u32t, &[p])
     }
 
     /// Runs GX2's fetch shader: each vertex fetch of its VTX clauses
@@ -2489,7 +2421,7 @@ impl Tx<'_> {
                         }
                         0 if n <= 10 => {
                             let t = self.norm_table(n, signed);
-                            self.table_load(t, v)
+                            self.m.table_load(t, v)
                         }
                         _ => {
                             return unsupported(format!(

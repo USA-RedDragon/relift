@@ -427,8 +427,10 @@ impl Dis<'_> {
             match o.field {
                 Some("SBASE") => ops.push(regs("s", self.f("SBASE") * 2, self.width(o))),
                 Some("SOFFSET") => {
-                    if soffset == 125 {
-                        ops.push(format!("{:#x}", self.f("OFFSET")));
+                    if soffset == 125 && self.f("OFFSET") == 0 {
+                        ops.push("null".to_string());
+                    } else if soffset == 125 {
+                        ops.push(smem_offset(self.f("OFFSET")));
                     } else {
                         ops.push(self.scalar(soffset, 1, o.format));
                     }
@@ -453,7 +455,7 @@ impl Dis<'_> {
         {
             let off = self.f("OFFSET");
             if off != 0 {
-                m.push(format!("offset:{off:#x}"));
+                m.push(format!("offset:{}", smem_offset(off)));
             }
         }
         if loads {
@@ -1140,5 +1142,15 @@ fn sendmsg_name(isa: Isa, msg: u32) -> Option<&'static str> {
 fn image_dim(isa: Isa, n: u32) -> &'static str {
     match isa {
         Isa::Gfx10_3 => crate::gfx10_3::IMAGE_DIMS[n as usize & 7],
+    }
+}
+
+/// An SMEM byte offset, the signed 21-bit OFFSET field, in hex.
+fn smem_offset(off: u32) -> String {
+    let v = ((off << 11) as i32) >> 11;
+    if v < 0 {
+        format!("-{:#x}", v.unsigned_abs())
+    } else {
+        format!("{v:#x}")
     }
 }

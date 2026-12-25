@@ -1,0 +1,120 @@
+//! Scalar memory (ISA chapter 7): S_LOAD_DWORD* from an SGPR-pair
+//! address and S_BUFFER_LOAD_DWORD* through a V# whose stride is 0 (its
+//! base and NUM_RECORDS in bytes), each `ADDR = base + inst_offset +
+//! {M0 or SGPR[SOFFSET] or zero}` with the two LSBs dropped (§7.2.1).
+//! A dword outside the window, or past NUM_RECORDS, reads zero; §7.5
+//! leaves it unwritten, and relift writes zero so a result never depends
+//! on the registers' earlier contents. The cache invalidations do nothing.
+
+use super::fault;
+use super::tx::{NULL, Res, Tx, unsupported};
+use crate::Inst;
+use relift_gpu_nv::spirv::op;
+
+const M0: u32 = 124;
+const VCC_HI: u32 = 107;
+
+impl Tx {
+    fn sfield(&self, i: &Inst, name: &str) -> Res<u32> {
+        match i.field(name) {
+            Some(v) => Ok(v),
+            None => unsupported(i, &format!("no {name} field")),
+        }
+    }
+
+    pub(super) fn smem(&mut self, i: &Inst) -> Res<()> {
+        let name = i.name();
+        if matches!(name, "S_DCACHE_INV" | "S_GL1_INV") {
+            return Ok(());
+        }
+        let (buffer, ty) = if let Some(t) = name.strip_prefix("S_BUFFER_LOAD_") {
+            (true, t)
+        } else if let Some(t) = name.strip_prefix("S_LOAD_") {
+            (false, t)
+        } else {
+            return unsupported(i, "scalar memory");
+        };
+        let count = match ty {
+            "DWORD" => 1,
+            "DWORDX2" => 2,
+            "DWORDX4" => 4,
+            "DWORDX8" => 8,
+            "DWORDX16" => 16,
+            _ => return unsupported(i, "scalar memory"),
+        };
+        let sdata = self.sfield(i, "SDATA")?;
+        let align = count.min(4);
+        if sdata % align != 0 || sdata + count > VCC_HI + 1 {
+            return unsupported(i, "SDATA");
+        }
+        let base = 2 * self.sfield(i, "SBASE")?;
+        if base + if buffer { 4 } else { 2 } > VCC_HI + 1 {
+            return unsupported(i, "SBASE");
+        }
+        let off = self.sfield(i, "OFFSET")?;
+        let inst_off = ((off << 11) as i32 >> 11) as i64;
+        let soff = match self.sfield(i, "SOFFSET")? {
+            NULL => None,
+            c @ (0..=VCC_HI | M0) => Some(self.sreg(c)),
+            c => return unsupported(i, &format!("SOFFSET {c}")),
+        };
+        let soff64 = match soff {
+            Some(s) => self.zext(s),
+            None => self.cu64(0),
+        };
+        let offset = self.opk64(op::I_ADD, soff64, inst_off as u64);
+        let negative = if inst_off < 0 {
+            self.testk64(op::S_LESS_THAN, offset, 0)
+        } else {
+            self.m.c_bool(false)
+        };
+        let k = self.cu(fault::OUTSIDE);
+        let z = self.cu(0);
+        let f = self.sel(negative, k, z);
+        self.fault(f);
+        let ok = self.not_b(negative);
+        let lo = self.sreg(base);
+        let hi = self.sreg(base + 1);
+        let (addr, limit) = if buffer {
+            let h = self.opk(op::BITWISE_AND, hi, 0xffff);
+            let b = self.pair(lo, h);
+            let stride = self.opk(op::SHIFT_RIGHT_LOGICAL, hi, 16);
+            let stride = self.opk(op::BITWISE_AND, stride, 0x3fff);
+            let strided = self.nz(stride);
+            let k = self.cu(fault::RESOURCE);
+            let f = self.sel(strided, k, z);
+            self.fault(f);
+            let num = self.sreg(base + 2);
+            let num = self.zext(num);
+            let a = self.op64(op::I_ADD, b, offset);
+            let good = self.not_b(strided);
+            (a, Some((num, offset, good)))
+        } else {
+            let b = self.pair(lo, hi);
+            (self.op64(op::I_ADD, b, offset), None)
+        };
+        let addr = self.opk64(op::BITWISE_AND, addr, !3);
+        let rel = limit.map(|(num, offset, good)| {
+            let o = self.opk64(op::BITWISE_AND, offset, !3);
+            (num, o, good)
+        });
+        let mut vals = Vec::new();
+        for c in 0..count {
+            let a = self.opk64(op::I_ADD, addr, u64::from(4 * c));
+            let valid = match rel {
+                Some((num, o, good)) => {
+                    let end = self.opk64(op::I_ADD, o, u64::from(4 * c + 4));
+                    let inside = self.test(op::U_LESS_THAN_EQUAL, end, num);
+                    let v = self.and_b(inside, good);
+                    self.and_b(v, ok)
+                }
+                None => ok,
+            };
+            vals.push(self.mem_load(a, 4, valid));
+        }
+        for (c, v) in vals.into_iter().enumerate() {
+            self.set_sreg(sdata + c as u32, v);
+        }
+        Ok(())
+    }
+}

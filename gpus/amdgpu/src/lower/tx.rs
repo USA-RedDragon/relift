@@ -1,13 +1,16 @@
-//! The known-answer module: the register file and memory window in the
-//! storage buffer, the helpers every instruction class uses, the lane loop
+//! The module both forms share: the register file (the known-answer
+//! storage buffer, or function variables in the graphics form), the
+//! memory window, the helpers every instruction class uses, the lane loop
 //! and the program counter's dispatch loop over basic blocks.
 
 use super::{
-    KAT_BINDING, KAT_FAULT, KAT_MEMORY, KAT_MEMORY_BYTES, KAT_SCC, KAT_SGPR, KAT_VGPR, KAT_WORDS,
-    LowerError, Options, Stage, fault,
+    ABI_BINDING, ABI_FAULT, ABI_MEMORY_BASE, ABI_USER_SGPR, KAT_BINDING, KAT_FAULT, KAT_MEMORY,
+    KAT_MEMORY_BYTES, KAT_SCC, KAT_SGPR, KAT_VGPR, KAT_WORDS, LowerError, MEMORY_BINDING, Options,
+    Stage, fault,
 };
 use crate::Inst;
 use relift_gpu_nv::spirv::{Module, inst, op, str_words};
+use std::collections::BTreeMap;
 
 const STORAGE_FUNCTION: u32 = 7;
 const STORAGE_BUFFER: u32 = 12;
@@ -16,9 +19,24 @@ const DECO_ARRAY_STRIDE: u32 = 6;
 const DECO_BINDING: u32 = 33;
 const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
-const DECO_NO_CONTRACTION: u32 = 42;
+pub(super) const DECO_NO_CONTRACTION: u32 = 42;
+const DECO_BUILTIN: u32 = 11;
+const DECO_LOCATION: u32 = 30;
+pub(super) const DECO_CENTROID: u32 = 16;
+pub(super) const DECO_SAMPLE: u32 = 17;
+pub(super) const DECO_PER_VERTEX: u32 = 5285;
+pub(super) const STORAGE_INPUT: u32 = 1;
+pub(super) const STORAGE_OUTPUT: u32 = 3;
+const BUILTIN_VERTEX_INDEX: u32 = 42;
+const BUILTIN_INSTANCE_INDEX: u32 = 43;
 const CAP_SHADER: u32 = 1;
 const CAP_INT64: u32 = 11;
+const CAP_SAMPLE_RATE_SHADING: u32 = 35;
+const CAP_BARYCENTRIC: u32 = 5284;
+const MODE_ORIGIN_UPPER_LEFT: u32 = 7;
+const MODE_DEPTH_REPLACING: u32 = 12;
+const MODEL_VERTEX: u32 = 0;
+const MODEL_FRAGMENT: u32 = 4;
 const CAP_DENORM_PRESERVE: u32 = 4464;
 const CAP_SZINP: u32 = 4466;
 const CAP_RTE: u32 = 4467;
@@ -48,12 +66,34 @@ pub(super) struct Tx {
     pub u64t: u32,
     pub f32t: u32,
     pub boolt: u32,
+    /// The known-answer form, else the graphics form.
+    pub kat: bool,
+    pub stage: Stage,
+    /// The known-answer buffer, or the graphics form's ABI buffer.
     buf: u32,
     pword: u32,
+    /// The graphics form's memory window.
+    mem: u32,
     prologue: Vec<u32>,
     inits: Vec<(u32, u32)>,
     lane_var: Option<u32>,
     pub ieee: bool,
+    /// The graphics form's registers: scalar by operand code (SCC at
+    /// [`KAT_SCC`]'s code), vector by number.
+    sregs: BTreeMap<u32, u32>,
+    vregs: BTreeMap<u32, u32>,
+    /// Global variables the entry point lists.
+    pub interface: Vec<u32>,
+    /// Graphics form: output variables by export target, and the
+    /// interpolation inputs by attribute.
+    pub outputs: BTreeMap<u32, u32>,
+    pub attrs: BTreeMap<u32, u32>,
+    /// Graphics form, pixel stage: the valid mask's variable (bit 0).
+    pub valid: Option<u32>,
+    pub barycentric: bool,
+    /// Graphics form: an input is read per sample.
+    pub sample_rate: bool,
+    pub tables: BTreeMap<&'static str, u32>,
 }
 
 /// How a basic block ends.
@@ -84,8 +124,33 @@ impl Tx {
         let pt = m.t_ptr(STORAGE_BUFFER, st);
         let buf = m.global(pt, STORAGE_BUFFER);
         m.deco(buf, DECO_DESCRIPTOR_SET, &[0]);
-        m.deco(buf, DECO_BINDING, &[KAT_BINDING]);
+        m.deco(
+            buf,
+            DECO_BINDING,
+            &[if o.known_answer {
+                KAT_BINDING
+            } else {
+                ABI_BINDING
+            }],
+        );
         let pword = m.t_ptr(STORAGE_BUFFER, u32t);
+        let mut interface = vec![buf];
+        let mem = if o.known_answer {
+            0
+        } else {
+            let arr = m.id();
+            inst(&mut m.types, op::TYPE_RUNTIME_ARRAY, &[arr, u32t]);
+            m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+            let st = m.t_struct_unique(&[arr]);
+            m.deco(st, DECO_BLOCK, &[]);
+            m.member_deco(st, 0, DECO_OFFSET, &[0]);
+            let pt = m.t_ptr(STORAGE_BUFFER, st);
+            let v = m.global(pt, STORAGE_BUFFER);
+            m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+            m.deco(v, DECO_BINDING, &[MEMORY_BINDING]);
+            interface.push(v);
+            v
+        };
         Tx {
             m,
             glsl,
@@ -94,13 +159,55 @@ impl Tx {
             u64t,
             f32t,
             boolt,
+            kat: o.known_answer,
+            stage: o.stage,
             buf,
             pword,
+            mem,
             prologue: Vec::new(),
             inits: Vec::new(),
             lane_var: None,
             ieee: o.ieee,
+            sregs: BTreeMap::new(),
+            vregs: BTreeMap::new(),
+            interface,
+            outputs: BTreeMap::new(),
+            attrs: BTreeMap::new(),
+            valid: None,
+            barycentric: false,
+            sample_rate: false,
+            tables: BTreeMap::new(),
         }
+    }
+
+    /// The `u32` function variable of graphics-form register `k` in
+    /// `which`.
+    fn reg_var(&mut self, scalar: bool, k: u32) -> u32 {
+        let map = if scalar { &self.sregs } else { &self.vregs };
+        if let Some(&v) = map.get(&k) {
+            return v;
+        }
+        let v = self.var(0);
+        if scalar {
+            self.sregs.insert(k, v);
+        } else {
+            self.vregs.insert(k, v);
+        }
+        v
+    }
+
+    /// A global variable of `ty` in `class` the entry point lists.
+    pub fn io_var(&mut self, class: u32, ty: u32, loc: Option<u32>, builtin: Option<u32>) -> u32 {
+        let pt = self.m.t_ptr(class, ty);
+        let v = self.m.global(pt, class);
+        if let Some(l) = loc {
+            self.m.deco(v, DECO_LOCATION, &[l]);
+        }
+        if let Some(b) = builtin {
+            self.m.deco(v, DECO_BUILTIN, &[b]);
+        }
+        self.interface.push(v);
+        v
     }
 
     pub fn cu(&mut self, v: u32) -> u32 {
@@ -223,6 +330,11 @@ impl Tx {
         self.sel(c, a, b)
     }
 
+    /// The bool `a` where `c` holds, else `b`.
+    pub fn sel_b(&mut self, c: u32, a: u32, b: u32) -> u32 {
+        self.m.select(self.boolt, c, a, b)
+    }
+
     pub fn sel64(&mut self, c: u32, a: u32, b: u32) -> u32 {
         self.m.emit(op::SELECT, self.u64t, &[c, a, b])
     }
@@ -320,29 +432,64 @@ impl Tx {
         if c == NULL {
             return self.cu(0);
         }
-        self.load_word(KAT_SGPR + c)
+        if self.kat {
+            self.load_word(KAT_SGPR + c)
+        } else {
+            let v = self.reg_var(true, c);
+            self.ld(v)
+        }
     }
 
     pub fn set_sreg(&mut self, c: u32, v: u32) {
-        if c != NULL {
+        if c == NULL {
+            return;
+        }
+        if self.kat {
             self.store_word(KAT_SGPR + c, v);
+        } else {
+            let r = self.reg_var(true, c);
+            self.st(r, v);
         }
     }
 
     pub fn scc(&mut self) -> u32 {
-        self.load_word(KAT_SCC)
+        if self.kat {
+            self.load_word(KAT_SCC)
+        } else {
+            let v = self.reg_var(true, KAT_SCC - KAT_SGPR);
+            self.ld(v)
+        }
     }
 
     pub fn set_scc(&mut self, c: u32) {
         let v = self.bit(c);
-        self.store_word(KAT_SCC, v);
+        if self.kat {
+            self.store_word(KAT_SCC, v);
+        } else {
+            let r = self.reg_var(true, KAT_SCC - KAT_SGPR);
+            self.st(r, v);
+        }
     }
 
-    /// ORs the `u32` value `bits` into the fault word.
+    /// ORs the `u32` value `bits` into the fault word: the known-answer
+    /// buffer's, or atomically the ABI buffer's.
     pub fn fault(&mut self, bits: u32) {
-        let f = self.load_word(KAT_FAULT);
-        let f = self.op(op::BITWISE_OR, f, bits);
-        self.store_word(KAT_FAULT, f);
+        if self.kat {
+            let f = self.load_word(KAT_FAULT);
+            let f = self.op(op::BITWISE_OR, f, bits);
+            self.store_word(KAT_FAULT, f);
+        } else {
+            let i = self.cu(ABI_FAULT);
+            let p = self.ptr(i);
+            self.atomic(op::ATOMIC_OR, p, bits);
+        }
+    }
+
+    /// An atomic read-modify-write of `p` with `v` at device scope.
+    fn atomic(&mut self, o: u16, p: u32, v: u32) {
+        let scope = self.cu(1);
+        let sem = self.cu(0);
+        self.m.emit(o, self.u32t, &[p, scope, sem, v]);
     }
 
     /// The buffer index of `v[n]` at the `u32` value `lane`.
@@ -350,19 +497,49 @@ impl Tx {
         self.opk(op::I_ADD, lane, KAT_VGPR + 32 * n)
     }
 
+    /// `v[n]` of `lane`; in the graphics form `lane` is the invocation's.
     pub fn vreg(&mut self, n: u32, lane: u32) -> u32 {
-        let i = self.vindex(n, lane);
-        self.load_at(i)
+        if self.kat {
+            let i = self.vindex(n, lane);
+            self.load_at(i)
+        } else {
+            let v = self.reg_var(false, n);
+            self.ld(v)
+        }
     }
 
     pub fn set_vreg(&mut self, n: u32, lane: u32, v: u32) {
-        let i = self.vindex(n, lane);
-        self.store_at(i, v);
+        if self.kat {
+            let i = self.vindex(n, lane);
+            self.store_at(i, v);
+        } else {
+            let r = self.reg_var(false, n);
+            self.st(r, v);
+        }
+    }
+
+    /// Runs `body` when `c` holds.
+    pub fn when<F: FnOnce(&mut Tx) -> Res<()>>(&mut self, c: u32, body: F) -> Res<()> {
+        let [run, skip] = [(); 2].map(|_| self.m.id());
+        self.m.emit_void(op::SELECTION_MERGE, &[skip, 0]);
+        self.m.emit_void(op::BRANCH_CONDITIONAL, &[c, run, skip]);
+        self.m.emit_void(op::LABEL, &[run]);
+        body(self)?;
+        self.m.emit_void(op::BRANCH, &[skip]);
+        self.m.emit_void(op::LABEL, &[skip]);
+        Ok(())
     }
 
     /// Runs `body` for each lane set in the `u32` mask `exec`, lane 0
-    /// first, giving it the lane number.
+    /// first, giving it the lane number. In the graphics form the
+    /// invocation is lane 0 of a one-lane wave.
     pub fn lanes<F: FnOnce(&mut Tx, u32) -> Res<()>>(&mut self, exec: u32, body: F) -> Res<()> {
+        if !self.kat {
+            let b = self.opk(op::BITWISE_AND, exec, 1);
+            let on = self.nz(b);
+            let zero = self.cu(0);
+            return self.when(on, |t| body(t, zero));
+        }
         let lv = match self.lane_var {
             Some(v) => v,
             None => {
@@ -400,29 +577,93 @@ impl Tx {
         Ok(())
     }
 
-    /// Memory word `k` (a `u32` value) of the window, or 0 where `ok` does
-    /// not hold, without touching memory then.
-    fn window_load(&mut self, word: u32, ok: u32) -> u32 {
-        let idx = self.opk(op::I_ADD, word, KAT_MEMORY);
-        let base = self.cu(KAT_MEMORY);
-        let idx = self.sel(ok, idx, base);
-        let v = self.load_at(idx);
-        let z = self.cu(0);
-        self.sel(ok, v, z)
+    /// The pointer to word `k` (a `u32` value) of the memory window.
+    fn window_ptr(&mut self, k: u32) -> u32 {
+        if self.kat {
+            let i = self.opk(op::I_ADD, k, KAT_MEMORY);
+            self.ptr(i)
+        } else {
+            let z = self.cu(0);
+            self.m.emit(op::ACCESS_CHAIN, self.pword, &[self.mem, z, k])
+        }
     }
 
-    /// Whether `size` bytes at the `u64` address `addr` are aligned and
-    /// inside the window; where `valid` holds and they are not, the fault
-    /// word gets the reason.
-    fn checked(&mut self, addr: u32, size: u32, valid: u32) -> u32 {
+    /// Memory word `k` (a `u32` value) of the window, or 0 where `ok` does
+    /// not hold, without touching memory then.
+    pub fn window_load(&mut self, k: u32, ok: u32) -> u32 {
+        let v = self.var(0);
+        let zero = self.cu(0);
+        self.st(v, zero);
+        let _ = self.when(ok, |t| {
+            let p = t.window_ptr(k);
+            let w = t.m.emit(op::LOAD, t.u32t, &[p]);
+            t.st(v, w);
+            Ok(())
+        });
+        self.ld(v)
+    }
+
+    /// Writes the bits `mask` selects of `val` into memory word `k` where
+    /// `ok` holds; in the graphics form a partial word is written with
+    /// atomics, so other invocations' bytes of the word stay.
+    pub fn window_store(&mut self, k: u32, val: u32, mask: Option<u32>, ok: u32) {
+        let _ = self.when(ok, |t| {
+            let p = t.window_ptr(k);
+            match mask {
+                None => t.m.emit_void(op::STORE, &[p, val]),
+                Some(m) if t.kat => {
+                    let old = t.m.emit(op::LOAD, t.u32t, &[p]);
+                    let keep = t.not(m);
+                    let kept = t.op(op::BITWISE_AND, old, keep);
+                    let v = t.op(op::BITWISE_AND, val, m);
+                    let w = t.op(op::BITWISE_OR, kept, v);
+                    t.m.emit_void(op::STORE, &[p, w]);
+                }
+                Some(m) => {
+                    let keep = t.not(m);
+                    t.atomic(op::ATOMIC_AND, p, keep);
+                    let v = t.op(op::BITWISE_AND, val, m);
+                    t.atomic(op::ATOMIC_OR, p, v);
+                }
+            }
+            Ok(())
+        });
+    }
+
+    /// The memory window's first guest address and its length in bytes
+    /// (`u64` values).
+    fn window(&mut self) -> (u32, u32) {
+        if self.kat {
+            let b = self.cu64(0);
+            let l = self.cu64(u64::from(KAT_MEMORY_BYTES));
+            return (b, l);
+        }
+        let lo = self.load_word(ABI_MEMORY_BASE);
+        let hi = self.load_word(ABI_MEMORY_BASE + 1);
+        let base = self.pair(lo, hi);
+        let n = self.m.emit(op::ARRAY_LENGTH, self.u32t, &[self.mem, 0]);
+        let n = self.zext(n);
+        let len = self.opk64(op::SHIFT_LEFT_LOGICAL, n, 2);
+        (base, len)
+    }
+
+    /// Whether `size` bytes (a `u64` value) at the `u64` address `addr`
+    /// are aligned to `align` (a power of two, a `u32` value) and inside
+    /// the window, and the window word of `addr`; where `valid` holds and
+    /// they are not, the fault word gets the reason.
+    pub fn checked_range(&mut self, addr: u32, align: u32, size: u32, valid: u32) -> (u32, u32) {
+        let (base, len) = self.window();
         let a = self.lo(addr);
-        let low = self.opk(op::BITWISE_AND, a, size - 1);
+        let m = self.opk(op::I_SUB, align, 1);
+        let low = self.op(op::BITWISE_AND, a, m);
         let aligned = self.testk(op::I_EQUAL, low, 0);
-        let inside = self.testk64(
-            op::U_LESS_THAN_EQUAL,
-            addr,
-            u64::from(KAT_MEMORY_BYTES - size),
-        );
+        let rel = self.op64(op::I_SUB, addr, base);
+        let above = self.test(op::U_GREATER_THAN_EQUAL, addr, base);
+        let fits = self.test(op::U_GREATER_THAN_EQUAL, len, size);
+        let room = self.op64(op::I_SUB, len, size);
+        let under = self.test(op::U_LESS_THAN_EQUAL, rel, room);
+        let inside = self.and_b(above, fits);
+        let inside = self.and_b(inside, under);
         let mis = self.selk(aligned, 0, fault::MISALIGNED);
         let out = self.selk(inside, 0, fault::OUTSIDE);
         let bits = self.op(op::BITWISE_OR, mis, out);
@@ -430,19 +671,27 @@ impl Tx {
         let bits = self.sel(valid, bits, z);
         self.fault(bits);
         let ok = self.and_b(aligned, inside);
-        self.and_b(ok, valid)
+        let ok = self.and_b(ok, valid);
+        let w = self.opk64(op::SHIFT_RIGHT_LOGICAL, rel, 2);
+        let w = self.lo(w);
+        (ok, w)
+    }
+
+    fn checked(&mut self, addr: u32, size: u32, valid: u32) -> (u32, u32) {
+        let al = self.cu(size);
+        let sz = self.cu64(u64::from(size));
+        self.checked_range(addr, al, sz, valid)
     }
 
     /// The `size`-byte value at `addr` zero-extended, or 0 where `valid`
     /// does not hold or the access faults.
     pub fn mem_load(&mut self, addr: u32, size: u32, valid: u32) -> u32 {
-        let ok = self.checked(addr, size, valid);
-        let a = self.lo(addr);
-        let word = self.opk(op::SHIFT_RIGHT_LOGICAL, a, 2);
+        let (ok, word) = self.checked(addr, size, valid);
         let w = self.window_load(word, ok);
         if size == 4 {
             return w;
         }
+        let a = self.lo(addr);
         let byte = self.opk(op::BITWISE_AND, a, 3);
         let sh = self.opk(op::SHIFT_LEFT_LOGICAL, byte, 3);
         let v = self.op(op::SHIFT_RIGHT_LOGICAL, w, sh);
@@ -452,29 +701,18 @@ impl Tx {
     /// Writes the low `size` bytes of `val` at `addr` where `valid` holds
     /// and the access does not fault.
     pub fn mem_store(&mut self, addr: u32, size: u32, val: u32, valid: u32) {
-        let ok = self.checked(addr, size, valid);
+        let (ok, word) = self.checked(addr, size, valid);
+        if size == 4 {
+            self.window_store(word, val, None, ok);
+            return;
+        }
         let a = self.lo(addr);
-        let word = self.opk(op::SHIFT_RIGHT_LOGICAL, a, 2);
-        let idx = self.opk(op::I_ADD, word, KAT_MEMORY);
-        let base = self.cu(KAT_MEMORY);
-        let idx = self.sel(ok, idx, base);
-        let old = self.load_at(idx);
-        let new = if size == 4 {
-            val
-        } else {
-            let mask = (1u32 << (8 * size)) - 1;
-            let byte = self.opk(op::BITWISE_AND, a, 3);
-            let sh = self.opk(op::SHIFT_LEFT_LOGICAL, byte, 3);
-            let k = self.cu(mask);
-            let m = self.op(op::SHIFT_LEFT_LOGICAL, k, sh);
-            let keep = self.not(m);
-            let kept = self.op(op::BITWISE_AND, old, keep);
-            let v = self.opk(op::BITWISE_AND, val, mask);
-            let v = self.op(op::SHIFT_LEFT_LOGICAL, v, sh);
-            self.op(op::BITWISE_OR, kept, v)
-        };
-        let w = self.sel(ok, new, old);
-        self.store_at(idx, w);
+        let byte = self.opk(op::BITWISE_AND, a, 3);
+        let sh = self.opk(op::SHIFT_LEFT_LOGICAL, byte, 3);
+        let k = self.cu((1u32 << (8 * size)) - 1);
+        let m = self.op(op::SHIFT_LEFT_LOGICAL, k, sh);
+        let v = self.op(op::SHIFT_LEFT_LOGICAL, val, sh);
+        self.window_store(word, v, Some(m), ok);
     }
 
     /// One instruction that does not end its block.
@@ -494,6 +732,10 @@ impl Tx {
             | "VOP3_SDST_ENC"
             | "VOP3_SDST_ENC_INST_LITERAL" => self.valu(i),
             "ENC_MUBUF" | "ENC_FLAT_GLBL" => self.vmem(i),
+            "ENC_SMEM" => self.smem(i),
+            "ENC_EXP" => self.export(i),
+            "ENC_VINTRP" => self.vintrp(i),
+            "ENC_MIMG" | "MIMG_NSA1" | "MIMG_NSA2" | "MIMG_NSA3" => self.mimg(i),
             _ => unsupported(i, &format!("encoding {enc}")),
         }
     }
@@ -521,32 +763,99 @@ impl Tx {
             inst(&mut pro, op::STORE, &[v, z]);
         }
         self.m.body.splice(splice_at..splice_at, pro);
-        for c in [
+        let mut caps = vec![
             CAP_SHADER,
             CAP_INT64,
             CAP_DENORM_PRESERVE,
             CAP_SZINP,
             CAP_RTE,
-        ] {
+        ];
+        if self.sample_rate {
+            caps.push(CAP_SAMPLE_RATE_SHADING);
+        }
+        if self.barycentric {
+            caps.push(CAP_BARYCENTRIC);
+            let mut e = Vec::new();
+            e.extend(str_words("SPV_KHR_fragment_shader_barycentric"));
+            inst(&mut self.m.ext, op::EXTENSION, &e);
+        }
+        for c in caps {
             inst(&mut self.m.caps, op::CAPABILITY, &[c]);
         }
         let mut imp = vec![self.glsl];
         imp.extend(str_words("GLSL.std.450"));
         inst(&mut self.m.head, op::EXT_INST_IMPORT, &imp);
         inst(&mut self.m.head, op::MEMORY_MODEL, &[0, 1]);
-        let mut ep = vec![MODEL_GL_COMPUTE, main];
+        let model = match (self.kat, self.stage) {
+            (false, Stage::Vertex) => MODEL_VERTEX,
+            (false, _) => MODEL_FRAGMENT,
+            (true, _) => MODEL_GL_COMPUTE,
+        };
+        let mut ep = vec![model, main];
         ep.extend(str_words("main"));
-        ep.push(self.buf);
+        ep.extend(self.interface.iter().copied());
+        ep.extend(self.tables.values().copied());
         inst(&mut self.m.head, op::ENTRY_POINT, &ep);
-        inst(
-            &mut self.m.modes,
-            op::EXECUTION_MODE,
-            &[main, MODE_LOCAL_SIZE, 1, 1, 1],
-        );
+        match model {
+            MODEL_GL_COMPUTE => inst(
+                &mut self.m.modes,
+                op::EXECUTION_MODE,
+                &[main, MODE_LOCAL_SIZE, 1, 1, 1],
+            ),
+            MODEL_FRAGMENT => {
+                inst(
+                    &mut self.m.modes,
+                    op::EXECUTION_MODE,
+                    &[main, MODE_ORIGIN_UPPER_LEFT],
+                );
+                if self.outputs.contains_key(&8) {
+                    inst(
+                        &mut self.m.modes,
+                        op::EXECUTION_MODE,
+                        &[main, MODE_DEPTH_REPLACING],
+                    );
+                }
+            }
+            _ => {}
+        }
         for mode in [MODE_DENORM_PRESERVE, MODE_SZINP, MODE_RTE] {
             inst(&mut self.m.modes, op::EXECUTION_MODE, &[main, mode, 32]);
         }
         self.m.finish()
+    }
+
+    /// The graphics form's starting state: user SGPRs from the ABI
+    /// buffer, EXEC holding this invocation, and the stage's VGPR inputs.
+    fn graphics_inputs(&mut self, o: &Options) -> Res<()> {
+        let form = |why: String| Err(LowerError::Unsupported(why));
+        if o.user_sgprs > 32 {
+            return form(format!("gfx10_3: {} user SGPRs", o.user_sgprs));
+        }
+        for k in 0..o.user_sgprs {
+            let v = self.load_word(ABI_USER_SGPR + k);
+            self.set_sreg(k, v);
+        }
+        let one = self.cu(1);
+        self.set_sreg(EXEC_LO, one);
+        match o.stage {
+            Stage::Vertex => {
+                let it = self.i32t;
+                let vi = self.io_var(STORAGE_INPUT, it, None, Some(BUILTIN_VERTEX_INDEX));
+                let ii = self.io_var(STORAGE_INPUT, it, None, Some(BUILTIN_INSTANCE_INDEX));
+                let v = self.m.emit(op::LOAD, it, &[vi]);
+                let v = self.m.bitcast(self.u32t, v);
+                let zero = self.cu(0);
+                self.set_vreg(0, zero, v);
+                let i = self.m.emit(op::LOAD, it, &[ii]);
+                let i = self.m.bitcast(self.u32t, i);
+                let base = self.load_word(super::ABI_BASE_INSTANCE);
+                let i = self.op(op::I_SUB, i, base);
+                self.set_vreg(3, zero, i);
+                Ok(())
+            }
+            Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
+            _ => form("gfx10_3: the graphics form runs vertex and pixel programs".into()),
+        }
     }
 }
 
@@ -591,11 +900,11 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
-    if !o.known_answer {
-        return form("gfx10_3: only the known-answer form");
+    if !o.known_answer && !matches!(o.stage, Stage::Vertex | Stage::Pixel) {
+        return form("gfx10_3: the graphics form runs vertex and pixel programs");
     }
-    if o.stage != Stage::Compute {
-        return form("gfx10_3: only compute programs");
+    if o.known_answer && !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
+        return form("gfx10_3: only compute, vertex and pixel programs");
     }
     if o.wave64 {
         return form("gfx10_3: only wave32");
@@ -631,6 +940,9 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     t.m.emit_void(op::FUNCTION, &[void, main, 0, fnt]);
     t.m.emit_void(op::LABEL, &[entry]);
     let splice_at = t.m.body.len();
+    if !o.known_answer {
+        t.graphics_inputs(o)?;
+    }
     let pc = t.var(0);
     let running = t.var(1);
     let [header, body, cont, merge, sw_merge, dflt] = [(); 6].map(|_| t.m.id());
@@ -705,6 +1017,17 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let go = t.nz(r);
     t.m.emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
     t.m.emit_void(op::LABEL, &[merge]);
+    if let Some(valid) = t.valid {
+        let v = t.ld(valid);
+        let b = t.opk(op::BITWISE_AND, v, 1);
+        let off = t.testk(op::I_EQUAL, b, 0);
+        let [kill, keep] = [(); 2].map(|_| t.m.id());
+        t.m.emit_void(op::SELECTION_MERGE, &[keep, 0]);
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[off, kill, keep]);
+        t.m.emit_void(op::LABEL, &[kill]);
+        t.m.emit_void(op::KILL, &[]);
+        t.m.emit_void(op::LABEL, &[keep]);
+    }
     t.m.emit_void(op::RETURN, &[]);
     t.m.emit_void(op::FUNCTION_END, &[]);
     Ok(t.finish(main, splice_at))

@@ -140,8 +140,8 @@ impl Tx {
         })
     }
 
-    fn mubuf(&mut self, i: &Inst) -> Res<()> {
-        let k = kind(i, "BUFFER_")?;
+    /// A MUBUF instruction's buffer resource and address fields.
+    fn buffer(&mut self, i: &Inst) -> Res<Buf> {
         for f in ["LDS", "TFE"] {
             if self.mfield(i, f)? != 0 {
                 return unsupported(i, f);
@@ -169,37 +169,71 @@ impl Tx {
         let tid = self.nz(tid);
         let oob = self.opk(op::SHIFT_RIGHT_LOGICAL, w3, 28);
         let oob = self.opk(op::BITWISE_AND, oob, 3);
-        let not_raw = self.testk(op::I_NOT_EQUAL, oob, 3);
         let bad = self.or_b(swz, tid);
-        let bad = self.or_b(bad, not_raw);
         let exec = self.sreg(EXEC_LO);
-        let z = self.cu(0);
-        let flag = self.cu(fault::RESOURCE);
-        let any = self.nz(exec);
+        Ok(Buf {
+            base,
+            stride,
+            num,
+            w3,
+            oob,
+            bad,
+            soff,
+            inst_off,
+            offen,
+            idxen,
+            vaddr,
+            data,
+            exec,
+        })
+    }
+
+    /// Reports `bad` resources of a wave with lanes running.
+    fn resource_fault(&mut self, b: &Buf, bad: u32, bits: u32) {
+        let any = self.nz(b.exec);
         let report = self.and_b(bad, any);
-        let f = self.sel(report, flag, z);
-        self.fault(f);
+        self.fault_if(report, bits);
+    }
+
+    /// The `u64` index and offset of `lane`'s access (§8.1.5).
+    fn buffer_lane(&mut self, b: &Buf, lane: u32) -> (u32, u32) {
+        let mut next = b.vaddr;
+        let index = if b.idxen {
+            let v = self.vreg(next, lane);
+            next += 1;
+            v
+        } else {
+            self.cu(0)
+        };
+        let voff = if b.offen {
+            self.vreg(next, lane)
+        } else {
+            self.cu(0)
+        };
+        let off = self.opk(op::I_ADD, voff, b.inst_off);
+        (self.zext(index), self.zext(off))
+    }
+
+    fn mubuf(&mut self, i: &Inst) -> Res<()> {
+        if let Some(n) = i.name().strip_prefix("BUFFER_LOAD_FORMAT_") {
+            return self.mubuf_format(i, n.len() as u32);
+        }
+        let k = kind(i, "BUFFER_")?;
+        let b = self.buffer(i)?;
+        let not_raw = self.testk(op::I_NOT_EQUAL, b.oob, 3);
+        let bad = self.or_b(b.bad, not_raw);
+        self.resource_fault(&b, bad, fault::RESOURCE);
         let good = self.not_b(bad);
-        self.lanes(exec, |t, lane| {
-            let mut next = vaddr;
-            let index = if idxen {
-                let v = t.vreg(next, lane);
-                next += 1;
-                v
-            } else {
-                t.cu(0)
-            };
-            let voff = if offen { t.vreg(next, lane) } else { t.cu(0) };
-            let off = t.opk(op::I_ADD, voff, inst_off);
-            let off = t.zext(off);
-            let idx = t.zext(index);
-            let st = t.zext(stride);
+        let data = b.data;
+        self.lanes(b.exec, |t, lane| {
+            let (idx, off) = t.buffer_lane(&b, lane);
+            let st = t.zext(b.stride);
             let rec = t.op64(op::I_MUL, idx, st);
             let rel = t.op64(op::I_ADD, rec, off);
-            let so = t.zext(soff);
-            let a = t.op64(op::I_ADD, base, so);
+            let so = t.zext(b.soff);
+            let a = t.op64(op::I_ADD, b.base, so);
             let a = t.op64(op::I_ADD, a, rel);
-            let limit = t.zext(num);
+            let limit = t.zext(b.num);
             let size = u64::from(k.size);
             let checked = t.op64(op::I_ADD, rel, so);
             let valid = move |t: &mut Tx, c: u32| {
@@ -217,4 +251,75 @@ impl Tx {
             Ok(())
         })
     }
+
+    /// BUFFER_LOAD_FORMAT_X..XYZW (not D16) with the V#'s format and
+    /// DST_SEL, unswizzled, with OOB_SELECT 0 to 3 (§8.1.5, Table 35): an
+    /// element is in range or out as a whole, and out of range reads zero
+    /// but 1 where DST_SEL is 1.
+    fn mubuf_format(&mut self, i: &Inst, n: u32) -> Res<()> {
+        if !(1..=4).contains(&n) {
+            return unsupported(i, "D16");
+        }
+        let b = self.buffer(i)?;
+        let fmt = self.opk(op::SHIFT_RIGHT_LOGICAL, b.w3, 12);
+        let fmt = self.opk(op::BITWISE_AND, fmt, 0x7f);
+        let f = self.format(fmt);
+        let unknown = self.not_b(f.valid);
+        self.resource_fault(&b, b.bad, fault::RESOURCE);
+        self.resource_fault(&b, unknown, fault::IMAGE);
+        let good = self.not_b(b.bad);
+        let good = self.and_b(good, f.valid);
+        let bytes = self.format_bytes(f);
+        let data = b.data;
+        self.lanes(b.exec, |t, lane| {
+            let (idx, off) = t.buffer_lane(&b, lane);
+            let st = t.zext(b.stride);
+            let rec = t.op64(op::I_MUL, idx, st);
+            let rel = t.op64(op::I_ADD, rec, off);
+            let so = t.zext(b.soff);
+            let a = t.op64(op::I_ADD, b.base, so);
+            let a = t.op64(op::I_ADD, a, rel);
+            let num = t.zext(b.num);
+            let past = t.test(op::U_GREATER_THAN_EQUAL, idx, num);
+            let off_out = t.test(op::U_GREATER_THAN_EQUAL, off, st);
+            let oob0 = t.or_b(past, off_out);
+            let empty = t.testk(op::I_EQUAL, b.num, 0);
+            let sz = t.zext(bytes);
+            let end = t.op64(op::I_ADD, rel, so);
+            let end = t.op64(op::I_ADD, end, sz);
+            let oob3 = t.test(op::U_GREATER_THAN, end, num);
+            let mut out = oob3;
+            for (k, c) in [(0, oob0), (1, past), (2, empty)] {
+                let is = t.testk(op::I_EQUAL, b.oob, k);
+                out = t.sel_b(is, c, out);
+            }
+            let inside = t.not_b(out);
+            let ok = t.and_b(inside, good);
+            let canon = t.load_element(a, f, ok);
+            let (vals, reserved) = t.dst_sel(b.w3, canon, f);
+            t.fault_if(reserved, fault::RESOURCE);
+            for (c, &v) in vals.iter().take(n as usize).enumerate() {
+                t.set_vreg(data + c as u32, lane, v);
+            }
+            Ok(())
+        })
+    }
+}
+
+/// A MUBUF access's resource (V#) and address fields.
+struct Buf {
+    base: u32,
+    stride: u32,
+    num: u32,
+    w3: u32,
+    oob: u32,
+    /// Swizzling or ADD_TID, which no access lowers.
+    bad: u32,
+    soff: u32,
+    inst_off: u32,
+    offen: bool,
+    idxen: bool,
+    vaddr: u32,
+    data: u32,
+    exec: u32,
 }
