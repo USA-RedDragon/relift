@@ -323,6 +323,7 @@ pub(super) fn guest(root: &Path, guest: &str) -> Result<Vec<Area>, String> {
             )?,
         ],
         "windows" => vec![x86(root, "cpus/x86/gen/missing64.txt", "x86-64 opcodes")?],
+        "xbox" => vec![x86(root, "cpus/x86/gen/missing.txt", "x86 opcodes")?],
         _ => Vec::new(),
     })
 }
