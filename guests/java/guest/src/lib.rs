@@ -124,22 +124,32 @@ pub fn build(classes: Vec<ClassFile>, main_class: &str) -> Result<Built, BuildEr
     let slots = u16::try_from(p.max_frame())
         .map_err(|_| BuildError::Link("a frame of more than 65535 slots".into()))?;
     let mut names = Vec::with_capacity(p.methods.len());
+    let mut bodies = Vec::with_capacity(p.methods.len());
     let (mut natives, mut abstracts) = (0, 0);
     for (id, m) in p.methods.iter().enumerate() {
         let name = if m.access & link::ACC_NATIVE != 0 {
             natives += 1;
-            let key = format!("{}.{}{}", p.classes[m.class as usize].name, m.name, m.desc);
-            if !natives::NATIVES.contains(&key.as_str()) {
-                return Err(BuildError::Native(key));
-            }
-            natives::symbol(&key)
+            let cls = &p.classes[m.class as usize].name;
+            natives::symbol(cls, &m.name, &m.desc)
+                .ok_or_else(|| BuildError::Native(format!("{cls}.{}{}", m.name, m.desc)))?
+                .to_owned()
         } else {
             if m.access & link::ACC_ABSTRACT != 0 {
                 abstracts += 1;
             }
             frontend::method_name(id as u32)
         };
-        names.push(name);
+        if m.access & link::ACC_SYNCHRONIZED != 0 && m.access & link::ACC_ABSTRACT == 0 {
+            bodies.push(Some(if m.access & link::ACC_NATIVE != 0 {
+                name
+            } else {
+                frontend::body_name(id as u32)
+            }));
+            names.push(frontend::method_name(id as u32));
+        } else {
+            bodies.push(None);
+            names.push(name);
+        }
     }
     let mut lifted = Vec::new();
     for id in 0..p.methods.len() as u32 {
@@ -161,7 +171,9 @@ pub fn build(classes: Vec<ClassFile>, main_class: &str) -> Result<Built, BuildEr
             let m = &p.methods[l.id as usize];
             Function {
                 entry: link::method_addr(l.id),
-                name: fe.names[l.id as usize].clone(),
+                name: bodies[l.id as usize]
+                    .clone()
+                    .unwrap_or_else(|| fe.names[l.id as usize].clone()),
                 guest_name: Some(format!(
                     "{}.{}{}",
                     p.classes[m.class as usize].name, m.name, m.desc
@@ -195,7 +207,7 @@ pub fn build(classes: Vec<ClassFile>, main_class: &str) -> Result<Built, BuildEr
     let mut files = out.files;
     files.push(relift_emit::File {
         name: "program.c".into(),
-        text: cgen::program_c(&p, &fe, main),
+        text: cgen::program_c(&p, &fe, &bodies, main),
         fns: Vec::new(),
     });
     Ok(Built {

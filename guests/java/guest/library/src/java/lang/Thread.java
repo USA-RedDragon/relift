@@ -45,6 +45,8 @@ public class Thread implements Runnable {
 
     public final native void join() throws InterruptedException;
 
+    public native void interrupt();
+
     public final String getName() {
         return name;
     }
@@ -58,7 +60,10 @@ public class Thread implements Runnable {
             throw new IllegalArgumentException();
         }
         priority = p;
+        setPriority0(p);
     }
+
+    private native void setPriority0(int p);
 
     public static native int activeCount();
 

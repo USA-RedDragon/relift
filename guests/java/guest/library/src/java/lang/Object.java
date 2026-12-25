@@ -24,6 +24,8 @@ public class Object {
 
     public final native void wait(long ms) throws InterruptedException;
 
+    public final native void wait(long ms, int ns) throws InterruptedException;
+
     public final void wait() throws InterruptedException {
         wait(0);
     }

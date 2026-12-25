@@ -1,11 +1,20 @@
 /**
  * @file jvm.c
- * @brief The JVM CPU layer: the frame stack, host calls into lifted methods, the conservative frame scan jobj's
- * collector uses, and the start of a program.
+ * @brief The JVM CPU layer: the frame stacks, host calls into lifted methods, the conservative frame scan jobj's
+ * collector uses, the body of a started Java thread, and the start and end of a program.
+ *
+ * Every Java thread has a frame stack of its own. The main thread's context is static; a started thread runs on the
+ * context jobj gave it (the core thread's, allocated with this layer's descriptor) or, as a fiber of the deterministic
+ * scheduler, on one in its body's host frame.
  */
 #include "jvm.h"
 
+#include "core.h"
+
 #include <relift/finish.h>
+#include <relift/settings.h>
+
+#include <stddef.h>
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,6 +33,89 @@ static void scan_frames(rl_j_env *e, void (*mark)(rl_j_ref r))
 }
 
 rl_jvm_state rl_jvm_g;
+
+uint32_t rl_jvm_poll_always;
+
+static const rl_guest_desc jvm_guest = {
+    .name = "java",
+    .page_size = 0x1000,
+    .address_bits = 32,
+    .tick_hz = 1000000000,
+};
+
+static const rl_cpu_desc jvm_cpu = {
+    .name = "jvm",
+    .ctx_size = sizeof(rl_ctx),
+    .ctx_align = _Alignof(rl_ctx),
+    .common_offset = offsetof(rl_ctx, pend),
+};
+
+/** @brief Gives c a new frame stack of RL_JVM_FRAMES frames for e; false when the host has no memory for it. */
+static bool stack_new(rl_ctx *c, rl_j_env *e)
+{
+    size_t words = (size_t)rl_jvm_g.slots * RL_JVM_FRAMES;
+    uint32_t *stack = calloc(words, sizeof *stack);
+    if (!stack)
+        return false;
+    c->fp_lo = stack;
+    c->fp = stack;
+    c->fp_hi = stack + words;
+    c->env = e;
+    return true;
+}
+
+void rl_jvm_thread_body(rl_j_env *e, rl_j_ref thread, uint32_t run_slot)
+{
+    rl_ctx local;
+    memset(&local, 0, sizeof local);
+    rl_ctx *c = e->cpu ? e->cpu : &local;
+    if (!stack_new(c, e)) {
+        rl_j_throw_new(e, rl_jvm_g.img->prog->lib->out_of_memory, NULL);
+        return;
+    }
+    e->cpu = c;
+    uint32_t a[1] = { thread };
+    rl_fn f = (rl_fn)(uintptr_t)rl_j_vcall_target(e, thread, run_slot);
+    if (f)
+        rl_jvm_invoke(e, f, a, 1);
+    uint32_t *stack = c->fp_lo;
+    c->fp_lo = c->fp = c->fp_hi = NULL;
+    if (c == &local)
+        e->cpu = NULL;
+    free(stack);
+}
+
+/**
+ * @brief Takes the `--relift-set key=value` arguments out of argv (into the game's defaults, which a start-time setting
+ * jobj declares in rl_j_init still takes) and returns how many arguments are left.
+ */
+static int take_settings(int argc, char **argv)
+{
+    int n = 1;
+    for (int i = 1; i < argc; i++) {
+        const char *v = NULL;
+        if (!strcmp(argv[i], "--relift-set") && i + 1 < argc)
+            v = argv[++i];
+        else if (!strncmp(argv[i], "--relift-set=", 13))
+            v = argv[i] + 13;
+        if (!v) {
+            argv[n++] = argv[i];
+            continue;
+        }
+        const char *eq = strchr(v, '=');
+        char key[128];
+        size_t kn = eq ? (size_t)(eq - v) : 0;
+        if (!eq || kn == 0 || kn >= sizeof key) {
+            fprintf(stderr, "relift jvm: --relift-set expects key=value\n");
+            continue;
+        }
+        memcpy(key, v, kn);
+        key[kn] = 0;
+        const char *pair[2] = { key, eq + 1 };
+        rl_settings_game_defaults(pair, 1);
+    }
+    return n;
+}
 
 void rl_jvm_overflow(rl_j_env *e) { rl_j_throw_new(e, rl_jvm_g.img->prog->lib->stack_overflow, NULL); }
 
@@ -101,20 +193,20 @@ int rl_jvm_main(const rl_jvm_image *img, uint64_t heap_limit, int argc, char **a
     };
     rl_jvm_g.img = img;
     rl_jvm_g.slots = img->slots;
+    argc = take_settings(argc, argv);
+    if (rl_core_init(&jvm_guest, &jvm_cpu) != 0)
+        return 1;
     if (rl_j_init(img->prog, &cfg) != 0) {
         fprintf(stderr, "relift jvm: the heap of %llu bytes cannot be had\n", (unsigned long long)heap_limit);
         return 1;
     }
+    rl_jvm_poll_always = rl_setting_choice("jobj.sched", "deterministic") >= 0 &&
+                         rl_setting_enum("jobj.sched") == (uint32_t)rl_setting_choice("jobj.sched", "deterministic");
     rl_j_env *e = rl_j_main_env();
-    size_t words = (size_t)img->slots * RL_JVM_FRAMES;
-    uint32_t *stack = calloc(words, sizeof *stack);
     static rl_ctx ctx;
-    if (!stack)
+    if (!stack_new(&ctx, e))
         return 1;
-    ctx.fp_lo = stack;
-    ctx.fp = stack;
-    ctx.fp_hi = stack + words;
-    ctx.env = e;
+    uint32_t *stack = ctx.fp_lo;
     e->cpu = &ctx;
     for (uint32_t i = 0; i < img->static_string_count; i++) {
         rl_j_ref s = rl_j_string(e, img->static_strings[i][1]);
@@ -141,6 +233,10 @@ int rl_jvm_main(const rl_jvm_image *img, uint64_t heap_limit, int argc, char **a
     if (e->exc) {
         uncaught(e, rl_j_exception_take(e));
         status = 1;
+    }
+    while (rl_j_thread_count() > 1) {
+        rl_j_thread_sleep(e, 1, 0);
+        e->exc = 0;
     }
     fflush(stdout);
     fflush(stderr);

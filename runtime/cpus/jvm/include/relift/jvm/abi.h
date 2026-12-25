@@ -27,7 +27,7 @@
 #include <string.h>
 
 /** @brief Version of this header's contract; any change to a type, layout, signature or constant bumps it. */
-#define RL_JVM_ABI_VERSION 1u
+#define RL_JVM_ABI_VERSION 2u
 
 /** @brief A Java thread's CPU context. */
 struct rl_ctx {
@@ -150,8 +150,29 @@ RL_RUNTIME_API void rl_jvm_overflow(rl_j_env *e);
 RL_RUNTIME_API uint64_t rl_jvm_invoke(rl_j_env *e, rl_fn fn, const uint32_t *args, uint32_t n);
 
 /**
+ * @brief The body of a started java.lang.Thread (rl_j_library.thread_run): gives the thread a frame stack and calls the
+ * code of vtable slot run_slot (Thread.run) of thread.
+ */
+RL_RUNTIME_API void rl_jvm_thread_body(rl_j_env *e, rl_j_ref thread, uint32_t run_slot);
+
+/**
+ * @brief Nonzero under jobj.sched=deterministic: every check is a safepoint, since the scheduler sets e->poll only when
+ * it is at a safepoint already, not when another thread becomes runnable.
+ */
+extern RL_RUNTIME_API uint32_t rl_jvm_poll_always;
+
+/** @brief The check lifted code makes at loop back edges and method entries: a safepoint when jobj asked for one. */
+static inline void rl_jvm_poll(rl_j_env *e)
+{
+    if (RL_UNLIKELY(__atomic_load_n(&e->poll, __ATOMIC_RELAXED) | rl_jvm_poll_always))
+        rl_j_safepoint(e);
+}
+
+/**
  * @brief Runs a program: starts jobj with heap_limit bytes, initializes the main class and calls main with argv as
- * its String[]. Returns the process status: 0, 1 after an uncaught exception, or System.exit's status.
+ * its String[], then waits for every thread it started to end, as a Java VM exits only after its last thread.
+ * `--relift-set key=value` arguments (such as jobj.sched=deterministic) are settings, not arguments of main. Returns the
+ * process status: 0, 1 after an uncaught exception in main, or System.exit's status.
  */
 RL_RUNTIME_API int rl_jvm_main(const rl_jvm_image *img, uint64_t heap_limit, int argc, char **argv);
 

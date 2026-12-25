@@ -1,8 +1,8 @@
 //! Lifting every method of the program with cpus/jvm, and the guest's own
 //! blocks around the lifted instructions: calls as host calls of the
 //! callee's C function (the arguments written to the callee's frame), the
-//! pending-exception path to the method's handlers, and the throws of the
-//! guards.
+//! pending-exception path to the method's handlers, the throws of the
+//! guards, and the safepoint checks at the entry and the back edges.
 //!
 //! Every method has the register file of [`regs`]: `slots` 32-bit slots
 //! (`max_locals` locals, then the operand stack, as cpus/jvm lays them
@@ -216,6 +216,12 @@ pub fn method(p: &Program, id: u32, slots: u16) -> Result<Option<Lifted>, BuildE
             ),
         );
     }
+    for b in out.values_mut() {
+        let at = b.pc & !(0xf << KIND_SHIFT);
+        if b.pc == base || targets(b).iter().any(|t| *t >= base && *t <= at) {
+            *b = with_poll(b);
+        }
+    }
     let b = Builder::new(rf, Width::W64, unwind);
     out.insert(
         unwind,
@@ -346,6 +352,16 @@ fn dispatch(at: u64, chain: &[(Option<u32>, u64)], unwind: u64, rf: RegFile) -> 
             flow: Flow::Jump,
         },
     )
+}
+
+/// `b` with a safepoint check (`jvm.poll`) after its instructions: the
+/// method's entry, and every block that jumps back to an earlier
+/// instruction, so a loop or a recursion stops when jobj asks.
+fn with_poll(b: &Block) -> Block {
+    let mut nb = Builder::new(b.regs, b.addr_width, b.pc);
+    let map = copy(b, &mut nb, b.insts.len());
+    intrinsic(&mut nb, "jvm.poll", &[], None);
+    nb.finish(b.len, remap(b.exit, &map))
 }
 
 /// `b` with its instructions copied into a new builder: the value map.

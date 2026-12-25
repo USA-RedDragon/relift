@@ -48,6 +48,7 @@ fi
 guests/vita/nids/gen/fetch.sh "$CI_WORK/vita-nids" >/dev/null
 guests/vita/nids/gen/regen.sh "$CI_WORK/vita-nids/db"
 cpus/jvm/gen/regen.sh "$CI_WORK/sail/lib"
+cargo run --locked -q -p relift-java --bin relift-java-natives -- runtime/cpus/jvm
 
 fail=0
 for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs \
@@ -67,6 +68,7 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/v810/src/decode/generated.rs cpus/v810/src/lift/generated.rs \
   cpus/avm2/src/lift/generated.rs \
   guests/vita/nids/src/generated.rs \
+  runtime/cpus/jvm/natives_gen.h runtime/cpus/jvm/natives_gen.c \
   gpus/amdgpu/gen/gfx10_3.tsv gpus/amdgpu/src/gfx10_3/table.rs; do
   diff -r -u "$ROOT/$p" "$src/$p" || fail=1
 done

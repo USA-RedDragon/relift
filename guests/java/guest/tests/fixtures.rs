@@ -2,7 +2,9 @@
 //! the bootstrap library, every method lifted, the C built with the
 //! runtime's JVM layer and run: stdout must equal what the host JVM
 //! printed for the same classes (`tests/fixtures/expected`, written by
-//! `tests/fixtures/build.sh`), byte for byte.
+//! `tests/fixtures/build.sh`), byte for byte. The fixtures that start
+//! threads run a second time under jobj's deterministic scheduler
+//! (`--relift-set jobj.sched=deterministic`) and must print the same.
 
 use std::path::{Path, PathBuf};
 
@@ -66,9 +68,12 @@ struct Outcome {
     methods: usize,
     instructions: usize,
     same: bool,
+    /// Under the deterministic scheduler, for the fixtures that start
+    /// threads.
+    det: Option<bool>,
 }
 
-fn run(name: &str) -> Outcome {
+fn run(name: &str, threaded: bool) -> Outcome {
     let fx = manifest().join("tests/fixtures");
     let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
         .expect("reads the library");
@@ -130,9 +135,35 @@ fn run(name: &str) -> Outcome {
         "{name}: {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    let want =
+        std::fs::read(fx.join("expected").join(format!("{name}.out"))).expect("reads expected");
+    let same = execute(name, &bin, &[], &tmp.join("got.out"), &want);
+    let det = threaded.then(|| {
+        execute(
+            name,
+            &bin,
+            &["--relift-set", "jobj.sched=deterministic"],
+            &tmp.join("got-det.out"),
+            &want,
+        )
+    });
+    Outcome {
+        lifted: built.lifted,
+        methods: built.lifted + built.natives + built.abstracts,
+        instructions: built.instructions,
+        same,
+        det,
+    }
+}
+
+/// Runs `bin` with `args` under a 1 GiB address-space cap and a 60 s
+/// limit, writes its stdout (and a failing exit status) to `got_path`
+/// and tells whether it equals `want`.
+fn execute(name: &str, bin: &Path, args: &[&str], got_path: &Path, want: &[u8]) -> bool {
     let mut child = relift_proc::command("prlimit")
         .arg("--as=1073741824")
-        .arg(&bin)
+        .arg(bin)
+        .args(args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
@@ -149,36 +180,29 @@ fn run(name: &str) -> Outcome {
     if !out.status.success() {
         got.extend_from_slice(format!("exit {}\n", out.status.code().unwrap_or(-1)).as_bytes());
     }
-    let want =
-        std::fs::read(fx.join("expected").join(format!("{name}.out"))).expect("reads expected");
-    relift_cache::write_if_changed(&tmp.join("got.out"), &got).expect("writes");
+    relift_cache::write_if_changed(got_path, &got).expect("writes");
     let same = got == want;
     if !same {
         let g = String::from_utf8_lossy(&got);
-        let w = String::from_utf8_lossy(&want);
+        let w = String::from_utf8_lossy(want);
         for (n, (a, b)) in g.lines().zip(w.lines()).enumerate() {
             if a != b {
-                eprintln!("{name} line {}:\n  got  {a}\n  want {b}", n + 1);
+                eprintln!("{name} {args:?} line {}:\n  got  {a}\n  want {b}", n + 1);
                 break;
             }
         }
         eprintln!(
-            "{name}: {} lines, the JVM {}",
+            "{name} {args:?}: {} lines, the JVM {}",
             g.lines().count(),
             w.lines().count()
         );
         eprintln!(
-            "{name}: stdout differs from the JVM's (see {}); stderr:\n{}",
-            tmp.join("got.out").display(),
+            "{name} {args:?}: stdout differs from the JVM's (see {}); stderr:\n{}",
+            got_path.display(),
             String::from_utf8_lossy(&out.stderr)
         );
     }
-    Outcome {
-        lifted: built.lifted,
-        methods: built.lifted + built.natives + built.abstracts,
-        instructions: built.instructions,
-        same,
-    }
+    same
 }
 
 const FIXTURES: &[&str] = &[
@@ -193,26 +217,34 @@ const FIXTURES: &[&str] = &[
     "Casts",
     "Reflect",
     "Collect",
+    "Monitors",
+    "Threads",
 ];
+
+/// The fixtures that start threads, run again under the deterministic
+/// scheduler.
+const THREADED: &[&str] = &["Monitors", "Threads"];
 
 #[test]
 fn every_fixture_prints_what_the_jvm_printed() {
     let only = std::env::var("RELIFT_JAVA_FIXTURE").ok();
     let mut failed = Vec::new();
-    println!("fixture\tlifted\tmethods\tinstructions\tinterpreted\tidentical");
+    println!("fixture\tlifted\tmethods\tinstructions\tinterpreted\tidentical\tdeterministic");
     for name in FIXTURES {
         if only.as_deref().is_some_and(|o| o != *name) {
             continue;
         }
-        let o = run(name);
+        let o = run(name, THREADED.contains(name));
+        let yes = |b: bool| if b { "yes" } else { "no" };
         println!(
-            "{name}\t{}\t{}\t{}\t0\t{}",
+            "{name}\t{}\t{}\t{}\t0\t{}\t{}",
             o.lifted,
             o.methods,
             o.instructions,
-            if o.same { "yes" } else { "no" }
+            yes(o.same),
+            o.det.map_or("-", yes)
         );
-        if !o.same {
+        if !o.same || o.det == Some(false) {
             failed.push(*name);
         }
     }

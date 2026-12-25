@@ -958,15 +958,16 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-java",
-        why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables; not wired into relift yet",
+        why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables, and the generator of the runtime's native-method table, writing through relift-cache; not wired into relift yet",
         normal: &[
+            "relift-cache",
             "relift-cpu-jvm",
             "relift-emit",
             "relift-guest",
             "relift-ir",
             "relift-java-formats",
         ],
-        dev: &["relift-cache", "relift-proc"],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {

@@ -20,6 +20,8 @@ pub const ACC_STATIC: u16 = 0x0008;
 pub const ACC_FINAL: u16 = 0x0010;
 /// `ACC_SUPER` of a class.
 pub const ACC_SUPER: u16 = 0x0020;
+/// `ACC_SYNCHRONIZED` of a method.
+pub const ACC_SYNCHRONIZED: u16 = 0x0020;
 /// `ACC_NATIVE`.
 pub const ACC_NATIVE: u16 = 0x0100;
 /// `ACC_INTERFACE`.

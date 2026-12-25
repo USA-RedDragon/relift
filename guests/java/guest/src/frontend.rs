@@ -20,6 +20,12 @@ pub fn method_name(id: u32) -> String {
     format!("rlj_m_{id}")
 }
 
+/// The C name of the body of synchronized method `id`, which its
+/// function ([`method_name`]) calls holding the method's monitor.
+pub fn body_name(id: u32) -> String {
+    format!("rlj_b_{id}")
+}
+
 /// The frontend of one program.
 pub struct Java {
     /// Slots of every frame.
@@ -124,7 +130,8 @@ impl Frontend for Java {
                 self.call_dynamic(&args[0], &args[1..])
             ),
             "jvm.take" => "rl_j_exception_take(e)".into(),
-            "jvm.pure_catch" => format!("rl_j_exception_is(e, rl_j_classes[{}])", args[0]),
+            "jvm.pure_catch" => format!("rl_j_instanceof(e->exc, rl_j_classes[{}])", args[0]),
+            "jvm.poll" => "rl_jvm_poll(e)".into(),
             "jvm.pure_static" => format!(
                 "((uint64_t)(uintptr_t)(rl_jvm_statics + ({})) - (uint64_t)(uintptr_t)mem)",
                 args[0]

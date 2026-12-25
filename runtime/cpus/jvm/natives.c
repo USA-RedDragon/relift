@@ -1,10 +1,11 @@
 /**
  * @file natives.c
- * @brief The native methods of the Java ME class library (guests/java/guest/src/natives.rs lists them by
- * pkg/Cls.name(desc)), each a function with the lifted signature over its frame: the arguments in a[0], a[1] and on,
+ * @brief The native methods of the Java ME class library, one function per row of guests/java/guest/natives.tsv
+ * (natives_gen.h declares them), each with the lifted signature over its frame: the arguments in a[0], a[1] and on,
  * a long or double as two words with the low half first, the result in c->res.
  */
 #include "jvm.h"
+#include "natives_gen.h"
 
 #include <relift/finish.h>
 
@@ -40,52 +41,8 @@ static uint64_t d2u(double d)
     memcpy(&u, &d, sizeof u);
     return u;
 }
-RL_LIFTED(rljn_java_2flang_2fClass_2eforName_28Ljava_2flang_2fString_3b_29Ljava_2flang_2fClass_3b);
-RL_LIFTED(rljn_java_2flang_2fClass_2egetName_28_29Ljava_2flang_2fString_3b);
-RL_LIFTED(rljn_java_2flang_2fClass_2eisArray_28_29Z);
-RL_LIFTED(rljn_java_2flang_2fClass_2eisInstance_28Ljava_2flang_2fObject_3b_29Z);
-RL_LIFTED(rljn_java_2flang_2fClass_2eisInterface_28_29Z);
-RL_LIFTED(rljn_java_2flang_2fClass_2enewInstance_28_29Ljava_2flang_2fObject_3b);
-RL_LIFTED(rljn_java_2flang_2fDouble_2edoubleToLongBits_28D_29J);
-RL_LIFTED(rljn_java_2flang_2fDouble_2elongBitsToDouble_28J_29D);
-RL_LIFTED(rljn_java_2flang_2fDouble_2etoString_28D_29Ljava_2flang_2fString_3b);
-RL_LIFTED(rljn_java_2flang_2fFloat_2efloatToIntBits_28F_29I);
-RL_LIFTED(rljn_java_2flang_2fFloat_2eintBitsToFloat_28I_29F);
-RL_LIFTED(rljn_java_2flang_2fFloat_2etoString_28F_29Ljava_2flang_2fString_3b);
-RL_LIFTED(rljn_java_2flang_2fMath_2eceil_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2ecos_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2efloor_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2emax_28DD_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2emax_28FF_29F);
-RL_LIFTED(rljn_java_2flang_2fMath_2emin_28DD_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2emin_28FF_29F);
-RL_LIFTED(rljn_java_2flang_2fMath_2esin_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2esqrt_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fMath_2etan_28D_29D);
-RL_LIFTED(rljn_java_2flang_2fObject_2eclone_28_29Ljava_2flang_2fObject_3b);
-RL_LIFTED(rljn_java_2flang_2fObject_2egetClass_28_29Ljava_2flang_2fClass_3b);
-RL_LIFTED(rljn_java_2flang_2fObject_2ehashCode_28_29I);
-RL_LIFTED(rljn_java_2flang_2fObject_2enotify_28_29V);
-RL_LIFTED(rljn_java_2flang_2fObject_2enotifyAll_28_29V);
-RL_LIFTED(rljn_java_2flang_2fObject_2ewait_28J_29V);
-RL_LIFTED(rljn_java_2flang_2fRuntime_2efreeMemory_28_29J);
-RL_LIFTED(rljn_java_2flang_2fRuntime_2egc_28_29V);
-RL_LIFTED(rljn_java_2flang_2fRuntime_2etotalMemory_28_29J);
-RL_LIFTED(rljn_java_2flang_2fString_2eintern_28_29Ljava_2flang_2fString_3b);
-RL_LIFTED(rljn_java_2flang_2fSystem_2earraycopy_28Ljava_2flang_2fObject_3bILjava_2flang_2fObject_3bII_29V);
-RL_LIFTED(rljn_java_2flang_2fSystem_2ecurrentTimeMillis_28_29J);
-RL_LIFTED(rljn_java_2flang_2fSystem_2eexit_28I_29V);
-RL_LIFTED(rljn_java_2flang_2fSystem_2eidentityHashCode_28Ljava_2flang_2fObject_3b_29I);
-RL_LIFTED(rljn_java_2flang_2fSystem_2ewrite_28I_5bBII_29V);
-RL_LIFTED(rljn_java_2flang_2fThread_2eactiveCount_28_29I);
-RL_LIFTED(rljn_java_2flang_2fThread_2ecurrentThread_28_29Ljava_2flang_2fThread_3b);
-RL_LIFTED(rljn_java_2flang_2fThread_2eisAlive_28_29Z);
-RL_LIFTED(rljn_java_2flang_2fThread_2ejoin_28_29V);
-RL_LIFTED(rljn_java_2flang_2fThread_2esleep_28J_29V);
-RL_LIFTED(rljn_java_2flang_2fThread_2estart_28_29V);
-RL_LIFTED(rljn_java_2flang_2fThread_2eyield_28_29V);
 
-RL_LIFTED(rljn_java_2flang_2fClass_2eforName_28Ljava_2flang_2fString_3b_29Ljava_2flang_2fClass_3b)
+RL_LIFTED(rljn_Class_forName)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -97,7 +54,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2eforName_28Ljava_2flang_2fString_3b_29Ljava_
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fClass_2egetName_28_29Ljava_2flang_2fString_3b)
+RL_LIFTED(rljn_Class_getName)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -108,7 +65,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2egetName_28_29Ljava_2flang_2fString_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fClass_2eisArray_28_29Z)
+RL_LIFTED(rljn_Class_isArray)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -119,7 +76,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2eisArray_28_29Z)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fClass_2eisInstance_28Ljava_2flang_2fObject_3b_29Z)
+RL_LIFTED(rljn_Class_isInstance)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -130,7 +87,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2eisInstance_28Ljava_2flang_2fObject_3b_29Z)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fClass_2eisInterface_28_29Z)
+RL_LIFTED(rljn_Class_isInterface)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -141,7 +98,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2eisInterface_28_29Z)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fClass_2enewInstance_28_29Ljava_2flang_2fObject_3b)
+RL_LIFTED(rljn_Class_newInstance)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -152,7 +109,7 @@ RL_LIFTED(rljn_java_2flang_2fClass_2enewInstance_28_29Ljava_2flang_2fObject_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fDouble_2edoubleToLongBits_28D_29J)
+RL_LIFTED(rljn_Double_doubleToLongBits)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -163,7 +120,7 @@ RL_LIFTED(rljn_java_2flang_2fDouble_2edoubleToLongBits_28D_29J)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fDouble_2elongBitsToDouble_28J_29D)
+RL_LIFTED(rljn_Double_longBitsToDouble)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -174,7 +131,7 @@ RL_LIFTED(rljn_java_2flang_2fDouble_2elongBitsToDouble_28J_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fDouble_2etoString_28D_29Ljava_2flang_2fString_3b)
+RL_LIFTED(rljn_Double_toString)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -185,7 +142,7 @@ RL_LIFTED(rljn_java_2flang_2fDouble_2etoString_28D_29Ljava_2flang_2fString_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fFloat_2efloatToIntBits_28F_29I)
+RL_LIFTED(rljn_Float_floatToIntBits)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -196,7 +153,7 @@ RL_LIFTED(rljn_java_2flang_2fFloat_2efloatToIntBits_28F_29I)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fFloat_2eintBitsToFloat_28I_29F)
+RL_LIFTED(rljn_Float_intBitsToFloat)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -207,7 +164,7 @@ RL_LIFTED(rljn_java_2flang_2fFloat_2eintBitsToFloat_28I_29F)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fFloat_2etoString_28F_29Ljava_2flang_2fString_3b)
+RL_LIFTED(rljn_Float_toString)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -218,7 +175,7 @@ RL_LIFTED(rljn_java_2flang_2fFloat_2etoString_28F_29Ljava_2flang_2fString_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2eceil_28D_29D)
+RL_LIFTED(rljn_Math_ceil)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -229,7 +186,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2eceil_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2ecos_28D_29D)
+RL_LIFTED(rljn_Math_cos)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -240,7 +197,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2ecos_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2efloor_28D_29D)
+RL_LIFTED(rljn_Math_floor)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -251,7 +208,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2efloor_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2emax_28DD_29D)
+RL_LIFTED(rljn_Math_max_DD)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -262,7 +219,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2emax_28DD_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2emax_28FF_29F)
+RL_LIFTED(rljn_Math_max_FF)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -273,7 +230,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2emax_28FF_29F)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2emin_28DD_29D)
+RL_LIFTED(rljn_Math_min_DD)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -284,7 +241,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2emin_28DD_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2emin_28FF_29F)
+RL_LIFTED(rljn_Math_min_FF)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -295,7 +252,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2emin_28FF_29F)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2esin_28D_29D)
+RL_LIFTED(rljn_Math_sin)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -306,7 +263,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2esin_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2esqrt_28D_29D)
+RL_LIFTED(rljn_Math_sqrt)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -317,7 +274,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2esqrt_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fMath_2etan_28D_29D)
+RL_LIFTED(rljn_Math_tan)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -328,7 +285,7 @@ RL_LIFTED(rljn_java_2flang_2fMath_2etan_28D_29D)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2eclone_28_29Ljava_2flang_2fObject_3b)
+RL_LIFTED(rljn_Object_clone)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -339,7 +296,7 @@ RL_LIFTED(rljn_java_2flang_2fObject_2eclone_28_29Ljava_2flang_2fObject_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2egetClass_28_29Ljava_2flang_2fClass_3b)
+RL_LIFTED(rljn_Object_getClass)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -350,7 +307,7 @@ RL_LIFTED(rljn_java_2flang_2fObject_2egetClass_28_29Ljava_2flang_2fClass_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2ehashCode_28_29I)
+RL_LIFTED(rljn_Object_hashCode)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -361,7 +318,7 @@ RL_LIFTED(rljn_java_2flang_2fObject_2ehashCode_28_29I)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2enotify_28_29V)
+RL_LIFTED(rljn_Object_notify)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -372,7 +329,7 @@ RL_LIFTED(rljn_java_2flang_2fObject_2enotify_28_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2enotifyAll_28_29V)
+RL_LIFTED(rljn_Object_notifyAll)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -383,7 +340,7 @@ RL_LIFTED(rljn_java_2flang_2fObject_2enotifyAll_28_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fObject_2ewait_28J_29V)
+RL_LIFTED(rljn_Object_wait_J)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -394,7 +351,18 @@ RL_LIFTED(rljn_java_2flang_2fObject_2ewait_28J_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fRuntime_2efreeMemory_28_29J)
+RL_LIFTED(rljn_Object_wait_JI)
+{
+    uint32_t *a = c->fp;
+    rl_j_env *e = c->env;
+    (void)a;
+    (void)e;
+    (void)mem;
+    rl_j_monitor_wait(e, a[0], (int64_t)arg64(a, 1), (int32_t)a[3]);
+    return RL_OK;
+}
+
+RL_LIFTED(rljn_Runtime_freeMemory)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -405,7 +373,7 @@ RL_LIFTED(rljn_java_2flang_2fRuntime_2efreeMemory_28_29J)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fRuntime_2egc_28_29V)
+RL_LIFTED(rljn_Runtime_gc)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -416,7 +384,7 @@ RL_LIFTED(rljn_java_2flang_2fRuntime_2egc_28_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fRuntime_2etotalMemory_28_29J)
+RL_LIFTED(rljn_Runtime_totalMemory)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -427,7 +395,7 @@ RL_LIFTED(rljn_java_2flang_2fRuntime_2etotalMemory_28_29J)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fString_2eintern_28_29Ljava_2flang_2fString_3b)
+RL_LIFTED(rljn_String_intern)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -438,7 +406,7 @@ RL_LIFTED(rljn_java_2flang_2fString_2eintern_28_29Ljava_2flang_2fString_3b)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fSystem_2earraycopy_28Ljava_2flang_2fObject_3bILjava_2flang_2fObject_3bII_29V)
+RL_LIFTED(rljn_System_arraycopy)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -449,7 +417,7 @@ RL_LIFTED(rljn_java_2flang_2fSystem_2earraycopy_28Ljava_2flang_2fObject_3bILjava
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fSystem_2ecurrentTimeMillis_28_29J)
+RL_LIFTED(rljn_System_currentTimeMillis)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -460,7 +428,7 @@ RL_LIFTED(rljn_java_2flang_2fSystem_2ecurrentTimeMillis_28_29J)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fSystem_2eexit_28I_29V)
+RL_LIFTED(rljn_System_exit)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -473,7 +441,7 @@ RL_LIFTED(rljn_java_2flang_2fSystem_2eexit_28I_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fSystem_2eidentityHashCode_28Ljava_2flang_2fObject_3b_29I)
+RL_LIFTED(rljn_System_identityHashCode)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -484,7 +452,7 @@ RL_LIFTED(rljn_java_2flang_2fSystem_2eidentityHashCode_28Ljava_2flang_2fObject_3
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fSystem_2ewrite_28I_5bBII_29V)
+RL_LIFTED(rljn_System_write)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -495,7 +463,7 @@ RL_LIFTED(rljn_java_2flang_2fSystem_2ewrite_28I_5bBII_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2eactiveCount_28_29I)
+RL_LIFTED(rljn_Thread_activeCount)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -506,7 +474,7 @@ RL_LIFTED(rljn_java_2flang_2fThread_2eactiveCount_28_29I)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2ecurrentThread_28_29Ljava_2flang_2fThread_3b)
+RL_LIFTED(rljn_Thread_currentThread)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -517,7 +485,18 @@ RL_LIFTED(rljn_java_2flang_2fThread_2ecurrentThread_28_29Ljava_2flang_2fThread_3
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2eisAlive_28_29Z)
+RL_LIFTED(rljn_Thread_interrupt)
+{
+    uint32_t *a = c->fp;
+    rl_j_env *e = c->env;
+    (void)a;
+    (void)e;
+    (void)mem;
+    rl_j_thread_interrupt(e, a[0]);
+    return RL_OK;
+}
+
+RL_LIFTED(rljn_Thread_isAlive)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -528,7 +507,7 @@ RL_LIFTED(rljn_java_2flang_2fThread_2eisAlive_28_29Z)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2ejoin_28_29V)
+RL_LIFTED(rljn_Thread_join)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -539,7 +518,18 @@ RL_LIFTED(rljn_java_2flang_2fThread_2ejoin_28_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2esleep_28J_29V)
+RL_LIFTED(rljn_Thread_setPriority0)
+{
+    uint32_t *a = c->fp;
+    rl_j_env *e = c->env;
+    (void)a;
+    (void)e;
+    (void)mem;
+    rl_j_thread_set_priority(e, a[0], (int32_t)a[1]);
+    return RL_OK;
+}
+
+RL_LIFTED(rljn_Thread_sleep)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -550,7 +540,7 @@ RL_LIFTED(rljn_java_2flang_2fThread_2esleep_28J_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2estart_28_29V)
+RL_LIFTED(rljn_Thread_start)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;
@@ -561,7 +551,7 @@ RL_LIFTED(rljn_java_2flang_2fThread_2estart_28_29V)
     return RL_OK;
 }
 
-RL_LIFTED(rljn_java_2flang_2fThread_2eyield_28_29V)
+RL_LIFTED(rljn_Thread_yield)
 {
     uint32_t *a = c->fp;
     rl_j_env *e = c->env;

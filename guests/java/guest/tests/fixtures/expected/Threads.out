@@ -1,0 +1,15 @@
+alive before start false
+priority 7 worker4
+worker1 mine 500 self true alive false
+worker2 mine 1500 self true alive false
+worker3 mine 3000 self true alive false
+worker4 mine 5000 self true alive false
+shared 3500 counter 3500
+restart IllegalThreadStateException
+consumed 200 sum 20100 ordered true
+sleeper interrupted
+waiter interrupted
+spinner stopped
+after uncaught alive false
+main returns
+last thread ran 3500

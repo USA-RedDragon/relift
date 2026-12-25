@@ -1,0 +1,26 @@
+add 3
+inside held after free
+insideStatic held after free
+addTwice 13
+caught fail 7 value 20 free
+other thread after fail 42
+statics 2 nested 7
+depth 3 held
+depth 2 held
+depth 1 held
+depth 0 free
+two held held
+one held free
+earlyReturn 1 50 free
+loopExits 13 free
+throwsInside 0 none free
+throwsInside 1 RuntimeException free
+throwsInside 2 ArrayIndexOutOfBoundsException free
+throwsInside 3 NullPointerException free
+other thread after exits 42
+notifyAll IMSE
+wait IMSE
+timed wait IMSE
+timed waits returned held
+negative wait IllegalArgumentException free
+lock null NullPointerException
