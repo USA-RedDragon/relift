@@ -1,0 +1,17 @@
+[package]
+name = "relift-ws-formats"
+description = "WonderSwan and WonderSwan Color cartridge format: the footer (entry jump, publisher, color flag, ROM size, save type, orientation, bus width, mapper, checksum) and synthetic images; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

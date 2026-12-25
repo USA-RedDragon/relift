@@ -123,6 +123,7 @@ const STANDALONE: &[&str] = &[
     "relift-a7800-tools",
     "relift-lynx-formats",
     "relift-lynx-tools",
+    "relift-ws-formats",
     "relift-jaguar-formats",
     "relift-jaguar-tools",
     "relift-pce-formats",
@@ -943,6 +944,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-ws-formats",
+        why: "the WonderSwan and WonderSwan Color cartridge format: the footer's entry jump, publisher, color flag, ROM size, save type, orientation, bus width, mapper and checksum, and the bank map; reads bytes only",
+        normal: NONE,
+        dev: NONE,
         build: NONE,
     },
     Charter {

@@ -1,0 +1,9 @@
+# title: WonderSwan conformance suites
+# source: WonderfulToolchain/awesome-wsdev test ROM list, https://github.com/WonderfulToolchain/awesome-wsdev, retrieved 2026-12-25
+# scope: The public test ROMs for the V30MZ and the SoC. None is wired yet: the guest has no runtime, so nothing runs.
+suite	source	license	status	runs	results	note
+WSCPUTest	https://github.com/FluBBaOfWard/WSCPUTest	unclear	missing	not wired; final screen against ares		V30MZ instruction results and flags
+WSTimingTest	https://github.com/FluBBaOfWard/WSTimingTest	unclear	missing	not wired; final screen against ares		V30MZ instruction timing
+WSHWTest	https://github.com/FluBBaOfWard/WSHWTest	unclear	missing	not wired; final screen against ares		interrupts, timers and I/O ports of the SoC
+ws-test-suite	https://github.com/asiekierka/ws-test-suite	MIT	missing	not wired		assorted CPU, interrupt, display and sound tests, mono and Color
+rtctest	https://github.com/asiekierka/ws-test-suite	MIT	missing	not wired		the Bandai 2003 mapper's S-3511A RTC

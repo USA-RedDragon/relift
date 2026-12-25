@@ -9,11 +9,11 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="summary" code=false -->
 | Guest | Table | Entries | Implemented | Partial | Missing | n/a | Implemented of applicable |
 |---|---|---:|---:|---:|---:|---:|---:|
-| 3ds | gpu | 871 | 343 | 0 | 528 | 0 | 39% |
+| 3ds | gpu | 871 | 348 | 0 | 523 | 0 | 39% |
 | 3ds | ipc | 1227 | 145 | 8 | 1074 | 0 | 11% |
 | 3ds | registers | 63 | 0 | 0 | 63 | 0 | 0% |
 | 3ds | svc | 111 | 42 | 5 | 64 | 0 | 37% |
-| **3ds** | all | **2272** | **530** | **13** | **1729** | **0** | **23%** |
+| **3ds** | all | **2272** | **535** | **13** | **1724** | **0** | **23%** |
 | a2600 | formats | 20 | 0 | 0 | 20 | 0 | 0% |
 | **a2600** | all | **20** | **0** | **0** | **20** | **0** | **0%** |
 | a5200 | formats | 6 | 0 | 0 | 6 | 0 | 0% |
@@ -87,9 +87,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | ps2 | modes | 374 | 79 | 40 | 253 | 2 | 21% |
 | ps2 | registers | 266 | 20 | 20 | 226 | 0 | 7% |
 | **ps2** | all | **640** | **99** | **60** | **479** | **2** | **15%** |
-| ps3 | modules | 236 | 21 | 26 | 189 | 0 | 8% |
+| ps3 | modules | 236 | 21 | 27 | 188 | 0 | 8% |
 | ps3 | syscalls | 1023 | 81 | 3 | 550 | 389 | 12% |
-| **ps3** | all | **1259** | **102** | **29** | **739** | **389** | **11%** |
+| **ps3** | all | **1259** | **102** | **30** | **738** | **389** | **11%** |
 | ps4 | gpu-isa | 987 | 0 | 0 | 987 | 0 | 0% |
 | ps4 | syscalls | 536 | 0 | 0 | 534 | 2 | 0% |
 | **ps4** | all | **1523** | **0** | **0** | **1521** | **2** | **0%** |
@@ -117,6 +117,9 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | switch | ipc | 2677 | 907 | 188 | 1582 | 0 | 33% |
 | switch | svc | 131 | 50 | 5 | 72 | 4 | 39% |
 | **switch** | all | **2808** | **957** | **193** | **1654** | **4** | **34%** |
+| vita | imports | 7006 | 0 | 0 | 7006 | 0 | 0% |
+| vita | relocations | 14 | 14 | 0 | 0 | 0 | 100% |
+| **vita** | all | **7020** | **14** | **0** | **7006** | **0** | **<1%** |
 | wasm | sections | 13 | 13 | 0 | 0 | 0 | 100% |
 | wasm | wasi | 47 | 42 | 5 | 0 | 0 | 89% |
 | **wasm** | all | **60** | **55** | **5** | **0** | **0** | **91%** |
@@ -128,6 +131,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | windows | ntdll-syscalls | 489 | 474 | 15 | 0 | 0 | 96% |
 | windows | runtime | 88 | 58 | 22 | 8 | 0 | 65% |
 | **windows** | all | **577** | **532** | **37** | **8** | **0** | **92%** |
+| ws | formats | 38 | 35 | 3 | 0 | 0 | 92% |
+| **ws** | all | **38** | **35** | **3** | **0** | **0** | **92%** |
 | xbox | devices | 384 | 0 | 0 | 384 | 0 | 0% |
 | xbox | gpu | 480 | 0 | 0 | 480 | 0 | 0% |
 | xbox | kernel | 378 | 0 | 0 | 375 | 3 | 0% |
@@ -141,7 +146,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **34275** | **6518** | **673** | **26018** | **1066** | **19%** |
+| **all** | all | **41412** | **6642** | **685** | **33019** | **1066** | **16%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -341,6 +346,11 @@ How to read the numbers per guest:
 | windows | Wine kernel32 conformance tests (loader.c, module.c, thread.c, fiber.c, sync.c, actctx.c, process.c) | missing | LGPL-2.1-or-later | Same as the ntdll tests: native run in the Windows 11 VM against the lifted run, compared by result line. Not wired. | loader.c covers DLL loading, DllMain and TLS callbacks, forwarders and the PE header checks; fiber.c covers fibers; thread.c and sync.c cover thread creation, APCs and TLS slots; actctx.c covers manifests. |
 | windows | Wine kernelbase and ucrtbase tests (kernelbase.c, ucrtbase.c) | missing | LGPL-2.1-or-later | As above. Not wired. | Small; the C runtime's setjmp, longjmp and exception translation (_set_se_translator) tests touch the unwind path. |
 | windows | ReactOS rostests (apitests for ntdll and kernel32) | missing | GPL-2.0-or-later | Would run as above, as separate programs against the native reference. Not wired. | Overlaps the Wine tests; a second opinion for loader and TLS behavior. Considered only if the Wine tests leave gaps. |
+| ws | WSCPUTest | missing | unclear | not wired; final screen against ares | V30MZ instruction results and flags |
+| ws | WSTimingTest | missing | unclear | not wired; final screen against ares | V30MZ instruction timing |
+| ws | WSHWTest | missing | unclear | not wired; final screen against ares | interrupts, timers and I/O ports of the SoC |
+| ws | ws-test-suite | missing | MIT | not wired | assorted CPU, interrupt, display and sound tests, mono and Color |
+| ws | rtctest | missing | MIT | not wired | the Bandai 2003 mapper's S-3511A RTC |
 | xbox | nxdk_pgraph_tests | missing | MIT | Build the XBE with nxdk, lift and run headless; each test saves a framebuffer image, compared with the hardware captures in abaire/nxdk_pgraph_tests_golden_results (CC0-1.0, HEAD f804e4725c55); abaire/nxdk-pgraph-test-runner (MIT) drives an emulator and survives crashes | NV2A PGRAPH: Kelvin methods for surfaces, textures and formats, combiners, fog, lighting, vertex arrays and inline data, clears, z/stencil, point/line/polygon modes; the first gpu.tsv suite |
 | xbox | nxdk_vsh_tests | missing | Unlicense | Built with nxdk; results compared with abaire/nxdk_vsh_tests_golden_results (CC0-1.0, HEAD b14defa4b215) from a real Xbox | NV2A vertex shader (transform program) instructions and their precision |
 | xbox | nxdk_low_level_nv2a_tests | missing | Unlicense | Built with nxdk; prints pass/fail of register-level checks, compared with the same program on a real Xbox | NV2A MMIO behavior below pbkit: PFIFO, PGRAPH and PMC registers and interrupts |
@@ -381,7 +391,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 <!-- docgen:output crate=relift-coverage bin=relift-coverage args="plan" code=false -->
 | Guest | Applicable | Implemented | Partial | Missing | Suites used / partial / not wired | Most missing (group: entries) |
 |---|---:|---:|---:|---:|---|---|
-| 3ds | 2272 | 530 | 13 | 1729 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
+| 3ds | 2272 | 535 | 13 | 1724 | 0 / 0 / 9 | ipc fs:USER: 113, gpu pica fragment lighting registers: 86, gpu pica geometry pipeline registers: 78 |
 | a2600 | 20 | 0 | 0 | 20 | 0 / 0 / 0 | formats Formats: 20 |
 | a5200 | 6 | 0 | 0 | 6 | 0 / 0 / 0 | formats Formats: 6 |
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
@@ -406,7 +416,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | pce | 5 | 0 | 0 | 5 | 0 / 0 / 0 | formats Formats: 5 |
 | ps1 | 815 | 630 | 102 | 83 | 3 / 3 / 2 | modes BIOS A0 functions: 24, modes BIOS C0 functions: 19, modes BIOS B0 functions: 15 |
 | ps2 | 638 | 99 | 60 | 479 | 1 / 0 / 3 | modes gs.general: 54, modes ee.kernel.syscalls: 38, modes iop.modules.boot: 28 |
-| ps3 | 870 | 102 | 29 | 739 | 3 / 0 / 3 | modules ppu.libraries: 129, syscalls dbg: 64, syscalls fs: 42 |
+| ps3 | 870 | 102 | 30 | 738 | 3 / 0 / 3 | modules ppu.libraries: 128, syscalls dbg: 64, syscalls fs: 42 |
 | ps4 | 1521 | 0 | 0 | 1521 | 0 / 0 / 2 | syscalls freebsd: 380, gpu-isa vopc: 196, gpu-isa vop3: 163 |
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
@@ -415,9 +425,11 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
 | switch | 2804 | 957 | 193 | 1654 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
+| vita | 7020 | 14 | 0 | 7006 | 0 / 0 / 0 | imports SceLibstdcxx: 521, imports SceLibc: 352, imports SceLibKernel: 300 |
 | wasm | 60 | 55 | 5 | 0 | 0 / 3 / 0 |  |
 | wiiu | 2927 | 285 | 16 | 2626 | 0 / 1 / 3 | exports coreinit: 1117, exports gx2: 318, exports sndcore2: 269 |
 | windows | 577 | 532 | 37 | 8 | 1 / 0 / 4 | runtime Exceptions: 5, runtime Loader: 2, runtime Threads and the TEB: 1 |
+| ws | 38 | 35 | 3 | 0 | 0 / 0 / 5 |  |
 | xbox | 1239 | 0 | 0 | 1239 | 0 / 0 / 7 | gpu nv2a.pgraph: 139, kernel Ke: 67, kernel Rtl: 66 |
 | xbox360 | 5389 | 0 | 0 | 5389 | 0 / 0 / 3 | gpu shader.float_constants: 2048, xam Xui: 204, gpu shader.fetch_constants: 192 |
 | xboxone | 1006 | 0 | 0 | 1006 | 0 / 0 / 1 | isa gcn.vopc: 196, isa gcn.vop3: 163, isa gcn.ds: 140 |
@@ -486,7 +498,6 @@ Status read from: 18 `coverage:` marks.
 | PI processor interface | 10 | 5 | 0 | 5 | 0 |
 | SI serial interface | 17 | 17 | 0 | 0 | 0 |
 | VI video interface | 35 | 12 | 0 | 23 | 0 |
-
 <!-- /docgen:output -->
 
 ### Game Boy and Game Boy Color
@@ -574,7 +585,6 @@ Status read from: 49 `coverage:` marks.
 | Wisdom Tree | 1 | 0 | 0 | 1 | 0 |
 | memory map | 10 | 10 | 0 | 0 | 0 |
 | unlisted | 49 | 0 | 0 | 0 | 49 |
-
 <!-- /docgen:output -->
 
 ### Game Boy Advance
@@ -619,7 +629,6 @@ Status read from: 50 `coverage:` marks.
 | System | 10 | 8 | 0 | 0 | 2 |
 | Timer | 8 | 8 | 0 | 0 | 0 |
 | Unused | 20 | 0 | 0 | 0 | 20 |
-
 <!-- /docgen:output -->
 
 ### Linux
@@ -681,7 +690,6 @@ Status read from: the dispatch table in `runtime/guests/linux/arch_x64.c`.
 | process | 102 | 29 | 2 | 65 | 6 |
 | signals | 14 | 11 | 0 | 3 | 0 |
 | time | 25 | 13 | 0 | 12 | 0 |
-
 <!-- /docgen:output -->
 
 ### macOS
@@ -1023,7 +1031,6 @@ Status read from: 12 `coverage:` marks.
 | task_access | 3 | 0 | 0 | 3 | 0 |
 | thread_act | 33 | 0 | 0 | 33 | 0 |
 | vm_map | 27 | 0 | 0 | 27 | 0 |
-
 <!-- /docgen:output -->
 
 ### Nintendo 64
@@ -1101,7 +1108,6 @@ Status read from: 79 `coverage:` marks.
 | SI | 6 | 4 | 0 | 2 | 0 |
 | SI external bus | 3 | 1 | 1 | 0 | 1 |
 | VI | 16 | 14 | 0 | 2 | 0 |
-
 <!-- /docgen:output -->
 
 ### Nintendo DS
@@ -1182,7 +1188,6 @@ Status read from: 112 `coverage:` marks.
 | timers | 8 | 8 | 0 | 0 | 0 |
 | vram control | 12 | 12 | 0 | 0 | 0 |
 | wifi | 3 | 0 | 0 | 3 | 0 |
-
 <!-- /docgen:output -->
 
 ### PlayStation
@@ -1302,7 +1307,6 @@ Status read from: 115 `coverage:` marks.
 | timer 0 | 4 | 3 | 0 | 0 | 1 |
 | timer 1 | 4 | 3 | 0 | 0 | 1 |
 | timer 2 | 4 | 3 | 0 | 0 | 1 |
-
 <!-- /docgen:output -->
 
 ### PlayStation 2
@@ -1396,7 +1400,6 @@ Status read from: 6 `coverage:` marks.
 | vu0.control | 11 | 7 | 4 | 0 | 0 |
 | vu0.memory | 2 | 0 | 2 | 0 | 0 |
 | vu1.memory | 2 | 0 | 2 | 0 | 0 |
-
 <!-- /docgen:output -->
 
 ### PlayStation 3
@@ -1406,14 +1409,14 @@ Status read from: 6 `coverage:` marks.
 
 PlayStation 3 libraries, RSX method groups, SPU channels, MFC commands and SPU instruction classes. Source: PS3 Developer wiki (https://www.psdevwiki.com/ps3/), Cell Broadband Engine Programming Handbook (channel and MFC command tables), Synergistic Processor Unit ISA 1.2; retrieved 2026-12-07. Scope: One row per PRX or HLE library by name (functions inside each library are not enumerated), RSX method groups (not each NV4097 method), every documented SPU channel and every MFC command, and the SPU ISA as classes. SPU channels 5, 6, 9, 10 and 12 are not listed because the handbook does not define them. The first use of these rows is the SPU lifter in cpus/spu
 
-Status read from: 21 `coverage:` marks.
+Status read from: 23 `coverage:` marks.
 
-236 entries: 21 implemented, 26 partial, 189 missing, 0 n/a.
+236 entries: 21 implemented, 27 partial, 188 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
 | ppu.cpu | 2 | 0 | 1 | 1 | 0 |
-| ppu.libraries | 132 | 0 | 3 | 129 | 0 |
+| ppu.libraries | 132 | 0 | 4 | 128 | 0 |
 | ppu.loader | 2 | 1 | 1 | 0 | 0 |
 | rsx.driver | 3 | 2 | 1 | 0 | 0 |
 | rsx.nv0039 | 1 | 0 | 0 | 1 | 0 |
@@ -1493,7 +1496,6 @@ Status read from: the dispatch table in `runtime/guests/ps3/gcm.c`, the dispatch
 | usbbtaudio | 8 | 0 | 0 | 8 | 0 |
 | usbd | 25 | 0 | 0 | 25 | 0 |
 | vm | 14 | 0 | 0 | 14 | 0 |
-
 <!-- /docgen:output -->
 
 ### Master System, Game Gear and SG-1000
@@ -1561,7 +1563,6 @@ Status read from: 83 `coverage:` marks.
 | peripheral ports | 3 | 0 | 0 | 3 | 0 |
 | peripherals | 8 | 2 | 1 | 5 | 0 |
 | ports | 20 | 12 | 0 | 8 | 0 |
-
 <!-- /docgen:output -->
 
 ### Switch and Switch 2
@@ -1757,7 +1758,6 @@ Status read from: the dispatch table in `runtime/guests/switch/svc.c`.
 | synchronization | 16 | 13 | 1 | 0 | 2 |
 | system | 7 | 3 | 1 | 3 | 0 |
 | thread | 15 | 11 | 0 | 4 | 0 |
-
 <!-- /docgen:output -->
 
 ### WebAssembly
@@ -1798,7 +1798,6 @@ Status read from: 47 `coverage:` marks.
 | sched | 1 | 1 | 0 | 0 | 0 |
 | sock | 4 | 0 | 4 | 0 | 0 |
 | threads | 1 | 1 | 0 | 0 | 0 |
-
 <!-- /docgen:output -->
 
 ### Wii U
@@ -1876,7 +1875,6 @@ Status read from: 24 `coverage:` marks.
 | SX | 6 | 2 | 0 | 4 | 0 |
 | TP | 15 | 0 | 0 | 15 | 0 |
 | VGT | 82 | 9 | 0 | 73 | 0 |
-
 <!-- /docgen:output -->
 
 ### Windows
@@ -1920,7 +1918,6 @@ Status read from: 48 `coverage:` marks.
 | TLS | 8 | 6 | 2 | 0 | 0 |
 | Threads and the TEB | 15 | 10 | 4 | 1 | 0 |
 | ntdll functions relift wraps | 12 | 10 | 2 | 0 | 0 |
-
 <!-- /docgen:output -->
 
 ## Planned guests
@@ -2076,7 +2073,6 @@ Status read from: none.
 | Xc | 17 | 0 | 0 | 17 | 0 |
 | Xe | 4 | 0 | 0 | 4 | 0 |
 | unused | 3 | 0 | 0 | 0 | 3 |
-
 <!-- /docgen:output -->
 
 ### Xbox 360
@@ -2302,7 +2298,6 @@ Status read from: none.
 | Xnp | 2 | 0 | 0 | 2 | 0 |
 | Xui | 204 | 0 | 0 | 204 | 0 |
 | win32 | 165 | 0 | 0 | 165 | 0 |
-
 <!-- /docgen:output -->
 
 ### Nintendo 3DS
@@ -2312,9 +2307,9 @@ Status read from: none.
 
 Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (ARM11-mapped) registers. Source: 3dbrew GPU/Internal Registers, https://www.3dbrew.org/wiki/GPU/Internal_Registers, and GPU/External Registers, https://www.3dbrew.org/wiki/GPU/External_Registers, raw wikitext retrieved 2026-12-07. Scope: Internal: every register id 0x000-0x2FF of the register list (pica:0xNNNN, as written in GPU command headers), named as the page names it, with the official name in parentheses when the page gives one; ids the page names GPUREG_NNNN are unknown or unused on the page and are kept, since a command list can still write them. External: every address of the Map table by physical address (gpuext:0x104xxxxx; user VA is PA + 0x0EB00000), with the memory fill (PSC0, PSC1), hotspot profiling, LCD framebuffer setup (PDC0, PDC1), transfer engine and command list blocks split into their documented registers; the GPU internal registers mirrored at 0x10401000-0x10401C00 are the pica rows, not repeated. The bit fields of each register are not rows. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: 43 `coverage:` marks.
+Status read from: 44 `coverage:` marks.
 
-871 entries: 343 implemented, 0 partial, 528 missing, 0 n/a.
+871 entries: 348 implemented, 0 partial, 523 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2330,7 +2325,7 @@ Status read from: 43 `coverage:` marks.
 | pica miscellaneous registers | 64 | 1 | 0 | 63 | 0 |
 | pica rasterizer registers | 64 | 18 | 0 | 46 | 0 |
 | pica shader registers | 96 | 36 | 0 | 60 | 0 |
-| pica texturing registers | 128 | 79 | 0 | 49 | 0 |
+| pica texturing registers | 128 | 84 | 0 | 44 | 0 |
 | pica unknown registers | 32 | 0 | 0 | 32 | 0 |
 
 #### 3ds `ipc`
@@ -2433,7 +2428,6 @@ Status read from: 1 `coverage:` marks.
 | synchronization (NF ARM11, NF ARM9, TF ARM11) | 13 | 13 | 0 | 0 | 0 |
 | thread (NF ARM11) | 7 | 1 | 0 | 6 | 0 |
 | thread (NF ARM11, NF ARM9, TF ARM11) | 5 | 5 | 0 | 0 | 0 |
-
 <!-- /docgen:output -->
 
 ### Dreamcast
@@ -2520,7 +2514,6 @@ Status read from: none.
 | sh4.scif | 10 | 0 | 0 | 10 | 0 |
 | sh4.tmu | 12 | 0 | 0 | 12 | 0 |
 | sh4.ubc | 9 | 0 | 0 | 9 | 0 |
-
 <!-- /docgen:output -->
 
 ### NES and Famicom
@@ -2673,7 +2666,6 @@ Status read from: none.
 | FDS RAM adapter | 11 | 0 | 0 | 11 | 0 |
 | FDS audio | 19 | 0 | 0 | 19 | 0 |
 | PPU | 8 | 0 | 0 | 8 | 0 |
-
 <!-- /docgen:output -->
 
 ### SNES and Super Famicom
@@ -2797,7 +2789,6 @@ Status read from: none.
 | ppu.read | 12 | 0 | 0 | 12 | 0 |
 | ppu.write | 52 | 0 | 0 | 52 | 0 |
 | wram | 4 | 0 | 0 | 4 | 0 |
-
 <!-- /docgen:output -->
 
 ### Genesis and Mega Drive
@@ -2878,7 +2869,6 @@ Status read from: 2 `coverage:` marks.
 | YM2612 bank 1 operator | 84 | 84 | 0 | 0 | 0 |
 | YM2612 global | 8 | 7 | 1 | 0 | 0 |
 | YM2612 ports | 5 | 5 | 0 | 0 | 0 |
-
 <!-- /docgen:output -->
 
 ### Sega CD and Mega-CD
@@ -2933,7 +2923,6 @@ Status read from: 2 dispatch tables in `runtime/guests/segacd/cdc.c`, the dispat
 | RF5C164 PCM | 11 | 11 | 0 | 0 | 0 |
 | Sub side gate array $FF8000 | 26 | 26 | 0 | 0 | 0 |
 | Sub-code | 2 | 0 | 0 | 2 | 0 |
-
 <!-- /docgen:output -->
 
 ### Saturn
@@ -3039,7 +3028,6 @@ Status read from: none.
 | SMPC | 48 | 0 | 0 | 48 | 0 |
 | VDP1 | 11 | 0 | 0 | 11 | 0 |
 | VDP2 | 142 | 0 | 0 | 142 | 0 |
-
 <!-- /docgen:output -->
 
 ### PlayStation 4
@@ -3085,7 +3073,6 @@ Status read from: none.
 |---|---:|---:|---:|---:|---:|
 | freebsd | 380 | 0 | 0 | 380 | 0 |
 | sony | 156 | 0 | 0 | 154 | 2 |
-
 <!-- /docgen:output -->
 
 ### PlayStation 5
@@ -3116,7 +3103,6 @@ Status read from: none.
 |---|---:|---:|---:|---:|---:|
 | freebsd | 542 | 0 | 0 | 321 | 221 |
 | sony | 183 | 0 | 0 | 164 | 19 |
-
 <!-- /docgen:output -->
 
 ### Xbox One
@@ -3152,7 +3138,6 @@ Status read from: none.
 | x86-64.base | 2 | 0 | 0 | 2 | 0 |
 | x86-64.misc | 7 | 0 | 0 | 7 | 0 |
 | x86-64.simd | 10 | 0 | 0 | 10 | 0 |
-
 <!-- /docgen:output -->
 
 ### Xbox Series X and S
@@ -3191,5 +3176,4 @@ Status read from: none.
 | x86-64.base | 2 | 0 | 0 | 2 | 0 |
 | x86-64.misc | 13 | 0 | 0 | 13 | 0 |
 | x86-64.simd | 12 | 0 | 0 | 12 | 0 |
-
 <!-- /docgen:output -->

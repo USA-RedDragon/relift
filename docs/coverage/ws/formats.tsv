@@ -1,0 +1,42 @@
+# title: WonderSwan and WonderSwan Color cartridge image: footer fields, ROM size and save codes, flags, mappers and the bank map
+# source: WSdev Wiki, ROM header, https://ws.nesdev.org/wiki/ROM_header (oldid 680, retrieved 2026-12-25; facts only), with ares' mia/medium/wonderswan.cpp (ISC, commit 0b928930af4cc59ed99e942996f0d3c815379388) for the save sizes and the RTC rule
+# scope: Every field of the 16-byte footer, every ROM size and save code the wiki lists, the three flag bits and both mapper ids, and the three cartridge ROM windows of the address map. The publisher table is not tabled: no code depends on it. The mapper registers, EEPROM and RTC protocols belong to the runtime, not the image.
+id	name	group
+footer.jump	Far jump at $0: 0xEA, offset, segment	Footer
+footer.maintenance	Maintenance at $5 (bit 7: splash bypass)	Footer
+footer.publisher	Developer or publisher id at $6	Footer
+footer.color	Color at $7 (bit 0: supports Color mode)	Footer
+footer.game_id	Game id at $8 (BCD)	Footer
+footer.version	Game version and internal EEPROM write protect at $9	Footer
+footer.rom_size	ROM size code at $A	Footer
+footer.save	Save type and size at $B	Footer
+footer.flags	Flags at $C	Footer
+footer.mapper	Mapper at $D	Footer
+footer.checksum	Checksum at $E: 16-bit sum of every byte but these two	Footer
+rom.00	$00: 1 Mbit (128 KiB)	ROM size
+rom.01	$01: 2 Mbit (256 KiB)	ROM size
+rom.02	$02: 4 Mbit (512 KiB)	ROM size
+rom.03	$03: 8 Mbit (1 MiB)	ROM size
+rom.04	$04: 16 Mbit (2 MiB)	ROM size
+rom.05	$05: 24 Mbit (3 MiB)	ROM size
+rom.06	$06: 32 Mbit (4 MiB)	ROM size
+rom.07	$07: 48 Mbit (6 MiB)	ROM size
+rom.08	$08: 64 Mbit (8 MiB)	ROM size
+rom.09	$09: 128 Mbit (16 MiB)	ROM size
+save.00	$00: none	Save type
+save.01	$01: SRAM 256 Kbit (32 KiB)	Save type
+save.02	$02: SRAM (32 KiB in ares)	Save type
+save.03	$03: SRAM 1 Mbit (128 KiB)	Save type
+save.04	$04: SRAM 2 Mbit (256 KiB)	Save type
+save.05	$05: SRAM 4 Mbit (512 KiB)	Save type
+save.10	$10: EEPROM 1 Kbit (128 B)	Save type
+save.20	$20: EEPROM 16 Kbit (2 KiB)	Save type
+save.50	$50: EEPROM 8 Kbit (1 KiB)	Save type
+flags.vertical	Flags bit 0: starting orientation vertical	Flags
+flags.bus16	Flags bit 2: cartridge ROM bus 16 bits wide	Flags
+flags.wait	Flags bit 3: one extra ROM wait state	Flags
+mapper.2001	$00: Bandai 2001 (or KARNAK)	Mapper
+mapper.2003	$01: Bandai 2003 (GPIO, RTC)	Mapper
+map.linear	Linear ROM window 0x40000 to 0xFFFFF (bank register 0xC0)	Address map
+map.bank0	ROM bank 0 window 0x20000 to 0x2FFFF (bank register 0xC2)	Address map
+map.bank1	ROM bank 1 window 0x30000 to 0x3FFFF (bank register 0xC3)	Address map
