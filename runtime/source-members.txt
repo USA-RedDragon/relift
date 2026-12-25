@@ -19,6 +19,7 @@ guests/ngp/NOTICE-machine
 guests/odyssey2/NOTICE
 guests/pc98/NOTICE-neetan
 guests/sms/NOTICE
+guests/vectrex/NOTICE
 guests/segacd/NOTICE
 guests/switch/nvn/tools/check_spec.review
 guests/wiiu/LICENSE-addrlib

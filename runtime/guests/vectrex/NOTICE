@@ -1,0 +1,42 @@
+Provenance of the Vectrex machine layer (runtime/guests/vectrex)
+
+beam.c and beam.h are a C port of the beam model of vectrexy,
+https://github.com/amaiorano/vectrexy (MIT license, text below):
+
+beam.c      the integrator switch with its ramp-up and ramp-down delays, the
+            delayed X velocity, /ZERO, /BLANK, the visible brightness range
+            and the merging of same-direction steps into one line, with
+            integer positions in place of floats
+                                   libs/emulator/src/Screen.cpp,
+                                   libs/emulator/include/emulator/Screen.h,
+                                   libs/emulator/include/emulator/DelayedValueStore.h
+            how the VIA's port A, port B, CA2 and CB2 reach the integrators
+            (vectrex.c wires them from the shared 6522 hooks)
+                                   libs/emulator/src/Via.cpp
+
+ay.c is relift's own thin wrapper over emu2149 (third_party/emu2149, its own
+notice). vectrex.c is relift's own code from the public hardware facts. The
+6522 is the shared runtime/chips/via6522 (its own notice). The system ROM is
+supplied by the user and never carried.
+
+The MIT License (MIT)
+
+Copyright (c) 2014 Antonio Maiorano
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.

@@ -414,6 +414,7 @@ runtime/guests/trs80	trs80	Graphics: video and character generator
 runtime/guests/trs80	trs80	Hardware: cassette, floppy, clock and memory maps	
 runtime/guests/trs80	trs80	Input: keyboard	
 runtime/guests/trs80	trs80	Registers: memory map and ports	
+runtime/guests/vectrex	-		Vectrex memory map, 6522 wiring, AY-3-8912, controllers and beam model: the guest has no spec tables yet, so no area measures them
 runtime/guests/wasm	wasm	WASI calls	
 runtime/guests/wiiu	wiiu	Cafe OS exports	
 runtime/guests/wiiu	wiiu	Graphics: Latte registers	
