@@ -19,7 +19,7 @@ void nds_irq_reset(rl_nds *m)
 void nds_irq_update(rl_nds *m, unsigned cpu, uint64_t tick)
 {
     nds_irq *q = &m->irq[cpu];
-    uint32_t hit = q->ie & q->iflag;
+    uint32_t hit = (q->ie & q->iflag) | (q->ie2 & q->if2);
     bool woke = q->wake_at != NDS_NEVER;
     if (q->ime && hit) {
         if (q->line_at == NDS_NEVER)
@@ -43,10 +43,24 @@ void nds_irq_set(rl_nds *m, unsigned cpu, uint32_t bits, uint64_t tick)
     nds_irq_update(m, cpu, tick);
 }
 
+void nds_irq2_set(rl_nds *m, uint32_t bits, uint64_t tick)
+{
+    if (!m->dsi.on || !(m->dsi.ext7 & NDS_EXT7_IRQ))
+        return;
+    m->irq[RL_NDS_ARM7].if2 |= bits & NDS_IE2_BITS;
+    nds_irq_update(m, RL_NDS_ARM7, tick);
+}
+
+void rl_nds_request_irq2(rl_nds *m, uint32_t sources) { nds_irq2_set(m, sources, nds_now(m, RL_NDS_ARM7)); }
+
 uint32_t nds_irq_read(rl_nds *m, unsigned cpu, uint32_t off)
 {
     nds_irq *q = &m->irq[cpu];
     switch (off) {
+    case 0x218:
+        return m->dsi.ext7 & NDS_EXT7_IRQ ? q->ie2 : 0;
+    case 0x21C:
+        return m->dsi.ext7 & NDS_EXT7_IRQ ? q->if2 : 0;
     case 0x208:
         return q->ime;
     case 0x210:
@@ -58,8 +72,14 @@ uint32_t nds_irq_read(rl_nds *m, unsigned cpu, uint32_t off)
     }
 }
 
-/* coverage: nds/registers arm9:0x04000208 arm9:0x04000210 arm9:0x04000214 arm7:0x04000208 */
-/* coverage: nds/registers arm7:0x04000210 arm7:0x04000214 */
+/**
+ * coverage: nds/dsi irq.ie2.settable irq.ie2.ack irq.ie2.gpio18 irq.ie2.gpio330 irq.ie2.headphone irq.ie2.powerbutton
+ * coverage: nds/dsi irq.ie2.soundenable irq.ie2.sdmmc irq.ie2.sddata1 irq.ie2.sdio irq.ie2.sdiodata1 irq.ie2.aes
+ * coverage: nds/dsi irq.ie2.i2c irq.ie2.mic irq.ie.settable irq.ie.extended.arm7
+ * coverage: nds/registers arm7:0x04000218 arm7:0x0400021C
+ * coverage: nds/registers arm9:0x04000208 arm9:0x04000210 arm9:0x04000214 arm7:0x04000208
+ * coverage: nds/registers arm7:0x04000210 arm7:0x04000214
+ */
 void nds_irq_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
     nds_irq *q = &m->irq[cpu];
@@ -69,7 +89,18 @@ void nds_irq_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t m
             q->ime = v & 1;
         break;
     case 0x210:
+        if (m->dsi.on && cpu == RL_NDS_ARM9)
+            mask &= NDS_IE9_DSI;
         q->ie = (q->ie & ~mask) | (v & mask);
+        break;
+    case 0x218:
+        if (!(m->dsi.ext7 & NDS_EXT7_IRQ))
+            return;
+        mask &= NDS_IE2_BITS;
+        q->ie2 = (q->ie2 & ~mask) | (v & mask);
+        break;
+    case 0x21C:
+        q->if2 &= ~(v & mask);
         break;
     case 0x214:
         q->iflag &= ~(v & mask);

@@ -58,6 +58,10 @@ static bool dma_reg(unsigned cpu, uint32_t off) { return off >= 0xB0 && off < (c
  */
 static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool peek)
 {
+    if (m->dsi.on && nds_scfg_has(off))
+        return nds_scfg_read(m, cpu, off);
+    if (m->dsi.on && (off == 0x218 || off == 0x21C))
+        return cpu == RL_NDS_ARM7 ? nds_irq_read(m, cpu, off) : 0;
     if (nds_disp_reg(cpu, off))
         return nds_disp_read(m, off);
     if (nds_gx_reg(cpu, off))
@@ -117,6 +121,15 @@ static uint32_t read32(rl_nds *m, unsigned cpu, uint32_t off, uint64_t now, bool
 
 static void write32(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask, uint64_t now)
 {
+    if (m->dsi.on && nds_scfg_has(off)) {
+        nds_scfg_write(m, cpu, off, v, mask);
+        return;
+    }
+    if (m->dsi.on && (off == 0x218 || off == 0x21C)) {
+        if (cpu == RL_NDS_ARM7)
+            nds_irq_write(m, cpu, off, v, mask, now);
+        return;
+    }
     if (nds_disp_reg(cpu, off)) {
         nds_disp_write(m, off, v, mask);
         return;

@@ -362,6 +362,7 @@ runtime/guests/n64	n64	Saves and cartridge
 runtime/guests/nds	nds	Audio: sound	
 runtime/guests/nds	nds	BIOS calls	
 runtime/guests/nds	nds	Graphics: 2D and 3D engines	
+runtime/guests/nds	nds	Hardware: DSi features	
 runtime/guests/nds	nds	Input	
 runtime/guests/nds	nds	Registers: DMA, timers, card, IPC	
 runtime/guests/neogeo	neogeo	Audio: YM2610	

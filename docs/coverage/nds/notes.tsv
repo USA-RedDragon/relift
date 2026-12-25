@@ -15,15 +15,10 @@ registers	partial	arm7:0x04000120 arm7:0x04000128 arm7:0x04000134	kept as writte
 registers	partial	arm9:0x040001B0 arm9:0x040001B4 arm9:0x040001B8 arm9:0x040001BA arm7:0x040001B0 arm7:0x040001B4 arm7:0x040001B8 arm7:0x040001BA	accepted and ignored: images are decrypted, KEY1 and KEY2 are transparent
 registers	n/a	arm7:0x04700000	3DS hardware only: a DS program never runs where it exists
 registers	n/a	arm9:0x04FFF000	emulator and devkit debug ports; not console hardware
-dsi	n/a	scfg.op	debugger type is fixed to retail: relift is never a debugger target
-dsi	n/a	scfg.jtag	JTAG debugger control: relift has no JTAG pins
-dsi	n/a	memory.ram.mirror0d	retail consoles read open bus; the 32 MiB debugger RAM is not modeled
 dsi	n/a	memory.ram.probe	detects the debugger RAM chip, which retail hardware lacks
 dsi	n/a	memory.2ndslot.regs	prototype relic: retail consoles have one slot
 dsi	n/a	memory.sdio.junk	an unexplained bug in the spec (GBA area read next to an SDIO port)
 dsi	n/a	scfg.mc.slot2	prototype relic: the 2nd slot is always ejected on retail consoles
-dsi	n/a	scfg.ext9.slot2	prototype relic: the 2nd slot is always absent
-dsi	n/a	scfg.ext7.slot2	prototype relic: the 2nd slot is always absent
 dsi	n/a	irq.ie.cardchange2	prototype relic: no 2nd slot
 dsi	n/a	irq.ie.slot2	prototype relic: no 2nd slot
 dsi	n/a	ndma.start.slot2	prototype relic: no 2nd slot

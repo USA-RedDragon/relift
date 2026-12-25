@@ -55,6 +55,8 @@ enum {
 /** @brief Sizes of the memories. */
 enum {
     RL_NDS_MAIN_SIZE = 0x400000,
+    /** @brief The DSi's main RAM (16 MiB); the machine stores it in both modes and the DS map keeps its 4 MiB mirror. */
+    RL_NDS_DSI_MAIN_SIZE = 0x1000000,
     RL_NDS_SWRAM_SIZE = 0x8000,
     RL_NDS_WRAM7_SIZE = 0x10000,
     RL_NDS_PAL_SIZE = 0x800,
@@ -65,7 +67,7 @@ enum {
 
 /** @brief The memories of the machine. */
 typedef enum rl_nds_region {
-    /** @brief Main RAM, 4 MiB. */
+    /** @brief Main RAM, 4 MiB (16 MiB in DSi mode). */
     RL_NDS_MAIN,
     /** @brief Shared work RAM, 32 KiB (WRAMCNT gives its halves to the CPUs). */
     RL_NDS_SWRAM,
@@ -204,6 +206,22 @@ bool rl_nds_peek(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_t
 /** @brief The write twin of rl_nds_read (a HALTCNT write does not halt). */
 void rl_nds_write(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_t value);
 
+/**
+ * @brief Switches the machine between the DS (false, the default) and the DSi (true): the SCFG registers, 16 MiB main
+ * RAM with its mirrors, the fake GBA slot, new shared WRAM and the new interrupt bits. Call it before rl_nds_attach
+ * or before booting; it puts the DSi registers back to their reset values.
+ */
+void rl_nds_set_dsi(rl_nds *m, bool on);
+/** @brief Sets SCFG_EXT9 and SCFG_EXT7 as a boot layer leaves them (the read-only mirror bits are ignored); DSi mode only. */
+void rl_nds_dsi_set_ext(rl_nds *m, uint32_t ext9, uint32_t ext7);
+/**
+ * @brief Sets MBKn (n 1 to 9) as the cartridge header gives it, past MBK9's write protect; for MBK6 to MBK8 cpu
+ * names the address map the window belongs to. DSi mode only.
+ */
+void rl_nds_dsi_set_mbk(rl_nds *m, unsigned n, unsigned cpu, uint32_t v);
+/** @brief True when the machine is in DSi mode. */
+bool rl_nds_is_dsi(const rl_nds *m);
+
 /** @brief The backing store of a region and its length. */
 uint8_t *rl_nds_mem(rl_nds *m, rl_nds_region r, size_t *len);
 
@@ -307,6 +325,8 @@ unsigned rl_nds_vcount(const rl_nds *m);
 
 /** @brief Requests the interrupts in sources of cpu at its current tick (for devices outside this layer). */
 void rl_nds_request_irq(rl_nds *m, unsigned cpu, uint32_t sources);
+/** @brief Raises sources in the ARM7's IF2 (DSi mode with SCFG_EXT7 bit 8 set; otherwise nothing). */
+void rl_nds_request_irq2(rl_nds *m, uint32_t sources);
 /** @brief True while cpu's IRQ input is asserted at its current tick (IME, IE and IF meet, after the input's delay). */
 bool rl_nds_irq_line(const rl_nds *m, unsigned cpu);
 /** @brief The tick from which cpu's IRQ input is asserted, or UINT64_MAX while it is not. */

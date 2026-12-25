@@ -29,16 +29,25 @@
 /** @brief Ticks from the start of a line to the HBlank flag and interrupt (the oracle's 1,584 bus cycles). */
 #define NDS_HBLANK_TICKS 3168u
 
+/** @brief SCFG_EXT7 bit 8 (extended ARM7 interrupts), the IE2 and IF2 bits that exist, and the ARM9's IE bits that stick in DSi mode. */
+#define NDS_EXT7_IRQ 0x100u
+#define NDS_IE2_BITS 0x7FF7u
+#define NDS_IE9_DSI 0xFFFFFF7Fu
+
+/** @brief Bytes of the new shared WRAM: WRAM-A, WRAM-B and WRAM-C of 256 KiB each, one after the other. */
+#define NDS_NWRAM_SIZE 0xC0000u
+
 /** @brief Bytes of one watched line of code memory. */
 #define NDS_LINE 32u
 /** @brief First watch line of each code memory: main RAM, shared work RAM, ARM7 work RAM, ITCM. */
 enum {
     NDS_WATCH_MAIN = 0,
-    NDS_WATCH_SWRAM = NDS_WATCH_MAIN + RL_NDS_MAIN_SIZE / NDS_LINE,
+    NDS_WATCH_SWRAM = NDS_WATCH_MAIN + RL_NDS_DSI_MAIN_SIZE / NDS_LINE,
     NDS_WATCH_WRAM7 = NDS_WATCH_SWRAM + RL_NDS_SWRAM_SIZE / NDS_LINE,
     NDS_WATCH_ITCM = NDS_WATCH_WRAM7 + RL_NDS_WRAM7_SIZE / NDS_LINE,
     NDS_WATCH_VRAM = NDS_WATCH_ITCM + RL_CP15_ITCM_SIZE / NDS_LINE,
-    NDS_WATCH_LINES = NDS_WATCH_VRAM + RL_NDS_VRAM_SIZE / NDS_LINE,
+    NDS_WATCH_NWRAM = NDS_WATCH_VRAM + RL_NDS_VRAM_SIZE / NDS_LINE,
+    NDS_WATCH_LINES = NDS_WATCH_NWRAM + NDS_NWRAM_SIZE / NDS_LINE,
 };
 
 /** @brief The video RAM banks A to I. */
@@ -105,6 +114,8 @@ typedef struct nds_vview {
 /** @brief The interrupt controller of one CPU. */
 typedef struct nds_irq {
     uint32_t ie, iflag;
+    /** @brief IE2 and IF2 (the ARM7 in DSi mode). */
+    uint32_t ie2, if2;
     bool ime;
     /** @brief The tick from which the IRQ input is asserted, NDS_NEVER while IME, IE and IF do not meet. */
     uint64_t line_at;
@@ -382,9 +393,27 @@ typedef struct nds_cache_state {
     uint32_t i_evicted;
 } nds_cache_state;
 
+/** @brief The DSi's SCFG registers and the new shared WRAM mapping (scfg.c, nwram in mem.c). */
+typedef struct nds_dsi {
+    bool on;
+    /** @brief SCFG_ROM (ARM7 view; the ARM9's SCFG_A9ROM is its low two bits). */
+    uint32_t rom;
+    /** @brief SCFG_EXT9 without its read-only mirror bits, and SCFG_EXT7 as the ARM7 sets it. */
+    uint32_t ext9, ext7;
+    uint16_t clk9, clk7, rst, jtag, mc, insert_delay, pwroff_delay, wl, op;
+    /** @brief MBK1 to MBK5 as one byte per bank: WRAM-A0 to A3, B0 to B7, C0 to C7. */
+    uint8_t slot[20];
+    /** @brief MBK6 to MBK8 of each CPU, and MBK9. */
+    uint32_t win[2][3], mbk9;
+} nds_dsi;
+
 /** @brief The machine. */
 struct rl_nds {
-    uint8_t main[RL_NDS_MAIN_SIZE];
+    uint8_t main[RL_NDS_DSI_MAIN_SIZE];
+    uint8_t nwram[NDS_NWRAM_SIZE];
+    nds_dsi dsi;
+    /** @brief The address mask of main RAM at 0x02000000: 4 MiB on the DS and in the DSi's 4 MiB mode, else 16 MiB. */
+    uint32_t main_mask;
     uint8_t swram[RL_NDS_SWRAM_SIZE];
     uint8_t wram7[RL_NDS_WRAM7_SIZE];
     uint8_t itcm[RL_CP15_ITCM_SIZE];
@@ -569,12 +598,12 @@ void nds_disp_close(rl_nds *m);
 static inline void nds_watch_store(rl_nds *m, const uint8_t *p, unsigned size)
 {
     uintptr_t in = (uintptr_t)p - (uintptr_t)m->main;
-    if (in >= RL_NDS_MAIN_SIZE) {
+    if (in >= RL_NDS_DSI_MAIN_SIZE) {
         uintptr_t vid = (uintptr_t)p - (uintptr_t)m->pal;
         if (vid < NDS_VID_SPAN && m->render)
             nds_disp_log_store(m, (uint32_t)vid, size);
     }
-    int l = in < RL_NDS_MAIN_SIZE ? NDS_WATCH_MAIN + (int)(in / NDS_LINE) : nds_watch_line(m, p);
+    int l = in < RL_NDS_DSI_MAIN_SIZE ? NDS_WATCH_MAIN + (int)(in / NDS_LINE) : nds_watch_line(m, p);
     if (l >= 0 && (m->watch[l >> 3] >> (l & 7) & 1u))
         m->code_epoch++;
 }
@@ -585,7 +614,7 @@ nds_where nds_decode_other(rl_nds *m, unsigned cpu, uint32_t addr, bool code, bo
 static inline nds_where nds_decode(rl_nds *m, unsigned cpu, uint32_t addr, bool code, bool write)
 {
     if (addr >> 24 == 0x02 && (cpu != RL_NDS_ARM9 || !nds_tcm(m, addr, code, write)))
-        return (nds_where){.p = &m->main[addr & (RL_NDS_MAIN_SIZE - 1)], .kind = NDS_K_MEM, .main = true};
+        return (nds_where){.p = &m->main[addr & m->main_mask], .kind = NDS_K_MEM, .main = true};
     return nds_decode_other(m, cpu, addr, code, write);
 }
 /** @brief True when a byte store of cpu at addr is dropped (the ARM9's palette, video RAM and OAM take halfwords and words only). */
@@ -645,6 +674,8 @@ void nds_irq_reset(rl_nds *m);
 void nds_irq_update(rl_nds *m, unsigned cpu, uint64_t tick);
 /** @brief Sets bits in cpu's IF at tick. */
 void nds_irq_set(rl_nds *m, unsigned cpu, uint32_t bits, uint64_t tick);
+/** @brief Raises bits of the ARM7's IF2 at tick (DSi mode and SCFG_EXT7 bit 8 only). */
+void nds_irq2_set(rl_nds *m, uint32_t bits, uint64_t tick);
 /** @brief IME, IE or IF (word offset off). */
 uint32_t nds_irq_read(rl_nds *m, unsigned cpu, uint32_t off);
 /** @brief A write of the mask bits of v to IME, IE or IF (acknowledge) at tick now. */
@@ -834,6 +865,16 @@ uint16_t nds_extkeyin(const rl_nds *m);
 
 /** @brief Power-on state of the ARM7's system registers. */
 void nds_sys_reset(rl_nds *m);
+/** @brief Puts the DSi registers and the new shared WRAM mapping back to their reset values (scfg.c). */
+void nds_scfg_reset(rl_nds *m);
+/** @brief True for the offsets (from 0x04000000) of the SCFG and MBK window, 0x4000 to 0x4063. */
+static inline bool nds_scfg_has(uint32_t off) { return off >= 0x4000u && off < 0x4064u; }
+/** @brief The SCFG or MBK word at off (word aligned) as cpu reads it; 0 in DS mode or behind SCFG_EXT bit 31. */
+uint32_t nds_scfg_read(rl_nds *m, unsigned cpu, uint32_t off);
+/** @brief A write of the lanes of mask to the SCFG or MBK word at off. */
+void nds_scfg_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t mask);
+/** @brief The new shared WRAM at addr for cpu: true when a window covers it, *p its byte or NULL for zero fill. */
+bool nds_nwram_at(rl_nds *m, unsigned cpu, uint32_t addr, uint8_t **p);
 /** @brief True when the ARM7 register at word offset off is one of nds_sys_*. */
 bool nds_sys_has(uint32_t off);
 /** @brief POWCNT2, BIOSPROT, WIFIWAITCNT (half of word 0x204) or a sound register at word offset off, at tick now. */

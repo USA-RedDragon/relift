@@ -480,7 +480,7 @@ static inline uint8_t *main9(rl_nds *m, uint32_t addr, unsigned attr)
 {
     if (addr >> 24 != 0x02 || !(attr & (NDS_ATTR_DC | NDS_ATTR_WB)) || nds_dma_live(m, RL_NDS_ARM9) || !order_free9(m))
         return NULL;
-    return &m->main[addr & (RL_NDS_MAIN_SIZE - 1)];
+    return &m->main[addr & m->main_mask];
 }
 
 bool rl_nds_load9_near(rl_nds *m, uint32_t addr, unsigned size, unsigned how, uint32_t *v)

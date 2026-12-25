@@ -45,6 +45,22 @@ static nds_where at(uint8_t *p, bool main)
     return (nds_where){.p = p, .kind = NDS_K_MEM, .main = main};
 }
 
+/**
+ * @brief The DSi's main RAM mirrors at 0x0C000000 and 0x0D000000 (SCFG_EXT9 bits 14 and 15): zero fill in the 4 MiB
+ * mode, the 16 MiB RAM in the 16 MiB mode, and in the 32 MiB mode 0x0C mirrors it while 0x0D reads open bus (a
+ * retail console has no second chip). The DS has nothing there.
+ */
+/**
+ * coverage: nds/dsi memory.ram.16mib memory.ram.mirror0c memory.ram.mirror0d memory.ram.limit4 memory.ram.limit16
+ */
+static nds_where dsi_mirror(rl_nds *m, uint32_t addr)
+{
+    unsigned mode = (m->dsi.ext9 >> 14) & 3;
+    if (!m->dsi.on || mode < 2 || (mode == 3 && (addr >> 24) == 0x0D))
+        return (nds_where){.kind = NDS_K_NONE};
+    return at(&m->main[addr & (RL_NDS_DSI_MAIN_SIZE - 1)], true);
+}
+
 static nds_where decode9(rl_nds *m, uint32_t addr, bool code, bool write, bool tcm_on)
 {
     uint8_t *tcm = tcm_on ? nds_tcm(m, addr, code, write) : NULL;
@@ -52,9 +68,15 @@ static nds_where decode9(rl_nds *m, uint32_t addr, bool code, bool write, bool t
         return (nds_where){.p = tcm, .kind = NDS_K_MEM, .tcm = true};
     switch (addr >> 24) {
     case 0x02:
-        return at(&m->main[addr & (RL_NDS_MAIN_SIZE - 1)], true);
+        return at(&m->main[addr & m->main_mask], true);
+    case 0x0C:
+    case 0x0D:
+        return dsi_mirror(m, addr);
     case 0x03: {
-        uint8_t *p = swram_at(m, RL_NDS_ARM9, addr);
+        uint8_t *p;
+        if (nds_nwram_at(m, RL_NDS_ARM9, addr, &p))
+            return p ? at(p, false) : (nds_where){.kind = NDS_K_NONE};
+        p = swram_at(m, RL_NDS_ARM9, addr);
         return p ? at(p, false) : (nds_where){.kind = NDS_K_NONE};
     }
     case 0x04:
@@ -82,9 +104,15 @@ static nds_where decode7(rl_nds *m, uint32_t addr)
     case 0x00:
         return (nds_where){.kind = addr < 0x4000 ? NDS_K_BIOS : NDS_K_NONE};
     case 0x02:
-        return at(&m->main[addr & (RL_NDS_MAIN_SIZE - 1)], true);
+        return at(&m->main[addr & m->main_mask], true);
+    case 0x0C:
+    case 0x0D:
+        return dsi_mirror(m, addr);
     case 0x03: {
-        uint8_t *p = addr < 0x03800000u ? swram_at(m, RL_NDS_ARM7, addr) : NULL;
+        uint8_t *p;
+        if (addr < 0x03800000u && nds_nwram_at(m, RL_NDS_ARM7, addr, &p))
+            return p ? at(p, false) : (nds_where){.kind = NDS_K_NONE};
+        p = addr < 0x03800000u ? swram_at(m, RL_NDS_ARM7, addr) : NULL;
         return at(p ? p : &m->wram7[addr & (RL_NDS_WRAM7_SIZE - 1)], false);
     }
     case 0x04:
@@ -133,6 +161,11 @@ uint32_t nds_slot_read(const rl_nds *m, unsigned cpu, uint32_t addr, unsigned si
     unsigned owner = (m->exmem[RL_NDS_ARM9] >> 7) & 1;
     if (cpu != owner)
         return 0;
+    /**
+     * coverage: nds/dsi memory.gba.fake
+     */
+    if (m->dsi.on)
+        return nds_mask(size);
     if ((addr >> 24) == 0x0A)
         return nds_mask(size);
     uint32_t h0, h1;
@@ -223,6 +256,7 @@ static rl_nds *create(void)
     rl_nds *m = calloc(1, sizeof *m);
     if (!m)
         return NULL;
+    nds_scfg_reset(m);
     rl_arm32_cp15_reset(&m->cp15);
     nds_cache_reset(m);
     rl_arm32_cp15_tcm(&m->cp15, &m->tcm);
@@ -359,14 +393,14 @@ void rl_nds_write(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_
 uint8_t *rl_nds_mem(rl_nds *m, rl_nds_region r, size_t *len)
 {
     static const size_t sizes[RL_NDS_REGIONS] = {
-        RL_NDS_MAIN_SIZE, RL_NDS_SWRAM_SIZE, RL_NDS_WRAM7_SIZE, RL_CP15_ITCM_SIZE,
+        RL_NDS_DSI_MAIN_SIZE, RL_NDS_SWRAM_SIZE, RL_NDS_WRAM7_SIZE, RL_CP15_ITCM_SIZE,
         RL_CP15_DTCM_SIZE, RL_NDS_PAL_SIZE,  RL_NDS_VRAM_SIZE,  RL_NDS_OAM_SIZE,
     };
     uint8_t *p[RL_NDS_REGIONS] = {m->main, m->swram, m->wram7, m->itcm, m->dtcm, m->pal, m->vram, m->oam};
     if ((unsigned)r >= RL_NDS_REGIONS)
         return NULL;
     if (len)
-        *len = sizes[r];
+        *len = r == RL_NDS_MAIN && !m->dsi.on ? RL_NDS_MAIN_SIZE : sizes[r];
     return p[r];
 }
 
@@ -376,11 +410,12 @@ int nds_watch_line(const rl_nds *m, const uint8_t *p)
         size_t off, len;
         int first;
     } mems[] = {
-        {offsetof(rl_nds, main), RL_NDS_MAIN_SIZE, NDS_WATCH_MAIN},
+        {offsetof(rl_nds, main), RL_NDS_DSI_MAIN_SIZE, NDS_WATCH_MAIN},
         {offsetof(rl_nds, swram), RL_NDS_SWRAM_SIZE, NDS_WATCH_SWRAM},
         {offsetof(rl_nds, wram7), RL_NDS_WRAM7_SIZE, NDS_WATCH_WRAM7},
         {offsetof(rl_nds, itcm), RL_CP15_ITCM_SIZE, NDS_WATCH_ITCM},
         {offsetof(rl_nds, vram), RL_NDS_VRAM_SIZE, NDS_WATCH_VRAM},
+        {offsetof(rl_nds, nwram), NDS_NWRAM_SIZE, NDS_WATCH_NWRAM},
     };
     uintptr_t at = (uintptr_t)p - (uintptr_t)m;
     for (size_t i = 0; i < sizeof mems / sizeof mems[0]; i++)
