@@ -16,6 +16,7 @@ cpus/z80/src/lift/generated.rs linguist-generated=true
 cpus/mos6502/src/lift/generated.rs linguist-generated=true
 cpus/tlcs900h/src/lift/generated.rs linguist-generated=true
 cpus/mcs48/src/lift/generated.rs linguist-generated=true
+cpus/f8/src/lift/generated.rs linguist-generated=true
 cpus/spu/src/decode/generated.rs linguist-generated=true
 cpus/spu/src/lift/generated.rs linguist-generated=true
 cpus/ppc/src/decode/generated.rs linguist-generated=true

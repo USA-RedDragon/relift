@@ -1,0 +1,25 @@
+[package]
+name = "relift-cpu-f8"
+description = "Fairchild F8 (3850 with a 3851 PSU or 3853 SMI) decoder, lifter to `relift-ir` over the templates generated from our F8 Sail model (every defined opcode, the vectored interrupt entry and the clock of every memory, scratchpad and port access) and the `Frontend` for the C emitter; no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

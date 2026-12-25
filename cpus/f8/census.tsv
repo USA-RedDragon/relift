@@ -1,0 +1,4 @@
+# title: F8 opcode bytes and the interrupt entry, and how many have a template (the rest are undefined); no guest profile yet
+# profile	lifting	defined
+Base	242	256
+Accept	1	1

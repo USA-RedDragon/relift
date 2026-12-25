@@ -59,6 +59,9 @@
     "Ryujinx and envytools": {
       "gpus/sm53/NOTICE": "a408e021d16005fcad23d6c6233624b751386817c6e87cee3283055500bee269"
     },
+    "MAME · F8": {
+      "cpus/f8/NOTICE-mame": "6bedb008077c6406cfdd40263815577a41f3773e124b3d08d392cf6e63ee0cbd"
+    },
     "Berkeley SoftFloat 3e": {
       "runtime/third_party/softfloat3e/COPYING.txt": "145ea96b4a4a04a1a7738d2a2bf9e830f861971e69606187b018d9e8fc0b95c7"
     },

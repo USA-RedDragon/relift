@@ -2049,6 +2049,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-f8"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-f8-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-f8",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-m68k"
 version = "0.0.0"
 dependencies = [

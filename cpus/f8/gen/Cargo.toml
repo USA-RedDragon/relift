@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-f8-gen"
+description = "Generates the F8 lifting templates (`cpus/f8/src/lift/generated.rs`) from our Sail model `cpus/f8/sail/f8.sail`: the F8 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-f8 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-f8-gen"
+path = "src/main.rs"
+test = false
