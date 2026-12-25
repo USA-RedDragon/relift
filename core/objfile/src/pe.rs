@@ -173,6 +173,521 @@ pub struct UnwindInfo {
     pub chained: Option<RuntimeFunction>,
 }
 
+/// The packed unwind data of an ARM64 `.pdata` entry (flag 1 or 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PackedUnwind {
+    /// 1: one canonical prolog and epilog; 2: a fragment without prolog or
+    /// epilog.
+    pub flag: u8,
+    /// `RegF`: 0 for no saved FP register, else `RegF + 1` of `d8`..`d15`.
+    pub reg_f: u8,
+    /// `RegI`: the count of saved `x19`..`x28`.
+    pub reg_i: u8,
+    /// `H`: the integer argument registers are homed.
+    pub h: bool,
+    /// `CR`: 0 unchained, 1 unchained with `lr` saved, 2 chained with a
+    /// `pacibsp`-signed `lr`, 3 chained.
+    pub cr: u8,
+    /// The stack the function allocates, in bytes.
+    pub frame_size: u32,
+}
+
+/// Where an ARM64 `.pdata` entry keeps its unwind description.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arm64Unwind {
+    /// Packed in the entry itself.
+    Packed(PackedUnwind),
+    /// An `.xdata` record at this RVA.
+    Xdata(u32),
+    /// A jump island that unwinds like the `.pdata` record at this RVA.
+    Link(u32),
+}
+
+/// One entry of an ARM64 exception table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Arm64Function {
+    /// The first byte of the function or fragment (RVA).
+    pub begin: u32,
+    /// Its length in bytes (0 for a link record, which gives none).
+    pub length: u32,
+    /// The unwind description.
+    pub unwind: Arm64Unwind,
+    /// The entry's raw unwind word.
+    pub word: u32,
+}
+
+/// One epilog scope of an ARM64 `.xdata` record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EpilogScope {
+    /// The epilog's first byte, relative to the function start.
+    pub offset: u32,
+    /// The index of the epilog's first unwind code byte.
+    pub start_index: u16,
+}
+
+/// An ARM64 `.xdata` record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Xdata {
+    /// The function length in bytes.
+    pub length: u32,
+    /// The `X` bit: an exception handler follows the codes.
+    pub has_handler: bool,
+    /// With the `E` bit, the code index of the one epilog the header packs.
+    pub single_epilog: Option<u16>,
+    /// The epilog scopes, when the header does not pack a single one.
+    pub epilogs: Vec<EpilogScope>,
+    /// The unwind code bytes, padding included.
+    pub codes: Vec<u8>,
+    /// The exception handler (RVA).
+    pub handler: Option<u32>,
+    /// The RVA of the handler data that follows the handler RVA.
+    pub handler_data: Option<u32>,
+}
+
+/// The register class a `save_any_reg` code saves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnyRegKind {
+    /// General registers `x0`..`x30`.
+    X,
+    /// The low 64 bits of FP registers.
+    D,
+    /// Full 128-bit FP registers.
+    Q,
+}
+
+/// One decoded ARM64 unwind code. Offsets and sizes are in bytes; the
+/// `_x` forms save with a pre-indexed store at `sp - offset`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arm64UnwindCode {
+    /// `alloc_s`: `sub sp, sp, #size`.
+    AllocS(u32),
+    /// `save_r19r20_x`: `stp x19, x20, [sp, #-offset]!`.
+    SaveR19R20X(u32),
+    /// `save_fplr`: `stp x29, lr, [sp, #offset]`.
+    SaveFpLr(u32),
+    /// `save_fplr_x`: `stp x29, lr, [sp, #-offset]!`.
+    SaveFpLrX(u32),
+    /// `alloc_m`: `sub sp, sp, #size`.
+    AllocM(u32),
+    /// `save_regp`: `stp x(reg), x(reg+1), [sp, #offset]`.
+    SaveRegP {
+        /// The first register number.
+        reg: u8,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_regp_x`: `stp x(reg), x(reg+1), [sp, #-offset]!`.
+    SaveRegPX {
+        /// The first register number.
+        reg: u8,
+        /// The pre-decrement.
+        offset: u32,
+    },
+    /// `save_reg`: `str x(reg), [sp, #offset]`.
+    SaveReg {
+        /// The register number.
+        reg: u8,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_reg_x`: `str x(reg), [sp, #-offset]!`.
+    SaveRegX {
+        /// The register number.
+        reg: u8,
+        /// The pre-decrement.
+        offset: u32,
+    },
+    /// `save_lrpair`: `stp x(reg), lr, [sp, #offset]`.
+    SaveLrPair {
+        /// The register number.
+        reg: u8,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_fregp`: `stp d(reg), d(reg+1), [sp, #offset]`.
+    SaveFRegP {
+        /// The first register number.
+        reg: u8,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_fregp_x`: `stp d(reg), d(reg+1), [sp, #-offset]!`.
+    SaveFRegPX {
+        /// The first register number.
+        reg: u8,
+        /// The pre-decrement.
+        offset: u32,
+    },
+    /// `save_freg`: `str d(reg), [sp, #offset]`.
+    SaveFReg {
+        /// The register number.
+        reg: u8,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_freg_x`: `str d(reg), [sp, #-offset]!`.
+    SaveFRegX {
+        /// The register number.
+        reg: u8,
+        /// The pre-decrement.
+        offset: u32,
+    },
+    /// `alloc_z`: allocate this many SVE vector lengths.
+    AllocZ(u8),
+    /// `alloc_l`: `sub sp, sp, #size`.
+    AllocL(u32),
+    /// `set_fp`: `mov x29, sp`.
+    SetFp,
+    /// `add_fp`: `add x29, sp, #offset`.
+    AddFp(u32),
+    /// `nop`: an instruction with no unwind effect.
+    Nop,
+    /// `end`: the end of the codes (a `ret` in an epilog).
+    End,
+    /// `end_c`: the end of the codes of the current chained scope.
+    EndC,
+    /// `save_next`: save the next register pair.
+    SaveNext,
+    /// `save_any_xreg`, `save_any_dreg`, `save_any_qreg`.
+    SaveAnyReg {
+        /// The register class.
+        kind: AnyRegKind,
+        /// The (first) register number.
+        reg: u8,
+        /// A pair `reg`, `reg + 1`.
+        pair: bool,
+        /// A pre-indexed store at `sp - offset`.
+        writeback: bool,
+        /// The offset.
+        offset: u32,
+    },
+    /// `save_zreg`: `z(reg)` at `sp + slot * VL`.
+    SaveZReg {
+        /// The register number (8..23).
+        reg: u8,
+        /// The slot in vector lengths.
+        slot: u8,
+    },
+    /// `save_preg`: `p(reg)` at `sp + slot * VL / 8`.
+    SavePReg {
+        /// The register number.
+        reg: u8,
+        /// The slot in eighths of a vector length.
+        slot: u8,
+    },
+    /// `save_vg_sm`: `VG` and `SM` at `sp + offset`.
+    SaveVgSm(u32),
+    /// `MSFT_OP_TRAP_FRAME`.
+    TrapFrame,
+    /// `MSFT_OP_MACHINE_FRAME`.
+    MachineFrame,
+    /// `MSFT_OP_CONTEXT`.
+    Context,
+    /// `MSFT_OP_EC_CONTEXT`.
+    EcContext,
+    /// `MSFT_OP_CLEAR_UNWOUND_TO_CALL`.
+    ClearUnwoundToCall,
+    /// `pac_sign_lr`: `pacibsp`.
+    PacSignLr,
+    /// A reserved code, by its first byte.
+    Reserved(u8),
+}
+
+/// The byte length of the ARM64 unwind code that starts with `op`.
+fn arm64_code_len(op: u8) -> usize {
+    match op {
+        0x00..=0xBF | 0xE1 | 0xE3..=0xE6 | 0xE8..=0xF7 | 0xFC..=0xFF => 1,
+        0xC0..=0xDF | 0xE2 | 0xF8 => 2,
+        0xE7 | 0xF9 => 3,
+        0xE0 | 0xFA => 4,
+        0xFB => 5,
+    }
+}
+
+/// Decodes an ARM64 unwind code array, stopping at a code cut short.
+pub fn arm64_unwind_codes(codes: &[u8]) -> Vec<Arm64UnwindCode> {
+    use Arm64UnwindCode as C;
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(&op) = codes.get(i) {
+        let n = arm64_code_len(op);
+        let Some(b) = codes.get(i..i + n) else {
+            break;
+        };
+        i += n;
+        let w = |k: usize| u32::from(b[k]);
+        let hi = w(0);
+        let lo = if n > 1 { w(1) } else { 0 };
+        let two = (hi << 8) | lo;
+        let reg = |base: u32, bits: u32| (base + ((two >> 6) & bits)) as u8;
+        let z6 = (two & 0x3F) * 8;
+        let z6x = ((two & 0x3F) + 1) * 8;
+        out.push(match op {
+            0x00..=0x1F => C::AllocS(hi * 16),
+            0x20..=0x3F => C::SaveR19R20X((hi & 0x1F) * 8),
+            0x40..=0x7F => C::SaveFpLr((hi & 0x3F) * 8),
+            0x80..=0xBF => C::SaveFpLrX(((hi & 0x3F) + 1) * 8),
+            0xC0..=0xC7 => C::AllocM((two & 0x7FF) * 16),
+            0xC8..=0xCB => C::SaveRegP {
+                reg: reg(19, 0xF),
+                offset: z6,
+            },
+            0xCC..=0xCF => C::SaveRegPX {
+                reg: reg(19, 0xF),
+                offset: z6x,
+            },
+            0xD0..=0xD3 => C::SaveReg {
+                reg: reg(19, 0xF),
+                offset: z6,
+            },
+            0xD4 | 0xD5 => C::SaveRegX {
+                reg: (19 + ((two >> 5) & 0xF)) as u8,
+                offset: ((two & 0x1F) + 1) * 8,
+            },
+            0xD6 | 0xD7 => C::SaveLrPair {
+                reg: (19 + 2 * ((two >> 6) & 7)) as u8,
+                offset: z6,
+            },
+            0xD8 | 0xD9 => C::SaveFRegP {
+                reg: reg(8, 7),
+                offset: z6,
+            },
+            0xDA | 0xDB => C::SaveFRegPX {
+                reg: reg(8, 7),
+                offset: z6x,
+            },
+            0xDC | 0xDD => C::SaveFReg {
+                reg: reg(8, 7),
+                offset: z6,
+            },
+            0xDE => C::SaveFRegX {
+                reg: (8 + ((lo >> 5) & 7)) as u8,
+                offset: ((lo & 0x1F) + 1) * 8,
+            },
+            0xDF => C::AllocZ(b[1]),
+            0xE0 => C::AllocL(((w(1) << 16) | (w(2) << 8) | w(3)) * 16),
+            0xE1 => C::SetFp,
+            0xE2 => C::AddFp(lo * 8),
+            0xE3 => C::Nop,
+            0xE4 => C::End,
+            0xE5 => C::EndC,
+            0xE6 => C::SaveNext,
+            0xE7 => save_any(b[1], b[2]),
+            0xE8 => C::TrapFrame,
+            0xE9 => C::MachineFrame,
+            0xEA => C::Context,
+            0xEB => C::EcContext,
+            0xEC => C::ClearUnwoundToCall,
+            0xFC => C::PacSignLr,
+            _ => C::Reserved(op),
+        });
+    }
+    out
+}
+
+/// Decodes the two operand bytes of a `save_any_reg` (`0xE7`) code.
+fn save_any(b1: u8, b2: u8) -> Arm64UnwindCode {
+    use Arm64UnwindCode as C;
+    if b1 & 0x80 != 0 {
+        return C::Reserved(0xE7);
+    }
+    let pair = b1 & 0x40 != 0;
+    let writeback = b1 & 0x20 != 0;
+    let o = u32::from(b2 & 0x3F);
+    let kind = match b2 >> 6 {
+        0 => AnyRegKind::X,
+        1 => AnyRegKind::D,
+        2 => AnyRegKind::Q,
+        _ => {
+            let slot = (((b1 >> 5) & 3) << 6) | (b2 & 0x3F);
+            let r = b1 & 0xF;
+            return match (b1 & 0x10 != 0, r) {
+                (false, _) => C::SaveZReg { reg: r + 8, slot },
+                (true, 0) => C::SaveVgSm(u32::from(slot) * 8),
+                (true, 1..=3) => C::Reserved(0xE7),
+                (true, _) => C::SavePReg { reg: r, slot },
+            };
+        }
+    };
+    let scale = if pair || writeback || kind == AnyRegKind::Q {
+        16
+    } else {
+        8
+    };
+    C::SaveAnyReg {
+        kind,
+        reg: b1 & 0x1F,
+        pair,
+        writeback,
+        offset: o * scale,
+    }
+}
+
+/// What an ARM64EC code map range holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CodeKind {
+    /// Native ARM64 code.
+    Arm64,
+    /// ARM64EC code.
+    Arm64ec,
+    /// x64 code.
+    Amd64,
+}
+
+/// One range of an ARM64EC code map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CodeRange {
+    /// The first byte (RVA).
+    pub start: u32,
+    /// The length in bytes.
+    pub length: u32,
+    /// What the range holds.
+    pub kind: CodeKind,
+}
+
+/// One entry of the ARM64EC code-ranges-to-entry-points table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntryRange {
+    /// The range's first byte (RVA).
+    pub start: u32,
+    /// Its end (RVA).
+    pub end: u32,
+    /// The entry point x64 callers reach for it (RVA).
+    pub entry: u32,
+}
+
+/// One entry of the ARM64EC redirection metadata.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Redirection {
+    /// The redirected function (RVA).
+    pub source: u32,
+    /// Where it goes (RVA).
+    pub destination: u32,
+}
+
+/// `IMAGE_ARM64EC_METADATA`, the CHPE metadata of an ARM64EC or ARM64X
+/// image. Every field but the version and counts is an RVA.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Arm64ecMetadata {
+    /// The structure version.
+    pub version: u32,
+    /// The code map.
+    pub code_map: u32,
+    /// The code map's entry count.
+    pub code_map_count: u32,
+    /// The code-ranges-to-entry-points table.
+    pub code_ranges_to_entry_points: u32,
+    /// The redirection metadata.
+    pub redirection_metadata: u32,
+    /// `__os_arm64x_dispatch_call_no_redirect`.
+    pub dispatch_call_no_redirect: u32,
+    /// `__os_arm64x_dispatch_ret`.
+    pub dispatch_ret: u32,
+    /// `__os_arm64x_dispatch_call`.
+    pub dispatch_call: u32,
+    /// `__os_arm64x_dispatch_icall`.
+    pub dispatch_icall: u32,
+    /// `__os_arm64x_dispatch_icall_cfg`.
+    pub dispatch_icall_cfg: u32,
+    /// The alternate entry point.
+    pub alternate_entry_point: u32,
+    /// The auxiliary import address table.
+    pub auxiliary_iat: u32,
+    /// The code-ranges-to-entry-points entry count.
+    pub code_ranges_to_entry_points_count: u32,
+    /// The redirection metadata entry count.
+    pub redirection_metadata_count: u32,
+    /// `GetX64InformationFunctionPointer`.
+    pub get_x64_information_function_pointer: u32,
+    /// `SetX64InformationFunctionPointer`.
+    pub set_x64_information_function_pointer: u32,
+    /// The extra exception table of x64 entries.
+    pub extra_rfe_table: u32,
+    /// Its size in bytes.
+    pub extra_rfe_table_size: u32,
+    /// `__os_arm64x_dispatch_fptr`.
+    pub dispatch_fptr: u32,
+    /// The copy of the auxiliary import address table.
+    pub auxiliary_iat_copy: u32,
+    /// Version 2: the auxiliary delay-load import address table.
+    pub auxiliary_delayload_iat: Option<u32>,
+    /// Version 2: its copy.
+    pub auxiliary_delayload_iat_copy: Option<u32>,
+    /// Version 2: `HybridImageInfoBitfield`.
+    pub hybrid_image_info_bitfield: Option<u32>,
+}
+
+/// What an ARM64X dynamic relocation does to the bytes at its RVA when the
+/// loader switches the image to its ARM64EC view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Arm64xFixup {
+    /// Clear this many bytes.
+    ZeroFill(u8),
+    /// Store these bytes.
+    Value(Vec<u8>),
+    /// Add this to the 32-bit word.
+    Delta(i32),
+}
+
+/// One ARM64X dynamic relocation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Arm64xReloc {
+    /// The patched bytes (RVA).
+    pub rva: u32,
+    /// The patch.
+    pub fixup: Arm64xFixup,
+}
+
+/// `IMAGE_DYNAMIC_RELOCATION_ARM64X`.
+pub const DYNAMIC_RELOCATION_ARM64X: u64 = 6;
+
+/// Reads the ARM64X fixup blocks of one dynamic relocation.
+fn arm64x_blocks(b: &[u8], out: &mut Vec<Arm64xReloc>) {
+    let mut at = 0usize;
+    while at + 8 <= b.len() {
+        let (Some(page), Some(size)) = (u32_at(b, at), u32_at(b, at + 4)) else {
+            break;
+        };
+        let size = size as usize;
+        let Some(block) = b.get(at..at.saturating_add(size)).filter(|_| size >= 8) else {
+            break;
+        };
+        let e = |i: usize| u16_at(block, 8 + 2 * i);
+        let n = (size - 8) / 2;
+        let mut i = 0;
+        while i < n {
+            let Some(r) = e(i) else { break };
+            let arg = r >> 14;
+            let rva = page.wrapping_add(u32::from(r & 0xFFF));
+            let (fixup, len) = match (r >> 12) & 3 {
+                0 => (Arm64xFixup::ZeroFill(1 << arg), 1),
+                1 => {
+                    let sz = 1usize << arg;
+                    let Some(v) = block.get(10 + 2 * i..10 + 2 * i + sz) else {
+                        break;
+                    };
+                    (Arm64xFixup::Value(v.to_vec()), 1 + sz.div_ceil(2))
+                }
+                2 => {
+                    let Some(d) = e(i + 1) else { break };
+                    let mut d = i32::from(d) * if arg & 2 != 0 { 8 } else { 4 };
+                    if arg & 1 != 0 {
+                        d = -d;
+                    }
+                    (Arm64xFixup::Delta(d), 2)
+                }
+                _ => break,
+            };
+            out.push(Arm64xReloc { rva, fixup });
+            i += len;
+            if i < n && e(i) == Some(0) {
+                i += 1;
+            }
+        }
+        at += size;
+    }
+}
+
 /// A PE32+ image.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pe {
@@ -552,9 +1067,36 @@ impl Pe {
         })
     }
 
-    /// The exception table.
+    /// The exception table. For an image whose table holds ARM64 entries
+    /// (see [`Pe::pdata_is_arm64`]) the ends come from
+    /// [`Pe::arm64_functions`] and `unwind` is the raw unwind word.
     pub fn runtime_functions(&self) -> Vec<RuntimeFunction> {
-        let (rva, size) = self.dirs[dir::EXCEPTION];
+        if self.pdata_is_arm64() {
+            return self
+                .arm64_functions()
+                .into_iter()
+                .map(|f| RuntimeFunction {
+                    begin: f.begin,
+                    end: f.begin.saturating_add(f.length),
+                    unwind: f.word,
+                })
+                .filter(|f| f.begin != 0 && f.end > f.begin)
+                .collect();
+        }
+        self.x64_functions(self.dirs[dir::EXCEPTION])
+    }
+
+    /// Whether the exception table holds 8-byte ARM64 entries: an ARM64 or
+    /// ARM64X image, or an ARM64EC image (an x64 header with CHPE metadata).
+    pub fn pdata_is_arm64(&self) -> bool {
+        match self.machine {
+            MACHINE_ARM64 => true,
+            MACHINE_AMD64 => self.arm64ec_metadata().is_some(),
+            _ => false,
+        }
+    }
+
+    fn x64_functions(&self, (rva, size): (u32, u32)) -> Vec<RuntimeFunction> {
         (0..size / 12)
             .filter_map(|i| {
                 let o = rva + 12 * i;
@@ -590,6 +1132,312 @@ impl Pe {
             info.handler_data = Some(tail + 4);
         }
         Some(info)
+    }
+
+    /// The ARM64 exception table: 8-byte entries of a start RVA and an
+    /// unwind word, up to the first entry outside the image. Entries with a
+    /// zero start are skipped. The length of an
+    /// `.xdata` entry is the record's, or 0 when the record is unreadable.
+    pub fn arm64_functions(&self) -> Vec<Arm64Function> {
+        let (rva, size) = self.dirs[dir::EXCEPTION];
+        (0..size / 8)
+            .map_while(|i| {
+                let o = rva.checked_add(8 * i)?;
+                Some((self.u32_rva(o)?, self.u32_rva(o.checked_add(4)?)?))
+            })
+            .filter(|&(begin, _)| begin != 0)
+            .map(|(begin, word)| {
+                let (length, unwind) = match word & 3 {
+                    0 => (
+                        self.u32_rva(word).map_or(0, |h| (h & 0x3_FFFF) * 4),
+                        Arm64Unwind::Xdata(word),
+                    ),
+                    3 => (0, Arm64Unwind::Link(word & !3)),
+                    flag => (
+                        ((word >> 2) & 0x7FF) * 4,
+                        Arm64Unwind::Packed(PackedUnwind {
+                            flag: flag as u8,
+                            reg_f: ((word >> 13) & 7) as u8,
+                            reg_i: ((word >> 16) & 0xF) as u8,
+                            h: (word >> 20) & 1 != 0,
+                            cr: ((word >> 21) & 3) as u8,
+                            frame_size: (word >> 23) * 16,
+                        }),
+                    ),
+                };
+                Arm64Function {
+                    begin,
+                    length,
+                    unwind,
+                    word,
+                }
+            })
+            .collect()
+    }
+
+    /// The ARM64 `.xdata` record at `rva`; `None` when it is cut short or
+    /// its version is not 0.
+    pub fn arm64_xdata(&self, rva: u32) -> Option<Xdata> {
+        let b = self.at(rva)?;
+        let h = u32_at(b, 0)?;
+        if (h >> 18) & 3 != 0 {
+            return None;
+        }
+        let has_handler = (h >> 20) & 1 != 0;
+        let packed_epilog = (h >> 21) & 1 != 0;
+        let (mut epilogs_n, mut words, mut at) = ((h >> 22) & 0x1F, h >> 27, 4usize);
+        if h >> 22 == 0 {
+            let x = u32_at(b, 4)?;
+            epilogs_n = x & 0xFFFF;
+            words = (x >> 16) & 0xFF;
+            at = 8;
+        }
+        let mut epilogs = Vec::new();
+        let single_epilog = if packed_epilog {
+            Some(epilogs_n as u16)
+        } else {
+            for _ in 0..epilogs_n {
+                let s = u32_at(b, at)?;
+                epilogs.push(EpilogScope {
+                    offset: (s & 0x3_FFFF) * 4,
+                    start_index: (s >> 22) as u16,
+                });
+                at += 4;
+            }
+            None
+        };
+        let n = words as usize * 4;
+        let codes = b.get(at..at + n)?.to_vec();
+        at += n;
+        let (handler, handler_data) = if has_handler {
+            (
+                Some(u32_at(b, at)?),
+                Some(rva.checked_add(u32::try_from(at + 4).ok()?)?),
+            )
+        } else {
+            (None, None)
+        };
+        Some(Xdata {
+            length: (h & 0x3_FFFF) * 4,
+            has_handler,
+            single_epilog,
+            epilogs,
+            codes,
+            handler,
+            handler_data,
+        })
+    }
+
+    /// The load configuration directory's bytes, cut to the `Size` its
+    /// first word gives (as the loader reads it).
+    fn load_config(&self) -> Option<&[u8]> {
+        let (rva, _) = self.dirs[dir::LOAD_CONFIG];
+        if rva == 0 {
+            return None;
+        }
+        let b = self.at(rva)?;
+        let size = u32_at(b, 0)? as usize;
+        Some(&b[..size.min(b.len())])
+    }
+
+    /// The ARM64EC CHPE metadata the load configuration points at
+    /// (`CHPEMetadataPointer`, a VA at offset `0xC8`).
+    pub fn arm64ec_metadata(&self) -> Option<Arm64ecMetadata> {
+        let va = u64_at(self.load_config()?, 0xC8)?;
+        if va == 0 {
+            return None;
+        }
+        let b = self.at(self.rva_of(va))?;
+        let w = |i: usize| u32_at(b, 4 * i);
+        let version = w(0)?;
+        let v2 = |i| if version >= 2 { w(i) } else { None };
+        Some(Arm64ecMetadata {
+            version,
+            code_map: w(1)?,
+            code_map_count: w(2)?,
+            code_ranges_to_entry_points: w(3)?,
+            redirection_metadata: w(4)?,
+            dispatch_call_no_redirect: w(5)?,
+            dispatch_ret: w(6)?,
+            dispatch_call: w(7)?,
+            dispatch_icall: w(8)?,
+            dispatch_icall_cfg: w(9)?,
+            alternate_entry_point: w(10)?,
+            auxiliary_iat: w(11)?,
+            code_ranges_to_entry_points_count: w(12)?,
+            redirection_metadata_count: w(13)?,
+            get_x64_information_function_pointer: w(14)?,
+            set_x64_information_function_pointer: w(15)?,
+            extra_rfe_table: w(16)?,
+            extra_rfe_table_size: w(17)?,
+            dispatch_fptr: w(18)?,
+            auxiliary_iat_copy: w(19)?,
+            auxiliary_delayload_iat: v2(20),
+            auxiliary_delayload_iat_copy: v2(21),
+            hybrid_image_info_bitfield: v2(22),
+        })
+    }
+
+    fn pairs(&self, rva: u32, count: u32, stride: u32) -> Vec<[u32; 3]> {
+        (0..count)
+            .map_while(|i| {
+                let o = rva.checked_add(i.checked_mul(stride)?)?;
+                let b = self.at(o)?;
+                Some([
+                    u32_at(b, 0)?,
+                    u32_at(b, 4)?,
+                    if stride > 8 { u32_at(b, 8)? } else { 0 },
+                ])
+            })
+            .collect()
+    }
+
+    /// The ARM64EC code map: which ranges hold ARM64, ARM64EC or x64 code.
+    pub fn arm64ec_code_map(&self) -> Vec<CodeRange> {
+        let Some(m) = self.arm64ec_metadata() else {
+            return Vec::new();
+        };
+        self.pairs(m.code_map, m.code_map_count, 8)
+            .into_iter()
+            .filter_map(|[s, length, _]| {
+                let kind = match s & 3 {
+                    0 => CodeKind::Arm64,
+                    1 => CodeKind::Arm64ec,
+                    2 => CodeKind::Amd64,
+                    _ => return None,
+                };
+                Some(CodeRange {
+                    start: s & !3,
+                    length,
+                    kind,
+                })
+            })
+            .collect()
+    }
+
+    /// The ARM64EC code-ranges-to-entry-points table.
+    pub fn arm64ec_entry_ranges(&self) -> Vec<EntryRange> {
+        let Some(m) = self.arm64ec_metadata() else {
+            return Vec::new();
+        };
+        self.pairs(
+            m.code_ranges_to_entry_points,
+            m.code_ranges_to_entry_points_count,
+            12,
+        )
+        .into_iter()
+        .map(|[start, end, entry]| EntryRange { start, end, entry })
+        .collect()
+    }
+
+    /// The ARM64EC redirection metadata.
+    pub fn arm64ec_redirections(&self) -> Vec<Redirection> {
+        let Some(m) = self.arm64ec_metadata() else {
+            return Vec::new();
+        };
+        self.pairs(m.redirection_metadata, m.redirection_metadata_count, 8)
+            .into_iter()
+            .map(|[source, destination, _]| Redirection {
+                source,
+                destination,
+            })
+            .collect()
+    }
+
+    /// The x64 entries of the CHPE metadata's extra exception table.
+    pub fn extra_rfe_functions(&self) -> Vec<RuntimeFunction> {
+        self.arm64ec_metadata()
+            .map(|m| self.x64_functions((m.extra_rfe_table, m.extra_rfe_table_size)))
+            .unwrap_or_default()
+    }
+
+    /// The dynamic value relocation table: its version and the bytes after
+    /// its header, from `DynamicValueRelocTableOffset` (`0xE0`) in section
+    /// `DynamicValueRelocTableSection` (`0xE4`, 1-based).
+    fn dvrt(&self) -> Option<(u32, &[u8])> {
+        let lc = self.load_config()?;
+        let off = u32_at(lc, 0xE0)?;
+        let sec = usize::from(u16_at(lc, 0xE4)?);
+        let s = self.sections.get(sec.checked_sub(1)?)?;
+        let b = s.raw.get(off as usize..)?;
+        let version = u32_at(b, 0)?;
+        let size = u32_at(b, 4)? as usize;
+        Some((version, b.get(8..8usize.checked_add(size)?)?))
+    }
+
+    /// The ARM64X dynamic relocations: the patches that turn the native
+    /// view of an ARM64X image into its ARM64EC view.
+    pub fn arm64x_relocations(&self) -> Vec<Arm64xReloc> {
+        let mut out = Vec::new();
+        let Some((version, b)) = self.dvrt() else {
+            return out;
+        };
+        let mut at = 0usize;
+        while at < b.len() {
+            let (symbol, body, next) = match version {
+                1 => {
+                    let (Some(sym), Some(n)) = (u64_at(b, at), u32_at(b, at + 8)) else {
+                        break;
+                    };
+                    let start = at + 12;
+                    (sym, start, start.checked_add(n as usize))
+                }
+                2 => {
+                    let (Some(hs), Some(n), Some(sym)) =
+                        (u32_at(b, at), u32_at(b, at + 4), u64_at(b, at + 8))
+                    else {
+                        break;
+                    };
+                    if hs < 24 {
+                        break;
+                    }
+                    let start = at.saturating_add(hs as usize);
+                    (sym, start, start.checked_add(n as usize))
+                }
+                _ => break,
+            };
+            let Some(end) = next.filter(|&e| e <= b.len()) else {
+                break;
+            };
+            if symbol == DYNAMIC_RELOCATION_ARM64X {
+                arm64x_blocks(&b[body..end], &mut out);
+            }
+            at = end;
+        }
+        out
+    }
+
+    /// The image as [`Pe::image`] lays it out, with the ARM64X dynamic
+    /// relocations applied: the ARM64EC view. `None` when the image has no
+    /// ARM64X relocations.
+    pub fn arm64x_ec_view(&self) -> Option<Vec<u8>> {
+        let relocs = self.arm64x_relocations();
+        if relocs.is_empty() {
+            return None;
+        }
+        let mut m = self.image();
+        for r in relocs {
+            let at = r.rva as usize;
+            match r.fixup {
+                Arm64xFixup::ZeroFill(n) => {
+                    if let Some(d) = m.get_mut(at..at + usize::from(n)) {
+                        d.fill(0);
+                    }
+                }
+                Arm64xFixup::Value(v) => {
+                    if let Some(d) = m.get_mut(at..at + v.len()) {
+                        d.copy_from_slice(&v);
+                    }
+                }
+                Arm64xFixup::Delta(n) => {
+                    if let Some(d) = m.get_mut(at..at + 4) {
+                        let old = u32::from_le_bytes([d[0], d[1], d[2], d[3]]);
+                        d.copy_from_slice(&old.wrapping_add_signed(n).to_le_bytes());
+                    }
+                }
+            }
+        }
+        Some(m)
     }
 
     /// The CLR header's directory, when the image is managed.
