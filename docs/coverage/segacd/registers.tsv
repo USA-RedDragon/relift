@@ -1,0 +1,108 @@
+# title: Sega CD / Mega-CD registers: the gate array on the main side ($A12000-$A1202F) and the sub side ($FF8000-$FF81FF), the graphics ASIC, the RF5C164 PCM chip and the LC8951 CDC register file
+# source: Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf; MegaDrive Wiki, Mega CD Docs: Memory Map, http://md.railgun.works/index.php?title=Mega_CD_Docs%3AMemory_Map (oldid 913); PCM and CDC register names from the same manual, ares md/mcd/cdc.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388); pages fetched 2026-12-24
+# scope: every word of the main side registers $A12000-$A1202F (id = address), every word of the sub side registers $FF8000-$FF8068 plus the sub-code buffer, the nine PCM registers of the chip, the address read-back and the wave window, and the sixteen CDC register addresses (read and write names share a row). Reserved ranges ($A1200A on the main side, $FF806A-$FF80FE, $FF8180-$FF81FE) are not rows. Bit layouts are rows of modes.tsv only where relift models the behavior. The Mega Drive's own registers and the 32X are in the genesis folder or out of scope. Sega CD devices exist with tests and no guest uses them yet.
+id	name	group
+0xa12000	Reset, INT2 request (main side $A12000)	Main side gate array $A12000
+0xa12002	Memory mode, Word RAM DMNA/RET, PRG-RAM bank, write protect (main side)	Main side gate array $A12000
+0xa12004	CDC mode, device destination (main side)	Main side gate array $A12000
+0xa12006	H-INT vector, level 4 (main side)	Main side gate array $A12000
+0xa12008	CDC host data, 16 bits (main side)	Main side gate array $A12000
+0xa1200c	Stop watch (main side)	Main side gate array $A12000
+0xa1200e	Communication flags (main side)	Main side gate array $A12000
+0xa12010	Communication command word 0 (main side, read/write)	Main side gate array $A12000
+0xa12012	Communication command word 1 (main side, read/write)	Main side gate array $A12000
+0xa12014	Communication command word 2 (main side, read/write)	Main side gate array $A12000
+0xa12016	Communication command word 3 (main side, read/write)	Main side gate array $A12000
+0xa12018	Communication command word 4 (main side, read/write)	Main side gate array $A12000
+0xa1201a	Communication command word 5 (main side, read/write)	Main side gate array $A12000
+0xa1201c	Communication command word 6 (main side, read/write)	Main side gate array $A12000
+0xa1201e	Communication command word 7 (main side, read/write)	Main side gate array $A12000
+0xa12020	Communication status word 0 (main side, read only)	Main side gate array $A12000
+0xa12022	Communication status word 1 (main side, read only)	Main side gate array $A12000
+0xa12024	Communication status word 2 (main side, read only)	Main side gate array $A12000
+0xa12026	Communication status word 3 (main side, read only)	Main side gate array $A12000
+0xa12028	Communication status word 4 (main side, read only)	Main side gate array $A12000
+0xa1202a	Communication status word 5 (main side, read only)	Main side gate array $A12000
+0xa1202c	Communication status word 6 (main side, read only)	Main side gate array $A12000
+0xa1202e	Communication status word 7 (main side, read only)	Main side gate array $A12000
+0xff8000	Reset, peripheral reset, LEDs, chip version	Sub side gate array $FF8000
+0xff8002	Memory mode, priority mode, Word RAM DMNA/RET, write protect	Sub side gate array $FF8000
+0xff8004	CDC mode, CDC register address	Sub side gate array $FF8000
+0xff8006	CDC register data	Sub side gate array $FF8000
+0xff8008	CDC host data, 16 bits	Sub side gate array $FF8000
+0xff800a	CDC DMA address	Sub side gate array $FF8000
+0xff800c	Stop watch	Sub side gate array $FF8000
+0xff800e	Communication flags	Sub side gate array $FF8000
+0xff8010	Communication command word 0 (sub side, read only)	Sub side gate array $FF8000
+0xff8012	Communication command word 1 (sub side, read only)	Sub side gate array $FF8000
+0xff8014	Communication command word 2 (sub side, read only)	Sub side gate array $FF8000
+0xff8016	Communication command word 3 (sub side, read only)	Sub side gate array $FF8000
+0xff8018	Communication command word 4 (sub side, read only)	Sub side gate array $FF8000
+0xff801a	Communication command word 5 (sub side, read only)	Sub side gate array $FF8000
+0xff801c	Communication command word 6 (sub side, read only)	Sub side gate array $FF8000
+0xff801e	Communication command word 7 (sub side, read only)	Sub side gate array $FF8000
+0xff8020	Communication status word 0 (sub side, read/write)	Sub side gate array $FF8000
+0xff8022	Communication status word 1 (sub side, read/write)	Sub side gate array $FF8000
+0xff8024	Communication status word 2 (sub side, read/write)	Sub side gate array $FF8000
+0xff8026	Communication status word 3 (sub side, read/write)	Sub side gate array $FF8000
+0xff8028	Communication status word 4 (sub side, read/write)	Sub side gate array $FF8000
+0xff802a	Communication status word 5 (sub side, read/write)	Sub side gate array $FF8000
+0xff802c	Communication status word 6 (sub side, read/write)	Sub side gate array $FF8000
+0xff802e	Communication status word 7 (sub side, read/write)	Sub side gate array $FF8000
+0xff8030	General purpose timer (INT3)	Sub side gate array $FF8000
+0xff8032	Interrupt mask	Sub side gate array $FF8000
+0xff8034	CD fader, de-emphasis and volume	CDD
+0xff8036	CDD control	CDD
+0xff8038	CDD status word 0	CDD
+0xff803a	CDD status word 1	CDD
+0xff803c	CDD status word 2	CDD
+0xff803e	CDD status word 3	CDD
+0xff8040	CDD status word 4	CDD
+0xff8042	CDD command word 0	CDD
+0xff8044	CDD command word 1	CDD
+0xff8046	CDD command word 2	CDD
+0xff8048	CDD command word 3	CDD
+0xff804a	CDD command word 4	CDD
+0xff804c	Font color	Font conversion
+0xff804e	Font bit pattern	Font conversion
+0xff8050	Font data word 0	Font conversion
+0xff8052	Font data word 1	Font conversion
+0xff8054	Font data word 2	Font conversion
+0xff8056	Font data word 3	Font conversion
+0xff8058	Stamp data size	Graphics ASIC
+0xff805a	Stamp map base address	Graphics ASIC
+0xff805c	Image buffer V cell size	Graphics ASIC
+0xff805e	Image buffer start address	Graphics ASIC
+0xff8060	Image buffer offset	Graphics ASIC
+0xff8062	Image buffer H dot size	Graphics ASIC
+0xff8064	Image buffer V dot size	Graphics ASIC
+0xff8066	Trace vector base address (write starts the operation)	Graphics ASIC
+0xff8068	Sub-code address	Sub-code
+0xff8100	Sub-code buffer, 64 words ($FF8100-$FF817E, image at $FF8180)	Sub-code
+pcm:0	ENV: envelope (volume) of the selected channel	RF5C164 PCM
+pcm:1	PAN: pan, high nibble right, low nibble left	RF5C164 PCM
+pcm:2	FDL: address increment low byte	RF5C164 PCM
+pcm:3	FDH: address increment high byte	RF5C164 PCM
+pcm:4	LSL: loop start address low byte	RF5C164 PCM
+pcm:5	LSH: loop start address high byte	RF5C164 PCM
+pcm:6	ST: start address of the selected channel (high byte)	RF5C164 PCM
+pcm:7	Control: sound on/off, MOD, wave bank (WB) or channel select (CB)	RF5C164 PCM
+pcm:8	Channel on/off: one bit per channel, 0 = sounding	RF5C164 PCM
+pcm:addr	Channel address read-back ($10-$1F)	RF5C164 PCM
+pcm:wave	Wave RAM window ($1000-$1FFF of the chip, 4 KiB of the selected 64 KiB bank)	RF5C164 PCM
+cdc:0x0	COMIN / SBOUT: command input (read), status byte output (write)	LC8951 CDC
+cdc:0x1	IFSTAT / IFCTRL: interface status (read), interface control (write)	LC8951 CDC
+cdc:0x2	DBCL: data byte counter low	LC8951 CDC
+cdc:0x3	DBCH: data byte counter high	LC8951 CDC
+cdc:0x4	HEAD0 / DACL: header or subheader byte 0 (read), data address counter low (write)	LC8951 CDC
+cdc:0x5	HEAD1 / DACH: header or subheader byte 1 (read), data address counter high (write)	LC8951 CDC
+cdc:0x6	HEAD2 / DTRG: header or subheader byte 2 (read), data trigger (write)	LC8951 CDC
+cdc:0x7	HEAD3 / DTACK: header or subheader byte 3 (read), data transfer acknowledge (write)	LC8951 CDC
+cdc:0x8	PTL / WAL: block pointer low (read), write address low (write)	LC8951 CDC
+cdc:0x9	PTH / WAH: block pointer high (read), write address high (write)	LC8951 CDC
+cdc:0xa	WAL / CTRL0: write address low (read), control 0 (write)	LC8951 CDC
+cdc:0xb	WAH / CTRL1: write address high (read), control 1 (write)	LC8951 CDC
+cdc:0xc	STAT0 / PTL: status 0 (read), block pointer low (write)	LC8951 CDC
+cdc:0xd	STAT1 / PTH: status 1 (read), block pointer high (write)	LC8951 CDC
+cdc:0xe	STAT2 / CTRL2: status 2 (read), control 2 (write)	LC8951 CDC
+cdc:0xf	STAT3 / RESET: status 3 (read), software reset (write)	LC8951 CDC

@@ -1,0 +1,12 @@
+# title: segacd: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+registers	partial	cdc:0xc cdc:0xd cdc:0xe	the status registers report the fields the model has (CRC OK, FORM, MODE); the error and erasure bits always read 0 because the model never sees a read error
+modes	partial	cdda.deemphasis	the DEF bits are stored and read back; no de-emphasis filter is applied to the audio
+modes	partial	cdda.rate	the double rate bit is stored; the output stays at one frame per 44.1 kHz period
+modes	partial	irq.6	the mask bit and the level 6 interrupt delivery exist; nothing raises it, because the sub-code buffer is not read
+modes	n/a	cdc.error-correction	the CDC model reads a theoretically perfect disc, so P, Q and EDC correction never has an error to correct
+modes	n/a	cdda.mix	the analog mix with the Mega Drive output is outside the digital model: relift hands the CD-DA frames to its audio layer
+commands	partial	cmd:0x8 cmd:0x9	fast forward and rewind are relift's own: the drive steps a fixed number of sectors per tick; the manual and ares do not define the speed
+commands	partial	cmd:0xa	track skip sets the tracking status and the pending seek state but moves no radial distance, as ares treats it as a null seek

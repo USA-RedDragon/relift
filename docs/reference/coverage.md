@@ -95,6 +95,10 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | saturn | modes | 489 | 0 | 0 | 489 | 0 | 0% |
 | saturn | registers | 727 | 0 | 0 | 727 | 0 | 0% |
 | **saturn** | all | **1216** | **0** | **0** | **1216** | **0** | **0%** |
+| segacd | commands | 35 | 28 | 3 | 4 | 0 | 80% |
+| segacd | modes | 86 | 78 | 3 | 3 | 2 | 92% |
+| segacd | registers | 104 | 98 | 3 | 3 | 0 | 94% |
+| **segacd** | all | **225** | **204** | **9** | **10** | **2** | **91%** |
 | sms | header | 11 | 11 | 0 | 0 | 0 | 100% |
 | sms | modes | 136 | 37 | 5 | 94 | 0 | 27% |
 | sms | registers | 127 | 74 | 6 | 42 | 5 | 60% |
@@ -131,7 +135,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **33998** | **6265** | **663** | **26006** | **1064** | **19%** |
+| **all** | all | **34223** | **6469** | **672** | **26016** | **1066** | **19%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -288,6 +292,9 @@ How to read the numbers per guest:
 | saturn | YabauseUT | missing | GPL-2.0-only | built to a disc image and run headless; the ROM prints pass or fail per test on screen, read from VDP2 text or RAM | self-checking unit tests for SH-2, slave SH-2, SCU and SCU DSP, SMPC, CD block, MPEG, SCSP, 68000, VDP1, VDP2 and cartridges |
 | saturn | celeriyacon test ROMs (sh2test, scutest, scsptest, smpctest, cdbtest, vdp2test) | missing | unclear | self-checking on hardware-verified results; would run headless with the result screen read from VDP2 VRAM | SH-2 edge cases and on-chip module timing, SCU DMA, DSP and interrupts, SCSP, SMPC, CD block and VDP2 register and counter timing |
 | saturn | saturn-examples | missing | MIT | bare-metal programs; would run headless with frame hashes compared against Mednafen | VDP1, VDP2, SCSP, SCU DSP, SMPC and CD block fixtures; not self-checking |
+| segacd | 240p Test Suite (Sega CD) | missing | unclear | frame hashes of each pattern against an oracle emulator; no self-check; needs a built disc image | VDP patterns and sound tests on the Mega-CD; the repository's license file is not recognized by GitHub (NOASSERTION) |
+| segacd | megadev examples | missing | MIT | built Mega-CD programs run headless with frame and audio hashes against an oracle emulator; no self-check | backup RAM, graphics, PCM playback and the ASIC's stamp transforms: the closest public programs to the registers and ASIC tables |
+| segacd | SingleStepTests m68000 | missing | MIT | per-instruction JSON cases run on the lifted instruction bodies; expected state is the cases' own (MAME microcoded core) | the sub CPU's 68000 instruction set; needs a 68000 CPU crate; the Mega-CD bus wiring is not covered |
 | sms | ZEXDOC | used | GPL-2.0-only | scripts/ci/z80-zexdoc.sh lifts zexdoc.com with the Z80 frontend, emits C, runs it natively and requires all 67 groups OK (relift/tests/z80_zexdoc.rs); the expected output is the exerciser's own CRC table | the Z80 instruction set without flag bits X and Y; runs as a CP/M program, not through the Master System machine |
 | sms | ZEXALL | partial | GPL-2.0-only | run by hand in the Sega spike against the ares oracle (guests/sms/README.md); stops at RAM code whose opcode bytes change; not in CI | documented and undocumented flags |
 | sms | SingleStepTests z80 | used | MIT | scripts/ci/z80-sst.sh runs 1604 files of 1000 cases each against the lifted instruction bodies; expected state is the cases' own | per-instruction registers, flags, memory and bus cycles |
@@ -396,6 +403,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | ps5 | 730 | 0 | 0 | 730 | 0 / 0 / 1 | syscalls freebsd: 321, libraries libSce: 241, syscalls sony: 164 |
 | psp | 266 | 5 | 4 | 257 | 0 / 0 / 1 | imports ThreadManForUser: 125, imports IoFileMgrForUser: 35, imports UtilsForUser: 26 |
 | saturn | 1216 | 0 | 0 | 1216 | 0 / 0 / 5 | registers VDP2: 142, modes CD block commands: 48, registers SMPC: 48 |
+| segacd | 223 | 204 | 9 | 10 | 0 / 0 / 3 | commands CDD status code: 3, modes CD drive and audio: 2, registers Sub-code: 2 |
 | sms | 269 | 122 | 11 | 136 | 4 / 5 / 5 | modes VDP: 22, modes cartridge: 21, registers SG-1000 ports: 13 |
 | snes | 740 | 0 | 0 | 740 | 0 / 0 / 7 | coprocessors sa1.write: 69, registers ppu.write: 52, coprocessors spc7110.io: 44 |
 | switch | 2804 | 957 | 193 | 1654 | 2 / 2 / 3 | ipc set:sys: 150, ipc fsp-srv: 134, ipc pctl IParentalControlService: 129 |
@@ -470,6 +478,7 @@ Status read from: 18 `coverage:` marks.
 | PI processor interface | 10 | 5 | 0 | 5 | 0 |
 | SI serial interface | 17 | 17 | 0 | 0 | 0 |
 | VI video interface | 35 | 12 | 0 | 23 | 0 |
+
 <!-- /docgen:output -->
 
 ### Game Boy and Game Boy Color
@@ -557,6 +566,7 @@ Status read from: 49 `coverage:` marks.
 | Wisdom Tree | 1 | 0 | 0 | 1 | 0 |
 | memory map | 10 | 10 | 0 | 0 | 0 |
 | unlisted | 49 | 0 | 0 | 0 | 49 |
+
 <!-- /docgen:output -->
 
 ### Game Boy Advance
@@ -601,6 +611,7 @@ Status read from: 50 `coverage:` marks.
 | System | 10 | 8 | 0 | 0 | 2 |
 | Timer | 8 | 8 | 0 | 0 | 0 |
 | Unused | 20 | 0 | 0 | 0 | 20 |
+
 <!-- /docgen:output -->
 
 ### Linux
@@ -662,6 +673,7 @@ Status read from: the dispatch table in `runtime/guests/linux/arch_x64.c`.
 | process | 102 | 29 | 2 | 65 | 6 |
 | signals | 14 | 11 | 0 | 3 | 0 |
 | time | 25 | 13 | 0 | 12 | 0 |
+
 <!-- /docgen:output -->
 
 ### macOS
@@ -1003,6 +1015,7 @@ Status read from: 12 `coverage:` marks.
 | task_access | 3 | 0 | 0 | 3 | 0 |
 | thread_act | 33 | 0 | 0 | 33 | 0 |
 | vm_map | 27 | 0 | 0 | 27 | 0 |
+
 <!-- /docgen:output -->
 
 ### Nintendo 64
@@ -1080,6 +1093,7 @@ Status read from: 79 `coverage:` marks.
 | SI | 6 | 4 | 0 | 2 | 0 |
 | SI external bus | 3 | 1 | 1 | 0 | 1 |
 | VI | 16 | 14 | 0 | 2 | 0 |
+
 <!-- /docgen:output -->
 
 ### Nintendo DS
@@ -1160,6 +1174,7 @@ Status read from: 112 `coverage:` marks.
 | timers | 8 | 8 | 0 | 0 | 0 |
 | vram control | 12 | 12 | 0 | 0 | 0 |
 | wifi | 3 | 0 | 0 | 3 | 0 |
+
 <!-- /docgen:output -->
 
 ### PlayStation
@@ -1279,6 +1294,7 @@ Status read from: 115 `coverage:` marks.
 | timer 0 | 4 | 3 | 0 | 0 | 1 |
 | timer 1 | 4 | 3 | 0 | 0 | 1 |
 | timer 2 | 4 | 3 | 0 | 0 | 1 |
+
 <!-- /docgen:output -->
 
 ### PlayStation 2
@@ -1372,6 +1388,7 @@ Status read from: 6 `coverage:` marks.
 | vu0.control | 11 | 7 | 4 | 0 | 0 |
 | vu0.memory | 2 | 0 | 2 | 0 | 0 |
 | vu1.memory | 2 | 0 | 2 | 0 | 0 |
+
 <!-- /docgen:output -->
 
 ### PlayStation 3
@@ -1468,6 +1485,7 @@ Status read from: the dispatch table in `runtime/guests/ps3/gcm.c`, the dispatch
 | usbbtaudio | 8 | 0 | 0 | 8 | 0 |
 | usbd | 25 | 0 | 0 | 25 | 0 |
 | vm | 14 | 0 | 0 | 14 | 0 |
+
 <!-- /docgen:output -->
 
 ### Master System, Game Gear and SG-1000
@@ -1535,6 +1553,7 @@ Status read from: 83 `coverage:` marks.
 | peripheral ports | 3 | 0 | 0 | 3 | 0 |
 | peripherals | 8 | 2 | 1 | 5 | 0 |
 | ports | 20 | 12 | 0 | 8 | 0 |
+
 <!-- /docgen:output -->
 
 ### Switch and Switch 2
@@ -1730,6 +1749,7 @@ Status read from: the dispatch table in `runtime/guests/switch/svc.c`.
 | synchronization | 16 | 13 | 1 | 0 | 2 |
 | system | 7 | 3 | 1 | 3 | 0 |
 | thread | 15 | 11 | 0 | 4 | 0 |
+
 <!-- /docgen:output -->
 
 ### WebAssembly
@@ -1770,6 +1790,7 @@ Status read from: 47 `coverage:` marks.
 | sched | 1 | 1 | 0 | 0 | 0 |
 | sock | 4 | 0 | 4 | 0 | 0 |
 | threads | 1 | 1 | 0 | 0 | 0 |
+
 <!-- /docgen:output -->
 
 ### Wii U
@@ -1847,6 +1868,7 @@ Status read from: 24 `coverage:` marks.
 | SX | 6 | 2 | 0 | 4 | 0 |
 | TP | 15 | 0 | 0 | 15 | 0 |
 | VGT | 82 | 9 | 0 | 73 | 0 |
+
 <!-- /docgen:output -->
 
 ### Windows
@@ -1890,6 +1912,7 @@ Status read from: 48 `coverage:` marks.
 | TLS | 8 | 6 | 2 | 0 | 0 |
 | Threads and the TEB | 15 | 10 | 4 | 1 | 0 |
 | ntdll functions relift wraps | 12 | 10 | 2 | 0 | 0 |
+
 <!-- /docgen:output -->
 
 ## Planned guests
@@ -2045,6 +2068,7 @@ Status read from: none.
 | Xc | 17 | 0 | 0 | 17 | 0 |
 | Xe | 4 | 0 | 0 | 4 | 0 |
 | unused | 3 | 0 | 0 | 0 | 3 |
+
 <!-- /docgen:output -->
 
 ### Xbox 360
@@ -2270,6 +2294,7 @@ Status read from: none.
 | Xnp | 2 | 0 | 0 | 2 | 0 |
 | Xui | 204 | 0 | 0 | 204 | 0 |
 | win32 | 165 | 0 | 0 | 165 | 0 |
+
 <!-- /docgen:output -->
 
 ### Nintendo 3DS
@@ -2279,9 +2304,9 @@ Status read from: none.
 
 Nintendo 3DS PICA200 GPU: internal registers (command-list ids) and external (ARM11-mapped) registers. Source: 3dbrew GPU/Internal Registers, https://www.3dbrew.org/wiki/GPU/Internal_Registers, and GPU/External Registers, https://www.3dbrew.org/wiki/GPU/External_Registers, raw wikitext retrieved 2026-12-07. Scope: Internal: every register id 0x000-0x2FF of the register list (pica:0xNNNN, as written in GPU command headers), named as the page names it, with the official name in parentheses when the page gives one; ids the page names GPUREG_NNNN are unknown or unused on the page and are kept, since a command list can still write them. External: every address of the Map table by physical address (gpuext:0x104xxxxx; user VA is PA + 0x0EB00000), with the memory fill (PSC0, PSC1), hotspot profiling, LCD framebuffer setup (PDC0, PDC1), transfer engine and command list blocks split into their documented registers; the GPU internal registers mirrored at 0x10401000-0x10401C00 are the pica rows, not repeated. The bit fields of each register are not rows. No 3ds guest in relift yet: every entry is missing.
 
-Status read from: 41 `coverage:` marks.
+Status read from: 43 `coverage:` marks.
 
-871 entries: 328 implemented, 0 partial, 543 missing, 0 n/a.
+871 entries: 343 implemented, 0 partial, 528 missing, 0 n/a.
 
 | Group | Entries | Implemented | Partial | Missing | n/a |
 |---|---:|---:|---:|---:|---:|
@@ -2297,7 +2322,7 @@ Status read from: 41 `coverage:` marks.
 | pica miscellaneous registers | 64 | 1 | 0 | 63 | 0 |
 | pica rasterizer registers | 64 | 18 | 0 | 46 | 0 |
 | pica shader registers | 96 | 36 | 0 | 60 | 0 |
-| pica texturing registers | 128 | 64 | 0 | 64 | 0 |
+| pica texturing registers | 128 | 79 | 0 | 49 | 0 |
 | pica unknown registers | 32 | 0 | 0 | 32 | 0 |
 
 #### 3ds `ipc`
@@ -2400,6 +2425,7 @@ Status read from: 1 `coverage:` marks.
 | synchronization (NF ARM11, NF ARM9, TF ARM11) | 13 | 13 | 0 | 0 | 0 |
 | thread (NF ARM11) | 7 | 1 | 0 | 6 | 0 |
 | thread (NF ARM11, NF ARM9, TF ARM11) | 5 | 5 | 0 | 0 | 0 |
+
 <!-- /docgen:output -->
 
 ### Dreamcast
@@ -2486,6 +2512,7 @@ Status read from: none.
 | sh4.scif | 10 | 0 | 0 | 10 | 0 |
 | sh4.tmu | 12 | 0 | 0 | 12 | 0 |
 | sh4.ubc | 9 | 0 | 0 | 9 | 0 |
+
 <!-- /docgen:output -->
 
 ### NES and Famicom
@@ -2638,6 +2665,7 @@ Status read from: none.
 | FDS RAM adapter | 11 | 0 | 0 | 11 | 0 |
 | FDS audio | 19 | 0 | 0 | 19 | 0 |
 | PPU | 8 | 0 | 0 | 8 | 0 |
+
 <!-- /docgen:output -->
 
 ### SNES and Super Famicom
@@ -2761,6 +2789,7 @@ Status read from: none.
 | ppu.read | 12 | 0 | 0 | 12 | 0 |
 | ppu.write | 52 | 0 | 0 | 52 | 0 |
 | wram | 4 | 0 | 0 | 4 | 0 |
+
 <!-- /docgen:output -->
 
 ### Genesis and Mega Drive
@@ -2841,6 +2870,62 @@ Status read from: 2 `coverage:` marks.
 | YM2612 bank 1 operator | 84 | 84 | 0 | 0 | 0 |
 | YM2612 global | 8 | 7 | 1 | 0 | 0 |
 | YM2612 ports | 5 | 5 | 0 | 0 | 0 |
+
+<!-- /docgen:output -->
+
+### Sega CD and Mega-CD
+
+<!-- docgen:output crate=relift-coverage bin=relift-coverage args="guest segacd" code=false -->
+#### segacd `commands`
+
+Sega CD / Mega-CD CD drive (CDD) commands, requests and status codes. Source: ares md/mcd/cdd.cpp and cdc.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388), MiSTer megacd.h command list, https://raw.githubusercontent.com/pepasjc/Main_MiSTer/refs/heads/master/support/megacd/megacd.h; command byte positions per the manual, Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf, section 3-6; pages fetched 2026-12-24. Scope: the thirteen defined values of the first command nibble, the seven request kinds of command 2 (byte 3) and the fifteen status codes of the first status nibble. The reserved command value 5 is not a row. The drive's mechanical behavior (seek time, laser tracking) is not a spec entry. The names follow the MiSTer core's header and ares; Sega's manual documents the registers, not the command set. Sega CD devices exist with tests and no guest uses them yet.
+
+Status read from: 2 dispatch tables in `runtime/guests/segacd/cdd.c`; 1 `coverage:` marks.
+
+35 entries: 28 implemented, 3 partial, 4 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CDD command | 13 | 9 | 3 | 1 | 0 |
+| CDD request | 7 | 7 | 0 | 0 | 0 |
+| CDD status code | 15 | 12 | 0 | 3 | 0 |
+
+#### segacd `modes`
+
+Sega CD / Mega-CD modes and behaviors: Word RAM modes, memory map windows, interrupts, the graphics ASIC (stamps, priority), the CDC, CDD, CD-DA and the PCM chip. Source: Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf; MegaDrive Wiki, Mega CD Docs: Memory Map, http://md.railgun.works/index.php?title=Mega_CD_Docs%3AMemory_Map (oldid 913); ares md/mcd/*.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388, for behaviors the manual leaves open); pages fetched 2026-12-24. Scope: one row per mode, window or behavior of the hardware manual's mapping, register and ASIC chapters: both Word RAM modes and their windows, the PRG-RAM window, backup RAM, the six sub CPU interrupt levels, the timer, stop watch and communication registers, the stamp renderer's sizes, priority modes and rotations, the CDC device destinations, the CDD and CD-DA behaviors and the PCM chip behaviors. Cartridge and boot ROM system modes are rows because they change the main map. CD formats (sector layouts, TOC, sub-code encoding) are not listed: they belong to the disc, not to this hardware. Sega CD devices exist with tests and no guest uses them yet.
+
+Status read from: the dispatch table in `runtime/guests/segacd/cdc.c`; 29 `coverage:` marks.
+
+86 entries: 78 implemented, 3 partial, 3 missing, 2 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CD drive and audio | 14 | 9 | 2 | 2 | 1 |
+| CDC and CD data path | 12 | 11 | 0 | 0 | 1 |
+| Graphics ASIC | 18 | 18 | 0 | 0 | 0 |
+| Interrupts, timer and communication | 14 | 13 | 1 | 0 | 0 |
+| RF5C164 PCM | 7 | 7 | 0 | 0 | 0 |
+| Word RAM and memory map | 21 | 20 | 0 | 1 | 0 |
+
+#### segacd `registers`
+
+Sega CD / Mega-CD registers: the gate array on the main side ($A12000-$A1202F) and the sub side ($FF8000-$FF81FF), the graphics ASIC, the RF5C164 PCM chip and the LC8951 CDC register file. Source: Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf; MegaDrive Wiki, Mega CD Docs: Memory Map, http://md.railgun.works/index.php?title=Mega_CD_Docs%3AMemory_Map (oldid 913); PCM and CDC register names from the same manual, ares md/mcd/cdc.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388); pages fetched 2026-12-24. Scope: every word of the main side registers $A12000-$A1202F (id = address), every word of the sub side registers $FF8000-$FF8068 plus the sub-code buffer, the nine PCM registers of the chip, the address read-back and the wave window, and the sixteen CDC register addresses (read and write names share a row). Reserved ranges ($A1200A on the main side, $FF806A-$FF80FE, $FF8180-$FF81FE) are not rows. Bit layouts are rows of modes.tsv only where relift models the behavior. The Mega Drive's own registers and the 32X are in the genesis folder or out of scope. Sega CD devices exist with tests and no guest uses them yet.
+
+Status read from: 2 dispatch tables in `runtime/guests/segacd/cdc.c`, the dispatch table in `runtime/guests/segacd/pcm.c`; 6 `coverage:` marks.
+
+104 entries: 98 implemented, 3 partial, 3 missing, 0 n/a.
+
+| Group | Entries | Implemented | Partial | Missing | n/a |
+|---|---:|---:|---:|---:|---:|
+| CDD | 12 | 12 | 0 | 0 | 0 |
+| Font conversion | 6 | 6 | 0 | 0 | 0 |
+| Graphics ASIC | 8 | 8 | 0 | 0 | 0 |
+| LC8951 CDC | 16 | 13 | 3 | 0 | 0 |
+| Main side gate array $A12000 | 23 | 22 | 0 | 1 | 0 |
+| RF5C164 PCM | 11 | 11 | 0 | 0 | 0 |
+| Sub side gate array $FF8000 | 26 | 26 | 0 | 0 | 0 |
+| Sub-code | 2 | 0 | 0 | 2 | 0 |
+
 <!-- /docgen:output -->
 
 ### Saturn
@@ -2946,6 +3031,7 @@ Status read from: none.
 | SMPC | 48 | 0 | 0 | 48 | 0 |
 | VDP1 | 11 | 0 | 0 | 11 | 0 |
 | VDP2 | 142 | 0 | 0 | 142 | 0 |
+
 <!-- /docgen:output -->
 
 ### PlayStation 4
@@ -2991,6 +3077,7 @@ Status read from: none.
 |---|---:|---:|---:|---:|---:|
 | freebsd | 380 | 0 | 0 | 380 | 0 |
 | sony | 156 | 0 | 0 | 154 | 2 |
+
 <!-- /docgen:output -->
 
 ### PlayStation 5
@@ -3021,6 +3108,7 @@ Status read from: none.
 |---|---:|---:|---:|---:|---:|
 | freebsd | 542 | 0 | 0 | 321 | 221 |
 | sony | 183 | 0 | 0 | 164 | 19 |
+
 <!-- /docgen:output -->
 
 ### Xbox One
@@ -3056,6 +3144,7 @@ Status read from: none.
 | x86-64.base | 2 | 0 | 0 | 2 | 0 |
 | x86-64.misc | 7 | 0 | 0 | 7 | 0 |
 | x86-64.simd | 10 | 0 | 0 | 10 | 0 |
+
 <!-- /docgen:output -->
 
 ### Xbox Series X and S
@@ -3094,4 +3183,5 @@ Status read from: none.
 | x86-64.base | 2 | 0 | 0 | 2 | 0 |
 | x86-64.misc | 13 | 0 | 0 | 13 | 0 |
 | x86-64.simd | 12 | 0 | 0 | 12 | 0 |
+
 <!-- /docgen:output -->

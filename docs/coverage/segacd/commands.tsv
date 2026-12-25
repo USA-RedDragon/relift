@@ -1,0 +1,39 @@
+# title: Sega CD / Mega-CD CD drive (CDD) commands, requests and status codes
+# source: ares md/mcd/cdd.cpp and cdc.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388), MiSTer megacd.h command list, https://raw.githubusercontent.com/pepasjc/Main_MiSTer/refs/heads/master/support/megacd/megacd.h; command byte positions per the manual, Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf, section 3-6; pages fetched 2026-12-24
+# scope: the thirteen defined values of the first command nibble, the seven request kinds of command 2 (byte 3) and the fifteen status codes of the first status nibble. The reserved command value 5 is not a row. The drive's mechanical behavior (seek time, laser tracking) is not a spec entry. The names follow the MiSTer core's header and ares; Sega's manual documents the registers, not the command set. Sega CD devices exist with tests and no guest uses them yet.
+id	name	group
+cmd:0x0	Idle (NOP)	CDD command
+cmd:0x1	Stop	CDD command
+cmd:0x2	Request (TOC and position reports)	CDD command
+cmd:0x3	Seek and play	CDD command
+cmd:0x4	Seek and pause	CDD command
+cmd:0x6	Pause	CDD command
+cmd:0x7	Play (resume)	CDD command
+cmd:0x8	Fast forward scan	CDD command
+cmd:0x9	Rewind scan	CDD command
+cmd:0xa	Track skip (radial movement)	CDD command
+cmd:0xb	Track cue (seek to a track index)	CDD command
+cmd:0xc	Close the tray	CDD command
+cmd:0xd	Open the tray	CDD command
+req:0x0	Absolute time	CDD request
+req:0x1	Relative time	CDD request
+req:0x2	Current track number	CDD request
+req:0x3	Disc length (lead-out time)	CDD request
+req:0x4	First and last track numbers	CDD request
+req:0x5	Start time of a track	CDD request
+req:0x6	Error information	CDD request
+status:0x0	Stopped	CDD status code
+status:0x1	Playing	CDD status code
+status:0x2	Seeking	CDD status code
+status:0x3	Scanning	CDD status code
+status:0x4	Paused	CDD status code
+status:0x5	Door open	CDD status code
+status:0x6	Checksum error	CDD status code
+status:0x7	Command error	CDD status code
+status:0x8	Functional error	CDD status code
+status:0x9	Reading TOC	CDD status code
+status:0xa	Tracking	CDD status code
+status:0xb	No disc	CDD status code
+status:0xc	Disc end	CDD status code
+status:0xe	Tray moving	CDD status code
+status:0xf	Test	CDD status code

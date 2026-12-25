@@ -50,6 +50,9 @@
     "ares · Mega Drive": {
       "runtime/guests/genesis/NOTICE": "e1cf3546883d3c28b10d77d2e6c75fec6b93d6c0c427ceda586ea944df5225f0"
     },
+    "ares · Mega-CD": {
+      "runtime/guests/segacd/NOTICE": "7ded5d39f78c1eeac8cfe8a1e71b2d1b4807207fb645461c665bdf4bd73a9331"
+    },
     "ares · TLCS-900/H interrupts and micro-DMA": {
       "runtime/cpus/tlcs900h/NOTICE": "131a76380709c95803ea3cb404e3f6f3b006b6e8483a71e63f513c0a8476cdce"
     },

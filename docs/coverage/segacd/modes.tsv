@@ -1,0 +1,90 @@
+# title: Sega CD / Mega-CD modes and behaviors: Word RAM modes, memory map windows, interrupts, the graphics ASIC (stamps, priority), the CDC, CDD, CD-DA and the PCM chip
+# source: Sega Mega-CD Hardware Manual (VER 1.0, 1991/10/14), https://segaretro.org/images/5/51/Mega-CD_Hardware_Manual.pdf; MegaDrive Wiki, Mega CD Docs: Memory Map, http://md.railgun.works/index.php?title=Mega_CD_Docs%3AMemory_Map (oldid 913); ares md/mcd/*.cpp, https://github.com/ares-emulator/ares (commit 0b928930af4cc59ed99e942996f0d3c815379388, for behaviors the manual leaves open); pages fetched 2026-12-24
+# scope: one row per mode, window or behavior of the hardware manual's mapping, register and ASIC chapters: both Word RAM modes and their windows, the PRG-RAM window, backup RAM, the six sub CPU interrupt levels, the timer, stop watch and communication registers, the stamp renderer's sizes, priority modes and rotations, the CDC device destinations, the CDD and CD-DA behaviors and the PCM chip behaviors. Cartridge and boot ROM system modes are rows because they change the main map. CD formats (sector layouts, TOC, sub-code encoding) are not listed: they belong to the disc, not to this hardware. Sega CD devices exist with tests and no guest uses them yet.
+id	name	group
+wram.2m	2M mode: one 256 KiB Word RAM owned by the main or the sub CPU at a time	Word RAM and memory map
+wram.1m	1M mode: two 128 KiB banks, one for each CPU, swapped by RET	Word RAM and memory map
+wram.2m.main	2M mode main window $200000-$23FFFF	Word RAM and memory map
+wram.1m.main	1M mode main window $200000-$21FFFF (bank selected by RET)	Word RAM and memory map
+wram.1m.cellimage	1M mode main window $220000-$23FFFF: the bank as a cell image for VDP DMA (five V-cell layouts)	Word RAM and memory map
+wram.2m.sub	2M mode sub window $080000-$0BFFFF: dot image in 2M mode	Word RAM and memory map
+wram.1m.dotimage	1M mode sub window $080000-$0BFFFF: decode format dot image, one pixel per byte	Word RAM and memory map
+wram.1m.sub	1M mode sub window $0C0000-$0DFFFF: normal format bank	Word RAM and memory map
+wram.handshake.2m	2M mode DMNA (main) and RET (sub) ownership handshake	Word RAM and memory map
+wram.handshake.1m	1M mode DMNA swap request and RET bank swap	Word RAM and memory map
+wram.1m.priority	1M mode dot image writes obey the priority mode (normal, underwrite, overwrite)	Word RAM and memory map
+wram.dma-latch	Word RAM reads during VDP DMA return the previous word (read latch)	Word RAM and memory map
+prg.window	Main side window $020000-$03FFFF onto one 128 KiB bank of the 512 KiB PRG-RAM, open while the sub CPU is halted	Word RAM and memory map
+prg.bank	PRG-RAM bank select, $A12002 bits 6-7	Word RAM and memory map
+prg.protect	PRG-RAM write protect of $0-$1FDFF in $200 units, $A12002 bits 8-15	Word RAM and memory map
+prg.busreq	Sub CPU bus request (SBRQ) and reset (SRES), $A12000 bits 0-1	Word RAM and memory map
+prg.sub	Sub side $000000-$07FFFF PRG-RAM	Word RAM and memory map
+backup.ram	Backup RAM at $FE0000-$FE3FFF, odd bytes only, 8 KiB	Word RAM and memory map
+boot.rom	Boot ROM at main $000000-$01FFFF (128 KiB)	Word RAM and memory map
+main.hint	H-INT level 4 vector at main $000070 overridden by $A12006	Word RAM and memory map
+cart.mode	System mode 1 (cartridge at $000000, boot ROM at $400000) and mode 2	Word RAM and memory map
+irq.1	Sub CPU interrupt level 1: graphics ASIC operation complete	Interrupts, timer and communication
+irq.2	Sub CPU interrupt level 2: software interrupt from the main CPU ($A12000 bit 8)	Interrupts, timer and communication
+irq.3	Sub CPU interrupt level 3: general purpose timer	Interrupts, timer and communication
+irq.4	Sub CPU interrupt level 4: CDD command and status exchange complete	Interrupts, timer and communication
+irq.5	Sub CPU interrupt level 5: CDC decoder, transfer or command	Interrupts, timer and communication
+irq.6	Sub CPU interrupt level 6: sub-code buffer complete	Interrupts, timer and communication
+irq.main2	Main CPU level 2 interrupt from the sub CPU	Interrupts, timer and communication
+irq.mask	Interrupt mask $FF8032 bits 1-6 gate delivery of each level	Interrupts, timer and communication
+timer.int3	General purpose timer: counts down from $FF8030 every 30.72 microseconds and raises INT3	Interrupts, timer and communication
+stopwatch	Stop watch: 12-bit counter, 30.72 microseconds per count, cleared by a write	Interrupts, timer and communication
+comm.flags	Communication flags: CFM (main to sub) and CFS (sub to main)	Interrupts, timer and communication
+comm.words	Communication command and status words, eight each way	Interrupts, timer and communication
+led	Red (access) and green (ready) LEDs, $FF8000 bits 8-9	Interrupts, timer and communication
+periph.reset	Peripheral reset, $FF8000 bit 0	Interrupts, timer and communication
+asic.priority.0	Priority mode 0: mode off: every stamp pixel is written	Graphics ASIC
+asic.priority.1	Priority mode 1: underwrite: a nonzero image pixel is kept	Graphics ASIC
+asic.priority.2	Priority mode 2: overwrite: a zero stamp pixel keeps the image pixel	Graphics ASIC
+asic.priority.3	Priority mode 3: prohibited: the image is left as it was	Graphics ASIC
+asic.stamp.16	16x16 stamps (128 bytes each)	Graphics ASIC
+asic.stamp.32	32x32 stamps (512 bytes each)	Graphics ASIC
+asic.map.1x1	Stamp map of one screen, 256x256 pixels	Graphics ASIC
+asic.map.16x16	Stamp map of 16x16 screens, 4096x4096 pixels	Graphics ASIC
+asic.repeat	Repeat: the stamp map wraps instead of reading outside as zero	Graphics ASIC
+asic.rotate.90	Stamp rotation 90 degrees (map entry RT bit 13)	Graphics ASIC
+asic.rotate.180	Stamp rotation 180 degrees (map entry RT bit 14)	Graphics ASIC
+asic.rotate.270	Stamp rotation 270 degrees (RT bits 13 and 14)	Graphics ASIC
+asic.hflip	Stamp horizontal flip (map entry bit 15)	Graphics ASIC
+asic.trace	Trace vector: per line start and increment, 13.3 and 5.11 fixed point	Graphics ASIC
+asic.image.offset	Image buffer offset within the cell: 0-7 dots horizontally and vertically	Graphics ASIC
+asic.busy	Busy flag of $FF8058 bit 15 while an operation runs; one line takes 5 clocks per dot	Graphics ASIC
+asic.1m-refused	Operations need 2M mode; a trace vector write in 1M mode starts nothing	Graphics ASIC
+font.convert	Font bit pattern converted to 4-bit pixels with the font color	Graphics ASIC
+cdc.dest.2	CDC device destination 2: main CPU reads host data	CDC and CD data path
+cdc.dest.3	CDC device destination 3: sub CPU reads host data	CDC and CD data path
+cdc.dest.4	CDC device destination 4: DMA into the PCM wave RAM	CDC and CD data path
+cdc.dest.5	CDC device destination 5: DMA into PRG-RAM	CDC and CD data path
+cdc.dest.7	CDC device destination 7: DMA into Word RAM (sub side, 2M or 1M)	CDC and CD data path
+cdc.host	CDC host data register, 16 bits, with data set ready and upper byte ready flags	CDC and CD data path
+cdc.decode	CDC header decode: sector address and mode from the disc, valid flag, decoder interrupt	CDC and CD data path
+cdc.write-request	CDC raw sector write into the 16 KiB buffer with the sync header at the tail	CDC and CD data path
+cdc.transfer	CDC data transfer: DACL/DACH source, DBC length, DTRG start, end of transfer	CDC and CD data path
+cdc.status-fifo	CDC status and command byte FIFOs	CDC and CD data path
+cdc.error-correction	CDC P and Q error correction and EDC (the model never sees errors)	CDC and CD data path
+cdc.subheader	CDC mode 2 subheader (HEAD registers with CTRL1 SHDREN)	CDC and CD data path
+cdd.checksum	CDD command and status 4-bit checksum, status code 6 on a bad command	CD drive and audio
+cdd.hostclock	CDD host clock bit of $FF8036 and the interrupt it raises	CD drive and audio
+cdd.data-music	Data or music flag of $FF8036 bit 8	CD drive and audio
+cdd.play	Play, seek and pause with the disc position advancing one sector per tick	CD drive and audio
+cdd.toc	Table of contents read at disc insert and lead-in and lead-out reporting	CD drive and audio
+cdd.tray	Tray open and close with the door status codes	CD drive and audio
+cdd.nodisc	No disc status and the disc insert and eject	CD drive and audio
+cdda.fader	CD-DA fader volume: 10-bit coefficient, unity at $4000, stepping one unit per frame	CD drive and audio
+cdda.deemphasis	CD-DA de-emphasis, 44.1 kHz and 48 kHz filters selected by DEF1 and DEF0	CD drive and audio
+cdda.rate	CD-DA double rate bit of the fader register	CD drive and audio
+cdda.output	CD-DA stereo frames to the audio queue	CD drive and audio
+cdda.mix	Analog CD-DA mixing with the Mega Drive output	CD drive and audio
+subcode.buffer	Sub-code buffer of 98 bytes read into $FF8100 and the level 6 interrupt	CD drive and audio
+subcode.cdg	CD+G graphics from the sub-code channels	CD drive and audio
+pcm.channels	Eight channels summed into a stereo sample every 384 sub CPU clocks	RF5C164 PCM
+pcm.loop	Loop: wave byte $FF returns to the loop address; two $FF in a row silence the channel	RF5C164 PCM
+pcm.bank	Sixteen 4 KiB wave RAM banks in the sub CPU window, selected by WB	RF5C164 PCM
+pcm.dma	Wave RAM filled by CDC DMA	RF5C164 PCM
+pcm.sign	Sign-magnitude wave data, bit 7 positive	RF5C164 PCM
+pcm.limiter	Mixed output clamped to 16 bits and quantized to the chip's DAC step	RF5C164 PCM
+pcm.reset	Chip state saved and restored	RF5C164 PCM

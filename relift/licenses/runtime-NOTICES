@@ -1150,6 +1150,80 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · Mega-CD =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/guests/segacd/NOTICE
+
+Provenance of the Sega CD machine layer (runtime/guests/segacd)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+commit 0b928930af4cc59ed99e942996f0d3c815379388, ISC license (text below).
+The code here is new C11 in relift's catch-up shape; each ported file keeps
+the ISC notice in its header.
+
+asic.c    the graphics ASIC stamp renderer: registers $58-$66, the busy
+          flag, per-line trace vectors (13.3 start, 5.11 steps), stamp map
+          lookup for 16x16 and 32x32 stamps on 1x1 and 16x16 screens, the
+          rotate and flip bits, repeat and clipping, 4bpp cell-image writes
+          into 2M Word RAM, the priority modes, five clocks per dot and the
+          completion interrupt
+                                   md/mcd/gpu.cpp, md/mcd/mcd.hpp,
+                                   md/mcd/io-internal.cpp
+
+pcm.c     the RF5C164 PCM chip: eight channels, 64 KiB wave RAM with the 4 KiB
+          bank window, envelope, pan, step, loop and start registers, the
+          $FF loop marker, sign-magnitude samples, the stereo mix and clamp,
+          the 10-bit DAC step; the MAME rf5c68 core (BSD-3) was read as a
+          second reference and no code was taken from it
+                                   md/mcd/pcm.cpp
+
+gate.c    the gate array: main and sub memory maps, the PRG-RAM window and
+          its bank and write protect, Word RAM in 2M and 1M modes with the
+          RET/DMNA handshake and the 1M cell-image view, backup RAM, the
+          main and sub registers, communication flags and words, the sub
+          interrupt mask and levels, the main IRQ2 request, the timer, the
+          stopwatch and the font expander
+                                   md/mcd/io-external.cpp, io-internal.cpp,
+                                   bus-external.cpp, bus-internal.cpp,
+                                   irq.cpp, timer.cpp, mcd.hpp
+
+cdd.c     the drive MCU: the status and command nibbles and their
+          checksum, HOCK and the 75 Hz level 4 interrupt, the table of
+          contents reports, stop, seek, pause, play, track skip, the seek
+          latency, playback into the CD controller and the DAC
+                                   md/mcd/cdd.cpp, md/mcd/io-internal.cpp,
+                                   md/mcd/mcd.hpp, md/mcd/mcd.cpp,
+                                   nall/cd/session.hpp
+          (fast forward, rewind and the tray are relift's own: ares
+          reports a command error for them)
+
+cdc.c     the LC8951 CD controller: the register file, the 16 KiB
+          buffer, the decoder, the host data ports, DMA to PCM RAM,
+          PRG-RAM and Word RAM, the stopwatch and the level 5 interrupt
+                                   md/mcd/cdc.cpp, md/mcd/cdc-transfer.cpp,
+                                   md/mcd/io-internal.cpp, md/mcd/mcd.hpp
+
+cdda.c    the LC7883 CD-DA DAC: the $FF8034 fader and its ramp
+                                   md/mcd/cdd-dac.cpp,
+                                   md/mcd/io-internal.cpp
+
+ares license (ISC):
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== ares · TLCS-900/H interrupts and micro-DMA =====
 License: ISC
 Link: ares source | https://github.com/ares-emulator/ares

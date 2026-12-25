@@ -1,0 +1,13 @@
+# title: which area of the meter each group of each table of segacd feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+area	kind	table	groups
+Graphics: ASIC	gpu	modes	Graphics ASIC
+Graphics: ASIC	gpu	registers	Graphics ASIC|Font conversion
+Audio: PCM chip	audio	modes	RF5C164 PCM
+Audio: PCM chip	audio	registers	RF5C164 PCM
+CD drive and controller	hardware	modes	CDC and CD data path|CD drive and audio
+CD drive and controller	hardware	registers	CDD|LC8951 CDC|Sub-code
+CD drive and controller	hardware	commands	*
+Hardware: Word RAM, interrupts, timer	hardware	modes	*
+Registers: gate array	registers	registers	*
