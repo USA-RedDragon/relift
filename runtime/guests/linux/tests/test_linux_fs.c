@@ -17,7 +17,10 @@
 #include <fcntl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/uio.h>
 #include <unistd.h>
+#include <errno.h>
 
 enum { IMG = 0x400000, M = 0x401000 };
 
@@ -429,7 +432,18 @@ TEST(rwf_flags_follow_the_kernel)
     CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x200), -L_ENOTSUP);
     CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x40), -L_ENOTSUP);
     CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 1), 7);
-    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 8), 7);
+    int64_t nowait = 7;
+#if defined(__linux__)
+    {
+        char hb[8];
+        struct iovec hv = { hb, sizeof hb };
+        int hf = open("f", O_RDONLY);
+        long hr = syscall(SYS_preadv2, hf, &hv, 1, 0L, 0L, 8);
+        nowait = hr >= 0 ? 7 : -(int64_t)lx_errno(errno);
+        close(hf);
+    }
+#endif
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 8), nowait);
     CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x10), 7);
     CHECK_EQ(S2(c, NR_pipe2, M + 0x300, 0), 0);
     int32_t pp[2];
@@ -520,5 +534,139 @@ TEST(openat2_checks_open_how_and_resolves_with_its_flags)
     put_how(H, L_O_RDONLY, 0, 0);
     CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "nofile"), H, 24), -L_ENOENT);
     CHECK_EQ(S4(c, NR_openat2, 999, str(P, "f"), H, 24), -L_EBADF);
+}
+static void two_pipes(rl_ctx *c, int32_t p[2], int32_t q[2])
+{
+    CHECK_EQ(S2(c, NR_pipe2, M + 0xe00, 0), 0);
+    CHECK_EQ(S2(c, NR_pipe2, M + 0xe08, 0), 0);
+    memcpy(p, at(M + 0xe00), 8);
+    memcpy(q, at(M + 0xe08), 8);
+}
+
+TEST(splice_moves_bytes_between_a_pipe_and_a_file_with_the_kernels_checks)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), ro = gopen(c, "f", L_O_RDONLY);
+    int64_t g = gopen(c, "g", L_O_RDWR | L_O_CREAT);
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    uint64_t off = 2;
+    memcpy(at(M), &off, 8);
+    CHECK_EQ(sys6(c, NR_splice, f, M, p[1], 0, 4, 0), 4);
+    memcpy(&off, at(M), 8);
+    CHECK_EQ(off, 6);
+    CHECK_EQ(sys(c, NR_lseek, f, 0, 1, 0, 0), 0);
+    off = 0;
+    memcpy(at(M + 8), &off, 8);
+    CHECK_EQ(sys6(c, NR_splice, p[0], 0, g, M + 8, 10, 0), 4);
+    memcpy(&off, at(M + 8), 8);
+    CHECK_EQ(off, 4);
+    CHECK_EQ(sys(c, NR_pread64, g, M + 0x100, 8, 0, 0), 4);
+    CHECK(memcmp(at(M + 0x100), "2345", 4) == 0);
+    CHECK_EQ(sys6(c, NR_splice, f, 0, g, 0, 4, 0), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_splice, p[0], M, g, 0, 4, 0), -L_ESPIPE);
+    CHECK_EQ(sys6(c, NR_splice, f, 0, p[1], 0, 4, 0x100), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_splice, 999, 0, p[1], 0, 4, 0), -L_EBADF);
+    CHECK_EQ(sys6(c, NR_splice, p[0], 0, ro, 0, 4, 0), -L_EBADF);
+    off = (uint64_t)-1;
+    memcpy(at(M), &off, 8);
+    CHECK_EQ(sys6(c, NR_splice, f, M, p[1], 0, 4, 0), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_splice, f, 0, p[1], 0, 0, 0), 0);
+    CHECK_EQ(sys6(c, NR_splice, p[0], 0, g, 0, 4, 2), -L_EAGAIN);
+    CHECK_EQ(sys6(c, NR_splice, p[0], 0, p[1], 0, 4, 0), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_splice, f, 0, p[1], 0, 5, 0), 5);
+    CHECK_EQ(sys6(c, NR_splice, p[0], 0, q[1], 0, 5, 0), 5);
+    CHECK_EQ(sys(c, NR_read, q[0], M + 0x200, 64, 0, 0), 5);
+    CHECK(memcmp(at(M + 0x200), "01234", 5) == 0);
+}
+
+TEST(tee_copies_a_pipe_without_taking_its_bytes_and_vmsplice_copies_buffers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR);
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    CHECK_EQ(sys(c, NR_write, p[1], str(M + 0x100, "01234"), 5, 0, 0), 5);
+    CHECK_EQ(S4(c, NR_tee, p[0], q[1], 3, 0), 3);
+    CHECK_EQ(sys(c, NR_read, q[0], M + 0x200, 64, 0, 0), 3);
+    CHECK(memcmp(at(M + 0x200), "012", 3) == 0);
+    CHECK_EQ(sys(c, NR_read, p[0], M + 0x200, 64, 0, 0), 5);
+    CHECK(memcmp(at(M + 0x200), "01234", 5) == 0);
+    CHECK_EQ(S4(c, NR_tee, f, q[1], 3, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_tee, p[0], p[1], 3, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_tee, p[0], q[1], 3, 0x100), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_tee, p[0], q[1], 3, 2), -L_EAGAIN);
+    CHECK_EQ(S4(c, NR_tee, p[0], q[1], 0, 0), 0);
+    str(M + 0x300, "ab");
+    str(M + 0x310, "cde");
+    put_iov(M + 0x400, M + 0x300, 2, M + 0x310, 3);
+    CHECK_EQ(S4(c, NR_vmsplice, p[1], M + 0x400, 2, 0), 5);
+    CHECK_EQ(sys(c, NR_read, p[0], M + 0x500, 64, 0, 0), 5);
+    CHECK(memcmp(at(M + 0x500), "abcde", 5) == 0);
+    CHECK_EQ(sys(c, NR_write, p[1], str(M + 0x600, "XYZ"), 3, 0, 0), 3);
+    put_iov(M + 0x440, M + 0x700, 1, M + 0x710, 3);
+    CHECK_EQ(S4(c, NR_vmsplice, p[0], M + 0x440, 2, 0), 3);
+    CHECK_EQ(*at(M + 0x700), 'X');
+    CHECK(memcmp(at(M + 0x710), "YZ", 2) == 0);
+    CHECK_EQ(S4(c, NR_vmsplice, f, M + 0x400, 2, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_vmsplice, p[1], M + 0x400, 2, 0x100), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_vmsplice, p[1], M + 0x400, 1025, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_vmsplice, p[1], M + 0x400, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_vmsplice, 999, M + 0x400, 2, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_vmsplice, p[0], M + 0x440, 1, 2), -L_EAGAIN);
+}
+
+TEST(copy_file_range_copies_between_offsets_and_positions)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), ro = gopen(c, "f", L_O_RDONLY), wo = gopen(c, "f", L_O_WRONLY);
+    int64_t h = gopen(c, "h", L_O_RDWR | L_O_CREAT);
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    uint64_t in = 1, out = 3;
+    memcpy(at(M), &in, 8);
+    memcpy(at(M + 8), &out, 8);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, M, h, M + 8, 4, 0), 4);
+    memcpy(&in, at(M), 8);
+    memcpy(&out, at(M + 8), 8);
+    CHECK_EQ(in, 5);
+    CHECK_EQ(out, 7);
+    CHECK_EQ(sys(c, NR_pread64, h, M + 0x100, 8, 0, 0), 7);
+    CHECK(memcmp(at(M + 0x100), "\0\0\0" "1234", 7) == 0);
+    CHECK_EQ(sys(c, NR_lseek, f, 6, 0, 0, 0), 6);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, h, 0, 100, 0), 4);
+    CHECK_EQ(sys(c, NR_lseek, f, 0, 1, 0, 0), 10);
+    CHECK_EQ(sys(c, NR_lseek, h, 0, 1, 0, 0), 4);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, h, 0, 100, 0), 0);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, h, 0, 4, 1), -L_EINVAL);
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    CHECK_EQ(sys6(c, NR_copy_file_range, p[0], 0, h, 0, 4, 0), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, ro, 0, 4, 0), -L_EBADF);
+    CHECK_EQ(sys6(c, NR_copy_file_range, wo, 0, h, 0, 4, 0), -L_EBADF);
+    CHECK_EQ(sys6(c, NR_copy_file_range, dd, 0, h, 0, 4, 0), -L_EISDIR);
+    in = 0;
+    out = 2;
+    memcpy(at(M), &in, 8);
+    memcpy(at(M + 8), &out, 8);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, M, f, M + 8, 4, 0), -L_EINVAL);
+    out = 20;
+    memcpy(at(M + 8), &out, 8);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, M, f, M + 8, 4, 0), 4);
+    in = (uint64_t)-1;
+    memcpy(at(M), &in, 8);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, M, h, 0, 4, 0), -L_EOVERFLOW);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, h, 0, 0, 0), 0);
+    CHECK_EQ(sys6(c, NR_copy_file_range, 999, 0, h, 0, 4, 0), -L_EBADF);
+    int64_t ap = gopen(c, "h", L_O_WRONLY | L_O_APPEND);
+    CHECK_EQ(sys6(c, NR_copy_file_range, f, 0, ap, 0, 4, 0), -L_EBADF);
 }
 #endif

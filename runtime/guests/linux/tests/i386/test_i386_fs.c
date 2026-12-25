@@ -395,3 +395,32 @@ TEST(i386_preadv_takes_a_split_offset_and_openat2_a_32_bit_dirfd)
     CHECK(S4(c, I386_openat2, CWD, M, M + 0x300, 24) >= 3);
     CHECK_EQ(S4(c, I386_openat2, (uint32_t)-5, str(M + 0x400, "f"), M + 0x300, 24), -L_EBADF);
 }
+
+TEST(i386_splice_tee_vmsplice_and_copy_file_range_take_64_bit_offsets_by_pointer)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t f = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK_EQ(S3(c, I386_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    CHECK_EQ(S1(c, I386_pipe, M + 0x80), 0);
+    uint32_t p[2];
+    memcpy(p, at(M + 0x80), 8);
+    uint64_t off = 3;
+    memcpy(at(M + 0x90), &off, 8);
+    CHECK_EQ(sys(c, I386_splice, f, M + 0x90, p[1], 0, 4), 4);
+    memcpy(&off, at(M + 0x90), 8);
+    CHECK_EQ(off, 7);
+    CHECK_EQ(S3(c, I386_read, p[0], M + 0x100, 8), 4);
+    CHECK(memcmp(at(M + 0x100), "3456", 4) == 0);
+    uint32_t v[2] = { M + 0x40, 2 };
+    memcpy(at(M + 0x200), v, 8);
+    CHECK_EQ(S4(c, I386_vmsplice, p[1], M + 0x200, 1, 0), 2);
+    CHECK_EQ(S4(c, I386_tee, p[0], p[1], 2, 0), -L_EINVAL);
+    int64_t g = sys(c, I386_open, str(M + 0x300, "g"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    uint64_t in = 8;
+    memcpy(at(M + 0x310), &in, 8);
+    CHECK_EQ(sys(c, I386_copy_file_range, f, M + 0x310, g, 0, 100), 2);
+    memcpy(&in, at(M + 0x310), 8);
+    CHECK_EQ(in, 10);
+}

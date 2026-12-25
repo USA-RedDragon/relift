@@ -409,3 +409,27 @@ TEST(x64_preadv_family_and_openat2_take_the_x86_open_flags)
     CHECK(S4(c, X64_openat2, CWD, str(M + 0x400, "dd"), M + 0x300, 24) >= 3);
     CHECK_EQ(S4(c, X64_openat2, CWD, str(M + 0x400, "f"), M + 0x300, 24), -L_ENOTDIR);
 }
+
+TEST(x64_splice_tee_vmsplice_and_copy_file_range_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t f = S2(c, X64_creat, str(M, "f"), 0644);
+    CHECK_EQ(S3(c, X64_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    int64_t r = sys(c, X64_open, M, L_O_RDONLY, 0, 0, 0, 0);
+    CHECK_EQ(S1(c, X64_pipe, M + 0x80), 0);
+    CHECK_EQ(S1(c, X64_pipe, M + 0x88), 0);
+    int32_t p[4];
+    memcpy(p, at(M + 0x80), 16);
+    CHECK_EQ(sys(c, X64_splice, r, 0, p[1], 0, 4, 0), 4);
+    CHECK_EQ(S4(c, X64_tee, p[0], p[3], 2, 0), 2);
+    CHECK_EQ(S3(c, X64_read, p[2], M + 0x100, 8), 2);
+    CHECK_EQ(S3(c, X64_read, p[0], M + 0x100, 8), 4);
+    uint64_t v[2] = { M + 0x40, 3 };
+    memcpy(at(M + 0x200), v, 16);
+    CHECK_EQ(S4(c, X64_vmsplice, p[1], M + 0x200, 1, 0), 3);
+    int64_t g = S2(c, X64_creat, str(M + 0x300, "g"), 0644);
+    CHECK_EQ(sys(c, X64_copy_file_range, r, 0, g, 0, 100, 0), 6);
+    CHECK_EQ(sys(c, X64_copy_file_range, r, 0, g, 0, 4, 1), -L_EINVAL);
+}

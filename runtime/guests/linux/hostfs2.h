@@ -68,4 +68,7 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
 /** @brief The host path of host descriptor fd, for walking a path from it: its length, or -errno. */
 int64_t hio_fd_path(int fd, char *buf, size_t cap);
 
+/** @brief tee(2) between pipe host descriptors in and out after the caller's checks and waits: bytes copied, which stay in the input, or -errno. in_writer is a host descriptor of the input pipe's write end the process holds, or -1; a host that cannot read a pipe without taking the bytes needs it to put them back. */
+int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags);
+
 #endif

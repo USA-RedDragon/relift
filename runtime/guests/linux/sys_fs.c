@@ -14,6 +14,7 @@
 #include "compat.h"
 #include "gorder.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -873,9 +874,418 @@ int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flag
 
 static int64_t sys_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return lx_openat2(c, mem, a, NULL); }
 
+enum {
+    SPLICE_NONBLOCK = 2,
+    SPLICE_ALL = 0xf,
+    PIPE_CHUNK = 65536,
+    MAX_RW = 0x7ffff000,
+};
+
+/** @brief What a guest descriptor is for the splice calls: its host descriptor, S_IF type and access mode (L_O_ACCMODE bits, -1 for a program file, which reads only). */
+typedef struct sp_end {
+    int h;
+    int64_t type;
+    int64_t acc;
+    bool append;
+    bool nonblock;
+} sp_end;
+
+/** @brief Fills e for guest descriptor fd: 0, or -EBADF when it is not open. */
+static int64_t sp_end_of(int fd, sp_end *e)
+{
+    e->h = lx_host_fd(fd);
+    if (e->h < 0)
+        return lx_virt_fd(fd) || lx_vdir_fd(fd) ? -L_EINVAL : -L_EBADF;
+    e->type = fd_type(e->h);
+    if (e->type < 0)
+        return e->type;
+    int64_t fl = hio_get_status_flags(e->h);
+    if (fl < 0)
+        return fl;
+    e->acc = fl & O_ACCESS;
+    e->append = (fl & L_O_APPEND) != 0;
+    e->nonblock = (fl & L_O_NONBLOCK) != 0;
+    return 0;
+}
+
+static bool readable(const sp_end *e) { return e->acc != L_O_WRONLY; }
+
+static bool writable(const sp_end *e) { return e->acc != L_O_RDONLY; }
+
+/** @brief Waits until host descriptor h is ready for events, or at once with nonblock: 0, -EAGAIN or -ERESTARTSYS. */
+static int64_t sp_wait(int h, uint32_t events, bool nonblock)
+{
+    for (;;) {
+        int64_t r = hio_poll(h, events, 0);
+        if (r < 0)
+            return r;
+        if (r & (events | L_POLLHUP | L_POLLERR))
+            return 0;
+        if (nonblock)
+            return -L_EAGAIN;
+        if (lx_wait(h, events, -1) == -L_EINTR)
+            return -L_ERESTARTSYS;
+    }
+}
+
+/** @brief Reads up to n bytes from e at *off (NULL for its position) into buf, waiting as a pipe or socket read would: bytes or -errno. */
+static int64_t sp_read(const sp_end *e, uint8_t *buf, uint64_t n, int64_t *off, bool nonblock)
+{
+    if (e->type == L_S_IFIFO || e->type == L_S_IFSOCK) {
+        int64_t w = sp_wait(e->h, L_POLLIN, nonblock || e->nonblock);
+        if (w < 0)
+            return w;
+        return hio_read(e->h, buf, n);
+    }
+    int64_t r = off ? hio_pread(e->h, buf, n, (uint64_t)*off) : hio_read(e->h, buf, n);
+    if (r > 0 && off)
+        *off += r;
+    return r;
+}
+
+/** @brief Writes n bytes of buf to e at *off (NULL for its position), as a pipe or socket write would: bytes or -errno. */
+static int64_t sp_write(int fd, const sp_end *e, const uint8_t *buf, uint64_t n, int64_t *off, bool nonblock)
+{
+    if (e->type == L_S_IFIFO || e->type == L_S_IFSOCK) {
+        if (nonblock || e->nonblock) {
+            int64_t w = sp_wait(e->h, L_POLLOUT, true);
+            if (w < 0)
+                return w;
+            return hio_write(e->h, buf, n);
+        }
+        return lx_fd_write(fd, buf, n);
+    }
+    int64_t r = off ? hio_pwrite(e->h, buf, n, (uint64_t)*off) : hio_write(e->h, buf, n);
+    if (r > 0 && off)
+        *off += r;
+    return r;
+}
+
+static bool same_file(int a, int b);
+
+/** @brief Moves up to len bytes from in to out through a buffer, one pipe's worth at most when either side is a pipe: bytes or -errno. */
+static int64_t sp_move(const sp_end *in, int64_t *off_in, int out_fd, const sp_end *out, int64_t *off_out, uint64_t len, bool nonblock)
+{
+    if (len > PIPE_CHUNK)
+        len = PIPE_CHUNK;
+    uint8_t *buf = malloc((size_t)len);
+    if (!buf)
+        return -L_ENOMEM;
+    if (out->type == L_S_IFIFO && !nonblock && !out->nonblock) {
+        int64_t w = sp_wait(out->h, L_POLLOUT, false);
+        if (w < 0) {
+            free(buf);
+            return w;
+        }
+    } else if (out->type == L_S_IFIFO) {
+        int64_t w = sp_wait(out->h, L_POLLOUT, true);
+        if (w < 0) {
+            free(buf);
+            return w;
+        }
+    }
+    int64_t r = sp_read(in, buf, len, off_in, nonblock);
+    if (r > 0) {
+        int64_t w = sp_write(out_fd, out, buf, (uint64_t)r, off_out, nonblock);
+        if (w >= 0 && w < r && in->type != L_S_IFIFO && in->type != L_S_IFSOCK) {
+            if (off_in)
+                *off_in -= r - w;
+            else
+                hio_lseek(in->h, w - r, 1);
+        }
+        r = w;
+    }
+    free(buf);
+    return r;
+}
+
+/** @brief Whether host descriptors a and b are the same file (the two ends of one pipe are). */
+static bool same_file(int a, int b)
+{
+    l_stat x, y;
+    return hio_fstat(a, &x) == 0 && hio_fstat(b, &y) == 0 && x.st_dev == y.st_dev && x.st_ino == y.st_ino;
+}
+
+/** @brief Reads an optional loff_t at addr into *v: 0, or -EFAULT. */
+static int64_t get_off(uint64_t addr, int64_t *v)
+{
+    if (!addr)
+        return 0;
+    return lx_get_u64(addr, (uint64_t *)v) ? 0 : -L_EFAULT;
+}
+
+enum { PIPES_KEPT = 256 };
+
+/** @brief The host descriptors of the pipes the guest made, read end and write end, so tee can find an input's write end on hosts whose two pipe ends are different files. */
+static int pipes[PIPES_KEPT][2];
+static int pipes_n;
+static lx_mutex pipes_lock = LX_MUTEX_INIT;
+
+void lx_pipe_made(int r, int w)
+{
+    lx_mutex_lock(&pipes_lock);
+    int slot = -1;
+    for (int i = 0; i < pipes_n; i++) {
+        if (pipes[i][0] == r || pipes[i][0] == w || pipes[i][1] == r || pipes[i][1] == w)
+            pipes[i][0] = pipes[i][1] = -1;
+        if (pipes[i][0] < 0 && slot < 0)
+            slot = i;
+    }
+    if (slot < 0 && pipes_n < PIPES_KEPT)
+        slot = pipes_n++;
+    if (slot >= 0) {
+        pipes[slot][0] = r;
+        pipes[slot][1] = w;
+    }
+    lx_mutex_unlock(&pipes_lock);
+}
+
+/** @brief Whether host descriptors a and b are ends of the same pipe: the same file, or the two ends of a pipe the guest made. */
+static bool same_pipe(int a, int b)
+{
+    if (same_file(a, b))
+        return true;
+    bool hit = false;
+    lx_mutex_lock(&pipes_lock);
+    for (int i = 0; i < pipes_n && !hit; i++)
+        hit = (pipes[i][0] == a && pipes[i][1] == b) || (pipes[i][0] == b && pipes[i][1] == a);
+    lx_mutex_unlock(&pipes_lock);
+    return hit;
+}
+
+/** @brief The host write end of the pipe whose read end is host descriptor r, if the guest made it and still holds it, or -1. */
+static int pipe_writer(int r)
+{
+    int w = -1;
+    lx_mutex_lock(&pipes_lock);
+    for (int i = 0; i < pipes_n && w < 0; i++)
+        if (pipes[i][0] == r)
+            w = pipes[i][1];
+    lx_mutex_unlock(&pipes_lock);
+    if (w < 0)
+        return -1;
+    for (int fd = 0; fd < LX_MAX_FDS; fd++)
+        if (lx_host_fd(fd) == w)
+            return w;
+    return -1;
+}
+
+/** @brief splice(2), checked in the kernel's order (do_splice): then a pipe end feeds a file or socket, or the reverse, through a buffer. */
+static int64_t sys_splice(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    int in_fd = (int)a[0], out_fd = (int)a[2];
+    uint64_t len = a[4];
+    uint32_t flags = (uint32_t)a[5];
+    if (!len)
+        return 0;
+    if (flags & ~(uint32_t)SPLICE_ALL)
+        return -L_EINVAL;
+    sp_end in, out;
+    int64_t rc = sp_end_of(in_fd, &in);
+    if (rc == -L_EINVAL)
+        rc = -L_EBADF;
+    if (rc == 0)
+        rc = sp_end_of(out_fd, &out);
+    if (rc < 0)
+        return rc == -L_EINVAL ? -L_EBADF : rc;
+    if (!readable(&in) || !writable(&out))
+        return -L_EBADF;
+    bool ip = in.type == L_S_IFIFO, op = out.type == L_S_IFIFO, nb = (flags & SPLICE_NONBLOCK) != 0;
+    int64_t oin = 0, oout = 0;
+    if (ip && op) {
+        if (a[1] || a[3])
+            return -L_ESPIPE;
+        if (in_fd == out_fd || same_pipe(in.h, out.h))
+            return -L_EINVAL;
+        return sp_move(&in, NULL, out_fd, &out, NULL, len, nb);
+    }
+    if (ip) {
+        if (a[1])
+            return -L_ESPIPE;
+        if (a[3]) {
+            if (out.type != L_S_IFREG && out.type != L_S_IFBLK)
+                return -L_EINVAL;
+            if ((rc = get_off(a[3], &oout)) < 0)
+                return rc;
+            if (oout < 0)
+                return -L_EINVAL;
+        }
+        if (out.append)
+            return -L_EINVAL;
+        int64_t r = sp_move(&in, NULL, out_fd, &out, a[3] ? &oout : NULL, len, nb);
+        if (a[3] && r >= 0 && !lx_put_u64(a[3], (uint64_t)oout))
+            return -L_EFAULT;
+        return r;
+    }
+    if (op) {
+        if (a[3])
+            return -L_ESPIPE;
+        if (a[1]) {
+            if (in.type != L_S_IFREG && in.type != L_S_IFBLK)
+                return -L_EINVAL;
+            if ((rc = get_off(a[1], &oin)) < 0)
+                return rc;
+            if (oin < 0)
+                return -L_EINVAL;
+        }
+        if (in.type == L_S_IFDIR)
+            return -L_EISDIR;
+        int64_t r = sp_move(&in, a[1] ? &oin : NULL, out_fd, &out, NULL, len, nb);
+        if (a[1] && r >= 0 && !lx_put_u64(a[1], (uint64_t)oin))
+            return -L_EFAULT;
+        return r;
+    }
+    return -L_EINVAL;
+}
+
+/** @brief tee(2): both ends pipes and not the same pipe; the bytes stay in the input. Linux and Android hosts run the host's tee, Windows peeks the pipe, and macOS reads the bytes out and puts them back through the process's write end of the input. */
+static int64_t sys_tee(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint64_t len = a[2];
+    uint32_t flags = (uint32_t)a[3];
+    if (flags & ~(uint32_t)SPLICE_ALL)
+        return -L_EINVAL;
+    if (!len)
+        return 0;
+    sp_end in, out;
+    int64_t rc = sp_end_of((int)a[0], &in);
+    if (rc == 0)
+        rc = sp_end_of((int)a[1], &out);
+    if (rc < 0)
+        return rc == -L_EINVAL ? -L_EBADF : rc;
+    if (!readable(&in) || !writable(&out))
+        return -L_EBADF;
+    if (in.type != L_S_IFIFO || out.type != L_S_IFIFO || same_pipe(in.h, out.h))
+        return -L_EINVAL;
+    bool nb = (flags & SPLICE_NONBLOCK) != 0;
+    int64_t w = sp_wait(in.h, L_POLLIN, nb);
+    if (w < 0)
+        return w;
+    w = sp_wait(out.h, L_POLLOUT, nb);
+    if (w < 0)
+        return w;
+    int writer = pipe_writer(in.h);
+    for (int fd = 0; fd < LX_MAX_FDS && writer < 0; fd++) {
+        int h = lx_host_fd(fd);
+        sp_end e;
+        if (h >= 0 && h != in.h && sp_end_of(fd, &e) == 0 && e.type == L_S_IFIFO && writable(&e) && same_file(h, in.h))
+            writer = h;
+    }
+    return hio_tee(in.h, out.h, writer, len > MAX_RW ? MAX_RW : len, flags);
+}
+
+/** @brief vmsplice(2): the guest's buffers into a pipe's write end or out of its read end, copied as the kernel copies them. */
+static int64_t sys_vmsplice(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    uint32_t flags = (uint32_t)a[3];
+    if (flags & ~(uint32_t)SPLICE_ALL)
+        return -L_EINVAL;
+    sp_end e;
+    int64_t rc = sp_end_of((int)a[0], &e);
+    if (rc < 0)
+        return -L_EBADF;
+    uint64_t v[1024][2], total;
+    bool to_pipe = writable(&e);
+    rc = lx_iov_get(a[1], a[2], v, &total, to_pipe ? RL_VM_R : RL_VM_W);
+    if (rc < 0)
+        return rc;
+    if (!total)
+        return 0;
+    if (e.type != L_S_IFIFO)
+        return -L_EBADF;
+    if (flags & SPLICE_NONBLOCK) {
+        int64_t w = sp_wait(e.h, to_pipe ? L_POLLOUT : L_POLLIN, true);
+        if (w < 0)
+            return w;
+    }
+    return lx_dispatch(c, mem, to_pipe ? NR_writev : NR_readv, (uint64_t[6]){ a[0], a[1], a[2], 0, 0, 0 });
+}
+
+/** @brief copy_file_range(2), checked as vfs_copy_file_range checks: then copied through a buffer from the input's offset to the output's, either the given ones (updated) or the file positions. */
+static int64_t sys_copy_file_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    sp_end in, out;
+    int64_t rc = sp_end_of((int)a[0], &in);
+    if (rc == 0)
+        rc = sp_end_of((int)a[2], &out);
+    if (rc < 0)
+        return rc == -L_EINVAL ? -L_EBADF : rc;
+    int64_t oin = 0, oout = 0;
+    if ((rc = get_off(a[1], &oin)) < 0 || (rc = get_off(a[3], &oout)) < 0)
+        return rc;
+    if (a[5])
+        return -L_EINVAL;
+    if (in.type == L_S_IFDIR || out.type == L_S_IFDIR)
+        return -L_EISDIR;
+    if (in.type != L_S_IFREG || out.type != L_S_IFREG)
+        return -L_EINVAL;
+    if (!readable(&in) || !writable(&out) || out.append)
+        return -L_EBADF;
+    if (!a[1] && (oin = hio_lseek(in.h, 0, 1)) < 0)
+        return oin;
+    if (!a[3] && (oout = hio_lseek(out.h, 0, 1)) < 0)
+        return oout;
+    uint64_t len = a[4];
+    if ((uint64_t)oin + len < (uint64_t)oin || (uint64_t)oout + len < (uint64_t)oout)
+        return -L_EOVERFLOW;
+    if (len > MAX_RW)
+        len = MAX_RW;
+    l_stat si, so;
+    if ((rc = hio_fstat(in.h, &si)) < 0 || (rc = hio_fstat(out.h, &so)) < 0)
+        return rc;
+    if (oin < 0 || oout < 0)
+        return -L_EINVAL;
+    if (si.st_dev == so.st_dev && si.st_ino == so.st_ino && oin + (int64_t)len > oout && oout + (int64_t)len > oin)
+        return -L_EINVAL;
+    if (!len)
+        return 0;
+    uint8_t *buf = malloc(PIPE_CHUNK);
+    if (!buf)
+        return -L_ENOMEM;
+    uint64_t done = 0;
+    rc = 0;
+    while (done < len) {
+        uint64_t n = len - done < PIPE_CHUNK ? len - done : PIPE_CHUNK;
+        int64_t r = hio_pread(in.h, buf, n, (uint64_t)(oin + (int64_t)done));
+        if (r <= 0) {
+            rc = r;
+            break;
+        }
+        int64_t w = hio_pwrite(out.h, buf, (uint64_t)r, (uint64_t)(oout + (int64_t)done));
+        if (w <= 0) {
+            rc = w;
+            break;
+        }
+        done += (uint64_t)w;
+        if (w < r)
+            break;
+    }
+    free(buf);
+    if (done) {
+        oin += (int64_t)done;
+        oout += (int64_t)done;
+        if (a[1] ? !lx_put_u64(a[1], (uint64_t)oin) : hio_lseek(in.h, oin, 0) < 0)
+            return a[1] ? -L_EFAULT : (int64_t)done;
+        if (a[3] ? !lx_put_u64(a[3], (uint64_t)oout) : hio_lseek(out.h, oout, 0) < 0)
+            return a[3] ? -L_EFAULT : (int64_t)done;
+        return (int64_t)done;
+    }
+    return rc;
+}
+
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
     switch (nr) {
+    case NR_splice: return sys_splice;
+    case NR_tee: return sys_tee;
+    case NR_vmsplice: return sys_vmsplice;
+    case NR_copy_file_range: return sys_copy_file_range;
     case NR_preadv: return sys_preadv;
     case NR_pwritev: return sys_pwritev;
     case NR_preadv2: return sys_preadv2;

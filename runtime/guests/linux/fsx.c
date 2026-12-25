@@ -422,7 +422,11 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_pwritev:
     case NR_preadv2:
     case NR_pwritev2:
-    case NR_openat2: return lx_sys_fs_call(nr);
+    case NR_openat2:
+    case NR_splice:
+    case NR_tee:
+    case NR_vmsplice:
+    case NR_copy_file_range: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

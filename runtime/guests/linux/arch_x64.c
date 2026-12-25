@@ -782,6 +782,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_preadv2: id = NR_preadv2; break;
     case X64_pwritev2: id = NR_pwritev2; break;
     case X64_openat2: return lx_io_call(openat2_x86, c, mem, a);
+    case X64_splice:
+        id = NR_splice;
+        break;
+    case X64_tee: id = NR_tee; break;
+    case X64_vmsplice: id = NR_vmsplice; break;
+    case X64_copy_file_range: id = NR_copy_file_range; break;
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

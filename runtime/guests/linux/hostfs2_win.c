@@ -304,4 +304,18 @@ int64_t hio_fd_path(int fd, char *buf, size_t cap)
     return len - 1;
 }
 
+/** @brief tee by PeekNamedPipe, which reads an anonymous pipe's bytes without taking them. */
+int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
+{
+    (void)in_writer;
+    (void)flags;
+    static char buf[65536];
+    DWORD want = len < sizeof buf ? (DWORD)len : (DWORD)sizeof buf, got = 0, avail = 0;
+    if (!PeekNamedPipe(handle_of(in), buf, want, &got, &avail, NULL))
+        return win_error();
+    if (!got)
+        return 0;
+    return hio_write(out, buf, got);
+}
+
 #endif

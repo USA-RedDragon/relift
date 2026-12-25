@@ -169,6 +169,13 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
     return r < 0 ? fail() : r;
 }
 
+int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
+{
+    (void)in_writer;
+    ssize_t r = tee(in, out, (size_t)len, (unsigned)flags | SPLICE_F_NONBLOCK);
+    return r < 0 ? fail() : r;
+}
+
 int64_t hio_fd_path(int fd, char *buf, size_t cap)
 {
     char link[64];
@@ -365,6 +372,45 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
     if (write && done > 0 && (flags & (RWF_DSYNC_ | RWF_SYNC_)))
         fsync(fd);
     return done ? done : rc;
+}
+
+/**
+ * @brief tee without a host tee: what the input pipe holds is read out,
+ * the first len bytes copied to the output and everything put back in its
+ * order through the process's own write end of the input. Another writer
+ * of the input in that moment could put its bytes between; with no write
+ * end to put them back through, nothing is taken and the answer is EINVAL.
+ */
+int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
+{
+    (void)flags;
+    if (in_writer < 0)
+        return -L_EINVAL;
+    enum { CAP = 65536 };
+    static char buf[CAP];
+    int fl = fcntl(in, F_GETFL);
+    if (fl < 0)
+        return fail();
+    fcntl(in, F_SETFL, fl | O_NONBLOCK);
+    size_t have = 0;
+    for (ssize_t r; have < CAP && (r = read(in, buf + have, CAP - have)) > 0;)
+        have += (size_t)r;
+    fcntl(in, F_SETFL, fl);
+    if (!have)
+        return 0;
+    size_t want = len < have ? (size_t)len : have;
+    int ofl = fcntl(out, F_GETFL);
+    fcntl(out, F_SETFL, ofl | O_NONBLOCK);
+    ssize_t w = write(out, buf, want);
+    int64_t rc = w < 0 ? fail() : w;
+    fcntl(out, F_SETFL, ofl);
+    for (size_t put = 0; put < have;) {
+        ssize_t r = write(in_writer, buf + put, have - put);
+        if (r <= 0)
+            break;
+        put += (size_t)r;
+    }
+    return rc;
 }
 
 int64_t hio_fd_path(int fd, char *buf, size_t cap)

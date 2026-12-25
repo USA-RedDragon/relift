@@ -24,6 +24,10 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_vmsplice = 75,
+    NR_splice = 76,
+    NR_tee = 77,
+    NR_copy_file_range = 285,
     NR_pwritev = 70,
     NR_preadv2 = 286,
     NR_pwritev2 = 287,
@@ -44,6 +48,10 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_splice = 275,
+    X64_tee = 276,
+    X64_vmsplice = 278,
+    X64_copy_file_range = 326,
     X64_pwritev = 296,
     X64_preadv2 = 327,
     X64_pwritev2 = 328,
@@ -102,6 +110,10 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_splice = 313,
+    I386_tee = 315,
+    I386_vmsplice = 316,
+    I386_copy_file_range = 377,
     I386_pwritev = 334,
     I386_preadv2 = 378,
     I386_pwritev2 = 379,
@@ -195,6 +207,9 @@ int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flag
 
 /** @brief openat(2) of a path already in host memory, run as openat runs (under lx_big, outside any I/O scope), so it may be called from a handler lx_io_call runs: the descriptor or -errno. */
 int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode);
+
+/** @brief Notes that the guest made a pipe with host read end r and write end w (fs.c's pipe2 calls it). */
+void lx_pipe_made(int r, int w);
 
 /** @brief The handler of a file system call of sys_fs.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fs_call(uint32_t nr);

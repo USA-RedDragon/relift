@@ -1561,6 +1561,7 @@ static int64_t sys_pipe2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
         return w;
     }
+    lx_pipe_made(p[0], p[1]);
     uint32_t fds[2] = { (uint32_t)r, (uint32_t)w };
     if (!lx_put_u32s(a[0], fds, 2)) {
         sys_close(NULL, NULL, (uint64_t[6]){ (uint64_t)r });
