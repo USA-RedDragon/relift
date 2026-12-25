@@ -1,0 +1,135 @@
+# title: Pokémon Mini I/O registers $2000-$20FF by chip, with the interrupt sources and the timer behaviours they drive
+# source: pokemon-mini.net, The Hardware Registers, https://www.pokemon-mini.net/documentation/registers/ and pm-dev-docs PM_Registers, Timers, PM_IRQs, 256Hz_Timer, PM_Second_Counter, PM_Audio (github.com/pokemon-mini/pm-dev-docs, commit f35f0c6023795ce8b508a452720ebb17e1a57b07; retrieved 2026-12-25; facts only)
+# scope: Every register the documentation lists, every interrupt source $03-$1F and the counting rules of the timers. PRC, LCD, audio, keys, I/O port (EEPROM, IR, rumble) and the unknown registers are later devices: listed, not yet handled.
+id	name	group
+reg:0x00	SYS_CTRL1: startup contrast, cartridge and LCD I/O enable (latch)	System control
+reg:0x01	SYS_CTRL2: RAM vector, interrupt abort, cartridge interrupts, power-on reset, cartridge type (latch)	System control
+reg:0x02	SYS_CTRL3: cartridge power, suspend, RTC valid (latch)	System control
+reg:0x08	SEC_CTRL: second counter enable and reset	RTC
+reg:0x09	SEC_CNT_LO: seconds, bits 7-0	RTC
+reg:0x0A	SEC_CNT_MID: seconds, bits 15-8	RTC
+reg:0x0B	SEC_CNT_HI: seconds, bits 23-16	RTC
+reg:0x18	TMR1_SCALE: enable and prescale of the high and low halves	Timer clocks
+reg:0x19	TMR1_ENA_OSC: oscillator 1 and 2 enables, timer 1 oscillator select	Timer clocks
+reg:0x1A	TMR2_SCALE: enable and prescale of the high and low halves	Timer clocks
+reg:0x1B	TMR2_OSC: oscillator select of the high and low halves	Timer clocks
+reg:0x1C	TMR3_SCALE: enable and prescale of the high and low halves	Timer clocks
+reg:0x1D	TMR3_OSC: oscillator select of the high and low halves	Timer clocks
+osc1.prescale	Oscillator 1 prescaler: CPU clock / 2, 8, 32, 64, 128, 256, 1024, 4096	Timer clocks
+osc2.prescale	Oscillator 2 prescaler: 32768 Hz / 1 to 128	Timer clocks
+reg:0x20	IRQ_PRI1: priority of groups $03-$04, $05-$06, $07-$08, $09-$0A	Interrupt controller
+reg:0x21	IRQ_PRI2: priority of groups $0B-$0E, $13-$14, $15-$1C, $1D-$1F	Interrupt controller
+reg:0x22	IRQ_PRI3: priority of group $0F-$10	Interrupt controller
+reg:0x23	IRQ_ENA1: enables of $03-$0A	Interrupt controller
+reg:0x24	IRQ_ENA2: enables of $0B-$0E, $13, $14	Interrupt controller
+reg:0x25	IRQ_ENA3: enables of $15-$1C	Interrupt controller
+reg:0x26	IRQ_ENA4: enables of $0F, $10, $1D-$1F and two unknown bits	Interrupt controller
+reg:0x27	IRQ_ACT1: flags of $03-$0A, write 1 to clear	Interrupt controller
+reg:0x28	IRQ_ACT2: flags of $0B-$0E, $13, $14	Interrupt controller
+reg:0x29	IRQ_ACT3: flags of $15-$1C	Interrupt controller
+reg:0x2A	IRQ_ACT4: flags of $0F, $10, $1D-$1F and two unknown bits	Interrupt controller
+irq.priority	Request of highest group priority, lower source number first; priority 0 disables a group	Interrupt controller
+irq.level	Request level 1-3 to the S1C88, taken above I1 I0	Interrupt controller
+irq:0x03	Source $03: PRC copy complete	Interrupt sources
+irq:0x04	Source $04: PRC frame divider overflow	Interrupt sources
+irq:0x05	Source $05: Timer 2 high underflow	Interrupt sources
+irq:0x06	Source $06: Timer 2 low underflow (8-bit)	Interrupt sources
+irq:0x07	Source $07: Timer 1 high underflow	Interrupt sources
+irq:0x08	Source $08: Timer 1 low underflow (8-bit)	Interrupt sources
+irq:0x09	Source $09: Timer 3 underflow	Interrupt sources
+irq:0x0A	Source $0A: Timer 3 pivot	Interrupt sources
+irq:0x0B	Source $0B: 32 Hz	Interrupt sources
+irq:0x0C	Source $0C: 8 Hz	Interrupt sources
+irq:0x0D	Source $0D: 2 Hz	Interrupt sources
+irq:0x0E	Source $0E: 1 Hz	Interrupt sources
+irq:0x0F	Source $0F: IR receiver	Interrupt sources
+irq:0x10	Source $10: Shock sensor	Interrupt sources
+irq:0x13	Source $13: Cartridge ejected	Interrupt sources
+irq:0x14	Source $14: Cartridge interrupt	Interrupt sources
+irq:0x15	Source $15: Power key	Interrupt sources
+irq:0x16	Source $16: Right key	Interrupt sources
+irq:0x17	Source $17: Left key	Interrupt sources
+irq:0x18	Source $18: Down key	Interrupt sources
+irq:0x19	Source $19: Up key	Interrupt sources
+irq:0x1A	Source $1A: C key	Interrupt sources
+irq:0x1B	Source $1B: B key	Interrupt sources
+irq:0x1C	Source $1C: A key	Interrupt sources
+irq:0x1D	Source $1D: Unknown $1D	Interrupt sources
+irq:0x1E	Source $1E: Unknown $1E	Interrupt sources
+irq:0x1F	Source $1F: Unknown $1F	Interrupt sources
+reg:0x30	TMR1_CTRL_L: 16-bit mode, enable, reset (low half)	Timer 1
+reg:0x31	TMR1_CTRL_H: enable, reset (high half)	Timer 1
+reg:0x32	TMR1_PRE_L: preset, low	Timer 1
+reg:0x33	TMR1_PRE_H: preset, high	Timer 1
+reg:0x34	TMR1_PVT_L: pivot, low (stored)	Timer 1
+reg:0x35	TMR1_PVT_H: pivot, high (stored)	Timer 1
+reg:0x36	TMR1_CNT_L: count, low	Timer 1
+reg:0x37	TMR1_CNT_H: count, high	Timer 1
+timer1.mode8	Two 8-bit counters, period preset + 1 ticks each	Timer 1
+timer1.mode16	One 16-bit counter clocked by the low half's settings	Timer 1
+reg:0x38	TMR2_CTRL_L: 16-bit mode, enable, reset (low half)	Timer 2
+reg:0x39	TMR2_CTRL_H: enable, reset (high half)	Timer 2
+reg:0x3A	TMR2_PRE_L: preset, low	Timer 2
+reg:0x3B	TMR2_PRE_H: preset, high	Timer 2
+reg:0x3C	TMR2_PVT_L: pivot, low (stored)	Timer 2
+reg:0x3D	TMR2_PVT_H: pivot, high (stored)	Timer 2
+reg:0x3E	TMR2_CNT_L: count, low	Timer 2
+reg:0x3F	TMR2_CNT_H: count, high	Timer 2
+timer2.mode8	Two 8-bit counters, period preset + 1 ticks each	Timer 2
+timer2.mode16	One 16-bit counter clocked by the low half's settings	Timer 2
+reg:0x48	TMR3_CTRL_L: 16-bit mode, enable, reset (low half)	Timer 3
+reg:0x49	TMR3_CTRL_H: enable, reset (high half)	Timer 3
+reg:0x4A	TMR3_PRE_L: preset, low	Timer 3
+reg:0x4B	TMR3_PRE_H: preset, high	Timer 3
+reg:0x4C	TMR3_PVT_L: pivot, low (compare)	Timer 3
+reg:0x4D	TMR3_PVT_H: pivot, high (compare)	Timer 3
+reg:0x4E	TMR3_CNT_L: count, low	Timer 3
+reg:0x4F	TMR3_CNT_H: count, high	Timer 3
+timer3.mode8	Two 8-bit counters, period preset + 1 ticks each	Timer 3
+timer3.mode16	One 16-bit counter clocked by the low half's settings	Timer 3
+timer3.pivot	Pivot interrupt when the count goes from above the pivot to at or below it	Timer 3
+reg:0x40	TMR256_CTRL: 256 Hz timer enable and reset	256 Hz timer
+reg:0x41	TMR256_CNT: 256 Hz count	256 Hz timer
+reg:0x10	SYS_BATT: battery sensor	Power and keys
+reg:0x44	Unknown $44	Unknown registers
+reg:0x45	Unknown $45	Unknown registers
+reg:0x46	Unknown $46	Unknown registers
+reg:0x47	Unknown $47	Unknown registers
+reg:0x50	Unknown $50 (power management)	Unknown registers
+reg:0x51	Unknown $51 (power management)	Unknown registers
+reg:0x52	KEY_PAD: keys, active low	Power and keys
+reg:0x53	CART_BUS: cartridge bus	Power and keys
+reg:0x54	Unknown $54	Unknown registers
+reg:0x55	Unknown $55	Unknown registers
+reg:0x60	IO_DIR: I/O port direction (IR, rumble, EEPROM)	I/O port
+reg:0x61	IO_DATA: I/O port data	I/O port
+reg:0x62	Unknown $62	Unknown registers
+reg:0x70	AUD_CTRL: audio control	Audio registers
+reg:0x71	AUD_VOL: audio volume, cartridge power	Audio registers
+reg:0x80	PRC_MODE	PRC registers
+reg:0x81	PRC_RATE	PRC registers
+reg:0x82	PRC_MAP_LO	PRC registers
+reg:0x83	PRC_MAP_MID	PRC registers
+reg:0x84	PRC_MAP_HI	PRC registers
+reg:0x85	PRC_SCROLL_Y	PRC registers
+reg:0x86	PRC_SCROLL_X	PRC registers
+reg:0x87	PRC_SPR_LO	PRC registers
+reg:0x88	PRC_SPR_MID	PRC registers
+reg:0x89	PRC_SPR_HI	PRC registers
+reg:0x8A	PRC_CNT	PRC registers
+reg:0x8B	Unknown $8B (reads 0)	PRC registers
+reg:0x8C	Unknown $8C (reads 0)	PRC registers
+reg:0x8D	Unknown $8D (reads 0)	PRC registers
+reg:0x8E	Unknown $8E (reads 0)	PRC registers
+reg:0x8F	Unknown $8F (reads 0)	PRC registers
+reg:0xF0	Unknown $F0 (reads 0)	Unknown registers
+reg:0xF1	Unknown $F1 (reads 0)	Unknown registers
+reg:0xF2	Unknown $F2 (reads 0)	Unknown registers
+reg:0xF3	Unknown $F3 (reads 0)	Unknown registers
+reg:0xF4	Unknown $F4 (reads 0)	Unknown registers
+reg:0xF5	Unknown $F5 (reads 0)	Unknown registers
+reg:0xF6	Unknown $F6 (reads 0)	Unknown registers
+reg:0xF7	Unknown $F7 (reads 0)	Unknown registers
+reg:0xFE	LCD_CTRL: LCD controller command	LCD registers
+reg:0xFF	LCD_DATA: LCD controller data	LCD registers
+open-bus	Every other address of $2000-$20FF reads the last byte on the bus	System control
