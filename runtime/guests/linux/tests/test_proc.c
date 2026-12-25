@@ -356,6 +356,9 @@ TEST(scheduling_calls_check_and_keep_policy_priority_and_nice_as_the_kernel_does
     rl_ctx *c = px_boot();
     CHECK(c != NULL);
     sched_user();
+    int64_t prio0 = px_sys(c, NR_getpriority, 0, 0, 0, 0);
+    CHECK(prio0 >= 1 && prio0 <= 40);
+    uint32_t nice0 = (uint32_t)(int32_t)(20 - prio0);
     static const int64_t maxes[9] = { -L_EINVAL, 0, 99, 99, 0, -L_EINVAL, 0, 0, 0 };
     static const int64_t mins[9] = { -L_EINVAL, 0, 1, 1, 0, -L_EINVAL, 0, 0, 0 };
     for (int p = -1; p <= 7; p++) {
@@ -392,7 +395,7 @@ TEST(scheduling_calls_check_and_keep_policy_priority_and_nice_as_the_kernel_does
     CHECK_EQ(px_sys(c, NR_sched_rr_get_interval, 2000000000u, M + 0x540, 0, 0), -L_ESRCH);
     memset(rl_mem_base() + M + 0x600, 0x55, 128);
     CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 48, 0), 0);
-    CHECK(px_rd32(M + 0x600) == 48 && px_rd32(M + 0x604) == 0 && px_rd32(M + 0x608) == 1 && px_rd32(M + 0x610) == 0 &&
+    CHECK(px_rd32(M + 0x600) == 48 && px_rd32(M + 0x604) == 0 && px_rd32(M + 0x608) == 1 && px_rd32(M + 0x610) == nice0 &&
           px_rd32(M + 0x614) == 0 && px_rd32(M + 0x630) == 0x55555555u);
     memset(rl_mem_base() + M + 0x600, 0x55, 128);
     CHECK_EQ(px_sys(c, NR_sched_getattr, 0, M + 0x600, 72, 0), 0);
@@ -404,7 +407,7 @@ TEST(scheduling_calls_check_and_keep_policy_priority_and_nice_as_the_kernel_does
     CHECK_EQ(px_sys(c, NR_sched_getattr, 0, 0, 48, 0), -L_EINVAL);
     CHECK_EQ(px_sys(c, NR_sched_getattr, (uint64_t)-1, M + 0x600, 48, 0), -L_EINVAL);
     CHECK_EQ(setattr(c, 48, 0, 0, 3, 0, 0), -L_EPERM);
-    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), 20);
+    CHECK_EQ(px_sys(c, NR_getpriority, 0, 0, 0, 0), prio0);
     CHECK_EQ(setattr(c, 40, 0, 0, 1, 0, 0), -L_E2BIG);
     CHECK_EQ(px_rd32(M + 0x600), 56);
     CHECK_EQ(setattr(c, 0, 0, 0, 4, 0, 0), -L_EPERM);

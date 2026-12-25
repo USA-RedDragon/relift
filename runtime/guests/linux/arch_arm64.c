@@ -6,6 +6,8 @@
  * and a 39-bit guest address space.
  */
 #include "arch.h"
+#include "sys_proc.h"
+#include <relift/arm64/pac.h>
 #include "gorder.h"
 #include "arm64.h"
 #include "gdbstub.h"
@@ -221,4 +223,75 @@ int rl_rtcode_trap(rl_ctx *c, uint8_t *mem, uint32_t code, uint64_t pc, uint64_t
     if (code & RL_TRAP_BRK)
         return rl_brk(c, mem, code & ~(uint32_t)RL_TRAP_BRK);
     return rl_svc(c, mem, code);
+}
+
+enum { PR_PAC_RESET_KEYS_ = 54, PR_SET_TAGGED_ADDR_CTRL_ = 55, PR_GET_TAGGED_ADDR_CTRL_ = 56, PR_PAC_SET_ENABLED_KEYS_ = 60, PR_PAC_GET_ENABLED_KEYS_ = 61 };
+
+static bool pac_addr(void) { return lx.prog && (lx.prog->hwcap >> 30 & 1); }
+
+static bool pac_generic(void) { return lx.prog && (lx.prog->hwcap >> 31 & 1); }
+
+static int64_t pac_reset(uint64_t keys)
+{
+    if (!pac_addr() && !pac_generic())
+        return -L_EINVAL;
+    if (keys & ~0x1full)
+        return -L_EINVAL;
+    if (!keys)
+        keys = 0x1f;
+    lx_mutex_lock(&lx_big);
+    int live = lx.live;
+    lx_mutex_unlock(&lx_big);
+    if (live > 1) {
+        rl_report_unknown(0x4c5850414352ull, "linux", "PR_PAC_RESET_KEYS with %d threads: the keys are the process's, so they are kept", live);
+        return 0;
+    }
+    for (int k = 0; k < 5; k++)
+        if (keys >> k & 1) {
+            uint64_t v[2];
+            if (!rl_host_random(v, sizeof v))
+                return -L_EINVAL;
+            rl_pac_keys[2 * k] = v[0];
+            rl_pac_keys[2 * k + 1] = v[1];
+        }
+    return 0;
+}
+
+int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
+{
+    lx_px *px = lx_px_of(lx_cur());
+    switch (option) {
+    case PR_PAC_RESET_KEYS_:
+        if (a[2] || a[3] || a[4])
+            return -L_EINVAL;
+        return pac_reset(a[1]);
+    case PR_PAC_SET_ENABLED_KEYS_: {
+        if (a[3] || a[4] || !pac_addr())
+            return -L_EINVAL;
+        uint64_t keys = a[1], enabled = a[2];
+        if ((keys & ~0xfull) || (enabled & ~keys))
+            return -L_EINVAL;
+        uint8_t off = (uint8_t)((px->pac_disabled & ~keys) | (keys & ~enabled));
+        if (off) {
+            rl_report_unknown(0x4c5850414345ull, "linux", "PR_PAC_SET_ENABLED_KEYS disabling keys 0x%x: the lifted code authenticates with every key", off);
+            return -L_EINVAL;
+        }
+        px->pac_disabled = 0;
+        return 0;
+    }
+    case PR_PAC_GET_ENABLED_KEYS_:
+        if (a[1] || a[2] || a[3] || a[4] || !pac_addr())
+            return -L_EINVAL;
+        return 0xf & ~px->pac_disabled;
+    case PR_SET_TAGGED_ADDR_CTRL_:
+        if (a[2] || a[3] || a[4] || (a[1] & ~1ull))
+            return -L_EINVAL;
+        px->tagged = (uint8_t)a[1];
+        return 0;
+    case PR_GET_TAGGED_ADDR_CTRL_:
+        if (a[1] || a[2] || a[3] || a[4])
+            return -L_EINVAL;
+        return px->tagged;
+    default: return -L_EINVAL;
+    }
 }

@@ -202,3 +202,17 @@ TEST(i386_olduname_and_oldolduname_fill_five_fields_of_65_and_9_bytes)
     CHECK(strcmp(b, "Linux") == 0 && strcmp(b + 18, "6.1.0-re") == 0 && strcmp(b + 36, "i686") == 0);
     CHECK_EQ((uint8_t)b[45], 0x55);
 }
+
+TEST(i386_arch_prctl_flock_and_mseal_reach_their_calls)
+{
+    rl_ctx *c = sg_boot();
+    CHECK(c != NULL);
+    CHECK_EQ(sg_sys(c, I386_arch_prctl, 0x1011, 0, 0), 1);
+    CHECK_EQ(sg_sys(c, I386_arch_prctl, 0x1012, 1, 0), 0);
+    CHECK_EQ(sg_sys(c, I386_arch_prctl, 0x1012, 0, 0), -L_ENODEV);
+    CHECK_EQ(sg_sys(c, I386_arch_prctl, 0x1002, 0, 0), -L_EINVAL);
+    CHECK_EQ(sg_sys(c, I386_flock, 99, 2, 0), -L_EBADF);
+    CHECK_EQ(sg_sys(c, I386_mseal, 0x08049001, 0x1000, 0), -L_EINVAL);
+    CHECK_EQ(sg_sys(c, 172, 25, GM, 0), 0);
+    CHECK_EQ(sg_rd32(GM), 1u);
+}

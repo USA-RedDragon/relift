@@ -361,7 +361,8 @@ TEST(prctl_keeps_dumpable_and_no_new_privs_and_reads_the_bounding_set)
     CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), -L_EINVAL);
     CHECK_EQ(sys(c, NR_prctl, L_PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, NR_prctl, L_PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0, 0), 1);
-    CHECK_EQ(sys(c, NR_prctl, 0x53564d41, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_prctl, 0x53564d41, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_prctl, 79, 0, 0, 0, 0, 0), -L_EINVAL);
 }
 
 TEST(host_errno_values_map_to_linux_values)

@@ -606,6 +606,18 @@ static int64_t openat2_x86(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_openat2(c, mem, b, open_flags);
 }
 
+enum { I386_ARCH_GET_CPUID = 0x1011, I386_ARCH_SET_CPUID = 0x1012 };
+
+/** @brief arch_prctl of a 32-bit program: the CPUID-faulting query and setting; the segment-base codes are the 64-bit ABI's (EINVAL). */
+static int64_t i386_arch_prctl(uint64_t code, uint64_t arg)
+{
+    switch ((uint32_t)code) {
+    case I386_ARCH_GET_CPUID: return 1;
+    case I386_ARCH_SET_CPUID: return (uint32_t)arg == 1 ? 0 : -L_ENODEV;
+    default: return -L_EINVAL;
+    }
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];
@@ -1002,6 +1014,9 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_nice: id = NR_nice; break;
     case I386_waitid: id = NR_waitid; break;
     case I386_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case I386_flock: id = NR_flock; break;
+    case I386_mseal: id = NR_mseal; break;
+    case I386_arch_prctl: return i386_arch_prctl(a[0], a[1]);
     case I386_unshare: id = NR_unshare; break;
     case I386_setns: id = NR_setns; break;
     case I386_kcmp: id = NR_kcmp; break;
@@ -1378,4 +1393,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     /* coverage:end */
     return lx_dispatch(c, mem, id, b);
+}
+
+enum { PR_GET_TSC_ = 25, PR_SET_TSC_ = 26 };
+
+int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
+{
+    lx_px *px = lx_px_of(lx_cur());
+    switch (option) {
+    case PR_GET_TSC_: return lx_put_u32(a[1], px->tsc ? px->tsc : 1) ? 0 : -L_EFAULT;
+    case PR_SET_TSC_:
+        if (a[1] != 1 && a[1] != 2)
+            return -L_EINVAL;
+        px->tsc = (uint8_t)a[1];
+        return 0;
+    default: return -L_EINVAL;
+    }
 }

@@ -40,6 +40,15 @@ enum {
     TOP_RESERVE = 1u << 20
 };
 
+static uint64_t g_auxv[24][2];
+static size_t g_auxv_n;
+
+size_t lx_auxv(const uint64_t **pairs)
+{
+    *pairs = &g_auxv[0][0];
+    return g_auxv_n;
+}
+
 static uint32_t vm_perm_of(uint32_t p)
 {
     switch (p) {
@@ -245,6 +254,8 @@ static int build_stack(rl_ctx *c, const rl_linux_program *p, int argc, char **ar
     aux[aux_n][0] = L_AT_NULL;
     aux[aux_n][1] = 0;
     aux_n++;
+    memcpy(g_auxv, aux, aux_n * sizeof aux[0]);
+    g_auxv_n = aux_n;
     uint64_t words = 1 + (uint64_t)argc + 1 + (uint64_t)envn + 1 + aux_n * 2;
     sp -= words * lx_arch_word;
     sp &= ~15ull;
@@ -327,6 +338,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
         f = lx_clone_px_call(nr);
     if (!f)
         f = lx_ns_call(nr);
+    if (!f)
+        f = lx_prctl_call(nr);
     if (!f)
         f = lx_proc_call(nr);
     if (!f)

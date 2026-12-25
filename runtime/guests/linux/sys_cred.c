@@ -107,6 +107,7 @@ void lx_px_clone(lx_thread *child, lx_thread *parent)
     child->px = *lx_px_of(parent);
     child->px.robust_head = 0;
     child->px.robust_len = 0;
+    lx_prctl_clone(&child->px);
     lx_sched_clone(&child->px);
     groups_ref(child->px.cred.groups);
 }
@@ -135,8 +136,10 @@ void lx_cred_seed(const uint32_t uid[3], const uint32_t gid[3], const uint32_t *
 /** @brief cap_emulate_setxuid: what a change of the user ids does to the capabilities. */
 static void fix_setuid(lx_cred *n, const lx_cred *o)
 {
+    if (o->securebits & (1u << 2))
+        return;
     if ((o->uid == 0 || o->euid == 0 || o->suid == 0) && n->uid != 0 && n->euid != 0 && n->suid != 0) {
-        if (!n->keep_caps)
+        if (!(n->securebits & (1u << 4)))
             n->permitted = n->effective = 0;
         n->ambient = 0;
     }

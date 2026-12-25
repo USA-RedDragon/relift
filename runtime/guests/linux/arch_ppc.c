@@ -11,6 +11,7 @@
  */
 #include "abi_ppc.h"
 #include "arch.h"
+#include "sys_proc.h"
 #include "compat.h"
 #include "gorder.h"
 #include "ppc.h"
@@ -685,4 +686,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     default: break;
     }
     return lx_dispatch(c, mem, id, b);
+}
+
+int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
+{
+    (void)option;
+    (void)a;
+    return -L_EINVAL;
 }

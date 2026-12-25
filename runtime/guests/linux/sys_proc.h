@@ -8,6 +8,7 @@
 #define RL_LINUX_SYS_PROC_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /** @brief asm-generic/unistd.h numbers of the calls sys_*.c handle. */
@@ -76,6 +77,7 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_flock = 73,
     X64_unshare = 272,
     X64_setns = 308,
     X64_kcmp = 312,
@@ -141,6 +143,9 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_flock = 143,
+    I386_mseal = 462,
+    I386_arch_prctl = 384,
     I386_unshare = 310,
     I386_setns = 346,
     I386_kcmp = 349,
@@ -205,7 +210,8 @@ typedef struct lx_cred {
     uint32_t uid, euid, suid, fsuid;
     uint32_t gid, egid, sgid, fsgid;
     lx_capset inheritable, permitted, effective, bounding, ambient;
-    bool keep_caps;
+    /** @brief The securebits (SECBIT_*): KEEP_CAPS is bit 4. */
+    uint32_t securebits;
     /** @brief The supplementary groups, sorted. */
     lx_groups *groups;
 } lx_cred;
@@ -233,6 +239,25 @@ typedef struct lx_px {
     bool host_known;
     uint64_t robust_head;
     uint64_t robust_len;
+    /** @brief The thread's name (PR_SET_NAME), once comm_set; the program's file name until then. */
+    char comm[16];
+    bool comm_set;
+    /** @brief PR_SET_PDEATHSIG. */
+    int32_t pdeathsig;
+    /** @brief Timer slack in nanoseconds (0: slack_default, 0 there: 50 us), and the default a 0 restores. */
+    uint64_t slack, slack_default;
+    /** @brief PR_MCE_KILL policy plus 1, 0 for the default. */
+    uint8_t mce;
+    /** @brief Speculation controls (PR_SPEC_*) for store bypass, indirect branch and L1D flush, 0 for the default. */
+    uint8_t spec[3];
+    /** @brief The core-scheduling cookie (PR_SCHED_CORE), 0 for none. */
+    uint64_t core_cookie;
+    /** @brief x86 PR_SET_TSC: 0 or PR_TSC_ENABLE 1, or PR_TSC_SIGSEGV 2. */
+    uint8_t tsc;
+    /** @brief arm64 pointer authentication keys disabled by PR_PAC_SET_ENABLED_KEYS. */
+    uint8_t pac_disabled;
+    /** @brief arm64 PR_SET_TAGGED_ADDR_CTRL. */
+    uint8_t tagged;
 } lx_px;
 
 struct lx_thread;
@@ -258,6 +283,26 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_prctl.c by id (prctl), or NULL. */
+lx_px_fn *lx_prctl_call(uint32_t nr);
+/** @brief The architecture's prctl options (TSC, pointer authentication, tagged addresses), with the arguments widened; -EINVAL for an option it does not have. */
+int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6]);
+/** @brief A new thread's prctl state: its timer slack default is its parent's slack, and it has no parent-death signal. */
+void lx_prctl_clone(lx_px *child);
+/** @brief In a forked child: PR_SET_MDWE without NO_INHERIT and the parent-death signal reset as the kernel resets them. */
+void lx_prctl_fork_child(void);
+/** @brief PR_SET_MDWE's bits: PR_MDWE_REFUSE_EXEC_GAIN 1, PR_MDWE_NO_INHERIT 2. mmap and mprotect refuse a mapping that becomes executable and writable, or newly executable, while bit 0 is set. */
+uint32_t lx_mdwe(void);
+/** @brief PR_TIMER_CREATE_RESTORE_IDS: timer_create takes the id the caller asks for. */
+bool lx_timer_restore_ids(void);
+/** @brief PR_SET_PTRACER: the pid that may trace this process, -1 for any, 0 for the default. */
+int64_t lx_ptracer(void);
+/** @brief The process's no_new_privs bit. */
+bool lx_no_new_privs(void);
+/** @brief Sets no_new_privs (PR_SET_NO_NEW_PRIVS, seccomp). */
+void lx_set_no_new_privs(void);
+/** @brief The program's aux vector as start built it: the number of (type, value) pairs, AT_NULL included, and the pairs. */
+size_t lx_auxv(const uint64_t **pairs);
 /** @brief The handlers of sys_ns.c by id (unshare, setns, kcmp, bpf), or NULL. */
 lx_px_fn *lx_ns_call(uint32_t nr);
 /** @brief The handlers of sys_clone.c by id (clone3), or NULL. */

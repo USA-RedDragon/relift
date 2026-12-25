@@ -122,3 +122,29 @@ TEST(x86_64_credential_and_process_group_numbers_reach_the_shared_calls)
     CHECK_EQ(px_sys(c, X64_getpriority, 9, 0, 0), -L_EINVAL);
     CHECK_EQ(px_sys(c, X64_setpriority, 9, 0, 0), -L_EINVAL);
 }
+
+TEST(x86_64_prctl_has_the_tsc_and_three_speculation_controls_and_flock_reaches_the_shared_call)
+{
+    rl_ctx *c = px_boot();
+    CHECK(c != NULL);
+    memset(rl_mem_base() + PM, 0xee, 8);
+    CHECK_EQ(px_sys(c, 157, 25, PM, 0), 0);
+    CHECK_EQ(px_rd32(PM), 1u);
+    CHECK_EQ(px_sys(c, 157, 26, 3, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, 157, 26, 2, 0), 0);
+    CHECK_EQ(px_sys(c, 157, 25, PM, 0), 0);
+    CHECK_EQ(px_rd32(PM), 2u);
+    CHECK_EQ(px_sys(c, 157, 26, 1, 0), 0);
+    CHECK_EQ(px_sys(c, 157, 25, 16, 0), -L_EFAULT);
+    CHECK_EQ(px_sys(c, 157, 52, 0, 0), 3);
+    CHECK_EQ(px_sys(c, 157, 52, 1, 0), 3);
+    CHECK_EQ(px_sys(c, 157, 52, 2, 0), 8);
+    CHECK_EQ(px_sys(c, 157, 52, 3, 0), -L_ENODEV);
+    CHECK_EQ(px_sys(c, 157, 53, 1, 16), -L_ERANGE);
+    CHECK_EQ(px_sys(c, 157, 53, 2, 2), -L_EPERM);
+    CHECK_EQ(px_sys(c, 157, 53, 1, 4), 0);
+    CHECK_EQ(px_sys(c, 157, 52, 1, 0), 5);
+    CHECK_EQ(px_sys(c, 157, 54, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, 157, 56, 0, 0), -L_EINVAL);
+    CHECK_EQ(px_sys(c, 73, 99, 2, 0), -L_EBADF);
+}

@@ -924,6 +924,7 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_setpriority: id = NR_setpriority; break;
     case X64_waitid: id = NR_waitid; break;
     case X64_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case X64_flock: id = NR_flock; break;
     case X64_unshare: id = NR_unshare; break;
     case X64_setns: id = NR_setns; break;
     case X64_kcmp: id = NR_kcmp; break;
@@ -958,4 +959,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     /* coverage:end */
     return lx_dispatch(c, mem, id, b);
+}
+
+enum { PR_GET_TSC_ = 25, PR_SET_TSC_ = 26 };
+
+int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
+{
+    lx_px *px = lx_px_of(lx_cur());
+    switch (option) {
+    case PR_GET_TSC_: return lx_put_u32(a[1], px->tsc ? px->tsc : 1) ? 0 : -L_EFAULT;
+    case PR_SET_TSC_:
+        if (a[1] != 1 && a[1] != 2)
+            return -L_EINVAL;
+        px->tsc = (uint8_t)a[1];
+        return 0;
+    default: return -L_EINVAL;
+    }
 }
