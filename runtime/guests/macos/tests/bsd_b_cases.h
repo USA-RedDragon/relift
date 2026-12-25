@@ -55,6 +55,16 @@ typedef struct bt_env {
     /** @brief Runs fn(arg) once on a workqueue worker thread (libdispatch's global queue on the Mac, a
      * WQOPS_QUEUE_REQTHREADS worker through relift) and waits until it has run. */
     void (*wq_run)(void (*fn)(void *), void *arg);
+    /** @brief A pipe (sock false) or a connected AF_UNIX stream socket pair (sock true) as two guest descriptors in
+     * fds; 0, or negative when the driver cannot make one. pipe and socketpair belong to the 0-249 calls, so the
+     * driver makes them with the host's own calls. */
+    int (*pair)(bool sock, int64_t fds[2]);
+    /** @brief A child process that sleeps ms milliseconds and exits with code: its pid, negative when none. */
+    int64_t (*child)(int code, int ms);
+    /** @brief Reaps the child pid. */
+    void (*reap)(int64_t pid);
+    /** @brief A Mach trap by its positive number with eight arguments: its return value. */
+    uint64_t (*trap8)(uint32_t nr, const uint64_t a[8]);
 } bt_env;
 
 enum {
@@ -1575,6 +1585,696 @@ static inline void bt_workq_answers(bt_env *e)
                     (long long)want[i]);
             e->failures++;
         }
+}
+
+/** @brief struct kevent_qos_s's fields; bt_kq packs them as struct kevent (32 bytes), kevent64_s (48) or kevent_qos_s
+ * (72). */
+typedef struct bt_kev {
+    uint64_t ident;
+    int16_t filter;
+    uint16_t flags;
+    int32_t qos;
+    uint64_t udata;
+    uint32_t fflags;
+    uint32_t xflags;
+    int64_t data;
+    uint64_t ext[4];
+} bt_kev;
+
+enum {
+    BT_KQ32 = 32,
+    BT_KQ64 = 48,
+    BT_KQQOS = 72,
+    BT_ENXIO = 6,
+    BT_EACCES = 13,
+    BT_EFAULT = 14,
+    BT_ERANGE = 34,
+    BT_EINPROGRESS = 36,
+    BT_EV_ADD = 0x1,
+    BT_EV_DELETE = 0x2,
+    BT_EV_ENABLE = 0x4,
+    BT_EV_DISABLE = 0x8,
+    BT_EV_ONESHOT = 0x10,
+    BT_EV_CLEAR = 0x20,
+    BT_EV_RECEIPT = 0x40,
+    BT_EV_DISPATCH = 0x80,
+    BT_EV_UDATA_SPECIFIC = 0x100,
+    BT_EV_VANISHED = 0x200,
+    BT_EV_ERROR = 0x4000,
+    BT_EV_EOF = 0x8000,
+    BT_EVFILT_READ = -1,
+    BT_EVFILT_WRITE = -2,
+    BT_EVFILT_VNODE = -4,
+    BT_EVFILT_PROC = -5,
+    BT_EVFILT_SIGNAL = -6,
+    BT_EVFILT_TIMER = -7,
+    BT_EVFILT_MACHPORT = -8,
+    BT_EVFILT_USER = -10,
+    BT_NOTE_TRIGGER = 0x01000000,
+    BT_KF_IMMEDIATE = 0x1,
+    BT_KF_ERROR_EVENTS = 0x2,
+};
+
+#define BT_NOTE_EXIT 0x80000000u
+
+/** @brief kevent (BT_KQ32), kevent64 (BT_KQ64) or kevent_qos (BT_KQQOS) on kq with the changes ch and room for nout
+ * events in out; timeout_ns -1 waits for ever, otherwise a timespec of that many nanoseconds (kevent_qos takes none:
+ * it is KEVENT_FLAG_IMMEDIATE or not). The result or the negated errno; the events land in out. */
+static inline int64_t bt_kq(bt_env *e, int size, int64_t kq, const bt_kev *ch, int nch, bt_kev *out, int nout,
+                            uint32_t flags, int64_t timeout_ns)
+{
+    uint8_t buf[72];
+    uint64_t chl = nch > 0 ? e->mem((uint64_t)size * (uint64_t)nch) : 0, evl = nout > 0 ? e->mem((uint64_t)size * (uint64_t)nout) : 0;
+    for (int i = 0; i < nch; i++) {
+        memset(buf, 0, sizeof buf);
+        if (size == BT_KQQOS) {
+            memcpy(buf, &ch[i], 72);
+        } else {
+            memcpy(buf, &ch[i].ident, 8);
+            memcpy(buf + 8, &ch[i].filter, 2);
+            memcpy(buf + 10, &ch[i].flags, 2);
+            memcpy(buf + 12, &ch[i].fflags, 4);
+            memcpy(buf + 16, &ch[i].data, 8);
+            memcpy(buf + 24, &ch[i].udata, 8);
+            if (size == BT_KQ64)
+                memcpy(buf + 32, ch[i].ext, 16);
+        }
+        e->put(chl + (uint64_t)i * (uint64_t)size, buf, (uint64_t)size);
+    }
+    uint64_t ts = 0;
+    if (timeout_ns >= 0) {
+        int64_t t[2] = { timeout_ns / 1000000000, timeout_ns % 1000000000 };
+        ts = e->mem(16);
+        e->put(ts, t, 16);
+    }
+    int64_t rc;
+    if (size == BT_KQ32) {
+        rc = e->sys(363, (uint64_t)kq, chl, (uint64_t)nch, evl, (uint64_t)nout, ts);
+    } else if (size == BT_KQ64) {
+        const uint64_t a[8] = { (uint64_t)kq, chl, (uint64_t)nch, evl, (uint64_t)nout, flags, ts, 0 };
+        rc = e->sys8(369, a);
+    } else {
+        const uint64_t a[8] = { (uint64_t)kq, chl, (uint64_t)nch, evl, (uint64_t)nout, 0, 0, flags };
+        rc = e->sys8(374, a);
+    }
+    for (int i = 0; i < rc && i < nout; i++) {
+        e->get(buf, evl + (uint64_t)i * (uint64_t)size, (uint64_t)size);
+        memset(&out[i], 0, sizeof out[i]);
+        if (size == BT_KQQOS) {
+            memcpy(&out[i], buf, 72);
+        } else {
+            memcpy(&out[i].ident, buf, 8);
+            memcpy(&out[i].filter, buf + 8, 2);
+            memcpy(&out[i].flags, buf + 10, 2);
+            memcpy(&out[i].fflags, buf + 12, 4);
+            memcpy(&out[i].data, buf + 16, 8);
+            memcpy(&out[i].udata, buf + 24, 8);
+            if (size == BT_KQ64)
+                memcpy(out[i].ext, buf + 32, 16);
+        }
+    }
+    return rc;
+}
+
+static inline bt_kev bt_ev(uint64_t ident, int16_t filter, uint16_t flags, uint32_t fflags, int64_t data, uint64_t udata)
+{
+    bt_kev k;
+    memset(&k, 0, sizeof k);
+    k.ident = ident;
+    k.filter = filter;
+    k.flags = flags;
+    k.fflags = fflags;
+    k.data = data;
+    k.udata = udata;
+    return k;
+}
+
+/** @brief One change through kevent with room for four events and a zero timeout: the result; events in out. */
+static inline int64_t bt_kq1(bt_env *e, int64_t kq, bt_kev c, bt_kev *out)
+{
+    return bt_kq(e, BT_KQ32, kq, &c, 1, out, 4, 0, 0);
+}
+
+/** @brief Checks event k against the expected ident, filter, flags, fflags and data. */
+#define BT_KEV(e, k, id, filt, fl, ff, d)                                                                              \
+    do {                                                                                                               \
+        BT_EQ(e, (k).ident, id);                                                                                       \
+        BT_EQ(e, (k).filter, filt);                                                                                    \
+        BT_EQ(e, (k).flags, fl);                                                                                       \
+        BT_EQ(e, (k).fflags, ff);                                                                                      \
+        BT_EQ(e, (k).data, d);                                                                                         \
+    } while (0)
+
+static inline int64_t bt_write(bt_env *e, int64_t fd, const char *s)
+{
+    uint64_t at = bt_str(e, s);
+    return e->sys(4, (uint64_t)fd, at, strlen(s), 0, 0, 0);
+}
+
+/** @brief A kqueue descriptor: its type in fstat, reads and writes refused, the change errors and receipts kevent
+ * writes, read and write readiness of a pipe with xnu's counts and EOF, a file's, knotes dropped with their
+ * descriptor, and the struct layouts and flags of kevent64 and kevent_qos. */
+static inline void bt_kq_calls(bt_env *e)
+{
+    bt_kev o[8];
+    int64_t kq = bt0(e, 362);
+    BT_EXPECT(e, kq >= 3);
+    uint64_t st = e->mem(144);
+    BT_EQ(e, e->sys(339, (uint64_t)kq, st, 0, 0, 0, 0), 0);
+    uint16_t mode = 0;
+    e->get(&mode, st + 4, 2);
+    BT_EQ(e, mode, 010000);
+    uint64_t b = e->mem(16);
+    BT_EQ(e, e->sys(3, (uint64_t)kq, b, 1, 0, 0, 0), -BT_ENXIO);
+    BT_EQ(e, e->sys(4, (uint64_t)kq, b, 1, 0, 0, 0), -BT_ENXIO);
+    int64_t p[2];
+    BT_EQ(e, e->pair(false, p), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0x11), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[1], BT_EVFILT_WRITE, BT_EV_ADD, 0, 0, 0x12), o), 1);
+    BT_KEV(e, o[0], p[1], BT_EVFILT_WRITE, BT_EV_ADD, 0, 16384);
+    BT_EQ(e, o[0].udata, 0x12);
+    BT_EQ(e, bt_write(e, p[1], "hello"), 5);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 2);
+    BT_KEV(e, o[0], p[1], BT_EVFILT_WRITE, BT_EV_ADD, 0, 16379);
+    BT_KEV(e, o[1], p[0], BT_EVFILT_READ, BT_EV_ADD, 0, 5);
+    BT_EQ(e, o[1].udata, 0x11);
+    bt_kev del = bt_ev((uint64_t)p[1], BT_EVFILT_WRITE, BT_EV_DELETE, 0, 0, 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &del, 1, NULL, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &del, 1, NULL, 0, 0, 0), -BT_ENOENT);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &del, 1, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], p[1], BT_EVFILT_WRITE, BT_EV_DELETE | BT_EV_ERROR, 0, BT_ENOENT);
+    bt_kev four[4] = { del, bt_ev(999, BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), bt_ev((uint64_t)p[0], -100, BT_EV_ADD, 0, 0, 0),
+                       bt_ev((uint64_t)p[0], 5, BT_EV_ADD, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, four, 4, o, 8, 0, 0), 4);
+    BT_KEV(e, o[0], p[1], BT_EVFILT_WRITE, BT_EV_DELETE | BT_EV_ERROR, 0, BT_ENOENT);
+    BT_KEV(e, o[1], 999, BT_EVFILT_READ, BT_EV_ADD | BT_EV_ERROR, 0, BT_EBADF);
+    BT_KEV(e, o[2], p[0], -100, BT_EV_ADD | BT_EV_ERROR, 0, BT_EINVAL);
+    BT_KEV(e, o[3], p[0], 5, BT_EV_ADD | BT_EV_ERROR, 0, BT_EINVAL);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, four, 4, o, 2, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_RECEIPT, 0, 0, 0x13), o), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_RECEIPT | BT_EV_ERROR, 0, 0);
+    BT_EQ(e, o[0].udata, 0x13);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_ADD, 0, 5);
+    BT_EQ(e, o[0].udata, 0x13);
+    BT_EQ(e, e->sys(6, (uint64_t)p[1], 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_EOF, 0, 5);
+    BT_EQ(e, e->sys(3, (uint64_t)p[0], b, 5, 0, 0, 0), 5);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_EOF, 0, 0);
+    BT_EQ(e, e->sys(6, (uint64_t)p[0], 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_DELETE, 0, 0, 0), o), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_DELETE | BT_EV_ERROR, 0, BT_ENOENT);
+
+    BT_EQ(e, bt_kq(e, BT_KQ32, (int64_t)p[0], NULL, 0, o, 8, 0, 0), -BT_EBADF);
+    BT_EQ(e, bt_kq(e, BT_KQ32, 500, NULL, 0, o, 8, 0, 0), -BT_EBADF);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 20000000), 0);
+    uint64_t bad = e->mem(16);
+    int64_t tsv[2] = { 0, 2000000000 };
+    e->put(bad, tsv, 16);
+    BT_EQ(e, e->sys(363, (uint64_t)kq, 0, 0, e->mem(32), 1, bad), -BT_EINVAL);
+    tsv[0] = -1;
+    tsv[1] = 0;
+    e->put(bad, tsv, 16);
+    BT_EQ(e, e->sys(363, (uint64_t)kq, 0, 0, e->mem(32), 1, bad), -BT_EINVAL);
+    BT_EQ(e, e->sys(363, (uint64_t)kq, 0, 0, e->mem(32), 1, 8), -BT_EFAULT);
+    BT_EQ(e, e->sys(363, (uint64_t)kq, 8, 1, e->mem(32), 1, 0), -BT_EFAULT);
+    BT_EQ(e, e->sys(363, (uint64_t)kq, 0, (uint64_t)-1, e->mem(32), (uint64_t)-1, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 2, 0, 0), -BT_EINVAL);
+
+    uint64_t path = bt_path(e, "kq-file");
+    int64_t f = e->sys(5, path, BT_O_RDWR | BT_O_CREAT, 0644, 0, 0, 0);
+    BT_EXPECT(e, f >= 0);
+    BT_EQ(e, bt_write(e, f, "0123456789"), 10);
+    BT_EQ(e, e->sys(199, (uint64_t)f, 3, 0, 0, 0, 0), 3);
+    bt_kev rw[2] = { bt_ev((uint64_t)f, BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), bt_ev((uint64_t)f, BT_EVFILT_WRITE, BT_EV_ADD, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, rw, 2, o, 8, 0, 0), 2);
+    BT_KEV(e, o[0], f, BT_EVFILT_READ, BT_EV_ADD, 0, 7);
+    BT_KEV(e, o[1], f, BT_EVFILT_WRITE, BT_EV_ADD, 0, 1);
+    BT_EQ(e, e->sys(199, (uint64_t)f, 0, 2, 0, 0, 0), 10);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], f, BT_EVFILT_WRITE, BT_EV_ADD, 0, 1);
+    bt_kev vn[3] = { bt_ev((uint64_t)f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0x1f, 0, 0),
+                     bt_ev((uint64_t)f, BT_EVFILT_WRITE, BT_EV_DELETE, 0, 0, 0), bt_ev((uint64_t)f, BT_EVFILT_READ, BT_EV_DELETE, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, vn, 3, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_write(e, f, "ab"), 2);
+    BT_EQ(e, e->sys(467, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0600, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0xe, 0);
+    BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0x11, 0);
+    BT_EQ(e, e->sys(6, (uint64_t)f, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), -BT_EBADF);
+
+    int64_t k3 = bt0(e, 362);
+    bt_kev c = bt_ev(7, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 0, 0x1234);
+    c.ext[0] = 0xaaaa;
+    c.ext[1] = 0xbbbb;
+    BT_EQ(e, bt_kq(e, BT_KQ64, k3, &c, 1, o, 2, 0, 0), 1);
+    BT_KEV(e, o[0], 7, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, o[0].udata, 0x1234);
+    BT_EQ(e, o[0].ext[0], 0xaaaa);
+    BT_EQ(e, o[0].ext[1], 0xbbbb);
+    BT_EQ(e, bt_kq(e, BT_KQ64, k3, NULL, 0, o, 2, BT_KF_IMMEDIATE, -1), 1);
+    BT_EQ(e, bt_kq(e, BT_KQ32, k3, NULL, 0, o, 2, 0, 0), -BT_EINVAL);
+    c.ident = 8;
+    c.flags = BT_EV_ADD | BT_EV_RECEIPT;
+    BT_EQ(e, bt_kq(e, BT_KQ64, k3, &c, 1, o, 2, BT_KF_ERROR_EVENTS, 0), 1);
+    BT_EQ(e, o[0].flags, BT_EV_ADD | BT_EV_RECEIPT | BT_EV_ERROR);
+    BT_EQ(e, o[0].data, 0);
+    c.ident = 99;
+    c.flags = BT_EV_DELETE;
+    BT_EQ(e, bt_kq(e, BT_KQ64, k3, &c, 1, o, 2, BT_KF_ERROR_EVENTS, 0), 1);
+    BT_EQ(e, o[0].flags, BT_EV_DELETE | BT_EV_ERROR);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+    BT_EQ(e, bt_kq(e, BT_KQ64, k3, NULL, 0, o, 2, BT_KF_ERROR_EVENTS, 0), 0);
+    BT_EQ(e, e->sys(6, (uint64_t)k3, 0, 0, 0, 0, 0), 0);
+
+    int64_t q = bt0(e, 362);
+    bt_kev qc = bt_ev(1, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 9, 0x55);
+    qc.qos = 0x15ff;
+    qc.xflags = 0x77;
+    qc.ext[0] = 1;
+    qc.ext[1] = 2;
+    qc.ext[2] = 3;
+    qc.ext[3] = 4;
+    BT_EQ(e, bt_kq(e, BT_KQQOS, q, &qc, 1, o, 4, BT_KF_IMMEDIATE, -1), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 9);
+    BT_EQ(e, o[0].qos, 0);
+    BT_EQ(e, o[0].xflags, 0);
+    BT_EQ(e, o[0].udata, 0x55);
+    BT_EQ(e, o[0].ext[0] + o[0].ext[1] * 10 + o[0].ext[2] * 100 + o[0].ext[3] * 1000, 4321);
+    BT_EQ(e, bt_kq(e, BT_KQQOS, q, NULL, 0, o, 4, BT_KF_IMMEDIATE | 0x400, -1), -BT_EINVAL);
+    BT_EQ(e, bt_kq(e, BT_KQQOS, q, NULL, 0, o, 4, BT_KF_IMMEDIATE | 0x20, -1), -BT_EINVAL);
+    BT_EQ(e, bt_kq(e, BT_KQQOS, q, NULL, 0, o, 0, BT_KF_IMMEDIATE | 0x20, -1), 0);
+    uint64_t avail = e->mem(8), dout = e->mem(64);
+    uint64_t sixty4 = 64;
+    e->put(avail, &sixty4, 8);
+    const uint64_t qa[8] = { (uint64_t)q, 0, 0, e->mem(4 * 72), 4, dout, avail, BT_KF_IMMEDIATE };
+    BT_EQ(e, e->sys8(374, qa), 1);
+    uint64_t left = 0;
+    e->get(&left, avail, 8);
+    BT_EQ(e, left, 64);
+    const uint64_t qb[8] = { (uint64_t)q, 0, 0, e->mem(4 * 72), 4, dout, 8, BT_KF_IMMEDIATE };
+    BT_EQ(e, e->sys8(374, qb), -BT_EFAULT);
+    BT_EQ(e, bt_kq(e, BT_KQ64, q, NULL, 0, o, 4, BT_KF_IMMEDIATE, -1), 1);
+    qc.ident = 2;
+    qc.qos = 0x7fffffff;
+    qc.flags = BT_EV_ADD | BT_EV_RECEIPT;
+    BT_EQ(e, bt_kq(e, BT_KQQOS, q, &qc, 1, o, 4, BT_KF_IMMEDIATE, -1), 1);
+    BT_KEV(e, o[0], 2, BT_EVFILT_USER, BT_EV_ADD | BT_EV_RECEIPT | BT_EV_ERROR, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, o[0].qos, 0x7fffffff);
+    BT_EQ(e, o[0].xflags, 0x77);
+    BT_EQ(e, e->sys(6, (uint64_t)q, 0, 0, 0, 0, 0), 0);
+
+    uint64_t guard = e->mem(8), zero = e->mem(8);
+    uint64_t gv = 0x1111;
+    e->put(guard, &gv, 8);
+    BT_EQ(e, e->sys(443, guard, 0, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(443, guard, 1, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(443, guard, 0x10, 0, 0, 0, 0), -BT_EINVAL);
+    BT_EQ(e, e->sys(443, 0, 2, 0, 0, 0, 0), -BT_EFAULT);
+    BT_EQ(e, e->sys(443, zero, 2, 0, 0, 0, 0), -BT_EINVAL);
+    int64_t g1 = e->sys(443, guard, 2, 0, 0, 0, 0), g2 = e->sys(443, guard, 0xe, 0, 0, 0, 0);
+    BT_EXPECT(e, g1 >= 3 && g2 > g1);
+    BT_EQ(e, bt_kq1(e, g1, bt_ev(1, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 0, 0), o), 1);
+    BT_EQ(e, e->sys(6, (uint64_t)g1, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(6, (uint64_t)g2, 0, 0, 0, 0, 0), 0);
+}
+
+/** @brief The filters other than read and write: which ones a kqueue descriptor takes and their errors, EVFILT_USER's
+ * fflags control, EV_DISPATCH, EV_ONESHOT, EV_DISPATCH2's deferred delete, EVFILT_TIMER's units, absolute and
+ * periodic timers, EVFILT_SIGNAL's count, EVFILT_PROC's exit, sockets and nested kqueues. */
+static inline void bt_kq_filters(bt_env *e)
+{
+    bt_kev o[8];
+    int64_t kq = bt0(e, 362), p[2], s[2];
+    BT_EQ(e, e->pair(false, p), 0);
+    BT_EQ(e, e->pair(true, s), 0);
+    uint64_t path = bt_path(e, "kq-filters");
+    int64_t f = e->sys(5, path, BT_O_RDWR | BT_O_CREAT, 0644, 0, 0, 0);
+    int64_t d = e->sys(5, bt_str(e, e->dir), BT_O_RDONLY, 0, 0, 0, 0);
+    static const struct {
+        int which;
+        int16_t filter;
+        uint16_t flags;
+        int64_t err;
+    } errs[] = {
+        { 0, -3, BT_EV_ADD, BT_EPERM },          { 0, -12, BT_EV_ADD, BT_ENOTSUP },
+        { 0, -11, BT_EV_ADD, BT_ENOTSUP },       { 0, -17, BT_EV_ADD, BT_ENOTSUP },
+        { 0, -18, BT_EV_ADD, BT_ENOTSUP },       { 0, -19, BT_EV_ADD, BT_EINVAL },
+        { 1, -13, BT_EV_ADD, BT_EINVAL },        { 1, -16, BT_EV_ADD, BT_EINVAL },
+        { 1, -15, BT_EV_ADD, BT_EINVAL },        { 2, -15, BT_EV_ADD, BT_EINVAL },
+        { 1, BT_EVFILT_VNODE, BT_EV_ADD, BT_EINVAL }, { 3, BT_EVFILT_READ, BT_EV_ADD, BT_EINVAL },
+        { 3, BT_EVFILT_WRITE, BT_EV_ADD, BT_EINVAL }, { 0, -9, BT_EV_DELETE, BT_ENOENT },
+        { 0, BT_EVFILT_USER, BT_EV_VANISHED | BT_EV_ENABLE, BT_EINVAL },
+        { 1, BT_EVFILT_READ, BT_EV_ADD | BT_EV_VANISHED, BT_EINVAL },
+        { 0, BT_EVFILT_USER, BT_EV_ENABLE, BT_ENOENT }, { 0, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DELETE, BT_ENOENT },
+        { 0, BT_EVFILT_USER, 0, BT_ENOENT },     { 0, BT_EVFILT_MACHPORT, BT_EV_ADD, BT_ENOENT },
+    };
+    for (unsigned i = 0; i < sizeof errs / sizeof *errs; i++) {
+        uint64_t id = errs[i].which == 0 ? 0x9903 : errs[i].which == 1 ? (uint64_t)p[0] : errs[i].which == 2 ? (uint64_t)f : (uint64_t)d;
+        int64_t rc = bt_kq1(e, kq, bt_ev(id, errs[i].filter, errs[i].flags, 0, 0, 0), o);
+        uint16_t want = errs[i].flags & (errs[i].flags & BT_EV_DELETE ? ~BT_EV_ADD : 0xffff);
+        if (rc != 1 || o[0].flags != (want | BT_EV_ERROR) || o[0].data != errs[i].err) {
+            fprintf(stderr, "%s:%d: filter case %u (%d 0x%x) is rc %lld flags 0x%x data %lld, want EV_ERROR %lld\n", __FILE__,
+                    __LINE__, i, errs[i].filter, errs[i].flags, (long long)rc, rc == 1 ? o[0].flags : 0,
+                    rc == 1 ? (long long)o[0].data : 0, (long long)errs[i].err);
+            e->failures++;
+        }
+    }
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, -14, BT_EV_ADD, 0, 0, 0), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, -9, BT_EV_ADD, 0, 0, 0), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_VANISHED | BT_EV_DISPATCH | BT_EV_UDATA_SPECIFIC, 0, 0, 5), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_DELETE | BT_EV_UDATA_SPECIFIC, 0, 0, 5), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[1], BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), o), 0);
+
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, BT_EVFILT_USER, BT_EV_ADD, 0xc0000005u, 77, 1), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, BT_EVFILT_USER, 0, BT_NOTE_TRIGGER | 0x80000008u, 99, 2), o), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_USER, BT_EV_ADD, 0xc000000du, 99);
+    BT_EQ(e, o[0].udata, 2);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(2, BT_EVFILT_USER, BT_EV_ADD | BT_EV_CLEAR, BT_NOTE_TRIGGER, 0, 0), o), 2);
+    BT_KEV(e, o[1], 2, BT_EVFILT_USER, BT_EV_ADD | BT_EV_CLEAR, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_EQ(e, o[0].ident, 1);
+    bt_kev dels[2] = { bt_ev(1, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0), bt_ev(2, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, dels, 2, NULL, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(3, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISPATCH, BT_NOTE_TRIGGER, 0, 0), o), 1);
+    BT_KEV(e, o[0], 3, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISPATCH, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(3, BT_EVFILT_USER, BT_EV_ENABLE, 0, 0, 0), o), 1);
+    BT_KEV(e, o[0], 3, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISPATCH, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(4, BT_EVFILT_USER, BT_EV_ADD | BT_EV_ONESHOT, BT_NOTE_TRIGGER, 0, 0), o), 1);
+    BT_KEV(e, o[0], 4, BT_EVFILT_USER, BT_EV_ADD | BT_EV_ONESHOT, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(4, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0), o), 1);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(5, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISABLE, BT_NOTE_TRIGGER, 0, 0), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(5, BT_EVFILT_USER, BT_EV_ENABLE, 0, 0, 0), o), 1);
+    BT_KEV(e, o[0], 5, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISABLE, BT_NOTE_TRIGGER, 0);
+    bt_kev d3[2] = { bt_ev(3, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0), bt_ev(5, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, d3, 2, NULL, 0, 0, 0), 0);
+    uint16_t d2 = BT_EV_DISPATCH | BT_EV_UDATA_SPECIFIC;
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(20, BT_EVFILT_USER, BT_EV_ADD | d2, BT_NOTE_TRIGGER, 0, 5), o), 1);
+    BT_KEV(e, o[0], 20, BT_EVFILT_USER, BT_EV_ADD | d2, BT_NOTE_TRIGGER, 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(20, BT_EVFILT_USER, BT_EV_ENABLE, 0, 0, 5), o), 1);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(20, BT_EVFILT_USER, BT_EV_DELETE | BT_EV_UDATA_SPECIFIC, 0, 0, 5), o), 1);
+    BT_KEV(e, o[0], 20, BT_EVFILT_USER, BT_EV_DELETE | BT_EV_UDATA_SPECIFIC | BT_EV_ERROR, 0, BT_EINPROGRESS);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(20, BT_EVFILT_USER, BT_EV_ENABLE | BT_EV_UDATA_SPECIFIC, 0, 0, 5), o), 1);
+    BT_KEV(e, o[0], 20, BT_EVFILT_USER, d2 | BT_EV_ONESHOT | BT_EV_DELETE, 0, 0);
+    BT_EQ(e, o[0].udata, 5);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(20, BT_EVFILT_USER, BT_EV_ENABLE | BT_EV_UDATA_SPECIFIC, 0, 0, 5), o), 1);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(9, BT_EVFILT_TIMER, BT_EV_ADD, 3, 1, 0), o), 1);
+    BT_KEV(e, o[0], 9, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ERROR, 3, BT_EINVAL);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(9, BT_EVFILT_TIMER, BT_EV_ADD, 0, -5, 0), o), 1);
+    BT_KEV(e, o[0], 9, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_CLEAR, 0, 1);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(9, BT_EVFILT_TIMER, BT_EV_ADD, 0x8, 1000, 0), o), 1);
+    BT_KEV(e, o[0], 9, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ERROR, 0x8, BT_EINVAL);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(10, BT_EVFILT_TIMER, BT_EV_ADD, 0x2, 10000, 5), o), 0);
+    for (int i = 0; i < 60; i++)
+        e->nap();
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_EQ(e, o[0].flags, BT_EV_ADD | BT_EV_CLEAR);
+    BT_EXPECT(e, o[0].data >= 4);
+    bt_kev td[2] = { bt_ev(10, BT_EVFILT_TIMER, BT_EV_DELETE, 0, 0, 0), bt_ev(9, BT_EVFILT_TIMER, BT_EV_DELETE, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, td, 2, o, 8, 0, 0), 0);
+    bt_kev one = bt_ev(11, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ONESHOT, 0, 20, 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &one, 1, o, 8, 0, 2000000000), 1);
+    BT_KEV(e, o[0], 11, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ONESHOT | BT_EV_CLEAR, 0, 1);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(12, BT_EVFILT_TIMER, BT_EV_ADD, 0x9, 1, 0), o), 1);
+    BT_KEV(e, o[0], 12, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ONESHOT | BT_EV_CLEAR, 0, 1);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(13, BT_EVFILT_TIMER, BT_EV_ADD, 0x10, INT64_MAX / 2, 0), o), 1);
+    BT_KEV(e, o[0], 13, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ERROR, 0x10, BT_ERANGE);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+
+    uint64_t act = e->mem(24);
+    uint64_t ign[3] = { 1, 0, 0 }, dfl[3] = { 0, 0, 0 };
+    e->put(act, ign, 24);
+    BT_EQ(e, e->sys(46, 30, act, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(0, BT_EVFILT_SIGNAL, BT_EV_ADD, 0, 0, 0), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(40, BT_EVFILT_SIGNAL, BT_EV_ADD, 0, 0, 0), o), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(30, BT_EVFILT_SIGNAL, BT_EV_ADD, 0, 0, 0), o), 0);
+    int64_t me = bt0(e, 20);
+    BT_EQ(e, e->sys(37, (uint64_t)me, 30, 1, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(37, (uint64_t)me, 30, 1, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], 30, BT_EVFILT_SIGNAL, BT_EV_ADD | BT_EV_CLEAR, 0, 2);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(30, BT_EVFILT_SIGNAL, BT_EV_DELETE, 0, 0, 0), o), 0);
+    e->put(act, dfl, 24);
+    BT_EQ(e, e->sys(46, 30, act, 0, 0, 0, 0), 0);
+
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)me, BT_EVFILT_PROC, BT_EV_ADD, 0x1, 0, 0), o), 1);
+    BT_KEV(e, o[0], me, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, 0x1, BT_ENOTSUP);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT | 0x04000000u, 0, 0), o), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, BT_NOTE_EXIT | 0x04000000u, BT_EACCES);
+    int64_t c1 = e->child(3, 50);
+    BT_EXPECT(e, c1 > 0);
+    bt_kev pc = bt_ev((uint64_t)c1, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT | 0x04000000u | 0x40000000u, 0, 7);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &pc, 1, o, 8, 0, 5000000000), 1);
+    BT_KEV(e, o[0], c1, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ONESHOT | BT_EV_CLEAR | BT_EV_EOF, BT_NOTE_EXIT | 0x04000000u, 0x300);
+    BT_EQ(e, o[0].udata, 7);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    e->reap(c1);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)c1, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT, 0, 0), o), 1);
+    BT_KEV(e, o[0], c1, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, BT_NOTE_EXIT, BT_ESRCH);
+    int64_t c2 = e->child(4, 50);
+    pc = bt_ev((uint64_t)c2, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT, 0, 7);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &pc, 1, o, 8, 0, 5000000000), 1);
+    BT_KEV(e, o[0], c2, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ONESHOT | BT_EV_CLEAR | BT_EV_EOF, BT_NOTE_EXIT, 0);
+    e->reap(c2);
+
+    bt_kev sk[2] = { bt_ev((uint64_t)s[0], BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), bt_ev((uint64_t)s[0], BT_EVFILT_WRITE, BT_EV_ADD, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, sk, 2, o, 8, 0, 0), 1);
+    BT_EQ(e, o[0].filter, BT_EVFILT_WRITE);
+    BT_EXPECT(e, o[0].data > 0);
+    BT_EQ(e, bt_write(e, s[1], "xyz"), 3);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 2);
+    BT_KEV(e, o[1], s[0], BT_EVFILT_READ, BT_EV_ADD, 0, 3);
+    BT_EQ(e, e->sys(6, (uint64_t)s[1], 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 2);
+    BT_EQ(e, o[0].flags, BT_EV_ADD | BT_EV_EOF);
+    BT_KEV(e, o[1], s[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_EOF, 0, 3);
+    bt_kev skd[2] = { bt_ev((uint64_t)s[0], BT_EVFILT_READ, BT_EV_DELETE, 0, 0, 0), bt_ev((uint64_t)s[0], BT_EVFILT_WRITE, BT_EV_DELETE, 0, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, skd, 2, NULL, 0, 0, 0), 0);
+
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_ADD, 0x1, 4, 0), o), 0);
+    BT_EQ(e, bt_write(e, p[1], "abc"), 3);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, bt_write(e, p[1], "d"), 1);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], p[0], BT_EVFILT_READ, BT_EV_ADD, 0, 4);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_DELETE, 0, 0, 0), o), 0);
+
+    int64_t k2 = bt0(e, 362);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)k2, BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), o), 0);
+    bt_kev two[2] = { bt_ev(1, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 0, 0), bt_ev(2, BT_EVFILT_USER, BT_EV_ADD, BT_NOTE_TRIGGER, 0, 0) };
+    BT_EQ(e, bt_kq(e, BT_KQ32, k2, two, 2, NULL, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    BT_KEV(e, o[0], k2, BT_EVFILT_READ, BT_EV_ADD, 0, 2);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)k2, BT_EVFILT_WRITE, BT_EV_ADD, 0, 0, 0), o), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)kq, BT_EVFILT_READ, BT_EV_ADD, 0, 0, 0), o), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    BT_EQ(e, e->sys(6, (uint64_t)k2, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    BT_EQ(e, e->sys(6, (uint64_t)d, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(6, (uint64_t)f, 0, 0, 0, 0, 0), 0);
+    BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
+    for (int i = 0; i < 2; i++) {
+        e->sys(6, (uint64_t)p[i], 0, 0, 0, 0, 0);
+        if (i == 0)
+            e->sys(6, (uint64_t)s[i], 0, 0, 0, 0, 0);
+    }
+    BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
+}
+
+/** @brief EVFILT_MACHPORT on a receive right and a port set (messages through mach_msg2_trap, 47, as libSystem's
+ * mach_msg makes it): the name of the port with a message in data, level and
+ * EV_CLEAR behaviour, the errors for names that are no receive right, and EV_EOF when the right is destroyed. */
+static inline void bt_kq_machport(bt_env *e)
+{
+    bt_kev o[4];
+    int64_t kq = bt0(e, 362);
+    uint64_t task = e->trap(28, 0);
+    uint32_t p = (uint32_t)e->trap(26, 0);
+    BT_EXPECT(e, p != 0);
+    bt_kev c = bt_ev(p, BT_EVFILT_MACHPORT, BT_EV_ADD, 0, 0, 0x77);
+    c.ext[0] = 5;
+    c.ext[1] = 6;
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, &c, 1, o, 4, 0, 0), 0);
+    uint64_t msg = e->mem(256);
+    uint32_t h[6] = { 20, 24, p, 0, 0, 7 };
+    e->put(msg, h, 24);
+    uint64_t snd[8] = { msg, 0x400000001ull, 20 | 24ull << 32, p, 7ull << 32, 0, 0, 0 };
+    BT_EQ(e, e->trap8(47, snd), 0);
+    for (int i = 0; i < 2; i++) {
+        BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 1);
+        BT_KEV(e, o[0], p, BT_EVFILT_MACHPORT, BT_EV_ADD, 0, p);
+        BT_EQ(e, o[0].udata, 0x77);
+        BT_EQ(e, o[0].ext[0] * 10 + o[0].ext[1], 56);
+    }
+    const uint64_t rcv[8] = { msg, 0x400000102ull, 0, 0, 0, (uint64_t)p << 32, 256, 0 };
+    BT_EQ(e, e->trap8(47, rcv), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 0);
+    uint64_t name = e->mem(8);
+    const uint64_t aset[8] = { task, 3, name, 0, 0, 0, 0, 0 };
+    BT_EQ(e, e->trap8(16, aset), 0);
+    uint32_t s = 0, q = 0;
+    e->get(&s, name, 4);
+    const uint64_t arcv[8] = { task, 1, name, 0, 0, 0, 0, 0 };
+    BT_EQ(e, e->trap8(16, arcv), 0);
+    e->get(&q, name, 4);
+    const uint64_t ins[8] = { task, q, s, 0, 0, 0, 0, 0 };
+    BT_EQ(e, e->trap8(22, ins), 0);
+    c.ident = s;
+    c.flags = BT_EV_ADD | BT_EV_CLEAR;
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, &c, 1, NULL, 0, 0, 0), 0);
+    h[2] = q;
+    e->put(msg, h, 24);
+    snd[3] = q;
+    BT_EQ(e, e->trap8(47, snd), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 1);
+    BT_KEV(e, o[0], s, BT_EVFILT_MACHPORT, BT_EV_ADD | BT_EV_CLEAR, 0, q);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 0);
+    BT_EQ(e, e->trap8(47, snd), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 0);
+    c.ident = q;
+    c.flags = BT_EV_ADD;
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, &c, 1, o, 4, 0, 0), 1);
+    BT_KEV(e, o[0], q, BT_EVFILT_MACHPORT, BT_EV_ADD, 0, q);
+    c.ident = 0x9903;
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, &c, 1, o, 4, 0, 0), 1);
+    BT_EQ(e, o[0].flags, BT_EV_ADD | BT_EV_ERROR);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+    c.ident = p;
+    c.fflags = 2;
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, &c, 1, o, 4, 0, 0), 1);
+    BT_KEV(e, o[0], p, BT_EVFILT_MACHPORT, BT_EV_ADD | BT_EV_ERROR, 2, BT_EINVAL);
+    const uint64_t kill[8] = { task, p, 1, (uint64_t)-1, 0, 0, 0, 0 };
+    BT_EQ(e, e->trap8(19, kill), 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 2);
+    BT_EQ(e, o[0].ident, q);
+    BT_KEV(e, o[1], p, BT_EVFILT_MACHPORT, BT_EV_ADD | BT_EV_ONESHOT | BT_EV_EOF, 0, 0);
+    BT_EQ(e, bt_kq(e, BT_KQ64, kq, NULL, 0, o, 4, 0, 0), 1);
+    BT_EQ(e, o[0].ident, q);
+    BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
+}
+
+typedef struct bt_kqt {
+    bt_env *e;
+    int64_t kq;
+    int idx;
+    int rounds;
+    int64_t rc;
+    uint32_t *token;
+    uint32_t *ack;
+    int *done;
+} bt_kqt;
+
+static inline void bt_kqt_trigger_later(void *p)
+{
+    bt_kqt *t = p;
+    for (int i = 0; i < 50; i++)
+        t->e->nap();
+    bt_kev o[1];
+    t->rc = bt_kq(t->e, BT_KQ32, t->kq, &(bt_kev){ .ident = 1, .filter = BT_EVFILT_USER, .fflags = BT_NOTE_TRIGGER }, 1, o, 0, 0, -1);
+}
+
+static inline void bt_kqt_wait(void *p)
+{
+    bt_kqt *t = p;
+    bt_kev o[1];
+    t->rc = bt_kq(t->e, BT_KQ32, t->kq, NULL, 0, o, 1, 0, -1);
+}
+
+static inline void bt_kqt_trigger_rounds(void *p)
+{
+    bt_kqt *t = p;
+    bt_kev o[1];
+    for (int r = 1; r <= t->rounds; r++) {
+        __atomic_store_n(&t->token[t->idx], (uint32_t)r, __ATOMIC_SEQ_CST);
+        bt_kev c = bt_ev((uint64_t)t->idx + 1, BT_EVFILT_USER, 0, BT_NOTE_TRIGGER, 0, 0);
+        if (bt_kq(t->e, BT_KQ32, t->kq, &c, 1, o, 0, 0, -1) != 0)
+            t->rc = -1;
+        int spins = 0;
+        while (__atomic_load_n(&t->ack[t->idx], __ATOMIC_SEQ_CST) != (uint32_t)r && !__atomic_load_n(t->done, __ATOMIC_SEQ_CST))
+            if (++spins > 200) {
+                t->e->nap();
+                spins = 0;
+            }
+    }
+}
+
+/** @brief kevent waits on several threads: a wait woken by an EVFILT_USER trigger from another thread, a wait ended
+ * with EBADF by a close of its kqueue, and four threads each triggering its own EV_CLEAR knote and waiting for the
+ * main thread's acknowledgement, so every trigger must wake the main thread's blocked kevent and none is lost. */
+static inline void bt_kq_threads(bt_env *e)
+{
+    bt_kev o[8];
+    int64_t kq = bt0(e, 362);
+    BT_EQ(e, bt_kq1(e, kq, bt_ev(1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_CLEAR, 0, 0, 0), o), 0);
+    bt_kqt t = { .e = e, .kq = kq };
+    int h = e->spawn(bt_kqt_trigger_later, &t);
+    BT_EXPECT(e, h >= 0);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, -1), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_CLEAR, 0, 0);
+    e->join(h);
+    BT_EQ(e, t.rc, 0);
+    bt_kqt w = { .e = e, .kq = kq };
+    h = e->spawn(bt_kqt_wait, &w);
+    for (int i = 0; i < 100; i++)
+        e->nap();
+    BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
+    e->join(h);
+    BT_EQ(e, w.rc, -BT_EBADF);
+
+    enum { N = 4, ROUNDS = 400 };
+    kq = bt0(e, 362);
+    uint32_t token[N] = { 0 }, ack[N] = { 0 };
+    int done = 0;
+    bt_kqt th[N];
+    for (int i = 0; i < N; i++)
+        BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)i + 1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_CLEAR, 0, 0, 0), o), 0);
+    int hs[N];
+    for (int i = 0; i < N; i++) {
+        th[i] = (bt_kqt){ .e = e, .kq = kq, .idx = i, .rounds = ROUNDS, .token = token, .ack = ack, .done = &done };
+        hs[i] = e->spawn(bt_kqt_trigger_rounds, &th[i]);
+    }
+    int finished = 0, timeouts = 0;
+    while (finished < N) {
+        int64_t n = bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 5000000000);
+        if (n <= 0) {
+            timeouts++;
+            break;
+        }
+        for (int64_t i = 0; i < n; i++) {
+            int idx = (int)o[i].ident - 1;
+            uint32_t tk = __atomic_load_n(&token[idx], __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&ack[idx], __ATOMIC_SEQ_CST) != tk) {
+                __atomic_store_n(&ack[idx], tk, __ATOMIC_SEQ_CST);
+                if (tk == ROUNDS)
+                    finished++;
+            }
+        }
+    }
+    __atomic_store_n(&done, 1, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < N; i++) {
+        e->join(hs[i]);
+        BT_EQ(e, th[i].rc, 0);
+        BT_EQ(e, ack[i], ROUNDS);
+    }
+    BT_EQ(e, timeouts, 0);
+    BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
 }
 
 #endif

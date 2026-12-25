@@ -64,7 +64,9 @@
 /** @brief Guest file descriptors. */
 #define MAC_FDS 256
 
-/** @brief A guest file descriptor: a host one, or a file held in memory (the executable). */
+struct kq;
+
+/** @brief A guest file descriptor: a host one, a file held in memory (the executable), or a kqueue (sys_b_kevent.c). */
 typedef struct mac_fd {
     bool used;
     int host;
@@ -73,6 +75,7 @@ typedef struct mac_fd {
     uint64_t off;
     bool shm;
     char path[512];
+    struct kq *kq;
 } mac_fd;
 
 
@@ -227,6 +230,31 @@ int mac_sys_b_psynch(uint32_t nr, const uint64_t a[8], uint64_t r[2]);
 /** @brief Ends the psynch condition wait of the thread whose Mach thread object is object with EINTR, as xnu's safe
  * abort of a thread marked for cancellation does (sys_b_psynch.c). */
 void mac_psynch_abort(uint64_t object);
+
+/** @brief kqueue, kevent, kevent64, kevent_qos and guarded_kqueue_np (sys_b_kevent.c): 78 for a number it does not
+ * take. */
+int mac_sys_b_kevent(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
+/** @brief Guest descriptor fd is being closed: its knotes in every kqueue go (EV_VANISHED ones report it), and a
+ * kqueue it was the last descriptor of is closed, waking its waiters with EBADF. 0, or EPERM for a kqueue guarded
+ * against close. */
+int mac_kevent_close(uint64_t fd);
+
+/** @brief Whether guest descriptor f is a kqueue. */
+bool mac_kevent_is_kq(const mac_fd *f);
+
+/** @brief Signal sig was posted to the process (ignored or not), for EVFILT_SIGNAL; safe from any thread, takes no
+ * lock. */
+void mac_kevent_signal(int sig);
+
+/** @brief A message was queued on some port, for EVFILT_MACHPORT; takes no lock. */
+void mac_kevent_port(void);
+
+/** @brief Something a kevent wait checks may have changed (the interval timer expired); takes no lock. */
+void mac_kevent_kick(void);
+
+/** @brief Whether a signal the process takes is pending, so a wait that signals end returns EINTR (signal.c). */
+bool mac_signal_ready(void);
 
 /** @brief Darwin errno of a host errno. */
 int mac_errno(int host);

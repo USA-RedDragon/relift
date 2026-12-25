@@ -9,6 +9,8 @@
 #include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #if defined(__aarch64__)
@@ -117,6 +119,48 @@ static void wq_run(void (*fn)(void *), void *arg)
     dispatch_release(g);
 }
 
+static uint64_t trap8(uint32_t nr, const uint64_t a[8])
+{
+#if defined(__aarch64__)
+    register uint64_t x0 __asm__("x0") = a[0], x1 __asm__("x1") = a[1], x2 __asm__("x2") = a[2], x3 __asm__("x3") = a[3];
+    register uint64_t x4 __asm__("x4") = a[4], x5 __asm__("x5") = a[5], x6 __asm__("x6") = a[6], x7 __asm__("x7") = a[7];
+    register uint64_t x16 __asm__("x16") = (uint64_t)-(int64_t)nr;
+    __asm__ volatile("svc #0x80" : "+r"(x0), "+r"(x1) : "r"(x2), "r"(x3), "r"(x4), "r"(x5), "r"(x6), "r"(x7), "r"(x16)
+                     : "memory", "cc");
+    return x0;
+#else
+    uint64_t rax = 0x1000000u | nr, rdx = a[2], s6 = a[6], s7 = a[7];
+    register uint64_t r10 __asm__("r10") = a[3], r8 __asm__("r8") = a[4], r9 __asm__("r9") = a[5];
+    __asm__ volatile("sub $256, %%rsp\n\tmov %[s6], 8(%%rsp)\n\tmov %[s7], 16(%%rsp)\n\tsyscall\n\tadd $256, %%rsp"
+                     : "+a"(rax), "+d"(rdx)
+                     : "D"(a[0]), "S"(a[1]), "r"(r10), "r"(r8), "r"(r9), [s6] "r"(s6), [s7] "r"(s7)
+                     : "rcx", "r11", "memory", "cc");
+    return rax;
+#endif
+}
+
+static int pair(bool sock, int64_t fds[2])
+{
+    int f[2];
+    if ((sock ? socketpair(AF_UNIX, SOCK_STREAM, 0, f) : pipe(f)) != 0)
+        return -1;
+    fds[0] = f[0];
+    fds[1] = f[1];
+    return 0;
+}
+
+static int64_t child(int code, int ms)
+{
+    pid_t p = fork();
+    if (p == 0) {
+        usleep((useconds_t)ms * 1000);
+        _exit(code);
+    }
+    return p;
+}
+
+static void reap(int64_t pid) { waitpid((pid_t)pid, NULL, 0); }
+
 static uint64_t mem(uint64_t n)
 {
     void *p = calloc(1, (size_t)n + 16);
@@ -134,7 +178,7 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run, pair, child, reap, trap8 };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
@@ -143,6 +187,9 @@ int main(void)
     g_nthreads = 0;
     bt_thread_create(&e);
     bt_workq_answers(&e);
+    bt_kq_calls(&e);
+    bt_kq_filters(&e);
+    bt_kq_machport(&e);
     int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
     for (int i = 0; i < rounds && !e.failures; i++) {
         g_nthreads = 0;
@@ -157,6 +204,8 @@ int main(void)
         bt_psynch_cond(&e);
         g_nthreads = 0;
         bt_psynch_rwlock(&e);
+        g_nthreads = 0;
+        bt_kq_threads(&e);
     }
     rmdir(dir);
     printf("%s: %d failure(s)\n", e.failures ? "FAIL" : "ok", e.failures);

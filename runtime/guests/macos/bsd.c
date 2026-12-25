@@ -38,6 +38,7 @@ enum {
     D_ENOSYS = 78,
     D_ENOTSUP = 45,
     D_ENOSPC = 28,
+    D_ENXIO = 6,
 };
 
 const char *mac_host_path(const char *guest, char *buf, size_t n)
@@ -184,7 +185,9 @@ static int do_fstat(uint64_t fd, uint64_t at)
         return D_EBADF;
     mh_file st;
     memset(&st, 0, sizeof st);
-    if (f->shm) {
+    if (mac_kevent_is_kq(f)) {
+        st.mode = 0010000;
+    } else if (f->shm) {
         st.mode = 0644;
         st.size = f->size;
     } else if (f->mem) {
@@ -232,6 +235,8 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
     mac_fd *f = fd_of(fd);
     if (!f)
         return D_EBADF;
+    if (mac_kevent_is_kq(f))
+        return D_ENXIO;
     if (!mac_user_span(buf, n, RL_VM_W))
         return D_EFAULT;
     if (f->mem) {
@@ -256,6 +261,8 @@ static int do_read(uint64_t fd, uint64_t buf, uint64_t n, int64_t off, uint64_t 
 static int do_write(uint64_t fd, uint64_t buf, uint64_t n, uint64_t r[2])
 {
     mac_fd *f = fd_of(fd);
+    if (mac_kevent_is_kq(f))
+        return D_ENXIO;
     if (!f || f->host < 0)
         return D_EBADF;
     if (!mac_user_span(buf, n, RL_VM_R))
@@ -761,6 +768,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
         mac_fd *f = fd_of(a[0]);
         if (!f)
             return D_EBADF;
+        int kerr = mac_kevent_close(a[0]);
+        if (kerr)
+            return kerr;
         if (f->host > 2)
             mh_close(f->host);
         f->used = false;
@@ -924,6 +934,12 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 368:
     case 478:
         return mac_sys_b_workq(c, nr, a, r, pend);
+    case 362:
+    case 363:
+    case 369:
+    case 374:
+    case 443:
+        return mac_sys_b_kevent(c, nr, a, r);
     case 515:
     case 516:
     case 544:

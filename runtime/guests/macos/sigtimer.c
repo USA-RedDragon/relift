@@ -75,6 +75,7 @@ static void timer_loop(void)
         if (timer.ctx)
             rl_preempt_request(timer.ctx);
         notify();
+        mac_kevent_kick();
     }
 }
 

@@ -422,6 +422,7 @@ static void enqueue(uint32_t pi, kmsg *k)
     p->tail = k;
     p->msgcount++;
     wake_all();
+    mac_kevent_port();
 }
 
 static void port_destroy(uint32_t pi);
@@ -695,6 +696,7 @@ static void port_destroy(uint32_t pi)
     uint32_t pd = p->pdrequest, ns = p->nsrequest;
     p->pdrequest = p->nsrequest = 0;
     p->active = false;
+    mac_kevent_port();
     p->in_space = false;
     p->rname = 0;
     p->guarded = false;

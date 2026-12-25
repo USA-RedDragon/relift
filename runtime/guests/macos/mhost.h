@@ -238,6 +238,71 @@ int64_t mh_ids(mh_identity *out);
 /** @brief The user and system CPU time, in microseconds, of the process or of the calling thread. */
 int64_t mh_cpu_times(bool thread, uint64_t *user_us, uint64_t *sys_us);
 
+/** @brief What a kqueue watches on the host (mhost_k_*.c): a descriptor's readability or writability, a file's
+ * changes (Darwin's NOTE_* vnode bits) or a process's exit. */
+enum {
+    MH_K_READ = 1,
+    MH_K_WRITE = 2,
+    MH_K_VNODE = 3,
+    MH_K_PROC = 4,
+};
+
+/** @brief The kinds of descriptor a readiness probe tells apart, as xnu's filters treat them differently. */
+enum {
+    MH_KT_FILE = 1,
+    MH_KT_PIPE = 2,
+    MH_KT_SOCKET = 3,
+    MH_KT_TTY = 4,
+};
+
+/** @brief A descriptor's state now as xnu's read or write filter reports it: whether it fires, its data (bytes to
+ * read, or room to write), whether the other end has gone (EV_EOF) and the socket error that comes with it. */
+typedef struct mh_kstate {
+    bool ready;
+    bool eof;
+    uint32_t type;
+    uint32_t error;
+    int64_t data;
+} mh_kstate;
+
+/** @brief One change a host readiness set reports: the key it was watched under, its kind, and for MH_K_VNODE the
+ * Darwin NOTE_* bits, for MH_K_PROC NOTE_EXIT and the wait status in data. */
+typedef struct mh_kev {
+    uint64_t key;
+    int32_t kind;
+    uint32_t fflags;
+    int64_t data;
+} mh_kev;
+
+/** @brief A host readiness set: the host's own event queue (epoll on Linux and Android, kqueue on macOS and iOS, a
+ * polled list on Windows) and a wake that any thread can post. mh_kset_wait only blocks; the changes are collected
+ * with mh_kset_take, which its caller serializes (with mh_kset_probe), so a change the host has seen is applied by
+ * whichever thread holds the caller's lock and takes it, never lost between a wait and the lock. */
+typedef struct mh_kset mh_kset;
+
+/** @brief A new readiness set, NULL when the host gives none. */
+mh_kset *mh_kset_new(void);
+/** @brief Frees s and every watch in it. */
+void mh_kset_free(mh_kset *s);
+/** @brief Watches target (a host descriptor, or a pid for MH_K_PROC) for kind under key; fflags are the Darwin
+ * NOTE_* bits asked for. Reads and writes are reported on each change (edge), not while the state lasts. 0, or the
+ * negative Darwin errno xnu gives for that descriptor or process (EINVAL for a descriptor the filter does not take,
+ * ESRCH for no such process, EACCES for an exit status the caller may not see). */
+int64_t mh_kset_add(mh_kset *s, uint64_t key, int kind, int64_t target, uint32_t fflags);
+/** @brief Stops the watch under key (made for kind and target). */
+void mh_kset_del(mh_kset *s, uint64_t key, int kind, int64_t target);
+/** @brief Blocks up to timeout_ns (negative: no limit) until the set may have changes to take, or a wake. */
+void mh_kset_wait(mh_kset *s, int64_t timeout_ns);
+/** @brief The changes the host has seen, at most max of them, without blocking. */
+int64_t mh_kset_take(mh_kset *s, mh_kev *ev, int max);
+/** @brief Posts n wakes: up to n threads in mh_kset_wait return. */
+void mh_kset_wake(mh_kset *s, uint32_t n);
+/** @brief The state of host descriptor fd for MH_K_READ or MH_K_WRITE with low-water mark lowat (0: the filter's
+ * default); 0, or the negative Darwin errno xnu gives when the filter does not take the descriptor. */
+int64_t mh_kset_probe(mh_kset *s, int fd, int kind, int64_t lowat, mh_kstate *out);
+/** @brief Runs fn(arg) on a new detached host thread; 0 or the negative Darwin errno. */
+int64_t mh_kthread(void (*fn)(void *), void *arg);
+
 /** @brief getfsstat64 into size bytes at buf (NULL: the count). */
 int64_t mh_native_getfsstat(void *buf, size_t size);
 /** @brief fstatfs64 of fd into the 2168 bytes at buf. */

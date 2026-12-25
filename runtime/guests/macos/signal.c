@@ -140,6 +140,7 @@ void mac_signal_reset(void)
 static void signal_post(int sig, int32_t pid, uint32_t uid)
 {
     signal_init();
+    mac_kevent_signal(sig);
     uint32_t m = bit(sig);
     if (S.ignore & m)
         return;
@@ -170,6 +171,12 @@ static void drain_timer(void)
 {
     if (mac_timer_take())
         signal_post(D_S_ALRM, 0, 0);
+}
+
+bool mac_signal_ready(void)
+{
+    drain_timer();
+    return g_ready;
 }
 
 int32_t mac_signal_sleep_until(uint64_t abs)

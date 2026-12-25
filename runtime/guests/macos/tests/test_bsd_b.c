@@ -51,13 +51,69 @@ static uint64_t layer_trap(uint32_t nr, uint64_t a0)
     return mac_mach(NULL, NULL, nr, a);
 }
 
+static uint64_t layer_trap8(uint32_t nr, const uint64_t a[8]) { return mac_mach(NULL, NULL, nr, a); }
+
+#if !defined(_WIN32)
+#include <signal.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
+#endif
+
+/** @brief pipe and socketpair belong to the 0-249 calls; the driver makes the pair with the host's calls and puts
+ * both ends in the guest's descriptor table. */
+static int bt_pair(bool sock, int64_t fds[2])
+{
+#if defined(_WIN32)
+    (void)sock;
+    (void)fds;
+    return -1;
+#else
+    int h[2];
+    if ((sock ? socketpair(AF_UNIX, SOCK_STREAM, 0, h) : pipe(h)) != 0)
+        return -1;
+    for (int k = 0; k < 2; k++) {
+        int g = -1;
+        for (int i = 3; i < MAC_FDS && g < 0; i++)
+            if (!mac.fds[i].used)
+                g = i;
+        if (g < 0)
+            return -1;
+        mac.fds[g] = (mac_fd){ .used = true, .host = h[k] };
+        fds[k] = g;
+    }
+    return 0;
+#endif
+}
+
+static int64_t bt_child(int code, int ms)
+{
+#if defined(_WIN32)
+    (void)code;
+    (void)ms;
+    return -1;
+#else
+    pid_t p = fork();
+    if (p == 0) {
+        usleep((useconds_t)ms * 1000);
+        _exit(code);
+    }
+    return p;
+#endif
+}
+
+static void bt_reap(int64_t pid)
+{
+#if !defined(_WIN32)
+    waitpid((pid_t)pid, NULL, 0);
+#else
+    (void)pid;
+#endif
+}
+
 static uint64_t layer_mem(uint64_t n)
 {
-    uint64_t at = bt_next;
-    bt_next += (n + 15) & ~15ull;
-    if (bt_next > BT_ARENA + BT_ARENA_SIZE)
-        return 0;
-    return at;
+    uint64_t at = __atomic_fetch_add(&bt_next, (n + 15) & ~15ull, __ATOMIC_SEQ_CST);
+    return at + n > BT_ARENA + BT_ARENA_SIZE ? 0 : at;
 }
 
 static void layer_put(uint64_t at, const void *src, uint64_t n) { rl_vm_kernel_write(&mac.vm, at, src, n); }
@@ -95,7 +151,7 @@ static void run_with(void (*scenario)(bt_env *), int threads)
     CHECK(layer_space());
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-XXXXXX"));
-    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, layer_sys8, bt_pthread, bt_pjoin, true, bt_wq_run };
+    bt_env e = { layer_sys, layer_mem, layer_put, layer_get, dir, 0, BT_LINK_MODES, layer_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, layer_sys8, bt_pthread, bt_pjoin, true, bt_wq_run, bt_pair, bt_child, bt_reap, layer_trap8 };
     bt_pthread_env = &e;
     if (threads) {
         CHECK_EQ(bt_code_register(), 0);
@@ -129,4 +185,8 @@ TEST(bsd_b_thread_register_and_create_keep_the_mac_contract) { run_with(bt_threa
 TEST(bsd_b_threads_each_have_their_own_port_and_id) { run_with(bt_thread_create, 2); }
 TEST(bsd_b_workq_and_bsdthread_ctl_answer_as_the_mac_kernel) { run_with(bt_workq_answers, 2); }
 TEST(bsd_b_workq_runs_every_item_on_workers_with_the_mac_contract) { run_with(bt_workq_contract, 1); }
+TEST(bsd_b_kq_calls_answer_as_the_mac_kernel) { run(bt_kq_calls); }
+TEST(bsd_b_kq_filters_answer_as_the_mac_kernel) { run(bt_kq_filters); }
+TEST(bsd_b_kq_machport_answers_as_the_mac_kernel) { run(bt_kq_machport); }
+TEST(bsd_b_kq_waits_lose_no_wake_under_contention) { run(bt_kq_threads); }
 #endif
