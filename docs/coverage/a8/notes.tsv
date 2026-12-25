@@ -12,3 +12,8 @@ registers	partial	0xD208.r	the pot counters' transitional ALLPOT values are not 
 registers	partial	0xD500.r	ANTIC DMA reads of the CCTL page do not switch cartridge banks (ANTIC's bus view has no side effects)
 sio	partial	disk:0x21 disk:0x50 disk:0x52 disk:0x57	no seek or rotation time: replies come at the protocol's minimum delays
 sio	partial	cassette.records	bytes go straight into SERIN; the FSK tones on the data input line are not generated
+os	partial	vector:0xE468 vector:0xE47D vector:0xE471 vector:0xE480 vector:0xE483	SENDEV and CSOPIV only return success; the memo pad echoes keys; the power-up display and self test go to the memo pad
+os	partial	handler.E.get	logical lines are the physical row span typed since the read began, not the editor's 3-row logical line map
+os	partial	handler.P handler.C.get	no printer answers (timeout); the cassette reads 128-byte records with no IRG timing modes or short-record end handling beyond the $FA/$FE control bytes
+os	partial	fp:0xDDC0 fp:0xDDCC fp:0xDECD fp:0xDED1	computed in IEEE double and cut to ten digits; the ROM's polynomial results may differ in the last digits
+os	partial	start.boot.cassette	the cassette boot reads records through the drive model's direct path with no motor-on leader timing

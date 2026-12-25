@@ -132,6 +132,16 @@ void rl_a8_sio_serial_out(rl_a8_sio *s, uint8_t byte, uint64_t cycle);
 void rl_a8_sio_motor_line(rl_a8_sio *s, bool level, uint64_t cycle);
 /** @brief Loads a tape at its start (records index bytes; both outlive the tape). */
 void rl_a8_sio_tape_load(rl_a8_sio *s, const uint8_t *bytes, const rl_a8_tape_record *records, size_t count);
+/**
+ * @brief The OS's fast path (os.h): runs command cmd with aux on device (a
+ * drive $31-$38, the cassette $60) at once, with no bytes on the serial
+ * port, through the same drive model the bus uses: a read fills buf (len
+ * bytes), a write takes them. Returns the SIO status the OS would report (1,
+ * $8A timeout, $8B NAK, $8F checksum, $90 device error) and in *cycles the
+ * time the exchange takes on the bus. The cassette reads its next record.
+ */
+uint8_t rl_a8_sio_direct(rl_a8_sio *s, uint8_t device, uint8_t cmd, uint16_t aux, uint8_t *buf, size_t len, bool write,
+                         uint64_t *cycles);
 /** @brief Hands POKEY every reply and tape byte due at or before cycle, in order. */
 void rl_a8_sio_catch_up(rl_a8_sio *s, uint64_t cycle);
 /** @brief The cycle the next byte reaches POKEY, or UINT64_MAX. */

@@ -163,7 +163,8 @@ uint64_t rl_antic_cpu_after(rl_antic *a, uint64_t cycle, uint32_t n);
 uint64_t rl_antic_cpu_free(rl_antic *a, uint64_t cycle);
 /**
  * @brief The cycles in [from, to) on which ANTIC does not halt the CPU,
- * predicted as rl_antic_cpu_after predicts them (catches up to from only).
+ * predicted as rl_antic_cpu_after predicts them (catches up to from only):
+ * the answer is invalid after an ANTIC register write, so ask again.
  */
 uint64_t rl_antic_cpu_count(rl_antic *a, uint64_t from, uint64_t to);
 /**

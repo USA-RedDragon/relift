@@ -231,7 +231,17 @@ static rl_fn lookup(rl_a8_cpu *h, rl_ctx *c, uint64_t pc)
 {
     h->st.dispatches++;
     rl_fn f = rl_a8_cpu_find(h, pc);
-    return f ? f : rl_dispatch_find_ctx(c, pc);
+    if (!f)
+        f = rl_dispatch_find_ctx(c, pc);
+    if (!f && h->hle)
+        f = h->hle(h->hle_user, pc);
+    return f;
+}
+
+void rl_a8_cpu_set_hle(rl_a8_cpu *h, rl_fn (*find)(void *user, uint64_t pc), void *user)
+{
+    h->hle = find;
+    h->hle_user = user;
 }
 
 static uint64_t miss(rl_ctx *c, uint8_t *mem)
