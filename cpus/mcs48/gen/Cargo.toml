@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-mcs48-gen"
+description = "Generates the 8048 lifting templates (`cpus/mcs48/src/lift/generated.rs`) from our Sail model `cpus/mcs48/sail/mcs48.sail`: the 8048 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-mcs48 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-mcs48-gen"
+path = "src/main.rs"
+test = false

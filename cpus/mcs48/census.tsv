@@ -1,0 +1,4 @@
+# title: MCS-48 opcode bytes and interrupt entries, and how many have a template (the rest are undefined); no guest profile yet
+# profile	lifting	defined
+Base	230	256
+Accept	2	2

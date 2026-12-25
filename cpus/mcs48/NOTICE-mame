@@ -1,0 +1,43 @@
+MAME-derived MCS-48 CPU components
+
+sail/mcs48.sail identifies MAME's src/devices/cpu/mcs48/mcs48.cpp as the
+source of the ported instruction semantics, flag algorithms (ADD, ADDC, DA
+A), the opcode table, the timer prescaler and the cycle counts. The
+generated implementation is src/lift/generated.rs.
+Upstream project: https://github.com/mamedev/mame
+Upstream revision: 6065dea60b64442a9a64076c61c2093893e6d400
+(src/devices/cpu/mcs48/mcs48.cpp sha256
+383a09ec56fc7cd3e1a828d95ef1d68680a0db5fba70b355ad881f41273c53ff).
+The file's own header: license BSD-3-Clause, copyright-holders Dan Boris,
+Mirko Buffoni, Aaron Giles, Couriersud.
+
+The BSD-3-Clause license follows:
+
+Copyright (c) Dan Boris, Mirko Buffoni, Aaron Giles, Couriersud
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
