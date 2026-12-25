@@ -334,6 +334,33 @@ RL_RUNTIME_API __attribute__((cold)) int rl_undefined(rl_ctx *c, uint8_t *mem, u
 RL_RUNTIME_API uint32_t rl_x86_load_seg(rl_ctx *c, unsigned seg, uint16_t sel);
 
 /**
+ * @brief The codes of x86.sys (relift-cpu-x86 lift::sys): HLT; MOV from
+ * control register a; MOV to control register a of b; the descriptor-table
+ * register a (0 GDTR base, 1 GDTR limit, 2 IDTR base, 3 IDTR limit, 4 LDTR,
+ * 5 TR) read, or written with b; INVLPG of linear address a; LLDT (a 0) or
+ * LTR (a 1) of selector b; a far transfer to selector a, offset b.
+ */
+#define RL_X86_SYS_HLT 0u
+#define RL_X86_SYS_READ_CR 1u
+#define RL_X86_SYS_WRITE_CR 2u
+#define RL_X86_SYS_INVLPG 4u
+#define RL_X86_SYS_READ_DT 5u
+#define RL_X86_SYS_WRITE_DT 6u
+#define RL_X86_SYS_LOAD_SEL 7u
+#define RL_X86_SYS_FAR 10u
+
+/** @brief IN of CPL 0 code (x86.port_in): the guest layer's port_in hook. */
+RL_RUNTIME_API uint32_t rl_x86_port_in(rl_ctx *c, uint32_t port, unsigned bits);
+/** @brief OUT of CPL 0 code (x86.port_out). */
+RL_RUNTIME_API void rl_x86_port_out(rl_ctx *c, uint32_t port, uint32_t value, unsigned bits);
+/** @brief RDMSR of CPL 0 code (x86.rdmsr). */
+RL_RUNTIME_API uint64_t rl_x86_rdmsr(rl_ctx *c, uint32_t msr);
+/** @brief WRMSR of CPL 0 code (x86.wrmsr). */
+RL_RUNTIME_API void rl_x86_wrmsr(rl_ctx *c, uint32_t msr, uint64_t value);
+/** @brief The other system instructions of CPL 0 code (x86.sys, op one of RL_X86_SYS_*). */
+RL_RUNTIME_API uint64_t rl_x86_sys(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, uint64_t b);
+
+/**
  * @brief The string instruction spec (kind | rep << 4 | size << 8, with kind
  * 0 MOVS, 1 STOS, 2 LODS, 3 CMPS, 4 SCAS and rep 0 none, 1 F3, 2 F2) run on
  * the registers the lifted block holds (esi, edi, ecx, eax and the

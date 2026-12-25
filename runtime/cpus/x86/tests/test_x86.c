@@ -370,3 +370,35 @@ TEST(x86_a_thread_start_has_no_return_address)
     CHECK_EQ(c->r[1], 0x5A);
     CHECK_EQ(c->entry_set, 0);
 }
+
+static uint32_t t_port_in(rl_ctx *c, uint16_t port, unsigned bits)
+{
+    (void)c;
+    return (uint32_t)port << 8 | bits;
+}
+
+static uint64_t t_sys(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, uint64_t b)
+{
+    (void)c;
+    (void)mem;
+    return op == RL_X86_SYS_READ_CR ? a + b + 0x10 : 0;
+}
+
+TEST(x86_system_instructions_stop_without_hooks_and_reach_the_installed_ones)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    rl_x86_set_sys_hooks(NULL);
+    CHECK_EQ(rl_x86_port_in(c, 0x60, 8), 0);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    c = boot();
+    CHECK(c != NULL);
+    rl_x86_sys_hooks h = { .port_in = t_port_in, .sys = t_sys };
+    rl_x86_set_sys_hooks(&h);
+    CHECK_EQ(rl_x86_port_in(c, 0xCF8, 32), 0xCF820u);
+    CHECK_EQ(rl_x86_sys(c, t_guest(), RL_X86_SYS_READ_CR, 3, 0), 0x13u);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    rl_x86_rdmsr(c, 0x10);
+    CHECK_EQ(c->pend.kind, RL_PEND_EXIT_PROCESS);
+    rl_x86_set_sys_hooks(NULL);
+}

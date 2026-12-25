@@ -98,4 +98,26 @@ RL_RUNTIME_API uint32_t tg_i386_call_guest(rl_ctx *c, uint8_t *mem, uint32_t fn,
 /** @brief The return address tg_i386_call_guest pushes: no code lives there, so a return to it ends the call. */
 #define RL_X86_CALL_SENTINEL 0xFFFFFFF0u
 
+/**
+ * @brief The guest layer's handlers of CPL 0 code's system instructions
+ * (relift-cpu-x86's system set, X86::system()). A NULL handler, and every
+ * handler of a guest layer that installs none, stops the guest with a
+ * report naming the instruction.
+ */
+typedef struct rl_x86_sys_hooks {
+    /** @brief IN and INS: the bits-wide (8, 16, 32) value of port. */
+    uint32_t (*port_in)(rl_ctx *c, uint16_t port, unsigned bits);
+    /** @brief OUT and OUTS: writes the low bits of value to port. */
+    void (*port_out)(rl_ctx *c, uint16_t port, uint32_t value, unsigned bits);
+    /** @brief RDMSR. */
+    uint64_t (*rdmsr)(rl_ctx *c, uint32_t msr);
+    /** @brief WRMSR. */
+    void (*wrmsr)(rl_ctx *c, uint32_t msr, uint64_t value);
+    /** @brief Every other system instruction, op one of RL_X86_SYS_* (relift/x86/abi.h). */
+    uint64_t (*sys)(rl_ctx *c, uint8_t *mem, unsigned op, uint64_t a, uint64_t b);
+} rl_x86_sys_hooks;
+
+/** @brief Installs the guest layer's system instruction handlers (a copy); NULL removes them. */
+RL_RUNTIME_API void rl_x86_set_sys_hooks(const rl_x86_sys_hooks *hooks);
+
 #endif
