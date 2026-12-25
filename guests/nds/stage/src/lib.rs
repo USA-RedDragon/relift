@@ -11,14 +11,38 @@
 
 use std::path::{Path, PathBuf};
 
-use relift_progress::{Line, Paint, duration, noun};
+mod identity;
 
-use crate::cross;
-use crate::gb::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+use relift_progress::{Discovery, Line, Paint, discover_events, duration, noun};
+use relift_stage::{
+    BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui, WasiHost, WasiRuntime,
+};
+
+pub use identity::from_nds;
+
+/// The stage of the guest table. The DS executable embeds its cartridge
+/// and banner, so the Linux packager needs the same host assets as the
+/// Game Boy guests.
+pub const STAGE: Stage = Stage {
+    key: "nds",
+    label: "Nintendo DS",
+    input: "a cartridge image",
+    dev_build: true,
+    package: if cfg!(target_os = "linux") {
+        Package::Always
+    } else {
+        Package::Cross
+    },
+    sysroot: false,
+    is_input: is_rom,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build,
+    run: |tk, _, ui| run(tk, ui),
+    check_original: Some(|tk| project(tk).map(drop)),
+    wasi: Some(&WASI_RUNTIME),
+    root_module: None,
+    rom_patches: None,
+};
 
 /// The image's file name in the import directory.
 const ROM_FILE: &str = "rom.nds";
@@ -47,7 +71,7 @@ fn cartridge_title(rom: &[u8], header: &str) -> String {
 use relift_nds::LIFTED_OPT;
 
 /// What the program compiles.
-pub(crate) const NDS_LAYERS: Layers = Layers {
+pub const NDS_LAYERS: Layers = Layers {
     dirs: &["core", "cpus/arm32", "guests/nds", "guests/nds/run"],
     lifted_inc: &[
         "core/include",
@@ -64,10 +88,17 @@ pub(crate) const NDS_LAYERS: Layers = Layers {
         "guests/nds/run/include",
     ],
     lifted_opt: LIFTED_OPT,
-    cache: "nds-runtime",
-    cx16: false,
     far_cold: true,
-    ..Layers::BASE
+    cache: "nds-runtime",
+};
+
+/// The program for `wasm32-wasip1`: the lifted units, the DS machine and
+/// the ARM32 layer on the JSPI WASI host, from the runtime's source list.
+pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
+    include: NDS_LAYERS.rt_inc,
+    sources: &[],
+    list: include_str!("../../../../runtime/host/wasm/nds-sources.txt"),
+    globs: &["guests/nds/*.c"],
 };
 
 /// Whether `path` is a decrypted Nintendo DS cartridge image: a file whose
@@ -79,7 +110,7 @@ pub fn is_rom(path: &Path) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("nds"));
-    crate::guests::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
+    relift_stage::header::<{ relift_nds_formats::header::HEADER_LEN }>(path)
         .is_some_and(|(rom, _)| is_rom_image(&rom, named))
 }
 
@@ -104,15 +135,15 @@ fn quote(s: &str) -> String {
 ///
 /// The image cannot be read or its header does not decode, or the import
 /// directory or `relift.toml` cannot be written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let h =
         relift_nds_formats::Header::parse(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
     let title = cartridge_title(&rom, &h.title);
-    let source = crate::paths::canonical(path)?;
+    let source = relift_stage::canonical(path)?;
     let sha = relift_nds_formats::checksum::hex(&relift_nds_formats::checksum::sha256(&rom));
     let text = format!(
         "# The project file, written by relift import.\n\n[game]\nguest = \"nds\"\ntitle = {}\ngame_code = {}\nversion = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n\n# The run: ticks of the 67 MHz ARM9 clock after which the program stops\n# with a report (0: never), and ARM9 words it prints at the end.\n[nds]\nmax_ticks = 0\npeek = []\n",
@@ -123,7 +154,7 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
         quote(&source.display().to_string()),
     );
     let manifest = Path::new("relift.toml");
-    let wrote = crate::projectfile::write_stub(manifest, &text)?;
+    let wrote = tk.write_stub(manifest, &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {} ({}, {} bytes, Nintendo DS), into {}{}, {}",
         title,
@@ -156,7 +187,7 @@ fn slot1_sources(nds: Option<&toml::Value>, root: &Path) -> Result<Vec<PathBuf>,
         .and_then(toml::Value::as_array)
         .filter(|a| !a.is_empty())
         .ok_or("nds.slot1.sources must be a nonempty array of project-relative C source paths")?;
-    let root = crate::paths::canonical(root)?;
+    let root = relift_stage::canonical(root)?;
     let mut files = Vec::new();
     for value in sources {
         let name = value
@@ -168,7 +199,7 @@ fn slot1_sources(nds: Option<&toml::Value>, root: &Path) -> Result<Vec<PathBuf>,
                 format!("nds.slot1.sources: expected a project-relative .c path: {name}").into(),
             );
         }
-        let file = crate::paths::canonical(root.join(path))
+        let file = relift_stage::canonical(root.join(path))
             .map_err(|e| format!("nds.slot1.sources: {name}: {e}"))?;
         if !file.starts_with(&root) || !file.is_file() {
             return Err(format!("nds.slot1.sources: not a file in the project: {name}").into());
@@ -181,17 +212,13 @@ fn slot1_sources(nds: Option<&toml::Value>, root: &Path) -> Result<Vec<PathBuf>,
     Ok(files)
 }
 
-pub(crate) fn check_original() -> Result<(), BoxError> {
-    project().map(drop)
-}
-
-fn project() -> Result<Project, BoxError> {
-    let t = crate::cartridge::manifest()?;
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+    let input = tk.cartridge(g, ROM_FILE, None)?;
     Ok(Project {
-        image_id: input.verify(&input.bytes)?,
+        image_id: tk.verify(&input, &input.bytes)?,
         rom: input.bytes,
         title: s("title").unwrap_or_default(),
         args: run_args(t.get("nds")),
@@ -222,43 +249,13 @@ fn run_args(nds: Option<&toml::Value>) -> Vec<String> {
     args
 }
 
-/// `relift build` of the Nintendo DS project in the working directory, for
-/// this host or for `target`. A `release` build compiles lifted code at
-/// [`crate::build::RELEASE_LIFTED_OPT`] and writes stop reports to the
-/// user's folder, a dev build (`relift run`) compiles at -O0; a build for
-/// another target is a release build and keeps its save in the app's own
-/// folder.
-///
-/// # Errors
-///
-/// No import, a target whose tools are missing, an image whose units do not
-/// read, or a failed compile or link.
-pub fn build(
-    settings: &Settings,
-    mods: &[PathBuf],
-    release: bool,
-    target: Option<cross::Target>,
-    ui: &mut Ui,
-) -> Result<Built, BoxError> {
-    build_for(settings, mods, release, target, false, ui)
-}
-
-pub(crate) fn build_wasi(
-    settings: &Settings,
-    mods: &[PathBuf],
-    release: bool,
-    ui: &mut Ui,
-) -> Result<(), BoxError> {
-    build_for(settings, mods, release, None, true, ui).map(|_| ())
-}
-
 /// The browser can read this export before instantiation, without running
 /// guest code. Key saves by the original image, not the title or mod set.
 fn append_save_identity(c: &mut String, wasi: bool, image_id: &[u8; 32]) {
     if !wasi {
         return;
     }
-    let digest = relift_nds_formats::checksum::hex(image_id);
+    let digest = relift_stage::hex(image_id);
     c.push_str(&format!(
         r#"
 __attribute__((export_name("relift_save_v1_nds_{digest}")))
@@ -267,28 +264,38 @@ void rl_nds_save_identity(void) {{}}
     ));
 }
 
-fn build_for(
-    settings: &Settings,
+/// `relift build` of the Nintendo DS project in the working directory, for
+/// this host, the toolkit's cross target or `wasm32-wasip1`. A `release`
+/// build compiles lifted code at the release optimization and writes stop
+/// reports to the user's folder, a dev build (`relift run`) compiles at -O0; a build for
+/// another target is a release build and keeps its save in the app's own
+/// folder.
+///
+/// # Errors
+///
+/// No import, a target whose tools are missing, an image whose units do not
+/// read, or a failed compile or link.
+pub fn build(
+    tk: &mut dyn Toolkit,
     mods: &[PathBuf],
     release: bool,
-    target: Option<cross::Target>,
-    wasi: bool,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
+    let wasi = tk.wasi();
     if !mods.is_empty() {
         return Err("mods are not supported for Nintendo DS images yet".into());
     }
-    let p = project()?;
+    let p = project(tk)?;
     let rom = &p.rom;
-    let (name, host_out) = crate::build::project_out(settings)?;
-    let cross = target
-        .map(|t| cross::Build::prepare(settings, t, &name, 0))
-        .transpose()?;
-    let out = match &cross {
-        Some(c) => host_out.with_file_name(c.name()),
+    let (name, host_out) = tk.project_out()?;
+    tk.prepare_cross(&name, 0)?;
+    let cross = tk.cross_name();
+    let out = match cross {
+        Some(c) => host_out.with_file_name(c),
         None if wasi => host_out.with_file_name("wasm32-wasip1"),
         None => host_out,
     };
+
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     let parsed = relift_nds_formats::Rom::parse(rom).map_err(|e| format!("image: {e}"))?;
@@ -301,22 +308,22 @@ fn build_for(
         "relift build: {name} ({}, {} KiB, {})",
         title,
         rom.len() / 1024,
-        cross.as_ref().map_or_else(
+        cross.map_or_else(
             || if wasi {
                 "wasm32-wasip1".into()
             } else {
                 format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
             },
-            |c| c.name().to_string()
+            str::to_string
         )
     ));
     let row = ui.row("units");
     let units = relift_nds_analyze::Program::read(&parsed).map_err(|e| format!("units: {e}"))?;
     let unit_count = units.units.len() as u64;
-    let jobs = relift_build::job_count(settings.jobs) as usize;
+    let jobs = tk.jobs();
     let mut runs = 0;
     let mut max_run = 0;
-    let reports = crate::ui::discover_events(
+    let reports = discover_events(
         ui,
         row,
         "analyze",
@@ -324,7 +331,7 @@ fn build_for(
         |send| units.analyze(jobs, &|r| send((r.id, r.runs, r.elapsed))),
         |ui, (id, run, elapsed)| {
             runs += 1;
-            let mut event = crate::ui::Discovery::new(runs, if runs == 1 { "run" } else { "runs" })
+            let mut event = Discovery::new(runs, if runs == 1 { "run" } else { "runs" })
                 .note(format!("{} run {run} in {}", id.name(), duration(elapsed)));
             if runs <= 3
                 || matches!(id, relift_nds_analyze::UnitId::Static(_))
@@ -363,9 +370,9 @@ fn build_for(
     relift_cache::write_if_changed(&out.join("unresolved.txt"), notes.as_bytes())?;
     ui.begin(row, "lift");
     let image_id = p.image_id;
-    let cold = settings.emit.cold.then(|| relift_nds::program::Cold {
-        piece_bytes: settings.emit.cold_piece_kib as usize * 1024,
-    });
+    let cold = tk
+        .cold_piece_bytes()
+        .map(|piece_bytes| relift_nds::program::Cold { piece_bytes });
     // Module names are C identifiers. Overlay offsets refer to the
     // decompressed image, not the cartridge file or the processor binary.
     let bases: Vec<_> = units
@@ -374,7 +381,7 @@ fn build_for(
         .map(|u| (relift_nds::program::hook_module(u.id), u64::from(u.base)))
         .collect();
     let modules: Vec<_> = bases.iter().map(|(name, _)| name.as_str()).collect();
-    let mods = crate::mods::guest::read_project(crate::mods::cpus::ARM32, &modules)?;
+    let mods = tk.hook_mods(HookCpu::Arm32, &modules)?;
     let hook_src = |id, entry, insts: &[(u64, bool)]| {
         let unit = units.units.iter().find(|u| u.id == id);
         mods.hooks_of(entry, insts, &|m, off| {
@@ -459,9 +466,7 @@ fn build_for(
     let mut prog = Vec::new();
     let blobs: Vec<&[u8]> = lifted.units.iter().map(|u| u.blob.as_slice()).collect();
     let host = relift_nds::program::Host {
-        entry: cross
-            .as_ref()
-            .map_or(relift_guest::Entry::Main, cross::Build::entry),
+        entry: tk.entry(),
         save: if cross.is_some() { "battery.sav" } else { "" },
         slot1: !p.slot1.is_empty(),
     };
@@ -481,7 +486,7 @@ fn build_for(
         relift_cache::write_if_changed(&path, text.as_bytes())?;
         prog.push(path);
     }
-    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut game_settings = tk.game_settings()?;
     game_settings.extend(mods.settings());
     mods.check_settings(&game_settings)?;
     prog.extend(mods.write_program_units(&cdir, &bases, false)?);
@@ -491,21 +496,26 @@ fn build_for(
     {
         ports.add_port(t)?;
     }
-    let mut doc = crate::info::nds_document(&title, rom, game_settings.clone(), &ports)?;
+    let (mut id, save) = from_nds(rom)?;
+    id.icon = relift_nds_formats::Banner::from_rom(rom)
+        .and_then(|banner| tk.icon_from_rgba(32, 32, &banner.icon_rgba));
+    let mut doc = relift_stage::handheld_document(
+        tk.info(),
+        &title,
+        (id, save),
+        tk.settings_section(game_settings.clone()),
+        &ports,
+        relift_info::Mods::default(),
+        None,
+    );
     doc.mods.bundled = mods.bundled_keys();
-    let defaults =
-        crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, !wasi && cross.is_none())?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
+    let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
-        (crate::game_settings::generate_c(&game_settings)
-            + &crate::game_settings::defaults_c(&defaults))
-            .as_bytes(),
+        tk.settings_c(&game_settings, &defaults).as_bytes(),
     )?;
     prog.push(settings_c);
     // Compile each source in its own translation unit under cdir so object
@@ -529,56 +539,24 @@ fn build_for(
         prog.push(wrapper);
     }
     if wasi {
-        let exe = if crate::wasm_c::can_compile() {
-            let runtime = crate::build::runtime_dir(settings)?;
-            let exe = std::env::current_dir()?.join("program.wasm");
-            let sources: Vec<_> = include_str!("../../runtime/host/wasm/nds-sources.txt")
-                .lines()
-                .collect();
-            crate::wasm_c::compile(
-                settings,
-                &runtime,
-                &crate::wasm_c::Program {
-                    host: crate::wasm_c::Host::Jspi,
-                    out: &out,
-                    exe: &exe,
-                    lifted: &files,
-                    prog: &prog,
-                    runtime: &crate::wasm_c::RuntimePlan {
-                        include: NDS_LAYERS.rt_inc,
-                        sources: &sources,
-                        list: "",
-                        globs: &["guests/nds/*.c"],
-                    },
-                },
-            )?;
+        let exe = if let Some(exe) =
+            tk.compile_wasi((&out, &files, &prog), WasiHost::Jspi, &WASI_RUNTIME)?
+        {
             ui.summary(&Line::new().text(format!("output: {}", exe.display())));
             exe
         } else {
-            ui.summary(&Line::new().text(crate::wasm_c::stopped_at_c(&out)));
+            ui.summary(&Line::new().text(relift_stage::stopped_at_c(&out)));
             PathBuf::new()
         };
         return Ok(Built {
             exe,
             source: PathBuf::new(),
             title,
-            cross: None,
             screenfx_llvm: false,
         });
     }
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
-        (&files, &prog),
-        (&NDS_LAYERS, &[]),
-        (release, cross.as_ref()),
-        ui,
-    )?;
-    let exe = match &cross {
-        Some(c) => out.join(c.program(&crate::progname::stem())),
-        None => out.join(crate::progname::program()),
-    };
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &NDS_LAYERS, release, ui)?;
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} in {}, {} instructions not lifted, {} in all",
         noun(lifted.functions() as u64, "function"),
@@ -591,7 +569,6 @@ fn build_for(
         exe,
         source: PathBuf::new(),
         title,
-        cross,
         screenfx_llvm,
     })
 }
@@ -602,8 +579,8 @@ fn build_for(
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, &[], false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, &[], false, ui)?;
     let status = relift_proc::command(&built.exe).arg("--stats").status()?;
     Ok(status.code().unwrap_or(128))
 }

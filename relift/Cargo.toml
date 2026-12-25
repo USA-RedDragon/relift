@@ -47,9 +47,7 @@ relift-gpu-table = { workspace = true }
 relift-3ds = { workspace = true }
 relift-3ds-analyze = { workspace = true }
 relift-3ds-formats = { workspace = true }
-relift-nds = { workspace = true }
-relift-nds-analyze = { workspace = true }
-relift-nds-formats = { workspace = true }
+relift-nds-stage = { workspace = true }
 relift-guest = { workspace = true }
 relift-native = { workspace = true }
 relift-info = { workspace = true }
@@ -93,6 +91,8 @@ toml = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+relift-nds = { workspace = true }
+relift-nds-formats = { workspace = true }
 relift-sms = { workspace = true }
 relift-sms-formats = { workspace = true }
 relift-gba-formats = { workspace = true }

@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 
 use crate::build::{RUNTIME_PACK, mirror_runtime};
 use crate::layers::{Layers, includes};
-use crate::wasm_c::RuntimePlan;
 
 struct Scratch(PathBuf);
 
@@ -163,19 +162,11 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
     let gb = crate::wasm_c::console_sources(&root).chain(crate::gb::wasi_platform_sources(&root));
     let missing = missing_quoted(&root, gb, crate::gb::WASI_INCLUDE, &[]);
     assert!(missing.is_empty(), "gb: {missing:#?}");
-    let sources: Vec<_> = include_str!("../../runtime/host/wasm/nds-sources.txt")
-        .lines()
-        .collect();
-    let nds = RuntimePlan {
-        include: crate::nds::NDS_LAYERS.rt_inc,
-        sources: &sources,
-        list: "",
-        globs: &["guests/nds/*.c"],
-    };
+    let nds = &relift_nds_stage::WASI_RUNTIME;
     for (name, plan, shared) in [
         ("gba", &relift_gba_stage::WASI_RUNTIME, true),
         ("n64", &crate::n64::WASI_RUNTIME, true),
-        ("nds", &nds, false),
+        ("nds", nds, false),
         ("linux", &crate::wasm_linux::WASI_RUNTIME, false),
     ] {
         let mut files = plan.files(&root).unwrap();

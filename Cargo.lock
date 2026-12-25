@@ -1872,8 +1872,8 @@ dependencies = [
  "relift-names",
  "relift-native",
  "relift-nds",
- "relift-nds-analyze",
  "relift-nds-formats",
+ "relift-nds-stage",
  "relift-ngp-stage",
  "relift-objfile",
  "relift-patch",
@@ -3357,6 +3357,23 @@ name = "relift-nds-formats"
 version = "0.0.0"
 dependencies = [
  "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-nds-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-info",
+ "relift-input",
+ "relift-nds",
+ "relift-nds-analyze",
+ "relift-nds-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

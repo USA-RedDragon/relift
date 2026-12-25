@@ -73,7 +73,7 @@ impl<'a> Input<'a> {
 pub(crate) fn verify(pin: Option<&str>, normalized: &[u8]) -> Result<[u8; 32], BoxError> {
     let id = relift_switch_formats::sha256(normalized);
     if let Some(pin) = pin
-        && !pin.eq_ignore_ascii_case(&relift_nds_formats::checksum::hex(&id))
+        && !pin.eq_ignore_ascii_case(&relift_stage::hex(&id))
     {
         return Err("cartridge does not match game.rom_sha256".into());
     }

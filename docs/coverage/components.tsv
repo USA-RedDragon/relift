@@ -163,6 +163,7 @@ guests/nds/analyze	-		function discovery tool for lifting, no platform part
 guests/nds/formats	nds	Cartridge formats	
 guests/nds/guest	nds	ARMv4T instructions	
 guests/nds/guest	nds	ARMv5TE instructions	
+guests/nds/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/nds/tools	-		command line tool over the formats and analysis crates
 guests/neogeo/formats	neogeo	Disc formats	
 guests/neogeo/tools	-		command line tool over the formats crate

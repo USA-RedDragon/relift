@@ -314,32 +314,7 @@ pub const GUESTS: &[Guest] = &[
             build_wasi: Some(crate::gb::build_wasi),
         },
     },
-    Guest {
-        key: "nds",
-        label: "Nintendo DS",
-        input: "a cartridge image",
-        dev_build: true,
-        // The DS executable embeds its cartridge and banner, so the Linux
-        // packager needs the same host assets as the Game Boy guests.
-        package: if cfg!(target_os = "linux") {
-            Package::Always
-        } else {
-            Package::Cross
-        },
-        sysroot: false,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::nds::is_rom,
-            import: |s, p, _, ui| crate::nds::import(s, p, ui),
-            build: crate::nds::build,
-            run: |s, _, ui| crate::nds::run(s, ui),
-            check_original: Some(|_| crate::nds::check_original()),
-            build_wasi: Some(crate::nds::build_wasi),
-        },
-    },
+    Guest::stage(&relift_nds_stage::STAGE),
     Guest {
         key: "3ds",
         label: "Nintendo 3DS",
@@ -538,7 +513,7 @@ mod tests {
         let n64 = relift_n64_formats::synth::rom(&relift_n64_formats::synth::Spec::default());
         let found = [
             probe("big.gb", &[0; 0x150], crate::gb::is_rom),
-            probe("big.nds", &nds, crate::nds::is_rom),
+            probe("big.nds", &nds, relift_nds_stage::is_rom),
             probe("big.z64", &n64, crate::n64::is_rom),
             probe("big.elf", elf, crate::linux::is_executable),
             probe("big.macho", macho, crate::macos::is_executable),

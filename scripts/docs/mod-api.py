@@ -82,7 +82,7 @@ def guests():
     registered = {p.stem: m[1] for p in cli.rglob("*.rs") if (m := re.search(needle, text(p)))}
     staged = r"hook_mods\(HookCpu::(\w+),"
     for p in Path("guests").glob("*/stage/src/**/*.rs"):
-        if m := re.search(staged, text(p)):
+        if m := re.search(staged, p.read_text()):
             registered[p.parts[1]] = m[1].upper()
     for guest, title, module, offset in (
         ("switch", "Switch and Switch 2", "`main`, `subsdk0`, and other loaded code modules", "From the module's start"),

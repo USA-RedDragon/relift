@@ -611,31 +611,6 @@ pub fn n64_document(
     info
 }
 
-/// The document of a Nintendo DS build: identity from the cartridge header,
-/// no save yet, no input ports yet.
-///
-/// # Errors
-///
-/// The header is too short.
-pub fn nds_document(
-    name: &str,
-    rom: &[u8],
-    settings: Vec<Setting>,
-    ports: &PortSet,
-) -> Result<Info, BoxError> {
-    let (mut id, save) = identity::from_nds(rom)?;
-    id.icon = relift_nds_formats::Banner::from_rom(rom)
-        .and_then(|banner| crate::icon::from_rgba(32, 32, &banner.icon_rgba));
-    let mut info = Info::new(crate::cli::VERSION);
-    info.identity = id;
-    info.identity.names = std::iter::once(("default".to_string(), name.to_string())).collect();
-    info.identity.default_language = info.identity.first_language();
-    info.save = save;
-    info.settings = game_settings::nds_section(settings);
-    info.input = relift_input::input_section(ports);
-    Ok(info)
-}
-
 /// The stored `mods` section with the run-time state a running binary
 /// reports (`rl_hos_mods_json`: `active` and `conflicts`), as one section.
 ///
@@ -709,27 +684,6 @@ pub fn run(binary: Option<&Path>, project_exes: &[PathBuf]) -> Result<(), BoxErr
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn ds_document_keeps_the_custom_title_and_cartridge_icon() {
-        let mut rom = vec![0u8; 0x200 + 0x840];
-        rom[0x68..0x6c].copy_from_slice(&0x200u32.to_le_bytes());
-        let read = |bytes: &[u8]| {
-            nds_document("Custom", bytes, vec![], &PortSet::default())
-                .unwrap()
-                .identity
-        };
-        assert!(read(&rom).icon.is_none());
-        rom[0x200] = 1;
-        rom[0x220] = 1;
-        rom[0x422] = 31;
-        let crc = relift_nds_formats::checksum::crc16(&rom[0x220..]);
-        rom[0x202..0x204].copy_from_slice(&crc.to_le_bytes());
-        let id = read(&rom);
-        assert_eq!(id.names["default"], "Custom");
-        let icon = id.icon.expect("cartridge icon");
-        assert_eq!((icon.width, icon.height), (32, 32));
-    }
 
     fn scratch(name: &str) -> PathBuf {
         let d = Path::new(env!("CARGO_MANIFEST_DIR"))

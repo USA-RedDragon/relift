@@ -1,0 +1,30 @@
+[package]
+name = "relift-nds-stage"
+description = "The Nintendo DS stage of the `relift` command: the import of a decrypted cartridge image, the native and `wasm32-wasip1` builds of both processors' units with discovery, hook mods and Slot-1 initializers, the run, and the cartridge's identity and icon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cache = { workspace = true }
+relift-emit = { workspace = true }
+relift-info = { workspace = true }
+relift-input = { workspace = true }
+relift-nds = { workspace = true }
+relift-nds-analyze = { workspace = true }
+relift-nds-formats = { workspace = true }
+relift-proc = { workspace = true }
+relift-progress = { workspace = true }
+relift-stage = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
