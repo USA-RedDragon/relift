@@ -1143,6 +1143,63 @@ TEST(nds_run_the_arm9_reads_scfg_a9rom_as_one_from_its_first_instruction)
     rl_nds_run_free(&r);
 }
 
+static rl_nds_run g_clk_run;
+static uint64_t g_clk_ticks[3];
+static uint8_t g_clk_waits[3];
+
+/** @brief Ticks that n cycles of lifted code take on the ARM9, charged as lifted code charges them (budget). */
+static uint64_t lifted_cycles(rl_ctx *c, int64_t n)
+{
+    rl_sched_cpu *k = g_clk_run.cpu[RL_NDS_ARM9].k;
+    uint64_t t0 = rl_sched_now(k);
+    c->time.budget -= n;
+    return rl_sched_now(k) - t0;
+}
+
+static uint64_t arm9_clk(rl_ctx *c, uint8_t *mem)
+{
+    if (rl_nds_cpu_enter(c, 0, 0))
+        return rl_nds_cpu_variant(c, ENTRY9, 0)(c, mem);
+    g_clk_ticks[0] = lifted_cycles(c, 100);
+    g_clk_waits[0] = c->waits[0x08 * 6];
+    rl_nds_cpu_write(c, mem, 0x04004004u, 2, 0x85);
+    g_clk_ticks[1] = lifted_cycles(c, 100);
+    g_clk_waits[1] = c->waits[0x08 * 6];
+    rl_nds_cpu_write(c, mem, 0x04004004u, 2, 0x84);
+    g_clk_ticks[2] = lifted_cycles(c, 100);
+    g_clk_waits[2] = c->waits[0x08 * 6];
+    rl_nds_cpu_cp_write(c, RL_CP15_KEY(0, 7, 0, 4), 0, 1);
+    return RL_OK;
+}
+
+/**
+ * Lifted code bakes the ARM9's cycles into its blocks at 67 MHz; after SCFG_CLK bit 0 the same charge takes half the
+ * ticks, and a code fetch from the bus (the GBA slot region) costs twice the cycles, the same ticks.
+ */
+TEST(nds_run_lifted_cycles_take_half_the_ticks_at_134_mhz)
+{
+    memset(&T, 0, sizeof T);
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    rl_nds_declare_settings();
+    CHECK_EQ(rl_settings_set("console.mode", "auto"), RL_SETTING_OK);
+    make_dsi_rom(2, 7);
+    make_program();
+    g_fns[0].fn = arm9_clk;
+    g_prog.rom = g_dsi_rom;
+    g_prog.rom_len = sizeof g_dsi_rom;
+    CHECK_EQ(rl_nds_run_init(&g_clk_run, &g_prog), 0);
+    rl_set_exit_hook(on_exit_code);
+    rl_nds_run_start(&g_clk_run);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(g_clk_ticks[0], 100);
+    CHECK_EQ(g_clk_ticks[1], 50);
+    CHECK_EQ(g_clk_ticks[2], 100);
+    CHECK(g_clk_waits[0] > 0);
+    CHECK_EQ(g_clk_waits[1], 2 * g_clk_waits[0]);
+    CHECK_EQ(g_clk_waits[2], g_clk_waits[0]);
+    rl_nds_run_free(&g_clk_run);
+}
+
 TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_dsi_mode)
 {
     static rl_nds_run r;

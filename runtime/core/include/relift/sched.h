@@ -9,8 +9,9 @@
  * timed device work and the interrupt lines.
  *
  * - Clock: each CPU counts its own cycles in an rl_time (abi_core.h), at
- *   cycle deadline - budget. One cycle is `ratio` ticks of the timeline, so
- *   CPUs with different rates share it.
+ *   cycle deadline - budget. One cycle is `ratio` ticks of the timeline, or
+ *   ratio / 2^shift ticks for a CPU faster than one tick (rl_sched_set_rate),
+ *   so CPUs with different rates share it.
  * - Budget: lifted code subtracts each block's cost from budget and calls
  *   rl_sync when it is zero or below. rl_sync runs the events that are due,
  *   sets a budget that ends at the next event and enters the interrupt the
@@ -83,6 +84,8 @@ typedef struct rl_sched_clock_state {
     uint32_t ratio;
     /** @brief 1 while the CPU bounds no other's order: inactive, or halted with no raised line in its mask. */
     uint8_t idle;
+    /** @brief One cycle is ratio >> shift ticks: the cycles since the origin times ratio count 2^shift parts of a tick. */
+    uint8_t shift;
 } rl_sched_clock_state;
 /** @brief A device. */
 typedef struct rl_device rl_device;
@@ -268,6 +271,12 @@ RL_RUNTIME_API int rl_sched_main(rl_sched *s);
 RL_RUNTIME_API void rl_sched_leave(rl_sched_cpu *c);
 /** @brief Changes c's ticks per cycle from its current cycle on and ends its budget. */
 RL_RUNTIME_API void rl_sched_set_ratio(rl_sched_cpu *c, uint32_t ratio);
+/**
+ * @brief Makes one cycle of c ratio / 2^shift ticks (shift at most 8) from its current cycle on and ends its budget. A
+ * CPU part way into a tick waits for the tick's end first: its clock moves to the next whole tick, its cycle count
+ * stays. rl_sched_set_ratio is shift 0.
+ */
+RL_RUNTIME_API void rl_sched_set_rate(rl_sched_cpu *c, uint32_t ratio, uint32_t shift);
 
 /** @brief The cycle c is at. */
 RL_RUNTIME_API uint64_t rl_sched_cycles(const rl_sched_cpu *c);
@@ -285,7 +294,25 @@ static inline uint64_t rl_sched_cycles_inline(const rl_sched_cpu *c)
 static inline uint64_t rl_sched_now_inline(const rl_sched_cpu *c)
 {
     const rl_sched_clock_state *k = (const rl_sched_clock_state *)(const void *)c;
-    return k->origin_tick + (rl_sched_cycles_inline(c) - k->origin_cycle) * k->ratio;
+    return k->origin_tick + (((rl_sched_cycles_inline(c) - k->origin_cycle) * k->ratio) >> k->shift);
+}
+
+/** @brief The parts of a tick (out of 2^shift) c is past its tick: 0 for a CPU of whole ticks per cycle. */
+static inline uint64_t rl_sched_part_inline(const rl_sched_cpu *c)
+{
+    const rl_sched_clock_state *k = (const rl_sched_clock_state *)(const void *)c;
+    return ((rl_sched_cycles_inline(c) - k->origin_cycle) * k->ratio) & ((1ull << k->shift) - 1u);
+}
+
+/** @brief The fewest cycles that take c from its cycle to tick `tick` or past it; 0 when c is there. */
+static inline uint64_t rl_sched_cycles_to_inline(const rl_sched_cpu *c, uint64_t tick)
+{
+    const rl_sched_clock_state *k = (const rl_sched_clock_state *)(const void *)c;
+    uint64_t at = (rl_sched_cycles_inline(c) - k->origin_cycle) * k->ratio;
+    if (tick <= k->origin_tick)
+        return 0;
+    uint64_t want = (tick - k->origin_tick) << k->shift;
+    return want > at ? (want - at + k->ratio - 1u) / k->ratio : 0;
 }
 
 /**

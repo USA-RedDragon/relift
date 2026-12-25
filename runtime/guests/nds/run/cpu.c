@@ -60,9 +60,7 @@ static void clip(rl_nds_arm *k)
     if (at == UINT64_MAX)
         return;
     rl_time *t = &k->c->time;
-    uint64_t now = rl_sched_now_inline(k->k);
-    uint64_t ratio = k->id == RL_NDS_ARM9 ? 1u : 2u;
-    int64_t left = at <= now ? 0 : (int64_t)((at - now + ratio - 1u) / ratio);
+    int64_t left = (int64_t)rl_sched_cycles_to_inline(k->k, at);
     if (left < t->budget) {
         t->deadline -= (uint64_t)(t->budget - left);
         t->budget = left;
@@ -99,6 +97,8 @@ static int64_t fetch9(rl_ctx *c, uint32_t addr, unsigned log2, unsigned seq)
     if (k->id == RL_NDS_ARM7)
         return rl_nds_code_cost7(k->run->m, addr, 1u << log2, seq);
     unsigned n = rl_nds_code_cost(k->run->m, addr, 1u << log2, seq);
+    if (n && k->fast)
+        n = (unsigned)rl_sched_cycles_to_inline(k->k, rl_nds_now(k->run->m, RL_NDS_ARM9) + n);
     uint32_t add, drop;
     bool flush;
     rl_nds_code_lines(k->run->m, &add, &drop, &flush);
@@ -114,11 +114,18 @@ static int64_t fetch9(rl_ctx *c, uint32_t addr, unsigned log2, unsigned seq)
     return n;
 }
 
-/** @brief Fills the code fetch table of k from the machine's costs (main RAM goes to fetch9). */
+/**
+ * @brief Fills the code fetch table of k from the machine's costs (main RAM goes to fetch9). An ARM9 fetch from the
+ * bus takes its ticks, two cycles each at 134 MHz; one from the instruction TCM takes a cycle at either clock.
+ *
+ * coverage: nds/dsi scfg.clk.arm9
+ */
 static void build_waits(rl_nds_arm *k)
 {
     const rl_nds_costs *t = rl_nds_cost_table(k->run->m);
     bool arm9 = k->id == RL_NDS_ARM9;
+    unsigned per_tick = arm9 && k->run->m->dsi.fast9 ? 2u : 1u;
+    k->fast = per_tick == 2u;
     rl_arm32_tcm tcm = {0};
     if (arm9)
         rl_arm32_cp15_tcm(rl_nds_cp15(k->run->m), &tcm);
@@ -126,7 +133,8 @@ static void build_waits(rl_nds_arm *k)
         for (unsigned l = 0; l < 3; l++)
             for (unsigned s = 0; s < 2; s++) {
                 unsigned ticks = t->t[k->id][RL_NDS_CODE][r][l][arm9 ? 0 : s];
-                unsigned cyc = arm9 ? ticks : (ticks + 1u) / 2u;
+                unsigned cyc = arm9 ? ticks * per_tick : (ticks + 1u) / 2u;
+                cyc = cyc > 255u ? 255u : cyc;
                 if (arm9 && tcm.itcm_on && ((uint64_t)r << 24) < tcm.itcm_size)
                     cyc = 1;
                 else if (r == 0x02)
@@ -236,6 +244,8 @@ void rl_nds_cpu_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uin
     }
     if (k->id == RL_NDS_ARM9 && a <= 0x04000249u && a + size > 0x04000240u)
         code_moved(k->run);
+    if (k->id == RL_NDS_ARM9 && k->fast != k->run->m->dsi.fast9)
+        build_waits(k);
     clip(k);
 }
 

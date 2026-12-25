@@ -310,6 +310,8 @@ int rl_nds_attach(rl_nds *m, rl_sched *s, rl_sched_cpu *arm9, rl_sched_cpu *arm7
         m->cpu[0] = m->cpu[1] = NULL;
         return -1;
     }
+    if (m->dsi.fast9)
+        rl_sched_set_rate(arm9, 1, 1);
     nds_timer_attach(m);
     nds_lcd_attach(m);
     nds_disp_resync(m, nds_now(m, RL_NDS_ARM9));

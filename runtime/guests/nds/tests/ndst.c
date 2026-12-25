@@ -24,11 +24,7 @@ ndst *ndst_new(void)
 
 void ndst_to(ndst *t, unsigned cpu, uint64_t tick)
 {
-    uint64_t now = rl_sched_now(t->k[cpu]);
-    if (tick <= now)
-        return;
-    uint64_t ratio = cpu == RL_NDS_ARM9 ? 1 : 2;
-    rl_sched_stall(t->k[cpu], (tick - now + ratio - 1) / ratio);
+    rl_sched_stall(t->k[cpu], rl_sched_cycles_to_inline(t->k[cpu], tick));
 }
 
 void ndst_both(ndst *t, uint64_t tick)

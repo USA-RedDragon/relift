@@ -55,10 +55,30 @@ static void apply_ram(rl_nds *m)
     m->main_mask = m->dsi.on && mode >= 2 ? RL_NDS_DSI_MAIN_SIZE - 1 : RL_NDS_MAIN_SIZE - 1;
 }
 
+/**
+ * @brief Puts the ARM9's clock at the rate SCFG_CLK bit 0 selects, in DSi mode: 67 MHz, one cycle a tick, or 134 MHz,
+ * two cycles a tick (rl_sched_set_rate shift 1). The switch takes effect at the write, with no delay: GBATEK asks the
+ * program to make it from the instruction TCM and wait 8 cycles before other memory, and gives no cost of its own.
+ * Lifted code charges its core cycles (internal cycles, TCM, cache hits) in cycles and the bus in ticks
+ * (nds_charge), so a cycle cost that was lifted at 67 MHz takes half the time at 134 MHz without a rebuild.
+ *
+ * coverage: nds/dsi scfg.clk.arm9
+ */
+void nds_scfg_clock(rl_nds *m)
+{
+    uint8_t fast = m->dsi.on && (m->dsi.clk9 & 1u);
+    if (fast == m->dsi.fast9)
+        return;
+    m->dsi.fast9 = fast;
+    if (m->cpu[RL_NDS_ARM9])
+        rl_sched_set_rate(m->cpu[RL_NDS_ARM9], 1, fast);
+}
+
 void nds_scfg_reset(rl_nds *m)
 {
     bool on = m->dsi.on;
-    m->dsi = (nds_dsi){.on = on};
+    uint8_t fast = m->dsi.fast9;
+    m->dsi = (nds_dsi){.on = on, .fast9 = fast};
     if (on) {
         m->dsi.ext9 = EXT9_DEFAULT & EXT9_BITS;
         m->dsi.ext7 = EXT7_DEFAULT & EXT7_BITS;
@@ -70,6 +90,7 @@ void nds_scfg_reset(rl_nds *m)
         m->dsi.pwroff_delay = PWROFF_DELAY;
     }
     apply_ram(m);
+    nds_scfg_clock(m);
 }
 
 void rl_nds_set_dsi(rl_nds *m, bool on)
@@ -220,6 +241,7 @@ void nds_scfg_write(rl_nds *m, unsigned cpu, uint32_t off, uint32_t v, uint32_t 
         case 0x4004:
             d->clk9 = (uint16_t)merge(d->clk9, v, mask & 0xFFFF, CLK9_BITS & ~0x80u);
             d->rst = (uint16_t)merge(d->rst, v >> 16, mask >> 16, 1);
+            nds_scfg_clock(m);
             break;
         case 0x4008:
             d->ext9 = merge(d->ext9, v, mask, EXT9_BITS);

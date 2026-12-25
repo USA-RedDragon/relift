@@ -65,6 +65,8 @@ typedef struct rl_nds_arm {
     uint8_t pair;
     /** @brief 1 when rl_ctx.hot may hold a line. */
     uint8_t hot_any;
+    /** @brief 1 when waits was built for the ARM9 at 134 MHz (rl_nds dsi.fast9). */
+    uint8_t fast;
     /** @brief Cycles of a code fetch (rl_ctx.waits). */
     uint8_t waits[16 * 6];
     /** @brief The dispatch table of the CPU's units. */

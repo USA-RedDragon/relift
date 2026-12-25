@@ -128,13 +128,13 @@ static void heap_remove(rl_sched *s, rl_event *e)
 
 static uint64_t end_tick(const rl_sched_cpu *c)
 {
-    return c->clock.origin_tick + (c->clock.time->deadline - c->clock.origin_cycle) * c->clock.ratio;
+    return c->clock.origin_tick + (((c->clock.time->deadline - c->clock.origin_cycle) * c->clock.ratio) >> c->clock.shift);
 }
 
 static void set_budget(rl_sched_cpu *c, uint64_t now, uint64_t limit)
 {
     uint64_t cyc = rl_sched_cycles(c);
-    uint64_t n = limit > now ? (limit - now + c->clock.ratio - 1) / c->clock.ratio : 0;
+    uint64_t n = limit > now ? rl_sched_cycles_to_inline(c, limit) : 0;
     c->clock.time->budget = (int64_t)n;
     c->clock.time->deadline = cyc + n;
 }
@@ -417,15 +417,18 @@ void rl_sched_leave(rl_sched_cpu *c)
     }
 }
 
-void rl_sched_set_ratio(rl_sched_cpu *c, uint32_t ratio)
+void rl_sched_set_rate(rl_sched_cpu *c, uint32_t ratio, uint32_t shift)
 {
-    if (ratio == 0)
+    if (ratio == 0 || shift > 8)
         return;
-    c->clock.origin_tick = rl_sched_now(c);
+    c->clock.origin_tick = rl_sched_now(c) + (rl_sched_part_inline(c) ? 1u : 0u);
     c->clock.origin_cycle = rl_sched_cycles(c);
     c->clock.ratio = ratio;
+    c->clock.shift = (uint8_t)shift;
     rl_sched_break(c);
 }
+
+void rl_sched_set_ratio(rl_sched_cpu *c, uint32_t ratio) { rl_sched_set_rate(c, ratio, 0); }
 
 int rl_sched_run(rl_sched_cpu *c)
 {
@@ -482,7 +485,7 @@ static int halt_ordered(rl_sched_cpu *c)
             break;
         uint64_t now = rl_sched_now(c), when = s->heap[0]->when;
         if (when > now)
-            rl_sched_stall(c, (when - now + c->clock.ratio - 1) / c->clock.ratio);
+            rl_sched_stall(c, rl_sched_cycles_to_inline(c, when));
         fire_due(s, rl_sched_now(c));
     }
     c->halted = false;

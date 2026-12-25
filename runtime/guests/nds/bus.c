@@ -110,12 +110,12 @@ static void tcm_charge(rl_nds *m, const uint8_t *p, bool seq, bool write)
     if (itcm) {
         ticks += !seq || m->itcm_multi;
         m->itcm_multi = !seq;
-        if (!write && !seq && m->itcm_store && nds_now(m, RL_NDS_ARM9) - m->itcm_store_end <= 2u && ticks)
+        if (!write && !seq && m->itcm_store && nds_cycles9(m) - m->itcm_store_end <= 2u && ticks)
             ticks--;
     }
     m->itcm_store = itcm && write && !seq;
-    nds_charge(m, RL_NDS_ARM9, ticks);
-    m->itcm_store_end = nds_now(m, RL_NDS_ARM9);
+    nds_core9(m, ticks);
+    m->itcm_store_end = nds_cycles9(m);
 }
 
 /**
@@ -342,7 +342,7 @@ static uint32_t timed_read(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size
         uint8_t *p = nds_tcm(m, addr, code, false);
         if (p) {
             if (code)
-                nds_charge(m, cpu, 1);
+                nds_core9(m, 1);
             else
                 tcm_charge(m, p, seq, false);
             return nds_ld(p, size);
@@ -529,7 +529,7 @@ bool rl_nds_store9_near(rl_nds *m, uint32_t addr, unsigned size, uint32_t value,
     if (!((at & NDS_ATTR_DC) && nds_cache_write_hit(m, addr, back, seq))) {
         nds_cache_buffer(m, addr, nds_cost(m, RL_NDS_ARM9, RL_NDS_DATA, addr, size, seq));
         if (seq)
-            nds_charge(m, RL_NDS_ARM9, 1);
+            nds_core9(m, 1);
     }
     return true;
 }
@@ -571,7 +571,7 @@ void rl_nds_store(rl_nds *m, unsigned cpu, uint32_t addr, unsigned size, uint32_
             if (!((at & NDS_ATTR_DC) && nds_cache_write_hit(m, addr, back, seq))) {
                 nds_cache_buffer(m, addr, nds_cost(m, cpu, RL_NDS_DATA, addr, size, seq));
                 if (seq)
-                    nds_charge(m, cpu, 1);
+                    nds_core9(m, 1);
             }
             return;
         }

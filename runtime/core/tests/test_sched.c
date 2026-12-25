@@ -391,6 +391,35 @@ TEST(sched_rates_share_one_timeline)
     rl_sched_destroy(s);
 }
 
+TEST(sched_a_rate_above_one_tick_counts_parts_of_a_tick)
+{
+    rl_sched *s = rl_sched_create(NULL);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    timer t;
+    timer_init(s, &t, 0);
+    rl_sched_set_mask(k, 1);
+    spend(k, 10);
+    rl_sched_set_rate(k, 1, 1);
+    CHECK_EQ(rl_sched_clock(k)->budget, 0);
+    CHECK_EQ(rl_sched_now(k), 10);
+    rl_sched_stall(k, 3);
+    CHECK_EQ(rl_sched_cycles(k), 13);
+    CHECK_EQ(rl_sched_now(k), 11);
+    CHECK_EQ(rl_sched_part_inline(k), 1);
+    CHECK_EQ(rl_sched_cycles_to_inline(k, 11), 0);
+    CHECK_EQ(rl_sched_cycles_to_inline(k, 12), 1);
+    CHECK_EQ(rl_sched_cycles_to_inline(k, 14), 5);
+    rl_sched_post(s, &t.ev, 20);
+    rl_sched_run(k);
+    CHECK_EQ(rl_sched_clock(k)->budget, 17);
+    rl_sched_set_rate(k, 1, 0);
+    CHECK_EQ(rl_sched_now(k), 12);
+    CHECK_EQ(rl_sched_cycles(k), 13);
+    rl_sched_stall(k, 2);
+    CHECK_EQ(rl_sched_now(k), 14);
+    rl_sched_destroy(s);
+}
+
 TEST(sched_masked_lines_wait_for_the_mask)
 {
     rl_sched *s = rl_sched_create(NULL);

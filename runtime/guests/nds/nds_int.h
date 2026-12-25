@@ -383,7 +383,7 @@ typedef struct nds_keypad {
 /** @brief Sets of the ARM9's instruction (8 KiB) and data (4 KiB) caches: four ways of 32-byte lines. */
 #define NDS_ICACHE_SETS 64u
 #define NDS_DCACHE_SETS 32u
-/** @brief Ticks of a cache hit (half a bus cycle, GBATEK). */
+/** @brief ARM9 cycles of a cache hit (half a bus cycle at 67 MHz, GBATEK; a quarter at 134 MHz). */
 #define NDS_CACHE_HIT_TICKS 1u
 /**
  * @brief Ticks at the end of an ARM9 write to main RAM that the CPU does not wait for: the console's uncached STR
@@ -429,6 +429,8 @@ typedef struct nds_dsi {
     /** @brief SCFG_EXT9 without its read-only mirror bits, and SCFG_EXT7 as the ARM7 sets it. */
     uint32_t ext9, ext7;
     uint16_t clk9, clk7, rst, jtag, mc, insert_delay, pwroff_delay, wl, op;
+    /** @brief 1 while the ARM9 runs at 134 MHz (SCFG_CLK bit 0): its clock counts half ticks (nds_scfg_clock). */
+    uint8_t fast9;
     /** @brief MBK1 to MBK5 as one byte per bank: WRAM-A0 to A3, B0 to B7, C0 to C7. */
     uint8_t slot[20];
     /** @brief MBK6 to MBK8 of each CPU, and MBK9. */
@@ -586,15 +588,46 @@ static inline void nds_st(uint8_t *p, unsigned size, uint32_t v)
         p[i] = (uint8_t)(v >> (8 * i));
 }
 
-/** @brief The tick of cpu now (0 before rl_nds_attach). */
-static inline uint64_t nds_now(const rl_nds *m, unsigned cpu) { return m->cpu[cpu] ? rl_sched_now_inline(m->cpu[cpu]) : 0; }
-/** @brief Charges ticks to cpu (an ARM7 charge is rounded up to whole cycles). */
+/**
+ * @brief The tick of cpu now (0 before rl_nds_attach): the first tick the bus can see it at, so an ARM9 at 134 MHz part
+ * way into a tick is at the tick's end.
+ */
+static inline uint64_t nds_now(const rl_nds *m, unsigned cpu)
+{
+    if (!m->cpu[cpu])
+        return 0;
+    if (cpu == RL_NDS_ARM9 && m->dsi.fast9)
+        return rl_sched_now_inline(m->cpu[cpu]) + (rl_sched_part_inline(m->cpu[cpu]) ? 1u : 0u);
+    return rl_sched_now_inline(m->cpu[cpu]);
+}
+/**
+ * @brief Charges ticks of bus time to cpu: the CPU's clock moves to its tick plus ticks (an ARM7 charge is rounded up
+ * to whole cycles; an ARM9 at 134 MHz part way into a tick ends at the tick's edge, two cycles a tick).
+ */
 static inline void nds_charge(rl_nds *m, unsigned cpu, uint64_t ticks)
 {
     if (!m->cpu[cpu] || ticks == 0)
         return;
-    rl_sched_stall_inline(m->cpu[cpu], cpu == RL_NDS_ARM9 ? ticks : (ticks + 1) / 2);
+    if (cpu == RL_NDS_ARM9 && m->dsi.fast9)
+        rl_sched_stall_inline(m->cpu[cpu], rl_sched_cycles_to_inline(m->cpu[cpu], nds_now(m, cpu) + ticks));
+    else
+        rl_sched_stall_inline(m->cpu[cpu], cpu == RL_NDS_ARM9 ? ticks : (ticks + 1) / 2);
 }
+
+/**
+ * @brief Charges cycles of the ARM9's core: a TCM access, a cache hit, a write buffer entry, a BIOS loop. A cycle is a
+ * tick at 67 MHz and half a tick at 134 MHz (SCFG_CLK bit 0).
+ *
+ * coverage: nds/dsi scfg.clk.arm9
+ */
+static inline void nds_core9(rl_nds *m, uint64_t cycles)
+{
+    if (m->cpu[RL_NDS_ARM9] && cycles)
+        rl_sched_stall_inline(m->cpu[RL_NDS_ARM9], cycles);
+}
+
+/** @brief The ARM9's cycle count, for gaps measured in its own cycles (0 before rl_nds_attach). */
+static inline uint64_t nds_cycles9(const rl_nds *m) { return m->cpu[RL_NDS_ARM9] ? rl_sched_cycles_inline(m->cpu[RL_NDS_ARM9]) : 0; }
 
 /** @brief The ARM9's TCM byte at addr for this kind of access, or NULL when the access goes to the bus (ITCM over DTCM; load mode sends reads to the bus). */
 static inline uint8_t *nds_tcm(rl_nds *m, uint32_t addr, bool code, bool write)
@@ -919,6 +952,8 @@ uint16_t nds_extkeyin(const rl_nds *m);
 void nds_sys_reset(rl_nds *m);
 /** @brief Puts the DSi registers and the new shared WRAM mapping back to their reset values (scfg.c). */
 void nds_scfg_reset(rl_nds *m);
+/** @brief Sets the ARM9's clock rate from SCFG_CLK bit 0 (134 MHz in DSi mode only), at once. */
+void nds_scfg_clock(rl_nds *m);
 /** @brief True for the offsets (from 0x04000000) of the SCFG and MBK window, 0x4000 to 0x4063. */
 static inline bool nds_scfg_has(uint32_t off) { return off >= 0x4000u && off < 0x4064u; }
 /** @brief The SCFG or MBK word at off (word aligned) as cpu reads it; 0 in DS mode or behind SCFG_EXT bit 31. */
@@ -985,7 +1020,7 @@ static inline bool nds_cache_read(rl_nds *m, uint32_t addr, bool code, bool seq)
     if (nds_cache_find(code ? &m->cache.i : &m->cache.d, (addr / 32u) % sets, addr / 32u / sets) < 0)
         return nds_cache_fill(m, addr, code);
     if (code || seq)
-        nds_charge(m, RL_NDS_ARM9, NDS_CACHE_HIT_TICKS);
+        nds_core9(m, NDS_CACHE_HIT_TICKS);
     return true;
 }
 /**
@@ -1001,7 +1036,7 @@ static inline bool nds_cache_write_hit(rl_nds *m, uint32_t addr, bool write_back
         return false;
     c->dirty[s] |= (uint8_t)(1u << w);
     if (seq)
-        nds_charge(m, RL_NDS_ARM9, NDS_CACHE_HIT_TICKS);
+        nds_core9(m, NDS_CACHE_HIT_TICKS);
     return true;
 }
 /** @brief Queues a buffered write of ticks bus time to addr, stalling while the buffer is full. */

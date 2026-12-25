@@ -38,7 +38,10 @@ void nds_bios_cycles(const nds_bios_env *e, uint64_t cycles)
 {
     while (cycles) {
         unsigned n = cycles > 0x10000000u ? 0x10000000u : (unsigned)cycles;
-        rl_nds_idle(e->m, e->cpu, e->cpu == RL_NDS_ARM9 ? n : 2u * n);
+        if (e->cpu == RL_NDS_ARM9)
+            nds_core9(e->m, n);
+        else
+            rl_nds_idle(e->m, e->cpu, 2u * n);
         cycles -= n;
     }
 }
