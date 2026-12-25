@@ -65,6 +65,14 @@ impl Mode {
         }
     }
 
+    /// The same mode with rounding to nearest, ties to even.
+    pub fn nearest(self, b: &mut Builder) -> Mode {
+        Mode {
+            rmode: b.konst(Width::new(2), 0),
+            ..self
+        }
+    }
+
     /// The same mode with rounding toward zero (VCVT to an integer).
     pub fn toward_zero(self, b: &mut Builder) -> Mode {
         Mode {
@@ -762,16 +770,71 @@ impl Vfp {
     /// `signed`), rounded by `m`: saturating, a NaN giving 0, both raising
     /// IOC.
     pub fn to_int(&self, b: &mut Builder, x: Value, signed: bool, m: Mode) -> (Value, Value) {
+        self.to_fixed(b, x, signed, 0, 32, m)
+    }
+
+    /// `FixedToFP`: the `size`-bit fixed-point `x` (signed when `signed`)
+    /// with `fbits` fraction bits rounded to this format by `m`.
+    pub fn from_fixed(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        signed: bool,
+        fbits: u32,
+        m: Mode,
+    ) -> (Value, Value) {
+        let mut fl = Flags::new();
+        let x = if signed {
+            b.sext(x, Width::W32)
+        } else {
+            b.zext(x, Width::W32)
+        };
+        let sign = if signed {
+            b.extract(x, 31, Width::W1)
+        } else {
+            b.konst(Width::W1, 0)
+        };
+        let z32 = k32(b, 0);
+        let negx = b.sub(z32, x);
+        let mag = b.select(sign, negx, x);
+        let mag = b.zext(mag, W128);
+        let zero = is_zero(b, x);
+        let one = k128(b, 1);
+        let sig = b.select(zero, one, mag);
+        let ex = k32(b, -i64::from(fbits));
+        let (packed, pf) = self.round_pack(b, sign, ex, sig, m);
+        let nz = b.not(zero);
+        let pf = b.select(nz, pf, z32);
+        fl.merge(b, pf);
+        let pz = self.k(b, 0);
+        let r = b.select(zero, pz, packed);
+        (r, fl.value(b))
+    }
+
+    /// `FPToFixed` to a `size`-bit integer (16 or 32; signed when `signed`)
+    /// with `fbits` fraction bits, rounded by `m`: saturating, a NaN giving
+    /// 0, both raising IOC.
+    pub fn to_fixed(
+        &self,
+        b: &mut Builder,
+        x: Value,
+        signed: bool,
+        fbits: u32,
+        size: u32,
+        m: Mode,
+    ) -> (Value, Value) {
         let mut fl = Flags::new();
         let ux = self.unpack(b, x, m, &mut fl);
         let z32 = k32(b, 0);
-        let neg_ex = b.cmp(CmpOp::Slt, ux.ex, z32);
+        let fb = k32(b, i64::from(fbits));
+        let ex = b.add(ux.ex, fb);
+        let neg_ex = b.cmp(CmpOp::Slt, ex, z32);
         let big_k = k32(b, 64);
-        let huge = b.cmp(CmpOp::Slt, big_k, ux.ex);
-        let left = umin(b, ux.ex, 64);
+        let huge = b.cmp(CmpOp::Slt, big_k, ex);
+        let left = umin(b, ex, 64);
         let left = b.select(neg_ex, z32, left);
         let whole_l = shl(b, ux.sig, left);
-        let n = b.sub(z32, ux.ex);
+        let n = b.sub(z32, ex);
         let n = b.select(neg_ex, n, z32);
         let n = umin(b, n, 129);
         let whole_r = shr(b, ux.sig, n);
@@ -794,9 +857,9 @@ impl Vfp {
         let mag = b.add(whole, inc);
         let inexact = b.or(g, rest);
         let (pos_max, neg_max): (u128, u128) = if signed {
-            (0x7fff_ffff, 0x8000_0000)
+            ((1 << (size - 1)) - 1, 1 << (size - 1))
         } else {
-            (0xffff_ffff, 0)
+            ((1 << size) - 1, 0)
         };
         let pmax = k128(b, pos_max);
         let nmax = k128(b, neg_max);
@@ -804,20 +867,17 @@ impl Vfp {
         let over = b.cmp(CmpOp::Ult, lim, mag);
         let over = b.or(over, huge);
         let over = b.or(over, ux.inf);
-        let low32 = b.trunc(mag, Width::W32);
-        let negm = b.sub(z32, low32);
-        let val = b.select(ux.sign, negm, low32);
-        let (sp, sn) = if signed {
-            (0x7fff_ffffu128, 0x8000_0000u128)
-        } else {
-            (0xffff_ffff, 0)
-        };
-        let spk = b.konst(Width::W32, sp);
-        let snk = b.konst(Width::W32, sn);
+        let ws = Width::new(size);
+        let low = b.trunc(mag, ws);
+        let zs = b.konst(ws, 0);
+        let negm = b.sub(zs, low);
+        let val = b.select(ux.sign, negm, low);
+        let spk = b.konst(ws, pos_max);
+        let snk = b.konst(ws, neg_max);
         let sat = b.select(ux.sign, snk, spk);
         let r = b.select(over, sat, val);
-        let r = b.select(ux.zero, z32, r);
-        let r = b.select(ux.nan, z32, r);
+        let r = b.select(ux.zero, zs, r);
+        let r = b.select(ux.nan, zs, r);
         let ioc = b.or(over, ux.nan);
         let nz = b.not(ux.zero);
         let ioc = b.and(ioc, nz);

@@ -51429,784 +51429,27370 @@ pub(super) fn VCVT_ds_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), 
 
 /// `VCVT_iv_A1`.
 ///
-/// Split on the word bits `0x00050080`.
+/// Split on the word bits `0x000703af`.
 ///
 /// Cut: ConditionPassed, FP, VFP.
 pub(super) fn VCVT_iv_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::VCVT_iv_A1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
-    match word & 0x00050080 {
+    match word & 0x000703af {
         0x00000000 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            if s7 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s8: bool = !s7;
-            let s9: bool = s4 == 0x0u128;
-            let s10: bool = s4 == 0x1u128;
-            let s11: bool = s9 || s10;
-            let s12: bool = s8 && s11;
-            if s12 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s13: bool = !s11;
-            let s14: bool = s8 && s13;
-            let s19: u128 = (s6 << 1) | s5;
-            let s20: i128 = s19 as i128;
-            let s21: bool = s4 == 0x1u128;
-            let s23: u128 = (s3 << 1) | s1;
-            let s24: i128 = s23 as i128;
-            let s27: bool = s4 == 0x2u128;
-            let s29: u128 = (s3 << 1) | s1;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x3u128;
-            let s35: u128 = (s1 << 4) | s3;
-            let s36: i128 = s35 as i128;
-            let s39: i128 = if s33 { (64i128) } else { (16i128) };
-            let s40: i128 = if s27 { s30 } else { s36 };
-            let s41: i128 = if s27 { (32i128) } else { s39 };
-            let s42: i128 = if s21 { s24 } else { s40 };
-            let s43: i128 = if s21 { (16i128) } else { s41 };
-            let s44: bool = s43 == (16i128);
-            let s45: bool = s14 && s44;
-            if s45 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s50: bool = !s44;
-            let s51: bool = s14 && s50;
-            let s52: bool = s43 == (32i128);
-            let s53: bool = s51 && s52;
-            let v54 = st.s_read(b, s20 as u32);
-            let v55 = st.fpscr(b);
-            let v56 = b.konst(Width::new(32), 0x0);
-            let v57 = b.concat(v56, v55);
-            let v58 = if s53 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: false },
-                    32,
-                    &[v54],
-                    v57,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s53 {
-                st.s_set(b, s42 as u32, v58, None);
-            }
-            let s59: bool = !s52;
-            let s60: bool = s51 && s59;
-            let s61: bool = s43 == (64i128);
-            let s62: bool = s60 && s61;
-            let v63 = st.s_read(b, s20 as u32);
-            let v64 = st.fpscr(b);
-            let v65 = b.konst(Width::new(32), 0x0);
-            let v66 = b.concat(v65, v64);
-            let v67 = if s62 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: false },
-                    64,
-                    &[v63],
-                    v66,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(64), 0)
-            };
-            if s62 {
-                st.d_set(b, s42 as u32, v67, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00000080 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            if s7 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s8: bool = !s7;
-            let s9: bool = s4 == 0x0u128;
-            let s10: bool = s4 == 0x1u128;
-            let s11: bool = s9 || s10;
-            let s12: bool = s8 && s11;
-            if s12 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s13: bool = !s11;
-            let s14: bool = s8 && s13;
-            let s19: u128 = (s6 << 1) | s5;
-            let s20: i128 = s19 as i128;
-            let s21: bool = s4 == 0x1u128;
-            let s23: u128 = (s3 << 1) | s1;
-            let s24: i128 = s23 as i128;
-            let s27: bool = s4 == 0x2u128;
-            let s29: u128 = (s3 << 1) | s1;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x3u128;
-            let s35: u128 = (s1 << 4) | s3;
-            let s36: i128 = s35 as i128;
-            let s39: i128 = if s33 { (64i128) } else { (16i128) };
-            let s40: i128 = if s27 { s30 } else { s36 };
-            let s41: i128 = if s27 { (32i128) } else { s39 };
-            let s42: i128 = if s21 { s24 } else { s40 };
-            let s43: i128 = if s21 { (16i128) } else { s41 };
-            let s44: bool = s43 == (16i128);
-            let s45: bool = s14 && s44;
-            if s45 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s50: bool = !s44;
-            let s51: bool = s14 && s50;
-            let s52: bool = s43 == (32i128);
-            let s53: bool = s51 && s52;
-            let v54 = st.s_read(b, s20 as u32);
-            let v55 = st.fpscr(b);
-            let v56 = b.konst(Width::new(32), 0x0);
-            let v57 = b.concat(v56, v55);
-            let v58 = if s53 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: true },
-                    32,
-                    &[v54],
-                    v57,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s53 {
-                st.s_set(b, s42 as u32, v58, None);
-            }
-            let s59: bool = !s52;
-            let s60: bool = s51 && s59;
-            let s61: bool = s43 == (64i128);
-            let s62: bool = s60 && s61;
-            let v63 = st.s_read(b, s20 as u32);
-            let v64 = st.fpscr(b);
-            let v65 = b.konst(Width::new(32), 0x0);
-            let v66 = b.concat(v65, v64);
-            let v67 = if s62 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: true },
-                    64,
-                    &[v63],
-                    v66,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(64), 0)
-            };
-            if s62 {
-                st.d_set(b, s42 as u32, v67, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000000af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0000018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000001af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00000200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000002af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 32, &[v8], v11, None);
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromInt { signed: false },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00000389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0000038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x000003af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s1 << 4) | s2;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(b, rt::VfpOp::FromInt { signed: true }, 64, &[v8], v11, None);
+            st.d_set(b, s7 as u32, v12, None);
             Ok(())
         }
         0x00010000 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
-            st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            if s7 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s8: bool = !s7;
-            let s9: bool = s4 == 0x0u128;
-            let s10: bool = s4 == 0x1u128;
-            let s11: bool = s9 || s10;
-            let s12: bool = s8 && s11;
-            if s12 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s13: bool = !s11;
-            let s14: bool = s8 && s13;
-            let s19: u128 = (s6 << 1) | s5;
-            let s20: i128 = s19 as i128;
-            let s21: bool = s4 == 0x1u128;
-            let s23: u128 = (s3 << 1) | s1;
-            let s24: i128 = s23 as i128;
-            let s27: bool = s4 == 0x2u128;
-            let s29: u128 = (s3 << 1) | s1;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x3u128;
-            let s35: u128 = (s1 << 4) | s3;
-            let s36: i128 = s35 as i128;
-            let s39: i128 = if s33 { (64i128) } else { (16i128) };
-            let s40: i128 = if s27 { s30 } else { s36 };
-            let s41: i128 = if s27 { (32i128) } else { s39 };
-            let s42: i128 = if s21 { s24 } else { s40 };
-            let s43: i128 = if s21 { (16i128) } else { s41 };
-            let s44: bool = s43 == (16i128);
-            let s45: bool = s14 && s44;
-            if s45 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s50: bool = !s44;
-            let s51: bool = s14 && s50;
-            let s52: bool = s43 == (32i128);
-            let s53: bool = s51 && s52;
-            let v54 = st.s_read(b, s20 as u32);
-            let v55 = st.fpscr(b);
-            let v56 = b.konst(Width::new(32), 0x0);
-            let v57 = b.concat(v56, v55);
-            let v58 = if s53 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: false },
-                    32,
-                    &[v54],
-                    v57,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s53 {
-                st.s_set(b, s42 as u32, v58, None);
-            }
-            let s59: bool = !s52;
-            let s60: bool = s51 && s59;
-            let s61: bool = s43 == (64i128);
-            let s62: bool = s60 && s61;
-            let v63 = st.s_read(b, s20 as u32);
-            let v64 = st.fpscr(b);
-            let v65 = b.konst(Width::new(32), 0x0);
-            let v66 = b.concat(v65, v64);
-            let v67 = if s62 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: false },
-                    64,
-                    &[v63],
-                    v66,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(64), 0)
-            };
-            if s62 {
-                st.d_set(b, s42 as u32, v67, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010001 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010002 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010003 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010004 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010005 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010006 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010007 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010008 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010009 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001000f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010020 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010021 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010022 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010023 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010024 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010025 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010026 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010027 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010028 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010029 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001002f => {
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00010080 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010081 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010082 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010083 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010084 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010085 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010086 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010087 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010088 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010089 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001008f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a0 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a1 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a2 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a3 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a4 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a5 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a6 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a7 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a8 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100a9 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100aa => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100ab => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100ac => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100ad => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100ae => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000100af => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010100 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010101 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010102 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010103 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010104 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010105 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010106 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010107 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010108 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010109 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001010f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010120 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010121 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010122 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010123 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010124 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010125 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010126 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010127 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010128 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010129 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001012f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010180 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010181 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010182 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010183 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010184 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010185 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010186 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010187 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010188 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010189 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001018f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a0 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a1 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a2 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a3 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a4 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a5 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a6 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a7 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a8 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101a9 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101aa => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101ab => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101ac => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101ad => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101ae => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000101af => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010200 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010201 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010202 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010203 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010204 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010205 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010206 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010207 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010208 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010209 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001020f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010220 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010221 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010222 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010223 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010224 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010225 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010226 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010227 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010228 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010229 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001022f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010280 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010281 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010282 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010283 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010284 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010285 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010286 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010287 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010288 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010289 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001028f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a0 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a1 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a2 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a3 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a4 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a5 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a6 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a7 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a8 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102a9 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102aa => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102ab => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102ac => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102ad => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102ae => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000102af => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010300 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010301 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010302 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010303 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010304 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010305 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010306 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010307 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010308 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010309 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001030f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010320 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010321 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010322 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010323 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010324 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010325 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010326 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010327 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010328 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010329 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001032f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010380 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010381 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010382 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010383 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010384 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010385 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010386 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010387 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010388 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010389 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038a => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038b => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038c => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038d => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038e => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0001038f => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a0 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a1 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a2 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a3 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a4 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a5 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a6 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a7 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a8 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103a9 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103aa => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103ab => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103ac => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103ad => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103ae => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000103af => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020000 => {
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            if s7 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s8: bool = !s7;
-            let s9: bool = s4 == 0x0u128;
-            let s10: bool = s4 == 0x1u128;
-            let s11: bool = s9 || s10;
-            let s12: bool = s8 && s11;
-            if s12 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s13: bool = !s11;
-            let s14: bool = s8 && s13;
-            let s19: u128 = (s6 << 1) | s5;
-            let s20: i128 = s19 as i128;
-            let s21: bool = s4 == 0x1u128;
-            let s23: u128 = (s3 << 1) | s1;
-            let s24: i128 = s23 as i128;
-            let s27: bool = s4 == 0x2u128;
-            let s29: u128 = (s3 << 1) | s1;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x3u128;
-            let s35: u128 = (s1 << 4) | s3;
-            let s36: i128 = s35 as i128;
-            let s39: i128 = if s33 { (64i128) } else { (16i128) };
-            let s40: i128 = if s27 { s30 } else { s36 };
-            let s41: i128 = if s27 { (32i128) } else { s39 };
-            let s42: i128 = if s21 { s24 } else { s40 };
-            let s43: i128 = if s21 { (16i128) } else { s41 };
-            let s44: bool = s43 == (16i128);
-            let s45: bool = s14 && s44;
-            if s45 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s50: bool = !s44;
-            let s51: bool = s14 && s50;
-            let s52: bool = s43 == (32i128);
-            let s53: bool = s51 && s52;
-            let v54 = st.s_read(b, s20 as u32);
-            let v55 = st.fpscr(b);
-            let v56 = b.konst(Width::new(32), 0x0);
-            let v57 = b.concat(v56, v55);
-            let v58 = if s53 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: true },
-                    32,
-                    &[v54],
-                    v57,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s53 {
-                st.s_set(b, s42 as u32, v58, None);
-            }
-            let s59: bool = !s52;
-            let s60: bool = s51 && s59;
-            let s61: bool = s43 == (64i128);
-            let s62: bool = s60 && s61;
-            let v63 = st.s_read(b, s20 as u32);
-            let v64 = st.fpscr(b);
-            let v65 = b.konst(Width::new(32), 0x0);
-            let v66 = b.concat(v65, v64);
-            let v67 = if s62 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::FromInt { signed: true },
-                    64,
-                    &[v63],
-                    v66,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(64), 0)
-            };
-            if s62 {
-                st.d_set(b, s42 as u32, v67, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020080 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000200af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0002018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000201af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00020200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 0,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967294,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967292,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967290,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967288,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967286,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967284,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967282,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967295,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967293,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967291,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967289,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967287,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967285,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967283,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967281,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 32,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 30,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 28,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 26,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 24,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 22,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 20,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 18,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0002028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 31,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 29,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 27,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 25,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 23,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 21,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 19,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 17,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000202af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00020300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 0,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967294,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967292,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967290,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967288,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967286,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967284,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967282,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967295,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967293,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967291,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967289,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967287,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967285,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967283,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4294967281,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 32,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 30,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 28,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 26,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 24,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 22,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 20,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 18,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00020389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0002038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 31,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 29,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 27,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 25,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 23,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 21,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 19,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 17,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000203af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030000 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030080 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000300af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0003018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000301af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00030200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 0,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967294,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967292,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967290,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967288,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967286,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967284,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967282,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967295,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967293,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967291,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967289,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967287,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967285,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967283,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967281,
+                    size: 16,
+                    nearest: false,
+                },
+                32,
+                &[v6],
+                v9,
+                None,
+            );
+            st.s_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 32,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 30,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 28,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 26,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 24,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 22,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 20,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 18,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x0003028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 31,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 29,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 27,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 25,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 23,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 21,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 19,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 17,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x000302af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 32,
+                    nearest: false,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v12, None);
+            Ok(())
+        }
+        0x00030300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 0,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967294,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967292,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967290,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967288,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967286,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967284,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967282,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967295,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967293,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967291,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967289,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967287,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967285,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967283,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(16));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4294967281,
+                    size: 16,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 32,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 30,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 28,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 26,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 24,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 22,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 20,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 18,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x00030389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x0003038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 31,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 29,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 27,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 25,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 23,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 21,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 19,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 17,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
+            Ok(())
+        }
+        0x000303af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = b.extract(v5, 0, Width::new(32));
+            let v7 = st.fpscr(b);
+            let v8 = b.konst(Width::new(32), 0x0);
+            let v9 = b.concat(v8, v7);
+            let v13 = st.vfp(
+                b,
+                rt::VfpOp::FromFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 32,
+                    nearest: false,
+                },
+                64,
+                &[v6],
+                v9,
+                None,
+            );
+            st.d_set(b, s4 as u32, v13, None);
             Ok(())
         }
         0x00040000 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            let s8: u128 = (w >> 17) & 0x1;
-            let s9: bool = s8 == 0x0u128;
-            let s11: bool = if s9 { true } else { false };
-            let s12: bool = !s11;
-            let s13: bool = s7 && s12;
-            if s13 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s14: bool = !s13;
-            let s15: bool = s4 == 0x0u128;
-            let s16: bool = s4 == 0x1u128;
-            let s17: bool = s15 || s16;
-            let s18: bool = s14 && s17;
-            if s18 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s19: bool = !s17;
-            let s20: bool = s14 && s19;
-            let s25: u128 = (s3 << 1) | s1;
-            let s26: i128 = s25 as i128;
-            let s27: bool = s4 == 0x1u128;
-            let s29: u128 = (s6 << 1) | s5;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x2u128;
-            let s35: u128 = (s6 << 1) | s5;
-            let s36: i128 = s35 as i128;
-            let s39: bool = s4 == 0x3u128;
-            let s41: u128 = (s5 << 4) | s6;
-            let s42: i128 = s41 as i128;
-            let s45: i128 = if s39 { (64i128) } else { (16i128) };
-            let s46: i128 = if s33 { (32i128) } else { s45 };
-            let s47: i128 = if s33 { s36 } else { s42 };
-            let s48: i128 = if s27 { (16i128) } else { s46 };
-            let s49: i128 = if s27 { s30 } else { s47 };
-            let s50: bool = s48 == (16i128);
-            let s51: bool = s20 && s50;
-            if s51 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s57: bool = !s50;
-            let s58: bool = s20 && s57;
-            let s59: bool = s48 == (32i128);
-            let s60: bool = s58 && s59;
-            let v61 = st.s_read(b, s49 as u32);
-            let v62 = st.fpscr(b);
-            let v63 = b.konst(Width::new(32), 0x0);
-            let v64 = b.concat(v63, v62);
-            let v65 = if s60 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: false,
-                        zero: false,
-                    },
-                    32,
-                    &[v61],
-                    v64,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s60 {
-                st.s_set(b, s26 as u32, v65, None);
-            }
-            let s66: bool = !s59;
-            let s67: bool = s58 && s66;
-            let s68: bool = s48 == (64i128);
-            let s69: bool = s67 && s68;
-            let v70 = st.d_read(b, s49 as u32);
-            let v71 = st.fpscr(b);
-            let v72 = b.konst(Width::new(32), 0x0);
-            let v73 = b.concat(v72, v71);
-            let v74 = if s69 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: false,
-                        zero: false,
-                    },
-                    64,
-                    &[v70],
-                    v73,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s69 {
-                st.s_set(b, s26 as u32, v74, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00040080 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            let s8: u128 = (w >> 17) & 0x1;
-            let s9: bool = s8 == 0x0u128;
-            let s11: bool = if s9 { true } else { false };
-            let s12: bool = !s11;
-            let s13: bool = s7 && s12;
-            if s13 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s14: bool = !s13;
-            let s15: bool = s4 == 0x0u128;
-            let s16: bool = s4 == 0x1u128;
-            let s17: bool = s15 || s16;
-            let s18: bool = s14 && s17;
-            if s18 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s19: bool = !s17;
-            let s20: bool = s14 && s19;
-            let s22: u128 = (s3 << 1) | s1;
-            let s23: i128 = s22 as i128;
-            let s24: bool = s4 == 0x1u128;
-            let s26: u128 = (s6 << 1) | s5;
-            let s27: i128 = s26 as i128;
-            let s30: bool = s4 == 0x2u128;
-            let s32: u128 = (s6 << 1) | s5;
-            let s33: i128 = s32 as i128;
-            let s36: bool = s4 == 0x3u128;
-            let s38: u128 = (s5 << 4) | s6;
-            let s39: i128 = s38 as i128;
-            let s42: i128 = if s36 { (64i128) } else { (16i128) };
-            let s43: i128 = if s30 { (32i128) } else { s42 };
-            let s44: i128 = if s30 { s33 } else { s39 };
-            let s45: i128 = if s24 { (16i128) } else { s43 };
-            let s46: i128 = if s24 { s27 } else { s44 };
-            let s47: bool = s45 == (16i128);
-            let s48: bool = s20 && s47;
-            if s48 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s54: bool = !s47;
-            let s55: bool = s20 && s54;
-            let s56: bool = s45 == (32i128);
-            let s57: bool = s55 && s56;
-            let v58 = st.s_read(b, s46 as u32);
-            let v59 = st.fpscr(b);
-            let v60 = b.konst(Width::new(32), 0x0);
-            let v61 = b.concat(v60, v59);
-            let v62 = if s57 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: false,
-                        zero: true,
-                    },
-                    32,
-                    &[v58],
-                    v61,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s57 {
-                st.s_set(b, s23 as u32, v62, None);
-            }
-            let s63: bool = !s56;
-            let s64: bool = s55 && s63;
-            let s65: bool = s45 == (64i128);
-            let s66: bool = s64 && s65;
-            let v67 = st.d_read(b, s46 as u32);
-            let v68 = st.fpscr(b);
-            let v69 = b.konst(Width::new(32), 0x0);
-            let v70 = b.concat(v69, v68);
-            let v71 = if s66 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: false,
-                        zero: true,
-                    },
-                    64,
-                    &[v67],
-                    v70,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s66 {
-                st.s_set(b, s23 as u32, v71, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000400af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0004018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000401af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 0);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 2);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 4);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 6);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 8);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 10);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 12);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 14);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 16);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 18);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 20);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 22);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 24);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 26);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 28);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 30);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 1);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 3);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 5);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 7);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 9);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 11);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 13);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 15);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 17);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 19);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 21);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 23);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 25);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 27);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 29);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000402af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 31);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0004032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00040380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 0);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 1);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 2);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 3);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 4);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 5);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 6);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 7);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 8);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00040389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 9);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 10);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 11);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 12);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 13);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 14);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0004038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 15);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 16);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 17);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 18);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 19);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 20);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 21);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 22);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 23);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 24);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 25);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 26);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 27);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 28);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 29);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 30);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000403af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 31);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: false,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
             Ok(())
         }
         0x00050000 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            let s8: u128 = (w >> 17) & 0x1;
-            let s9: bool = s8 == 0x0u128;
-            let s11: bool = if s9 { true } else { false };
-            let s12: bool = !s11;
-            let s13: bool = s7 && s12;
-            if s13 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s14: bool = !s13;
-            let s15: bool = s4 == 0x0u128;
-            let s16: bool = s4 == 0x1u128;
-            let s17: bool = s15 || s16;
-            let s18: bool = s14 && s17;
-            if s18 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s19: bool = !s17;
-            let s20: bool = s14 && s19;
-            let s25: u128 = (s3 << 1) | s1;
-            let s26: i128 = s25 as i128;
-            let s27: bool = s4 == 0x1u128;
-            let s29: u128 = (s6 << 1) | s5;
-            let s30: i128 = s29 as i128;
-            let s33: bool = s4 == 0x2u128;
-            let s35: u128 = (s6 << 1) | s5;
-            let s36: i128 = s35 as i128;
-            let s39: bool = s4 == 0x3u128;
-            let s41: u128 = (s5 << 4) | s6;
-            let s42: i128 = s41 as i128;
-            let s45: i128 = if s39 { (64i128) } else { (16i128) };
-            let s46: i128 = if s33 { (32i128) } else { s45 };
-            let s47: i128 = if s33 { s36 } else { s42 };
-            let s48: i128 = if s27 { (16i128) } else { s46 };
-            let s49: i128 = if s27 { s30 } else { s47 };
-            let s50: bool = s48 == (16i128);
-            let s51: bool = s20 && s50;
-            if s51 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s57: bool = !s50;
-            let s58: bool = s20 && s57;
-            let s59: bool = s48 == (32i128);
-            let s60: bool = s58 && s59;
-            let v61 = st.s_read(b, s49 as u32);
-            let v62 = st.fpscr(b);
-            let v63 = b.konst(Width::new(32), 0x0);
-            let v64 = b.concat(v63, v62);
-            let v65 = if s60 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: true,
-                        zero: false,
-                    },
-                    32,
-                    &[v61],
-                    v64,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s60 {
-                st.s_set(b, s26 as u32, v65, None);
-            }
-            let s66: bool = !s59;
-            let s67: bool = s58 && s66;
-            let s68: bool = s48 == (64i128);
-            let s69: bool = s67 && s68;
-            let v70 = st.d_read(b, s49 as u32);
-            let v71 = st.fpscr(b);
-            let v72 = b.konst(Width::new(32), 0x0);
-            let v73 = b.concat(v72, v71);
-            let v74 = if s69 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: true,
-                        zero: false,
-                    },
-                    64,
-                    &[v70],
-                    v73,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s69 {
-                st.s_set(b, s26 as u32, v74, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         0x00050080 => {
-            let s1: u128 = (w >> 22) & 0x1;
-            let s2: u128 = (w >> 16) & 0x7;
-            let s3: u128 = (w >> 12) & 0xf;
-            let s4: u128 = (w >> 8) & 0x3;
-            let s5: u128 = (w >> 5) & 0x1;
-            let s6: u128 = (w >> 0) & 0xf;
             st.cond_guard(b, ((w >> 28) & 0xf));
-            let s7: bool = s2 != 0x0u128;
-            let s8: u128 = (w >> 17) & 0x1;
-            let s9: bool = s8 == 0x0u128;
-            let s11: bool = if s9 { true } else { false };
-            let s12: bool = !s11;
-            let s13: bool = s7 && s12;
-            if s13 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s14: bool = !s13;
-            let s15: bool = s4 == 0x0u128;
-            let s16: bool = s4 == 0x1u128;
-            let s17: bool = s15 || s16;
-            let s18: bool = s14 && s17;
-            if s18 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s19: bool = !s17;
-            let s20: bool = s14 && s19;
-            let s22: u128 = (s3 << 1) | s1;
-            let s23: i128 = s22 as i128;
-            let s24: bool = s4 == 0x1u128;
-            let s26: u128 = (s6 << 1) | s5;
-            let s27: i128 = s26 as i128;
-            let s30: bool = s4 == 0x2u128;
-            let s32: u128 = (s6 << 1) | s5;
-            let s33: i128 = s32 as i128;
-            let s36: bool = s4 == 0x3u128;
-            let s38: u128 = (s5 << 4) | s6;
-            let s39: i128 = s38 as i128;
-            let s42: i128 = if s36 { (64i128) } else { (16i128) };
-            let s43: i128 = if s30 { (32i128) } else { s42 };
-            let s44: i128 = if s30 { s33 } else { s39 };
-            let s45: i128 = if s24 { (16i128) } else { s43 };
-            let s46: i128 = if s24 { s27 } else { s44 };
-            let s47: bool = s45 == (16i128);
-            let s48: bool = s20 && s47;
-            if s48 {
-                return Err(LiftError::Undefined(ENC));
-            }
-            let s54: bool = !s47;
-            let s55: bool = s20 && s54;
-            let s56: bool = s45 == (32i128);
-            let s57: bool = s55 && s56;
-            let v58 = st.s_read(b, s46 as u32);
-            let v59 = st.fpscr(b);
-            let v60 = b.konst(Width::new(32), 0x0);
-            let v61 = b.concat(v60, v59);
-            let v62 = if s57 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: true,
-                        zero: true,
-                    },
-                    32,
-                    &[v58],
-                    v61,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s57 {
-                st.s_set(b, s23 as u32, v62, None);
-            }
-            let s63: bool = !s56;
-            let s64: bool = s55 && s63;
-            let s65: bool = s45 == (64i128);
-            let s66: bool = s64 && s65;
-            let v67 = st.d_read(b, s46 as u32);
-            let v68 = st.fpscr(b);
-            let v69 = b.konst(Width::new(32), 0x0);
-            let v70 = b.concat(v69, v68);
-            let v71 = if s66 {
-                st.vfp(
-                    b,
-                    rt::VfpOp::ToInt {
-                        signed: true,
-                        zero: true,
-                    },
-                    64,
-                    &[v67],
-                    v70,
-                    None,
-                )
-            } else {
-                b.konst(Width::new(32), 0)
-            };
-            if s66 {
-                st.s_set(b, s23 as u32, v71, None);
-            }
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000500af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0005018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000501af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.s_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                32,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 0);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 2);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 4);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 6);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 8);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 10);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 12);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 14);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 16);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 18);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 20);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 22);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 24);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 26);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 28);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 30);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 1);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 3);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 5);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 7);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 9);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 11);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 13);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 15);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 17);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 19);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 21);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 23);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 25);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 27);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 29);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000502af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, 31);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 0);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 1);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 2);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 3);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 4);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 5);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 6);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 7);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 8);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 9);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 10);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 11);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 12);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 13);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 14);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 15);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 16);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 17);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 18);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 19);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 20);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 21);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 22);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 23);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 24);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 25);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 26);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 27);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 28);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 29);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 30);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x0005032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s6: u128 = (s2 << 1) | s1;
+            let s7: i128 = s6 as i128;
+            let v8 = st.d_read(b, 31);
+            let v9 = st.fpscr(b);
+            let v10 = b.konst(Width::new(32), 0x0);
+            let v11 = b.concat(v10, v9);
+            let v12 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: false,
+                },
+                64,
+                &[v8],
+                v11,
+                None,
+            );
+            st.s_set(b, s7 as u32, v12, None);
+            Ok(())
+        }
+        0x00050380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 0);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 1);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 2);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 3);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 4);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 5);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 6);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 7);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 8);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00050389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 9);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 10);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 11);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 12);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 13);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 14);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0005038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 15);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 16);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 17);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 18);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 19);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 20);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 21);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 22);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 23);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 24);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 25);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 26);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 27);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 28);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 29);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 30);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000503af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, 31);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToInt {
+                    signed: true,
+                    zero: true,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060000 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060080 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000600af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0006018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000601af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00060200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 0,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967294,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967292,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967290,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967288,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967286,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967284,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967282,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967295,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967293,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967291,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967289,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967287,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967285,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967283,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967281,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 32,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 30,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 28,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 26,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 24,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 22,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 20,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 18,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0006028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 31,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 29,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 27,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 25,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 23,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 21,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 19,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 17,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000602af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00060300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 0,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967294,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967292,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967290,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967288,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967286,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967284,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967282,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967295,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967293,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967291,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967289,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967287,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967285,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967283,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4294967281,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 32,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 30,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 28,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 26,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 24,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 22,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 20,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 18,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 16,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00060389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 14,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 12,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 10,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 8,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 6,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 4,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0006038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 2,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 31,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 29,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 27,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 25,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 23,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 21,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 19,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 17,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 15,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 13,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 11,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 9,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 7,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 5,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 3,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000603af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: true,
+                    fbits: 1,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.sext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070000 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070001 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070002 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070003 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070004 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070005 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070006 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070007 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070008 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070009 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007000f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070020 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070021 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070022 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070023 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070024 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070025 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070026 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070027 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070028 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070029 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007002f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070080 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070081 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070082 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070083 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070084 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070085 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070086 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070087 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070088 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070089 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007008f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000700af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070100 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070101 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070102 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070103 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070104 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070105 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070106 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070107 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070108 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070109 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007010f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070120 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070121 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070122 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070123 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070124 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070125 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070126 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070127 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070128 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070129 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007012f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070180 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070181 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070182 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070183 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070184 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070185 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070186 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070187 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070188 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070189 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018a => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018b => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018c => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018d => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018e => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x0007018f => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a0 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a1 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a2 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a3 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a4 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a5 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a6 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a7 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a8 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701a9 => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701aa => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701ab => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701ac => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701ad => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701ae => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x000701af => {
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00070200 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070201 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070202 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070203 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070204 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070205 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070206 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070207 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070208 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 0,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070209 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967294,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967292,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967290,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967288,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967286,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967284,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007020f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967282,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070220 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070221 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070222 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070223 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070224 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070225 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070226 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070227 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070228 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967295,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070229 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967293,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967291,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967289,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967287,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967285,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967283,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007022f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967281,
+                    size: 16,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(32));
+            st.s_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070280 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 32,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070281 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 30,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070282 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 28,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070283 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 26,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070284 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 24,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070285 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 22,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070286 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 20,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070287 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 18,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070288 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070289 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x0007028f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 31,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 29,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 27,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 25,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 23,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 21,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 19,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 17,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x000702af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s2 << 1) | s1;
+            let s4: i128 = s3 as i128;
+            let v5 = st.s_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 32,
+                },
+                32,
+                &[v5],
+                v8,
+                None,
+            );
+            st.s_set(b, s4 as u32, v9, None);
+            Ok(())
+        }
+        0x00070300 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070301 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070302 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070303 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070304 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070305 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070306 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070307 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070308 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 0,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070309 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967294,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967292,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967290,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967288,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967286,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967284,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007030f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967282,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070320 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070321 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070322 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070323 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070324 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070325 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070326 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070327 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070328 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967295,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070329 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967293,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967291,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967289,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967287,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967285,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967283,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007032f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4294967281,
+                    size: 16,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070380 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 32,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070381 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 30,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070382 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 28,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070383 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 26,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070384 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 24,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070385 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 22,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070386 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 20,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070387 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 18,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070388 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 16,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x00070389 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 14,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038a => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 12,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038b => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 10,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038c => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 8,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038d => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 6,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038e => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 4,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x0007038f => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 2,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a0 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 31,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a1 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 29,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a2 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 27,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a3 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 25,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a4 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 23,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a5 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 21,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a6 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 19,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a7 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 17,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a8 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 15,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703a9 => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 13,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703aa => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 11,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703ab => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 9,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703ac => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 7,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703ad => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 5,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703ae => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 3,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        0x000703af => {
+            let s1: u128 = (w >> 22) & 0x1;
+            let s2: u128 = (w >> 12) & 0xf;
+            st.cond_guard(b, ((w >> 28) & 0xf));
+            let s3: u128 = (s1 << 4) | s2;
+            let s4: i128 = s3 as i128;
+            let v5 = st.d_read(b, s4 as u32);
+            let v6 = st.fpscr(b);
+            let v7 = b.konst(Width::new(32), 0x0);
+            let v8 = b.concat(v7, v6);
+            let v9 = st.vfp(
+                b,
+                rt::VfpOp::ToFixed {
+                    signed: false,
+                    fbits: 1,
+                    size: 32,
+                },
+                64,
+                &[v5],
+                v8,
+                None,
+            );
+            let v10 = b.zext(v9, Width::new(64));
+            st.d_set(b, s4 as u32, v10, None);
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `VCVT_xv_A1`.
+///
+/// Split on the word bits `0x00050000`.
+///
+/// Cut: .
+pub(super) fn VCVT_xv_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::VCVT_xv_A1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x00050000 {
+        0x00000000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00010000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00040000 => {
+            return Err(LiftError::Undefined(ENC));
+            Ok(())
+        }
+        0x00050000 => {
+            return Err(LiftError::Undefined(ENC));
             Ok(())
         }
         _ => unreachable!(),
@@ -68001,43 +94587,7 @@ pub(super) fn VMRS_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
         st.r_set(b, s3 as u32, v43, None);
     }
     let s52: bool = !s42;
-    let s53: bool = s1 == 0x0u128;
-    let s54: bool = s52 && s53;
-    let v55 = b.konst(Width::new(32), 0x410120b4);
-    if s54 {
-        st.r_set(b, s3 as u32, v55, None);
-    }
-    let s56: bool = !s53;
-    let s57: bool = s52 && s56;
-    let s58: bool = s1 == 0x7u128;
-    let s59: bool = s57 && s58;
-    let v60 = b.konst(Width::new(32), 0x11111111);
-    if s59 {
-        st.r_set(b, s3 as u32, v60, None);
-    }
-    let s61: bool = !s58;
-    let s62: bool = s57 && s61;
-    let s63: bool = s1 == 0x6u128;
-    let s64: bool = s62 && s63;
-    let v65 = b.konst(Width::new(32), 0x0);
-    if s64 {
-        st.r_set(b, s3 as u32, v65, None);
-    }
-    let s66: bool = !s63;
-    let s67: bool = s62 && s66;
-    let s68: bool = s1 == 0x8u128;
-    let s69: bool = s67 && s68;
-    let v70 = if s69 {
-        st.fpexc(b)
-    } else {
-        b.konst(Width::W32, 0)
-    };
-    if s69 {
-        st.r_set(b, s3 as u32, v70, None);
-    }
-    let s71: bool = !s68;
-    let s72: bool = s67 && s71;
-    if s72 {
+    if s52 {
         return Err(LiftError::Undefined(ENC));
     }
     Ok(())
@@ -68066,24 +94616,7 @@ pub(super) fn VMSR_A1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lif
         st.set_fpscr(b, v13, None);
     }
     let s14: bool = !s4;
-    let s15: bool = s1 == 0x8u128;
-    let s16: bool = s14 && s15;
-    let s17: bool = s3 == (15i128);
-    let s18: bool = s16 && s17;
-    let s19: u128 = (pc >> 0) & 0xffffffff;
-    let s20: u128 = s19.wrapping_add(0x8u128) & 0xffffffff;
-    let v23 = st.r_read(b, s3 as u32);
-    let v24 = b.konst(Width::new(32), s20);
-    let v25 = if s18 { v24 } else { v23 };
-    if s16 {
-        st.set_fpexc(b, v25, None);
-    }
-    let s26: bool = !s15;
-    let s27: bool = s14 && s26;
-    let s28: bool = s1 == 0x0u128;
-    let s30: bool = !s28;
-    let s31: bool = s27 && s30;
-    if s31 {
+    if s14 {
         return Err(LiftError::Undefined(ENC));
     }
     Ok(())
@@ -68445,6 +94978,7 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::VCMP_A2 => VCMP_A2,
         Encoding::VCVT_ds_A1 => VCVT_ds_A1,
         Encoding::VCVT_iv_A1 => VCVT_iv_A1,
+        Encoding::VCVT_xv_A1 => VCVT_xv_A1,
         Encoding::VDIV_A1 => VDIV_A1,
         Encoding::VLDM_A1 => VLDM_A1,
         Encoding::VLDM_A2 => VLDM_A2,

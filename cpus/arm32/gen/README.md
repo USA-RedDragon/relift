@@ -31,9 +31,14 @@ the two halfwords, the first in bits 31 to 16) plus CBZ, CBNZ, IT and the
 next state, and the condition guard of an instruction in an IT block tests
 the block's condition. Three B_T3 clauses with the condition's top bits
 fixed, and LDRD and STRD clauses with P and W not both zero, give the rest
-of their space to the later clauses the model reaches by `Error_See`. Not
-generated yet: LDRD (literal) in Thumb, the fixed-point VCVT, the
-privileged RFE, SRS and CPS forms, and Advanced SIMD.
+of their space to the later clauses the model reaches by `Error_See`. The VFP
+is VFPv3-D32: D0 to D31, the fixed-point VCVT (rounding from fixed point
+by FPSCR.RMode, the ARMv7 rule), user-mode VMRS and VMSR of FPSCR only
+(FPSID, MVFR0, MVFR1 and FPEXC are UNDEFINED at PL0), FPSCR.QC and AHP
+kept, and the short vectors as on ARMv6K (the Cortex-A9's MVFR0.ShortVecs
+is 1). Not
+generated yet: LDRD (literal) in Thumb, the privileged RFE, SRS and CPS
+forms, the half-precision conversions and Advanced SIMD.
 
 ## The overlays
 

@@ -16,6 +16,13 @@ pub const COND_FAIL: u32 = 0x434f_4e44;
 /// lifts the block again for the mode it finds, or stops with a report.
 pub const VFP_VECTOR: u32 = 0x5646_5056;
 
+/// FPSCR.QC, the cumulative saturation bit of ARMv7 (kept in
+/// `FPSCR_STAT`).
+pub const V7_QC: u32 = 1 << 27;
+/// FPSCR.AHP, the alternative half-precision bit of ARMv7 (kept in
+/// `FPSCR_CTRL`).
+pub const V7_AHP: u32 = 1 << 26;
+
 /// The FPSCR short-vector mode a block is lifted for: `len` elements
 /// (FPSCR.LEN + 1) `stride` registers apart (1, or 2 for STRIDE 11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +86,28 @@ pub enum VfpOp {
         /// The integer is signed.
         signed: bool,
     },
+    /// `FPToFixed` to a fixed-point value of `size` bits (16 or 32) with
+    /// `fbits` fraction bits, rounding toward zero.
+    ToFixed {
+        /// The fixed-point value is signed.
+        signed: bool,
+        /// The fraction bits.
+        fbits: u32,
+        /// Its width.
+        size: u32,
+    },
+    /// `FixedToFP` from a fixed-point value of `size` bits (16 or 32) with
+    /// `fbits` fraction bits, rounding to nearest or by FPSCR.RMode.
+    FromFixed {
+        /// The fixed-point value is signed.
+        signed: bool,
+        /// The fraction bits.
+        fbits: u32,
+        /// Its width.
+        size: u32,
+        /// Round to nearest, ties to even (else by FPSCR.RMode).
+        nearest: bool,
+    },
 }
 
 /// Where a branch goes.
@@ -135,6 +164,8 @@ pub struct St {
     v6: bool,
     /// The CPU has a Thumb state (not ARMv3, where PSR bit 5 is reserved).
     t_bit: bool,
+    /// The CPU has the ARMv7 FPSCR (QC and AHP kept).
+    v7: bool,
     /// The FPSCR vector mode the instruction is lifted for.
     vec: VecMode,
     /// The instruction depends on the vector mode.
@@ -168,6 +199,7 @@ impl St {
             v5: matches!(profile, Profile::V5te | Profile::V6k | Profile::V7),
             v6: matches!(profile, Profile::V6k | Profile::V7),
             t_bit: profile != Profile::V3,
+            v7: profile == Profile::V7,
             vec: VecMode::SCALAR,
             vec_used: false,
             vec_bad: false,
@@ -697,10 +729,18 @@ impl St {
     /// VMSR FPSCR: the mode and status bits of `v`; the others read as
     /// zero.
     pub fn set_fpscr(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
-        let k = b.konst(Width::W32, u128::from(regs::FPSCR_CTRL_MASK));
+        let (ctrl, stat) = if self.v7 {
+            (
+                regs::FPSCR_CTRL_MASK | V7_AHP,
+                regs::FPSCR_STAT_MASK | V7_QC,
+            )
+        } else {
+            (regs::FPSCR_CTRL_MASK, regs::FPSCR_STAT_MASK)
+        };
+        let k = b.konst(Width::W32, u128::from(ctrl));
         let c = b.and(v, k);
         self.set(b, regs::FPSCR_CTRL, c, g);
-        let k = b.konst(Width::W32, u128::from(regs::FPSCR_STAT_MASK));
+        let k = b.konst(Width::W32, u128::from(stat));
         let s = b.and(v, k);
         self.set(b, regs::FPSCR_STAT, s, g);
     }
@@ -776,6 +816,23 @@ impl St {
                 f.to_int(b, args[0], signed, m)
             }
             VfpOp::FromInt { signed } => f.from_int(b, args[0], signed, m),
+            VfpOp::ToFixed {
+                signed,
+                fbits,
+                size,
+            } => {
+                let m = m.toward_zero(b);
+                f.to_fixed(b, args[0], signed, fbits, size, m)
+            }
+            VfpOp::FromFixed {
+                signed,
+                fbits,
+                nearest,
+                ..
+            } => {
+                let m = if nearest { m.nearest(b) } else { m };
+                f.from_fixed(b, args[0], signed, fbits, m)
+            }
         };
         let old = self.get(b, regs::FPSCR_STAT);
         let new = b.or(old, flags);

@@ -17,6 +17,48 @@ $relift allow MOV_i_A2 MOVT_A1 BFI_A1 BFC_A1 UBFX_A1 SBFX_A1 RBIT_A1 MLS_A1
 $relift allow DMB_A1 DSB_A1 ISB_A1 PLI_i_A1 PLI_r_A1
 $relift allow VMOV_i_A2
 
+/** ---- VFPv3-D32 (the Cortex-A9's VFP) ----
+ * v7: the VFPv2 forms of armv6k.sail over D0 to D31, plus the immediate
+ * VMOV and VCVT between floating point and fixed point (16 or 32 bits,
+ * any number of fraction bits); the fixed-point words of the VCVT_iv
+ * clauses reach VCVT_xv by the model's `Error_See`. */
+$relift allow VCVT_xv_A1 VCVT_xv_T1
+$relift strike $relift patch decode_aarch32_instrs_VCVT_iv_A1enc_A_txt throw(Error_See("Related encodings")) ==> throw(Error_Undefined())
+
+/** v7: VCVT from fixed point rounds by FPSCR.RMode (the ARMv7 rule; the
+ * Armv8 model rounds to nearest). */
+$relift patch execute_aarch32_instrs_VCVT_xv_Op_A_txt FPRounding_TIEEVEN ==> FPRoundingMode(FPSCR_read())
+
+/** v7: in user mode VMRS and VMSR reach only FPSCR (with APSR_nzcv as the
+ * destination, its flags to the CPSR); FPSID, MVFR0, MVFR1 and FPEXC need
+ * PL1 and are UNDEFINED. */
+function execute_aarch32_instrs_VMRS_Op_AS_txt (reg, t) = {
+    if reg == 0b0001 then {
+        let f : bits(32) = __v6_FPSCR();
+        if t == 15 then {
+            PSTATE.N = f[31 .. 31];
+            PSTATE.Z = f[30 .. 30];
+            PSTATE.C = f[29 .. 29];
+            PSTATE.V = f[28 .. 28]
+        } else {
+            R_set(t) = f
+        }
+    } else {
+        throw(Error_Undefined())
+    }
+}
+
+function execute_aarch32_instrs_VMSR_Op_AS_txt (reg, t) = {
+    if reg == 0b0001 then {
+        __v6_SetFPSCR(R_read(t))
+    } else {
+        throw(Error_Undefined())
+    }
+}
+
+/** v7: the Cortex-A9's VFPv3 keeps the short vectors (MVFR0.ShortVecs
+ * is 1), as armv6k.sail runs them. */
+
 /** v7: ALU writes of the PC in ARM state interwork like BX; in Thumb state
  * they are plain branches. */
 function ALUWritePC address = {

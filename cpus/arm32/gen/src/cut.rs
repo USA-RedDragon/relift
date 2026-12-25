@@ -732,7 +732,7 @@ fn flag(v: &V, what: &str) -> R<bool> {
 /// raises into FPSCR (under the instruction's condition). Half precision
 /// (the model's size 01 forms) is UNDEFINED on the VFP11.
 fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
-    if a.first().and_then(|v| v.width()) == Some(16) {
+    if name != "FixedToFP" && a.first().and_then(|v| v.width()) == Some(16) {
         g.throw("Undefined")?;
         let out = if name == "FPCompare" { 4 } else { 16 };
         return Ok(V::Bits(out, 0));
@@ -774,36 +774,58 @@ fn vfp_op(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<V> {
             (format!("Convert({to})"), w, to, 1, &a[1])
         }
         "FPToFixed" | "FixedToFP" => {
-            if g.cint(&a[1])? != 0 {
-                return fail(format!("{name} with fraction bits"));
-            }
+            let fbits = g.cint(&a[1])? as u32;
             let unsigned = flag(&a[2], "signedness")?;
             let r = match &a[4] {
                 V::Enum(_, i) => g.m.enums["FPRounding"][*i].as_str(),
                 V::S(_, _, d) if *d != 0 => return Err(relift_sail::eval::E::Split(*d)),
                 v => return fail(format!("rounding {v:?}")),
             };
-            let zero = match r {
-                "FPRounding_ZERO" => true,
-                "FPRounding_TIEAWAY" => false,
+            let (zero, nearest) = match r {
+                "FPRounding_ZERO" => (true, false),
+                "FPRounding_TIEAWAY" => (false, false),
+                "FPRounding_TIEEVEN" if g.cpu.v7 => (false, true),
                 r => return fail(format!("{name} rounding {r}")),
             };
             let to = g.cint(&a[5])? as u32;
-            if to == 16 {
+            let x = g.bitify(&a[0])?;
+            let xw = x.width().unwrap_or(0);
+            let fixed = fbits != 0 || nearest || to == 16 || xw == 16;
+            if to == 16 && name == "FixedToFP" {
                 g.throw("Undefined")?;
                 return Ok(V::Bits(16, 0));
             }
-            let x = g.bitify(&a[0])?;
-            let xw = x.width().unwrap_or(0);
+            if fixed && !g.cpu.v7 {
+                return fail(format!("{name} with fraction bits"));
+            }
             if name == "FPToFixed" {
-                if to != 32 {
+                if to != 32 && to != 16 {
                     return fail(format!("{name} to {to} bits"));
                 }
                 let w = width(&x)?;
+                let op = if fixed {
+                    if !zero {
+                        return fail(format!("{name} to fixed point rounding {r}"));
+                    }
+                    format!(
+                        "ToFixed {{ signed: {}, fbits: {fbits}, size: {to} }}",
+                        !unsigned
+                    )
+                } else {
+                    format!("ToInt {{ signed: {}, zero: {zero} }}", !unsigned)
+                };
+                (op, w, to, 1, &a[3])
+            } else if fixed {
+                if !(xw == 16 || xw == 32) || zero {
+                    return fail(format!("{name} from {xw} bits"));
+                }
                 (
-                    format!("ToInt {{ signed: {}, zero: {zero} }}", !unsigned),
-                    w,
-                    32,
+                    format!(
+                        "FromFixed {{ signed: {}, fbits: {fbits}, size: {xw}, nearest: {nearest} }}",
+                        !unsigned
+                    ),
+                    to,
+                    to,
                     1,
                     &a[3],
                 )
