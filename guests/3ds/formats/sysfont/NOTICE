@@ -1,0 +1,32 @@
+relift's 3DS system font (guests/3ds/formats/sysfont, runtime/guests/3ds/sysfont.c)
+
+The font the 3DS runtime serves through APT GetSharedFont in place of the
+console's shared font. Its glyphs are relift's own: glyphs.txt holds shapes
+drawn for relift (the ASCII shapes from relift's Neo Geo Pocket system font,
+scripts/ngpfont/glyphs.txt, set into a taller cell with descenders, and
+Latin-1 and a few punctuation glyphs drawn here, accented letters composed
+from drawn marks). Nothing is taken from a console, from a console's font,
+from another font or from an emulator, and no third-party tool produced
+it: relift-3ds-formats' own BCFNT writer builds sysfont.c from glyphs.txt.
+
+The font is part of relift and is under relift's MIT license:
+
+Copyright (c) 2026 Jacob McSwain
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
