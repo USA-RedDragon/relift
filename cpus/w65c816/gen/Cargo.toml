@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-w65c816-gen"
+description = "Generates the 65C816 lifting templates (`cpus/w65c816/src/lift/generated.rs`) from our Sail model `cpus/w65c816/sail/w65c816.sail`: the 65C816 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-w65c816 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-w65c816-gen"
+path = "src/main.rs"
+test = false

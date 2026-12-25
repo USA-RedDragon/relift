@@ -2365,6 +2365,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-w65c816"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-w65c816-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-w65c816",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-x86"
 version = "0.0.0"
 dependencies = [
