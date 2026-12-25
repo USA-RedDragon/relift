@@ -43,7 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUNTIME = os.path.dirname(HERE)
 CORE = os.path.join(RUNTIME, "core")
 GUESTS = os.path.join(RUNTIME, "guests")
-ABOVE = [os.path.join(RUNTIME, "cpus"), GUESTS]
+ABOVE = [os.path.join(RUNTIME, "cpus"), os.path.join(RUNTIME, "chips"), GUESTS]
 CONTROLS = [os.path.join(RUNTIME, "guests", "switch"), os.path.join(RUNTIME, "cpus", "arm64"),
             os.path.join(RUNTIME, "cpus", "mips")]
 ALLOW = os.path.join(HERE, "allow.txt")
