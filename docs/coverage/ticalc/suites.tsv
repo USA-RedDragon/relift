@@ -1,0 +1,8 @@
+# title: TI calculator conformance suites
+# source: none fetched
+# scope: Candidates, none fetched or checked yet: the link-file readers have synthetic tests only; hardware and CPU suites come with the machines.
+suite	source	license	status	runs	results	note
+TI link file corpus (ticalc.org archives)	https://www.ticalc.org/	unclear	missing	not run: no harness		Third-party programs of mixed licenses; would need a licence check per file before any is used
+SingleStepTests z80	https://github.com/SingleStepTests/z80	MIT	missing	not run: no machine to compare against		Z80 instruction oracle for the 83 and 84 Plus CPU; not wired to this guest yet
+SingleStepTests m68000	https://github.com/SingleStepTests/m68000	MIT	missing	not run: no machine to compare against		68000 instruction oracle for the 89, 92 Plus and Voyage 200; not wired to this guest yet
+KnightOS test programs	https://github.com/KnightOS/KnightOS	MIT	missing	not run: no build or machine		Open OS for the 83 Plus family that would drive the Z80 machine; not built yet

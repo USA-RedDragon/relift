@@ -1,0 +1,18 @@
+[package]
+name = "relift-ticalc-formats"
+description = "TI graphing calculator files: Z80-family and 68k variable files and groups, backups, TIFL flash files with Intel-hex pages, asm program kinds and ROM dump model detection; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

@@ -1,0 +1,35 @@
+# title: TI-84 Plus CE memory-mapped and port registers
+# source: WikiTI, 84PCE:Ports (Category:84PCE:Ports:By Address and :By Name), https://wikiti.brandonw.net/index.php/Category:84PCE:Ports, retrieved 2026-12-24; facts only
+# scope: Every port page the category lists, one row per page: the 16-bit port or the start of the memory-mapped block it names (the Control page is row ctl). The 0xDC40 row is the 83PCE emulator page the list links.
+id	name	group
+0x0000	System Config	System
+0x0001	CPU Speed	System
+0x0003	Hardware ID	System
+0x0007	GPIO A DIR	System
+0x0008	GPIO A IN	System
+0x0009	GPIO A OUT	System
+0x000A	GPIO B DIR	System
+0x000B	GPIO B IN	System
+0x000C	GPIO B OUT	System
+0x001D	Privileged Region	System
+0x0020	Memory Protection	System
+0x0028	Flash Protection Status	System
+0x003A	Stack Protector	System
+0x003D	Protection Status	System
+0x1000	Flash Controller	System
+0x1002	Flash chip size	System
+0x1005	Flash Wait States	System
+0x2000	SHA256	System
+0x3000	USB	USB
+0x4000	LCD Controller	LCD
+0x5000	Interrupt Controller	System
+0x6000	Watchdog Timer	System
+0x7000	General-Purpose Timers	System
+0x8000	Real-Time Clock	System
+0xA000	Keyboard	Keypad
+0xB000	B000 Unknowns	System
+0xB020	Backlight	LCD
+0xD000	SPI	LCD
+0xDC40	Emulator	System
+0xE000	ARM Coprocessor	System
+ctl	Control	System

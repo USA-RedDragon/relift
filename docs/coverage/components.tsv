@@ -19,6 +19,7 @@ cpus/m68k	segacd	Sub M68000 instructions
 cpus/m68k	jaguar	M68000 instructions	
 cpus/m68k	saturn	M68000 instructions	
 cpus/m68k	palm	M68000 instructions (DragonBall)	
+cpus/m68k	ticalc	M68000 instructions	
 cpus/mips	n64	CPU: exceptions, COP0, TLB and RSP	
 cpus/mips	n64	VR4300 instructions	
 cpus/mips	ps1	CPU: COP0, exceptions, GTE	
@@ -67,6 +68,7 @@ cpus/z80	ngp	Z80 opcodes
 cpus/z80	trs80	Z80 opcodes	
 cpus/z80	samcoupe	Z80 opcodes	
 cpus/z80	enterprise	Z80 opcodes	
+cpus/z80	ticalc	Z80 opcodes	
 gpus/apigen	-		generator of the Vulkan forwarding tables, a tool
 gpus/flipper	gc	Graphics: GX, BP, XF, TEV, texture	
 gpus/flipperc	gc	Graphics: GX, BP, XF, TEV, texture	wraps gpus/flipper
@@ -208,6 +210,8 @@ guests/switch/shaders	-		shader scanner tool: finds programs in packages, the GP
 guests/switch/tools	-		command line tools over the formats crate
 guests/trs80/formats	trs80	Files: CMD, cassette and disk images	
 guests/trs80/tools	-		command line tool over the formats crate
+guests/ticalc/formats	ticalc	Formats: link files	
+guests/ticalc/tools	-		command line tool over the formats crate
 guests/vita/formats	vita	Executable relocations	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	

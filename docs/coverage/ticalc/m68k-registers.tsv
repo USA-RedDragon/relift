@@ -1,0 +1,15 @@
+# title: TI-89, 92 Plus and Voyage 200 68k I/O ports at 0x600000
+# source: WikiTI, 68k:Ports (Category:68k:Ports:By Address and :By Name), https://wikiti.brandonw.net/index.php/Category:68k:Ports, retrieved 2026-12-24; facts only
+# scope: Every port page the 68k category lists. The category has no page for the keypad, the timers, the LCD control or the 0x700000 ASIC block, so those are not rows: they are unmeasured, not absent, and are added when a public page names them.
+id	name	group
+0x600000	Battery voltage / 92 LCD contrast	System
+0x600001	Stack overflow protection / RAM size	System
+0x600003	Bus wait states	System
+0x600005	Power down	System
+0x60000C	Link control	Link
+0x60000D	Link status	Link
+0x60000E	Link direct access	Link
+0x60000F	Link data	Link
+0x600010	HW1 LCD address	LCD
+0x600012	LCD logical height	LCD
+0x600013	LCD logical width	LCD

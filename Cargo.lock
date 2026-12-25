@@ -3894,6 +3894,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ticalc-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-ticalc-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-ticalc-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-trs80-formats"
 version = "0.0.0"
 

@@ -1,0 +1,45 @@
+# title: TI calculator link files: signatures, entry forms, program kinds, flash headers and ROM sizes the reader names
+# source: TI Link Protocol Guide (Liévin, Singer), http://merthsoft.com/linkguide/ (ti83/fformat.html, ti83+/fformat.html, ti83+/packet.html, ti89/fformat.html, ti89/packet.html), retrieved 2026-12-24; facts only
+# scope: Variable files of the Z80 family and the 68k family, backups, groups, TIFL flash files with Intel-hex pages, the program kinds of the 83 Plus and 84 Plus CE, and the ROM dump sizes. Per-type variable payload layouts (lists, matrices, GDBs, pictures) are left out: the reader keeps them as bytes. TI signatures and keys are only reported.
+id	name	group
+sig.ti83	**TI83** signature (TI-83 variable file)	Formats
+sig.ti83f	**TI83F* signature (83 Plus, 84 Plus, 84 Plus CE variable file)	Formats
+sig.ti82	**TI82** signature (recognised, unsupported)	Formats
+sig.ti85	**TI85** signature (recognised, unsupported)	Formats
+sig.ti86	**TI86** signature (recognised, unsupported)	Formats
+sig.ti89	**TI89** signature (TI-89 variable file)	Formats
+sig.ti92p	**TI92P* signature (TI-92 Plus variable file)	Formats
+sig.ti92	**TI92** signature (TI-92 variable file)	Formats
+sig.v200	**V200** signature (Voyage 200 variable file)	Formats
+z80.entry.short	Z80 entry with the 11-byte header	Formats
+z80.entry.long	Z80 entry with the 13-byte header and version	Formats
+z80.archived	Z80 entry archived flag 0x80	Formats
+z80.group	Z80 group file (several entries)	Formats
+z80.backup	Z80 backup file with three sections (type 0x13)	Formats
+m68k.asm.size	68k assembly size word	Formats
+m68k.asm.tag	68k assembly trailing 0xF3 tag	Formats
+flash.header	TIFL header: revision, flags, date, name, device, data type	Formats
+flash.multi	Several TIFL headers in one file	Formats
+flash.checksum	TIFL trailing checksum	Formats
+flash.device.ti83p	Device 0x73 (83 Plus, 84 Plus)	Formats
+flash.device.ti73	Device 0x74 (TI-73)	Formats
+flash.device.ti89	Device 0x98 (TI-89, Titanium)	Formats
+flash.device.ti92p	Device 0x88 (TI-92 Plus, Voyage 200)	Formats
+flash.type.os	Data type 0x23 operating system	Formats
+flash.type.app	Data type 0x24 application	Formats
+flash.type.cert	Data type 0x25 certificate	Formats
+flash.type.license	Data type 0x3E license	Formats
+flash.hwid	Hardware id of a 68k flash header	Formats
+flash.hex.data	Intel-hex data record	Formats
+flash.hex.page	Intel-hex TI page record (type 02)	Formats
+flash.hex.end	Intel-hex end record (type 01)	Formats
+flash.hex.checksum	Intel-hex record checksum	Formats
+prog.basic	Program: tokenised TI-BASIC	Formats
+prog.z80-asm	Program: Z80 assembly behind the AsmPrgm token, run at 0x9D95	Formats
+prog.z80-asm-hex	Program: AsmPrgm followed by hex text	Formats
+prog.ce-asm	Program: eZ80 assembly behind 0xEF 0x7B, run at 0xD1A881	Formats
+rom.size.256k	ROM dump 256 KiB (TI-83)	Formats
+rom.size.512k	ROM dump 512 KiB (83 Plus)	Formats
+rom.size.1m	ROM dump 1 MiB (84 Plus)	Formats
+rom.size.2m	ROM dump 2 MiB (SE models, 89, 92 Plus)	Formats
+rom.size.4m	ROM dump 4 MiB (84 Plus CE, 89 Titanium, Voyage 200)	Formats
