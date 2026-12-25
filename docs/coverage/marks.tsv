@@ -142,6 +142,11 @@ guests/nds/formats/src/header.rs	coverage	nds/formats	hdr.title hdr.gamecode hdr
 guests/nds/formats/src/banner.rs	coverage	nds/formats	hdr.icon icon.version icon.crc icon.bitmap icon.titles
 guests/nds/formats/src/fs.rs	coverage	nds/formats	fs.fnt fs.fat
 guests/nds/formats/src/overlay.rs	coverage	nds/formats	fs.overlay
+guests/esp32/formats/src/image.rs	coverage	esp32/formats	image.magic image.segment_count image.spi_mode image.spi_speed image.spi_size image.entry_addr image.wp_pin image.spi_pin_drv image.chip_id image.min_chip_rev image.min_chip_rev_full image.max_chip_rev_full image.reserved image.hash_appended image.segment image.checksum image.sha256 class.irom class.drom class.iram class.dram class.rtc_fast class.rtc_slow desc.magic desc.secure_version desc.version desc.project_name desc.time desc.date desc.idf_ver desc.app_elf_sha256
+guests/esp32/formats/src/partition.rs	coverage	esp32/formats	pt.entry pt.type pt.subtype pt.offset pt.size pt.label pt.flags pt.md5 pt.end
+guests/esp32/formats/src/otadata.rs	coverage	esp32/formats	ota.seq ota.seq_label ota.state ota.crc ota.select
+guests/esp32/formats/src/flash.rs	coverage	esp32/formats	flash.bootloader flash.partition_table flash.app flash.boot_app
+guests/esp32/formats/src/detect.rs	coverage	esp32/formats	elf.xtensa
 guests/gb/formats/src/header.rs	coverage	gb/header	hdr.entry hdr.logo hdr.title hdr.manufacturer hdr.cgb hdr.newlicensee hdr.sgb hdr.type hdr.romsize hdr.ramsize hdr.dest hdr.oldlicensee hdr.version hdr.hcsum
 guests/gb/formats/src/checksum.rs	coverage	gb/header	hdr.gcsum
 guests/n64/formats/src/header.rs	coverage	n64/header	hdr.pi hdr.clock hdr.entry hdr.release hdr.crc1 hdr.crc2 hdr.name hdr.media hdr.gameid hdr.region hdr.version

@@ -72,6 +72,7 @@ relift-nds-formats = { path = "guests/nds/formats" }
 relift-neogeo-formats = { path = "guests/neogeo/formats" }
 relift-ngp-formats = { path = "guests/ngp/formats" }
 relift-palm-formats = { path = "guests/palm/formats" }
+relift-esp32-formats = { path = "guests/esp32/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-a2600-formats = { path = "guests/a2600/formats" }
@@ -148,6 +149,8 @@ rsa = { version = "=0.10.0", default-features = false, features = ["std", "encod
 x509-cert = "=0.2.5"
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
+md-5 = "=0.11.0"
+crc32fast = "=1.5.5"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
 tar = { version = "=0.4.46", default-features = false }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

@@ -26,6 +26,8 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | dreamcast | modes | 298 | 0 | 0 | 291 | 7 | 0% |
 | dreamcast | registers | 1545 | 0 | 0 | 1545 | 0 | 0% |
 | **dreamcast** | all | **1843** | **0** | **0** | **1836** | **7** | **0%** |
+| esp32 | formats | 52 | 49 | 1 | 2 | 0 | 94% |
+| **esp32** | all | **52** | **49** | **1** | **2** | **0** | **94%** |
 | gb | header | 15 | 15 | 0 | 0 | 0 | 100% |
 | gb | modes | 308 | 44 | 7 | 256 | 1 | 14% |
 | gb | registers | 217 | 105 | 31 | 32 | 49 | 62% |
@@ -139,7 +141,7 @@ The spec side of each table lives in `docs/coverage/<guest>/` (format: [docs/cov
 | **xboxone** | all | **1006** | **0** | **0** | **1006** | **0** | **0%** |
 | xboxseries | isa | 1492 | 0 | 0 | 1492 | 0 | 0% |
 | **xboxseries** | all | **1492** | **0** | **0** | **1492** | **0** | **0%** |
-| **all** | all | **34223** | **6469** | **672** | **26016** | **1066** | **19%** |
+| **all** | all | **34275** | **6518** | **673** | **26018** | **1066** | **19%** |
 <!-- /docgen:output -->
 
 "Implemented of applicable" leaves the `n/a` rows out. A `partial` row has a handler that stubs, ignores arguments or covers only some modes; its note in the table says what is missing.
@@ -385,6 +387,7 @@ The inputs of the plan, derived from the code: the entries that apply, how many 
 | a7800 | 10 | 0 | 0 | 10 | 0 / 0 / 0 | formats Formats: 10 |
 | android | 25 | 17 | 1 | 7 | 0 / 2 / 0 | dex data items: 5, abis 32-bit: 2 |
 | dreamcast | 1836 | 0 | 0 | 1836 | 0 / 0 / 4 | registers aica.channel: 1152, registers holly.sb.g2: 50, registers aica.common: 25 |
+| esp32 | 52 | 49 | 1 | 2 | 0 / 0 / 0 | formats App description: 2 |
 | gb | 490 | 164 | 38 | 288 | 8 / 14 / 8 | modes ppu: 70, modes sgb: 34, modes serial: 29 |
 | gba | 253 | 199 | 18 | 36 | 1 / 5 / 3 | modes BIOS: 13, registers Cartridge: 9, modes Cartridge: 7 |
 | gc | 792 | 485 | 0 | 307 | 0 / 0 / 6 | registers Hollywood (Wii only): 123, registers IOS resources (Wii only): 28, registers MI memory interface: 23 |

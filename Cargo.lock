@@ -2567,6 +2567,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-esp32-formats"
+version = "0.0.0"
+dependencies = [
+ "crc32fast",
+ "md-5",
+ "sha2 0.11.3",
+]
+
+[[package]]
+name = "relift-esp32-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-esp32-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-gb"
 version = "0.0.0"
 dependencies = [

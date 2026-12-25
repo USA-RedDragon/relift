@@ -1,0 +1,56 @@
+# title: ESP32 firmware files: the app and bootloader image, the app description, the partition table, otadata, the flash layout and the build ELF
+# source: Espressif ESP-IDF v6.1 (Apache-2.0), components/bootloader_support/include/esp_app_format.h, esp_flash_partitions.h, components/esp_app_format/include/esp_app_desc.h, components/partition_table/gen_esp32part.py, components/bootloader_support/src/bootloader_common_loader.c and bootloader_utility.c, components/soc/esp32/include/soc/soc.h; ESP-IDF docs App Image Format and Partition Tables (retrieved 2026-12-25; facts only)
+# scope: Every field of esp_image_header_t and esp_app_desc_t, the segment, checksum and hash, the ESP32 load address classes, every field of the partition entry with the MD5 and end entries, every field of esp_ota_select_entry_t and the boot selection without anti-rollback, the flash offsets of the ESP32 and ELF identification. Secure boot signatures, flash encryption (refused, never decrypted), the bootloader description, NVS contents and the ELF's sections are not rows.
+id	name	group
+image.magic	Image header magic 0xE9 (esp_image_header_t.magic)	App image
+image.segment_count	Segment count, at most 16	App image
+image.spi_mode	SPI flash mode (QIO, QOUT, DIO, DOUT, FAST_READ, SLOW_READ)	App image
+image.spi_speed	SPI flash clock divider (low nibble of byte 3)	App image
+image.spi_size	Flash chip size code (high nibble of byte 3)	App image
+image.entry_addr	Entry address	App image
+image.wp_pin	WP pin (0xEE disabled)	App image
+image.spi_pin_drv	SPI pin drive settings (3 bytes)	App image
+image.chip_id	Chip id (0 = ESP32)	App image
+image.min_chip_rev	Minimal chip revision (old byte)	App image
+image.min_chip_rev_full	Minimal chip revision, major * 100 + minor	App image
+image.max_chip_rev_full	Maximal chip revision, major * 100 + minor	App image
+image.reserved	Reserved bytes 19 to 22	App image
+image.hash_appended	hash_appended: SHA-256 of the image follows the checksum	App image
+image.segment	Segment header (load_addr, data_len) and data	App image
+image.checksum	XOR checksum of the segment data seeded 0xEF, last byte of the 16-byte padding	App image
+image.sha256	Appended SHA-256 of the whole image	App image
+class.irom	IROM: flash-mapped code 0x400D0000 to 0x40400000	Memory map
+class.drom	DROM: flash-mapped data 0x3F400000 to 0x3F800000	Memory map
+class.iram	IRAM 0x40070000 to 0x400C0000 (with the 0x400A0000 DIRAM alias)	Memory map
+class.dram	DRAM 0x3FFAE000 to 0x40000000	Memory map
+class.rtc_fast	RTC fast memory 0x3FF80000 to 0x3FF82000 and 0x400C0000 to 0x400C2000	Memory map
+class.rtc_slow	RTC slow memory 0x50000000 to 0x50002000	Memory map
+desc.magic	esp_app_desc_t magic word 0xABCD5432 at the start of the first DROM segment	App description
+desc.secure_version	Secure version	App description
+desc.version	Application version (32 bytes)	App description
+desc.project_name	Project name (32 bytes)	App description
+desc.time	Compile time (16 bytes)	App description
+desc.date	Compile date (16 bytes)	App description
+desc.idf_ver	IDF version (32 bytes)	App description
+desc.app_elf_sha256	SHA-256 of the app ELF file	App description
+desc.efuse_blk_rev	Minimal and maximal eFuse block revision	App description
+desc.mmu_page_size	MMU page size (log2)	App description
+pt.entry	Partition entry magic 0x50AA, 32 bytes per entry	Partition table
+pt.type	Partition type (app, data, bootloader, partition_table)	Partition table
+pt.subtype	Partition subtype (factory, ota_N, test, ota, phy, nvs, coredump, nvs_keys, efuse, fat, spiffs, littlefs...)	Partition table
+pt.offset	Partition offset	Partition table
+pt.size	Partition size	Partition table
+pt.label	Label (16 bytes)	Partition table
+pt.flags	Flags (bit 0 encrypted, bit 1 readonly)	Partition table
+pt.md5	MD5 entry 0xEBEB with the MD5 of the preceding entries	Partition table
+pt.end	End marker 0xFFFF, at most 0xC00 bytes of entries	Partition table
+ota.seq	esp_ota_select_entry_t.ota_seq	OTA data
+ota.seq_label	seq_label (20 bytes)	OTA data
+ota.state	ota_state (new, pending_verify, valid, invalid, aborted, undefined)	OTA data
+ota.crc	CRC-32 of ota_seq, esp_rom_crc32_le(UINT32_MAX, ...)	OTA data
+ota.select	Active entry (valid, highest seq) and slot (seq - 1) % number of OTA apps; factory fallback	OTA data
+flash.bootloader	Second-stage bootloader image at flash offset 0x1000	Flash layout
+flash.partition_table	Partition table at flash offset 0x8000	Flash layout
+flash.app	App partitions read as images at their flash offsets	Flash layout
+flash.boot_app	The app the bootloader starts	Flash layout
+elf.xtensa	ELF file of the build, e_machine 94 (Xtensa)	ELF

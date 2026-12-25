@@ -1,0 +1,23 @@
+[package]
+name = "relift-esp32-formats"
+description = "ESP32 firmware formats: app and bootloader images (segments, checksum, SHA-256, app description), partition tables, otadata and raw flash dumps, synthetic images; reads plain bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+crc32fast = { workspace = true }
+md-5 = { workspace = true }
+sha2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
