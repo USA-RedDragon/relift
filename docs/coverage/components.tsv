@@ -189,6 +189,7 @@ runtime/cpus/r3000a	ps1	R3000A and GTE instructions
 runtime/cpus/r5900	ps2	R5900 instructions	
 runtime/cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
 runtime/cpus/rsp	n64	RSP instructions	
+runtime/cpus/sh	-		SH-2 CPU layer and SH7604 on-chip modules; no Saturn or 32X guest with areas yet
 runtime/cpus/sm83	gb	SM83 opcodes	
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	

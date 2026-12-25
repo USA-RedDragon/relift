@@ -171,6 +171,7 @@ SM83_INC := $(CORE_INC) -Icpus/sm83/include -Icpus/sm83
 Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 TLCS900H_INC := $(CORE_INC) -Icpus/tlcs900h/include -Icpus/tlcs900h
 M68K_INC := $(CORE_INC) -Icpus/m68k/include -Icpus/m68k
+SH_INC := $(CORE_INC) -Icpus/sh/include -Icpus/sh
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 A2600_INC := $(CORE_INC) -Iguests/a2600
 ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
@@ -206,6 +207,7 @@ SM83_SRCS := $(wildcard cpus/sm83/*.c)
 Z80_SRCS := $(wildcard cpus/z80/*.c)
 TLCS900H_SRCS := $(wildcard cpus/tlcs900h/*.c)
 M68K_SRCS := $(wildcard cpus/m68k/*.c)
+SH_SRCS := $(wildcard cpus/sh/*.c cpus/sh/sh7604/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
 ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
@@ -216,6 +218,7 @@ SM83_HDRS := $(CORE_HDRS) $(wildcard cpus/sm83/include/relift/sm83/*.h cpus/sm83
 Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h)
 TLCS900H_HDRS := $(CORE_HDRS) $(wildcard cpus/tlcs900h/include/relift/tlcs900h/*.h cpus/tlcs900h/*.h)
 M68K_HDRS := $(CORE_HDRS) $(wildcard cpus/m68k/include/relift/m68k/*.h cpus/m68k/*.h)
+SH_HDRS := $(CORE_HDRS) $(wildcard cpus/sh/include/relift/sh/*.h cpus/sh/*.h cpus/sh/sh7604/*.h)
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
 ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
@@ -324,6 +327,7 @@ SM83_TEST_SRCS := $(wildcard cpus/sm83/tests/*.c)
 Z80_TEST_SRCS := $(wildcard cpus/z80/tests/*.c)
 TLCS900H_TEST_SRCS := $(wildcard cpus/tlcs900h/tests/*.c)
 M68K_TEST_SRCS := $(wildcard cpus/m68k/tests/*.c)
+SH_TEST_SRCS := $(wildcard cpus/sh/tests/*.c)
 GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
@@ -388,6 +392,7 @@ SM83_OBJS := $(call obj,$(SM83_SRCS))
 Z80_OBJS := $(call obj,$(Z80_SRCS))
 TLCS900H_OBJS := $(call obj,$(TLCS900H_SRCS))
 M68K_OBJS := $(call obj,$(M68K_SRCS))
+SH_OBJS := $(call obj,$(SH_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
 ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
@@ -475,6 +480,7 @@ SM83_TEST_OBJS := $(call obj,$(SM83_TEST_SRCS))
 Z80_TEST_OBJS := $(call obj,$(Z80_TEST_SRCS))
 TLCS900H_TEST_OBJS := $(call obj,$(TLCS900H_TEST_SRCS))
 M68K_TEST_OBJS := $(call obj,$(M68K_TEST_SRCS))
+SH_TEST_OBJS := $(call obj,$(SH_TEST_SRCS))
 GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
@@ -501,6 +507,7 @@ SM83_LIB := $(BUILD)/librelift_sm83.a
 Z80_LIB := $(BUILD)/librelift_z80.a
 TLCS900H_LIB := $(BUILD)/librelift_tlcs900h.a
 M68K_LIB := $(BUILD)/librelift_m68k.a
+SH_LIB := $(BUILD)/librelift_sh.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
 ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
@@ -545,6 +552,7 @@ SM83_TESTS := $(BUILD)/sm83_tests
 Z80_TESTS := $(BUILD)/z80_tests
 TLCS900H_TESTS := $(BUILD)/tlcs900h_tests
 M68K_TESTS := $(BUILD)/m68k_tests
+SH_TESTS := $(BUILD)/sh_tests
 GENESIS_TESTS := $(BUILD)/genesis_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
@@ -598,6 +606,7 @@ TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(
 TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
+TESTS += $(SH_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(A2600_TESTS)
 TESTS += $(ATARI_CHIPS_TESTS)
@@ -635,6 +644,7 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
+all: $(SH_LIB)
 all: $(GENESIS_LIB)
 all: $(A2600_LIB)
 all: $(ATARI_CHIPS_LIB)
@@ -642,6 +652,7 @@ all: $(SEGACD_LIB)
 libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(GC_LIB) $(GCR_LIB)
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
+libs: $(SH_LIB)
 libs: $(GENESIS_LIB)
 libs: $(A2600_LIB)
 libs: $(ATARI_CHIPS_LIB)
@@ -694,6 +705,9 @@ $(TLCS900H_OBJS): $(BUILD)/obj/%.o: %.c $(TLCS900H_HDRS)
 $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(M68K_INC) $(CFLAGS) -c $< -o $@
+$(SH_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(SH_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_OBJS) $(GENESIS_TOOL_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(CFLAGS) -c $< -o $@
@@ -716,6 +730,9 @@ $(TLCS900H_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(TLCS900H_HDRS) $(RUNNER_HDRS)
 $(M68K_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(M68K_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(SH_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(SH_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(SH_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(GENESIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(GENESIS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(GENESIS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1068,6 +1085,9 @@ $(TLCS900H_LIB): $(TLCS900H_OBJS)
 $(M68K_LIB): $(M68K_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(SH_LIB): $(SH_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(GENESIS_LIB): $(GENESIS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1163,6 +1183,7 @@ $(SM83_TESTS): $(SM83_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SM83_OBJS)
 $(Z80_TESTS): $(Z80_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 $(TLCS900H_TESTS): $(TLCS900H_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TLCS900H_OBJS)
 $(M68K_TESTS): $(M68K_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M68K_OBJS)
+$(SH_TESTS): $(SH_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SH_OBJS)
 $(GENESIS_TESTS): $(GENESIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GENESIS_OBJS) $(call obj,guests/sms/psg.c)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
@@ -1407,6 +1428,7 @@ TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TES
 TEST_RUN += $(TLCS900H_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
+TEST_RUN += $(SH_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(A2600_TESTS)
 TEST_RUN += $(ATARI_CHIPS_TESTS)
