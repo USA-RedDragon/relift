@@ -15,7 +15,10 @@
 //! - CLOCK: `Cycles`, the instruction's total.
 //! - CTRL: `BranchTo` and `Decide` (the bus cycles after a decision lift
 //!   as a block of their own, which `St` handles from the condition).
-//! - JAM: `Jam`, the per-CPU layer's stop.
+//! - JAM: `Jam`, `Stop` and `Wait`, the per-CPU layer's stops (JAM, WDC
+//!   STP and WAI).
+//! - VARIANT: the model's `Variant`, fixed per template set
+//!   (`Variant::set`).
 
 use std::cell::Cell;
 
@@ -23,11 +26,13 @@ use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
 use relift_sail::value::{K, V};
 
-use relift_cpu_mos6502::Group;
+use relift_cpu_mos6502::{Group, Variant};
 
 thread_local! {
     /// The group of the template being generated.
     pub static GROUP: Cell<Group> = const { Cell::new(Group::Base) };
+    /// The variant of the template being generated.
+    pub static VARIANT: Cell<Variant> = const { Cell::new(Variant::Nmos) };
 }
 
 /// The 6502 layer of the evaluator. `err` keeps a failure of `Begin`.
@@ -50,6 +55,17 @@ const REGS: &[(&str, u32)] = &[
     ("FZ", 1),
     ("FC", 1),
     ("EA", 16),
+    ("DL", 8),
+    ("FT", 1),
+    ("SPD", 1),
+    ("MPR0", 8),
+    ("MPR1", 8),
+    ("MPR2", 8),
+    ("MPR3", 8),
+    ("MPR4", 8),
+    ("MPR5", 8),
+    ("MPR6", 8),
+    ("MPR7", 8),
 ];
 
 /// Every cut function.
@@ -62,6 +78,8 @@ pub const CUT: &[&str] = &[
     "BranchTo",
     "Decide",
     "Jam",
+    "Stop",
+    "Wait",
 ];
 
 impl Cpu for Mos6502 {
@@ -76,6 +94,7 @@ impl Cpu for Mos6502 {
                 Some(Ok(g.dy(K::Bits(16), "st.ret(b)")))
             }
             "PC" => Some(Ok(V::S(K::Bits(16), "st.pc()".into(), 0))),
+            "Variant" => Some(Ok(V::Bits(8, u128::from(VARIANT.with(Cell::get).set())))),
             _ => None,
         }
     }
@@ -185,6 +204,16 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
                 format!("Target::Const(({}) as u16)", g.sx(&a[0])?)
             };
             g.effect(format!("st.branch(b, {target}, Kind::{kind}, {gd});"));
+            V::Unit
+        }
+        "Stop" => {
+            let gd = g.gd();
+            g.effect(format!("st.stop(b, {gd});"));
+            V::Unit
+        }
+        "Wait" => {
+            let gd = g.gd();
+            g.effect(format!("st.wait(b, {gd});"));
             V::Unit
         }
         _ => {

@@ -1,6 +1,6 @@
 [package]
 name = "relift-cpu-mos6502"
-description = "MOS 6502 (NMOS) decoder, lifter to `relift-ir` over the templates generated from our 6502 Sail model (all 256 opcodes, the undocumented ones included, the interrupt entries and every bus cycle, dummy reads and writes included) and the `Frontend` for the C emitter; no guest uses it yet"
+description = "MOS 6502 family (NMOS 6502, 65SC02, Synertek, Rockwell and WDC 65C02) decoder, lifter to `relift-ir` over the templates generated from our 6502 Sail model (all 256 opcodes, the undocumented ones included, the interrupt entries and every bus cycle, dummy reads and writes included) and the `Frontend` for the C emitter; no guest uses it yet"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

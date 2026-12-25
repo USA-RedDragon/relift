@@ -1,19 +1,24 @@
-//! SingleStepTests 65x02 `6502` v1 on the IR interpreter: each case lifts
-//! the instruction at PC with the generated templates, runs it (and its
-//! taken path) and compares A, X, Y, S, P and PC, the RAM the case lists,
-//! the cycle count, and the address, value and direction of every bus
-//! cycle in order.
+//! SingleStepTests 65x02 `6502`, `synertek65c02`, `rockwell65c02` and
+//! `wdc65c02` v1 on the IR interpreter: each case lifts the instruction at
+//! PC with the generated templates of its CPU, runs it (and the blocks of
+//! the paths through its decisions) and compares A, X, Y, S, P and PC, the
+//! RAM the case lists, the cycle count, and the address, value and
+//! direction of every bus cycle in order.
 //!
 //! The data is not in the repository: `scripts/ci/mos6502-sst.sh` fetches
 //! it by commit and sha256. Point `RELIFT_SST_6502` at the directory of
-//! `00.json` to `ff.json` to run it; `RELIFT_SST_6502_OPS` limits it to a
-//! comma-separated list of hex opcodes. Without the variable the test
+//! the NMOS `00.json` to `ff.json`, and `RELIFT_SST_65C02` at the
+//! directory that holds the `synertek65c02`, `rockwell65c02` and
+//! `wdc65c02` directories of the same files, to run them;
+//! `RELIFT_SST_6502_OPS` limits the runs to a comma-separated list of hex
+//! opcodes. An opcode whose file is missing or empty is reported as not
+//! tested (the data has no WDC WAI and STP). Without a variable its test
 //! passes without running.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use relift_cpu_mos6502::{HALF, JAM, Options, lift_bytes, regs};
+use relift_cpu_mos6502::{HALF, JAM, MAX_PATH, Options, STP, Variant, WAI, lift_bytes, regs};
 use relift_ir::interp::{self, Devices, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{AddrClass, IoMap};
 use serde_json::Value as J;
@@ -102,7 +107,7 @@ struct Intr;
 impl Intrinsics for Intr {
     fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
         match name {
-            JAM => Ok(0),
+            JAM | STP | WAI => Ok(0),
             _ => Err(Error::UnknownIntrinsic(name)),
         }
     }
@@ -143,7 +148,7 @@ fn run_case(t: &J, opts: &Options, map: &IoMap) -> String {
         .map(|o| bus.borrow().mem[usize::from(pc.wrapping_add(o))])
         .collect();
     let mut next = u64::from(pc);
-    for _ in 0..2 {
+    for _ in 0..=MAX_PATH {
         let l = match lift_bytes(&bytes, next, opts) {
             Ok(l) => l,
             Err(e) => return format!("lift: {e}"),
@@ -161,7 +166,7 @@ fn run_case(t: &J, opts: &Options, map: &IoMap) -> String {
             Ok(o) => next = o.next,
             Err(e) => return format!("run: {e}"),
         }
-        if next & HALF == 0 {
+        if next < HALF {
             break;
         }
     }
@@ -215,12 +220,20 @@ fn run_case(t: &J, opts: &Options, map: &IoMap) -> String {
     bad
 }
 
-#[test]
-fn singlesteptests_6502() {
-    let Ok(dir) = std::env::var("RELIFT_SST_6502") else {
-        eprintln!("RELIFT_SST_6502 is not set; skipped");
-        return;
-    };
+/// The opcode class of `op` for the report: the low two bits (`cc`) of
+/// the 6502 opcode map.
+fn class(op: u8) -> &'static str {
+    match op & 3 {
+        0 => "cc=0 control/index",
+        1 => "cc=1 ALU",
+        2 => "cc=2 RMW/X",
+        _ => "cc=3 undocumented/bit",
+    }
+}
+
+/// Runs the opcode files of `dir` on `variant`, except `skip`; prints the
+/// result as `name` and gives the failing opcodes.
+fn suite(name: &str, dir: &str, variant: Variant, skip: &[u8]) -> Vec<String> {
     let only: Option<Vec<u8>> = std::env::var("RELIFT_SST_6502_OPS").ok().map(|s| {
         s.split(',')
             .filter_map(|h| u8::from_str_radix(h.trim(), 16).ok())
@@ -230,14 +243,22 @@ fn singlesteptests_6502() {
         ranges: Vec::new(),
         default: AddrClass::Device,
     };
-    let opts = Options::new(map.clone());
+    let mut opts = Options::new(map.clone());
+    opts.variant = variant;
     let mut table: BTreeMap<u8, (u64, u64, String)> = BTreeMap::new();
+    let mut untested = Vec::new();
     for op in 0..=255u8 {
-        if JAMS.contains(&op) || only.as_ref().is_some_and(|o| !o.contains(&op)) {
+        if skip.contains(&op) || only.as_ref().is_some_and(|o| !o.contains(&op)) {
             continue;
         }
         let path = format!("{dir}/{op:02x}.json");
-        let text = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let text = match std::fs::read(&path) {
+            Ok(t) if !t.is_empty() => t,
+            _ => {
+                untested.push(format!("{op:02x}"));
+                continue;
+            }
+        };
         let cases: Vec<J> = serde_json::from_slice(&text).expect("SST json");
         let mut row = (0u64, 0u64, String::new());
         for t in &cases {
@@ -252,21 +273,58 @@ fn singlesteptests_6502() {
         table.insert(op, row);
     }
     let (mut cases, mut pass) = (0, 0);
+    let mut classes: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
     let mut failing = Vec::new();
     for (op, (n, p, first)) in &table {
         cases += n;
         pass += p;
+        let c = classes.entry(class(*op)).or_default();
+        c.0 += p;
+        c.1 += n;
         if p != n {
             failing.push(format!("{op:02x}: {p}/{n} first {first}"));
         }
     }
     println!(
-        "sst 6502: {pass}/{cases} cases, {} of {} opcodes all pass (JAM excluded)",
+        "sst {name}: {pass}/{cases} cases, {} of {} opcodes all pass",
         table.len() - failing.len(),
         table.len()
     );
+    for (c, (p, n)) in &classes {
+        println!("  {c}: {p}/{n}");
+    }
+    if !untested.is_empty() {
+        println!("  not tested (no data): {}", untested.join(" "));
+    }
     for f in &failing {
         println!("  {}", f.chars().take(600).collect::<String>());
     }
+    failing
+}
+
+#[test]
+fn singlesteptests_6502() {
+    let Ok(dir) = std::env::var("RELIFT_SST_6502") else {
+        eprintln!("RELIFT_SST_6502 is not set; skipped");
+        return;
+    };
+    let failing = suite("6502 (JAM excluded)", &dir, Variant::Nmos, &JAMS);
     assert!(failing.is_empty(), "{} opcodes fail", failing.len());
+}
+
+#[test]
+fn singlesteptests_65c02() {
+    let Ok(dir) = std::env::var("RELIFT_SST_65C02") else {
+        eprintln!("RELIFT_SST_65C02 is not set; skipped");
+        return;
+    };
+    let mut failing = 0;
+    for (name, v) in [
+        ("synertek65c02", Variant::Synertek),
+        ("rockwell65c02", Variant::Rockwell),
+        ("wdc65c02", Variant::Wdc),
+    ] {
+        failing += suite(name, &format!("{dir}/{name}"), v, &[]).len();
+    }
+    assert_eq!(failing, 0, "{failing} opcodes fail");
 }

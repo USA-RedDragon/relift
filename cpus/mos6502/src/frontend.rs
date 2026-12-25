@@ -5,7 +5,7 @@
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{JAM, Options, SyncPolicy, lift_bytes, regs};
+use crate::{JAM, Options, STP, SyncPolicy, Variant, WAI, lift_bytes, regs};
 
 /// The 6502 frontend for a machine whose address space is classified by
 /// `map` (the guest's [`IoMap`]).
@@ -15,14 +15,22 @@ pub struct Mos6502 {
     pub map: IoMap,
     /// Where sync points go besides control transfers.
     pub sync: SyncPolicy,
+    /// The CPU.
+    pub variant: Variant,
 }
 
 impl Mos6502 {
-    /// A frontend over `map`.
+    /// An NMOS 6502 frontend over `map`.
     pub fn new(map: IoMap) -> Mos6502 {
+        Mos6502::with_variant(map, Variant::Nmos)
+    }
+
+    /// A frontend for `variant` over `map`.
+    pub fn with_variant(map: IoMap, variant: Variant) -> Mos6502 {
         Mos6502 {
             map,
             sync: SyncPolicy::default(),
+            variant,
         }
     }
 }
@@ -48,6 +56,7 @@ impl Frontend for Mos6502 {
         let opts = Options {
             map: self.map.clone(),
             sync: self.sync,
+            variant: self.variant,
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)
@@ -71,12 +80,16 @@ impl Frontend for Mos6502 {
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         Some(match (name, args) {
             (JAM, []) => "rl_mos6502_jam(c, mem)".to_string(),
+            (STP, []) => "rl_mos6502_stp(c, mem)".to_string(),
+            (WAI, []) => "rl_mos6502_wai(c, mem)".to_string(),
             _ => return None,
         })
     }
 
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
-        (name == JAM).then_some(WasmIntrinsic::Import)
+        [JAM, STP, WAI]
+            .contains(&name)
+            .then_some(WasmIntrinsic::Import)
     }
 
     fn clock(&self) -> Option<&'static str> {

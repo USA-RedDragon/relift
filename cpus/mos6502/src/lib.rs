@@ -1,4 +1,5 @@
-//! The MOS 6502 (NMOS) frontend: the decoder that picks an instruction's
+//! The MOS 6502 family frontend (NMOS 6502, 65SC02, Synertek, Rockwell and
+//! WDC 65C02, HuC6280): the decoder that picks an instruction's
 //! template and the lifter to `relift-ir` over the templates generated from
 //! our own Sail model `cpus/mos6502/sail/mos6502.sail` (`cpus/mos6502/gen`).
 //!
@@ -11,7 +12,12 @@ mod decode;
 mod frontend;
 pub mod lift;
 pub mod regs;
+mod variant;
 
 pub use decode::{DecodeError, Group, decode};
 pub use frontend::Mos6502;
-pub use lift::{ENTRY, Entry, HALF, JAM, LiftError, Lifted, Options, SyncPolicy, lift_bytes};
+pub use lift::{
+    ENTRY, Entry, HALF, JAM, LiftError, Lifted, MAX_PATH, Options, STP, SyncPolicy, WAI,
+    lift_bytes, path_addr,
+};
+pub use variant::Variant;

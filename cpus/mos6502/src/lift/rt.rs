@@ -3,15 +3,19 @@
 //! hand-written side of the cut line (`cpus/mos6502/gen/src/cut.rs`); it
 //! holds no instruction semantics.
 //!
-//! A template that calls `decide` lifts as two blocks. The first is the
-//! path that is not taken: everything up to the decision, then the
-//! register writes and the clock of that path under the condition being
-//! false, and an exit to the taken block when it is true. The taken block
-//! does only what comes after the decision on the taken path.
+//! A template that calls `decide` lifts as more than one block, each named
+//! by the outcomes of the decisions on its path (`super::path_addr`). A
+//! block runs from the decision that starts it (the instruction's start
+//! for the first) to the next decision, whose condition it leaves to run
+//! time: when the path not taken makes no bus cycle and no decision of its
+//! own, its register writes and clock come under the condition being
+//! false and the block exits to the taken path when it is true; otherwise
+//! the block ends at the decision and exits to one block for each
+//! outcome.
 
 use relift_ir::{BinOp, Builder, Endian, Flow, IoKind, Next, Op, Reg, UnOp, Value, Width};
 
-use super::{HALF, JAM};
+use super::{JAM, STP, WAI, path_addr};
 use crate::regs;
 
 /// Why a template did not lift: never, as the model throws no exception.
@@ -45,10 +49,12 @@ enum Active {
 
 /// The guest state of one instruction while its template runs.
 pub struct St {
-    bytes: [u8; 3],
+    bytes: [u8; 8],
     pc: u16,
-    taken: bool,
-    decided: bool,
+    path: Vec<bool>,
+    seen: usize,
+    split: bool,
+    need_split: bool,
     cond: Option<(Value, Value)>,
     elapsed: u32,
     guarded: Vec<(u32, Value)>,
@@ -69,8 +75,6 @@ pub struct Finished {
     pub flow: Flow,
     /// The instruction length in bytes.
     pub len: u16,
-    /// Cycles charged so far.
-    pub elapsed: u32,
     /// The template made a decision.
     pub decided: bool,
 }
@@ -95,17 +99,20 @@ fn known(b: &Builder, g: Value) -> Option<bool> {
 }
 
 impl St {
-    /// The state for the instruction `bytes` at `pc`; `taken` lifts the
-    /// block after a decision that held, which starts with `elapsed`
-    /// cycles charged.
-    pub fn new(bytes: [u8; 3], pc: u16, taken: bool, elapsed: u32) -> St {
+    /// The state for the block of the instruction `bytes` at `pc` that the
+    /// decision outcomes `path` start (none: the instruction's start).
+    /// `split` ends the block at its own decision, with one exit for each
+    /// outcome.
+    pub fn new(bytes: [u8; 8], pc: u16, path: &[bool], split: bool) -> St {
         St {
             bytes,
             pc,
-            taken,
-            decided: false,
+            path: path.to_vec(),
+            seen: 0,
+            split,
+            need_split: false,
             cond: None,
-            elapsed,
+            elapsed: 0,
             guarded: Vec::new(),
             cur: Vec::new(),
             exit: None,
@@ -143,13 +150,24 @@ impl St {
         }
         let off = (addr as u16).wrapping_sub(self.pc);
         self.len = self.len.max(off + 1);
-        if !self.taken {
+        if self.path.is_empty() {
             self.fetches.push((off, k));
         }
     }
 
+    /// The block has reached the decision that starts it.
+    pub fn entered(&self) -> bool {
+        self.seen >= self.path.len()
+    }
+
+    /// The path not taken of this block's decision needs a block of its
+    /// own: it makes a bus cycle, a branch or a decision.
+    pub fn need_split(&self) -> bool {
+        self.need_split
+    }
+
     fn active(&mut self, b: &Builder, g: Option<Value>) -> Active {
-        if self.taken && !self.decided {
+        if !self.entered() || (self.split && self.cond.is_some()) {
             return Active::Never;
         }
         let Some(g) = g else {
@@ -164,7 +182,7 @@ impl St {
 
     /// Whether this is the block not taken, after its decision.
     fn after_decision(&self) -> bool {
-        !self.taken && self.decided
+        self.cond.is_some()
     }
 
     /// The current value of `r`.
@@ -206,9 +224,13 @@ impl St {
     }
 
     fn bus(&mut self, b: &mut Builder, k: u32, g: Option<Value>) -> bool {
+        if !self.entered() {
+            self.elapsed = self.elapsed.max(k);
+            return false;
+        }
         match self.active(b, g) {
             Active::Always if self.after_decision() => {
-                self.bad = Some("a bus cycle after the decision on the path not taken");
+                self.need_split = true;
                 false
             }
             Active::Always => {
@@ -292,26 +314,27 @@ impl St {
     /// A condition the bus cycles depend on. The block not taken goes on
     /// as if it is false; the taken block as if it is true.
     pub fn decide(&mut self, b: &mut Builder, c: Value) -> Value {
-        if self.decided {
-            self.bad = Some("a second decision");
+        let i = self.seen;
+        self.seen += 1;
+        if let Some(&o) = self.path.get(i) {
+            return b.konst(Width::W1, u128::from(o));
         }
-        self.decided = true;
-        if self.taken {
-            b.konst(Width::W1, 1)
+        if self.cond.is_some() {
+            if !self.split {
+                self.need_split = true;
+            }
         } else {
             let nc = b.not(c);
             self.cond = Some((c, nc));
-            b.konst(Width::W1, 0)
         }
+        b.konst(Width::W1, 0)
     }
 
     /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
     pub fn branch(&mut self, b: &mut Builder, t: Target, k: Kind, g: Option<Value>) {
         match self.active(b, g) {
             Active::Never => {}
-            Active::Always if self.after_decision() => {
-                self.bad = Some("a branch after the decision on the path not taken");
-            }
+            Active::Always if self.after_decision() => self.need_split = true,
             Active::Always => self.exit = Some((t, None, k)),
             Active::If(g) => self.exit = Some((t, Some(g), k)),
         }
@@ -322,6 +345,21 @@ impl St {
         if let Active::Always = self.active(b, g) {
             b.intrinsic(JAM, &[], None);
             self.jam = true;
+        }
+    }
+
+    /// WDC `STP`: the per-CPU layer stops the clock until RESET.
+    pub fn stop(&mut self, b: &mut Builder, g: Option<Value>) {
+        if let Active::Always = self.active(b, g) {
+            b.intrinsic(STP, &[], None);
+            self.jam = true;
+        }
+    }
+
+    /// WDC `WAI`: the per-CPU layer waits for an interrupt.
+    pub fn wait(&mut self, b: &mut Builder, g: Option<Value>) {
+        if let Active::Always = self.active(b, g) {
+            b.intrinsic(WAI, &[], None);
         }
     }
 
@@ -356,17 +394,26 @@ impl St {
             next,
             flow,
             len: s.len,
-            elapsed: s.elapsed,
-            decided: s.decided,
+            decided: s.cond.is_some(),
         };
         if self.jam {
             return Ok(fin(Next::Const(u64::from(self.pc)), Flow::Jump, &self));
         }
-        if let (false, Some((c, _))) = (self.taken, self.cond) {
+        if let Some((c, _)) = self.cond {
+            let mut q = self.path.clone();
+            q.push(true);
+            let taken = path_addr(self.pc, &q);
+            let not_taken = if self.split {
+                q.pop();
+                q.push(false);
+                path_addr(self.pc, &q)
+            } else {
+                after
+            };
             let next = Next::Select {
                 cond: c,
-                taken: HALF | u64::from(self.pc),
-                not_taken: after,
+                taken,
+                not_taken,
             };
             return Ok(fin(next, Flow::Jump, &self));
         }

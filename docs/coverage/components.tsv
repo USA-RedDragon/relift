@@ -16,7 +16,7 @@ cpus/mips	ps1	R3000A and GTE instructions
 cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
 cpus/mips	ps2	R5900 instructions	
 cpus/mips	psp	Allegrex instructions	
-cpus/mos6502	-		the 6502 (NMOS) frontend, not yet used by a guest; it moves to the Atari and PC Engine guests' CPU areas when they land
+cpus/mos6502	-		the 6502 family frontend (NMOS 6502, 65SC02, Synertek, Rockwell and WDC 65C02), not yet used by a guest; it moves to the Atari and PC Engine guests' CPU areas when they land
 cpus/ppc	gc	CPU: paired singles and extras	
 cpus/ppc	gc	Gekko/Broadway instructions	
 cpus/ppc	linux	PowerPC 750 instructions	

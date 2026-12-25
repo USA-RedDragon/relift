@@ -1,7 +1,9 @@
 # 6502 lifting templates from Sail
 
 `src/lift/generated.rs` in `cpus/mos6502` holds one Rust function per opcode
-(256) and per interrupt entry (3: IRQ, NMI, RESET), generated from the Sail
+(256) and per interrupt entry (3: IRQ, NMI, RESET) of each template set (NMOS,
+65SC02 and Synertek, Rockwell, WDC; a template that sets share written once),
+generated from the Sail
 model in `cpus/mos6502/sail/mos6502.sail` (our own work, MIT) by this crate
 on the shared Sail frontend `core/sail`. Neither the generator nor Sail is
 needed to build.
@@ -20,7 +22,8 @@ Regenerate from the repository root, with the Sail library that
     cpus/arm64/gen/fetch-sail.sh "$DIR"
     cpus/mos6502/gen/regen.sh "$DIR/lib"
 
-`try` prints the templates of named opcodes (`7d`, `irq0`) or why one
+`try` prints the templates of named opcodes (`7d`, `irq0`) of a set (`nmos`,
+`sc02`, `rockwell`, `wdc`) or why one
 fails:
 
-    relift-cpu-mos6502-gen try "$DIR/lib" cpus/mos6502/sail/mos6502.sail 7d irq2
+    relift-cpu-mos6502-gen try "$DIR/lib" cpus/mos6502/sail/mos6502.sail wdc 7d irq2
