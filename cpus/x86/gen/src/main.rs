@@ -61,6 +61,16 @@ struct Op {
 
 impl Op {
     fn all() -> Vec<Op> {
+        if cut::system() {
+            return SYS_OPS
+                .iter()
+                .map(|&(map, code)| Op {
+                    map,
+                    code,
+                    vex: false,
+                })
+                .collect();
+        }
         let long = MODE.with(std::cell::Cell::get) == Mode::Long;
         let mut out = Vec::new();
         for map in [Map::Base, Map::M0f, Map::M0f38, Map::M0f3a] {
@@ -230,6 +240,60 @@ fn one(m: &Model, o: &Op) -> Result<stage::Template, String> {
     let t = stage::template::<X86>(m, o)?;
     Ok(t)
 }
+
+/// The opcodes of the system set (`templates/32-sys`): CPL 0 code's
+/// privileged and segment instructions, generated with the system cut
+/// (`cut::SYSTEM`). The lifter's system mode tries them before the user
+/// set.
+const SYS_OPS: &[(Map, u8)] = &[
+    (Map::Base, 0x06),
+    (Map::Base, 0x07),
+    (Map::Base, 0x0E),
+    (Map::Base, 0x16),
+    (Map::Base, 0x17),
+    (Map::Base, 0x1E),
+    (Map::Base, 0x1F),
+    (Map::Base, 0x6C),
+    (Map::Base, 0x6D),
+    (Map::Base, 0x6E),
+    (Map::Base, 0x6F),
+    (Map::Base, 0x9A),
+    (Map::Base, 0x9C),
+    (Map::Base, 0x9D),
+    (Map::Base, 0xC8),
+    (Map::Base, 0xCA),
+    (Map::Base, 0xCB),
+    (Map::Base, 0xCF),
+    (Map::Base, 0xD4),
+    (Map::Base, 0xD5),
+    (Map::Base, 0xE4),
+    (Map::Base, 0xE5),
+    (Map::Base, 0xE6),
+    (Map::Base, 0xE7),
+    (Map::Base, 0xEA),
+    (Map::Base, 0xEC),
+    (Map::Base, 0xED),
+    (Map::Base, 0xEE),
+    (Map::Base, 0xEF),
+    (Map::Base, 0xF4),
+    (Map::Base, 0xFA),
+    (Map::Base, 0xFB),
+    (Map::M0f, 0x00),
+    (Map::M0f, 0x01),
+    (Map::M0f, 0x06),
+    (Map::M0f, 0x08),
+    (Map::M0f, 0x09),
+    (Map::M0f, 0x20),
+    (Map::M0f, 0x21),
+    (Map::M0f, 0x22),
+    (Map::M0f, 0x23),
+    (Map::M0f, 0x30),
+    (Map::M0f, 0x32),
+    (Map::M0f, 0xA0),
+    (Map::M0f, 0xA1),
+    (Map::M0f, 0xA8),
+    (Map::M0f, 0xA9),
+];
 
 /// The output files: the module with the dispatch, and one per map.
 const CLASSES: &[&str] = &[
@@ -738,11 +802,18 @@ fn render_chunk(ok: &[(Op, String)], at: &[usize], class: &str, k: usize) -> Str
 /// hold it: flattened, public, and with the paths of the template runtime.
 fn prepare(t: &stage::Template) -> Vec<Line> {
     let long = bits() == "64";
+    let sys = cut::system();
     let fix = |x: &str| -> String {
         let x = x
             .replace("pub(super) fn ", "pub fn ")
             .replace("crate::", "relift_cpu_x86_rt::");
-        if long {
+        if sys {
+            x.replace("LiftError::Undefined(ENC)", "LiftError::UndefinedSys(ENC)")
+                .replace(
+                    "LiftError::Unsupported(ENC)",
+                    "LiftError::UnsupportedSys(ENC)",
+                )
+        } else if long {
             x.replace("LiftError::Undefined(ENC)", "LiftError::Undefined64(ENC)")
                 .replace(
                     "LiftError::Unsupported(ENC)",
@@ -756,6 +827,7 @@ fn prepare(t: &stage::Template) -> Vec<Line> {
         .iter()
         .map(|l| match l {
             Line::Raw(r) => Line::Raw(fix(r)),
+            Line::Stmt(s) if sys => Line::Stmt(fix_stmt_sys(s, &fix)),
             Line::Stmt(s) => Line::Stmt(fix_stmt(s, &fix, long)),
         })
         .collect()
@@ -771,6 +843,20 @@ fn fix_stmt(s: &Stmt, fix: &dyn Fn(&str) -> String, long: bool) -> Stmt {
             k => k,
         }),
         Stmt::If(c, inner) => Stmt::If(fix_ex(c, fix), Box::new(fix_stmt(inner, fix, long))),
+        _ => s.map(&mut |e| fix_leaf(e, fix)),
+    }
+}
+
+/// `s` with `fix` applied as [`fix_stmt`] does, and the system set's
+/// error kinds.
+fn fix_stmt_sys(s: &Stmt, fix: &dyn Fn(&str) -> String) -> Stmt {
+    match s {
+        Stmt::Throw(k) => Stmt::Throw(match *k {
+            "Undefined" => "UndefinedSys",
+            "Unsupported" => "UnsupportedSys",
+            k => k,
+        }),
+        Stmt::If(c, inner) => Stmt::If(fix_ex(c, fix), Box::new(fix_stmt_sys(inner, fix))),
         _ => s.map(&mut |e| fix_leaf(e, fix)),
     }
 }
@@ -881,9 +967,63 @@ fn render_manifest(class: &str, k: usize) -> String {
     )
 }
 
+/// The files of the system set: one crate `templates/32-sys` without
+/// shared helpers, its names (`encoding_sys.rs`) and the lifter's dispatch
+/// (`lift/generated_sys`).
+fn render_sys(ok: &[(Op, stage::Template)]) -> Result<Vec<(String, String)>, String> {
+    let dir = "cpus/x86/templates/32-sys";
+    let path = format!("{dir}/src/lib.rs");
+    let mut pass = relift_sail::tables::Pass::new(&tables::SPEC, &path);
+    let mut out = String::from(HEADER);
+    out.push_str("//!\n//! The system set: CPL 0 templates of the privileged and segment\n//! instructions; `relift-cpu-x86` tries them first in system mode.\n");
+    out.push_str("\n#![allow(non_snake_case, unused, clippy::all)]\n\nuse relift_ir::{BinOp, Builder, CmpOp, Order, UnOp, Width};\n\n");
+    out.push_str("use relift_cpu_x86_rt::lift::encoding_sys::Encoding;\n");
+    out.push_str("use relift_cpu_x86_rt::lift::rt::{self, LiftError, St, Target};\n");
+    out.push_str("use relift_cpu_x86_rt::regs;\n\n");
+    let mut disp = String::from(HEADER);
+    disp.push_str("//!\n//! The system set.\n");
+    disp.push_str("\n/// The template of `code` in map `map` (0 one-byte, 1 0F).\n");
+    disp.push_str("pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {\n    Some(match (map, code) {\n");
+    for (o, t) in ok {
+        out.push_str(&stage::render(&pass.template(&split(&prepare(t)))?));
+        out.push('\n');
+        let _ = writeln!(
+            disp,
+            "        ({}, {:#04x}) => relift_cpu_x86_t32_sys::{},",
+            o.map as u8,
+            o.code,
+            o.name()
+        );
+    }
+    disp.push_str("        _ => return None,\n    })\n}\n");
+    let mut enc = String::from(HEADER);
+    enc.push_str("//!\n//! The system set's templates.\n");
+    enc.push_str("\n#![allow(non_snake_case)]\n\n/// The templates.\n#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub enum Encoding {\n");
+    for (o, _) in ok {
+        let _ = writeln!(enc, "    /// `{}`.\n    {},", o.name(), o.name());
+    }
+    enc.push_str("}\n");
+    let manifest = render_manifest("base", 0)
+        .replace("relift-cpu-x86-t32-base-0", "relift-cpu-x86-t32-sys")
+        .replace(
+            "Part 0 of the 32-bit templates of map base of relift-cpu-x86",
+            "The CPL 0 system templates of relift-cpu-x86",
+        )
+        .replace("relift-cpu-x86-t32-shared = { workspace = true }\n", "");
+    Ok(vec![
+        ("cpus/x86/src/lift/generated_sys/mod.rs".into(), disp),
+        ("cpus/x86/rt/src/lift/encoding_sys.rs".into(), enc),
+        (path.clone(), pass.finish(&out)),
+        (format!("{dir}/Cargo.toml"), manifest),
+    ])
+}
+
 /// Every file of the current mode's templates, as (path from the
 /// repository root, text).
 fn render_all(ok: &[(Op, stage::Template)]) -> Result<Vec<(String, String)>, String> {
+    if cut::system() {
+        return render_sys(ok);
+    }
     let set = if bits() == "64" {
         "generated64"
     } else {
@@ -949,12 +1089,19 @@ fn main() -> ExitCode {
         return usage();
     }
 
-    let cmd = match args[1].strip_suffix("64") {
+    let arg = match args[1].strip_suffix("-sys") {
+        Some(c) => {
+            cut::SYSTEM.with(|s| s.set(true));
+            c.to_string()
+        }
+        None => args[1].clone(),
+    };
+    let cmd = match arg.strip_suffix("64") {
         Some(c) => {
             MODE.with(|m| m.set(Mode::Long));
             c.to_string()
         }
-        None => args[1].clone(),
+        None => arg.clone(),
     };
     let m = match load(&args[2], &args[3]) {
         Ok(m) => m,

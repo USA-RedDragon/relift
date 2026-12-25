@@ -10,7 +10,8 @@ target=${CARGO_TARGET_DIR:-target}
 for set in generated generated64; do
     cp cpus/x86/gen/placeholder.rs "cpus/x86/src/lift/$set/mod.rs"
 done
-for enc in encoding encoding64; do
+cp cpus/x86/gen/placeholder.rs cpus/x86/src/lift/generated_sys/mod.rs
+for enc in encoding encoding64 encoding_sys; do
     cp cpus/x86/gen/placeholder-encoding.rs "cpus/x86/rt/src/lift/$enc.rs"
 done
 for lib in cpus/x86/templates/*/src/lib.rs; do
@@ -20,6 +21,7 @@ cargo build --locked -q --release -p relift-cpu-x86-gen
 gen="$target/release/relift-cpu-x86-gen"
 "$gen" gen-all "$1" "$2" . cpus/x86/gen/missing.txt
 "$gen" gen-all64 "$1" "$2" . cpus/x86/gen/missing64.txt
+"$gen" gen-all-sys "$1" "$2" . cpus/x86/gen/missing-sys.txt
 pkgs="-p relift-cpu-x86 -p relift-cpu-x86-rt"
 for d in cpus/x86/templates/*; do
     pkgs="$pkgs -p relift-cpu-x86-t$(basename "$d")"

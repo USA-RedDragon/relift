@@ -689,3 +689,74 @@ $relift patch dispatch_x87_d9 242 => match x87_trig_source(true) {\n            
 $relift patch dispatch_x87_d9 251 => match x87_trig_source(true) {\n              Some(src) => {\n                x87_write_result(0, __f80_sin(src));\n                x87_push(if x87_stack_faulted then x87_indefinite else __f80_cos(src))\n              },\n              None() => (),\n            } ==> 251 => {\n              let src = x87_operand(0);\n              if x87_trig_ok(src, true) then {\n                if x87_stack_faulted then {\n                  x87_write_result(0, x87_indefinite);\n                  x87_push(x87_indefinite)\n                } else {\n                  let c = __f80_sincos_cos(src);\n                  let s = __f80_sincos_sin(src);\n                  x87_write_result(0, s);\n                  x87_push(c)\n                }\n              }\n            }
 $relift patch dispatch_x87_d9 254 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_sin(x)),\n              None() => (),\n            } ==> 254 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_sin(x))\n            }
 $relift patch dispatch_x87_d9 255 => match x87_trig_source(false) {\n              Some(x) => x87_write_result(0, __f80_cos(x)),\n              None() => (),\n            } ==> 255 => {\n              let x = x87_operand(0);\n              if x87_trig_ok(x, false) then x87_write_result(0, __f80_cos(x))\n            }
+
+val relift_system : unit -> bool
+val relift_sys : (int, qword, qword) -> qword
+val relift_enter_nesting : range(0, 31) -> range(0, 31)
+function relift_enter_nesting(n) = n
+val relift_read_cr : range(0, 15) -> qword
+function relift_read_cr(i) = {
+  if i == 1 | i > 4 then raise_UD();
+  relift_sys(1, to_bits(64, i), zeros(64))
+}
+val relift_cr0 : unit -> qword
+function relift_cr0() = if relift_system() then relift_read_cr(0) else CR0
+val relift_write_cr : (range(0, 15), qword) -> unit
+function relift_write_cr(i, v) = {
+  if i == 1 | i > 4 then raise_UD();
+  if v[63..32] != zeros() then raise_GP0();
+  let _ : qword = relift_sys(2, to_bits(64, i), v);
+  ()
+}
+val relift_far : (word, qword) -> unit
+function relift_far(sel, ip) = {
+  let _ : qword = relift_sys(10, zero_extend(64, sel), ip);
+  SegReg[CS] = sel;
+  next_rip = Some(ip)
+}
+val relift_far_call : (word, qword, {16, 32, 64}) -> unit
+function relift_far_call(sel, ip, os) = {
+  if os != 32 then relift_unsupported();
+  push(32, 0x0000 @ SegReg[CS]);
+  push(32, decode_pos[31..0]);
+  relift_far(sel, ip)
+}
+val relift_retf : ({16, 32, 64}, option(word)) -> unit
+function relift_retf(os, imm) = {
+  if os != 32 then relift_unsupported();
+  let ip : dword = pop(32);
+  let cs : dword = pop(32);
+  match imm {
+    Some(n) => v(RSP) = v(32, RSP) + zero_extend(32, n),
+    None() => (),
+  };
+  relift_far(cs[15..0], zero_extend(64, ip))
+}
+val relift_iret : (qword, word, qword) -> unit
+function relift_iret(ip, cs, fl) = {
+  relift_far(cs, ip);
+  write_rflags(fl)
+}
+$relift patch decode_execute let nesting : range(0, 31) = unsigned(level) % 32; ==> let nesting : range(0, 31) = relift_enter_nesting(unsigned(level) % 32);
+$relift patch decode_execute if os == 32 & cur_cpl == 0 & cur_mode != RealMode & zero_extend(64, new_flags)[17] == bitone then { ==> if relift_system() then {\n            if os != 32 then relift_unsupported();\n            relift_iret(zero_extend(64, new_ip), new_cs[15..0], zero_extend(64, new_flags));\n            return ()\n          };\n          if os == 32 & cur_cpl == 0 & cur_mode != RealMode & zero_extend(64, new_flags)[17] == bitone then {
+$relift patch exec_far_jmp = match cur_mode { ==> = if relift_system() then relift_far(selector, offset) else match cur_mode {
+$relift patch exec_far_call = match cur_mode { ==> = if relift_system() then relift_far_call(selector, offset, os) else match cur_mode {
+$relift patch exec_retf if cur_mode == ProtectedMode & EFER[10] == 0b0 then { ==> if relift_system() then {\n    relift_retf(opsize(pfx), maybe_imm);\n    return ()\n  };\n  if cur_mode == ProtectedMode & EFER[10] == 0b0 then {
+$relift patch decode_execute if pfx.has_rep | pfx.has_repne then exec_rep(REP_rep, STR_ins, ==> if pfx.has_rep | pfx.has_repne then if relift_system() then relift_unsupported() else exec_rep(REP_rep, STR_ins,
+$relift patch decode_execute if pfx.has_rep | pfx.has_repne then exec_rep(REP_rep, STR_outs, ==> if pfx.has_rep | pfx.has_repne then if relift_system() then relift_unsupported() else exec_rep(REP_rep, STR_outs,
+$relift patch decode_execute let final_sp : bits('sas) = v(sas, RSP) - zero_extend(size); ==> let final_sp : bits('sas) = v(sas, RSP) - zero_extend(sas, size);
+$relift patch decode_execute let m : MemRef = struct { seg = SS, addr = zero_extend(final_sp) }; ==> let m : MemRef = struct { seg = SS, addr = zero_extend(64, final_sp) };
+$relift patch dispatch_2byte_gpr let cr_val : qword = match vmx_cr_read_shadow(cr_idx) { ==> let cr_val : qword = if relift_system() then relift_read_cr(cr_idx) else match vmx_cr_read_shadow(cr_idx) {
+$relift patch dispatch_2byte_gpr vmx_exit_if_cr_write(cr_idx, cr_val); ==> vmx_exit_if_cr_write(cr_idx, cr_val);\n      if relift_system() then relift_write_cr(cr_idx, cr_val) else
+$relift patch dispatch_2byte_gpr let msr : qword = match ecx { ==> let msr : qword = if relift_system() then __rdmsr(ecx) else match ecx {
+$relift patch dispatch_2byte_gpr if ecx == 0xC0000080 then { ==> if relift_system() then __wrmsr(ecx, msr_val) else if ecx == 0xC0000080 then {
+$relift patch dispatch_2byte_gpr if sel[15..2] == zeros() then { ==> if relift_system() then {\n            let _ : qword = relift_sys(7, zeros(64), zero_extend(64, sel));\n            ()\n          } else if sel[15..2] == zeros() then {
+$relift patch dispatch_2byte_gpr if (sel & 0xFFFC) == zeros() then raise_GP0(); ==> if relift_system() then {\n            let _ : qword = relift_sys(7, 0x0000000000000001, zero_extend(64, sel));\n            return ()\n          };\n          if (sel & 0xFFFC) == zeros() then raise_GP0();
+$relift patch dispatch_2byte_gpr vmx_exit_if_invlpg(seg_linear(m, 1)); ==> vmx_exit_if_invlpg(seg_linear(m, 1));\n                  if relift_system() then {\n                    let _ : qword = relift_sys(4, seg_linear(m, 1), zeros(64));\n                    return ()\n                  };
+$relift patch dispatch_2byte_gpr v(r) = (undefined : word) @ CR0[15..0] ==> if relift_system() then relift_unsupported() else v(r) = (undefined : word) @ CR0[15..0]
+$relift patch dispatch_2byte_gpr match modrm_val { ==> match (if relift_system() then 0 else modrm_val) {
+$relift patch dispatch_2byte_gpr v(r) = CR0[(os - 1) .. 0] ==> {\n                  let cr0 : qword = relift_cr0();\n                  v(r) = cr0[(os - 1) .. 0]\n                }
+$relift patch dispatch_2byte_gpr RM_mem(m) => v(m) = CR0[15..0], ==> RM_mem(m) => {\n                let cr0 : qword = relift_cr0();\n                v(m) = cr0[15..0]\n              },
+$relift patch dispatch_2byte_gpr var new_cr0 = CR0; ==> let old_cr0 : qword = relift_cr0();\n              var new_cr0 = old_cr0;
+$relift patch dispatch_2byte_gpr new_cr0[0] = msw[0] | CR0[0]; ==> new_cr0[0] = msw[0] | old_cr0[0];
+$relift patch dispatch_2byte_gpr CR0 = new_cr0; ==> if relift_system() then {\n                let _ : qword = relift_sys(2, zeros(64), new_cr0);\n                ()\n              } else CR0 = new_cr0;

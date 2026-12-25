@@ -50,6 +50,9 @@ thread_local! {
     pub static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::Protected) };
     /// Whether the template being generated is a VEX one.
     pub static VEX: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Whether the templates are the system set: CPL 0, no VMX, with the
+    /// privileged instructions as the guest layer's intrinsics.
+    pub static SYSTEM: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// The name of the template being generated.
     pub static OPNAME: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -182,6 +185,7 @@ impl Cpu for X86 {
             "cur_mode" if long() => return Some(enum_value(g, "ProcessorMode", "LongMode")),
             "cur_mode" => return Some(enum_value(g, "ProcessorMode", "CompatibilityMode")),
             "vendor" => return Some(enum_value(g, "Vendor", "Vendor_AMD")),
+            "cur_cpl" if system() => V::Int(0),
             "cur_cpl" => V::Int(3),
             "CR0" => V::Bits(64, u128::from(profile::CR0)),
             "CR4" => V::Bits(64, u128::from(profile::CR4)),
@@ -300,9 +304,16 @@ impl Cpu for X86 {
             full.clone(),
             site.clone(),
         ];
-        let rule = keys
-            .iter()
-            .find_map(|k| profile::UNDEFINED.iter().find(|(s, _)| s == k));
+        let sys_rule = if system() {
+            keys.iter()
+                .find_map(|k| SYSTEM_UNDEFINED.iter().find(|(s, _)| s == k))
+        } else {
+            None
+        };
+        let rule = sys_rule.or_else(|| {
+            keys.iter()
+                .find_map(|k| profile::UNDEFINED.iter().find(|(s, _)| s == k))
+        });
         let site = full;
         if let Some((_, rule)) = rule {
             g.used_cut.insert("UNDEF");
@@ -396,6 +407,16 @@ impl Cpu for X86 {
     }
 
     fn read_reg(g: &mut Gen<'_, X86>, name: &str) -> Option<R<V>> {
+        if system()
+            && let Some(&(_, id, w)) = SYS_REGS.iter().find(|(n, _, _)| *n == name)
+        {
+            g.used_cut.insert("SYS");
+            let o = g.fresh();
+            g.line(format!(
+                "let v{o} = {{ let a = b.konst(Width::W64, {id}u128); let z = b.konst(Width::W64, 0u128); let r = st.sys(b, 5, a, z, None); b.trunc(r, Width::new({w})) }};"
+            ));
+            return Some(Ok(V::D(K::Bits(w), format!("v{o}").into())));
+        }
         if name == "decode_pos" {
             g.used_cut.insert("CTRL");
             return Some(Ok(g.st(K::Bits(64), "st.next_pc()", 0)));
@@ -406,6 +427,28 @@ impl Cpu for X86 {
     }
 
     fn assign_reg(g: &mut Gen<'_, X86>, name: &str, v: &V) -> Option<R<()>> {
+        if system() && name == "system_state" {
+            g.used_cut.insert("SYS");
+            let gd = g.gd();
+            g.effect(format!(
+                "{{ let z = b.konst(Width::W64, 0u128); st.sys(b, 0, z, z, {gd}); }}"
+            ));
+            return Some(Ok(()));
+        }
+        if system()
+            && let Some(&(_, id, _)) = SYS_REGS.iter().find(|(n, _, _)| *n == name)
+        {
+            g.used_cut.insert("SYS");
+            return Some((|| {
+                let v = g.bitify(v)?;
+                let x = g.dx(&v)?;
+                let gd = g.gd();
+                g.effect(format!(
+                    "{{ let a = b.konst(Width::W64, {id}u128); st.sys(b, 6, a, {x}, {gd}); }}"
+                ));
+                Ok(())
+            })());
+        }
         if name == "next_rip" {
             g.used_cut.insert("CTRL");
             return Some(branch(g, v));
@@ -434,6 +477,52 @@ impl Stage for X86 {
     const PURE_READS: &'static [&'static str] = &["st.next_pc(", "st.ea_seg("];
     const MERGE_ARMS: bool = true;
 }
+
+/// The descriptor-table registers of the model that are the guest layer's
+/// in the system set, read and written through `x86.sys` (codes 5 and 6
+/// with the register's number) and their widths.
+const SYS_REGS: &[(&str, u32, u32)] = &[
+    ("GDTR_base", 0, 64),
+    ("GDTR_limit", 1, 16),
+    ("IDTR_base", 2, 64),
+    ("IDTR_limit", 3, 16),
+    ("LDTR", 4, 16),
+    ("TR", 5, 16),
+];
+
+/// The undefined values of the system profile's CPU (a Pentium III) the
+/// user profile's measurements do not cover, by site as
+/// [`relift_cpu_x86::profile::UNDEFINED`] keys them. Not measured on a
+/// Pentium III: the flags MOV to and from a control register leave
+/// undefined are left as they were, AAM and AAD clear the flags they leave
+/// undefined, and a 32-bit push of a segment register and SMSW of a 32-bit
+/// register zero the upper half.
+const SYSTEM_UNDEFINED: &[(&str, &str)] = &[
+    ("finish_system_register_move:CF", "CF"),
+    ("finish_system_register_move:PF", "PF"),
+    ("finish_system_register_move:AF", "AF"),
+    ("finish_system_register_move:ZF", "ZF"),
+    ("finish_system_register_move:SF", "SF"),
+    ("finish_system_register_move:OF", "OF"),
+    ("OpD4/decode_execute:OF", "0b0"),
+    ("OpD4/decode_execute:AF", "0b0"),
+    ("OpD4/decode_execute:CF", "0b0"),
+    ("OpD5/decode_execute:OF", "0b0"),
+    ("OpD5/decode_execute:AF", "0b0"),
+    ("OpD5/decode_execute:CF", "0b0"),
+    ("push_segreg#0", "0x0000"),
+    ("Op0f01/dispatch_2byte_gpr#0", "true"),
+];
+
+/// Whether the templates are the system set.
+pub fn system() -> bool {
+    SYSTEM.with(std::cell::Cell::get)
+}
+
+/// Functions with no effect in the system set: the profile has no VMX,
+/// and at CPL 0 outside virtual-8086 mode `CPL > IOPL` never holds, so
+/// the I/O permission map is never read.
+const SYSTEM_NOOPS: &[&str] = &["vmx_exit_if_io", "check_io_permission"];
 
 /// Whether the templates are 64-bit mode's.
 fn long() -> bool {
@@ -690,6 +779,9 @@ fn fetch(g: &mut Gen<'_, X86>, n: u32) -> R<V> {
 fn modrm_rm(g: &mut Gen<'_, X86>) -> R<V> {
     let at = op_pos() + 2;
     if g.cpu.pos != Pos::At(at) {
+        if let (true, Some((_, d))) = (system(), &g.guard.s) {
+            return Err(E::Split(*d));
+        }
         return fail(format!("modrm_rm at {:?}", g.cpu.pos));
     }
     let md = 0b11 << (word::MODRM_SHIFT + 6);
@@ -871,10 +963,101 @@ fn gpr_ref(g: &Gen<'_, X86>, r: &V) -> R<(String, String)> {
     Ok((reg_index(g, &idx)?, hi))
 }
 
+/// The privileged operations of the system set, each a call into the
+/// guest layer through `St`.
+fn privileged(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
+    match name {
+        "relift_sys" => {
+            let op = g.cint(&a[0])?;
+            let x = g.bitify(&a[1])?;
+            let x = g.dx(&x)?;
+            let y = g.bitify(&a[2])?;
+            let y = g.dx(&y)?;
+            if g.guard.dead {
+                return Ok(Some(V::Bits(64, 0)));
+            }
+            let gd = g.gd();
+            let call = format!("st.sys(b, {op}, {x}, {y}, {gd})");
+            let e = match &g.guard.s {
+                Some((s, _)) => {
+                    format!("{{ if {s} {{ {call} }} else {{ b.konst(Width::W64, 0) }} }}")
+                }
+                None => call,
+            };
+            let o = g.fresh();
+            g.line(format!("let v{o} = {e};"));
+            return Ok(Some(V::D(K::Bits(64), format!("v{o}").into())));
+        }
+        "relift_enter_nesting" if system() => {
+            let n = g.sx(&a[0])?;
+            g.effect(format!(
+                "if ({n}) != 0 {{ return Err(LiftError::Unsupported(ENC)); }}"
+            ));
+            return Ok(Some(V::Int(0)));
+        }
+        "__rdmsr" => {
+            let m = g.bitify(&a[0])?;
+            let x = g.dx(&m)?;
+            let gd = g.gd();
+            let o = g.fresh();
+            g.line(format!("let v{o} = st.rdmsr(b, {x}, {gd});"));
+            return Ok(Some(V::D(K::Bits(64), format!("v{o}").into())));
+        }
+        "__rdtsc" => {
+            let o = g.fresh();
+            g.line(format!(
+                "let v{o} = b.intrinsic(crate::lift::RDTSC, &[], Some(Width::W64));"
+            ));
+            return Ok(Some(V::D(K::Bits(64), format!("v{o}").into())));
+        }
+        "__wrmsr" => {
+            let m = g.bitify(&a[0])?;
+            let x = g.dx(&m)?;
+            let v = g.bitify(&a[1])?;
+            let y = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.wrmsr(b, {x}, {y}, {gd});"));
+            return Ok(Some(V::Unit));
+        }
+        _ => {}
+    }
+    let w = match name {
+        "__port_in8" | "__port_out8" => 8,
+        "__port_in16" | "__port_out16" => 16,
+        "__port_in32" | "__port_out32" => 32,
+        _ => return Ok(None),
+    };
+    let port = g.bitify(&a[0])?;
+    let px = g.dx(&port)?;
+    let gd = g.gd();
+    if name.starts_with("__port_in") {
+        let read = format!("st.port_in(b, {px}, {w}, {gd})");
+        let e = match &g.guard.s {
+            Some((s, _)) => format!("if {s} {{ {read} }} else {{ b.konst(Width::new({w}), 0) }}"),
+            None => read,
+        };
+        return Ok(Some(g.dy(K::Bits(w), e)));
+    }
+    let v = g.bitify(&a[1])?;
+    let x = g.dx(&v)?;
+    g.effect(format!("st.port_out(b, {px}, {x}, {w}, {gd});"));
+    Ok(Some(V::Unit))
+}
+
 fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
-    if NOOPS.contains(&name) {
+    if NOOPS.contains(&name) || (system() && SYSTEM_NOOPS.contains(&name)) {
         g.used_cut.insert("CONFIG");
         return Ok(Some(V::Unit));
+    }
+    if system()
+        && let Some(v) = privileged(g, name, a)?
+    {
+        g.used_cut.insert("SYS");
+        return Ok(Some(v));
+    }
+    if name == "relift_system" {
+        g.used_cut.insert("CONFIG");
+        return Ok(Some(V::Bool(system())));
     }
     let v = match name {
         "get_cs_db" if long() => V::Bits(1, 0),
