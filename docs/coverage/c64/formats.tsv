@@ -1,0 +1,29 @@
+# title: Commodore 64 media: program, tape, disk and cartridge image formats
+# source: VICE manual chapter 17, The emulator file formats (https://vice-emu.sourceforge.io/vice_17.html), retrieved 2026-12-25, facts only
+# scope: The C64 and 1541 formats a C64 guest reads: PRG, P00, T64, TAP, D64, G64 and CRT. Other machines' images (D71, D81, X64, P64, C128 cartridges) are left out.
+id	name	group
+prg.load	PRG load address and data	Programs
+prg.sys	BASIC SYS stub entry	Programs
+p00.header	P00 (PC64) header	Programs
+t64.header	T64 tape record	Tape
+t64.entry	T64 file record and body	Tape
+t64.bad_end	T64 bad end address $C3C6	Tape
+tap.v0	TAP version 0 pulses	Tape
+tap.v1	TAP version 1 long pulses	Tape
+tap.v2	TAP version 2 half waves	Tape
+d64.35	D64 35 tracks	Disk
+d64.40	D64 40 tracks	Disk
+d64.42	D64 42 tracks	Disk
+d64.errors	D64 error bytes	Disk
+d64.bam	D64 BAM, name and id	Disk
+d64.dir	D64 directory chain	Disk
+d64.chain	D64 file chains	Disk
+d64.rel	D64 REL side sectors	Disk
+g64.header	G64 header and track table	Disk
+g64.speed	G64 speed zones	Disk
+g64.speedmap	G64 per-byte speed maps	Disk
+gcr.code	1541 GCR 4-to-5 code	Disk
+gcr.sector	1541 GCR sector header and data blocks	Disk
+crt.header	CRT header, lines and name	Cartridge
+crt.chip	CRT CHIP packets	Cartridge
+crt.types	CRT hardware type numbers	Cartridge

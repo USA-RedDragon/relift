@@ -244,3 +244,10 @@ guests/pc98/formats/src/font.rs	coverage	pc98/formats	font.v98 font.cgrom font.b
 guests/vectrex/formats/src/header.rs	coverage	vectrex/formats	header.copyright header.music header.titles header.code
 guests/vectrex/formats/src/cartridge.rs	coverage	vectrex/formats	bank.plain bank.pb6
 guests/vectrex/formats/src/rom.rs	coverage	vectrex/formats	rom.system
+guests/c64/formats/src/prg.rs	coverage	c64/formats	prg.load prg.sys p00.header
+guests/c64/formats/src/t64.rs	coverage	c64/formats	t64.header t64.entry t64.bad_end
+guests/c64/formats/src/tap.rs	coverage	c64/formats	tap.v0 tap.v1 tap.v2
+guests/c64/formats/src/d64.rs	coverage	c64/formats	d64.35 d64.40 d64.42 d64.errors d64.bam d64.dir d64.chain
+guests/c64/formats/src/g64.rs	coverage	c64/formats	g64.header g64.speed g64.speedmap
+guests/c64/formats/src/gcr.rs	coverage	c64/formats	gcr.code gcr.sector
+guests/c64/formats/src/crt.rs	coverage	c64/formats	crt.header crt.chip crt.types

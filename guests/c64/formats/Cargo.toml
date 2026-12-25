@@ -1,0 +1,18 @@
+[package]
+name = "relift-c64-formats"
+description = "Commodore 64 and 1541 media: PRG, P00, T64, D64 (35, 40 and 42 tracks, error bytes, BAM, directory, file chains), G64 (GCR tracks, speed zones, 1541 GCR code), CRT (header, CHIP packets, hardware types) and TAP (v0 to v2 pulses); reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

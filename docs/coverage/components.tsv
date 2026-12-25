@@ -100,6 +100,8 @@ guests/a5200/formats	-		Atari 5200 cartridge format reader: the guest has no spe
 guests/a5200/tools	-		command line tool over the formats crate
 guests/a7800/formats	-		Atari 7800 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/a7800/tools	-		command line tool over the formats crate
+guests/c64/formats	c64	Media images	
+guests/c64/tools	-		command line tool over the formats crate
 guests/a8/formats	a8	Media images	
 guests/a8/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
