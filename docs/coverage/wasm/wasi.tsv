@@ -1,5 +1,5 @@
 # title: WASI Preview 1 and WASI threads command imports
-# source: https://github.com/WebAssembly/WASI/blob/v0.1.0/phases/snapshot/witx/wasi_snapshot_preview1.witx and https://github.com/WebAssembly/wasi-threads (2026-12-16)
+# source: https://github.com/WebAssembly/WASI/blob/fae981bae14809d91f9bc2d63852d461f331d161/preview1/witx/wasi_snapshot_preview1.witx and https://github.com/WebAssembly/wasi-threads (2026-12-16)
 # scope: The 46 Preview 1 imports plus wasi.thread-spawn. Counts host entry points, not opcode, WebGPU, component model or web platform support.
 id	name	group
 args_get	wasi_snapshot_preview1.args_get	args

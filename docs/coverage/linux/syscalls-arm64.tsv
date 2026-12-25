@@ -40,6 +40,7 @@ id	name	group
 35	unlinkat	file system
 36	symlinkat	file system
 37	linkat	file system
+38	renameat	file system
 39	umount2	file system
 40	mount	file system
 41	pivot_root	file system

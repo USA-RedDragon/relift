@@ -377,6 +377,7 @@ id	name	group
 459	lsm_get_self_attr	process
 460	lsm_set_self_attr	process
 461	lsm_list_modules	process
+462	mseal	memory
 463	setxattrat	file system
 464	getxattrat	file system
 465	listxattrat	file system
