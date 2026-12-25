@@ -12,10 +12,12 @@
 pub mod bios;
 pub mod board;
 pub mod cartridge;
+pub mod charset;
 pub mod error;
 pub mod synth;
 
 pub use bios::Bios;
 pub use board::Board;
 pub use cartridge::{Cartridge, Decision, Source};
+pub use charset::Charset;
 pub use error::{Error, Result};

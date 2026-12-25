@@ -23,6 +23,8 @@ pub enum Error {
     UnknownBoard(String),
     /// A BIOS image that is not the 1 KiB of the 8048's internal ROM.
     BiosSize(usize),
+    /// A character ROM image that is not the 512 bytes of the video chip's.
+    CharsetSize(usize),
 }
 
 /// The result type of the readers.
@@ -42,6 +44,10 @@ impl fmt::Display for Error {
             Error::BiosSize(n) => write!(
                 f,
                 "malformed: a BIOS image is 1024 bytes (the 8048's internal ROM), not {n}"
+            ),
+            Error::CharsetSize(n) => write!(
+                f,
+                "malformed: a character ROM image is 512 bytes (the 8244's), not {n}"
             ),
         }
     }

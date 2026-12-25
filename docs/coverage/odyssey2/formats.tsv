@@ -1,9 +1,10 @@
 # title: Odyssey 2 / Videopac cartridge image: the boards this crate names and the BIOS size
 # source: the public Videopac and Odyssey 2 hardware notes, and MAME bus/odyssey2 board list (BSD-3-Clause, facts only), retrieved 2026-12-24
-# scope: The boards the reader detects or accepts by size, and the 1 KiB BIOS size check; no header exists. The voice module, the chess and home computer boards are not rows: no code reads them yet.
+# scope: The boards the reader detects or accepts by size, and the 1 KiB BIOS and 512-byte character ROM size checks; no header exists. The voice module, the chess and home computer boards are not rows: no code reads them yet.
 id	name	group
 board.standard	Standard, up to 8 KiB in 2 KiB pages on P1	Formats
 board.page3k	12 KiB in 3 KiB pages	Formats
 board.latch16k	16 KiB latch board	Formats
 board.p2data	4 KiB with a P2 data page	Formats
 bios.size	1 KiB 8048 internal ROM, user supplied	Formats
+charset.size	512-byte 8244 character ROM, user supplied	Formats

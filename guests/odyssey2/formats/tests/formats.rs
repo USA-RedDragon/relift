@@ -1,7 +1,7 @@
 //! The Odyssey 2 cartridge and BIOS readers against synthetic images.
 
 use relift_odyssey2_formats::synth::image;
-use relift_odyssey2_formats::{Bios, Board, Cartridge, Error, Source};
+use relift_odyssey2_formats::{Bios, Board, Cartridge, Charset, Error, Source};
 
 #[test]
 fn standard_sizes() {
@@ -67,6 +67,21 @@ fn errors() {
 fn bios_is_one_kib() {
     assert_eq!(Bios::check(&image(0x400)).expect("valid").len, 0x400);
     assert_eq!(Bios::check(&image(0x800)), Err(Error::BiosSize(0x800)));
+}
+
+#[test]
+fn charset_is_512_bytes() {
+    assert_eq!(Charset::check(&image(0x200)).expect("valid").len, 0x200);
+    assert_eq!(
+        Charset::check(&image(0x400)),
+        Err(Error::CharsetSize(0x400))
+    );
+    assert!(
+        Charset::check(&[])
+            .unwrap_err()
+            .to_string()
+            .starts_with("malformed:")
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "relift-odyssey2-formats"
-description = "Odyssey 2 / Videopac cartridge format: no header, the board (standard 2 KiB pages on P1, 3 KiB pages, the Videopac+ latch board, the P2 data board) from the image size, an override and an ambiguity report, and the 1 KiB 8048 BIOS size check; reads bytes only"
+description = "Odyssey 2 / Videopac cartridge format: no header, the board (standard 2 KiB pages on P1, 3 KiB pages, the Videopac+ latch board, the P2 data board) from the image size, an override and an ambiguity report, the 1 KiB 8048 BIOS and 512-byte 8244 character ROM size checks; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
