@@ -594,6 +594,7 @@ fn build_for(
 /// and the single-CPU WASI frame host. The RDP draws nothing there (no
 /// Vulkan); the picture is what the console's VI scans out of RDRAM.
 pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan = crate::wasm_c::RuntimePlan {
+    list: "",
     include: &[
         "core",
         "core/include",

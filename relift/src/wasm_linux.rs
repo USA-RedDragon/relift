@@ -100,6 +100,7 @@ pub(crate) fn build(settings: &Settings, ui: &mut Ui) -> Result<(), BoxError> {
 }
 
 pub(crate) const WASI_RUNTIME: crate::wasm_c::RuntimePlan<'static> = crate::wasm_c::RuntimePlan {
+    list: "",
     include: &["core/include", "cpus/x64/include"],
     sources: &["core/finish.c", "host/wasm/linux.c"],
     globs: &[],

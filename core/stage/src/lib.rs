@@ -108,6 +108,9 @@ pub struct Layers {
     pub rt_inc: &'static [&'static str],
     /// The optimization of lifted code.
     pub lifted_opt: &'static str,
+    /// Whether cold copies are placed beyond the small-model runtime on
+    /// x86-64 ELF.
+    pub far_cold: bool,
     /// The name of the runtime object's cache.
     pub cache: &'static str,
 }
@@ -323,9 +326,19 @@ pub trait Toolkit {
         icon: Option<&Icon>,
     ) -> std::io::Result<Option<PathBuf>>;
 
-    /// The handheld settings section of the game's `settings`: the runtime
-    /// settings a cartridge program reads, then the game's.
+    /// The settings section of the game's `settings`: the runtime settings
+    /// the guest's program reads, then the game's.
     fn settings_section(&self, game: Vec<Setting>) -> relift_info::Settings;
+
+    /// How many jobs a build runs at once.
+    fn jobs(&self) -> usize;
+
+    /// The most bytes of C per C function of the cold copy, when the build
+    /// emits one.
+    fn cold_piece_bytes(&self) -> Option<usize>;
+
+    /// The icon of a `width` by `height` RGBA image.
+    fn icon_from_rgba(&self, width: u32, height: u32, rgba: &[u8]) -> Option<Icon>;
 
     /// The hint list of `relift.toml`: module name and offset, in order.
     ///

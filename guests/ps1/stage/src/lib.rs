@@ -47,6 +47,7 @@ const PS1_LAYERS: Layers = Layers {
         "guests/ps1/run/include",
     ],
     lifted_opt: "-O0",
+    far_cold: false,
     cache: "ps1-runtime",
 };
 

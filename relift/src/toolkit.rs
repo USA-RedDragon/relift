@@ -18,6 +18,7 @@ use crate::settings::Settings;
 /// One invocation's services for a stage: the settings and the cross
 /// target, prepared when the stage asks.
 pub struct Session<'a> {
+    key: &'static str,
     settings: &'a Settings,
     target: Option<cross::Target>,
     cross: Option<cross::Build>,
@@ -25,11 +26,12 @@ pub struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    /// A session over `settings` building for `target`, `None` for this
-    /// host.
+    /// A session of the guest `key` over `settings` building for
+    /// `target`, `None` for this host.
     #[must_use]
-    pub fn new(settings: &'a Settings, target: Option<cross::Target>) -> Self {
+    pub fn new(key: &'static str, settings: &'a Settings, target: Option<cross::Target>) -> Self {
         Self {
+            key,
             settings,
             target,
             cross: None,
@@ -142,7 +144,7 @@ impl Toolkit for Session<'_> {
 
     fn stamp(&self, info: &mut Info) -> Result<(), BoxError> {
         crate::kind::stamp(info)?;
-        crate::cpu::stamp(info, self.settings, self.cross.is_none())
+        crate::cpu::stamp(info, self.settings, self.cross.is_none() && !self.wasi)
     }
 
     fn write_info(&self, cdir: &Path, info: &Info) -> Result<PathBuf, BoxError> {
@@ -161,7 +163,20 @@ impl Toolkit for Session<'_> {
     }
 
     fn settings_section(&self, game: Vec<Setting>) -> relift_info::Settings {
-        crate::game_settings::section(game)
+        crate::guest_settings::section_for(self.key, game)
+    }
+
+    fn jobs(&self) -> usize {
+        relift_build::job_count(self.settings.jobs) as usize
+    }
+
+    fn cold_piece_bytes(&self) -> Option<usize> {
+        let emit = &self.settings.emit;
+        emit.cold.then(|| emit.cold_piece_kib as usize * 1024)
+    }
+
+    fn icon_from_rgba(&self, width: u32, height: u32, rgba: &[u8]) -> Option<Icon> {
+        crate::icon::from_rgba(width, height, rgba)
     }
 
     fn hints(&self) -> Result<Vec<(String, u64)>, BoxError> {
@@ -250,6 +265,7 @@ impl Toolkit for Session<'_> {
             lifted_inc: layers.lifted_inc,
             rt_inc: layers.rt_inc,
             lifted_opt: layers.lifted_opt,
+            far_cold: layers.far_cold,
             cache: layers.cache,
             cx16: false,
             share_lifted: false,
@@ -279,7 +295,12 @@ pub fn import(
     sysroot: (Option<&Path>, &[String]),
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    (stage.import)(&mut Session::new(settings, None), path, sysroot, ui)
+    (stage.import)(
+        &mut Session::new(stage.key, settings, None),
+        path,
+        sysroot,
+        ui,
+    )
 }
 
 /// Builds the project with `stage` for this host or `target`.
@@ -295,7 +316,7 @@ pub fn build(
     target: Option<cross::Target>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    let mut session = Session::new(settings, target);
+    let mut session = Session::new(stage.key, settings, target);
     let built = (stage.build)(&mut session, mods, release, ui)?;
     Ok(Built {
         exe: built.exe,
@@ -318,7 +339,7 @@ pub fn build_wasi(
     release: bool,
     ui: &mut Ui,
 ) -> Result<(), BoxError> {
-    let mut session = Session::new(settings, None);
+    let mut session = Session::new(stage.key, settings, None);
     session.wasi = true;
     (stage.build)(&mut session, mods, release, ui).map(drop)
 }
@@ -334,7 +355,7 @@ pub fn run(
     args: &[String],
     ui: &mut Ui,
 ) -> Result<i32, BoxError> {
-    (stage.run)(&mut Session::new(settings, None), args, ui)
+    (stage.run)(&mut Session::new(stage.key, settings, None), args, ui)
 }
 
 /// Checks the original bound for this invocation with `stage`.
@@ -344,7 +365,7 @@ pub fn run(
 /// As the stage's check.
 pub fn check_original(stage: &Stage, settings: &Settings) -> Result<(), BoxError> {
     match stage.check_original {
-        Some(check) => check(&mut Session::new(settings, None)),
+        Some(check) => check(&mut Session::new(stage.key, settings, None)),
         None => Ok(()),
     }
 }

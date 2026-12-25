@@ -169,6 +169,7 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
     let nds = RuntimePlan {
         include: crate::nds::NDS_LAYERS.rt_inc,
         sources: &sources,
+        list: "",
         globs: &["guests/nds/*.c"],
     };
     for (name, plan, shared) in [

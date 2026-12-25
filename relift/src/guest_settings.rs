@@ -30,13 +30,19 @@ pub fn settings_for(guest: &str) -> Option<Vec<Setting>> {
     if !guest_names().contains(&guest) {
         return None;
     }
-    let section = match guest {
-        "switch" | "switch2" => game_settings::switch_section(Vec::new()),
-        "gb" | "gbc" => game_settings::gb_section(Vec::new()),
-        "nds" => game_settings::nds_section(Vec::new()),
-        _ => game_settings::section(Vec::new()),
-    };
-    Some(section.runtime)
+    Some(section_for(guest, Vec::new()).runtime)
+}
+
+/// The settings section of a game of the guest `key` with the game's
+/// settings `game`: the runtime settings its program reads, then the game's.
+#[must_use]
+pub fn section_for(key: &str, game: Vec<Setting>) -> relift_info::Settings {
+    match key {
+        "switch" | "switch2" => game_settings::switch_section(game),
+        "gb" | "gbc" => game_settings::gb_section(game),
+        "nds" => game_settings::nds_section(game),
+        _ => game_settings::section(game),
+    }
 }
 
 fn property(s: &Setting) -> Value {

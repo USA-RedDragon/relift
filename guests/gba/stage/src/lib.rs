@@ -419,6 +419,7 @@ pub const WASI_RUNTIME: WasiRuntime<'static> = WasiRuntime {
         "guests/gba/run/cpu.c",
         "host/wasm/gba.c",
     ],
+    list: "",
     globs: &[
         "guests/gba/*.c",
         "guests/gba/ppu/*.c",
@@ -443,6 +444,7 @@ const GBA_LAYERS: Layers = Layers {
         "guests/gba/run/include",
     ],
     lifted_opt: LIFTED_OPT,
+    far_cold: false,
     cache: "gba-runtime",
 };
 

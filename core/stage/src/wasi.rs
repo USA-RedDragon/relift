@@ -21,6 +21,8 @@ pub struct WasiRuntime<'a> {
     pub include: &'a [&'a str],
     /// The source files.
     pub sources: &'a [&'a str],
+    /// More source files, one per line.
+    pub list: &'a str,
     /// Patterns with one `*` in the file name, each adding the matching
     /// files of its directory in name order.
     pub globs: &'a [&'a str],
@@ -33,7 +35,13 @@ impl WasiRuntime<'_> {
     ///
     /// A pattern is malformed or its directory cannot be read.
     pub fn files(&self, runtime: &Path) -> Result<Vec<PathBuf>, BoxError> {
-        let mut files: Vec<_> = self.sources.iter().map(|src| runtime.join(src)).collect();
+        let mut files: Vec<_> = self
+            .sources
+            .iter()
+            .copied()
+            .chain(self.list.lines())
+            .map(|src| runtime.join(src))
+            .collect();
         for pattern in self.globs {
             files.extend(expand(runtime, pattern)?);
         }

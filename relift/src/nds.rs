@@ -547,6 +547,7 @@ fn build_for(
                     runtime: &crate::wasm_c::RuntimePlan {
                         include: NDS_LAYERS.rt_inc,
                         sources: &sources,
+                        list: "",
                         globs: &["guests/nds/*.c"],
                     },
                 },
