@@ -99,7 +99,11 @@ struct n64_dd {
     } err;
     bool micro_enable, micro_error;
     bool seek;
-    rl_event mecha, bm_ev, motor, clock;
+    rl_event mecha, bm_ev, motor, clock, swap_ev;
+    uint8_t *swap_disk;
+    const uint8_t *swap_errors;
+    void (*swap_hook)(void *user, rl_n64 *m);
+    void *swap_user;
 };
 
 /** @brief The save stores, bits of the dirty mask. */

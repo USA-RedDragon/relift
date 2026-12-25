@@ -30,6 +30,8 @@
 #define AUDIO_CHUNK 2048u
 #define MAX_W 640u
 #define MAX_H 576u
+#define SWAP_MAX 32u
+#define SWAP_DELAY (RL_N64_HZ / 2u)
 
 typedef struct host {
     const rl_n64_program *p;
@@ -66,6 +68,13 @@ typedef struct host {
     char save[RL_FILE_SAVE_PATH_CAP];
     char disk_save[RL_FILE_SAVE_PATH_CAP];
     uint8_t *disk;
+    uint32_t disk_index;
+    uint32_t swap_count;
+    uint32_t swap_next;
+    struct {
+        uint32_t frame;
+        uint32_t to;
+    } swaps[SWAP_MAX];
     void *rdp;
 } host;
 
@@ -163,7 +172,7 @@ static void save_now(host *H)
 {
     if (H->save[0] && rl_n64_save_write(H->run.m, H->save) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the save %s", H->save);
-    if (H->disk && H->disk_save[0] && rl_n64_dd_dirty(H->run.m) &&
+    if (H->disk && H->disk_save[0] && !rl_n64_dd_swapping(H->run.m) && rl_n64_dd_dirty(H->run.m) &&
         rl_n64_dd_save_write(H->run.m, H->disk_save, host_seconds()) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the disk save %s", H->disk_save);
 }
@@ -185,6 +194,75 @@ static uint8_t *disk_load(const char *path)
         return NULL;
     }
     return d;
+}
+
+static void disk_name(host *H, uint32_t index)
+{
+    H->disk_save[0] = 0;
+    if (!H->save[0])
+        return;
+    char first[RL_FILE_SAVE_PATH_CAP];
+    snprintf(first, sizeof first, "%s.ndr", H->save);
+    const char *sha = index > 0 && index <= H->p->more_disk_count ? H->p->more_disks[index - 1].sha256 : NULL;
+    if (!rl_n64_dd_save_name(H->disk_save, sizeof H->disk_save, first, sha))
+        H->disk_save[0] = 0;
+}
+
+static void disk_inserted(void *user, rl_n64 *m)
+{
+    host *H = user;
+    if (H->disk_save[0] && rl_n64_dd_save_load(m, H->disk_save, host_seconds()) < 0)
+        rl_log(RL_LOG_WARN, "n64", "the disk save %s is not one; it is ignored", H->disk_save);
+}
+
+/** @brief Takes the disk out (its save written first) and has the drive insert disk `to` (0-based) after SWAP_DELAY. */
+static void disk_swap(host *H, uint32_t to)
+{
+    rl_n64 *m = H->run.m;
+    const uint32_t count = 1u + H->p->more_disk_count;
+    if (!H->disk || rl_n64_dd_swapping(m) || to >= count)
+        return;
+    const char *path = to == 0 ? H->p->disk_path : H->p->more_disks[to - 1].path;
+    uint8_t *next = disk_load(path);
+    if (!next)
+        return;
+    if (H->disk_save[0] && rl_n64_dd_dirty(m) && rl_n64_dd_save_write(m, H->disk_save, host_seconds()) < 0)
+        rl_log(RL_LOG_WARN, "n64", "could not write the disk save %s", H->disk_save);
+    if (rl_n64_dd_swap(m, next, NULL, SWAP_DELAY) != 0) {
+        free(next);
+        return;
+    }
+    free(H->disk);
+    H->disk = next;
+    H->disk_index = to;
+    disk_name(H, to);
+}
+
+/** @brief Parses --disk-swap: frames, each optionally followed by :N, the disk to insert. */
+static bool swap_arg(const char *text, host *H)
+{
+    const char *c = text;
+    while (*c) {
+        char *end;
+        unsigned long f = strtoul(c, &end, 10);
+        unsigned long n = 0;
+        if (end == c || f > UINT32_MAX || H->swap_count == SWAP_MAX)
+            return false;
+        if (*end == ':') {
+            c = end + 1;
+            n = strtoul(c, &end, 10);
+            if (end == c || n == 0 || n > UINT32_MAX)
+                return false;
+        }
+        H->swaps[H->swap_count].frame = (uint32_t)f;
+        H->swaps[H->swap_count++].to = (uint32_t)n;
+        if (*end == ',')
+            end++;
+        else if (*end)
+            return false;
+        c = end;
+    }
+    return H->swap_count > 0;
 }
 
 static void print_stats(host *H)
@@ -258,9 +336,14 @@ static void on_frame(void *user, rl_n64 *m)
     host *H = user;
     H->frames++;
     rl_ports_script_frame(H->frames);
+    while (H->swap_next < H->swap_count && H->swaps[H->swap_next].frame <= H->frames) {
+        const uint32_t want = H->swaps[H->swap_next].to;
+        disk_swap(H, want ? want - 1u : (H->disk_index + 1u) % (1u + H->p->more_disk_count));
+        H->swap_next++;
+    }
     if (H->save[0] && rl_n64_save_poll(m, H->save, RL_N64_HZ) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the save %s", H->save);
-    if (H->disk && H->disk_save[0] && rl_n64_dd_save_poll(m, H->disk_save, RL_N64_HZ, host_seconds()) < 0)
+    if (H->disk && H->disk_save[0] && !rl_n64_dd_swapping(m) && rl_n64_dd_save_poll(m, H->disk_save, RL_N64_HZ, host_seconds()) < 0)
         rl_log(RL_LOG_WARN, "n64", "could not write the disk save %s", H->disk_save);
     if (H->png_dir || H->png || H->win) {
         scan(H);
@@ -369,8 +452,8 @@ static int run_body(void *arg)
             fprintf(stderr, "relift-n64: cannot insert the disk %s\n", p->disk_path);
             return 1;
         }
-        if (H->save[0])
-            snprintf(H->disk_save, sizeof H->disk_save, "%s.ndr", H->save);
+        disk_name(H, 0);
+        rl_n64_dd_swap_hook(m, disk_inserted, H);
         if (H->disk_save[0] && rl_n64_dd_save_load(m, H->disk_save, host_seconds()) < 0)
             rl_log(RL_LOG_WARN, "n64", "the disk save %s is not one; it is ignored", H->disk_save);
     }
@@ -510,7 +593,13 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             if (!frame_arg(argc, argv, &i, &H.png_every))
                 return 2;
         }
-        else if (!strcmp(a, "--dump"))
+        else if (!strcmp(a, "--disk-swap")) {
+            const char *v = arg_value(argc, argv, &i);
+            if (!v || !swap_arg(v, &H)) {
+                fprintf(stderr, "relift-n64: --disk-swap takes frames, each as F or F:N, separated by commas\n");
+                return 2;
+            }
+        } else if (!strcmp(a, "--dump"))
             H.dump = arg_value(argc, argv, &i);
         else if (!strcmp(a, "--save")) {
             save = arg_value(argc, argv, &i);

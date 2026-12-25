@@ -44,6 +44,23 @@ const PHYS: u32 = 0x1FFF_FFFF;
 /// stream `n` is `1 + n`.
 pub const DISK_SOURCE: u32 = 0xFFFF_FFFE;
 
+/// The [`Code::source`] of code that runs from the 64DD disk with index 1
+/// (the second disk); disk `n` is `MORE_DISK_SOURCE - (n - 1)`. The IPL's
+/// [`IPL_SOURCE`] (`0xFFFFFFFD`) sits between disk 0 and disk 1, so the ids
+/// of disks 1 and up count down from `0xFFFFFFFC`. The runtime binds disk
+/// code by its hash, so the id only has to be distinct.
+pub const MORE_DISK_SOURCE: u32 = 0xFFFF_FFFC;
+
+/// The [`Code::source`] of code that runs from disk `n` (0 is the first).
+#[must_use]
+pub const fn disk_source(n: u32) -> u32 {
+    if n == 0 {
+        DISK_SOURCE
+    } else {
+        MORE_DISK_SOURCE - (n - 1)
+    }
+}
+
 /// The [`Code::source`] of code that runs from the user's 64DD IPL ROM: its
 /// [`Code::offset`] is the offset in the IPL image (physical `0x06000000`).
 pub const IPL_SOURCE: u32 = 0xFFFF_FFFD;
@@ -234,13 +251,13 @@ fn reach(blocks: &Blocks, entry: u64, taken: &BTreeSet<u64>) -> BTreeSet<u64> {
 /// IPL.
 fn source_bytes<'a>(
     rom: &'a [u8],
-    (disk, ipl): (&'a [u8], &'a [u8]),
+    (disks, ipl): (&'a [Vec<u8>], &'a [u8]),
     streams: &'a [Vec<u8>],
     s: Source,
 ) -> &'a [u8] {
     match s {
         Source::Rom => rom,
-        Source::Disk => disk,
+        Source::Disk(i) => disks.get(i as usize).map_or(&[][..], Vec::as_slice),
         Source::Ipl => ipl,
         Source::Stream(i) => streams.get(i as usize).map_or(&[][..], Vec::as_slice),
     }
@@ -266,26 +283,27 @@ pub fn lift_with_hooks(
     lift_with_disk(rom, &[], report, image_id, hooks)
 }
 
-/// [`lift_with_hooks`] for a title with a 64DD disk: `disk` is the disk's
-/// data ([`relift_n64_analyze::disk_data`]) that [`Source::Disk`] names.
+/// [`lift_with_hooks`] for a title with 64DD disks: `disks` are the disks'
+/// data ([`relift_n64_analyze::disk_data`]), disk `n` the bytes that
+/// `Source::Disk(n)` names.
 #[must_use]
 pub fn lift_with_disk(
     rom: &[u8],
-    disk: &[u8],
+    disks: &[Vec<u8>],
     report: &Report,
     image_id: [u8; 32],
     hooks: Option<relift_emit::HookSource<'_>>,
 ) -> Lifted {
-    lift_with_ipl(rom, (disk, &[]), report, image_id, hooks)
+    lift_with_ipl(rom, (disks, &[]), report, image_id, hooks)
 }
 
 /// [`lift_with_disk`] for a 64DD title with the user's IPL ROM: `sources`
-/// are the disk's data and the IPL image that [`Source::Disk`] and
+/// are the disks' data and the IPL image that [`Source::Disk`] and
 /// [`Source::Ipl`] name.
 #[must_use]
 pub fn lift_with_ipl(
     rom: &[u8],
-    sources: (&[u8], &[u8]),
+    sources: (&[Vec<u8>], &[u8]),
     report: &Report,
     image_id: [u8; 32],
     hooks: Option<relift_emit::HookSource<'_>>,
@@ -426,7 +444,7 @@ pub fn lift_with_ipl(
             let source = match u.source {
                 Source::Rom => 0,
                 Source::Stream(n) => n + 1,
-                Source::Disk => DISK_SOURCE,
+                Source::Disk(n) => disk_source(n),
                 Source::Ipl => IPL_SOURCE,
             };
             let first = sext(u.link.unwrap_or(link));
@@ -541,6 +559,9 @@ pub struct DdBoot<'a> {
     /// The path of the imported disk, which names its save files; empty
     /// for none.
     pub disk_path: &'a str,
+    /// Disks 2 and up as (path, SHA-256 in hex); the runtime can swap them
+    /// in, and the hash names each one's save.
+    pub more: Vec<(String, String)>,
 }
 
 /// The boot copies of `disk` for the high-level disk boot: for each LBA of
@@ -571,6 +592,7 @@ pub fn dd_boot<'a>(
         copies,
         entry: info.load_addr,
         disk_path,
+        more: Vec::new(),
     })
 }
 
@@ -733,6 +755,20 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
             c_string(dd.disk_path)
         )
     });
+    let more_tail =
+        p.dd.as_ref()
+            .filter(|dd| !dd.more.is_empty())
+            .map_or_else(String::new, |dd| {
+                s.push_str("static const rl_n64_disk more_disks[] = {\n");
+                for (path, sha) in &dd.more {
+                    let _ = writeln!(s, "    {{ {}, {} }},", c_string(path), c_string(sha));
+                }
+                s.push_str("};\n");
+                format!(
+                    ", .more_disks = more_disks, .more_disk_count = {}u",
+                    dd.more.len()
+                )
+            });
     let ipl_tail = p.ipl_len.map_or_else(String::new, |n| {
         s.push_str("extern const uint8_t rl_n64_ipl[];\nextern const size_t rl_n64_ipl_len;\n");
         format!(", .ipl = rl_n64_ipl, .ipl_len = {n}u")
@@ -765,7 +801,7 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom{dd_tail}{ipl_tail} }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom{dd_tail}{more_tail}{ipl_tail} }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
@@ -1055,6 +1091,40 @@ mod tests {
             p.contains("&rl_n64_embedded_rom, dd_boot, 2u, 0x80100000u, \"/g/disk.ndd\" };"),
             "{p}"
         );
+    }
+
+    #[test]
+    fn a_title_with_more_disks_lists_them_and_gives_each_source_a_distinct_id() {
+        use relift_n64_formats::synth;
+        let boot = vec![0u8; 0x4D08];
+        let disk = Disk::parse(&synth::disk(0, 0x8010_0000, &boot)).expect("parses");
+        let mut dd = dd_boot(&disk, "/g/disk.n64dd").expect("copies");
+        dd.more = vec![("/g/disk2.n64dd".into(), "ab".repeat(32))];
+        let p = program_c(&Program {
+            title: "T",
+            rom_path: "",
+            units: &[],
+            code: &[],
+            cic: 6102,
+            entry: 0x8000_1000,
+            picture: &[],
+            rdp_variants: "",
+            launch: Entry::Main,
+            dd: Some(dd),
+            ipl_len: None,
+        });
+        assert!(
+            p.contains("static const rl_n64_disk more_disks[] = {"),
+            "{p}"
+        );
+        assert!(p.contains("\"/g/disk2.n64dd\""), "{p}");
+        assert!(
+            p.contains(".more_disks = more_disks, .more_disk_count = 1u"),
+            "{p}"
+        );
+        let ids: Vec<u32> = (0..4).map(disk_source).collect();
+        assert_eq!(ids, [DISK_SOURCE, 0xFFFF_FFFC, 0xFFFF_FFFB, 0xFFFF_FFFA]);
+        assert!(!ids.contains(&IPL_SOURCE));
     }
 
     #[test]

@@ -1,7 +1,9 @@
 //! Discovery over synthetic 64DD disks: MIPS words assembled here, placed in
 //! a disk built by `relift_n64_formats::synth` (and a ROM). No game data.
 
-use relift_n64_analyze::{Boot, Options, Origin, Report, SegmentOrigin, Source, analyze_disk};
+use relift_n64_analyze::{
+    Boot, Options, Origin, Report, SegmentOrigin, Source, analyze_disk, analyze_disks,
+};
 use relift_n64_formats::disk::{USER_LBA, lba_size};
 use relift_n64_formats::synth::{self, Spec};
 use relift_n64_formats::{Cic, Disk};
@@ -101,7 +103,7 @@ fn opts() -> Options {
 
 fn region_at(rep: &Report, off: u32) -> Option<relift_n64_analyze::Segment> {
     rep.segments.iter().copied().find(|s| {
-        s.source == Source::Disk
+        s.source == Source::Disk(0)
             && matches!(s.origin, SegmentOrigin::Region { .. })
             && s.offset <= off
             && off < s.offset + s.len
@@ -121,7 +123,7 @@ fn a_disk_only_title_boots_at_the_load_address_and_finds_code_a_later_lba_range_
     );
     assert_eq!(rep.entry, LOAD);
     let boot = rep.segments[0];
-    assert_eq!(boot.source, Source::Disk);
+    assert_eq!(boot.source, Source::Disk(0));
     assert_eq!(boot.origin, SegmentOrigin::DiskBoot);
     assert_eq!((boot.offset, boot.link), (0, Some(LOAD)));
     assert_eq!(boot.len, lba_size(0, USER_LBA) & !3);
@@ -129,7 +131,7 @@ fn a_disk_only_title_boots_at_the_load_address_and_finds_code_a_later_lba_range_
     assert!(
         rep.units
             .iter()
-            .any(|u| u.source == Source::Disk && u.offset == 0 && u.link == Some(LOAD))
+            .any(|u| u.source == Source::Disk(0) && u.offset == 0 && u.link == Some(LOAD))
     );
     let far = far_offset();
     let seg = region_at(&rep, far).expect("a region segment at the later LBA range");
@@ -138,7 +140,7 @@ fn a_disk_only_title_boots_at_the_load_address_and_finds_code_a_later_lba_range_
     let u = rep
         .units
         .iter()
-        .find(|u| u.source == Source::Disk && u.offset <= far && far < u.offset + u.len)
+        .find(|u| u.source == Source::Disk(0) && u.offset <= far && far < u.offset + u.len)
         .expect("a unit holds the far code");
     assert_eq!(u.link.map(|l| l + (far - u.offset)), Some(FAR));
     assert_eq!(u.reloc, 0);
@@ -176,4 +178,50 @@ fn a_cartridge_boots_as_usual_and_the_disk_is_one_more_source() {
 #[test]
 fn analyzing_nothing_is_an_error() {
     assert!(analyze_disk(None, None, opts()).is_err());
+}
+
+const SECOND: u32 = 0x8030_0000;
+
+/// A disk whose LBA `FAR_LBA` holds an overlay linked at `SECOND`, which the
+/// first disk's code never reaches.
+fn second_disk() -> Disk {
+    let mut ndd = synth::disk(0, LOAD, &bytes(&overlay(LOAD, 6)));
+    let far = bytes(&overlay(SECOND, 24));
+    let at = lba_pos(FAR_LBA);
+    ndd[at..at + far.len()].copy_from_slice(&far);
+    Disk::parse(&ndd).expect("the disk parses")
+}
+
+#[test]
+fn every_disk_is_a_source_and_its_code_becomes_units() {
+    let (a, b) = (disk(), second_disk());
+    let rep = analyze_disks(None, &[&a, &b], None, opts()).expect("analyzes");
+    assert_eq!(
+        rep.boot,
+        Boot::Disk {
+            load_addr: LOAD,
+            blocks: 1
+        }
+    );
+    let far = far_offset();
+    let unit_at = |n: u32, link: u32| {
+        rep.units.iter().any(|u| {
+            u.source == Source::Disk(n)
+                && u.offset <= far
+                && far < u.offset + u.len
+                && u.link.map(|l| l + (far - u.offset)) == Some(link)
+        })
+    };
+    assert!(unit_at(0, FAR), "the first disk's far code is a unit");
+    assert!(unit_at(1, SECOND), "the second disk's far code is a unit");
+    assert!(
+        rep.units
+            .iter()
+            .any(|u| u.source == Source::Disk(1) && u.offset == 0),
+        "the second disk's boot-sized code is lifted too"
+    );
+    assert_eq!(function(&rep, FAR), Some(Origin::Prologue));
+    assert_eq!(function(&rep, SECOND), Some(Origin::Prologue));
+    let one = analyze_disks(None, &[&a], None, opts()).expect("analyzes");
+    assert!(one.units.iter().all(|u| u.source != Source::Disk(1)));
 }

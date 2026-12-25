@@ -24,9 +24,11 @@ static unsigned save_frames;
 static bool save_enabled;
 static bool save_warned;
 static const char save_path[] = "/data/relift/save/cart";
-static const char disk_save_path[] = "/data/relift/save/cart.ndr";
+static char disk_save_path[128] = "/data/relift/save/cart.ndr";
 static bool disk_save_warned;
 static uint8_t *disk_image;
+static const rl_n64_program *program;
+static uint32_t swap_request;
 
 /** @brief The WASI clock in seconds, which stamps a disk save's last write. */
 static uint64_t host_seconds(void) { return (uint64_t)time(NULL); }
@@ -63,13 +65,43 @@ static void flush_save(void)
         rl_wasm_battery_prepare();
         save_result(rl_n64_save_write(run.m, save_path));
     }
-    if (disk_image && rl_n64_dd_dirty(run.m)) {
+    if (disk_image && !rl_n64_dd_swapping(run.m) && rl_n64_dd_dirty(run.m)) {
         rl_wasm_battery_prepare();
         const bool failed = rl_n64_dd_save_write(run.m, disk_save_path, host_seconds()) < 0;
         if (failed && !disk_save_warned)
             fprintf(stderr, "relift: could not write %s\n", disk_save_path);
         disk_save_warned = failed;
     }
+}
+
+/** @brief Asks for disk n (1-based) to be swapped in: the disk goes out now and the next at the next frame boundary, as the drive does it. */
+__attribute__((export_name("relift_swap_disk"))) void relift_swap_disk(uint32_t n) { swap_request = n; }
+
+static void disk_inserted(void *user, rl_n64 *m)
+{
+    (void)user;
+    if (rl_n64_dd_save_load(m, disk_save_path, host_seconds()) < 0)
+        fprintf(stderr, "relift: the disk save %s is not one; it is ignored\n", disk_save_path);
+}
+
+static void disk_swap(rl_n64 *m, uint32_t n)
+{
+    const uint32_t count = 1u + program->more_disk_count;
+    if (!disk_image || rl_n64_dd_swapping(m) || n == 0 || n > count)
+        return;
+    const rl_n64_disk *d = n > 1 ? &program->more_disks[n - 2] : NULL;
+    uint8_t *next = disk_load(d ? d->path : program->disk_path);
+    if (!next)
+        return;
+    if (rl_n64_dd_dirty(m) && rl_n64_dd_save_write(m, disk_save_path, host_seconds()) < 0)
+        fprintf(stderr, "relift: could not write %s\n", disk_save_path);
+    if (rl_n64_dd_swap(m, next, NULL, RL_N64_HZ / 2u) != 0) {
+        free(next);
+        return;
+    }
+    free(disk_image);
+    disk_image = next;
+    rl_n64_dd_save_name(disk_save_path, sizeof disk_save_path, "/data/relift/save/cart.ndr", d ? d->sha256 : NULL);
 }
 
 __attribute__((export_name("relift_width"))) uint32_t relift_width(void) { return 640; }
@@ -116,6 +148,10 @@ static bool send_audio(rl_n64 *m)
 static void on_frame(void *user, rl_n64 *m)
 {
     (void)user;
+    if (swap_request) {
+        disk_swap(m, swap_request);
+        swap_request = 0;
+    }
     if (++save_frames == 60) {
         save_frames = 0;
         flush_save();
@@ -144,6 +180,7 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             rl_n64_destroy(m);
         return 1;
     }
+    program = p;
     const bool disk = p->disk_path && *p->disk_path;
     if (disk) {
         disk_image = disk_load(p->disk_path);
@@ -154,8 +191,8 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             disk_image = NULL;
             return 1;
         }
-        if (rl_n64_dd_save_load(m, disk_save_path, host_seconds()) < 0)
-            fprintf(stderr, "relift: the disk save %s is not one; it is ignored\n", disk_save_path);
+        rl_n64_dd_swap_hook(m, disk_inserted, NULL);
+        disk_inserted(NULL, m);
     }
     char why[256];
     const int booted = disk && p->dd_boot && !(p->ipl && p->ipl_len) && (!p->rom || !p->rom_len)

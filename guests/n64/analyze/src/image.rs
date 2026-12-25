@@ -11,9 +11,9 @@ pub enum Source {
     Rom,
     /// The decoded bytes of [`crate::Report::streams`] entry `n`.
     Stream(u32),
-    /// The 64DD disk's data in LBA order from LBA 24 up to the end of the
-    /// ROM area, by offset from the start of LBA 24.
-    Disk,
+    /// The data of 64DD disk `n` (0 is the first) in LBA order from LBA 24
+    /// up to the end of the ROM area, by offset from the start of LBA 24.
+    Disk(u32),
     /// The 64DD's IPL ROM the user supplied, by offset from its start
     /// (physical `0x06000000`).
     Ipl,
@@ -23,7 +23,7 @@ pub enum Source {
 pub(crate) struct Sources<'a> {
     pub rom: &'a [u8],
     pub streams: Vec<(Stream, Vec<u8>)>,
-    pub disk: Option<Vec<u8>>,
+    pub disks: Vec<Vec<u8>>,
     pub ipl: Option<&'a [u8]>,
 }
 
@@ -32,7 +32,7 @@ impl Sources<'_> {
         match s {
             Source::Rom => self.rom,
             Source::Stream(i) => &self.streams[i as usize].1,
-            Source::Disk => self.disk.as_deref().unwrap_or(&[]),
+            Source::Disk(i) => self.disks.get(i as usize).map_or(&[], Vec::as_slice),
             Source::Ipl => self.ipl.unwrap_or(&[]),
         }
     }
@@ -42,8 +42,8 @@ impl Sources<'_> {
         match s {
             Source::Rom => 0,
             Source::Stream(i) => i as usize + 1,
-            Source::Disk => self.streams.len() + 1,
-            Source::Ipl => self.streams.len() + 1 + usize::from(self.disk.is_some()),
+            Source::Disk(i) => self.streams.len() + 1 + i as usize,
+            Source::Ipl => self.streams.len() + 1 + self.disks.len(),
         }
     }
 
@@ -57,7 +57,7 @@ impl Sources<'_> {
     pub(crate) fn all(&self) -> impl Iterator<Item = Source> + '_ {
         std::iter::once(Source::Rom)
             .chain((0..self.streams.len() as u32).map(Source::Stream))
-            .chain(self.disk.is_some().then_some(Source::Disk))
+            .chain((0..self.disks.len() as u32).map(Source::Disk))
             .chain(self.ipl.is_some().then_some(Source::Ipl))
     }
 }

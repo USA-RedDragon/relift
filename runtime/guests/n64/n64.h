@@ -97,6 +97,16 @@ RL_RUNTIME_API void rl_n64_dd_free(rl_n64 *m);
 RL_RUNTIME_API int rl_n64_dd_insert(rl_n64 *m, uint8_t *disk, const uint8_t *errors);
 /** @brief Takes the disk out; a command or transfer in progress ends with an error. */
 RL_RUNTIME_API void rl_n64_dd_eject(rl_n64 *m);
+/**
+ * @brief Swaps disks the way the hardware does: takes the inserted disk out now (as rl_n64_dd_eject), and
+ * after delay CPU cycles inserts next (as rl_n64_dd_insert), then calls the swap hook. The game sees no
+ * disk in between. The drive's clock is not changed by the swap. Returns 0, or -1 without a drive or scheduler.
+ */
+RL_RUNTIME_API int rl_n64_dd_swap(rl_n64 *m, uint8_t *next, const uint8_t *errors, uint64_t delay);
+/** @brief Whether a swap's disk is still to be inserted. */
+RL_RUNTIME_API bool rl_n64_dd_swapping(const rl_n64 *m);
+/** @brief The function called right after a swap inserted its disk (to load that disk's save); NULL for none. */
+RL_RUNTIME_API void rl_n64_dd_swap_hook(rl_n64 *m, void (*hook)(void *user, rl_n64 *m), void *user);
 /** @brief Whether the drive's MECHA or BM interrupt is up. */
 RL_RUNTIME_API bool rl_n64_dd_irq(const rl_n64 *m);
 /** @brief Sets the drive's clock: BCD year, month, day, hour, minute, second. */
@@ -131,6 +141,12 @@ RL_RUNTIME_API int rl_n64_dd_save_write(rl_n64 *m, const char *path, uint64_t ho
 RL_RUNTIME_API int rl_n64_dd_save_load(rl_n64 *m, const char *path, uint64_t host_time);
 /** @brief rl_n64_dd_save_write once the drive wrote and nothing changed for quiet CPU cycles; 1 when it wrote, 0 when not, -1 on an error. */
 RL_RUNTIME_API int rl_n64_dd_save_poll(rl_n64 *m, const char *path, uint64_t quiet, uint64_t host_time);
+/**
+ * @brief Writes into out the save path of a disk of a project: first itself for the first disk (sha NULL or
+ * empty), else first without a ".ndr" end, then "." and the first twelve characters of sha, then ".ndr".
+ * Returns false when out is too small.
+ */
+RL_RUNTIME_API bool rl_n64_dd_save_name(char *out, size_t size, const char *first, const char *sha);
 /** @brief Where block lies in the physical disk image and its length; false for a block past the disk. */
 RL_RUNTIME_API bool rl_n64_dd_block_span(uint32_t block, uint32_t *offset, uint32_t *len);
 

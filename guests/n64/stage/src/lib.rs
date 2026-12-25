@@ -134,6 +134,24 @@ const DISK_FILE: &str = "disk.n64dd";
 /// The `--original` slot that binds a disk picked outside the import directory.
 const DISK_SLOT: &str = "game.disk";
 
+/// The `--original` slot of disk `n` (1 is `game.disk`): `game.disk2`, ...
+fn disk_slot(n: usize) -> String {
+    if n <= 1 {
+        DISK_SLOT.to_string()
+    } else {
+        format!("{DISK_SLOT}{n}")
+    }
+}
+
+/// The stored file of disk `n` (1 is [`DISK_FILE`]): `disk2.n64dd`, ...
+fn disk_file_name(n: usize) -> String {
+    if n <= 1 {
+        DISK_FILE.to_string()
+    } else {
+        format!("disk{n}.n64dd")
+    }
+}
+
 /// Where a `wasm32-wasip1` program finds its disk: the program's own `/data`
 /// folder, named by the physical image's SHA-256 so one folder never mixes
 /// two disks. The browser launcher puts the picked disk there before a run.
@@ -261,8 +279,7 @@ pub fn import(
 /// The project's cartridge, disk and names.
 struct Project {
     rom: Option<Rom>,
-    disk: Option<Disk>,
-    disk_file: PathBuf,
+    disks: Vec<(Disk, PathBuf)>,
     ipl: Option<Vec<u8>>,
     title: String,
     source: PathBuf,
@@ -322,8 +339,9 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     } else {
         (None, PathBuf::new())
     };
-    let disk_file = dir.join(DISK_FILE);
-    let disk = if let Some(pin) = s("disk_sha256") {
+    let mut disks: Vec<(Disk, PathBuf)> = Vec::new();
+    if let Some(pin) = s("disk_sha256") {
+        let disk_file = dir.join(DISK_FILE);
         let from = tk.original(DISK_SLOT).unwrap_or_else(|| disk_file.clone());
         let bytes = std::fs::read(&from).map_err(|e| format!("{}: {e}", from.display()))?;
         if !pin.eq_ignore_ascii_case(&hex(&sha256(&bytes))) {
@@ -332,15 +350,62 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
         if rom.is_none() {
             source = PathBuf::from(s("disk").unwrap_or_default());
         }
-        Some(Disk::parse(&bytes).map_err(|e| format!("{DISK_FILE}: {e}"))?)
-    } else {
-        None
-    };
+        let parsed = Disk::parse(&bytes).map_err(|e| format!("{DISK_FILE}: {e}"))?;
+        disks.push((parsed, disk_file));
+    }
+    if let Some(more) = g.get("disks") {
+        if disks.is_empty() {
+            return Err("relift.toml: game.disks needs the first disk (game.disk_sha256)".into());
+        }
+        let list = more
+            .as_array()
+            .ok_or("relift.toml: game.disks must be an array of { path, sha256 } tables")?;
+        for (i, entry) in list.iter().enumerate() {
+            let n = i + 2;
+            let name = disk_file_name(n);
+            let path = entry
+                .get("path")
+                .and_then(toml::Value::as_str)
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| format!("relift.toml: game.disks[{i}] has no path"))?;
+            let pin = entry
+                .get("sha256")
+                .and_then(toml::Value::as_str)
+                .ok_or_else(|| format!("relift.toml: game.disks[{i}] has no sha256"))?;
+            let staged = dir.join(&name);
+            let from = tk
+                .original(&disk_slot(n))
+                .unwrap_or_else(|| PathBuf::from(path));
+            let parsed = match std::fs::read(&from) {
+                Ok(b) => Disk::parse(&b).map_err(|e| format!("{}: {e}", from.display()))?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
+                    let b =
+                        std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?;
+                    Disk::parse(&b).map_err(|e| format!("{}: {e}", staged.display()))?
+                }
+                Err(e) => {
+                    return Err(
+                        format!("relift.toml: game.disks[{i}] {}: {e}", from.display()).into(),
+                    );
+                }
+            };
+            let have = hex(&sha256(&parsed.physical));
+            if !pin.eq_ignore_ascii_case(&have) {
+                return Err(format!(
+                    "relift.toml: game.disks[{i}] {} does not match its sha256 (the image's is {have})",
+                    from.display()
+                )
+                .into());
+            }
+            std::fs::create_dir_all(&dir)?;
+            relift_cache::write_if_changed(&staged, &parsed.physical)?;
+            disks.push((parsed, staged));
+        }
+    }
     let ipl = read_ipl(tk, g, &dir)?;
     Ok(Project {
         rom,
-        disk,
-        disk_file,
+        disks,
         ipl,
         title: s("title").unwrap_or_default(),
         source,
@@ -368,21 +433,19 @@ pub fn build(
     }
     let Project {
         rom,
-        disk,
-        disk_file,
+        disks,
         ipl,
         title: project_title,
         source,
     } = project(tk)?;
     let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
+    let disk = disks.first().map(|(d, _)| d);
     let ident: &[u8] = disk
-        .as_ref()
         .filter(|_| rom.is_none())
         .map_or(rom_bytes, |d| &d.physical);
     let save_marker = wasi.then(|| tk.wasi_save_marker("n64", ident));
     let rom_path = source.to_string_lossy();
-    let disk_path = disk_file.to_string_lossy();
-    let disk_data = disk.as_ref().map(analyze::disk_data).unwrap_or_default();
+    let disk_data: Vec<Vec<u8>> = disks.iter().map(|(d, _)| analyze::disk_data(d)).collect();
     let (name, host_out) = tk.project_out()?;
     let host_out = if wasi {
         host_out.with_file_name("wasm32-wasip1")
@@ -412,9 +475,9 @@ pub fn build(
     ));
     let row = ui.row("rom");
     let report = discover(ui, row, "analyze", "in ROM", |_| {
-        analyze::analyze_dd(
+        analyze::analyze_disks(
             rom.as_ref().map(|r| r.bytes.as_slice()),
-            disk.as_ref(),
+            &disks.iter().map(|(d, _)| d).collect::<Vec<_>>(),
             ipl.as_deref(),
             analyze::Options::default(),
         )
@@ -451,12 +514,13 @@ pub fn build(
     };
     let ipl_bytes: &[u8] = ipl.as_deref().unwrap_or(&[]);
     let rom_sha256 = sha256(rom_bytes);
-    let image_id = match (&rom, &disk) {
-        (Some(_), Some(d)) => sha256(&[rom_sha256, sha256(&d.physical)].concat()),
-        (None, Some(d)) if ipl.is_some() => {
-            sha256(&[sha256(&d.physical), sha256(ipl_bytes)].concat())
+    let disk_shas: Vec<[u8; 32]> = disks.iter().map(|(d, _)| sha256(&d.physical)).collect();
+    let image_id = match (&rom, disks.is_empty()) {
+        (Some(_), false) => sha256(&[&rom_sha256[..], &disk_shas.concat()].concat()),
+        (None, false) if ipl.is_some() => {
+            sha256(&[&disk_shas.concat()[..], &sha256(ipl_bytes)].concat())
         }
-        (None, Some(d)) => sha256(&d.physical),
+        (None, false) => sha256(&disk_shas.concat()),
         _ => rom_sha256,
     };
     let lifted = prog::lift_with_ipl(
@@ -553,15 +617,29 @@ pub fn build(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("{RDP_VARIANTS}: {e}").into()),
     };
-    let dd_path = match (&disk, wasi) {
-        (Some(d), true) => wasi_disk_path(d),
-        _ => disk_path.to_string(),
-    };
-    let dd = disk
-        .as_ref()
-        .map(|d| prog::dd_boot(d, &dd_path))
+    let dd_paths: Vec<String> = disks
+        .iter()
+        .map(|(d, file)| {
+            if wasi {
+                wasi_disk_path(d)
+            } else {
+                file.to_string_lossy().into_owned()
+            }
+        })
+        .collect();
+    let mut dd = disk
+        .zip(dd_paths.first())
+        .map(|(d, path)| prog::dd_boot(d, path))
         .transpose()
         .map_err(|e| format!("disk boot: {e}"))?;
+    if let Some(dd) = &mut dd {
+        dd.more = dd_paths
+            .iter()
+            .zip(&disk_shas)
+            .skip(1)
+            .map(|(p, sha)| (p.clone(), hex(sha)))
+            .collect();
+    }
     let mut prog = Vec::new();
     for (n, text) in [
         ("rom.c", prog::rom_c(rom_bytes, rom_sha256)),

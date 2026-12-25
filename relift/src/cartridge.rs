@@ -14,6 +14,16 @@ pub(crate) fn manifest() -> Result<toml::Table, BoxError> {
     Ok(text.parse().map_err(|e| format!("relift.toml: {e}"))?)
 }
 
+/// Whether `key` is a 64DD disk slot: `game.disk`, or `game.disk2` and up
+/// for the further disks of a title that swaps them.
+pub(crate) fn disk_slot(key: &str) -> bool {
+    key.strip_prefix("game.disk").is_some_and(|n| {
+        n.is_empty()
+            || n.parse::<usize>()
+                .is_ok_and(|v| v >= 2 && v.to_string() == n)
+    })
+}
+
 pub(crate) struct Input<'a> {
     pub bytes: Vec<u8>,
     pub source: PathBuf,
@@ -28,7 +38,7 @@ impl<'a> Input<'a> {
         let disk = game.get("disk_sha256").is_some();
         if let Some(slot) = bindings
             .keys()
-            .find(|key| key.as_str() != "game.rom" && !(disk && key.as_str() == "game.disk"))
+            .find(|key| key.as_str() != "game.rom" && !(disk && disk_slot(key)))
         {
             return Err(format!("{slot} is not applicable to a cartridge project").into());
         }
@@ -92,5 +102,16 @@ pub fn preflight(settings: &crate::settings::Settings) -> Result<(), BoxError> {
     match crate::guests::of_project()? {
         Some(guest) => guest.check_original(settings),
         None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::disk_slot;
+
+    #[test]
+    fn disk_slots_are_the_first_disk_and_the_numbered_ones_from_two() {
+        assert!(disk_slot("game.disk") && disk_slot("game.disk2") && disk_slot("game.disk12"));
+        assert!(!disk_slot("game.disk1") && !disk_slot("game.disk02") && !disk_slot("game.diskx"));
     }
 }

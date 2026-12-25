@@ -66,7 +66,8 @@ fn original_slot(key: &str) -> bool {
     };
     if table == "game" {
         return matches!(field, "rom" | "program" | "disc" | "import_dir")
-            || (field == "disk" && crate::guests::GUESTS.iter().any(|g| g.companion));
+            || ((field == "disk" || crate::cartridge::disk_slot(key))
+                && crate::guests::GUESTS.iter().any(|g| g.companion));
     }
     (table == "library" || indexed(table, "library"))
         && (matches!(field, "root" | "abi" | "trust-roots") || indexed(field, "peers"))

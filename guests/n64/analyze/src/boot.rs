@@ -169,7 +169,7 @@ pub(crate) fn disk_boot(disk: &Disk, data_len: usize) -> (Boot, u32, Vec<Segment
         },
         info.load_addr,
         vec![Segment {
-            source: Source::Disk,
+            source: Source::Disk(0),
             offset: 0,
             len,
             link: Some(info.load_addr),

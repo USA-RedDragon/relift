@@ -361,8 +361,12 @@ async function build({ id, rom, projectFiles, projectKind = 'game', projectGuest
   const program = navigator.locks
     ? await navigator.locks.request(`relift-partials:${scope}`, { ifAvailable: true }, compile)
     : await compile(true);
-  const disk = originals?.['game.disk'] && tree.read(`/w/${originals['game.disk']}`);
-  if (disk) await placeDisk(await dataScope(await WebAssembly.compile(program), program), await sha256(disk), disk);
+  const disks = Object.keys(originals ?? {}).filter(k => /^game\.disk[0-9]*$/.test(k))
+    .map(k => tree.read(`/w/${originals[k]}`)).filter(Boolean);
+  if (disks.length) {
+    const scoped = await dataScope(await WebAssembly.compile(program), program);
+    for (const disk of disks) await placeDisk(scoped, await sha256(disk), disk);
+  }
   const notices = tree.read('/runtime/licenses/runtime-NOTICES');
   return { program, notices, compilerSha256 };
 }

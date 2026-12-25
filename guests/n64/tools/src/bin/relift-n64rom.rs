@@ -279,7 +279,8 @@ fn source_json(s: Source) -> Value {
     match s {
         Source::Rom => json!("rom"),
         Source::Stream(i) => json!({"stream": i}),
-        Source::Disk => json!("disk"),
+        Source::Disk(0) => json!("disk"),
+        Source::Disk(i) => json!({"disk": i}),
         Source::Ipl => json!("ipl"),
     }
 }
@@ -288,7 +289,8 @@ fn source_text(s: Source) -> String {
     match s {
         Source::Rom => "rom".to_owned(),
         Source::Stream(i) => format!("stream{i}"),
-        Source::Disk => "disk".to_owned(),
+        Source::Disk(0) => "disk".to_owned(),
+        Source::Disk(i) => format!("disk{i}"),
         Source::Ipl => "ipl".to_owned(),
     }
 }

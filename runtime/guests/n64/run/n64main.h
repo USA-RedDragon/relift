@@ -15,6 +15,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/** @brief A further 64DD disk of the project (disk 2 and up). */
+typedef struct rl_n64_disk {
+    /** @brief Where the physical image is. */
+    const char *path;
+    /** @brief The image's SHA-256 in lowercase hex, which names its save. */
+    const char *sha256;
+} rl_n64_disk;
+
 /** @brief What program.c gives rl_n64_main. */
 typedef struct rl_n64_program {
     /** @brief The big-endian ROM. */
@@ -51,6 +59,9 @@ typedef struct rl_n64_program {
     uint32_t dd_entry;
     /** @brief The disk the project imported (its physical image), \"\" or NULL for none. */
     const char *disk_path;
+    /** @brief Disks 2 and up (NULL for none); disk_path is disk 1. */
+    const rl_n64_disk *more_disks;
+    uint32_t more_disk_count;
     /** @brief The user's 64DD IPL ROM, kept not copied (NULL for none: a disk title then boots at a high level). */
     const uint8_t *ipl;
     size_t ipl_len;
@@ -67,6 +78,8 @@ typedef struct rl_n64_program {
  * stop; the sound's hash, peak and frame count are on stderr with --frames),
  * --no-audio (open no sound output), --dump PREFIX (PREFIX.rdram as the CPU sees it, .dmem and .imem at the stop; RDRAM when CPU
  * code is missed, IMEM and DMEM when RSP code is),
+ * --disk-swap F[:N][,F[:N]...] (at VI frame F take the disk out and, after half a second of machine
+ * time with no disk in, insert disk N, 1-based, or the next one; each disk keeps its own save),
  * --save BASE (the save files BASE.eep, BASE.sra and BASE.fla instead of
  * the ones rl_n64_save_path names), --no-save, --stats (counters on stderr)
  * and the runtime's --relift-set and --relift-settings.

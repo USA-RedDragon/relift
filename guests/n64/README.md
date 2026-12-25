@@ -148,3 +148,41 @@ Writes to the disk's RAM area never touch the disk image. The written blocks
 and the drive's clock go to a save next to the cartridge saves
 (`<base>.ndr`). That save restores the blocks and moves the clock on by the
 time that passed on the host. The IPL is never shipped.
+
+### Several disks and the swap
+
+A title may use more than one disk (a multi-disk game, or a user data disk).
+`relift import rom.z64 --disk disk.ndd` stores disk 1 as before (`game.disk`,
+`game.disk_sha256`, `disk.n64dd`). Further disks are listed in `relift.toml`
+like the IPL, by editing it:
+
+```toml
+[game]
+disks = [
+  { path = "/home/me/disk2.ndd", sha256 = "<sha-256 of the physical image>" },
+]
+```
+
+`relift build` reads them (a disk picked elsewhere with
+`--original game.disk2 PATH`, `game.disk3`, ...; the physical image is kept as
+`disk2.n64dd`), checks each against its hash and analyzes all of them: every
+disk is its own code source (`Source::Disk(n)`, disk 0 is the first), so code
+that any disk loads is lifted ahead of time. In the program the disks'
+`Code::source` is `0xFFFFFFFE` for the first disk and `0xFFFFFFFC - (n - 1)`
+for disk `n` of 1 and up (`0xFFFFFFFD` is the IPL); the runtime binds by hash,
+so the id only tells units apart.
+
+The disk in the drive starts as disk 1. `--disk-swap FRAMES` swaps while the
+program runs, with the drive's real sequence: the disk goes out at once (the
+status shows no disk and the changed flag; a command in flight ends with a
+MECHA error and a transfer with a BM error; the motor stops), the game sees no
+disk for half a second of machine time, and the next disk then goes in with the
+changed flag set. `FRAMES` is a comma list of `F` or `F:N`: at VI frame `F`
+swap to disk `N` (1-based) or, without `:N`, to the next disk (after the last
+comes the first). The disk's save is written before it goes out. Each disk keeps
+its own save: disk 1 keeps `<base>.ndr`, disk `n` is `<base>.<first 12 hex of
+its SHA-256>.ndr`. The same sequence is available to the web build as the
+exported `relift_swap_disk(n)` (the disks sit under `/data/relift/disk/<sha>.n64dd`
+and the launcher declares `game.disk2`, ... beside `game.disk`).
+
+There is deliberately no menu entry yet; one needs an approved mockup.

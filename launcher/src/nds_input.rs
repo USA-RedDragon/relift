@@ -347,13 +347,50 @@ fn game_inputs(
         linux_import: None,
         linux_program_sha256: None,
     };
-    if game.contains_key("rom_sha256") {
-        let mut inputs = cartridge_inputs(dir, game, guest, cache, files)?;
-        inputs.push(disk);
-        Ok(inputs)
-    } else {
-        Ok(vec![disk])
+    let mut more = Vec::new();
+    if let Some(list) = game.get("disks") {
+        let list = list
+            .as_array()
+            .ok_or_else(|| invalid("game.disks array of { path, sha256 } tables"))?;
+        for (i, entry) in list.iter().enumerate() {
+            let n = i + 2;
+            let pin = entry
+                .get("sha256")
+                .and_then(toml::Value::as_str)
+                .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                .and_then(parse_sha256)
+                .ok_or_else(|| invalid("SHA-256 in game.disks"))?;
+            let mut candidates: Vec<_> = game
+                .get("import_dir")
+                .map(string)
+                .transpose()?
+                .and_then(|name| bundled(dir, name))
+                .into_iter()
+                .map(|import| import.join(format!("disk{n}.n64dd")))
+                .collect();
+            if let Some(path) = entry.get("path").and_then(toml::Value::as_str) {
+                candidates.extend(bundled(dir, path));
+            }
+            more.push(InputRequirement {
+                key: format!("game.disk{n}"),
+                kind: InputKind::File,
+                candidates,
+                sha256: Some(pin),
+                format: "data".into(),
+                revision: None,
+                linux_import: None,
+                linux_program_sha256: None,
+            });
+        }
     }
+    let mut inputs = if game.contains_key("rom_sha256") {
+        cartridge_inputs(dir, game, guest, cache, files)?
+    } else {
+        Vec::new()
+    };
+    inputs.push(disk);
+    inputs.extend(more);
+    Ok(inputs)
 }
 
 fn cartridge_inputs(
@@ -1043,6 +1080,22 @@ mod tests {
             .map(|i| i.key)
             .collect();
         assert_eq!(keys, ["game.rom", "game.disk"]);
+        let second = vec![7u8; 64];
+        let pin2 = hex(&sha256(&second));
+        files
+            .write(
+                manifest,
+                format!(
+                    "[game]\nguest='n64'\nimport_dir='import'\ndisk_sha256='{pin}'\ndisks=[{{path='two.ndd',sha256='{pin2}'}}]"
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let both = project_inputs(&files, manifest).unwrap();
+        let keys: Vec<_> = both.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(keys, ["game.disk", "game.disk2"]);
+        assert_eq!(both[1].sha256, Some(sha256(&second)));
+        assert_eq!(both[1].candidates[0], Path::new("p/import/disk2.n64dd"));
     }
 
     #[test]

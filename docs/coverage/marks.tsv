@@ -230,13 +230,13 @@ guests/trs80/formats/src/disk.rs	coverage	trs80/formats	disk.lookup
 guests/trs80/formats/src/image.rs	coverage	trs80/formats	machine.guess
 guests/n64/analyze/src/analysis.rs	coverage	n64/disk	boot.combo code.disk ipl.lift
 guests/n64/analyze/src/boot.rs	coverage	n64/disk	boot.hle boot.ipl
-guests/n64/analyze/tests/disk.rs	coverage-test	n64/disk	code.disk boot.hle boot.combo
+guests/n64/analyze/tests/disk.rs	coverage-test	n64/disk	code.disk boot.hle boot.combo save.disk-swap
 guests/n64/formats/src/disk.rs	coverage	n64/disk	fmt.ndd fmt.d64 fmt.physical layout.lba layout.defects type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area fmt.dev layout.disk-id fmt.convert
 guests/n64/formats/tests/disk.rs	coverage-test	n64/disk	fmt.ndd fmt.physical fmt.convert type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area layout.disk-id fmt.d64 fmt.dev layout.lba layout.defects layout.zones
 runtime/guests/n64/dd.c	coverage	n64/registers	0x05000000 0x05000400 0x05000580 0x06000000 0x05000500 0x05000508 0x0500050C 0x05000510 0x05000514 0x0500051C 0x05000528 0x05000530 0x05000540 0x05000504 0x05000518 0x05000520 0x05000524 0x0500052C 0x05000534 0x05000538 0x0500053C 0x05000544 0x05000548
-runtime/guests/n64/dd.c	coverage	n64/disk	irq.mecha irq.bm drive.motor drive.write-protect layout.zones bm.read bm.c1 bm.block-transfer bm.write save.ram-area rtc.tick cmd.timing drive.disk-change rtc.bcd cmd.undefined irq.ack bm.reset drive.mseq drive.hard-reset ipl.font rtc.save boot.hle
+runtime/guests/n64/dd.c	coverage	n64/disk	irq.mecha irq.bm drive.motor drive.write-protect layout.zones bm.read bm.c1 bm.block-transfer bm.write save.ram-area rtc.tick cmd.timing drive.disk-change rtc.bcd cmd.undefined irq.ack bm.reset drive.mseq drive.hard-reset ipl.font rtc.save boot.hle save.disk-swap
 runtime/guests/n64/dd.c	coverage	n64/modes	save.64dd
-runtime/guests/n64/tests/test_dd.c	coverage-test	n64/disk	cmd.0x0A cmd.0x1B cmd.0x08 cmd.0x09 irq.mecha drive.hard-reset cmd.0x01 cmd.undefined cmd.0x0C irq.bm irq.ack bm.read cmd.0x0B bm.write cmd.0x02 drive.write-protect save.ram-area cmd.0x0F cmd.0x10 cmd.0x11 cmd.0x12 cmd.0x13 cmd.0x14 rtc.bcd rtc.tick rtc.save ipl.font drive.mseq boot.hle
+runtime/guests/n64/tests/test_dd.c	coverage-test	n64/disk	cmd.0x0A cmd.0x1B cmd.0x08 cmd.0x09 irq.mecha drive.hard-reset cmd.0x01 cmd.undefined cmd.0x0C irq.bm irq.ack bm.read cmd.0x0B bm.write cmd.0x02 drive.write-protect save.ram-area cmd.0x0F cmd.0x10 cmd.0x11 cmd.0x12 cmd.0x13 cmd.0x14 rtc.bcd rtc.tick rtc.save ipl.font drive.mseq boot.hle drive.disk-change save.disk-swap
 runtime/guests/n64/dd.c	region	n64/disk	anchor=has_disk prefix=cmd.
 guests/pc98/formats/src/boot.rs	coverage	pc98/formats	boot.jump boot.oem boot.ipl1 boot.signature bpb.bytes-per-sector bpb.sectors-per-cluster bpb.reserved bpb.fats bpb.root-entries bpb.total16 bpb.media bpb.sectors-per-fat bpb.sectors-per-track bpb.heads bpb.hidden bpb.total32
 guests/pc98/formats/src/partition.rs	coverage	pc98/formats	part.mid part.sid part.ipl part.start part.end part.name part.entries
@@ -267,7 +267,7 @@ runtime/guests/trs80/trs80.c	coverage	trs80/modes	keyboard.matrix cassette.motor
 runtime/guests/trs80/trs80.c	coverage	trs80/modes	map.model1 map.model3 map.model4.1 map.model4.2 map.model4.3 map.bank cpu.speed sound.port90
 runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.500 cassette.1500
 runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
-relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm ipl.import boot.ipl ipl.lift
+relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm ipl.import boot.ipl ipl.lift drive.disk-change save.disk-swap
 guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.title header.reserved header.maker header.game_code header.version vector.fe00 vector.fe10 vector.fe20 vector.fe30 vector.fe40 vector.ff60 vector.ff80 vector.ff90 vector.ffa0 vector.ffb0 vector.ffc0 vector.ffd0 vector.fff0
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
 guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date
@@ -281,7 +281,7 @@ runtime/guests/enterprise/ep.c	coverage	enterprise/waits	wait.video.slot wait.vi
 runtime/guests/enterprise/nick.c	coverage	enterprise/modes	nick.lpt nick.vsync nick.pixel nick.lpixel nick.attribute nick.ch256 nick.ch128 nick.ch64 nick.colours nick.border nick.vint
 guests/snes/formats/src/header.rs	coverage	snes/modes	map.header map.copier
 guests/snes/formats/src/map.rs	coverage	snes/modes	map.lorom map.hirom map.exhirom map.sram
-guests/n64/stage/src/lib.rs	coverage	n64/disk	ipl.import
+guests/n64/stage/src/lib.rs	coverage	n64/disk	ipl.import save.disk-swap
 guests/n64/analyze/tests/ipl.rs	coverage-test	n64/disk	ipl.lift boot.ipl
 runtime/guests/n64/run/tests/test_run.c	coverage-test	n64/disk	boot.ipl
 runtime/guests/pokemini/pokemini.c	coverage	pokemini/io	reg:0x00 reg:0x01 reg:0x02 open-bus

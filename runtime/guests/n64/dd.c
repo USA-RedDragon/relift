@@ -663,6 +663,25 @@ void rl_n64_dd_write_half(rl_n64 *m, uint16_t v)
     d->off += 2;
 }
 
+static void swap_fire(rl_sched *s, rl_event *e, uint64_t when)
+{
+    (void)s;
+    (void)when;
+    rl_n64 *m = e->opaque;
+    n64_dd *d = m->dd;
+    uint8_t *disk = d->swap_disk;
+    d->swap_disk = NULL;
+    if (!disk)
+        return;
+    uint8_t rtc[6];
+    memcpy(rtc, d->rtc, sizeof rtc);
+    rl_n64_dd_insert(m, disk, d->swap_errors);
+    d->swap_errors = NULL;
+    if (d->swap_hook)
+        d->swap_hook(d->swap_user, m);
+    memcpy(d->rtc, rtc, sizeof rtc);
+}
+
 static void start(rl_n64 *m)
 {
     n64_dd *d = m->dd;
@@ -670,7 +689,8 @@ static void start(rl_n64 *m)
     d->bm_ev.fire = bm_fire;
     d->motor.fire = motor_fire;
     d->clock.fire = clock_fire;
-    d->mecha.opaque = d->bm_ev.opaque = d->motor.opaque = d->clock.opaque = m;
+    d->swap_ev.fire = swap_fire;
+    d->mecha.opaque = d->bm_ev.opaque = d->motor.opaque = d->clock.opaque = d->swap_ev.opaque = m;
     power(m);
 }
 
@@ -689,6 +709,7 @@ void rl_n64_dd_detach(rl_n64 *m)
     rl_sched_cancel(m->s, &d->bm_ev);
     rl_sched_cancel(m->s, &d->motor);
     rl_sched_cancel(m->s, &d->clock);
+    rl_sched_cancel(m->s, &d->swap_ev);
 }
 
 int rl_n64_dd_attach(rl_n64 *m, const uint8_t *ipl, size_t ipl_len)
@@ -738,6 +759,7 @@ void rl_n64_dd_eject(rl_n64 *m)
     d->disk = NULL;
     d->errors = NULL;
     d->io.disk_present = false;
+    d->io.disk_changed = true;
     if (d->io.busy)
         d->io.mecha_error = true;
     if (d->bm.start) {
@@ -745,6 +767,29 @@ void rl_n64_dd_eject(rl_n64 *m)
         d->bm.error = true;
     }
     motor_stop(m);
+}
+
+int rl_n64_dd_swap(rl_n64 *m, uint8_t *next, const uint8_t *errors, uint64_t delay)
+{
+    n64_dd *d = m ? m->dd : NULL;
+    if (!d || !next || !m->s)
+        return -1;
+    rl_n64_dd_eject(m);
+    d->swap_disk = next;
+    d->swap_errors = errors;
+    rl_sched_cancel(m->s, &d->swap_ev);
+    rl_sched_post(m->s, &d->swap_ev, rl_n64_now(m) + delay);
+    return 0;
+}
+
+bool rl_n64_dd_swapping(const rl_n64 *m) { return m && m->dd && m->dd->swap_disk; }
+
+void rl_n64_dd_swap_hook(rl_n64 *m, void (*hook)(void *user, rl_n64 *m), void *user)
+{
+    if (m && m->dd) {
+        m->dd->swap_hook = hook;
+        m->dd->swap_user = user;
+    }
 }
 
 void rl_n64_dd_rtc_set(rl_n64 *m, const uint8_t bcd6[6])
@@ -891,6 +936,18 @@ out:
     free(blk);
     fclose(f);
     return rc;
+}
+
+bool rl_n64_dd_save_name(char *out, size_t size, const char *first, const char *sha)
+{
+    if (!out || !size || !first)
+        return false;
+    size_t n = strlen(first);
+    if (!sha || !*sha)
+        return (size_t)snprintf(out, size, "%s", first) < size;
+    if (n >= 4 && !strcmp(first + n - 4, ".ndr"))
+        n -= 4;
+    return (size_t)snprintf(out, size, "%.*s.%.12s.ndr", (int)n, first, sha) < size;
 }
 
 int rl_n64_dd_save_poll(rl_n64 *m, const char *path, uint64_t quiet, uint64_t host_time)

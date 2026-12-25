@@ -120,16 +120,34 @@ pub fn analyze_dd(
     ipl: Option<&[u8]>,
     opts: Options,
 ) -> Result<Report, AnalyzeError> {
+    analyze_disks(rom, disk.as_slice(), ipl, opts)
+}
+
+/// [`analyze_dd`] with any number of disks, each its own [`Source::Disk`]
+/// (`n` is the position in `disks`). A title that swaps disks has them all
+/// lifted ahead of time; the first disk is the one the high-level disk boot
+/// starts from and the one inserted at power on.
+///
+/// # Errors
+///
+/// As [`analyze_disk`].
+pub fn analyze_disks(
+    rom: Option<&[u8]>,
+    disks: &[&Disk],
+    ipl: Option<&[u8]>,
+    opts: Options,
+) -> Result<Report, AnalyzeError> {
+    let disk = disks.first().copied();
     let rom = rom
         .map(Rom::new)
         .transpose()
         .map_err(AnalyzeError::Format)?;
-    let data = disk.map(boot::disk_data).filter(|d| !d.is_empty());
+    let data: Vec<Vec<u8>> = disks.iter().map(|d| boot::disk_data(d)).collect();
     let ipl = ipl.filter(|i| rom.is_none() && !i.is_empty());
     let (boot_kind, entry, boot_segs) = match (&rom, disk) {
         (Some(r), _) => boot::boot(r, opts.cic.or_else(|| r.cic())),
         (None, _) if ipl.is_some() => boot::ipl_boot(ipl.map_or(0, <[u8]>::len)),
-        (None, Some(d)) => boot::disk_boot(d, data.as_ref().map_or(0, Vec::len)),
+        (None, Some(d)) => boot::disk_boot(d, data.first().map_or(0, Vec::len)),
         (None, None) => return Err(AnalyzeError::NoEntry(0)),
     };
     let rom_bytes: &[u8] = rom.as_ref().map_or(&[], |r| &r.bytes);
@@ -144,7 +162,7 @@ pub fn analyze_dd(
     let src = Sources {
         rom: rom_bytes,
         streams,
-        disk: data,
+        disks: data,
         ipl,
     };
     let mut stats = Stats::default();

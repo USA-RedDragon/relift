@@ -39,6 +39,7 @@ enum {
     ST_REQ_C2 = 1u << 28,
     ST_ERROR = 1u << 17,
     ST_WP = 1u << 18,
+    ST_CHANGED = 1u << 16,
 };
 
 typedef struct mach {
@@ -307,4 +308,115 @@ TEST(n64_dd_high_level_boot_copies_the_boot_load_to_rdram)
     CHECK(!rl_n64_dd_boot(t.m, copies, 1));
     CHECK(!(rd(&t, ASIC_STATUS) & ST_PRESENT));
     mach_free(&t);
+}
+static const char *g_hook_path;
+static unsigned g_hook_calls;
+
+static void swap_hook(void *user, rl_n64 *m)
+{
+    (void)user;
+    g_hook_calls++;
+    CHECK(rl_n64_dd_save_load(m, g_hook_path, 5) >= 0);
+}
+
+TEST(n64_dd_swap_shows_no_disk_then_the_next_with_the_changed_flag)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    uint8_t *next = calloc(1, RL_N64_DD_DISK_SIZE);
+    CHECK(next != NULL);
+    cmd(&t, 0x09, 0);
+    uint32_t s = rd(&t, ASIC_STATUS);
+    CHECK(s & ST_PRESENT);
+    CHECK(!(s & ST_CHANGED));
+    CHECK_EQ(rl_n64_dd_swap(t.m, next, NULL, 1000000), 0);
+    CHECK(rl_n64_dd_swapping(t.m));
+    s = rd(&t, ASIC_STATUS);
+    CHECK(!(s & ST_PRESENT));
+    CHECK(s & ST_CHANGED);
+    s = cmd(&t, 0x01, 0x10);
+    CHECK(s & ST_ERROR);
+    advance(&t, 2000000);
+    CHECK(!rl_n64_dd_swapping(t.m));
+    s = rd(&t, ASIC_STATUS);
+    CHECK(s & ST_PRESENT);
+    CHECK(s & ST_CHANGED);
+    cmd(&t, 0x08, 0);
+    s = rd(&t, ASIC_STATUS);
+    CHECK(s & ST_PRESENT);
+    CHECK(!(s & ST_CHANGED));
+    CHECK_EQ(t.m->dd->disk, next);
+    mach_free(&t);
+    free(next);
+}
+
+TEST(n64_dd_swap_during_a_command_ends_it_with_a_mecha_error)
+{
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    uint8_t *next = calloc(1, RL_N64_DD_DISK_SIZE);
+    CHECK(next != NULL);
+    cmd(&t, 0x0B, 0);
+    wr(&t, ASIC_DATA, 0x400u << 16);
+    wr(&t, ASIC_CMD, 0x01u << 16);
+    CHECK(rd(&t, ASIC_STATUS) & ST_BUSY);
+    CHECK_EQ(rl_n64_dd_swap(t.m, next, NULL, 1000000), 0);
+    CHECK(rd(&t, ASIC_STATUS) & ST_ERROR);
+    advance(&t, 2000000);
+    mach_free(&t);
+    free(next);
+}
+
+TEST(n64_dd_swapped_disks_keep_their_own_saves)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "dd-swap-XXXXXX"));
+    char first[PATH_MAX + 32], second[PATH_MAX + 32], again[PATH_MAX + 32];
+    CHECK(rl_n64_dd_save_name(first, sizeof first, "base.ndr", NULL));
+    CHECK(!strcmp(first, "base.ndr"));
+    CHECK(rl_n64_dd_save_name(again, sizeof again, "base.ndr", "0123456789abcdef0123"));
+    CHECK(!strcmp(again, "base.0123456789ab.ndr"));
+    char small[8];
+    CHECK(!rl_n64_dd_save_name(small, sizeof small, "base.ndr", "0123456789abcdef"));
+    snprintf(first, sizeof first, "%s/a.ndr", dir.path);
+    snprintf(second, sizeof second, "%s/b.ndr", dir.path);
+    uint32_t block = 5u, off, len;
+    CHECK(rl_n64_dd_block_span(block, &off, &len));
+
+    mach t;
+    mach_new(&t, NULL, 0, true);
+    uint8_t *a = g_disk, *b = calloc(1, RL_N64_DD_DISK_SIZE);
+    CHECK(b != NULL);
+    memset(a, 0, RL_N64_DD_DISK_SIZE);
+    a[off] = 0xA1;
+    t.m->dd->touched[block / 8u] |= (uint8_t)(1u << (block % 8u));
+    t.m->dd->any_dirty = true;
+    CHECK_EQ(rl_n64_dd_save_write(t.m, first, 10), 1);
+    CHECK_EQ(rl_n64_dd_swap(t.m, b, NULL, 1000), 0);
+    advance(&t, 3000);
+    CHECK_EQ(t.m->dd->disk, b);
+    CHECK(!(t.m->dd->touched[block / 8u] >> (block % 8u) & 1u));
+    b[off] = 0xB2;
+    t.m->dd->touched[block / 8u] |= (uint8_t)(1u << (block % 8u));
+    CHECK_EQ(rl_n64_dd_save_write(t.m, second, 10), 1);
+    mach_free(&t);
+
+    mach u;
+    mach_new(&u, NULL, 0, true);
+    memset(a, 0, RL_N64_DD_DISK_SIZE);
+    memset(b, 0, RL_N64_DD_DISK_SIZE);
+    CHECK_EQ(rl_n64_dd_save_load(u.m, first, 10), 1);
+    CHECK_EQ(a[off], 0xA1);
+    g_hook_path = second;
+    g_hook_calls = 0;
+    rl_n64_dd_swap_hook(u.m, swap_hook, NULL);
+    CHECK_EQ(rl_n64_dd_swap(u.m, b, NULL, 1000), 0);
+    advance(&u, 3000);
+    CHECK_EQ(g_hook_calls, 1u);
+    CHECK_EQ(b[off], 0xB2);
+    CHECK_EQ(a[off], 0xA1);
+    mach_free(&u);
+    free(b);
+    remove(first);
+    remove(second);
 }

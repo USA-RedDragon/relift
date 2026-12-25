@@ -490,13 +490,13 @@ fn reach(blocks: &Blocks, entry: u64, taken: &BTreeSet<u64>) -> BTreeSet<u64> {
 
 fn source_bytes<'a>(
     rom: &'a [u8],
-    (disk, ipl): (&'a [u8], &'a [u8]),
+    (disks, ipl): (&'a [Vec<u8>], &'a [u8]),
     streams: &'a [Vec<u8>],
     s: Source,
 ) -> &'a [u8] {
     match s {
         Source::Rom => rom,
-        Source::Disk => disk,
+        Source::Disk(i) => disks.get(i as usize).map_or(&[][..], Vec::as_slice),
         Source::Ipl => ipl,
         Source::Stream(i) => streams.get(i as usize).map_or(&[][..], Vec::as_slice),
     }
@@ -544,7 +544,7 @@ fn pieces(images: &[RspImage]) -> Vec<(Source, u32, u32)> {
         let key = match im.source {
             Source::Rom => (0, 0),
             Source::Stream(n) => (1, n),
-            Source::Disk => (2, 0),
+            Source::Disk(n) => (2, n),
             Source::Ipl => (3, 0),
         };
         let start = im.offset & !3;
@@ -557,7 +557,7 @@ fn pieces(images: &[RspImage]) -> Vec<(Source, u32, u32)> {
         let source = match kind {
             0 => Source::Rom,
             1 => Source::Stream(n),
-            2 => Source::Disk,
+            2 => Source::Disk(n),
             _ => Source::Ipl,
         };
         ranges.sort_unstable();
@@ -668,19 +668,24 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Images {
     lift_with_disk(rom, &[], report, image_id)
 }
 
-/// [`lift`] for a title with a 64DD disk: `disk` is the disk's data
-/// ([`relift_n64_analyze::disk_data`]) that [`Source::Disk`] names.
+/// [`lift`] for a title with 64DD disks: `disks` are the disks' data
+/// ([`relift_n64_analyze::disk_data`]), disk `n` what `Source::Disk(n)` names.
 #[must_use]
-pub fn lift_with_disk(rom: &[u8], disk: &[u8], report: &Report, image_id: [u8; 32]) -> Images {
-    lift_with_ipl(rom, (disk, &[]), report, image_id)
+pub fn lift_with_disk(
+    rom: &[u8],
+    disks: &[Vec<u8>],
+    report: &Report,
+    image_id: [u8; 32],
+) -> Images {
+    lift_with_ipl(rom, (disks, &[]), report, image_id)
 }
 
 /// [`lift_with_disk`] with the user's 64DD IPL image as the bytes of
-/// [`Source::Ipl`]; `sources` are the disk's data and the IPL.
+/// [`Source::Ipl`]; `sources` are the disks' data and the IPL.
 #[must_use]
 pub fn lift_with_ipl(
     rom: &[u8],
-    sources: (&[u8], &[u8]),
+    sources: (&[Vec<u8>], &[u8]),
     report: &Report,
     image_id: [u8; 32],
 ) -> Images {

@@ -89,7 +89,7 @@
 //!
 //! [`analyze_disk`] takes a disk beside or instead of a cartridge. The
 //! disk's data from LBA 24 up to the end of its ROM area, in LBA order, is
-//! [`Source::Disk`] (the RAM area is writable save data and is not
+//! [`Source::Disk`]`(0)` (the RAM area is writable save data and is not
 //! scanned). Disk only: the boot is the high-level disk boot
 //! ([`Boot::Disk`]), the first `load_blocks` LBAs of the data as a segment
 //! linked at the system area's load address
@@ -115,7 +115,9 @@ mod scan;
 mod ucode;
 mod val;
 
-pub use analysis::{AnalyzeError, Options, analyze, analyze_dd, analyze_disk, analyze_with};
+pub use analysis::{
+    AnalyzeError, Options, analyze, analyze_dd, analyze_disk, analyze_disks, analyze_with,
+};
 pub use boot::disk_data;
 pub use image::{Segment, SegmentOrigin, Source};
 pub use report::{
