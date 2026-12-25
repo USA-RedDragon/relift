@@ -79,6 +79,8 @@ jobs:
           mkdir unpacked
           zstd -dc "$WORK"/out/release/*.tar.zst | tar -x -C unpacked
           scripts/toolchain/llvm-wasm/smoke.sh unpacked/relift-llvm-wasm smoke
+      - name: The packed toolchain carries the pinned wasi-libc notices
+        run: python3 -I scripts/toolchain/llvm-wasm/test-notices.py unpacked/relift-llvm-wasm "$WORK/dl/wasi-libc.tar.gz"
       - name: Assemble the independently versioned release
         if: startsWith(github.ref, 'refs/tags/')
         env:
