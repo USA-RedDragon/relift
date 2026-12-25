@@ -1,0 +1,22 @@
+# title: PlayStation 4 and PlayStation 5 file formats relift reads (guests/orbis/formats)
+# source: psdevwiki PS4 SELF File Format and PS5 Param.json pages (GFDL 1.2), facts only, https://www.psdevwiki.com/ps4/SELF_File_Format and https://www.psdevwiki.com/ps5/Param.json, retrieved 2026-12-25; FreeBSD ELF definitions
+# scope: The decrypted inputs relift reads for both consoles: Sony ELF64 executables and modules, NIDs, the parameter files and the application tree. Out: encrypted containers (SELF contents, PKG, PFS): relift reads decrypted inputs only and only detects them to refuse them.
+# evidence: tests
+id	name	group
+elf.header	Sony ELF64 header: x86-64, Sony e_type (ET_SCE_EXEC, RELEXEC, STUBLIB, DYNEXEC, DYNAMIC)	elf
+elf.segments	Program headers with the Sony types (PT_SCE_RELA, DYNLIBDATA, PROCPARAM, MODULE_PARAM, RELRO, COMMENT, VERSION)	elf
+elf.dynamic	Dynamic section: standard and DT_SCE_* tags	elf
+elf.dynlibdata	String, symbol and relocation tables in PT_SCE_DYNLIBDATA addressed by DT_SCE_* offsets	elf
+elf.standard-tables	String, symbol and relocation tables in load segments under standard tags	elf
+elf.modules	Module info and needed modules (DT_SCE_MODULE_INFO, DT_SCE_NEEDED_MODULE)	elf
+elf.libraries	Import and export libraries with attributes (DT_SCE_IMPORT_LIB, EXPORT_LIB, *_ATTR)	elf
+elf.symbols	Dynamic symbols in NID#library#module form	elf
+elf.relocations	RELA and PLT relocations	elf
+elf.procparam	Process parameter (ORBI magic, SDK version)	elf
+nid.hash	NID of a symbol name (SHA-1 with the public suffix)	nid
+nid.decode	NID text form and library and module ids (the console's base64 alphabet)	nid
+self.refuse	SELF and SPRX containers (PS4 and PS5 magic) detected and refused	container
+param.sfo	PS4 param.sfo	param
+param.json	PS5 param.json	param
+app.tree	Extracted application tree: eboot.bin, sce_module, sce_sys	container
+self.unwrap	Fake SELF with plain (unencrypted, unsigned) segments, unwrapped	container

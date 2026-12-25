@@ -1,0 +1,22 @@
+[package]
+name = "relift-orbis-formats"
+description = "PlayStation 4 and PlayStation 5 file formats: decrypted Sony ELF64 executables and modules with their Sony segments, dynamic library data, NID imports and exports, relocations and process parameters, SELF detection (refused), param.sfo and param.json; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+serde_json = { workspace = true }
+sha1 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

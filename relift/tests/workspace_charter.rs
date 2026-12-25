@@ -68,6 +68,7 @@ const NONE: &[&str] = &[];
 /// (`relift-emit-wasm` until a browser build uses it), so the reachability controls skip them; the
 /// absence walks still cover them.
 const STANDALONE: &[&str] = &[
+    "relift-orbis-formats",
     "relift-testguest",
     "relift-cpu-arm32",
     "relift-cpu-mips",
@@ -912,6 +913,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-orbis-formats",
+        why: "PlayStation 4 and PlayStation 5 file formats: decrypted Sony ELF64 executables and modules, their Sony segments, dynamic tables, NID imports and exports, relocations and process parameter, fake SELF unwrap (encrypted SELF refused), param.sfo and param.json; reads bytes only",
+        normal: &["serde_json", "sha1"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

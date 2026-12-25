@@ -1,0 +1,5 @@
+# title: PlayStation 4 and PlayStation 5 file format suites
+# source: public search, 2026-12-25
+# scope: Public files with a known answer for the formats crate. None is known; the synthetic builder in guests/orbis/formats/src/synth.rs stands in. The PS4 and PS5 suites tables (docs/coverage/ps4, docs/coverage/ps5) list the kernel and GPU suites.
+suite	source	license	status	runs	results	note
+none known	no public PS4 or PS5 ELF conformance files found, 2026-12-25		missing	no public suite		the crate's tests build synthetic Sony ELFs in both table layouts and parse them, with truncation and byte-flip fuzzing; a local check (not committed) unwraps OpenOrbis-built homebrew fake SELFs (an eboot.bin, libc.prx, libSceFios2.prx) and matches create-fself's own ELF output byte for byte, run with RELIFT_ORBIS_FSELF_DIR
