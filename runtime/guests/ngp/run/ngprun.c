@@ -33,6 +33,15 @@ static void repost(rl_ngp *h)
     rl_sched_post(h->sched, &h->ev, ngp_next_event(&h->m));
 }
 
+static uint32_t gear_ratio(unsigned gear) { return 1u << (gear > 4 ? 4 : gear); }
+
+uint64_t rl_ngp_byte_time(const rl_ngp *h, uint32_t addr, uint32_t i, uint64_t now)
+{
+    unsigned e = h->m.speed[(addr & 0xFFFFFFu) >> 8];
+    uint32_t cycle = !(e & NGP_BUS_WORD) ? i : (addr & 1u) ? (i + 1u) / 2u : i / 2u;
+    return now + (uint64_t)cycle * (e & 0x7Fu) * gear_ratio(h->m.gear);
+}
+
 static void dev_catch_up(rl_device *d, uint64_t from, uint64_t to)
 {
     (void)from;
@@ -45,7 +54,7 @@ static uint64_t dev_read(rl_device *d, uint64_t addr, uint32_t size, uint64_t no
     rl_ngp *h = d->opaque;
     uint64_t v = 0;
     for (uint32_t i = 0; i < size; i++)
-        v |= (uint64_t)ngp_bus_read(&h->m, (uint32_t)(addr + i), now) << (8 * i);
+        v |= (uint64_t)ngp_bus_read(&h->m, (uint32_t)(addr + i), rl_ngp_byte_time(h, (uint32_t)addr, i, now)) << (8 * i);
     repost(h);
     return v;
 }
@@ -54,7 +63,8 @@ static void dev_write(rl_device *d, uint64_t addr, uint32_t size, uint64_t value
 {
     rl_ngp *h = d->opaque;
     for (uint32_t i = 0; i < size; i++)
-        ngp_bus_write(&h->m, (uint32_t)(addr + i), (uint8_t)(value >> (8 * i)), now, false);
+        ngp_bus_write(&h->m, (uint32_t)(addr + i), (uint8_t)(value >> (8 * i)), rl_ngp_byte_time(h, (uint32_t)addr, i, now),
+                      false);
     repost(h);
 }
 
@@ -100,7 +110,8 @@ static uint32_t bus_read(void *opaque, uint32_t addr, unsigned size)
     uint64_t now = rl_sched_now(h->cpu);
     for (unsigned i = 0; i < size; i++) {
         uint32_t a = (addr + i) & 0xFFFFFFu;
-        v |= (uint32_t)(ngp_is_device(a, false) ? ngp_bus_read(&h->m, a, now) : h->mem[a]) << (8 * i);
+        v |= (uint32_t)(ngp_is_device(a, false) ? ngp_bus_read(&h->m, a, rl_ngp_byte_time(h, addr, i, now)) : h->mem[a])
+             << (8 * i);
     }
     return v;
 }
@@ -112,7 +123,7 @@ static void bus_write(void *opaque, uint32_t addr, unsigned size, uint32_t value
     for (unsigned i = 0; i < size; i++) {
         uint32_t a = (addr + i) & 0xFFFFFFu;
         if (ngp_is_device(a, true))
-            ngp_bus_write(&h->m, a, (uint8_t)(value >> (8 * i)), now, false);
+            ngp_bus_write(&h->m, a, (uint8_t)(value >> (8 * i)), rl_ngp_byte_time(h, addr, i, now), false);
         else
             h->mem[a] = (uint8_t)(value >> (8 * i));
     }
@@ -136,7 +147,7 @@ static void on_gear(void *user, unsigned gear)
 {
     rl_ngp *h = user;
     if (h->cpu)
-        rl_sched_set_ratio(h->cpu, 1u << (gear > 4 ? 4 : gear));
+        rl_sched_set_ratio(h->cpu, gear_ratio(gear));
 }
 
 static void drain_audio(rl_ngp *h)
@@ -231,7 +242,7 @@ int rl_ngp_init(rl_ngp *h, const ngp_config *cfg, const rl_ngp_options *opt)
     if (!h->sched || !h->thread)
         goto fail;
     h->thread->guest = h;
-    h->cpu = rl_sched_add_cpu(h->sched, 1u << (h->m.gear > 4 ? 4 : h->m.gear));
+    h->cpu = rl_sched_add_cpu(h->sched, gear_ratio(h->m.gear));
     h->ints = (rl_tlcs900h_ints){
         .opaque = h,
         .pending = pending,

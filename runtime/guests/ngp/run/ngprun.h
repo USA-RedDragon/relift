@@ -158,5 +158,11 @@ void rl_ngp_bios_boot(rl_ngp *h, uint8_t language);
 void rl_ngp_syscall(rl_ngp *h, rl_ctx *c, unsigned n);
 /** @brief The console of the context's thread (the one rl_ngp_init bound), or NULL. */
 rl_ngp *rl_ngp_of(rl_ctx *c);
+/**
+ * @brief The tick at which byte i of a device access at addr reaches the bus, for an access whose first bus cycle
+ * ends at now: each later bus cycle of the page's width adds its wait, as ares's bus does (a word on the 8-bit I/O
+ * page writes its high byte one wait after the low one).
+ */
+uint64_t rl_ngp_byte_time(const rl_ngp *h, uint32_t addr, uint32_t i, uint64_t now);
 
 #endif

@@ -618,3 +618,31 @@ TEST(a_save_of_another_cartridge_or_a_damaged_save_is_refused)
     CHECK_EQ(f->rom[f->blocks[b].offset], before);
     rl_ngp_free(&h);
 }
+
+TEST(each_byte_of_a_device_access_reaches_the_bus_in_its_own_bus_cycle)
+{
+    CHECK(boot(true));
+    CHECK_EQ(h.m.gear, 0);
+    CHECK_EQ(rl_ngp_byte_time(&h, 0xA2, 0, 1000), 1000);
+    CHECK_EQ(rl_ngp_byte_time(&h, 0xA2, 1, 1000), 1002);
+    CHECK_EQ(rl_ngp_byte_time(&h, 0x8000, 1, 1000), 1000);
+    CHECK_EQ(rl_ngp_byte_time(&h, 0x8001, 1, 1000), 1002);
+    CHECK_EQ(rl_ngp_byte_time(&h, 0x8000, 2, 1000), 1002);
+    CHECK_EQ(rl_ngp_byte_time(&h, NGP_CART0_BASE + 1u, 0, 1000), 1000);
+    CHECK_EQ(rl_ngp_byte_time(&h, NGP_CART0_BASE + 1u, 2, 1000), 1004);
+    CHECK_EQ(rl_ngp_byte_time(&h, NGP_CART0_BASE + 1u, 3, 1000), 1008);
+
+    uint64_t t = (h.m.now / NGP_T6W28_DIV + 4u) * NGP_T6W28_DIV - 1u;
+    ngp_bus_write(&h.m, 0xB8, 0xAA, t, false);
+    ngp_t6w28_sample s[8];
+    while (ngp_t6w28_drain(&h.m.psg, s, 8) > 0) {
+    }
+    h.dev.write(&h.dev, 0xA2, 2, 0x4080, t);
+    ngp_catch_up(&h.m, t + 2u * NGP_T6W28_DIV);
+    CHECK_EQ(ngp_t6w28_drain(&h.m.psg, s, 8), 2);
+    CHECK(s[0].right == 0x80 / 255.0);
+    CHECK(s[0].left == 0.0);
+    CHECK(s[1].right == 0x80 / 255.0);
+    CHECK(s[1].left == 0x40 / 255.0);
+    rl_ngp_free(&h);
+}
