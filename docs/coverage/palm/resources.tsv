@@ -1,0 +1,14 @@
+# title: Palm OS resource types the guest reads from an application database
+# source: Palm File Format Specification (Palm, Inc.), https://lauriedavis9.tripod.com/copilot/download/Palm_File_Format_Specs.pdf (retrieved 2026-12-24; facts only); Theodore Ts'o, The PRC Format, https://web.mit.edu/tytso/www/pilot/prc-format.html (retrieved 2026-12-24; facts only)
+# scope: The resource types that carry 68k code and data, launch preferences, launcher strings and icons, bitmaps, GCC relocations and ARM native code. User interface resources (forms, menus, alerts, strings, fonts) are left out until the guest reads them.
+id	name	group
+code	code: 68k code (id 0: A5 world sizes and jump table; 1..n: segments)	68k application
+data	data: initialised globals with A5 offsets, compressed, and cross-references	68k application
+pref	pref: priority, stack size, minimum heap	68k application
+rloc	rloc: relocations of GCC toolchains	68k application
+tver	tver: version string	Launcher
+tAIN	tAIN: application name	Launcher
+tAIB	tAIB: application icon bitmap family	Launcher
+Tbmp	Tbmp: bitmap family	Bitmaps
+ARMC	ARMC: ARM native code resource	ARM native code
+armc	armc: ARM native code resource	ARM native code

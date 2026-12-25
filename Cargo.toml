@@ -71,6 +71,7 @@ relift-nds-analyze = { path = "guests/nds/analyze" }
 relift-nds-formats = { path = "guests/nds/formats" }
 relift-neogeo-formats = { path = "guests/neogeo/formats" }
 relift-ngp-formats = { path = "guests/ngp/formats" }
+relift-palm-formats = { path = "guests/palm/formats" }
 relift-ngp-analyze = { path = "guests/ngp/analyze" }
 relift-ngp = { path = "guests/ngp/guest" }
 relift-a2600-formats = { path = "guests/a2600/formats" }

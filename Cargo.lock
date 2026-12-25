@@ -3136,6 +3136,21 @@ name = "relift-override-macros"
 version = "0.0.0"
 
 [[package]]
+name = "relift-palm-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-palm-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-palm-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-patch"
 version = "0.0.0"
 

@@ -1,0 +1,22 @@
+# title: Palm OS database and record attribute flags
+# source: Palm File Format Specification (Palm, Inc.), https://lauriedavis9.tripod.com/copilot/download/Palm_File_Format_Specs.pdf (retrieved 2026-12-24; facts only)
+# scope: Every named database header attribute bit and every record attribute bit and the category field of a record list entry. Bits 0x1000-0x4000 have no name in the spec and are not rows.
+id	name	group
+db.resource	dmHdrAttrResDB 0x0001: resource database	Database attributes
+db.read-only	dmHdrAttrReadOnly 0x0002: read-only	Database attributes
+db.app-info-dirty	dmHdrAttrAppInfoDirty 0x0004: app info block changed	Database attributes
+db.backup	dmHdrAttrBackup 0x0008: back up at the next HotSync	Database attributes
+db.ok-to-install-newer	dmHdrAttrOKToInstallNewer 0x0010: a newer version may replace it	Database attributes
+db.reset-after-install	dmHdrAttrResetAfterInstall 0x0020: reset after installing	Database attributes
+db.copy-prevention	dmHdrAttrCopyPrevention 0x0040: not beamed or copied	Database attributes
+db.stream	dmHdrAttrStream 0x0080: file stream database	Database attributes
+db.hidden	dmHdrAttrHidden 0x0100: hidden from the launcher	Database attributes
+db.launchable-data	dmHdrAttrLaunchableData 0x0200: launchable data database	Database attributes
+db.recyclable	dmHdrAttrRecyclable 0x0400: deleted when closed	Database attributes
+db.bundle	dmHdrAttrBundle 0x0800: beamed with its application	Database attributes
+db.open	dmHdrAttrOpen 0x8000: open, cleared on install	Database attributes
+rec.delete	dmRecAttrDelete 0x80: delete at the next HotSync	Record attributes
+rec.dirty	dmRecAttrDirty 0x40: changed since the last HotSync	Record attributes
+rec.busy	dmRecAttrBusy 0x20: in use	Record attributes
+rec.secret	dmRecAttrSecret 0x10: private	Record attributes
+rec.category	dmRecAttrCategoryMask 0x0F: category index	Record attributes

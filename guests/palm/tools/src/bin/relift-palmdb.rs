@@ -1,0 +1,388 @@
+//! `relift-palmdb`: print the header, records, resources and 68k app
+//! resources of a Palm OS database (`.pdb`, `.prc`, `.pqa`).
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use clap::{Parser, Subcommand};
+use relift_palm_formats::{
+    App, Attributes, Code0, Data0, Database, JumpEntry, Kind, Layout, PqaHeader,
+};
+use relift_palm_tools::{BoxError, input, print_json, run};
+use serde_json::{Value, json};
+
+/// Inspect Palm OS databases.
+#[derive(Parser, Debug)]
+#[command(name = "relift-palmdb", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand, Debug)]
+enum Command {
+    /// Print the header and layout.
+    Info {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the records of a record database.
+    Records {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the resources of a resource database.
+    Resources {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print an application's code 0, segments, pref 0 and data 0.
+    Code {
+        /// The database, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+}
+
+fn load(file: &Path) -> Result<(Vec<u8>, Database), BoxError> {
+    let b = input(file)?;
+    let db = Database::parse(&b).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok((b, db))
+}
+
+fn main() -> ExitCode {
+    run::<Cli>("relift-palmdb", |cli| match cli.command {
+        Command::Info { file, json } => {
+            let (b, db) = load(&file)?;
+            let layout = Database::layout(&b)?;
+            let v = info(&db, &layout, b.len());
+            if json { print_json(&v) } else { text_info(&v) }
+        }
+        Command::Records { file, json } => {
+            let (_, db) = load(&file)?;
+            if db.header.attributes.has(Attributes::RESOURCE_DB) {
+                return Err(
+                    format!("{}: a resource database has no records", file.display()).into(),
+                );
+            }
+            let v: Vec<Value> = db
+                .records()
+                .iter()
+                .enumerate()
+                .map(|(i, r)| {
+                    json!({
+                        "index": i,
+                        "unique_id": r.unique_id,
+                        "category": r.attributes.category(),
+                        "flags": r.attributes.names(),
+                        "size": r.data.len(),
+                    })
+                })
+                .collect();
+            if json {
+                print_json(&Value::Array(v))
+            } else {
+                let mut o = std::io::stdout().lock();
+                for r in &v {
+                    writeln!(
+                        o,
+                        "{:>5} id {:#08x} cat {:>2} {:>7} bytes {}",
+                        r["index"].as_u64().unwrap_or(0),
+                        r["unique_id"].as_u64().unwrap_or(0),
+                        r["category"].as_u64().unwrap_or(0),
+                        r["size"].as_u64().unwrap_or(0),
+                        flags(&r["flags"])
+                    )?;
+                }
+                Ok(())
+            }
+        }
+        Command::Resources { file, json } => {
+            let (_, db) = load(&file)?;
+            let v: Vec<Value> = db
+                .resources()
+                .iter()
+                .map(|r| json!({"type": r.kind.to_string(), "id": r.id, "size": r.data.len()}))
+                .collect();
+            if json {
+                print_json(&Value::Array(v))
+            } else {
+                let mut o = std::io::stdout().lock();
+                for r in &v {
+                    writeln!(
+                        o,
+                        "{} {:>5} {:>7} bytes",
+                        r["type"].as_str().unwrap_or(""),
+                        r["id"].as_u64().unwrap_or(0),
+                        r["size"].as_u64().unwrap_or(0)
+                    )?;
+                }
+                Ok(())
+            }
+        }
+        Command::Code { file, json } => {
+            let (_, db) = load(&file)?;
+            let app = App::read(&db).map_err(|e| format!("{}: {e}", file.display()))?;
+            let v = code(&app)?;
+            if json { print_json(&v) } else { text_code(&v) }
+        }
+    })
+}
+
+fn flags(v: &Value) -> String {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .unwrap_or_default()
+}
+
+fn date(d: relift_palm_formats::PalmDate) -> Value {
+    json!({
+        "raw": d.0,
+        "epoch": d.epoch().map(|e| match e {
+            relift_palm_formats::Epoch::Palm1904 => "1904",
+            relift_palm_formats::Epoch::Unix1970 => "1970",
+        }),
+        "utc": d.text(),
+    })
+}
+
+fn info(db: &Database, layout: &Layout, len: usize) -> Value {
+    let h = &db.header;
+    let pqa = (db.kind() == Kind::Pqa)
+        .then(|| {
+            db.app_info
+                .as_deref()
+                .and_then(|a| PqaHeader::parse(a).ok())
+        })
+        .flatten()
+        .map(|(p, _)| {
+            json!({
+                "header_version": p.header_version,
+                "encoding_version": p.encoding_version,
+                "version": p.version_text(),
+                "title": p.title_text(),
+                "icon_bytes": p.icon.len(),
+                "small_icon_bytes": p.small_icon.len(),
+            })
+        });
+    json!({
+        "name": h.name_text(),
+        "kind": db.kind().name(),
+        "type": h.kind.to_string(),
+        "creator": h.creator.to_string(),
+        "attributes": h.attributes.0,
+        "flags": h.attributes.names(),
+        "version": h.version,
+        "created": date(h.created),
+        "modified": date(h.modified),
+        "backed_up": date(h.backed_up),
+        "modification_number": h.modification_number,
+        "unique_id_seed": h.unique_id_seed,
+        "entries": db.entries.len(),
+        "app_info_bytes": layout.app_info.map(|s| s.len),
+        "sort_info_bytes": layout.sort_info.map(|s| s.len),
+        "gap": layout.gap,
+        "file_bytes": len,
+        "pqa": pqa,
+    })
+}
+
+fn text_info(v: &Value) -> Result<(), BoxError> {
+    let mut o = std::io::stdout().lock();
+    writeln!(o, "name: {}", v["name"].as_str().unwrap_or(""))?;
+    writeln!(
+        o,
+        "kind: {} (type '{}', creator '{}')",
+        v["kind"].as_str().unwrap_or(""),
+        v["type"].as_str().unwrap_or(""),
+        v["creator"].as_str().unwrap_or("")
+    )?;
+    writeln!(
+        o,
+        "attributes: {:#06x} {}",
+        v["attributes"].as_u64().unwrap_or(0),
+        flags(&v["flags"])
+    )?;
+    writeln!(o, "version: {}", v["version"])?;
+    for k in ["created", "modified", "backed_up"] {
+        writeln!(
+            o,
+            "{k}: {} (epoch {})",
+            v[k]["utc"].as_str().unwrap_or(""),
+            v[k]["epoch"].as_str().unwrap_or("-")
+        )?;
+    }
+    writeln!(o, "modification number: {}", v["modification_number"])?;
+    writeln!(o, "entries: {}", v["entries"])?;
+    writeln!(
+        o,
+        "app info: {} bytes",
+        v["app_info_bytes"].as_u64().unwrap_or(0)
+    )?;
+    writeln!(
+        o,
+        "sort info: {} bytes",
+        v["sort_info_bytes"].as_u64().unwrap_or(0)
+    )?;
+    if let Some(p) = v["pqa"].as_object() {
+        writeln!(
+            o,
+            "pqa: title {}, version {}, encoding {}",
+            p["title"].as_str().unwrap_or(""),
+            p["version"].as_str().unwrap_or(""),
+            p["encoding_version"]
+        )?;
+    }
+    Ok(())
+}
+
+fn jump(e: &JumpEntry) -> Value {
+    match *e {
+        JumpEntry::Unloaded { offset, segment } => {
+            json!({"form": "unloaded", "segment": segment, "offset": offset})
+        }
+        JumpEntry::Loaded { segment, target } => {
+            json!({"form": "loaded", "segment": segment, "target": target})
+        }
+        JumpEntry::Other(b) => json!({"form": "other", "bytes": b.to_vec()}),
+    }
+}
+
+fn code0(c: &Code0) -> Value {
+    json!({
+        "above_a5": c.above_a5,
+        "below_a5": c.below_a5,
+        "jump_table": c.jump_table.as_ref().map(|t| json!({
+            "a5_offset": t.a5_offset,
+            "entries": t.entries.iter().map(jump).collect::<Vec<_>>(),
+        })),
+    })
+}
+
+fn data0(d: &Data0, c: Option<&Code0>) -> Value {
+    let image = c
+        .and_then(|c| d.image(c.below_a5, c.above_a5).ok())
+        .map(|i| i.len());
+    json!({
+        "blocks": d.blocks.iter().map(|b| json!({
+            "a5_offset": b.a5_offset,
+            "bytes": b.data.len(),
+            "stored": b.stream.len(),
+        })).collect::<Vec<_>>(),
+        "xref_bytes": d.xrefs.len(),
+        "image_bytes": image,
+    })
+}
+
+fn code(a: &App) -> Result<Value, BoxError> {
+    Ok(json!({
+        "code0": a.code0.as_ref().map(code0),
+        "segments": a.segments.iter().map(|(id, n)| json!({"id": id, "size": n})).collect::<Vec<_>>(),
+        "data0": a.data0.as_ref().map(|d| data0(d, a.code0.as_ref())),
+        "pref": a.pref.map(|p| json!({
+            "priority": p.priority,
+            "stack_size": p.stack_size,
+            "minimum_heap": p.minimum_heap,
+        })),
+        "version": a.version,
+        "name": a.name,
+        "icons": a.icons,
+        "bitmaps": a.bitmaps,
+        "rloc": a.rloc,
+        "arm": a.arm.iter().map(|(k, id, n)| json!({"type": k.to_string(), "id": id, "size": n})).collect::<Vec<_>>(),
+    }))
+}
+
+fn text_code(v: &Value) -> Result<(), BoxError> {
+    let mut o = std::io::stdout().lock();
+    if let Some(c) = v["code0"].as_object() {
+        writeln!(
+            o,
+            "code 0: above A5 {} bytes, below A5 {} bytes",
+            c["above_a5"], c["below_a5"]
+        )?;
+        if let Some(t) = c["jump_table"].as_object() {
+            let entries = t["entries"].as_array().cloned().unwrap_or_default();
+            writeln!(
+                o,
+                "jump table: {} entries at A5+{}",
+                entries.len(),
+                t["a5_offset"]
+            )?;
+            for (i, e) in entries.iter().enumerate() {
+                match e["form"].as_str() {
+                    Some("unloaded") => writeln!(
+                        o,
+                        "  {i}: segment {} offset {:#x}",
+                        e["segment"],
+                        e["offset"].as_u64().unwrap_or(0)
+                    )?,
+                    Some("loaded") => writeln!(
+                        o,
+                        "  {i}: segment {} at {:#010x}",
+                        e["segment"],
+                        e["target"].as_u64().unwrap_or(0)
+                    )?,
+                    _ => writeln!(o, "  {i}: {}", e["bytes"])?,
+                }
+            }
+        }
+    } else {
+        writeln!(o, "code 0: none")?;
+    }
+    for s in v["segments"].as_array().into_iter().flatten() {
+        writeln!(o, "code {}: {} bytes", s["id"], s["size"])?;
+    }
+    if let Some(p) = v["pref"].as_object() {
+        writeln!(
+            o,
+            "pref 0: priority {}, stack {} bytes, minimum heap {} bytes",
+            p["priority"], p["stack_size"], p["minimum_heap"]
+        )?;
+    }
+    if let Some(d) = v["data0"].as_object() {
+        for b in d["blocks"].as_array().into_iter().flatten() {
+            writeln!(
+                o,
+                "data 0 block: A5{:+} {} bytes ({} stored)",
+                b["a5_offset"].as_i64().unwrap_or(0),
+                b["bytes"],
+                b["stored"]
+            )?;
+        }
+        writeln!(o, "data 0 xrefs: {} bytes", d["xref_bytes"])?;
+    }
+    if let Some(n) = v["name"].as_str() {
+        writeln!(o, "tAIN: {n}")?;
+    }
+    if let Some(n) = v["version"].as_str() {
+        writeln!(o, "tver: {n}")?;
+    }
+    for a in v["arm"].as_array().into_iter().flatten() {
+        writeln!(
+            o,
+            "{} {}: {} bytes",
+            a["type"].as_str().unwrap_or(""),
+            a["id"],
+            a["size"]
+        )?;
+    }
+    Ok(())
+}
