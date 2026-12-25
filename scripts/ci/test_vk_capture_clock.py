@@ -83,3 +83,7 @@ int main(void)
             )
             result = subprocess.run([exe], cwd=tmp, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

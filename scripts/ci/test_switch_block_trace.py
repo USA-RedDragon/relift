@@ -132,3 +132,7 @@ int main(void)
             "K 42 40 45 45 12 mutex f00 0 0 0 0",
             "K 42 45 50 50 12 condvar f00 cv=beef timeout",
         ])
+
+
+if __name__ == "__main__":
+    unittest.main()

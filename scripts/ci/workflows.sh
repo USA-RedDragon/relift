@@ -26,6 +26,12 @@ python3 -IB launcher/web/tests/test_release.py
 python3 -B launcher/test_release.py
 python3 -I scripts/ci/test_wasm_runtime_pack.py
 python3 -I scripts/ci/test_script_prerequisites.py
+python3 -B scripts/ci/test_android_toolchain_pins.py
+python3 -I scripts/ci/test_ios_deps.py
+python3 -I scripts/ci/test_mac_cache_floor.py
+python3 -I scripts/ci/test_switch_block_trace.py
+python3 -I scripts/ci/test_vk_capture_clock.py
+python3 -I scripts/ci/test_wasm_runtime_notices.py
 if [ "$(uname -s)" = Linux ]; then
   python3 -I scripts/ci/test_private_desktop.py
 fi
