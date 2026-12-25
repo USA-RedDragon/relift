@@ -199,6 +199,7 @@ guests/ios/formats/src/macho.rs	coverage	ios/platforms	2 6
 guests/vita/formats/src/reloc.rs	coverage	vita/relocations	0 2 3 10 28 29 38 40 41 42 43 44 47 48
 runtime/guests/ps3/rsx.c	coverage	ps3/modules	rsx.fifo rsx.channel rsx.surface rsx.clear rsx.semaphore rsx.registers rsx.lmem rsx.dma-copy rsx.inline-xfer
 runtime/guests/ps3/rsx_vk.c	coverage	ps3/modules	rsx.viewport rsx.vertex-attrib rsx.vertex-program rsx.fragment-program rsx.blend rsx.draw
+runtime/guests/ps3/rsx_tex.c	coverage	ps3/modules	rsx.texture
 gpus/nv40/src/translate.rs	coverage	ps3/modules	rsx.shaders
 guests/odyssey2/formats/src/board.rs	coverage	odyssey2/formats	board.standard board.page3k board.latch16k board.p2data
 guests/odyssey2/formats/src/bios.rs	coverage	odyssey2/formats	bios.size

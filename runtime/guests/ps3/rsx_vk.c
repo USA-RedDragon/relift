@@ -22,10 +22,18 @@
  * Vulkan in framebuffer coordinates (y down), and the framebuffer here is the window, so CCW maps to
  * VK_FRONT_FACE_CLOCKWISE (inferred from the GL rule, unconfirmed on hardware). Pixel coverage is the host's
  * (Vulkan's top-left rule); the blend unit's precision is the host's (approximate). State this file does not model
- * (textures, MRT, swizzled targets, alpha test, stencil, logic ops, polygon offset, user clip planes, instancing
- * frequencies, line loops) stops the draw with its name. Each draw is one submit that the puller waits for.
+ * (MRT, swizzled targets, alpha test, stencil, logic ops, polygon offset, user clip planes, instancing frequencies,
+ * line loops) stops the draw with its name. Each draw is one submit that the puller waits for.
+ *
+ * Textures: the units the fragment program samples (the translator reports them) are read with rl_ps3_tex_read
+ * (rsx_tex.c), which names any state it does not model, and bound as combined image samplers at set 1, binding =
+ * unit. Uncompressed texels are converted to RGBA8 on the CPU, DXT1/23/45 blocks are uploaded as BC1/2/3 (the device
+ * must have textureCompressionBC, else the draw stops with that name), and CONTROL1's remap becomes the view's
+ * component mapping. Images are kept by the hash of the unit's state and its texels, so a texture the program rewrites
+ * is uploaded again on its next use; samplers by filter and wrap modes.
  */
 #include "rsx.h"
+#include "rsx_tex.h"
 
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -72,9 +80,18 @@ static depth_clip_control_features g_clip_feat = {STYPE_DEPTH_CLIP_CONTROL_FEATU
 static VkPhysicalDeviceDynamicRenderingFeatures g_dyn_feat = {
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES, NULL, VK_TRUE};
 
+/** @brief textureCompressionBC's index in VkPhysicalDeviceFeatures. */
+#define FEATURE_TEXTURE_COMPRESSION_BC 22
+
+static int g_bc;
+
 static bool device_hook(void *user, rl_vkdev_build *b)
 {
     (void)user;
+    if (b->have && b->want && b->have[FEATURE_TEXTURE_COMPRESSION_BC]) {
+        b->want[FEATURE_TEXTURE_COMPRESSION_BC] = 1;
+        g_bc = 1;
+    }
     if (!rl_vkdev_add_ext(b, "VK_EXT_depth_clip_control"))
         return false;
     g_clip_feat.pNext = &g_dyn_feat;
@@ -95,6 +112,7 @@ void rl_ps3_rsx_vk_require(void)
 int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n)
 {
     (void)d;
+    (void)g_bc;
     return fail(why, n, "RSX draw: the NV40 shader translator is not linked (build the runtime with NV40_LIB)");
 }
 
@@ -135,7 +153,11 @@ int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n)
     X(vkCreateImage)                                                                                                   \
     X(vkGetImageMemoryRequirements)                                                                                    \
     X(vkAllocateMemory)                                                                                                \
-    X(vkBindImageMemory)
+    X(vkBindImageMemory)                                                                                               \
+    X(vkCreateSampler)                                                                                                 \
+    X(vkDestroyImage)                                                                                                  \
+    X(vkDestroyImageView)                                                                                              \
+    X(vkFreeMemory)
 
 #define MAX_MODULES 64u
 #define MAX_PIPES 64u
@@ -144,6 +166,9 @@ int rl_ps3_rsx_vk_draw(const rl_ps3_draw *d, char *why, size_t n)
 #define VP_CONSTS 468u
 #define FP_SLOTS 512u
 #define ATTRS 16u
+#define UNITS 16u
+#define MAX_TEXTURES 32u
+#define MAX_SAMPLERS 16u
 
 enum {
     M_RT_HORIZ = 0x0200,
@@ -179,7 +204,6 @@ enum {
     M_DEPTH_FUNC = 0x0a6c,
     M_DEPTH_MASK = 0x0a70,
     M_DEPTH_TEST_ENABLE = 0x0a74,
-    M_TEX_CONTROL0 = 0x1a0c,
     M_CLIP_PLANE_ENABLE = 0x1478,
     M_VTXBUF = 0x1680,
     M_VTX_BASE_OFFSET = 0x1738,
@@ -196,7 +220,22 @@ enum {
 typedef struct module {
     uint64_t key;
     VkShaderModule m;
+    uint32_t textures;
 } module;
+
+/** @brief An uploaded texture: the key of its unit state and texels, and its image. */
+typedef struct texture {
+    uint64_t key;
+    VkImage image;
+    VkDeviceMemory memory;
+    VkImageView view;
+    uint64_t used;
+} texture;
+
+typedef struct sampler {
+    uint32_t key;
+    VkSampler s;
+} sampler;
 
 typedef struct pipe {
     uint64_t key;
@@ -232,7 +271,7 @@ static struct {
     VkCommandPool pool;
     VkCommandBuffer cb;
     VkFence fence;
-    VkDescriptorSetLayout dsl;
+    VkDescriptorSetLayout dsl, tsl;
     VkPipelineLayout layout;
     VkDescriptorPool dpool;
     rlvk_buf host;
@@ -242,6 +281,11 @@ static struct {
     uint32_t npipes;
     target targets[MAX_TARGETS];
     uint32_t ntargets;
+    texture textures[MAX_TEXTURES];
+    uint32_t ntextures, next_texture;
+    uint64_t draws;
+    sampler samplers[MAX_SAMPLERS];
+    uint32_t nsamplers;
 } g;
 
 static int bring_up(char *why, size_t n)
@@ -284,13 +328,24 @@ static int bring_up(char *why, size_t n)
                                            .pBindings = b};
     if (g.vkCreateDescriptorSetLayout(g.dev, &dci, NULL, &g.dsl) != VK_SUCCESS)
         return fail(why, n, "vkCreateDescriptorSetLayout failed");
-    VkPipelineLayoutCreateInfo lci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1,
-                                      .pSetLayouts = &g.dsl};
+    VkDescriptorSetLayoutBinding tb[UNITS];
+    for (uint32_t u = 0; u < UNITS; u++)
+        tb[u] = (VkDescriptorSetLayoutBinding){u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+                                               VK_SHADER_STAGE_FRAGMENT_BIT, NULL};
+    VkDescriptorSetLayoutCreateInfo tci = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+                                           .bindingCount = UNITS,
+                                           .pBindings = tb};
+    if (g.vkCreateDescriptorSetLayout(g.dev, &tci, NULL, &g.tsl) != VK_SUCCESS)
+        return fail(why, n, "vkCreateDescriptorSetLayout failed");
+    VkDescriptorSetLayout sets[2] = {g.dsl, g.tsl};
+    VkPipelineLayoutCreateInfo lci = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 2,
+                                      .pSetLayouts = sets};
     if (g.vkCreatePipelineLayout(g.dev, &lci, NULL, &g.layout) != VK_SUCCESS)
         return fail(why, n, "vkCreatePipelineLayout failed");
-    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2};
-    VkDescriptorPoolCreateInfo dpi = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 1,
-                                      .poolSizeCount = 1, .pPoolSizes = &size};
+    VkDescriptorPoolSize size[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2},
+                                    {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, UNITS}};
+    VkDescriptorPoolCreateInfo dpi = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 2,
+                                      .poolSizeCount = 2, .pPoolSizes = size};
     if (g.vkCreateDescriptorPool(g.dev, &dpi, NULL, &g.dpool) != VK_SUCCESS)
         return fail(why, n, "vkCreateDescriptorPool failed");
     g.ok = 1;
@@ -308,25 +363,22 @@ static uint64_t fnv(uint64_t h, const void *p, size_t n)
 
 #define FNV0 0xCBF29CE484222325ull
 
-static VkShaderModule module_of(uint64_t key, const rlnv40_in *in, rlnv40_out *info, char *why, size_t n)
+static VkShaderModule module_of(uint64_t key, const rlnv40_in *in, uint32_t *textures, char *why, size_t n)
 {
     for (uint32_t i = 0; i < g.nmods; i++)
-        if (g.mods[i].key == key)
+        if (g.mods[i].key == key) {
+            if (textures)
+                *textures = g.mods[i].textures;
             return g.mods[i].m;
+        }
     rlnv40_out out;
     char e[512];
     if (rlnv40_translate(in, &out, e, sizeof e) != 0) {
         fail(why, n, "RSX draw: the %s program: %s", in->stage == RLNV40_VERTEX ? "vertex" : "fragment", e);
         return VK_NULL_HANDLE;
     }
-    if (info)
-        *info = out;
-    if (in->stage == RLNV40_FRAGMENT && out.textures) {
-        rlnv40_free(out.words, out.nwords);
-        fail(why, n, "RSX draw: the fragment program samples texture units 0x%x, and textures are not yet wired",
-             out.textures);
-        return VK_NULL_HANDLE;
-    }
+    if (textures)
+        *textures = out.textures;
     VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
                                    .codeSize = 4ull * out.nwords,
                                    .pCode = out.words};
@@ -338,7 +390,7 @@ static VkShaderModule module_of(uint64_t key, const rlnv40_in *in, rlnv40_out *i
         return VK_NULL_HANDLE;
     }
     if (g.nmods < MAX_MODULES)
-        g.mods[g.nmods++] = (module){key, m};
+        g.mods[g.nmods++] = (module){key, m, out.textures};
     return m;
 }
 
@@ -497,9 +549,6 @@ static int raster_state(const rl_ps3_draw *d, pipe_state *ps, char *why, size_t 
         if (REG(off[i].m))
             return fail(why, n, "RSX draw: %s (method 0x%04x = 0x%08x) is not modelled", off[i].name, off[i].m,
                         REG(off[i].m));
-    for (uint32_t u = 0; u < 16; u++)
-        if (REG(M_TEX_CONTROL0 + 32u * u) & 0x80000000u)
-            return fail(why, n, "RSX draw: texture unit %u is enabled, and textures are not yet wired", u);
     switch (d->prim) {
     case 1: ps->topology = VK_PRIMITIVE_TOPOLOGY_POINT_LIST; break;
     case 2: ps->topology = VK_PRIMITIVE_TOPOLOGY_LINE_LIST; break;
@@ -767,6 +816,142 @@ static void copy_depth(uint8_t *guest, uint32_t pitch, uint8_t *host, uint32_t w
         }
 }
 
+static VkComponentSwizzle swizzle_of(uint32_t s)
+{
+    static const VkComponentSwizzle map[6] = {VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_B,
+                                              VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ONE};
+    return map[s];
+}
+
+static VkFormat texture_format(uint32_t format)
+{
+    switch (format) {
+    case RL_PS3_TEX_DXT1: return VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case RL_PS3_TEX_DXT23: return VK_FORMAT_BC2_UNORM_BLOCK;
+    case RL_PS3_TEX_DXT45: return VK_FORMAT_BC3_UNORM_BLOCK;
+    default: return VK_FORMAT_R8G8B8A8_UNORM;
+    }
+}
+
+static void texture_free(texture *x)
+{
+    if (x->view)
+        g.vkDestroyImageView(g.dev, x->view, NULL);
+    if (x->image)
+        g.vkDestroyImage(g.dev, x->image, NULL);
+    if (x->memory)
+        g.vkFreeMemory(g.dev, x->memory, NULL);
+    memset(x, 0, sizeof *x);
+}
+
+/**
+ * @brief The image kept for a unit's state and texels (key), made when none is: fresh is then set and the caller
+ * uploads the texels. Every earlier draw has finished (each waits for its fence), so the slot a new image takes, round
+ * robin among those this draw does not use, is free to destroy.
+ */
+static texture *texture_of(uint64_t key, const rl_ps3_tex *t, int *fresh, char *why, size_t n)
+{
+    for (uint32_t i = 0; i < g.ntextures; i++)
+        if (g.textures[i].key == key) {
+            g.textures[i].used = g.draws;
+            return &g.textures[i];
+        }
+    uint32_t i = g.ntextures;
+    if (i == MAX_TEXTURES) {
+        do {
+            i = g.next_texture;
+            g.next_texture = (g.next_texture + 1) % MAX_TEXTURES;
+        } while (g.textures[i].used == g.draws);
+        texture_free(&g.textures[i]);
+    } else
+        g.ntextures++;
+    texture *x = &g.textures[i];
+    VkFormat fmt = texture_format(t->format);
+    VkImageCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = fmt,
+        .extent = {t->width, t->height, 1},
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+    if (g.vkCreateImage(g.dev, &ci, NULL, &x->image) != VK_SUCCESS) {
+        fail(why, n, "vkCreateImage for a %ux%u texture (format %d) failed", t->width, t->height, (int)fmt);
+        texture_free(x);
+        return NULL;
+    }
+    VkMemoryRequirements req;
+    g.vkGetImageMemoryRequirements(g.dev, x->image, &req);
+    int type = rl_vkdev_memory_type(g.d, req.memoryTypeBits, RLVK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0);
+    VkMemoryAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = req.size,
+                               .memoryTypeIndex = (uint32_t)type};
+    if (type < 0 || g.vkAllocateMemory(g.dev, &ai, NULL, &x->memory) != VK_SUCCESS ||
+        g.vkBindImageMemory(g.dev, x->image, x->memory, 0) != VK_SUCCESS) {
+        fail(why, n, "no memory for a %ux%u texture", t->width, t->height);
+        texture_free(x);
+        return NULL;
+    }
+    VkImageViewCreateInfo vi = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = x->image,
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = fmt,
+        .components = {swizzle_of(rl_ps3_tex_remap(t->remap, 0)), swizzle_of(rl_ps3_tex_remap(t->remap, 1)),
+                       swizzle_of(rl_ps3_tex_remap(t->remap, 2)), swizzle_of(rl_ps3_tex_remap(t->remap, 3))},
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1},
+    };
+    if (g.vkCreateImageView(g.dev, &vi, NULL, &x->view) != VK_SUCCESS) {
+        fail(why, n, "vkCreateImageView for a texture failed");
+        texture_free(x);
+        return NULL;
+    }
+    x->key = key;
+    x->used = g.draws;
+    *fresh = 1;
+    return x;
+}
+
+static VkSamplerAddressMode address_of(uint32_t w)
+{
+    return w == RL_PS3_TEX_REPEAT            ? VK_SAMPLER_ADDRESS_MODE_REPEAT
+           : w == RL_PS3_TEX_MIRRORED_REPEAT ? VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT
+                                             : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+}
+
+/** @brief The sampler of a unit's filters and wrap modes (one level: the LOD range only picks min or mag). */
+static VkSampler sampler_of(const rl_ps3_tex *t, char *why, size_t n)
+{
+    uint32_t key = t->min | t->mag << 4 | t->wrap_s << 8 | t->wrap_t << 12;
+    for (uint32_t i = 0; i < g.nsamplers; i++)
+        if (g.samplers[i].key == key)
+            return g.samplers[i].s;
+    if (g.nsamplers == MAX_SAMPLERS) {
+        fail(why, n, "RSX draw: more than %u sampler states", MAX_SAMPLERS);
+        return VK_NULL_HANDLE;
+    }
+    VkSamplerCreateInfo ci = {
+        .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = t->mag == RL_PS3_TEX_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+        .minFilter = t->min == RL_PS3_TEX_LINEAR ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
+        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        .addressModeU = address_of(t->wrap_s),
+        .addressModeV = address_of(t->wrap_t),
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .maxLod = 1000.0f,
+    };
+    VkSampler s = VK_NULL_HANDLE;
+    if (g.vkCreateSampler(g.dev, &ci, NULL, &s) != VK_SUCCESS) {
+        fail(why, n, "vkCreateSampler failed");
+        return VK_NULL_HANDLE;
+    }
+    g.samplers[g.nsamplers++] = (sampler){key, s};
+    return s;
+}
+
 static int draw(const rl_ps3_draw *d, char *why, size_t n)
 {
     const uint32_t *r = d->reg;
@@ -824,9 +1009,30 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
     uint32_t control = REG(M_SHADER_CONTROL);
     fkey = fnv(fnv(fkey, &control, 4), "fp", 2);
     rlnv40_in fin = {.stage = RLNV40_FRAGMENT, .bytes = fbytes, .nbytes = fspan, .control = control, .colors = 1};
-    VkShaderModule fs = module_of(fkey, &fin, NULL, why, n);
+    uint32_t tmask = 0;
+    VkShaderModule fs = module_of(fkey, &fin, &tmask, why, n);
     if (!fs)
         return -1;
+    rl_ps3_tex tex[UNITS];
+    const uint8_t *tsrc[UNITS];
+    uint64_t tkey[UNITS], tspan[UNITS];
+    size_t tstage = 0;
+    g.draws++;
+    for (uint32_t u = 0; u < UNITS; u++) {
+        if (!(tmask >> u & 1u))
+            continue;
+        if (rl_ps3_tex_read(r, u, &tex[u], why, n) != 0)
+            return -1;
+        tspan[u] = rl_ps3_tex_span(&tex[u]);
+        tsrc[u] = guest_at(tex[u].loc, tex[u].offset, tspan[u]);
+        if (!tsrc[u])
+            return fail(why, n, "RSX texture unit %u (offset 0x%08x, %llu bytes) is outside its memory", u,
+                        tex[u].offset, (unsigned long long)tspan[u]);
+        if (rl_ps3_tex_block_bytes(tex[u].format) && !g_bc)
+            return fail(why, n, "RSX texture unit %u: DXT textures need the host's BC texture compression", u);
+        tkey[u] = fnv(fnv(FNV0, &tex[u], sizeof tex[u]), tsrc[u], tspan[u]);
+        tstage += (rl_ps3_tex_block_bytes(tex[u].format) ? tspan[u] : 4ull * tex[u].width * tex[u].height) + ALIGN;
+    }
     uint32_t nidx = 0;
     uint32_t *idx = index_list(d, &nidx, why, n);
     if (!idx)
@@ -856,7 +1062,7 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
         ps.attr_stride[a] = 16;
     }
     size_t need = 4ull * nidx + (size_t)ATTRS * (16ull * nvert + ALIGN) + 4ull * w * h + 4ull * w * h + 16ull * VP_CONSTS +
-                  16ull * FP_SLOTS + 8 * ALIGN;
+                  16ull * FP_SLOTS + 8 * ALIGN + tstage;
     if (g.host.size < need && !rl_vkdev_buf_make(g.d, &g.host, (need + 0xFFFFF) & ~(size_t)0xFFFFF,
                                                  0x1u | 0x2u | 0x10u | 0x40u | 0x80u, true, true)) {
         free(idx);
@@ -928,6 +1134,26 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
         return -1;
     if (zmem && !(zt = target_of(ps.depth_format, w, h, why, n)))
         return -1;
+    texture *tx[UNITS];
+    VkSampler tsm[UNITS];
+    uint8_t *tstg[UNITS];
+    for (uint32_t u = 0; u < UNITS; u++) {
+        tstg[u] = NULL;
+        if (!(tmask >> u & 1u))
+            continue;
+        int fresh = 0;
+        if (!(tx[u] = texture_of(tkey[u], &tex[u], &fresh, why, n)) || !(tsm[u] = sampler_of(&tex[u], why, n)))
+            return -1;
+        if (!fresh)
+            continue;
+        if (rl_ps3_tex_block_bytes(tex[u].format)) {
+            tstg[u] = take(&at, tspan[u]);
+            memcpy(tstg[u], tsrc[u], tspan[u]);
+        } else {
+            tstg[u] = take(&at, 4ull * tex[u].width * tex[u].height);
+            rl_ps3_tex_to_rgba(&tex[u], tsrc[u], tstg[u]);
+        }
+    }
     rl_vkdev_buf_flush(g.d, &g.host);
     VkBuffer hb = (VkBuffer)(uintptr_t)g.host.buffer;
     g.vkResetDescriptorPool(g.dev, g.dpool, 0);
@@ -946,6 +1172,29 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
                                        .dstBinding = i, .descriptorCount = 1,
                                        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &bi[i]};
     g.vkUpdateDescriptorSets(g.dev, 2, wr, 0, NULL);
+    VkDescriptorSet tset = VK_NULL_HANDLE;
+    if (tmask) {
+        VkDescriptorSetAllocateInfo tai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+                                           .descriptorPool = g.dpool,
+                                           .descriptorSetCount = 1,
+                                           .pSetLayouts = &g.tsl};
+        if (g.vkAllocateDescriptorSets(g.dev, &tai, &tset) != VK_SUCCESS)
+            return fail(why, n, "vkAllocateDescriptorSets failed");
+        VkDescriptorImageInfo ii[UNITS];
+        VkWriteDescriptorSet tw[UNITS];
+        uint32_t k = 0;
+        for (uint32_t u = 0; u < UNITS; u++) {
+            if (!(tmask >> u & 1u))
+                continue;
+            ii[k] = (VkDescriptorImageInfo){tsm[u], tx[u]->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            tw[k] = (VkWriteDescriptorSet){.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = tset,
+                                           .dstBinding = u, .descriptorCount = 1,
+                                           .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                           .pImageInfo = &ii[k]};
+            k++;
+        }
+        g.vkUpdateDescriptorSets(g.dev, k, tw, 0, NULL);
+    }
     float ox = f32_of(REG(M_VIEWPORT_OFFSET)), oy = f32_of(REG(M_VIEWPORT_OFFSET + 4)),
           oz = f32_of(REG(M_VIEWPORT_OFFSET + 8));
     float sx = f32_of(REG(M_VIEWPORT_SCALE)), sy = f32_of(REG(M_VIEWPORT_SCALE + 4)),
@@ -976,6 +1225,20 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
     VkCommandBufferBeginInfo cbi = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
                                     .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     g.vkBeginCommandBuffer(g.cb, &cbi);
+    for (uint32_t u = 0; u < UNITS; u++) {
+        if (!tstg[u])
+            continue;
+        VkBufferImageCopy tc = {.bufferOffset = (VkDeviceSize)(tstg[u] - base),
+                                .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                .imageExtent = {tex[u].width, tex[u].height, 1}};
+        image_barrier(tx[u]->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
+        g.vkCmdCopyBufferToImage(g.cb, hb, tx[u]->image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &tc);
+        image_barrier(tx[u]->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+    }
     VkBufferImageCopy cc = {.bufferOffset = (VkDeviceSize)(cl - base),
                             .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
                             .imageExtent = {w, h, 1}};
@@ -1025,6 +1288,8 @@ static int draw(const rl_ps3_draw *d, char *why, size_t n)
                          (float)(bcol & 0xFFu) / 255.0f, (float)(bcol >> 24) / 255.0f};
     g.vkCmdSetBlendConstants(g.cb, bc);
     g.vkCmdBindDescriptorSets(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.layout, 0, 1, &set, 0, NULL);
+    if (tset)
+        g.vkCmdBindDescriptorSets(g.cb, VK_PIPELINE_BIND_POINT_GRAPHICS, g.layout, 1, 1, &tset, 0, NULL);
     VkBuffer hbs[ATTRS];
     for (uint32_t a = 0; a < ATTRS; a++)
         hbs[a] = hb;

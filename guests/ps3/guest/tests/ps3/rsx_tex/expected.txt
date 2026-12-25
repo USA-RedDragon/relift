@@ -1,0 +1,3 @@
+background 00102030 swizzled 005090c0
+linear 00c0b055 dxt1 00ffffff
+r5g6b5 005a2cbd size 1280

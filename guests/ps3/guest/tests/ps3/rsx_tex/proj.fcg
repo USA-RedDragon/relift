@@ -1,0 +1,4 @@
+void main(float4 uv : TEXCOORD0, uniform sampler2D tex : TEXUNIT3, out float4 oColour : COLOR)
+{
+    oColour = tex2Dproj(tex, uv);
+}

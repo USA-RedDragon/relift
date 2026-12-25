@@ -6,11 +6,13 @@
  * read and close, the LV2 wait objects across host threads, and the
  * reservation granule shared by lwarx and stwcx. with the SPUs' getllar
  * and putllc, and the RSX puller's jumps, call and return, non-incrementing
- * methods, reference register and labels.
+ * methods, reference register and labels, and the RSX texture layouts
+ * (swizzle order, linear pitch), the texel formats and the unit checks.
  */
 #include "ps3.h"
 #include "ppc.h"
 #include "rsx.h"
+#include "rsx_tex.h"
 #include "runner.h"
 
 #include <pthread.h>
@@ -513,4 +515,104 @@ TEST(ps3_the_rsx_puller_follows_jumps_calls_and_non_incrementing_methods)
     CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LABELS + 0x20), 0xABCDu);
     CHECK_EQ(rl_ps3_ld32(RL_PS3_RSX_LABELS + 0x30), 0x11223344u);
     rl_ps3_rsx_reset();
+}
+
+TEST(ps3_rsx_swizzled_textures_interleave_x_then_y)
+{
+    CHECK_EQ(rl_ps3_tex_swizzle(0, 0, 4, 4), 0u);
+    CHECK_EQ(rl_ps3_tex_swizzle(1, 0, 4, 4), 1u);
+    CHECK_EQ(rl_ps3_tex_swizzle(0, 1, 4, 4), 2u);
+    CHECK_EQ(rl_ps3_tex_swizzle(3, 3, 4, 4), 15u);
+    CHECK_EQ(rl_ps3_tex_swizzle(2, 1, 4, 4), 6u);
+    CHECK_EQ(rl_ps3_tex_swizzle(7, 0, 8, 2), 13u);
+    CHECK_EQ(rl_ps3_tex_swizzle(4, 1, 8, 2), 10u);
+    CHECK_EQ(rl_ps3_tex_swizzle(0, 3, 2, 4), 6u);
+    CHECK_EQ(rl_ps3_tex_swizzle(1, 2, 2, 4), 5u);
+    uint8_t src[4 * 16], out[4 * 16];
+    for (uint32_t i = 0; i < 16; i++)
+        put32(src + 4 * i, 0xFF000000u | i);
+    rl_ps3_tex t = {.format = RL_PS3_TEX_A8R8G8B8, .width = 4, .height = 4};
+    rl_ps3_tex_to_rgba(&t, src, out);
+    for (uint32_t y = 0; y < 4; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            CHECK_EQ(out[(y * 4 + x) * 4 + 2], rl_ps3_tex_swizzle(x, y, 4, 4));
+            CHECK_EQ(out[(y * 4 + x) * 4 + 3], 0xFFu);
+        }
+}
+
+TEST(ps3_rsx_texels_convert_to_rgba8)
+{
+    const uint8_t r565[6] = {0xF8, 0x00, 0x07, 0xE0, 0x84, 0x10};
+    uint8_t out[16];
+    rl_ps3_tex t = {.format = RL_PS3_TEX_R5G6B5, .linear = 1, .width = 3, .height = 1, .pitch = 6};
+    rl_ps3_tex_to_rgba(&t, r565, out);
+    const uint8_t want565[12] = {255, 0, 0, 255, 0, 255, 0, 255, 132, 130, 132, 255};
+    CHECK(!memcmp(out, want565, 12));
+    const uint8_t a1[4] = {0x7C, 0x00, 0x80, 0x1F};
+    t = (rl_ps3_tex){.format = RL_PS3_TEX_A1R5G5B5, .linear = 1, .width = 2, .height = 1, .pitch = 4};
+    rl_ps3_tex_to_rgba(&t, a1, out);
+    const uint8_t want1[8] = {255, 0, 0, 0, 0, 0, 255, 255};
+    CHECK(!memcmp(out, want1, 8));
+    const uint8_t a4[2] = {0x8F, 0x30};
+    t = (rl_ps3_tex){.format = RL_PS3_TEX_A4R4G4B4, .linear = 1, .width = 1, .height = 1, .pitch = 2};
+    rl_ps3_tex_to_rgba(&t, a4, out);
+    const uint8_t want4[4] = {255, 51, 0, 136};
+    CHECK(!memcmp(out, want4, 4));
+    const uint8_t lin[16] = {0x80, 0x10, 0x20, 0x30, 0xEE, 0xEE, 0xEE, 0xEE, 0x40, 0x50, 0x60, 0x70, 0xEE, 0xEE, 0xEE, 0xEE};
+    t = (rl_ps3_tex){.format = RL_PS3_TEX_A8R8G8B8, .linear = 1, .width = 1, .height = 2, .pitch = 8};
+    CHECK_EQ(rl_ps3_tex_span(&t), 12u);
+    rl_ps3_tex_to_rgba(&t, lin, out);
+    const uint8_t want8[8] = {0x10, 0x20, 0x30, 0x80, 0x50, 0x60, 0x70, 0x40};
+    CHECK(!memcmp(out, want8, 8));
+    CHECK_EQ(rl_ps3_tex_remap(0xAAE4u, 0), 0u);
+    CHECK_EQ(rl_ps3_tex_remap(0xAAE4u, 3), 3u);
+    CHECK_EQ(rl_ps3_tex_remap(0xAA1Bu, 3), 2u);
+    CHECK_EQ(rl_ps3_tex_remap(0xAA1Bu, 0), 1u);
+    CHECK_EQ(rl_ps3_tex_remap(0xAAE4u & ~0x0300u, 3), 4u);
+    CHECK_EQ(rl_ps3_tex_remap(0xA9E4u, 3), 5u);
+}
+
+TEST(ps3_rsx_texture_units_name_what_they_do_not_model)
+{
+    static uint32_t reg[0x2000];
+    char why[256];
+    rl_ps3_tex t;
+    memset(reg, 0, sizeof reg);
+    const uint32_t u = 2, b = (0x1A00u + 32u * u) / 4;
+    reg[b] = 0x1000u;
+    reg[b + 1] = 0x00018000u | (0xA5u << 8) | 0x20u | 8u | 1u;
+    reg[(0x1840u + 4u * u) / 4] = 32;
+    reg[b + 2] = 0x00030303u;
+    reg[b + 3] = 0x80000000u;
+    reg[b + 4] = 0xAAE4u;
+    reg[b + 5] = 0x01010000u;
+    reg[b + 6] = (8u << 16) | 4u;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), 0);
+    CHECK_EQ(t.width, 8u);
+    CHECK_EQ(t.height, 4u);
+    CHECK_EQ(t.offset, 0x1000u);
+    CHECK_EQ(t.loc, 0u);
+    CHECK_EQ(t.format, (uint32_t)RL_PS3_TEX_A8R8G8B8);
+    CHECK_EQ(t.wrap_s, (uint32_t)RL_PS3_TEX_CLAMP_TO_EDGE);
+    CHECK_EQ(t.linear, 1u);
+    reg[b + 1] |= 4u;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
+    CHECK(strstr(why, "cube maps") != NULL);
+    reg[b + 1] &= ~4u;
+    reg[(0x1840u + 4u * u) / 4] = 16;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
+    CHECK(strstr(why, "pitch 16") != NULL);
+    reg[(0x1840u + 4u * u) / 4] = 32;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), 0);
+    CHECK_EQ(t.pitch, 32u);
+    reg[b + 1] = (reg[b + 1] & ~0xFF00u) | (0x9Eu << 8);
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
+    CHECK(strstr(why, "format 0x9e") != NULL);
+    reg[b + 1] = (reg[b + 1] & ~0xFF00u) | (0xA5u << 8);
+    reg[b + 3] |= 2u << 4;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
+    CHECK(strstr(why, "anisotropic") != NULL);
+    reg[b + 3] = 0;
+    CHECK_EQ(rl_ps3_tex_read(reg, u, &t, why, sizeof why), -1);
+    CHECK(strstr(why, "not enabled") != NULL);
 }

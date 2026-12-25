@@ -21,6 +21,7 @@ const THREADS_ELF: &[u8] = include_bytes!("ps3/threads/threads.elf");
 const RSX_CLEAR_ELF: &[u8] = include_bytes!("ps3/rsx_clear/rsx_clear.elf");
 const PAD_ELF: &[u8] = include_bytes!("ps3/pad/pad.elf");
 const RSX_TRI_ELF: &[u8] = include_bytes!("ps3/rsx_tri/rsx_tri.elf");
+const RSX_TEX_ELF: &[u8] = include_bytes!("ps3/rsx_tex/rsx_tex.elf");
 const IMPORTS: &str = include_str!("ps3/imports.txt");
 
 fn manifest() -> PathBuf {
@@ -518,6 +519,86 @@ fn rsx_tri_draws_a_triangle_and_a_patched_quad_with_exact_pixels() {
         }
     }
     assert!(checked > w * h * 99 / 100, "{checked} pixels checked");
+    assert!(
+        !r.dir.join("frames/frame-2.ppm").exists(),
+        "exactly one flip"
+    );
+}
+
+/// A 5-bit or 6-bit texel field widened to 8 bits by bit replication.
+fn widen(v: u32, bits: u32) -> u8 {
+    (v << (8 - bits) | v >> (2 * bits - 8)) as u8
+}
+
+/// Which colour rsx_tex's frame has at pixel (x, y). Quad and texel edges fall on pixel edges, so every pixel has
+/// one: the swizzled 4x4 A8R8G8B8 quad covers x 64 to 320, y 64 to 320 (64 pixels a texel), the linear 8x2 one x 384
+/// to 640, y 64 to 128 (32), the DXT1 one x 704 to 832, y 64 to 192 (64 a block) and the swizzled 4x2 R5G6B5 one x
+/// 384 to 640, y 256 to 384 (64); the rest is the clear colour.
+fn rsx_tex_expected(x: usize, y: usize) -> [u8; 3] {
+    let inside = |x0, y0, x1, y1| x >= x0 && x < x1 && y >= y0 && y < y1;
+    if inside(64, 64, 320, 320) {
+        let (tx, ty) = ((x - 64) / 64, (y - 64) / 64);
+        return [0x10 + 0x40 * tx as u8, 0x10 + 0x40 * ty as u8, 0xC0];
+    }
+    if inside(384, 64, 640, 128) {
+        let (tx, ty) = ((x - 384) / 32, (y - 64) / 32);
+        return [0x20 * tx as u8, 0x30 + 0x80 * ty as u8, 0x55];
+    }
+    if inside(704, 64, 832, 192) {
+        let solid = [[0xFF, 0, 0], [0, 0xFF, 0], [0, 0, 0xFF], [0xFF; 3]];
+        return solid[(y - 64) / 64 * 2 + (x - 704) / 64];
+    }
+    if inside(384, 256, 640, 384) {
+        let (tx, ty) = (((x - 384) / 64) as u32, ((y - 256) / 64) as u32);
+        return [
+            widen(8 * tx + 3, 5),
+            widen(32 * ty + 11, 6),
+            widen(31 - 8 * tx, 5),
+        ];
+    }
+    [0x10, 0x20, 0x30]
+}
+
+#[test]
+fn rsx_tex_samples_swizzled_linear_dxt1_and_r5g6b5_textures_with_exact_pixels() {
+    let (bin, elf) = build_with("rsx_tex", RSX_TEX_ELF, true);
+    let r = run_in(&bin, &elf, elf.with_file_name("root"));
+    if r.stderr.contains("no host Vulkan device") {
+        eprintln!("skipped: this host has no Vulkan device\n{}", r.stderr);
+        return;
+    }
+    let got = std::fs::read_to_string(r.dir.join("dev_hdd0/tmp/rsx_tex.txt")).unwrap_or_else(|e| {
+        panic!(
+            "no output file ({e}); status {:?}; stderr:\n{}",
+            r.status, r.stderr
+        )
+    });
+    assert!(
+        got == include_str!("ps3/rsx_tex/expected.txt"),
+        "the file differs; stderr:\n{}\n{got}",
+        r.stderr
+    );
+    assert_eq!(r.status, Some(0), "stderr:\n{}", r.stderr);
+    let (w, h, rgb) = read_ppm(&r.dir.join("frames/frame-1.ppm"));
+    assert_eq!((w, h), (1280, 720));
+    let px = rgb.as_chunks::<3>().0;
+    let mut counts = std::collections::BTreeMap::new();
+    for y in 0..h {
+        for x in 0..w {
+            let want = rsx_tex_expected(x, y);
+            assert_eq!(px[y * w + x], want, "pixel {x},{y}");
+            *counts.entry(want).or_insert(0usize) += 1;
+        }
+    }
+    assert_eq!(counts.len(), 1 + 16 + 16 + 4 + 8);
+    assert_eq!(
+        counts[&[0x10, 0x20, 0x30]],
+        1280 * 720 - 256 * 256 - 256 * 64 - 128 * 128 - 256 * 128
+    );
+    assert_eq!(counts[&[0x50, 0x90, 0xC0]], 64 * 64);
+    assert_eq!(counts[&[0xC0, 0xB0, 0x55]], 32 * 32);
+    assert_eq!(counts[&[0xFF, 0xFF, 0xFF]], 64 * 64);
+    assert_eq!(counts[&[0x5A, 0x2C, 0xBD]], 64 * 64);
     assert!(
         !r.dir.join("frames/frame-2.ppm").exists(),
         "exactly one flip"
