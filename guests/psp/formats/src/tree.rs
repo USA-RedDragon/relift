@@ -34,7 +34,7 @@ pub trait Tree {
     ///
     /// The file is missing or not an SFO.
     fn param_sfo(&mut self) -> Result<Sfo> {
-        Sfo::parse(&self.read(PARAM_SFO)?)
+        Ok(Sfo::parse(&self.read(PARAM_SFO)?)?)
     }
 
     /// The boot executable: `EBOOT.BIN`, else `BOOT.BIN`.

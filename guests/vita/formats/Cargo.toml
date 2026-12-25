@@ -1,0 +1,22 @@
+[package]
+name = "relift-vita-formats"
+description = "PS Vita executable formats: the SCE header of a decrypted SELF, ELF32 ARM with SCE extensions, module info, NID exports and imports, SCE relocations and the load function, PARAM.SFO and the app tree; decrypted inputs only, reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+relift-sfo = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

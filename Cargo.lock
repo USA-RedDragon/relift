@@ -3247,6 +3247,7 @@ version = "0.0.0"
 dependencies = [
  "object",
  "relift-cache",
+ "relift-sfo",
 ]
 
 [[package]]
@@ -3299,6 +3300,10 @@ dependencies = [
  "serde_json",
  "tempfile",
 ]
+
+[[package]]
+name = "relift-sfo"
+version = "0.0.0"
 
 [[package]]
 name = "relift-sms"
@@ -3406,6 +3411,14 @@ name = "relift-testguest"
 version = "0.0.0"
 dependencies = [
  "relift-ir",
+]
+
+[[package]]
+name = "relift-vita-formats"
+version = "0.0.0"
+dependencies = [
+ "object",
+ "relift-sfo",
 ]
 
 [[package]]

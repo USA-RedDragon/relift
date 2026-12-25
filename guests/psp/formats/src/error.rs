@@ -55,3 +55,14 @@ impl From<std::io::Error> for Error {
         Error::Io(e.to_string())
     }
 }
+
+impl From<relift_sfo::Error> for Error {
+    fn from(e: relift_sfo::Error) -> Self {
+        match e {
+            relift_sfo::Error::TooShort(w) => Error::TooShort(w),
+            relift_sfo::Error::BadMagic(w) => Error::BadMagic(w),
+            relift_sfo::Error::Invalid(w) => Error::Invalid(w),
+            _ => Error::Invalid("PARAM.SFO"),
+        }
+    }
+}

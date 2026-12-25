@@ -18,6 +18,7 @@ doctest = false
 test = false
 
 [dependencies]
+relift-sfo = { workspace = true }
 object = { version = "=0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
 
 [dev-dependencies]

@@ -422,7 +422,7 @@ fn sfo_strings_and_integers() {
     assert_eq!(sfo.str("PARENTAL_LEVEL"), None);
     assert_eq!(
         Sfo::parse(b"\0PSX0000000000000000000").unwrap_err(),
-        Error::BadMagic("SFO")
+        relift_sfo::Error::BadMagic("SFO")
     );
     let short = sfo_truncated();
     assert!(Sfo::parse(&short).is_err());

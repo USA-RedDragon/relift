@@ -102,6 +102,7 @@ const STANDALONE: &[&str] = &[
     "relift-psp-formats",
     "relift-xbox",
     "relift-xbox-formats",
+    "relift-vita-formats",
     "relift-neogeo-formats",
     "relift-ios-formats",
     "relift-neogeo-tools",
@@ -134,6 +135,13 @@ const STANDALONE: &[&str] = &[
 ];
 
 const CHARTERS: &[Charter] = &[
+    Charter {
+        member: "relift-sfo",
+        why: "the PARAM.SFO container shared by the Sony handheld guests, a leaf",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
     Charter {
         member: "relift-info",
         why: "the self-description types shared by the tool and launchers, a leaf",
@@ -789,8 +797,15 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-psp-formats",
         why: "the PlayStation Portable formats: EBOOT.PBP, PARAM.SFO, ELF and PRX modules with NID tables and relocations, UMD trees; decrypted bytes only",
-        normal: &["object"],
+        normal: &["object", "relift-sfo"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-vita-formats",
+        why: "the PS Vita formats: the SCE header of a decrypted SELF, ELF32 ARM with SCE types, module info with NID export and import tables, SCE relocations with the load function, PARAM.SFO through the shared reader and the app tree; decrypted bytes only",
+        normal: &["object", "relift-sfo"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

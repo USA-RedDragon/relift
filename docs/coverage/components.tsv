@@ -131,6 +131,7 @@ guests/switch/formats	-		Switch formats reader: the Switch reference lists servi
 guests/switch/guest	switch	A64 encodings (Cortex-A57)	
 guests/switch/shaders	-		shader scanner tool: finds programs in packages, the GPU area counts the translator
 guests/switch/tools	-		command line tools over the formats crate
+guests/vita/formats	vita	Executable relocations	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/formats	wasm	Module sections	
 guests/wasm/guest	wasm	WebAssembly operators	

@@ -1,0 +1,18 @@
+[package]
+name = "relift-sfo"
+description = "The PARAM.SFO container shared by the Sony handheld guests: header, key and data tables, string and integer values; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

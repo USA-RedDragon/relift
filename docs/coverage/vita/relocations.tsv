@@ -1,0 +1,18 @@
+# title: ARM relocation codes an SCE relocation entry carries in a Vita executable
+# source: Arm, ELF for the Arm Architecture (AAELF32), https://github.com/ARM-software/abi-aa (aaelf32), retrieved 2026-12-24; the SCE entry layout from the vita-toolchain headers (MIT)
+# scope: the fourteen codes the load function applies; codes outside this list are refused with an error naming the code
+id	name	group
+0	R_ARM_NONE	data
+2	R_ARM_ABS32	data
+3	R_ARM_REL32	data
+10	R_ARM_THM_CALL	thumb
+28	R_ARM_CALL	arm
+29	R_ARM_JUMP24	arm
+38	R_ARM_TARGET1	data
+40	R_ARM_V4BX	data
+41	R_ARM_TARGET2	data
+42	R_ARM_PREL31	data
+43	R_ARM_MOVW_ABS_NC	arm
+44	R_ARM_MOVT_ABS	arm
+47	R_ARM_THM_MOVW_ABS_NC	thumb
+48	R_ARM_THM_MOVT_ABS	thumb

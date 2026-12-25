@@ -184,3 +184,4 @@ runtime/guests/ps3/gcm.c	region	ps3/syscalls	anchor=rl_ps3_rsx_call(
 runtime/guests/ps3/gcm.c	coverage	ps3/modules	lib.cellGcmSys lib.cellSysutil rsx.flip rsx.context-dma
 runtime/guests/ps3/rsx.c	coverage	ps3/modules	rsx.fifo rsx.channel rsx.surface rsx.clear rsx.semaphore rsx.registers rsx.lmem
 guests/ios/formats/src/macho.rs	coverage	ios/platforms	2 6
+guests/vita/formats/src/reloc.rs	coverage	vita/relocations	0 2 3 10 28 29 38 40 41 42 43 44 47 48
