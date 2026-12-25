@@ -44,3 +44,20 @@ SingleStepTests sh4 (`tests/sst.rs` for the SH-2's encodings,
 `tests/sst_sh4.rs` for every SH-4 file, with `RELIFT_SH_SST` or
 `RELIFT_SH4_SST` set to the suite's directory), and `tests/fpu_modes.rs`,
 known answers for round to zero, DN = 1 and the FPU guards.
+
+Exactness of the approximating instructions. The console's FSCA table and
+its FSRRA, FIPR and FTRV datapaths are not public, so none of the four is
+hardware-exact here, and SingleStepTests sh4 (generated from Reicast)
+checks them only within its float tolerance:
+
+| Instruction | Model | Hardware-exact | Matches Reicast |
+|---|---|---|---|
+| FSCA | degree-18 Taylor series in double, rounded to single; ignores RM | no | within tolerance (bit-exact or 4 ulp; 30 cases need a wider absolute bound) |
+| FSRRA | 1/sqrt(x) in double, rounded to single; ignores RM | no | within tolerance (bit-exact or 4 ulp) |
+| FIPR | products exact in double, summed in order, rounded once | no | within tolerance (7 cases need a wider absolute bound) |
+| FTRV | as FIPR, per row | no | within tolerance (12 cases need a wider absolute bound) |
+
+Every other FPU instruction follows the manual's rules exactly in every
+FPSCR mode. Reicast rounds to nearest and keeps denormals whatever RM and
+DN say, so round to zero and DN = 1 are proved by `tests/fpu_modes.rs`, not
+by the suite.

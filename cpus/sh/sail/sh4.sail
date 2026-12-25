@@ -95,6 +95,7 @@ val SH4_Ldtlb : unit -> unit
 /** SR, whole: MD RB BL at bits 30 to 28, FD at 15, M Q I3-I0 at 9 to 4, S
    and T at 1 and 0. */
 
+/// coverage: dreamcast/modes sh4.sr.md sh4.sr.rb sh4.sr.bl sh4.sr.fd sh4.sr.imask
 function GetSR () = 0b0 @ MD @ RB @ BL @ 0x000 @ FD @ 0b00000 @ M @ Q @ IMASK @ 0b00 @ S @ T
 
 val SwapBank : bits(3) -> unit
@@ -382,6 +383,7 @@ val F64toI32 : bits(64) -> bits(32)
 
 /** The lift-time mode: SZ, PR, DN, and RM = 01. */
 
+/// coverage: dreamcast/modes sh4.fpscr.sz0 sh4.fpscr.sz1
 val ModeSZ : unit -> bool
 
 function ModeSZ () = {
@@ -389,6 +391,7 @@ function ModeSZ () = {
     m[20] == bitone
 }
 
+/// coverage: dreamcast/modes sh4.fpscr.pr0 sh4.fpscr.pr1
 val ModePR : unit -> bool
 
 function ModePR () = {
@@ -396,6 +399,7 @@ function ModePR () = {
     m[19] == bitone
 }
 
+/// coverage: dreamcast/modes sh4.fpscr.dn
 val ModeDN : unit -> bool
 
 function ModeDN () = {
@@ -403,6 +407,7 @@ function ModeDN () = {
     m[18] == bitone
 }
 
+/// coverage: dreamcast/modes sh4.fpscr.rm0 sh4.fpscr.rm1
 val ModeRZ : unit -> bool
 
 function ModeRZ () = {
@@ -611,6 +616,7 @@ function SwapFPAll () = {
 
 /** Writing FPSCR: bits 21 to 0; a change of FR swaps the banks. */
 
+/// coverage: dreamcast/modes sh4.fpscr.fr
 val SetFPSCR : bits(32) -> unit
 
 function SetFPSCR (v) = {
@@ -901,6 +907,7 @@ function Sum4 (p0, p1, p2, p3) = {
     if NaN64(s) then 0x7FBFFFFF else Flush32(r)
 }
 
+/// coverage: dreamcast/modes sh4.fpu.fipr
 function execute_FIPR (m : bits(2), n : bits(2)) -> unit = {
     FpuCheck();
     let a = n @ 0b00;
@@ -921,6 +928,7 @@ val Row : (bits(4), bits(32), bits(32), bits(32), bits(32)) -> bits(32)
 function Row (i, v0, v1, v2, v3) =
     Sum4(Prod(rXF(i), v0), Prod(rXF(i + 0x4), v1), Prod(rXF(i + 0x8), v2), Prod(rXF(i + 0xC), v3))
 
+/// coverage: dreamcast/modes sh4.fpu.ftrv
 function execute_FTRV (n : bits(2)) -> unit = {
     FpuCheck();
     let a = n @ 0b00;
@@ -974,6 +982,7 @@ function CosX (x) = {
     F64(0, 0x3FF0000000000000, F64(2, z, p8))
 }
 
+/// coverage: dreamcast/modes sh4.fpu.fsca
 function execute_FSCA (n : bits(4)) -> unit = {
     FpuCheck();
     let i = FPUL;
@@ -991,6 +1000,7 @@ function execute_FSCA (n : bits(4)) -> unit = {
 
 /** FSRRA: FRn = 1 / sqrt(FRn), in double rounded to single. */
 
+/// coverage: dreamcast/modes sh4.fpu.fsrra
 function execute_FSRRA (n : bits(4)) -> unit = {
     FpuCheck();
     let a = F32to64(In32(n));

@@ -11,3 +11,4 @@ registers	partial	0xFFD80028	TCR2 input capture (ICPE) stops as unimplemented
 registers	partial	0xFFE80010 0xFFE80014	the SCIF sends and receives in zero time: no baud-rate timing, receive timeout (DR), framing or parity errors
 registers	partial	0xFFD00000	ICR.IRLM (IRL as four independent lines) stops as unimplemented
 registers	partial	0x005F80C8 0x005F80CC 0x005F810C	the SPG counts lines of SPG_LOAD at the FB_R_CTRL pixel clock; interlace field timing and SPG_HBLANK/SPG_TRIGGER_POS are not modeled
+modes	partial	sh4.fpu.fsca sh4.fpu.fsrra sh4.fpu.fipr sh4.fpu.ftrv	not hardware-exact: the console's FSCA table and FSRRA, FIPR and FTRV datapaths are not public; the model matches SingleStepTests sh4 (generated from Reicast) only within its float tolerance (cpus/sh/README.md)
