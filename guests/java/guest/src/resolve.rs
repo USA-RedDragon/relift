@@ -6,10 +6,7 @@ use relift_cpu_jvm::{
 };
 use relift_java_formats::class::{ClassFile, Constant};
 
-use crate::link::{
-    ACC_ABSTRACT, ACC_FINAL, ACC_PRIVATE, ACC_STATIC, ACC_SUPER, PRIMITIVES, Program, STATIC_MARK,
-    Slot, flag, method_addr,
-};
+use crate::link::{ACC_SUPER, Access, PRIMITIVES, Program, STATIC_MARK, Slot, flag, method_addr};
 
 /// The resolver of the methods of class `cls`.
 pub struct Ctx<'a> {
@@ -59,7 +56,7 @@ impl Ctx<'_> {
             .p
             .find_method(cid, &n, &d)
             .ok_or_else(|| self.link(linkage::NO_METHOD, whole.clone()))?;
-        if self.p.methods[m as usize].access & ACC_STATIC == 0 {
+        if !self.p.methods[m as usize].access.has(Access::STATIC) {
             return Err(self.link(linkage::INCOMPATIBLE_CLASS_CHANGE, whole));
         }
         Ok(m)
@@ -164,7 +161,7 @@ impl Resolver for Ctx<'_> {
         let cid = self.class_id(&c, &whole)?;
         let p = self.p;
         let direct = |m: u32| -> Result<Target, Link> {
-            if p.methods[m as usize].access & ACC_ABSTRACT != 0 {
+            if p.methods[m as usize].access.has(Access::ABSTRACT) {
                 return Err(self.link(linkage::ABSTRACT_METHOD, whole.clone()));
             }
             Ok(Target::Direct(method_addr(m)))
@@ -184,7 +181,7 @@ impl Resolver for Ctx<'_> {
                 let m = p
                     .find_method(start, &n, &d)
                     .ok_or_else(|| self.link(linkage::NO_METHOD, whole.clone()))?;
-                if p.methods[m as usize].access & ACC_STATIC != 0 {
+                if p.methods[m as usize].access.has(Access::STATIC) {
                     return Err(self.link(linkage::INCOMPATIBLE_CLASS_CHANGE, whole.clone()));
                 }
                 direct(m)
@@ -197,12 +194,12 @@ impl Resolver for Ctx<'_> {
                 let decl = p.find_method(cid, &n, &d);
                 if let Some(m) = decl {
                     let md = &p.methods[m as usize];
-                    if md.access & ACC_STATIC != 0 {
+                    if md.access.has(Access::STATIC) {
                         return Err(self.link(linkage::INCOMPATIBLE_CLASS_CHANGE, whole));
                     }
-                    let fin = md.access & (ACC_PRIVATE | ACC_FINAL) != 0
+                    let fin = md.access.any(Access::PRIVATE | Access::FINAL)
                         || p.classes[md.class as usize].flags & flag::FINAL != 0;
-                    if fin && md.access & ACC_ABSTRACT == 0 {
+                    if fin && !md.access.has(Access::ABSTRACT) {
                         return direct(m);
                     }
                 }

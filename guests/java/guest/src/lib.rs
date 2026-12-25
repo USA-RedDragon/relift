@@ -8,6 +8,7 @@
 
 pub mod cgen;
 pub mod frontend;
+pub mod input;
 pub mod lift;
 pub mod link;
 pub mod natives;
@@ -127,20 +128,20 @@ pub fn build(classes: Vec<ClassFile>, main_class: &str) -> Result<Built, BuildEr
     let mut bodies = Vec::with_capacity(p.methods.len());
     let (mut natives, mut abstracts) = (0, 0);
     for (id, m) in p.methods.iter().enumerate() {
-        let name = if m.access & link::ACC_NATIVE != 0 {
+        let name = if m.access.has(link::Access::NATIVE) {
             natives += 1;
             let cls = &p.classes[m.class as usize].name;
             natives::symbol(cls, &m.name, &m.desc)
                 .ok_or_else(|| BuildError::Native(format!("{cls}.{}{}", m.name, m.desc)))?
                 .to_owned()
         } else {
-            if m.access & link::ACC_ABSTRACT != 0 {
+            if m.access.has(link::Access::ABSTRACT) {
                 abstracts += 1;
             }
             frontend::method_name(id as u32)
         };
-        if m.access & link::ACC_SYNCHRONIZED != 0 && m.access & link::ACC_ABSTRACT == 0 {
-            bodies.push(Some(if m.access & link::ACC_NATIVE != 0 {
+        if m.access.has(link::Access::SYNCHRONIZED) && !m.access.has(link::Access::ABSTRACT) {
+            bodies.push(Some(if m.access.has(link::Access::NATIVE) {
                 name
             } else {
                 frontend::body_name(id as u32)

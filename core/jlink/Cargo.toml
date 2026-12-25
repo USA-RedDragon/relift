@@ -1,0 +1,17 @@
+[package]
+name = "relift-jlink"
+description = "The build-time linker of the shared Java object model, for every Java bytecode guest: the closed class table, instance and static layouts, vtables, itables, method addresses, string and linkage-name tables from a format-neutral input per class, and the program's tables as C data for runtime/cpus/jobj"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "0"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

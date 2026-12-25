@@ -75,6 +75,7 @@ relift-gba-formats = { path = "guests/gba/formats" }
 relift-saturn-formats = { path = "guests/saturn/formats" }
 relift-wasm = { path = "guests/wasm/guest" }
 relift-java-formats = { path = "guests/java/formats" }
+relift-jlink = { path = "core/jlink" }
 relift-wasm-formats = { path = "guests/wasm/formats" }
 relift-wasm-stage = { path = "guests/wasm/stage" }
 relift-wiiu-formats = { path = "guests/wiiu/formats" }

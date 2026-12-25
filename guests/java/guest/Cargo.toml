@@ -17,6 +17,7 @@ relift-emit = { workspace = true }
 relift-guest = { workspace = true }
 relift-ir = { workspace = true }
 relift-java-formats = { workspace = true }
+relift-jlink = { workspace = true }
 
 [dev-dependencies]
 relift-proc = { workspace = true }

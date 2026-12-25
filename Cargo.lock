@@ -3673,6 +3673,7 @@ dependencies = [
  "relift-guest",
  "relift-ir",
  "relift-java-formats",
+ "relift-jlink",
  "relift-proc",
 ]
 
@@ -3683,6 +3684,10 @@ dependencies = [
  "relift-proc",
  "zip",
 ]
+
+[[package]]
+name = "relift-jlink"
+version = "0.0.0"
 
 [[package]]
 name = "relift-keyguard"

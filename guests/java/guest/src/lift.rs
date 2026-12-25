@@ -17,7 +17,7 @@ use relift_ir::{Block, Builder, Exit, Flow, Next, Op, Reg, RegFile, Value, Width
 use relift_java_formats::class::VType;
 
 use crate::BuildError;
-use crate::link::{ACC_ABSTRACT, ACC_NATIVE, Program, STATIC_MARK, method_addr};
+use crate::link::{Access, Program, STATIC_MARK, method_addr};
 use crate::resolve::Ctx;
 
 /// The blocks of a method besides its instructions sit at the address of
@@ -95,7 +95,7 @@ fn frame_depth(stack: &[VType]) -> u16 {
 /// the error names `class.method`.
 pub fn method(p: &Program, id: u32, slots: u16) -> Result<Option<Lifted>, BuildError> {
     let m = &p.methods[id as usize];
-    if m.access & (ACC_ABSTRACT | ACC_NATIVE) != 0 {
+    if m.access.any(Access::ABSTRACT | Access::NATIVE) {
         return Ok(None);
     }
     let cls = &p.classes[m.class as usize];
