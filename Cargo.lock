@@ -2025,9 +2025,8 @@ dependencies = [
  "relift-cpu-z80",
  "relift-diff",
  "relift-emit",
- "relift-gb",
- "relift-gb-analyze",
  "relift-gb-formats",
+ "relift-gb-stage",
  "relift-gba-formats",
  "relift-gba-stage",
  "relift-gc",
@@ -3156,6 +3155,23 @@ dependencies = [
 [[package]]
 name = "relift-gb-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-gb-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-gb",
+ "relift-gb-analyze",
+ "relift-gb-formats",
+ "relift-info",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-gb-tools"

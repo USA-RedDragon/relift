@@ -136,6 +136,7 @@ guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	
 guests/gb/guest	gb	Hardware: CPU, timers, DMA, serial, SGB	
 guests/gb/guest	gb	SM83 opcodes	
+guests/gb/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/gb/tools	-		command line tool over the formats and analysis crates
 guests/genesis/analyze	-		function discovery tool for lifting, no platform part
 guests/genesis/formats	genesis	Cartridge and mappers	

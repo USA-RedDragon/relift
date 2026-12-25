@@ -671,7 +671,11 @@ fn compile_source(
 ) -> Result<(), String> {
     let nds = p.guest == "nds";
     let (cpu, marks, includes) = match p.guest.as_str() {
-        "gb" => (super::cpus::SM83, false, crate::gb::GB_LAYERS.lifted_inc),
+        "gb" => (
+            super::cpus::SM83,
+            false,
+            relift_gb_stage::GB_LAYERS.lifted_inc,
+        ),
         "nds" => (
             super::cpus::ARM32,
             false,
@@ -906,8 +910,7 @@ pub fn run_verify(
     if !errors.is_empty() {
         return Err(fail(ui, &errors));
     }
-    if p.guest == "gb" {
-        let len = crate::gb::mod_rom_len(settings)?;
+    if let Some(len) = crate::guests::rom_len(&p.guest, settings)? {
         for b in &p.bundled {
             for s in b.units() {
                 for h in &s.scanned.hooks {

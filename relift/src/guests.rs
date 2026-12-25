@@ -253,6 +253,36 @@ pub fn runtime_settings() -> Vec<relift_info::Setting> {
         .collect()
 }
 
+/// The learned file of the project in the working directory, for a
+/// guest whose dev programs learn code they ran without lifted code.
+///
+/// # Errors
+///
+/// No project, a guest that learns nothing, or the guest's own error.
+pub fn learned_file(settings: &Settings) -> Result<PathBuf, BoxError> {
+    match of_project()?.map(|g| &g.ops) {
+        Some(Ops::Stage(s)) if let Some(learned) = s.learned_file => {
+            learned(&mut crate::toolkit::Session::new(s.key, settings, None))
+        }
+        _ => Err("the project's guest keeps no learned file".into()),
+    }
+}
+
+/// The verified cartridge size of the project in the working directory,
+/// for the guest `key` when its hooks name ROM offsets.
+///
+/// # Errors
+///
+/// No import, or the cartridge does not verify.
+pub fn rom_len(key: &str, settings: &Settings) -> Result<Option<u64>, BoxError> {
+    match by_key(key).map(|g| &g.ops) {
+        Some(Ops::Stage(s)) if let Some(len) = s.rom_len => {
+            len(&mut crate::toolkit::Session::new(s.key, settings, None)).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// Every guest besides the Switch, in the order an import asks them
 /// whether a file is theirs.
 pub const GUESTS: &[Guest] = &[
@@ -318,27 +348,8 @@ pub const GUESTS: &[Guest] = &[
         },
     },
     Guest {
-        key: "gb",
-        label: "Game Boy",
-        input: "a cartridge ROM",
-        dev_build: true,
-        package: Package::Always,
-        sysroot: false,
-        companion: false,
         report_root: Some(crate::report::gb_root),
-        root_module: None,
-        rom_patches: Some(&RomPatches {
-            file: "rom.gb",
-            identity: crate::mods::rom::gb_identity,
-        }),
-        ops: Ops::Cli {
-            is_input: crate::gb::is_rom,
-            import: |s, p, _, ui| crate::gb::import(s, p, ui),
-            build: crate::gb::build,
-            run: |s, _, ui| crate::gb::run(s, ui),
-            check_original: Some(crate::gb::check_original),
-            build_wasi: Some(crate::gb::build_wasi),
-        },
+        ..Guest::stage(&relift_gb_stage::STAGE)
     },
     Guest::stage(&relift_nds_stage::STAGE),
     Guest {
@@ -520,7 +531,7 @@ mod tests {
         let nds = relift_nds_formats::synth::rom(&relift_nds_formats::synth::Spec::default());
         let n64 = relift_n64_formats::synth::rom(&relift_n64_formats::synth::Spec::default());
         let found = [
-            probe("big.gb", &[0; 0x150], crate::gb::is_rom),
+            probe("big.gb", &[0; 0x150], relift_gb_stage::is_rom),
             probe("big.nds", &nds, relift_nds_stage::is_rom),
             probe("big.z64", &n64, relift_n64_stage::is_rom),
             probe("big.elf", elf, crate::linux::is_executable),

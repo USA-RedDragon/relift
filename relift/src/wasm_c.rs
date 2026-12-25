@@ -62,8 +62,6 @@ pub(crate) fn can_compile() -> bool {
     !cfg!(target_os = "wasi")
 }
 
-pub(crate) use relift_stage::stopped_at_c;
-
 /// Compiles and links the program; `false` when this host cannot run a C
 /// compiler and nothing was built.
 pub(crate) fn compile(

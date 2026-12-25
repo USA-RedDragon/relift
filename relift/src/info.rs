@@ -15,7 +15,6 @@ use relift_switch_formats::romfs_image::Found;
 use sha2::{Digest, Sha256};
 
 use crate::game_settings;
-use crate::identity;
 use crate::import::BoxError;
 
 /// The file the embedding C source is written to, beside `program.c`.
@@ -502,32 +501,6 @@ pub fn switch_document(
     info.settings = game_settings::switch_section(settings);
     info.input = relift_input::input_section(ports);
     Ok(info)
-}
-
-/// The document of a Game Boy or Game Boy Color build: the save comes from
-/// the cartridge header, and so does the identity, unless a ROM hack gives
-/// the patched ROM's.
-///
-/// # Errors
-///
-/// The header does not decode.
-pub fn handheld_document(
-    name: &str,
-    rom: &[u8],
-    settings: Vec<Setting>,
-    ports: &PortSet,
-    mods: Mods,
-    hack: Option<&crate::mods::rom::RomHack>,
-) -> Result<Info, BoxError> {
-    Ok(relift_stage::handheld_document(
-        Info::new(crate::cli::VERSION),
-        name,
-        identity::from_gb(rom)?,
-        game_settings::gb_section(settings),
-        ports,
-        mods,
-        hack.map(|h| &h.identity),
-    ))
 }
 
 /// The document of a macOS program build: as [`linux_document`], with the

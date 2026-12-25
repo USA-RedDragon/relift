@@ -1,0 +1,30 @@
+[package]
+name = "relift-gb-stage"
+description = "The Game Boy and Game Boy Color stage of the `relift` command: the import of a cartridge ROM, the native and `wasm32-wasip1` builds with discovery, the learned file, ROM-hack patches, hook mods and the device library, and the run"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cache = { workspace = true }
+relift-emit = { workspace = true }
+relift-gb = { workspace = true }
+relift-gb-analyze = { workspace = true }
+relift-gb-formats = { workspace = true }
+relift-info = { workspace = true }
+relift-input = { workspace = true }
+relift-proc = { workspace = true }
+relift-progress = { workspace = true }
+relift-stage = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

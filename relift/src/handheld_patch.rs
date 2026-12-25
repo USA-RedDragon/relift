@@ -61,24 +61,6 @@ fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-/// The identity a Game Boy or Game Boy Color ROM's header gives.
-///
-/// # Errors
-///
-/// The header does not decode.
-pub fn gb_identity(rom: &[u8]) -> Result<Identity, BoxError> {
-    let h = relift_gb_formats::Header::parse(rom).map_err(|e| format!("ROM header: {e}"))?;
-    let platform = if h.cgb_byte & 0x80 != 0 { "gbc" } else { "gb" };
-    let mut id = Identity {
-        platform: platform.into(),
-        title_id: h.manufacturer.clone(),
-        version: Some(h.version.to_string()),
-        ..Identity::default()
-    };
-    id.names.insert("default".into(), h.title);
-    Ok(id)
-}
-
 /// Applies the patch `patch` (named `name`) to `base`, with `identity`
 /// giving a ROM's identity. `expected_base` is the SHA-256 (hex) of the ROM
 /// the patch is for, when the game repo names one.
@@ -162,7 +144,14 @@ mod tests {
         let base = rom(b"BASEGAME");
         let p = ips(0x134, b"HACKGAME");
         let sha = hex(&relift_switch_formats::sha256(&base));
-        let h = apply(&base, "hack.ips", &p, Some(&sha), &gb_identity).expect("applies");
+        let h = apply(
+            &base,
+            "hack.ips",
+            &p,
+            Some(&sha),
+            &relift_gb_stage::rom_identity,
+        )
+        .expect("applies");
         assert_eq!(h.identity.names["default"], "HACKGAME");
         let b = h.identity.base.as_ref().expect("base");
         assert_eq!(b.names["default"], "BASEGAME");
@@ -179,8 +168,14 @@ mod tests {
     fn a_base_mismatch_applies_with_a_warning() {
         let base = rom(b"OTHER");
         let p = ips(0x134, b"HACK");
-        let h = apply(&base, "hack.ips", &p, Some(&"00".repeat(32)), &gb_identity)
-            .expect("applies anyway");
+        let h = apply(
+            &base,
+            "hack.ips",
+            &p,
+            Some(&"00".repeat(32)),
+            &relift_gb_stage::rom_identity,
+        )
+        .expect("applies anyway");
         assert!(h.identity.base_mismatch);
         assert_eq!(h.warnings.len(), 1);
         assert!(
@@ -195,6 +190,15 @@ mod tests {
     fn an_ips32_is_not_a_rom_patch() {
         let mut p = b"IPS32".to_vec();
         p.extend_from_slice(b"EEOF");
-        assert!(apply(&rom(b"A"), "x.ips", &p, None, &gb_identity).is_err());
+        assert!(
+            apply(
+                &rom(b"A"),
+                "x.ips",
+                &p,
+                None,
+                &relift_gb_stage::rom_identity
+            )
+            .is_err()
+        );
     }
 }

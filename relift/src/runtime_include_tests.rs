@@ -140,6 +140,14 @@ fn native_includes(guest: &str, platform: &str, layers: &Layers, switch: bool) {
     }
 }
 
+fn staged_layers(stage: &relift_stage::Layers) -> Layers {
+    Layers {
+        mirror: stage.mirror,
+        rt_inc: stage.rt_inc,
+        ..Layers::BASE
+    }
+}
+
 #[test]
 fn each_native_stage_has_its_quoted_includes() {
     for platform in ["linux", "windows", "macos", "android"] {
@@ -149,7 +157,12 @@ fn each_native_stage_has_its_quoted_includes() {
             &crate::switch::build::SWITCH_LAYERS,
             true,
         );
-        native_includes("gb", platform, &crate::gb::GB_LAYERS, false);
+        native_includes(
+            "gb",
+            platform,
+            &staged_layers(&relift_gb_stage::GB_LAYERS),
+            false,
+        );
     }
 }
 
@@ -159,8 +172,9 @@ fn each_browser_host_resolves_quoted_includes_from_its_packed_inputs() {
     let packed = tmp.0.join("packed");
     crate::runtime_pack::unpack(RUNTIME_PACK, &packed).unwrap();
     let root = packed.join("runtime");
-    let gb = crate::wasm_c::console_sources(&root).chain(crate::gb::wasi_platform_sources(&root));
-    let missing = missing_quoted(&root, gb, crate::gb::WASI_INCLUDE, &[]);
+    let gb =
+        crate::wasm_c::console_sources(&root).chain(relift_gb_stage::wasi_platform_sources(&root));
+    let missing = missing_quoted(&root, gb, relift_gb_stage::WASI_INCLUDE, &[]);
     assert!(missing.is_empty(), "gb: {missing:#?}");
     let nds = &relift_nds_stage::WASI_RUNTIME;
     for (name, plan, shared) in [

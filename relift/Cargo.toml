@@ -36,11 +36,8 @@ relift-cpu-x86 = { workspace = true }
 relift-cpu-sm83 = { workspace = true }
 relift-diff = { workspace = true }
 relift-emit = { workspace = true }
-relift-gb = { workspace = true }
 relift-gc = { workspace = true }
 relift-gc-formats = { workspace = true }
-relift-gb-analyze = { workspace = true }
-relift-gb-formats = { workspace = true }
 relift-gpu-nv = { workspace = true, features = ["std"] }
 relift-gpu-sm86 = { workspace = true }
 relift-gpu-table = { workspace = true }
@@ -69,6 +66,7 @@ relift-rtcode = { workspace = true }
 relift-progress = { workspace = true }
 relift-stage = { workspace = true }
 relift-prompts = { workspace = true }
+relift-gb-stage = { workspace = true }
 relift-gba-stage = { workspace = true }
 relift-ps1-stage = { workspace = true }
 relift-ps3 = { workspace = true }
@@ -90,6 +88,7 @@ toml = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+relift-gb-formats = { workspace = true }
 relift-n64-formats = { workspace = true }
 relift-nds = { workspace = true }
 relift-nds-formats = { workspace = true }
