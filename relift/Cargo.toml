@@ -52,8 +52,7 @@ relift-linux = { workspace = true }
 relift-wasm = { workspace = true }
 relift-wasm-stage = { workspace = true }
 relift-windows = { workspace = true }
-relift-macos = { workspace = true }
-relift-macos-formats = { workspace = true }
+relift-macos-stage = { workspace = true }
 relift-objfile = { workspace = true }
 relift-patch = { workspace = true }
 relift-proc = { workspace = true }

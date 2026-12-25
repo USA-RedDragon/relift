@@ -36,7 +36,6 @@ pub mod layers;
 pub mod library;
 pub mod linux;
 pub mod macapp;
-pub mod macos;
 pub mod menu_theme;
 pub mod mods;
 pub mod paths;

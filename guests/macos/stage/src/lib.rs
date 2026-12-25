@@ -15,17 +15,43 @@
 
 use std::path::{Path, PathBuf};
 
+use relift_guest::Module;
+use relift_info::Save;
 use relift_macos::{cpu, image, images, lift, program, slice};
 use relift_macos_formats::dsc::Cache;
 use relift_objfile::macho;
 
-use relift_progress::{Line, Paint, duration, noun};
+use relift_progress::{Discovery, Line, Paint, discover_events, duration, noun};
+use relift_stage::{BoxError, Built, Layers, Package, ProgramCheck, Stage, Toolkit, Ui};
 
-use crate::cross;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+/// The stage of the guest table. `--sysroot` names the player's dyld
+/// shared cache.
+pub const STAGE: Stage = Stage {
+    key: "macos",
+    label: "macOS",
+    input: "a Mac program",
+    dev_build: true,
+    package: Package::Never,
+    sysroot: true,
+    commands: false,
+    companion: false,
+    is_input: is_executable,
+    import: |tk, p, (root, _), ui| import(tk, p, root, ui),
+    build: |tk, _, release, ui| build(tk, release, ui),
+    run,
+    check_original: None,
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+    program_check: Some(ProgramCheck {
+        any_original: false,
+        check: preflight_original,
+    }),
+};
 
 const PROGRAM_FILE: &str = "program";
 const DYLD_FILE: &str = "dyld";
@@ -112,7 +138,7 @@ fn data_tbi(_: bool) -> Vec<String> {
 /// Whether `path` is a Mach-O file or a fat file with a slice relift lifts.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
-    if !crate::guests::header::<8>(path)
+    if !relift_stage::header::<8>(path)
         .is_some_and(|(b, _)| macho::is_macho(&b) || macho::is_fat(&b))
     {
         return false;
@@ -136,7 +162,8 @@ fn hex(b: &[u8]) -> String {
 
 /// The cache's main file from `--sysroot`: the file itself, or the cache
 /// inside a folder (the arm64e one, else the x86_64 one).
-fn cache_file(root: &Path) -> PathBuf {
+#[must_use]
+pub fn cache_file(root: &Path) -> PathBuf {
     if root.is_dir() {
         let arm = root.join("dyld_shared_cache_arm64e");
         let x86 = root.join("dyld_shared_cache_x86_64");
@@ -151,7 +178,8 @@ fn cache_file(root: &Path) -> PathBuf {
 }
 
 /// Whether a shared cache of `arch` (its header's) serves an x86_64 slice.
-fn x86_cache(arch: &str) -> bool {
+#[must_use]
+pub fn x86_cache(arch: &str) -> bool {
     arch.starts_with("x86_64")
 }
 
@@ -167,20 +195,28 @@ fn project_stub(slice: &str, title: &str, out: &Path, exec: &str, sha: &str) -> 
     )
 }
 
-/// `relift import` of the Mach-O program at `path` with the shared cache
-/// `--sysroot` names.
+/// The player's Mac files of the `--sysroot` folder or cache an import of
+/// the program at `path` reads: the shared cache's canonical path and the
+/// open cache, the Mac's `/usr/lib/dyld` and its feature flags.
+pub struct Sysroot {
+    /// The shared cache's main file, canonical.
+    pub cache_path: PathBuf,
+    /// The open shared cache.
+    pub cache: Cache,
+    /// The bytes of the Mac's `/usr/lib/dyld`.
+    pub dyld: Vec<u8>,
+    /// The bytes of the Mac's feature flags (`com.apple.featureflags.shm`).
+    pub feature_flags: Vec<u8>,
+}
+
+/// Opens the player's Mac files for the program at `path` from `sysroot`
+/// (the shared cache, or the folder holding it).
 ///
 /// # Errors
 ///
-/// The file is not a Mach-O program relift takes, no cache was named or it
-/// does not read, or the import directory cannot be written.
-pub fn import(
-    settings: &Settings,
-    path: &Path,
-    sysroot: Option<&Path>,
-    ui: &mut Ui,
-) -> Result<(), BoxError> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+/// No sysroot was named, or the cache, dyld or the feature flags are
+/// missing or do not read.
+pub fn open_sysroot(path: &Path, sysroot: Option<&Path>) -> Result<Sysroot, BoxError> {
     let root = sysroot.ok_or_else(|| {
         format!(
             "{}: a macOS program runs on the Mac's own system libraries: pass --sysroot with the dyld shared cache \
@@ -188,7 +224,7 @@ pub fn import(
             path.display()
         )
     })?;
-    let cache_path = crate::paths::canonical(cache_file(root))?;
+    let cache_path = relift_stage::canonical(cache_file(root))?;
     let cache = Cache::open(&cache_path)?;
     let dyld_path = [
         cache_path.with_file_name("dyld"),
@@ -222,6 +258,34 @@ pub fn import(
     })?;
     let flags_bytes =
         std::fs::read(&flags_path).map_err(|e| format!("{}: {e}", flags_path.display()))?;
+    Ok(Sysroot {
+        cache_path,
+        cache,
+        dyld: dyld_bytes,
+        feature_flags: flags_bytes,
+    })
+}
+
+/// `relift import` of the Mach-O program at `path` with the shared cache
+/// `--sysroot` names.
+///
+/// # Errors
+///
+/// The file is not a Mach-O program relift takes, no cache was named or it
+/// does not read, or the import directory cannot be written.
+pub fn import(
+    tk: &mut dyn Toolkit,
+    path: &Path,
+    sysroot: Option<&Path>,
+    ui: &mut Ui,
+) -> Result<(), BoxError> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let Sysroot {
+        cache_path,
+        cache,
+        dyld: dyld_bytes,
+        feature_flags: flags_bytes,
+    } = open_sysroot(path, sysroot)?;
     // The cache picks the slice: an x86_64 cache runs the x86_64 slice.
     let (s, thin) = if x86_cache(&cache.arch) {
         slice::thin(&bytes, slice::Host::Arm64, Some("x86_64"))
@@ -233,12 +297,12 @@ pub fn import(
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", path.display()))?;
     let roots: Vec<&str> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
     let reached = images::reached(&cache, &roots)?;
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(PROGRAM_FILE), &bytes)?;
     relift_cache::write_if_changed(&out.join(DYLD_FILE), &dyld_bytes)?;
     relift_cache::write_if_changed(&out.join(FEATURE_FLAGS_FILE), &flags_bytes)?;
-    let exec = crate::paths::canonical(path)?
+    let exec = relift_stage::canonical(path)?
         .to_string_lossy()
         .replace('\\', "/");
     let mut manifest = format!(
@@ -257,9 +321,9 @@ pub fn import(
         .and_then(|s| s.to_str())
         .unwrap_or("program")
         .to_string();
-    let sha: String = hex(&relift_switch_formats::sha256(&bytes));
+    let sha: String = hex(&relift_stage::sha256(&bytes));
     let text = project_stub(&s.arch_name(), &title, &out, &exec, &sha);
-    let wrote = crate::projectfile::write_stub(Path::new(crate::projectfile::FILE), &text)?;
+    let wrote = tk.write_stub(Path::new("relift.toml"), &text)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({} bytes, macOS {}, {} of the shared cache), into {}{}, {}",
         bytes.len(),
@@ -284,13 +348,17 @@ struct Project {
     slice: Option<String>,
 }
 
-fn project() -> Result<Project, BoxError> {
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     let t: toml::Table = std::fs::read_to_string("relift.toml")?.parse()?;
     let g = t
         .get("game")
         .and_then(|v| v.as_table())
         .ok_or("relift.toml has no [game]")?;
-    load_project(g, crate::cli::originals())
+    let originals = ["game.program", "game.import_dir"]
+        .into_iter()
+        .filter_map(|slot| tk.original(slot).map(|p| (slot.to_string(), p)))
+        .collect();
+    load_project(g, &originals)
 }
 
 fn load_project(
@@ -353,15 +421,22 @@ fn load_project(
     })
 }
 
-pub(crate) fn preflight_original(_: &Settings) -> Result<(), BoxError> {
-    let p = project()?;
+/// Checks a program bound with `--original game.program` against the
+/// project before anything is cached.
+///
+/// # Errors
+///
+/// The bound program does not read, has no slice relift lifts, or its
+/// shared cache does not fit it.
+pub fn preflight_original(tk: &mut dyn Toolkit) -> Result<(), BoxError> {
+    let p = project(&*tk)?;
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let m = macho::parse_macho(&thin).map_err(|e| format!("game.program: {e}"))?;
     checked_cache(
         &p,
         s.cpu_type == macho::CPU_TYPE_X86_64,
         &s.arch_name(),
-        &m.dylibs,
+        (&m.dylibs, tk.original("game.program").is_some()),
     )
     .map(drop)
 }
@@ -370,7 +445,7 @@ fn checked_cache(
     p: &Project,
     x64: bool,
     arch: &str,
-    dylibs: &[macho::Dylib],
+    (dylibs, bound): (&[macho::Dylib], bool),
 ) -> Result<Cache, BoxError> {
     let cache = Cache::open(&p.cache)?;
     if x64 != x86_cache(&cache.arch) {
@@ -389,7 +464,7 @@ fn checked_cache(
         )
         .into());
     }
-    if crate::cli::originals().contains_key("game.program") {
+    if bound {
         for d in dylibs {
             if d.kind != macho::LinkKind::Weak && cache.find(&d.name).is_none() {
                 return Err(format!(
@@ -403,40 +478,45 @@ fn checked_cache(
     Ok(cache)
 }
 
-/// What a build made.
-pub struct Built {
-    /// The program.
-    pub exe: PathBuf,
-}
-
 /// `relift build` of the project in the working directory for this host.
 ///
 /// # Errors
 ///
 /// No import, a cache that changed or is gone, a slice this build cannot
 /// lift, or a failed compile or link.
-pub fn build(
-    settings: &Settings,
+pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
+    build_with_modules(tk, release, Vec::new(), ui)
+}
+
+/// [`build`] with `extra` modules lifted and linked after the cache's
+/// images, for a stage that builds on the macOS layer (iOS).
+///
+/// # Errors
+///
+/// As [`build`].
+pub fn build_with_modules(
+    tk: &mut dyn Toolkit,
     release: bool,
-    target: Option<cross::Target>,
+    extra: Vec<Module>,
     ui: &mut Ui,
 ) -> Result<Built, BoxError> {
-    if target.is_some() {
+    if tk.cross_requested() {
         return Err("macOS programs build for this host only so far".into());
     }
-    let mut p = project()?;
+    let mut p = project(&*tk)?;
+    let bound = tk.original("game.program").is_some();
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let x64 = s.cpu_type == macho::CPU_TYPE_X86_64;
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
-    let cache = checked_cache(&p, x64, &s.arch_name(), &m.dylibs)?;
-    if crate::cli::originals().contains_key("game.program") {
+    let cache = checked_cache(&p, x64, &s.arch_name(), (&m.dylibs, bound))?;
+    if bound {
         let roots: Vec<_> = m.dylibs.iter().map(|d| d.name.as_str()).collect();
         p.images = images::reached(&cache, &roots)?
             .into_iter()
             .map(|i| i.path)
             .collect();
     }
-    let (name, out) = crate::build::project_out(settings)?;
+    let (name, out) = tk.project_out()?;
     ui.title(&format!(
         "relift build: {name} ({}, {}, {} images)",
         p.title,
@@ -482,6 +562,7 @@ pub fn build(
         let im = cache.image(i.addr)?;
         modules.push(image::module(path, &im, &cache.exports(&im))?);
     }
+    modules.extend(extra);
     let cdir = out.join("c");
     std::fs::create_dir_all(&cdir)?;
     let mut all = thin.clone();
@@ -491,7 +572,7 @@ pub fn build(
         all.extend_from_slice(path.as_bytes());
         all.push(0);
     }
-    let id = relift_switch_formats::sha256(&all);
+    let id = relift_stage::sha256(&all);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let write = |i: usize, f: relift_emit::File| {
         let udir = cdir.join("unit").join(i.to_string());
@@ -506,7 +587,7 @@ pub fn build(
     };
     let row = ui.row("lift");
     let (mut explored, mut lifted) = (0, 0u64);
-    let results = crate::ui::discover_events(
+    let results = discover_events(
         ui,
         row,
         "analyze",
@@ -532,7 +613,7 @@ pub fn build(
             } else {
                 "entries explored"
             };
-            let mut update = crate::ui::Discovery::new(explored, unit)
+            let mut update = Discovery::new(explored, unit)
                 .note(format!("{lifted} lifted, {}", modules[index].name));
             if explored == 1 && lifted == 0 {
                 update = update.milestone();
@@ -628,35 +709,34 @@ pub fn build(
             prog.push(path);
         }
     }
-    let mut doc = crate::info::macos_document(&p.title);
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, true)?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
-    compile_layers(
-        settings,
-        &out,
-        &cdir,
-        (&files, &prog),
-        (
-            if x64 {
-                &MACOS_LAYERS_X64
-            } else {
-                &MACOS_LAYERS
-            },
-            &[],
-        ),
-        (release, None),
-        ui,
-    )?;
-    let exe = out.join(crate::progname::program());
+    let mut doc = tk.info();
+    doc.identity.platform = "macos".into();
+    doc.identity.names = std::iter::once(("default".to_string(), p.title.clone())).collect();
+    doc.identity.default_language = doc.identity.first_language();
+    doc.save = Save {
+        kind: "none".into(),
+        ..Save::default()
+    };
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
+    let layers = if x64 {
+        &MACOS_LAYERS_X64
+    } else {
+        &MACOS_LAYERS
+    };
+    tk.compile((&out, &cdir), (&files, &prog), layers, release, ui)?;
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {functions} functions, {instructions} instructions lifted, {not_lifted} not lifted, {} in all",
         duration(ui.elapsed())
     )));
     ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
-    Ok(Built { exe })
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title: String::new(),
+        screenfx_llvm: false,
+    })
 }
 
 /// `relift run`: builds, then runs the program with `args`; returns its
@@ -665,8 +745,8 @@ pub fn build(
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, false, ui)?;
     let status = relift_proc::command(&built.exe).args(args).status()?;
     Ok(status.code().unwrap_or(128))
 }

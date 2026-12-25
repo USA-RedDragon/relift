@@ -158,6 +158,7 @@ relift-linux = { path = "guests/linux/guest" }
 relift-ios-formats = { path = "guests/ios/formats" }
 relift-macos = { path = "guests/macos/guest" }
 relift-macos-formats = { path = "guests/macos/formats" }
+relift-macos-stage = { path = "guests/macos/stage" }
 relift-windows = { path = "guests/windows/guest" }
 relift-xbox-formats = { path = "guests/xbox/formats" }
 relift-wince-formats = { path = "guests/wince/formats" }

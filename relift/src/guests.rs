@@ -477,36 +477,7 @@ pub const GUESTS: &[Guest] = &[
             program_check: Some((true, |_| crate::linux::project().map(drop))),
         },
     },
-    Guest {
-        key: "macos",
-        label: "macOS",
-        input: "a Mac program",
-        dev_build: true,
-        package: Package::Never,
-        sysroot: true,
-        companion: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::macos::is_executable,
-            import: |s, p, (root, _), ui| crate::macos::import(s, p, root, ui),
-            build: |s, _, release, target, ui| {
-                let built = crate::macos::build(s, release, target, ui)?;
-                Ok(Built {
-                    exe: built.exe,
-                    source: PathBuf::new(),
-                    title: String::new(),
-                    cross: None,
-                    screenfx_llvm: false,
-                })
-            },
-            run: crate::macos::run,
-            check_original: None,
-            build_wasi: None,
-            program_check: Some((false, crate::macos::preflight_original)),
-        },
-    },
+    Guest::stage(&relift_macos_stage::STAGE),
     Guest::stage(&relift_n64_stage::STAGE),
     Guest {
         key: "windows",
@@ -609,7 +580,9 @@ mod tests {
             probe("big.nds", &nds, relift_nds_stage::is_rom),
             probe("big.z64", &n64, relift_n64_stage::is_rom),
             probe("big.elf", elf, crate::linux::is_executable),
-            probe("big.macho", macho, crate::macos::is_executable),
+            probe("big.macho", macho, |p| {
+                by_key("macos").is_some_and(|g| g.is_input(p))
+            }),
         ];
         fs::remove_dir(dir).unwrap();
         assert_eq!(found, [true; 5]);
