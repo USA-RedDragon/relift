@@ -1,6 +1,6 @@
 # title: Linux system calls of the 32-bit Arm EABI (armel and armhf)
 # source: Linux kernel arch/arm/tools/syscall.tbl, https://github.com/torvalds/linux/blob/v6.18/arch/arm/tools/syscall.tbl (abis common and eabi), and the private calls of arch/arm/include/uapi/asm/unistd.h (https://github.com/torvalds/linux/blob/v6.18/arch/arm/include/uapi/asm/unistd.h), tag v6.18
-# scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
+# scope: Every number the table gives the EABI, plus the Arm private calls (0xf0001 to 0xf0006: breakpoint, cacheflush, usr26, usr32, set_tls, get_tls) and the kernel user helpers of arch/arm/kernel/entry-armv.S (__kuser_cmpxchg64, __kuser_memory_barrier, __kuser_cmpxchg, __kuser_get_tls and the helper version word, by their fixed address). The OABI-only entries are left out: relift runs EABI programs only. Status is read from the EABI map in runtime/guests/linux/arch_arm.c and the shared handlers behind it. Numbers the kernel marks as not implemented are n/a.
 id	name	group
 0	restart_syscall	process
 1	exit	process
@@ -430,3 +430,8 @@ id	name	group
 0xf0004	usr32	process
 0xf0005	set_tls	process
 0xf0006	get_tls	process
+0xffff0f60	__kuser_cmpxchg64	process
+0xffff0fa0	__kuser_memory_barrier	process
+0xffff0fc0	__kuser_cmpxchg	process
+0xffff0fe0	__kuser_get_tls	process
+0xffff0ffc	__kuser_helper_version	process

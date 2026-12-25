@@ -117,6 +117,7 @@ static void kuser_rsbs(rl_ctx *c, uint32_t r3)
  * __kuser_memory_barrier, __kuser_cmpxchg, __kuser_get_tls) runs its effect;
  * any other address is the core's missed code.
  */
+/// coverage: linux/syscalls-arm 0xffff0f60 0xffff0fa0 0xffff0fc0 0xffff0fe0 0xffff0ffc
 static uint64_t kuser_miss(rl_ctx *c, uint8_t *mem)
 {
     switch (c->pc) {
