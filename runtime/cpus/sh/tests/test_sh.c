@@ -203,7 +203,7 @@ TEST(sh_descriptor_matches_the_context)
 {
     const rl_cpu_desc *d = rl_sh_cpu();
     CHECK_EQ(d->ctx_size, sizeof(rl_ctx));
-    CHECK_EQ(d->ctx_size, 192);
+    CHECK_EQ(d->ctx_size, 392);
     CHECK_EQ(d->ctx_align, 8);
     CHECK_EQ(d->common_offset, offsetof(rl_ctx, pend));
     CHECK_EQ(d->time_offset, offsetof(rl_ctx, time));

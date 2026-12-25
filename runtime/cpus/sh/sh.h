@@ -1,6 +1,6 @@
 /**
  * @file sh.h
- * @brief The SuperH CPU layer's host-side interface: the descriptor the core
+ * @brief The SuperH (SH-2 and SH-4) CPU layer's host-side interface: the descriptor the core
  * allocates contexts from, the binding of a thread to a scheduler CPU with
  * the CPU's interrupt hooks, the interrupt and NMI inputs, exceptions the
  * machine raises, resets and the thread entry. Lifted code uses only
@@ -16,6 +16,16 @@
 
 /** @brief The SH-2 descriptor for rl_core_init. */
 RL_RUNTIME_API const rl_cpu_desc *rl_sh_cpu(void);
+
+/**
+ * @brief The SH-4 descriptor for rl_core_init: the same context with variant RL_SH_VARIANT_SH4, little endian,
+ * starting as after a power-on reset (MD, RB and BL set, mask 15, FPSCR RL_SH4_FPSCR_RESET). The SH-4 is CPU 0 of
+ * its machine; a second CPU (the Dreamcast's AICA ARM7) joins the same core and scheduler as a CPU of its own.
+ */
+RL_RUNTIME_API const rl_cpu_desc *rl_sh4_cpu(void);
+
+/** @brief The PC of an SH-4 reset (P2, the boot ROM). */
+#define RL_SH4_RESET_PC 0xA0000000u
 
 /**
  * @brief Binds thread t to scheduler CPU k (rl_sched_attach), routes
@@ -69,6 +79,20 @@ RL_RUNTIME_API int rl_sh_exception(rl_ctx *c, uint8_t *mem, uint32_t vector, uin
  * read big endian through ints->read32 or mem. Returns the PC to run from.
  */
 RL_RUNTIME_API uint32_t rl_sh_reset(rl_ctx *c, uint8_t *mem, bool manual);
+
+/**
+ * @brief The machine raises SH-4 exception expevt (an EXPEVT code: 0x800 FPU disabled, 0x040 TLB miss, ...) at a
+ * call boundary of c with the context stored and ret as the address SPC gets: tells rl_sh_ints.exception, runs the
+ * entry block of expevt / 32 (SSR, SPC, SGR, EXPEVT, MD RB BL, VBR + 0x100 or 0x400) and follows the handler from
+ * SPC after its RTE. Returns RL_OK or RL_PENDING; a missing entry block stops the guest with a report.
+ */
+RL_RUNTIME_API int rl_sh4_exception(rl_ctx *c, uint8_t *mem, uint32_t expevt, uint32_t ret);
+
+/**
+ * @brief An SH-4 reset (manual when manual is true, else power-on), as the manual's table 5.1 gives: VBR 0, MD, RB
+ * and BL set, FD clear, mask 15, FPSCR RL_SH4_FPSCR_RESET, EXPEVT 0x000 or 0x020. Returns RL_SH4_RESET_PC.
+ */
+RL_RUNTIME_API uint32_t rl_sh4_reset(rl_ctx *c, bool manual);
 
 /** @brief The guest thread entry: runs from pc following redirects (rl_run_from). Returns RL_OK or RL_PENDING. */
 RL_RUNTIME_API int rl_sh_run(rl_ctx *c, uint8_t *mem, uint64_t pc);
