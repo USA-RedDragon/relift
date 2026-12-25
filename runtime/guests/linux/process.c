@@ -30,6 +30,7 @@
 #include "hostio.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "lxmisc.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -218,6 +219,7 @@ int64_t lx_fork(rl_ctx *c, const uint64_t a[6])
     lx_thread *me = lx_cur();
     me->tid = lx.pid;
     lx_itimer_fork_child();
+    lx_mem_fork_child();
     start_helper();
     if (vfork)
         hio_close(vp[0]);

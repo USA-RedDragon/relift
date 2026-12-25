@@ -14,6 +14,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "lxmisc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -245,6 +246,7 @@ void lx_thread_end(lx_thread *t)
     lx.live--;
     lx_cond_broadcast(&lx_ended);
     lx_mutex_unlock(&lx_big);
+    lx_mem_thread_end(t);
 }
 
 void lx_wait_others(void)
@@ -313,6 +315,7 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     lx.threads = t;
     lx.live++;
     lx_mutex_unlock(&lx_big);
+    lx_mem_thread_clone(lx_cur(), t);
     if (flags & L_CLONE_PARENT_SETTID)
         lx_put_u32(a[2], (uint32_t)t->tid);
     if (flags & L_CLONE_CHILD_SETTID)

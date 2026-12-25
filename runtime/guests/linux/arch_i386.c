@@ -11,6 +11,7 @@
 #include "sys_proc.h"
 #include "arch.h"
 #include "gorder.h"
+#include "lxmisc.h"
 #include "compat.h"
 #include "sys_fs.h"
 #include "vdso_i386.h"
@@ -782,6 +783,45 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_mprotect: id = NR_mprotect; break;
     case I386_mremap: id = NR_mremap; break;
     case I386_madvise: id = NR_madvise; break;
+    case I386_msync: id = NR_msync; break;
+    case I386_mincore: id = NR_mincore; break;
+    case I386_mlock: id = NR_mlock; break;
+    case I386_munlock: id = NR_munlock; break;
+    case I386_mlockall: id = NR_mlockall; break;
+    case I386_munlockall: id = NR_munlockall; break;
+    case I386_remap_file_pages: id = NR_remap_file_pages; break;
+    case I386_mbind: id = NR_mbind; break;
+    case I386_set_mempolicy: id = NR_set_mempolicy; break;
+    case I386_get_mempolicy: id = NR_get_mempolicy; break;
+    case I386_migrate_pages: id = NR_migrate_pages; break;
+    case I386_move_pages: id = NR_move_pages; break;
+    case I386_membarrier: id = NR_membarrier; break;
+    case I386_mlock2: id = NR_mlock2; break;
+    case I386_pkey_mprotect: id = NR_pkey_mprotect; break;
+    case I386_pkey_alloc: id = NR_pkey_alloc; break;
+    case I386_pkey_free: id = NR_pkey_free; break;
+    case I386_process_madvise: id = NR_process_madvise; break;
+    case I386_process_mrelease: id = NR_process_mrelease; break;
+    case I386_set_mempolicy_home_node: id = NR_set_mempolicy_home_node; break;
+    case I386_cachestat: id = NR_cachestat; break;
+    case I386_map_shadow_stack: id = NR_map_shadow_stack; break;
+    case I386_readahead:
+        id = NR_readahead;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        b[2] = a[3];
+        break;
+    case I386_fadvise64:
+        id = NR_fadvise64;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        b[2] = a[3];
+        b[3] = a[4];
+        break;
+    case I386_fadvise64_64:
+        id = NR_fadvise64;
+        b[1] = (a[2] << 32) | (a[1] & 0xffffffffu);
+        b[2] = (a[4] << 32) | (a[3] & 0xffffffffu);
+        b[3] = a[5];
+        break;
     case I386_mmap2:
         id = NR_mmap;
         b[5] = a[5] << 12;

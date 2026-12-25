@@ -1,0 +1,281 @@
+/**
+ * @file hostmisc_posix.c
+ * @brief hostmisc.h on POSIX hosts (Linux, Android, macOS, iOS): mlock,
+ * msync, mincore, the process barrier (Linux's membarrier, else a register
+ * read of every thread on Apple hosts) and posix_fadvise.
+ */
+#if !defined(_WIN32)
+#include "hostmisc.h"
+#include "linux_priv.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#if defined(__linux__)
+#include <linux/membarrier.h>
+#include <sys/syscall.h>
+#endif
+#if defined(__APPLE__)
+#include <mach/mach.h>
+#include <mach/thread_state.h>
+#endif
+
+size_t hmx_page(void)
+{
+    static size_t page;
+    if (!page) {
+        long p = sysconf(_SC_PAGESIZE);
+        page = p > 0 ? (size_t)p : 4096;
+    }
+    return page;
+}
+
+int64_t hmx_lock(void *p, size_t n, bool on)
+{
+    if (n == 0)
+        return 0;
+    int r = on ? mlock(p, n) : munlock(p, n);
+    return r == 0 ? 0 : lx_fail();
+}
+
+int64_t hmx_sync(void *p, size_t n, bool sync)
+{
+    if (n == 0)
+        return 0;
+    if (msync(p, n, sync ? MS_SYNC : MS_ASYNC) == 0)
+        return 0;
+    return errno == ENOMEM || errno == EINVAL ? 0 : lx_fail();
+}
+
+int64_t hmx_resident(void *p, size_t n, uint8_t *out)
+{
+    size_t pages = (n + hmx_page() - 1) / hmx_page();
+    if (pages == 0)
+        return 0;
+#if defined(__APPLE__)
+    char *v = malloc(pages);
+#else
+    unsigned char *v = malloc(pages);
+#endif
+    if (!v)
+        return -L_ENOMEM;
+    int r = mincore(p, pages * hmx_page(), v);
+    if (r == 0)
+        for (size_t i = 0; i < pages; i++)
+            out[i] = (uint8_t)(v[i] & 1);
+    int e = errno;
+    free(v);
+    return r == 0 ? 0 : -lx_errno(e);
+}
+
+#if defined(__linux__)
+static int membarrier(int cmd) { return (int)syscall(__NR_membarrier, cmd, 0u, 0); }
+
+/** @brief The host's membarrier commands (MEMBARRIER_CMD_QUERY), 0 when it has none; read once. */
+static int host_cmds(void)
+{
+    static int cmds = -1;
+    int c = __atomic_load_n(&cmds, __ATOMIC_RELAXED);
+    if (c < 0) {
+        c = membarrier(MEMBARRIER_CMD_QUERY);
+        if (c < 0)
+            c = 0;
+        __atomic_store_n(&cmds, c, __ATOMIC_RELAXED);
+    }
+    return c;
+}
+
+/** @brief Whether this process registered for the host's private expedited barrier. */
+static int private_ready;
+#endif
+
+bool hmx_has_barrier(void)
+{
+#if defined(__linux__)
+    return (host_cmds() & MEMBARRIER_CMD_PRIVATE_EXPEDITED) != 0;
+#elif defined(__APPLE__)
+    return true;
+#else
+    return false;
+#endif
+}
+
+int64_t hmx_barrier(void)
+{
+#if defined(__linux__)
+    if (!__atomic_load_n(&private_ready, __ATOMIC_ACQUIRE)) {
+        if (membarrier(MEMBARRIER_CMD_REGISTER_PRIVATE_EXPEDITED) != 0)
+            return lx_fail();
+        __atomic_store_n(&private_ready, 1, __ATOMIC_RELEASE);
+    }
+    return membarrier(MEMBARRIER_CMD_PRIVATE_EXPEDITED) == 0 ? 0 : lx_fail();
+#elif defined(__APPLE__)
+    thread_act_array_t threads;
+    mach_msg_type_number_t count = 0;
+    if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS)
+        return -L_ENOMEM;
+    for (mach_msg_type_number_t i = 0; i < count; i++) {
+        uintptr_t sp;
+        uintptr_t regs[128];
+        size_t nregs = sizeof regs / sizeof regs[0];
+        thread_get_register_pointer_values(threads[i], &sp, &nregs, regs);
+        mach_port_deallocate(mach_task_self(), threads[i]);
+    }
+    vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof threads[0]);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return 0;
+#else
+    return -L_EINVAL;
+#endif
+}
+
+bool hmx_has_global(void)
+{
+#if defined(__linux__)
+    return (host_cmds() & MEMBARRIER_CMD_GLOBAL_EXPEDITED) != 0;
+#else
+    return false;
+#endif
+}
+
+int64_t hmx_barrier_global(bool reg)
+{
+#if defined(__linux__)
+    int r = membarrier(reg ? MEMBARRIER_CMD_REGISTER_GLOBAL_EXPEDITED : MEMBARRIER_CMD_GLOBAL_EXPEDITED);
+    return r == 0 ? 0 : lx_fail();
+#else
+    (void)reg;
+    return -L_EINVAL;
+#endif
+}
+
+bool hmx_has_system(void)
+{
+#if defined(__linux__)
+    return (host_cmds() & MEMBARRIER_CMD_GLOBAL) != 0;
+#else
+    return false;
+#endif
+}
+
+int64_t hmx_barrier_system(void)
+{
+#if defined(__linux__)
+    return membarrier(MEMBARRIER_CMD_GLOBAL) == 0 ? 0 : lx_fail();
+#else
+    return -L_EINVAL;
+#endif
+}
+
+int64_t hmx_fadvise(int fd, int64_t off, int64_t len, int advice)
+{
+#if defined(__APPLE__)
+    if (advice == 3) {
+        struct stat st;
+        if (fstat(fd, &st) != 0)
+            return lx_fail();
+        int64_t end = len ? off + len : (int64_t)st.st_size;
+        if (end > st.st_size)
+            end = st.st_size;
+        if (end > off) {
+            int64_t n = end - off;
+            struct radvisory ra = { .ra_offset = off, .ra_count = n > 0x7fffffff ? 0x7fffffff : (int)n };
+            fcntl(fd, F_RDADVISE, &ra);
+        }
+    } else if (advice == 1 || advice == 2) {
+        fcntl(fd, F_RDAHEAD, advice == 2 ? 1 : 0);
+    } else if (advice == 4) {
+        fcntl(fd, F_NOCACHE, 0);
+    }
+    return 0;
+#else
+    static const int map[6] = { POSIX_FADV_NORMAL, POSIX_FADV_RANDOM, POSIX_FADV_SEQUENTIAL, POSIX_FADV_WILLNEED, POSIX_FADV_DONTNEED, POSIX_FADV_NOREUSE };
+    if (advice < 0 || advice > 5)
+        return -L_EINVAL;
+    int r = posix_fadvise(fd, (off_t)off, (off_t)len, map[advice]);
+    return r == 0 ? 0 : -lx_errno(r);
+#endif
+}
+
+int64_t hmx_punch(int fd, uint64_t off, uint64_t len)
+{
+#if defined(__linux__) && defined(FALLOC_FL_PUNCH_HOLE)
+    if (fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, (off_t)off, (off_t)len) == 0)
+        return 0;
+    if (errno != EOPNOTSUPP && errno != ENOSYS)
+        return lx_fail();
+#endif
+    struct stat st;
+    if (fstat(fd, &st) != 0)
+        return lx_fail();
+    uint64_t size = (uint64_t)st.st_size;
+    if (off >= size)
+        return 0;
+    if (len > size - off)
+        len = size - off;
+    static const char zero[4096];
+    while (len) {
+        size_t n = len < sizeof zero ? (size_t)len : sizeof zero;
+        ssize_t w = pwrite(fd, zero, n, (off_t)off);
+        if (w < 0)
+            return lx_fail();
+        off += (uint64_t)w;
+        len -= (uint64_t)w;
+    }
+    return 0;
+}
+
+int64_t hmx_cachestat(int fd, uint64_t off, uint64_t len, uint64_t page, uint64_t out[5])
+{
+    memset(out, 0, 5 * sizeof out[0]);
+#if defined(__linux__) && defined(__NR_cachestat)
+    struct {
+        uint64_t off, len;
+    } range = { off, len };
+    uint64_t cs[5];
+    if (syscall(__NR_cachestat, fd, &range, cs, 0) == 0) {
+        memcpy(out, cs, sizeof cs);
+        return 0;
+    }
+    if (errno != ENOSYS)
+        return lx_fail();
+#endif
+    struct stat st;
+    if (fstat(fd, &st) != 0)
+        return lx_fail();
+    uint64_t size = (uint64_t)st.st_size;
+    uint64_t first = off / page;
+    uint64_t last = len == 0 ? UINT64_MAX : (off + len - 1) / page;
+    uint64_t file_pages = (size + page - 1) / page;
+    if (first >= file_pages)
+        return 0;
+    if (last >= file_pages)
+        last = file_pages - 1;
+    size_t hp = hmx_page();
+    uint64_t from = first * page / hp * hp;
+    uint64_t to = (last + 1) * page;
+    if (to > size)
+        to = size;
+    size_t span = (size_t)(to - from);
+    void *m = mmap(NULL, span, PROT_READ, MAP_SHARED, fd, (off_t)from);
+    if (m == MAP_FAILED)
+        return 0;
+    size_t hpages = (span + hp - 1) / hp;
+    uint8_t *res = malloc(hpages ? hpages : 1);
+    if (!res) {
+        munmap(m, span);
+        return -L_ENOMEM;
+    }
+    int64_t r = hmx_resident(m, span, res);
+    if (r == 0)
+        for (uint64_t pg = first; pg <= last; pg++)
+            out[0] += res[(pg * page - from) / hp] & 1;
+    free(res);
+    munmap(m, span);
+    return r;
+}
+#endif

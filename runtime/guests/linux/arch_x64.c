@@ -11,6 +11,7 @@
 #include "sys_proc.h"
 #include "arch.h"
 #include "gorder.h"
+#include "lxmisc.h"
 #include "compat.h"
 #include "sys_fs.h"
 #include "vdso_x64.h"
@@ -594,6 +595,30 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_mprotect: id = NR_mprotect; break;
     case X64_mremap: id = NR_mremap; break;
     case X64_madvise: id = NR_madvise; break;
+    case X64_msync: id = NR_msync; break;
+    case X64_mincore: id = NR_mincore; break;
+    case X64_mlock: id = NR_mlock; break;
+    case X64_munlock: id = NR_munlock; break;
+    case X64_mlockall: id = NR_mlockall; break;
+    case X64_munlockall: id = NR_munlockall; break;
+    case X64_readahead: id = NR_readahead; break;
+    case X64_remap_file_pages: id = NR_remap_file_pages; break;
+    case X64_fadvise64: id = NR_fadvise64; break;
+    case X64_mbind: id = NR_mbind; break;
+    case X64_set_mempolicy: id = NR_set_mempolicy; break;
+    case X64_get_mempolicy: id = NR_get_mempolicy; break;
+    case X64_migrate_pages: id = NR_migrate_pages; break;
+    case X64_move_pages: id = NR_move_pages; break;
+    case X64_membarrier: id = NR_membarrier; break;
+    case X64_mlock2: id = NR_mlock2; break;
+    case X64_pkey_mprotect: id = NR_pkey_mprotect; break;
+    case X64_pkey_alloc: id = NR_pkey_alloc; break;
+    case X64_pkey_free: id = NR_pkey_free; break;
+    case X64_process_madvise: id = NR_process_madvise; break;
+    case X64_process_mrelease: id = NR_process_mrelease; break;
+    case X64_set_mempolicy_home_node: id = NR_set_mempolicy_home_node; break;
+    case X64_cachestat: id = NR_cachestat; break;
+    case X64_map_shadow_stack: id = NR_map_shadow_stack; break;
     case X64_clone: id = NR_clone; break;
     case X64_pause:
         id = NR_ppoll;

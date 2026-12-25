@@ -8,6 +8,7 @@
 #include "arch.h"
 #include "hostio.h"
 #include "linux_priv.h"
+#include "lxmisc.h"
 
 #include <errno.h>
 #include <string.h>
@@ -152,8 +153,12 @@ int64_t lx_sys_brk(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (need > lx.brk_mapped) {
         if (lx_map(lx.brk_mapped, need - lx.brk_mapped, L_PROT_READ | L_PROT_WRITE) != 0)
             return (int64_t)lx.brk;
+        lx_vma_mapped(lx.brk_mapped, need - lx.brk_mapped, 0);
     } else if (need < lx.brk_mapped) {
+        if (lx_vma_check_sealed(need, lx.brk_mapped - need) < 0)
+            return (int64_t)lx.brk;
         rl_vm_set(&lx.vm, need, lx.brk_mapped - need, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+        lx_vma_unmapped(need, lx.brk_mapped - need);
     }
     if (want < lx.brk) {
         uint64_t keep = lx_page_up(want);
@@ -209,12 +214,15 @@ static int64_t map_shared(uint64_t at, uint64_t size, int host, uint64_t off, ui
         }
     }
     int rc = rl_vm_map_fd(&lx.vm, at, size, fd, off);
+    if (rc == 0)
+        lx_vma_file(at, size, fd, off);
     if (host < 0)
         hio_close(fd);
     if (rc != 0)
         return -L_ENODEV;
     if (rl_vm_set(&lx.vm, at, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0) {
         rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+        lx_vma_unmapped(at, size);
         return -L_ENOMEM;
     }
     return (int64_t)at;
@@ -288,12 +296,20 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (!at)
             return -L_ENOMEM;
     }
-    if ((flags & L_MAP_FIXED) && !range_free(at, size) && rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)
-        return -L_ENOMEM;
+    if ((flags & L_MAP_FIXED) && !range_free(at, size)) {
+        if (lx_vma_check_sealed(at, size) < 0)
+            return -L_EPERM;
+        if (rl_vm_set(&lx.vm, at, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)
+            return -L_ENOMEM;
+        lx_code_unmapped(at, size);
+    }
+    lx_vma_mapped(at, size, (anon ? 0 : LX_MAP_FILE) | (shared ? LX_MAP_SHARED : 0));
     if (shared && !vm) {
         /* Shared with the file (and, for an anonymous one, with every
          * process forked after): the host maps the same pages. */
         int64_t r = map_shared(at, size, anon ? -1 : host, off, prot);
+        if (r >= 0)
+            lx_vma_locked_refresh(at, size);
         if (r != -L_ENODEV)
             return r;
         if (!anon && (prot & L_PROT_WRITE))
@@ -319,6 +335,7 @@ int64_t lx_sys_mmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     }
     lx_code_mapped(at, size, prot, vm, off);
     lx_arch_set_guarded(at, size, bti != 0);
+    lx_vma_locked_refresh(at, size);
     return (int64_t)at;
 }
 
@@ -353,10 +370,13 @@ int64_t lx_sys_munmap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t size = lx_page_up(len);
     if (!in_space(addr, size))
         return -L_EINVAL;
+    if (lx_vma_check_sealed(addr, size) < 0)
+        return -L_EPERM;
     if (rl_vm_set(&lx.vm, addr, size, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD) != 0)
         return -L_ENOMEM;
     lx_code_unmapped(addr, size);
     lx_arch_set_guarded(addr, size, false);
+    lx_vma_unmapped(addr, size);
     return 0;
 }
 
@@ -377,31 +397,105 @@ int64_t lx_sys_mprotect(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t size = lx_page_up(len);
     if (!lx_mapped(addr, size))
         return -L_ENOMEM;
+    if (lx_vma_check_sealed(addr, size) < 0)
+        return -L_EPERM;
     if (rl_vm_set(&lx.vm, addr, size, vm_perm(prot), TAG_MAPPED, RL_VM_KEEP) != 0)
         return -L_ENOMEM;
     lx_code_protect(addr, size, prot);
     lx_arch_set_guarded(addr, size, bti != 0);
+    lx_vma_protected(addr, size, vm_perm(prot));
     return 0;
+}
+
+/** @brief Moves the pages of [old, old + osz) to a new range at of nsz bytes (nsz >= osz), unmapping the old range unless keep. */
+static int64_t remap_move(uint64_t old, uint64_t osz, uint64_t at, uint64_t nsz, bool keep)
+{
+    rl_vm_block b = rl_vm_query(&lx.vm, old);
+    uint32_t perm = b.perm;
+    uint64_t move = osz < nsz ? osz : nsz;
+    if (rl_vm_set(&lx.vm, at, nsz, RL_VM_RW, TAG_MAPPED, RL_VM_FRESH) != 0)
+        return -L_ENOMEM;
+    rl_vm_kernel_copy(&lx.vm, at, old, move);
+    rl_vm_set(&lx.vm, at, nsz, perm, TAG_MAPPED, RL_VM_KEEP);
+    lx_code_protect(at, nsz, perm & RL_VM_X ? L_PROT_EXEC : 0);
+    lx_arch_copy_guarded(at, old, move);
+    if (nsz > move)
+        lx_arch_set_guarded(at + move, nsz - move, false);
+    lx_vma_moved(old, at, move);
+    if (nsz > move)
+        lx_vma_extend(at + move, nsz - move, at, true);
+    if (keep) {
+        lx_vma_zero(old, osz, perm);
+        lx_vma_extend(old, osz, at, false);
+    } else {
+        rl_vm_set(&lx.vm, old, osz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+        lx_code_unmapped(old, osz);
+        lx_arch_set_guarded(old, osz, false);
+    }
+    lx_vma_locked_refresh(at, nsz);
+    return (int64_t)at;
 }
 
 int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    uint64_t old = a[0], old_len = a[1], new_len = a[2], flags = a[3];
-    if ((old & (L_PAGE - 1)) != 0 || new_len == 0 || (flags & ~(uint64_t)(L_MREMAP_MAYMOVE | L_MREMAP_FIXED)) != 0)
+    uint64_t old = a[0], old_len = a[1], new_len = a[2], flags = a[3], new_addr = a[4];
+    if ((flags & ~(uint64_t)(L_MREMAP_MAYMOVE | L_MREMAP_FIXED | LX_MREMAP_DONTUNMAP)) != 0 || (old & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
-    if (flags & L_MREMAP_FIXED)
-        return -L_ENOSYS;
     uint64_t osz = lx_page_up(old_len), nsz = lx_page_up(new_len);
+    if (new_len == 0 || nsz == 0 || nsz > lx.vm.size)
+        return -L_EINVAL;
+    bool fixed = (flags & L_MREMAP_FIXED) != 0, dontunmap = (flags & LX_MREMAP_DONTUNMAP) != 0;
+    if (fixed || dontunmap) {
+        if (fixed && (new_addr > lx.vm.size - nsz || (new_addr & (L_PAGE - 1))))
+            return -L_EINVAL;
+        if (!(flags & L_MREMAP_MAYMOVE))
+            return -L_EINVAL;
+        if (dontunmap && osz != nsz)
+            return -L_EINVAL;
+        if (fixed && new_addr < old + osz && old < new_addr + nsz)
+            return -L_EINVAL;
+    }
+    if (osz == 0)
+        return -L_EINVAL;
     if (!lx_mapped(old, osz))
         return -L_EFAULT;
+    if (lx_vma_check_sealed(old, osz) < 0)
+        return -L_EPERM;
+    if (fixed) {
+        if (!fixed_ok(new_addr, nsz))
+            return -L_EINVAL;
+        if (lx_vma_check_sealed(new_addr, nsz) < 0)
+            return -L_EPERM;
+        if (!range_free(new_addr, nsz)) {
+            rl_vm_set(&lx.vm, new_addr, nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+            lx_code_unmapped(new_addr, nsz);
+            lx_arch_set_guarded(new_addr, nsz, false);
+            lx_vma_unmapped(new_addr, nsz);
+        }
+        if (nsz < osz) {
+            rl_vm_set(&lx.vm, old + nsz, osz - nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
+            lx_code_unmapped(old + nsz, osz - nsz);
+            lx_arch_set_guarded(old + nsz, osz - nsz, false);
+            lx_vma_unmapped(old + nsz, osz - nsz);
+            osz = nsz;
+        }
+        return remap_move(old, osz, new_addr, nsz, dontunmap);
+    }
+    if (dontunmap) {
+        uint64_t at = lx_find_free(nsz);
+        if (!at)
+            return -L_ENOMEM;
+        return remap_move(old, osz, at, nsz, true);
+    }
     if (nsz == osz)
         return (int64_t)old;
     if (nsz < osz) {
         rl_vm_set(&lx.vm, old + nsz, osz - nsz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
         lx_code_unmapped(old + nsz, osz - nsz);
         lx_arch_set_guarded(old + nsz, osz - nsz, false);
+        lx_vma_unmapped(old + nsz, osz - nsz);
         return (int64_t)old;
     }
     rl_vm_block b = rl_vm_query(&lx.vm, old);
@@ -411,6 +505,8 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_ENOMEM;
         lx_code_protect(old + osz, nsz - osz, perm & RL_VM_X ? L_PROT_EXEC : 0);
         lx_arch_set_guarded(old + osz, nsz - osz, false);
+        lx_vma_extend(old + osz, nsz - osz, old + osz - L_PAGE, true);
+        lx_vma_locked_refresh(old + osz, nsz - osz);
         return (int64_t)old;
     }
     if (!(flags & L_MREMAP_MAYMOVE))
@@ -418,17 +514,7 @@ int64_t lx_sys_mremap(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t at = lx_find_free(nsz);
     if (!at)
         return -L_ENOMEM;
-    if (rl_vm_set(&lx.vm, at, nsz, RL_VM_RW, TAG_MAPPED, RL_VM_FRESH) != 0)
-        return -L_ENOMEM;
-    rl_vm_kernel_copy(&lx.vm, at, old, osz);
-    rl_vm_set(&lx.vm, at, nsz, perm, TAG_MAPPED, RL_VM_KEEP);
-    rl_vm_set(&lx.vm, old, osz, RL_VM_NONE, TAG_FREE, RL_VM_DISCARD);
-    lx_code_unmapped(old, osz);
-    lx_code_protect(at, nsz, perm & RL_VM_X ? L_PROT_EXEC : 0);
-    lx_arch_copy_guarded(at, old, osz);
-    lx_arch_set_guarded(at + osz, nsz - osz, false);
-    lx_arch_set_guarded(old, osz, false);
-    return (int64_t)at;
+    return remap_move(old, osz, at, nsz, false);
 }
 
 int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -437,25 +523,35 @@ int64_t lx_sys_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)mem;
     uint64_t addr = a[0], len = a[1];
     int advice = (int)a[2];
+    if (!lx_madvise_valid(advice))
+        return -L_EINVAL;
     if ((addr & (L_PAGE - 1)) != 0)
         return -L_EINVAL;
-    if (advice < 0 || (advice > 24 && advice != 100 && advice != 101))
-        return -L_EINVAL;
-    if (len == 0)
-        return 0;
     uint64_t size = lx_page_up(len);
-    if (!lx_mapped(addr, size))
-        return -L_ENOMEM;
-    if (advice == 4) {
-        rl_vm_block b = rl_vm_query(&lx.vm, addr);
-        uint64_t end = addr + size;
-        uint64_t at = addr;
-        while (at < end) {
-            b = rl_vm_query(&lx.vm, at);
-            uint64_t stop = b.addr + b.size < end ? b.addr + b.size : end;
-            rl_vm_set(&lx.vm, at, stop - at, b.perm, TAG_MAPPED, RL_VM_FRESH);
+    if (len && !size)
+        return -L_EINVAL;
+    if (addr + size < addr)
+        return -L_EINVAL;
+    if (advice == 100 || advice == 101)
+        return -L_EPERM;
+    if (size == 0)
+        return 0;
+    uint64_t end = addr + size, at = addr;
+    int64_t unmapped = 0;
+    while (at < end) {
+        if (!in_space(at, 1))
+            return -L_ENOMEM;
+        rl_vm_block b = rl_vm_query(&lx.vm, at);
+        uint64_t stop = b.addr + b.size < end ? b.addr + b.size : end;
+        if (b.tag != TAG_MAPPED) {
+            unmapped = -L_ENOMEM;
             at = stop;
+            continue;
         }
+        int64_t r = lx_vma_advise(at, stop - at, advice, b.perm);
+        if (r < 0)
+            return r;
+        at = stop;
     }
-    return 0;
+    return unmapped;
 }

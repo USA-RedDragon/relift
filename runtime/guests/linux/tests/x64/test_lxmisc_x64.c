@@ -1,0 +1,114 @@
+/**
+ * @file test_lxmisc_x64.c
+ * @brief The x86-64 numbers of the memory, time, IPC and socket batch calls
+ * (lxmisc.h) reach their shared handlers with the x86-64 argument order.
+ */
+#include "abi_x64.h"
+#include "arch.h"
+#include "linux_priv.h"
+#include "lxmisc.h"
+#include "runner.h"
+#include "x64.h"
+
+#include <string.h>
+
+enum { IMG = 0x400000, VDSO = 0x404000 };
+
+static const rl_linux_segment segments[] = {
+    { IMG, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
+    { IMG + L_PAGE, 2 * L_PAGE, L_PAGE, L_PAGE, RL_LINUX_RW },
+};
+static uint8_t image[2 * L_PAGE];
+static const uint8_t image_id[32] = { 0 };
+static const rl_linux_module modules[] = {
+    {
+        .name = "prog",
+        .role = RL_LINUX_MAIN,
+        .file = image,
+        .file_size = sizeof image,
+        .segments = segments,
+        .segment_count = 2,
+        .base = IMG,
+        .span = 3 * L_PAGE,
+        .entry = IMG + 0x100,
+        .phdr = IMG + 0x40,
+        .phent = 56,
+        .phnum = 3,
+    },
+};
+static rl_linux_program prog = {
+    .name = "prog",
+    .exec_path = "/bin/prog",
+    .modules = modules,
+    .module_count = 1,
+    .code_lo = IMG,
+    .code_hi = VDSO + 3 * L_PAGE,
+    .stack_size = 0x800000,
+    .hwcap = 0x178bfbff,
+    .image_id = image_id,
+    .vdso_base = VDSO,
+};
+
+static char *g_args[] = { "prog" };
+
+static rl_ctx *boot(void)
+{
+    rl_x64_set_trampoline(1);
+    memset(image, 0, sizeof image);
+    rl_ctx *c = NULL;
+    if (lx_start(&prog, 1, g_args, &c) != 0)
+        return NULL;
+    return c;
+}
+
+static int64_t sys(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    rl_x64_regs r;
+    rl_x64_regs_get(c, &r);
+    r.r[RL_X64_RAX] = nr;
+    r.r[RL_X64_RDI] = a0;
+    r.r[RL_X64_RSI] = a1;
+    r.r[RL_X64_RDX] = a2;
+    r.r[RL_X64_R10] = a3;
+    r.r[RL_X64_R8] = a4;
+    r.r[RL_X64_R9] = a5;
+    r.rip = IMG + 0x150;
+    r.rflags = 0x246;
+    rl_x64_regs_set(c, &r);
+    int rc = rl_syscall(c, rl_mem_base());
+    rl_x64_regs_get(c, &r);
+    return rc == RL_PENDING ? INT64_MIN : (int64_t)r.r[RL_X64_RAX];
+}
+
+TEST(x64_memory_calls_reach_the_shared_handlers)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    int64_t a = sys(c, X64_mmap, 0, 4 * L_PAGE, L_PROT_READ | L_PROT_WRITE, L_MAP_PRIVATE | L_MAP_ANONYMOUS, ~0ull, 0);
+    CHECK(a > 0);
+    CHECK_EQ(sys(c, X64_mlock, (uint64_t)a, L_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_msync, (uint64_t)a, L_PAGE, 2, 0, 0, 0), -L_EBUSY);
+    CHECK_EQ(sys(c, X64_munlock, (uint64_t)a, L_PAGE, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_mlock2, (uint64_t)a, L_PAGE, 2, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_mlockall, 0, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_munlockall, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_mincore, (uint64_t)a + 1, L_PAGE, IMG + L_PAGE, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_membarrier, 8, 0, 0, 0, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, X64_pkey_alloc, 0, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_pkey_free, 0, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_pkey_mprotect, (uint64_t)a, L_PAGE, L_PROT_READ, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_pkey_mprotect, (uint64_t)a, L_PAGE, L_PROT_READ, ~0ull, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_map_shadow_stack, 0, L_PAGE, 0, 0, 0, 0), -L_ENOTSUP);
+    CHECK_EQ(sys(c, X64_set_mempolicy, 7, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_get_mempolicy, 0, 0, 0, 0, 4, 0), 0);
+    CHECK_EQ(sys(c, X64_mbind, (uint64_t)a, L_PAGE, 0, 0, 0, 8), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_migrate_pages, 0, 0, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, X64_move_pages, 0, 0, 0, 0, 0, 8), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_set_mempolicy_home_node, (uint64_t)a, L_PAGE, 1, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_remap_file_pages, (uint64_t)a, L_PAGE, 0, 1, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_process_madvise, 999, 0, 0, 3, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, X64_process_mrelease, 999, 0, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, X64_readahead, 999, 0, 0, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, X64_fadvise64, 999, 0, 0, 3, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, X64_cachestat, 999, 0, 0, 0, 0, 0), -L_EBADF);
+}
