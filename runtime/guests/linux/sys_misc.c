@@ -6,7 +6,11 @@
  */
 #include "lxmisc.h"
 
-lx_sys_fn *lx_misc_io_call(uint32_t nr) { return lx_mem_io_call(nr); }
+lx_sys_fn *lx_misc_io_call(uint32_t nr)
+{
+    lx_sys_fn *f = lx_mem_io_call(nr);
+    return f ? f : lx_netx_io_call(nr);
+}
 
 lx_sys_fn *lx_misc_call(uint32_t nr)
 {

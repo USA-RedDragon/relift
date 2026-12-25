@@ -195,6 +195,9 @@ enum {
     I386_map_shadow_stack = 453,
 };
 
+/** @brief socketcall(2)'s numbers for recvmmsg and sendmmsg. */
+enum { I386_SYS_RECVMMSG = 19, I386_SYS_SENDMMSG = 20 };
+
 /** @brief relift's own numbers for calls the arm64 table lacks (i386 time and stime, alarm, utime, utimes): the x86 maps send them here. */
 enum { NR_lx_time = 1500, NR_lx_stime = 1501, NR_lx_alarm = 1502, NR_lx_utime = 1503, NR_lx_utimes = 1504 };
 

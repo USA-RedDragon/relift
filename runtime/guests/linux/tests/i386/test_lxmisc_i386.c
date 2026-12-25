@@ -179,3 +179,53 @@ TEST(i386_time_calls_take_32_bit_structures_unless_they_are_time64)
     CHECK_EQ(sys(c, I386_utime, 8, m + 0x60, 0, 0, 0, 0), -L_EFAULT);
     CHECK_EQ(sys(c, I386_utimes, 8, 0, 0, 0, 0, 0), -L_EFAULT);
 }
+
+/** @brief A 32-bit struct mmsghdr at addr with one iovec of len bytes at buf (the iovec at addr + 0x40). */
+static void mmsg32(uint32_t addr, uint32_t buf, uint32_t len)
+{
+    uint32_t iov[2] = { buf, len };
+    memcpy(at(addr + 0x40), iov, 8);
+    uint32_t hdr[8] = { 0, 0, addr + 0x40, 1, 0, 0, 0, 0xeeeeeeeeu };
+    memcpy(at(addr), hdr, sizeof hdr);
+}
+
+TEST(i386_mmsg_calls_take_32_bit_entries_and_both_timespecs_and_socketcall_forms)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint32_t m = IMG + L_PAGE;
+    CHECK_EQ(sys(c, I386_socketpair, 1, 2, 0, m, 0, 0), 0);
+    int32_t sv[2];
+    memcpy(sv, at(m), 8);
+    memcpy(at(m + 0x300), "abcd", 4);
+    mmsg32(m + 0x100, m + 0x300, 4);
+    CHECK_EQ(sys(c, I386_sendmmsg, (uint32_t)sv[0], m + 0x100, 1, 0, 0, 0), 1);
+    CHECK_EQ(*(uint32_t *)at(m + 0x100 + 28), 4);
+    mmsg32(m + 0x100, m + 0x300, 4);
+    CHECK_EQ(sys(c, I386_sendmmsg, (uint32_t)sv[0], m + 0x100, 1, 0x80000000u, 0, 0), 1);
+    mmsg32(m + 0x100, m + 0x300, 4);
+    uint32_t sargs[4] = { (uint32_t)sv[0], m + 0x100, 1, 0 };
+    memcpy(at(m + 0x80), sargs, sizeof sargs);
+    CHECK_EQ(sys(c, I386_socketcall, 20, m + 0x80, 0, 0, 0, 0), 1);
+    uint32_t ts32[2] = { 0, 50000000 };
+    memcpy(at(m + 0x20), ts32, 8);
+    mmsg32(m + 0x100, m + 0x380, 16);
+    CHECK_EQ(sys(c, I386_recvmmsg, (uint32_t)sv[1], m + 0x100, 1, 0, m + 0x20, 0), 1);
+    CHECK_EQ(*(uint32_t *)at(m + 0x100 + 28), 4);
+    CHECK(*(uint32_t *)at(m + 0x24) > 0 && *(uint32_t *)at(m + 0x24) <= 50000000);
+    int64_t ts64[2] = { 0, 50000000 };
+    memcpy(at(m + 0x20), ts64, 16);
+    mmsg32(m + 0x100, m + 0x380, 16);
+    CHECK_EQ(sys(c, I386_recvmmsg_time64, (uint32_t)sv[1], m + 0x100, 1, 0, m + 0x20, 0), 1);
+    int64_t left;
+    memcpy(&left, at(m + 0x28), 8);
+    CHECK(left > 0 && left <= 50000000);
+    mmsg32(m + 0x100, m + 0x380, 16);
+    uint32_t rargs[5] = { (uint32_t)sv[1], m + 0x100, 1, 0x40, 0 };
+    memcpy(at(m + 0x80), rargs, sizeof rargs);
+    CHECK_EQ(sys(c, I386_socketcall, 19, m + 0x80, 0, 0, 0, 0), 1);
+    CHECK_EQ(sys(c, I386_socketcall, 19, m + 0x80, 0, 0, 0, 0), -L_EAGAIN);
+    uint32_t bad[2] = { 0, 1000000000u };
+    memcpy(at(m + 0x20), bad, 8);
+    CHECK_EQ(sys(c, I386_recvmmsg, (uint32_t)sv[1], m + 0x100, 1, 0, m + 0x20, 0), -L_EINVAL);
+}

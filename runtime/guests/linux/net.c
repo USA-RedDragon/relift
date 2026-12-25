@@ -381,6 +381,11 @@ static int64_t recv_one(int fd, int h, hio_msg *m, uint32_t flags)
         }
         m->data = base + done;
         m->len = total - done;
+        if (!total && hio_poll(h, L_POLLIN, 0) == 0) {
+            if (block)
+                continue;
+            return -L_EAGAIN;
+        }
         int64_t r = hio_recvmsg(h, m, (flags & ~(uint32_t)G_MSG_WAITALL) | G_MSG_DONTWAIT);
         if (r == -L_EAGAIN && block)
             continue;

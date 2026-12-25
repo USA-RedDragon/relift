@@ -592,6 +592,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_mprotect: id = NR_mprotect; break;
     case X64_mremap: id = NR_mremap; break;
     case X64_madvise: id = NR_madvise; break;
+    case X64_sendmmsg: id = NR_sendmmsg; break;
+    case X64_recvmmsg: id = NR_recvmmsg; break;
     case X64_timer_create: id = NR_timer_create; break;
     case X64_timer_settime: id = NR_timer_settime; break;
     case X64_timer_gettime: id = NR_timer_gettime; break;

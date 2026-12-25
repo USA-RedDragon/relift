@@ -556,7 +556,7 @@ static const uint8_t socketcall_args[] = {
     [I386_SYS_ACCEPT] = 3,      [I386_SYS_GETSOCKNAME] = 3, [I386_SYS_GETPEERNAME] = 3, [I386_SYS_SOCKETPAIR] = 4,
     [I386_SYS_SEND] = 4,        [I386_SYS_RECV] = 4,        [I386_SYS_SENDTO] = 6,    [I386_SYS_RECVFROM] = 6,
     [I386_SYS_SHUTDOWN] = 2,    [I386_SYS_SETSOCKOPT] = 5,  [I386_SYS_GETSOCKOPT] = 5, [I386_SYS_SENDMSG] = 3,
-    [I386_SYS_RECVMSG] = 3,     [I386_SYS_ACCEPT4] = 4,
+    [I386_SYS_RECVMSG] = 3,     [I386_SYS_ACCEPT4] = 4,     [I386_SYS_RECVMMSG] = 5,  [I386_SYS_SENDMMSG] = 4,
 };
 
 /** @brief socketcall(2): the call's 32-bit argument words are read from the guest block at args and passed to the call's own handler. */
@@ -589,6 +589,11 @@ static int64_t sys_socketcall(rl_ctx *c, uint8_t *mem, uint64_t call, uint64_t a
     case I386_SYS_GETSOCKOPT: id = NR_getsockopt; break;
     case I386_SYS_SENDMSG: id = NR_sendmsg; break;
     case I386_SYS_RECVMSG: id = NR_recvmsg; break;
+    case I386_SYS_RECVMMSG:
+        lx_ts32 = true;
+        id = NR_recvmmsg;
+        break;
+    case I386_SYS_SENDMMSG: id = NR_sendmmsg; break;
     default: id = NR_accept4; break;
     }
     return lx_dispatch(c, mem, id, b);
@@ -780,6 +785,12 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_mprotect: id = NR_mprotect; break;
     case I386_mremap: id = NR_mremap; break;
     case I386_madvise: id = NR_madvise; break;
+    case I386_sendmmsg: id = NR_sendmmsg; break;
+    case I386_recvmmsg:
+        lx_ts32 = true;
+        id = NR_recvmmsg;
+        break;
+    case I386_recvmmsg_time64: id = NR_recvmmsg; break;
     case I386_time: id = NR_lx_time; break;
     case I386_stime: id = NR_lx_stime; break;
     case I386_alarm: id = NR_lx_alarm; break;

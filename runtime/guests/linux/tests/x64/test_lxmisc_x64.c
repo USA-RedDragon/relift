@@ -137,3 +137,29 @@ TEST(x64_time_calls_reach_the_shared_handlers)
     CHECK_EQ(sys(c, X64_timer_delete, id, 0, 0, 0, 0, 0), 0);
     CHECK_EQ(sys(c, X64_timer_delete, id, 0, 0, 0, 0, 0), -L_EINVAL);
 }
+
+TEST(x64_sendmmsg_and_recvmmsg_reach_the_shared_handlers)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    const uint64_t m = IMG + L_PAGE;
+    CHECK_EQ(sys(c, X64_socketpair, 1, 2, 0, m, 0, 0), 0);
+    int32_t sv[2];
+    memcpy(sv, rl_mem_base() + m, 8);
+    memcpy(rl_mem_base() + m + 0x200, "abc", 3);
+    uint64_t iov[2] = { m + 0x200, 3 };
+    memcpy(rl_mem_base() + m + 0x100, iov, sizeof iov);
+    uint64_t hdr[8] = { 0, 0, m + 0x100, 1, 0, 0, 0, 0 };
+    memcpy(rl_mem_base() + m + 0x40, hdr, sizeof hdr);
+    CHECK_EQ(sys(c, X64_sendmmsg, (uint64_t)sv[0], m + 0x40, 1, 0, 0, 0), 1);
+    uint32_t len;
+    memcpy(&len, rl_mem_base() + m + 0x40 + 56, 4);
+    CHECK_EQ(len, 3);
+    iov[1] = 16;
+    memcpy(rl_mem_base() + m + 0x100, iov, sizeof iov);
+    memcpy(rl_mem_base() + m + 0x40, hdr, sizeof hdr);
+    CHECK_EQ(sys(c, X64_recvmmsg, (uint64_t)sv[1], m + 0x40, 4, 0x10000, 0, 0), 1);
+    memcpy(&len, rl_mem_base() + m + 0x40 + 56, 4);
+    CHECK_EQ(len, 3);
+    CHECK_EQ(sys(c, X64_recvmmsg, 999, m + 0x40, 1, 0, 0, 0), -L_EBADF);
+}
