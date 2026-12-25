@@ -5,8 +5,9 @@
  * memory mirrors, the CHR windows, the timer's period, reload and level 1
  * request with ZCLR, the stand-in frame schedule's VIP flags and level 4
  * request, HALT woken by the timer, the shadow stack of the sync point, a
- * stop that ends a HALT, and the sound unit reached through its mirrors and
- * run up to the tick of an access. Synthetic images only.
+ * stop that ends a HALT, the sound unit reached through its mirrors and run
+ * up to the tick of an access, and the sound unit's power-on state. Synthetic
+ * images only.
  */
 #include "vbrun.h"
 #include "runner.h"
@@ -150,5 +151,23 @@ TEST(vb_the_vsu_takes_byte_writes_through_its_mirrors_and_runs_by_the_tick)
     rl_vb_write(&h, 0x01000580u, 1, 1, 20u * VB_VSU_CLOCKS);
     CHECK_EQ(h.vsu.samples, 20u);
     CHECK(!h.vsu.ch[0].active);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_sound_unit_starts_from_its_power_on_state)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(h.vsu.latch_left, VB_VSU_SAMPLE_TICKS);
+    rl_vb_write(&h, 0x01000548u, 1, 0xF4, 0);
+    rl_vb_write(&h, 0x0100054Cu, 1, 0x07, 0);
+    rl_vb_write(&h, 0x01000544u, 1, 0xFF, 0);
+    rl_vb_write(&h, 0x01000550u, 1, 0xF0, 0);
+    rl_vb_write(&h, 0x01000540u, 1, 0x80, 0);
+    rl_vb_sound_sync(&h, VB_VSU_CLOCKS - VB_VSU_TICK_CLOCKS);
+    CHECK_EQ(h.vsu.samples, 1u);
+    CHECK_EQ(h.vsu.raw[0], 0u);
+    rl_vb_sound_sync(&h, 2u * VB_VSU_CLOCKS);
+    CHECK_EQ(h.vsu.raw[0], (63u * 29u) >> 4);
     rl_vb_free(&h);
 }

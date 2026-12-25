@@ -414,6 +414,7 @@ int rl_vb_init(rl_vb *h, const uint8_t *rom, size_t len)
     memset(h, 0, sizeof *h);
     if (len < 0x400u || len > VB_ROM_WINDOW || (len & (len - 1u)))
         return -1;
+    vb_vsu_reset(&h->vsu);
     h->mem = calloc(1, VB_WINDOW);
     if (!h->mem)
         goto fail;
