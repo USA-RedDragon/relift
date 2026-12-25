@@ -2899,3 +2899,218 @@ fn no_ios_build_links_the_code_generator() {
     }
     report("the code generator on iOS", broken);
 }
+
+/// Guest folders whose names are also host targets: for them only crate
+/// names (`relift_<name>`, `relift_<name>_*`) are needles, since the command
+/// packages for those hosts.
+const HOST_WORDS: &[&str] = &["android", "ios", "linux", "macos", "wasm", "windows"];
+
+/// The guest words each file under `relift/src` spells today, path
+/// included. A ceiling equals its count; moving a guest's stage out lowers
+/// it in the same change, and a file absent here spells none.
+const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
+    ("a64/fpcr.rs", 1),
+    ("a64/fpflags.rs", 1),
+    ("android.rs", 23),
+    ("android/java/DataActivity.java", 2),
+    ("android/java/DataPages.java", 4),
+    ("android/java/DataService.java", 1),
+    ("android/java/Drivers.java", 1),
+    ("android/java/GameData.java", 2),
+    ("android/java/SettingsFile.java", 9),
+    ("android/java/Ui.java", 3),
+    ("android/test/GameDataTest.java", 2),
+    ("appimage.rs", 35),
+    ("apple/portable.rs", 2),
+    ("build.rs", 121),
+    ("build/web.rs", 1),
+    ("cartridge.rs", 3),
+    ("cli.rs", 17),
+    ("coverage.rs", 1),
+    ("cpu.rs", 1),
+    ("ctr.rs", 45),
+    ("dev.rs", 2),
+    ("display_version.rs", 3),
+    ("game_settings.rs", 80),
+    ("game_settings/schema_tests.rs", 28),
+    ("gamedata.rs", 7),
+    ("gb.rs", 80),
+    ("gba.rs", 50),
+    ("gc.rs", 20),
+    ("gc/import.rs", 4),
+    ("gc/program.c", 23),
+    ("guest_settings.rs", 19),
+    ("guests.rs", 73),
+    ("handheld_patch.rs", 13),
+    ("hints.rs", 1),
+    ("hot.rs", 3),
+    ("icon.rs", 3),
+    ("identity.rs", 36),
+    ("import.rs", 21),
+    ("import/snapshot.rs", 5),
+    ("info.rs", 44),
+    ("ios.rs", 9),
+    ("kind.rs", 10),
+    ("layers.rs", 11),
+    ("lib.rs", 10),
+    ("library.rs", 13),
+    ("library/generate.rs", 8),
+    ("library/process.rs", 1),
+    ("linux.rs", 50),
+    ("macapp.rs", 10),
+    ("macos.rs", 7),
+    ("main.rs", 8),
+    ("menu_theme.rs", 3),
+    ("mods/alts.rs", 26),
+    ("mods/bundled.rs", 8),
+    ("mods/cache.rs", 7),
+    ("mods/check.rs", 48),
+    ("mods/cpus.rs", 2),
+    ("mods/guest.rs", 4),
+    ("mods/mod.rs", 2),
+    ("mods/preview.rs", 14),
+    ("mods/stage.rs", 4),
+    ("mods/user.rs", 3),
+    ("n64.rs", 54),
+    ("n64_picture.rs", 20),
+    ("nds.rs", 83),
+    ("parallel_rdp.rs", 4),
+    ("pgo.rs", 3),
+    ("projectfile.rs", 21),
+    ("prompts.rs", 6),
+    ("ps1.rs", 24),
+    ("ps1/disc.rs", 3),
+    ("ps3.rs", 34),
+    ("push.rs", 15),
+    ("report.rs", 54),
+    ("resources.rs", 12),
+    ("runtime_include_tests.rs", 32),
+    ("runtime_link.rs", 15),
+    ("runtime_pack.rs", 1),
+    ("settings.rs", 2),
+    ("sms.rs", 58),
+    ("switch/build.rs", 9),
+    ("switch/closed.rs", 13),
+    ("switch/diff.rs", 4),
+    ("switch/diff_ir.rs", 1),
+    ("switch/fonts.rs", 28),
+    ("switch/mod.rs", 3),
+    ("switch/nacp.rs", 5),
+    ("switch/native.rs", 12),
+    ("switch/nvndriver.rs", 20),
+    ("switch/prompts.rs", 13),
+    ("switch/shaders.rs", 48),
+    ("toolkit.rs", 2),
+    ("total.rs", 3),
+    ("ui/discovery.rs", 1),
+    ("wasm.rs", 13),
+    ("wasm_c.rs", 2),
+    ("wasm_command.rs", 5),
+    ("wasm_linux.rs", 2),
+    ("web_serve.rs", 2),
+    ("windows.rs", 11),
+    ("xlate.rs", 2),
+];
+
+fn guest_needles() -> (BTreeSet<String>, BTreeSet<String>) {
+    let mut words = BTreeSet::new();
+    let mut crates = BTreeSet::new();
+    for e in std::fs::read_dir(Path::new(ROOT).join("guests")).expect("guests/ is readable") {
+        let e = e.expect("a guests/ entry");
+        if !e.path().is_dir() {
+            continue;
+        }
+        let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+        if HOST_WORDS.contains(&name.as_str()) {
+            crates.insert(name);
+        } else {
+            words.insert(name);
+        }
+    }
+    (words, crates)
+}
+
+fn guest_words(text: &str, words: &BTreeSet<String>, crates: &BTreeSet<String>) -> usize {
+    let tokens: Vec<String> = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let mut n = tokens.iter().filter(|t| words.contains(t.as_str())).count();
+    n += tokens
+        .windows(2)
+        .filter(|w| w[0] == "relift" && crates.contains(w[1].as_str()))
+        .count();
+    n
+}
+
+fn files_below(dir: &Path, out: &mut Vec<PathBuf>) {
+    for e in std::fs::read_dir(dir).expect("a readable folder") {
+        let p = e.expect("a folder entry").path();
+        if p.is_dir() {
+            files_below(&p, out);
+        } else {
+            out.push(p);
+        }
+    }
+}
+
+/// `relift/src` names no guest: the command reaches a guest through its
+/// stage (`guests/<guest>/stage`) and the guest table, never by a module of
+/// its own. Counted per file by [`GUEST_WORD_CEILINGS`]; controls: a planted
+/// stage name and file name are found, a clean one is not.
+#[test]
+fn relift_src_names_no_guest() {
+    let (words, crates) = guest_needles();
+    assert!(
+        words.contains("ngp") && crates.contains("linux"),
+        "control: the guest folders were not read"
+    );
+    assert_eq!(
+        guest_words(
+            "src/ngp.rs use relift_ngp_stage::STAGE; relift_linux::x",
+            &words,
+            &crates
+        ),
+        3,
+        "control: planted guest words are not found"
+    );
+    assert_eq!(
+        guest_words("use relift_stage::Toolkit; linux_host()", &words, &crates),
+        0,
+        "control: a clean line is counted"
+    );
+    let src = Path::new(ROOT).join("relift/src");
+    let mut files = Vec::new();
+    files_below(&src, &mut files);
+    assert!(
+        files.len() >= 90,
+        "control: only {} files read",
+        files.len()
+    );
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for f in &files {
+        let rel = f
+            .strip_prefix(&src)
+            .expect("below relift/src")
+            .to_string_lossy()
+            .replace('\\', "/");
+        let text = std::fs::read(f).map(|b| String::from_utf8_lossy(&b).into_owned());
+        let n = guest_words(&rel, &words, &crates)
+            + text.map_or(0, |t| guest_words(&t, &words, &crates));
+        if n > 0 {
+            found.insert(rel, n);
+        }
+    }
+    let ceilings: BTreeMap<String, usize> = GUEST_WORD_CEILINGS
+        .iter()
+        .map(|(f, n)| ((*f).to_string(), *n))
+        .collect();
+    if found != ceilings {
+        let table: String = found
+            .iter()
+            .map(|(f, n)| format!("    ({f:?}, {n}),\n"))
+            .collect();
+        panic!("relift/src guest words differ from GUEST_WORD_CEILINGS; measured:\n{table}");
+    }
+}
