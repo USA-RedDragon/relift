@@ -25,7 +25,7 @@ bsd-syscalls	partial	310 311 528	On Windows hosts: no Unix sessions, no other pr
 bsd-syscalls	partial	515 516 544	The shared forms (UL_COMPARE_AND_WAIT_SHARED, UL_COMPARE_AND_WAIT64_SHARED) key on the address, not the memory object, so they wake only within this process; no priority inheritance or handoff to the lock owner; a blocked wait is not interrupted by a signal (EINTR).
 mach-traps	partial	12	Answers success and leaves the pages mapped.
 mach-traps	partial	35	Answers success and wakes no thread.
-mach-traps	partial	47	Only a send and receive to a kernel port (task, thread, host, clock, semaphore) is answered (mig.c); a message to a port a task receives on is MACH_SEND_INVALID_DEST.
+mach-traps	partial	31 32 47	Messages between ports work in full except: on arm64 a legacy-trap send is killed, as the Mac kills a binary built with a current SDK (it allows SDK 12 and older; the layer cannot tell the SDK); vector mach_msg2 answers MACH_SEND_INVALID_OPTIONS; a voucher with a disposition answers MACH_SEND_INVALID_VOUCHER; out-of-line memory is copied, not shared copy-on-write; sender and audit trailers carry this process's own identity.
 mach-traps	partial	59	Returns at once without yielding.
 mach-traps	partial	61	Returns at once; the option and the timeout are ignored.
 mach-traps	n/a	88	Exclaves control: only on hardware with exclaves, and a user program on an M2 cannot reach it.

@@ -635,9 +635,9 @@ This is the guest that takes `.wasm` inputs. A browser host for other guests is 
 
 #### Mach port rights and messages (large, split by operation)
 
-- Missing: the task's port name space keeps rights, user references, port sets and guards (`runtime/guests/macos/mach_space.c`), but the message path only serves selected task, thread, host, clock and semaphore replies: no message reaches a port a task receives on.
+- Missing: messages between a task's own ports work (`runtime/guests/macos/mach_msg.c`), but vector mach_msg2, vouchers with a disposition and copy-on-write out-of-line memory are not answered, and a legacy-trap send on arm64 is killed whatever SDK the binary was built with (the Mac allows SDK 12 and older).
 - Why: Mach-O applications and libraries that exchange messages between threads can get success without a usable receive right or fail at the first real send.
-- Where: `runtime/guests/macos/mig.c`, `runtime/guests/macos/mach_space.c` and the macOS layer tests.
+- Where: `runtime/guests/macos/mach_msg.c`, `runtime/guests/macos/mach_space.c` and the macOS layer tests.
 - Read first: the Mach trap and MIG coverage tables, then XNU's definitions for the specific rights operations.
 - Verify: compare native and lifted tests for allocate, insert, send, receive and release, including invalid destinations and right counts.
 

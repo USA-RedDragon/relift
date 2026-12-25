@@ -358,6 +358,10 @@ static const mac_trap mach_traps[] = {
     [28] = { "task_self_trap", mac_t_task_self },
     /* coverage: macos/mach-traps 29 */
     [29] = { "host_self_trap", mac_t_host_self },
+    /// coverage: macos/mach-traps 31
+    [31] = { "mach_msg_trap", mac_t_mach_msg },
+    /// coverage: macos/mach-traps 32
+    [32] = { "mach_msg_overwrite_trap", mac_t_mach_msg_overwrite },
     /* coverage: macos/mach-traps 33 */
     [33] = { "semaphore_signal_trap", t_sem_signal },
     /* coverage: macos/mach-traps 34 */
@@ -388,6 +392,8 @@ static const mac_trap mach_traps[] = {
     [61] = { "thread_switch", t_success },
     /// coverage: macos/mach-traps 76
     [76] = { "_kernelrpc_mach_port_type_trap", mac_t_port_type },
+    /// coverage: macos/mach-traps 77
+    [77] = { "_kernelrpc_mach_port_request_notification_trap", mac_t_port_request_notification },
     /* coverage: macos/mach-traps 89 */
     [89] = { "mach_timebase_info_trap", t_timebase_info },
 };

@@ -345,7 +345,7 @@ TEST(every_mach_trap_reaches_its_own_handler)
         CHECK(mac_mach_name(nr) != NULL);
         CHECK(strcmp(t->name, mac_mach_name(nr)) == 0);
     }
-    CHECK_EQ(answered, 33u);
+    CHECK_EQ(answered, 36u);
 }
 
 #ifndef _WIN32

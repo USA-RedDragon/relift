@@ -447,7 +447,7 @@ static uint64_t too_large(uint64_t buf, uint8_t *msg, uint32_t local, int32_t id
     return MACH_RCV_TOO_LARGE;
 }
 
-uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
+uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
     uint64_t buf = a[0], opt = a[1];

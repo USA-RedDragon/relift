@@ -656,16 +656,33 @@ static uint32_t service_info(req *q)
 /// coverage: macos/mig 3202 3225
 static uint32_t gone(req *q) { return fail(q, MIG_BAD_ID); }
 
-/** @brief mach_port_request_notification (3213) is checked as the server checks it, then not answered (MIG_BAD_ID)
- * and named: the space keeps no notification requests yet. */
+/**
+ * @brief mach_port_request_notification (3213): the notify send-once right in the port descriptor at 28, the name at
+ * 48, the notification id at 52 and the sync value at 56. The reply moves the send-once right the request replaced
+ * back in a port descriptor (name 0 when there was none), as the Mac's does; a failed request answers its return code
+ * and destroys the notify right.
+ */
+/// coverage: macos/mig 3213
 static uint32_t request_notification(req *q)
 {
     if (!complex_ok(q, 60))
         return fail(q, MIG_BAD_ARGUMENTS);
     if (q->b[39] != DESC_PORT || q->b[38] != MAC_MSGT_MOVE_SEND_ONCE)
         return fail(q, MIG_TYPE_ERROR);
-    rl_report_unknown(0x4d49470000000000ull ^ 3213u, "macos", "mach_port_request_notification is not answered (MIG_BAD_ID)");
-    return fail(q, MIG_BAD_ID);
+    mac_right prev, notify = q->r[0];
+    int32_t kr = mac_ipc_request_notification(rd32(q, 48), (int32_t)rd32(q, 52), rd32(q, 56), notify, &prev);
+    if (kr)
+        return fail(q, kr);
+    q->nr = 0;
+    uint32_t out = 0;
+    if (fits(q, 40))
+        out = mac_ipc_copyout(prev);
+    else
+        mac_ipc_right_drop(prev);
+    head(q, 40, true);
+    uint32_t w[4] = { 1, out, 0, (uint32_t)MAC_MSGT_MOVE_SEND_ONCE << 16 };
+    memcpy(q->b + HDR, w, sizeof w);
+    return 40;
 }
 
 typedef uint32_t handler(req *q);

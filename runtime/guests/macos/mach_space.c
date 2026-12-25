@@ -15,13 +15,43 @@
 #if defined(_WIN32)
 #include <windows.h>
 static SRWLOCK g_lock = SRWLOCK_INIT;
+static CONDITION_VARIABLE g_cond = CONDITION_VARIABLE_INIT;
 static void lock(void) { AcquireSRWLockExclusive(&g_lock); }
 static void unlock(void) { ReleaseSRWLockExclusive(&g_lock); }
+static void wake_all(void) { WakeAllConditionVariable(&g_cond); }
+static int64_t now_ns(void) { return (int64_t)GetTickCount64() * 1000000; }
+static void cond_wait(int64_t deadline)
+{
+    DWORD ms = INFINITE;
+    if (deadline >= 0) {
+        int64_t left = deadline - now_ns();
+        ms = left <= 0 ? 0 : (DWORD)((left + 999999) / 1000000);
+    }
+    SleepConditionVariableSRW(&g_cond, &g_lock, ms, 0);
+}
 #else
 #include <pthread.h>
+#include <time.h>
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_cond = PTHREAD_COND_INITIALIZER;
 static void lock(void) { pthread_mutex_lock(&g_lock); }
 static void unlock(void) { pthread_mutex_unlock(&g_lock); }
+static void wake_all(void) { pthread_cond_broadcast(&g_cond); }
+static int64_t now_ns(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_REALTIME, &t);
+    return (int64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+static void cond_wait(int64_t deadline)
+{
+    if (deadline < 0) {
+        pthread_cond_wait(&g_cond, &g_lock);
+        return;
+    }
+    struct timespec t = { (time_t)(deadline / 1000000000), (long)(deadline % 1000000000) };
+    pthread_cond_timedwait(&g_cond, &g_lock, &t);
+}
 #endif
 
 enum {
@@ -30,7 +60,27 @@ enum {
     TYPE_PORT_RIGHTS = TYPE_SEND_RIGHTS | MAC_TYPE_RECEIVE,
     QLIMIT_DEFAULT = 5,
     QLIMIT_MAX = 1024,
+    NOTIFY_SEND_POSSIBLE = 66,
+    NOTIFY_PORT_DELETED = 65,
+    NOTIFY_PORT_DESTROYED = 69,
+    NOTIFY_NO_SENDERS = 70,
     NOTIFY_SEND_ONCE = 71,
+    NOTIFY_DEAD_NAME = 72,
+    SEND_INVALID_DEST = 0x10000003,
+    SEND_TIMED_OUT = 0x10000004,
+    SEND_INVALID_REPLY = 0x10000009,
+    SEND_INVALID_RIGHT = 0x1000000a,
+    SEND_INVALID_MEMORY = 0x1000000c,
+    SEND_INVALID_OPTIONS = 0x10000013,
+    RCV_INVALID_NAME = 0x10004002,
+    RCV_TIMED_OUT = 0x10004003,
+    RCV_TOO_LARGE = 0x10004004,
+    RCV_PORT_CHANGED = 0x10004006,
+    OPT_RCV_LARGE = 0x4,
+    OPT_RCV_GUARDED_DESC = 0x1000,
+    GUARD_IMMOVABLE_RECEIVE = 1,
+    GUARD_UNGUARDED_ON_SEND = 2,
+    QLIMIT_KERNEL = 65534,
     MSGT_PORT_RECEIVE = 16,
     MSGT_PORT_SEND = 17,
     MSGT_PORT_SEND_ONCE = 18,
@@ -80,14 +130,16 @@ enum {
     COUNT_INFO_EXT = 17,
 };
 
-/** @brief A message queued on a port: the header as the receiver sees it, the rights it carries. */
+/** @brief A message queued on a port: the destination right it came with (the port and 17 or 18), the message and the
+ * rights it carries (mach_ipc.h), whether the kernel sent it, and its place in the order every message was queued in
+ * (a port set hands out the oldest first). */
 typedef struct kmsg {
     struct kmsg *next;
+    uint64_t stamp;
     uint32_t dest;
     uint32_t dest_type;
-    uint32_t size;
     bool kernel;
-    uint8_t *bytes;
+    mac_msg m;
 } kmsg;
 
 typedef struct port {
@@ -115,7 +167,19 @@ typedef struct port {
     kmsg *head;
     kmsg *tail;
     uint32_t next_free;
+    uint32_t pdrequest;
+    uint32_t nsrequest;
 } port;
+
+/** @brief A dead-name or send-possible request: the name it is on, the port the name denotes, the port the send-once
+ * right it holds goes to, and for a send-possible one whether it was asked and is armed. */
+typedef struct request {
+    uint32_t port;
+    uint32_t name;
+    uint32_t notify;
+    bool sp;
+    bool armed;
+} request;
 
 typedef struct entry {
     uint32_t bits;
@@ -138,6 +202,10 @@ static uint32_t g_np, g_pfree;
 static link *g_links;
 static uint32_t g_nlinks, g_caplinks;
 static uint32_t g_special_reply;
+static request *g_req;
+static uint32_t g_nreq, g_capreq;
+static uint64_t g_stamp;
+static uint32_t g_waiters;
 
 #define UREFS(b) ((b) & 0xffffu)
 #define TYPE(b) ((b) & TYPE_MASK)
@@ -208,11 +276,14 @@ static int32_t entry_at_name(uint32_t name, uint32_t *idx)
 }
 
 static void port_release(uint32_t i);
+static void port_deleted(uint32_t pi, uint32_t name);
 
 static void free_entry(uint32_t i)
 {
     entry *e = &g_e[i];
     uint32_t obj = e->obj;
+    if (obj && (e->bits & TYPE_PORT_RIGHTS))
+        port_deleted(obj - 1, NAME(i, e->gen));
     e->bits = 0;
     e->obj = 0;
     e->pinned = false;
@@ -335,56 +406,201 @@ static uint32_t unlink_where(uint32_t p, uint32_t s, uint32_t keep)
     return n;
 }
 
-static void enqueue(uint32_t pi, kmsg *m)
+static void enqueue(uint32_t pi, kmsg *k)
 {
     port *p = &g_p[pi];
-    m->next = NULL;
+    k->next = NULL;
+    k->stamp = ++g_stamp;
     if (p->tail)
-        p->tail->next = m;
+        p->tail->next = k;
     else
-        p->head = m;
-    p->tail = m;
+        p->head = k;
+    p->tail = k;
     p->msgcount++;
+    wake_all();
 }
 
 static void port_destroy(uint32_t pi);
+static void right_destroy(uint32_t pi, uint32_t type);
 
-static void release_send_once(uint32_t pi)
+static void msg_free(mac_msg *m)
 {
-    port *p = &g_p[pi];
-    if (p->active && p->in_space && p->ko == MAC_KO_NONE) {
-        kmsg *m = calloc(1, sizeof *m);
-        uint8_t *b = calloc(1, 24);
-        if (m && b) {
-            uint32_t h[6] = { MSGT_PORT_SEND_ONCE << 8, 24, 0, 0, 0, NOTIFY_SEND_ONCE };
-            memcpy(b, h, sizeof h);
-            m->dest = pi;
-            m->dest_type = MSGT_PORT_SEND_ONCE;
-            m->size = 24;
-            m->kernel = true;
-            m->bytes = b;
-            enqueue(pi, m);
-            return;
-        }
-        free(m);
-        free(b);
+    for (uint32_t i = 0; m->desc && i < m->ndesc; i++) {
+        free(m->desc[i].data);
+        free(m->desc[i].names);
+        free(m->desc[i].rights);
     }
-    if (p->sorights)
-        p->sorights--;
+    free(m->desc);
+    free(m->body);
+    memset(m, 0, sizeof *m);
+}
+
+void mac_msg_release(mac_msg *m) { msg_free(m); }
+
+/** @brief Destroys the rights a message carries besides its destination: the reply right and every descriptor's. */
+static void msg_drop_rights(mac_msg *m)
+{
+    right_destroy(m->reply.port, m->reply.type);
+    m->reply.port = 0;
+    for (uint32_t i = 0; m->desc && i < m->ndesc; i++) {
+        mac_kdesc *d = &m->desc[i];
+        if (d->type == MAC_DESC_PORT || d->type == MAC_DESC_GUARDED) {
+            right_destroy(d->right.port, d->right.type);
+            d->right.port = 0;
+        } else if (d->type == MAC_DESC_OOL_PORTS && d->rights) {
+            for (uint32_t j = 0; j < d->count; j++)
+                right_destroy(d->rights[j].port, d->rights[j].type);
+            free(d->rights);
+            d->rights = NULL;
+        }
+    }
+}
+
+/** @brief Gives up a send-once right without a message, as ipc_port_release_sonce does. */
+static void sonce_drop(uint32_t pi)
+{
+    if (g_p[pi].sorights)
+        g_p[pi].sorights--;
     port_release(pi);
 }
 
-static void kmsg_destroy(kmsg *m)
+/** @brief A kernel message to the send-once right so (which it consumes): id, and a word after the NDR record when
+ * one is given, as mach_notify_* builds them; to a dead port it goes nowhere. */
+static void notify_send(uint32_t so, int32_t id, bool has_word, uint32_t word)
 {
-    if (m->dest_type == MSGT_PORT_SEND_ONCE)
-        release_send_once(m->dest);
-    else {
-        if (g_p[m->dest].srights)
-            g_p[m->dest].srights--;
-        port_release(m->dest);
+    if (!g_p[so].active) {
+        sonce_drop(so);
+        return;
     }
-    free(m->bytes);
-    free(m);
+    kmsg *k = calloc(1, sizeof *k);
+    uint8_t *body = has_word ? malloc(12) : NULL;
+    if (!k || (has_word && !body)) {
+        free(k);
+        free(body);
+        sonce_drop(so);
+        return;
+    }
+    if (has_word) {
+        uint32_t w[3] = { 0, 1, word };
+        memcpy(body, w, sizeof w);
+    }
+    k->dest = so;
+    k->dest_type = MSGT_PORT_SEND_ONCE;
+    k->kernel = true;
+    k->m.size = has_word ? 36 : 24;
+    k->m.id = id;
+    k->m.body = body;
+    k->m.blen = has_word ? 12 : 0;
+    enqueue(so, k);
+}
+
+/** @brief Destroys a send-once right: its port gets a send-once notification (71) unless it is dead or the
+ * kernel's. */
+static void release_send_once(uint32_t pi)
+{
+    port *p = &g_p[pi];
+    if (p->active && p->ko == MAC_KO_NONE && p->msgcount < QLIMIT_KERNEL)
+        notify_send(pi, NOTIFY_SEND_ONCE, false, 0);
+    else
+        sonce_drop(pi);
+}
+
+/** @brief One send right to pi fewer: when it was the last, an armed no-senders request fires with the make-send
+ * count. */
+static void srights_drop(uint32_t pi)
+{
+    port *p = &g_p[pi];
+    if (p->srights && --p->srights == 0 && p->nsrequest && p->active) {
+        uint32_t n = p->nsrequest;
+        p->nsrequest = 0;
+        notify_send(n, NOTIFY_NO_SENDERS, true, p->mscount);
+    }
+}
+
+static void release_send(uint32_t pi)
+{
+    srights_drop(pi);
+    port_release(pi);
+}
+
+static void kmsg_destroy(kmsg *k)
+{
+    if (k->dest_type == MSGT_PORT_SEND_ONCE)
+        release_send_once(k->dest);
+    else
+        release_send(k->dest);
+    msg_drop_rights(&k->m);
+    msg_free(&k->m);
+    free(k);
+}
+
+static bool req_take(uint32_t pi, uint32_t name, request *out)
+{
+    for (uint32_t i = 0; i < g_nreq; i++) {
+        if (g_req[i].port != pi || g_req[i].name != name)
+            continue;
+        *out = g_req[i];
+        memmove(&g_req[i], &g_req[i + 1], (g_nreq - i - 1) * sizeof *g_req);
+        g_nreq--;
+        return true;
+    }
+    return false;
+}
+
+static void port_deleted(uint32_t pi, uint32_t name)
+{
+    request r;
+    if (req_take(pi, name, &r))
+        notify_send(r.notify, NOTIFY_PORT_DELETED, true, name);
+}
+
+/** @brief The dead-name notifications of a port that died (ipc_port_dnnotify): every request on it adds a user
+ * reference to its name, now a dead name, and tells its port the name. */
+static void dnnotify(uint32_t pi)
+{
+    for (uint32_t i = 0; i < g_nreq;) {
+        if (g_req[i].port != pi) {
+            i++;
+            continue;
+        }
+        request r = g_req[i];
+        memmove(&g_req[i], &g_req[i + 1], (g_nreq - i - 1) * sizeof *g_req);
+        g_nreq--;
+        uint32_t idx = r.name >> 8;
+        if (idx && idx < g_ne && g_e[idx].gen == (r.name & 0xff) && (g_e[idx].bits & MAC_TYPE_DEAD_NAME) &&
+            UREFS(g_e[idx].bits) < MAC_UREFS_MAX)
+            g_e[idx].bits++;
+        notify_send(r.notify, NOTIFY_DEAD_NAME, true, r.name);
+    }
+}
+
+/** @brief Fires the armed send-possible requests on pi, as a receive from it does (ipc_port_spnotify). */
+static void spnotify(uint32_t pi)
+{
+    for (uint32_t i = 0; i < g_nreq;) {
+        if (g_req[i].port != pi || !g_req[i].armed) {
+            i++;
+            continue;
+        }
+        request r = g_req[i];
+        memmove(&g_req[i], &g_req[i + 1], (g_nreq - i - 1) * sizeof *g_req);
+        g_nreq--;
+        notify_send(r.notify, NOTIFY_SEND_POSSIBLE, true, r.name);
+    }
+}
+
+static bool req_add(request r)
+{
+    if (g_nreq == g_capreq) {
+        uint32_t n = g_capreq ? g_capreq * 2 : 16;
+        request *q = realloc(g_req, n * sizeof *q);
+        if (!q)
+            return false;
+        g_req = q;
+        g_capreq = n;
+    }
+    g_req[g_nreq++] = r;
+    return true;
 }
 
 static void kill_rights(uint32_t pi)
@@ -403,9 +619,64 @@ static void kill_rights(uint32_t pi)
         g_p[pi].sname = 0;
 }
 
+/** @brief Whether destroying pi's receive right sends it to a port-destroyed request instead. */
+static bool pd_pending(uint32_t pi)
+{
+    port *p = &g_p[pi];
+    return p->active && p->pdrequest && !p->special_reply && g_p[p->pdrequest].active;
+}
+
+/**
+ * @brief A receive right that would be destroyed goes to the port-destroyed request instead (mach_notify_port_destroyed):
+ * the port leaves the space as a receive right in flight does, keeping its messages and send rights, and the
+ * notification (69) carries it.
+ */
+static void pd_notify(uint32_t pi)
+{
+    port *p = &g_p[pi];
+    uint32_t n = p->pdrequest;
+    p->pdrequest = 0;
+    p->in_space = false;
+    p->rname = 0;
+    p->guarded = false;
+    p->strict = false;
+    p->context = 0;
+    p->mscount = 0;
+    unlink_where(pi, 0, 0);
+    kmsg *k = calloc(1, sizeof *k);
+    mac_kdesc *d = calloc(1, sizeof *d);
+    if (!k || !d) {
+        free(k);
+        free(d);
+        sonce_drop(n);
+        return;
+    }
+    p->refs++;
+    d->type = MAC_DESC_PORT;
+    d->right.port = pi;
+    d->right.type = MSGT_PORT_RECEIVE;
+    k->dest = n;
+    k->dest_type = MSGT_PORT_SEND_ONCE;
+    k->kernel = true;
+    k->m.bits = 0x80000000u;
+    k->m.size = 40;
+    k->m.id = NOTIFY_PORT_DESTROYED;
+    k->m.ndesc = 1;
+    k->m.desc = d;
+    enqueue(n, k);
+}
+
 static void port_destroy(uint32_t pi)
 {
     port *p = &g_p[pi];
+    if (!p->active)
+        return;
+    if (pd_pending(pi)) {
+        pd_notify(pi);
+        return;
+    }
+    uint32_t pd = p->pdrequest, ns = p->nsrequest;
+    p->pdrequest = p->nsrequest = 0;
     p->active = false;
     p->in_space = false;
     p->rname = 0;
@@ -423,6 +694,12 @@ static void port_destroy(uint32_t pi)
         p = &g_p[pi];
     }
     kill_rights(pi);
+    if (pd)
+        sonce_drop(pd);
+    if (ns)
+        release_send_once(ns);
+    dnnotify(pi);
+    wake_all();
     port_release(pi);
 }
 
@@ -431,14 +708,7 @@ static void pset_destroy(uint32_t pi)
     unlink_where(0, pi, 0);
     g_p[pi].active = false;
     check_free(pi);
-}
-
-static void release_send(uint32_t pi)
-{
-    port *p = &g_p[pi];
-    if (p->srights)
-        p->srights--;
-    port_release(pi);
+    wake_all();
 }
 
 static uint32_t g_fatal;
@@ -498,9 +768,8 @@ static int32_t dealloc_locked(uint32_t name, uint32_t idx)
         if (UREFS(bits) == 1) {
             if (e->pinned)
                 return MAC_KERN_INVALID_CAPABILITY;
-            if (g_p[pi].srights)
-                g_p[pi].srights--;
             e->bits = MAC_TYPE_RECEIVE;
+            srights_drop(pi);
         } else if (UREFS(bits) < MAC_UREFS_MAX) {
             e->bits = bits - 1;
         }
@@ -514,6 +783,13 @@ static int32_t dealloc_locked(uint32_t name, uint32_t idx)
 static int32_t receive_gone(uint32_t idx, uint32_t pi)
 {
     entry *e = &g_e[idx];
+    if ((e->bits & MAC_TYPE_SEND) && pd_pending(pi)) {
+        e->bits &= ~(uint32_t)MAC_TYPE_RECEIVE;
+        e->ex_receive = true;
+        g_p[pi].sname = NAME(idx, e->gen);
+        port_destroy(pi);
+        return MAC_KERN_SUCCESS;
+    }
     if (e->bits & MAC_TYPE_SEND) {
         e->bits = MAC_TYPE_DEAD_NAME | UREFS(e->bits);
         e->ex_receive = true;
@@ -611,9 +887,8 @@ static int32_t delta_locked(uint32_t idx, uint32_t right, int32_t delta)
             if (e->pinned)
                 return MAC_KERN_INVALID_CAPABILITY;
             if (bits & MAC_TYPE_RECEIVE) {
-                if (g_p[pi].srights)
-                    g_p[pi].srights--;
                 e->bits = MAC_TYPE_RECEIVE;
+                srights_drop(pi);
             } else {
                 g_p[pi].sname = 0;
                 release_send(take_naked(idx));
@@ -665,7 +940,7 @@ static void clear_all(void)
         kmsg *m = g_p[i].head;
         while (m) {
             kmsg *n = m->next;
-            free(m->bytes);
+            msg_free(&m->m);
             free(m);
             m = n;
         }
@@ -673,10 +948,13 @@ static void clear_all(void)
     free(g_e);
     free(g_p);
     free(g_links);
+    free(g_req);
     g_e = NULL;
     g_p = NULL;
     g_links = NULL;
-    g_ne = g_efree = g_np = g_pfree = g_nlinks = g_caplinks = g_special_reply = 0;
+    g_req = NULL;
+    g_ne = g_efree = g_np = g_pfree = g_nlinks = g_caplinks = g_special_reply = g_nreq = g_capreq = 0;
+    g_stamp = 0;
 }
 
 void mac_ipc_reset(void)
@@ -905,8 +1183,12 @@ int32_t mac_ipc_destroy(uint32_t name)
         return finish(MAC_KERN_INVALID_CAPABILITY);
     if (type & MAC_TYPE_SEND) {
         g_p[pi].sname = 0;
-        if (g_p[pi].srights)
-            g_p[pi].srights--;
+        if (type & MAC_TYPE_RECEIVE) {
+            if (g_p[pi].srights)
+                g_p[pi].srights--;
+        } else {
+            srights_drop(pi);
+        }
     }
     pi = take_naked(idx);
     if (type & MAC_TYPE_SEND_ONCE) {
@@ -1433,6 +1715,8 @@ static void status(const port *p, mac_port_status *s)
     s->mscount = p->mscount;
     s->sorights = p->sorights;
     s->srights = p->srights > 0;
+    s->pdrequest = p->pdrequest != 0;
+    s->nsrequest = p->nsrequest != 0;
     if (p->impdonation) {
         s->flags |= STATUS_IMP_DONATION;
         if (p->tempowner)
@@ -1803,11 +2087,12 @@ int32_t mac_ipc_peek(uint32_t name, uint32_t *seqno, mac_ipc_peeked *out)
     const kmsg *m = p->head;
     for (uint32_t k = want - p->seqno; k; k--)
         m = m->next;
-    int32_t id = 0;
-    memcpy(&id, m->bytes + 20, 4);
+    uint32_t inflate = 0;
+    for (uint32_t i = 0; i < m->m.ndesc; i++)
+        inflate += m->m.desc[i].type == MAC_DESC_PORT ? 4 : 0;
     *seqno = want;
-    out->size = m->size;
-    out->id = id;
+    out->size = m->m.size + inflate;
+    out->id = m->m.id;
     out->kernel = m->kernel;
     return finish(MAC_KERN_SUCCESS);
 }
@@ -1859,19 +2144,528 @@ int32_t mac_ipc_copyout_name(mac_right r, uint32_t name)
     return finish(kr);
 }
 
+static uint32_t copyout_locked(uint32_t pi, uint32_t type)
+{
+    if (pi == 0 || pi == PORT_DEAD)
+        return pi;
+    port *p = &g_p[pi];
+    uint32_t name = type == MSGT_PORT_SEND_ONCE ? 0 : (p->in_space ? p->rname : p->sname);
+    if (!name && !new_entry(&name))
+        name = 0;
+    if (!name || copyout_name_locked(pi, type, name)) {
+        right_destroy(pi, type);
+        name = PORT_DEAD;
+    }
+    return name;
+}
+
 uint32_t mac_ipc_copyout(mac_right r)
 {
     if (r.port == 0 || r.port == PORT_DEAD)
         return r.port;
     lock();
-    port *p = &g_p[r.port];
-    uint32_t name = r.type == MSGT_PORT_SEND_ONCE ? 0 : (p->in_space ? p->rname : p->sname);
-    if (!name && !new_entry(&name))
-        name = 0;
-    if (!name || copyout_name_locked(r.port, r.type, name)) {
-        right_destroy(r.port, r.type);
-        name = PORT_DEAD;
-    }
+    uint32_t name = copyout_locked(r.port, r.type);
     unlock();
     return name;
+}
+
+/** @brief Whether the entry bits hold the right a reply disposition takes (ipc_right_copyin_check_reply). */
+static bool reply_ok(uint32_t bits, uint32_t disp)
+{
+    switch (disp) {
+    case MAC_MSGT_MAKE_SEND:
+    case MAC_MSGT_MAKE_SEND_ONCE:
+        return (bits & MAC_TYPE_RECEIVE) != 0;
+    case MAC_MSGT_MOVE_SEND_ONCE:
+        return (bits & MAC_TYPE_SEND_ONCE) != 0;
+    default:
+        return (bits & MAC_TYPE_SEND) != 0;
+    }
+}
+
+static void desc_rights_drop(mac_msg *m, uint32_t upto)
+{
+    for (uint32_t i = 0; i < upto; i++) {
+        mac_kdesc *d = &m->desc[i];
+        if (d->type == MAC_DESC_PORT || d->type == MAC_DESC_GUARDED) {
+            right_destroy(d->right.port, d->right.type);
+            d->right.port = 0;
+        } else if (d->type == MAC_DESC_OOL_PORTS && d->rights) {
+            for (uint32_t j = 0; j < d->count; j++)
+                right_destroy(d->rights[j].port, d->rights[j].type);
+            free(d->rights);
+            d->rights = NULL;
+        }
+    }
+}
+
+static void dest_drop(uint32_t pi, uint32_t type)
+{
+    if (type == MSGT_PORT_SEND_ONCE)
+        release_send_once(pi);
+    else
+        release_send(pi);
+}
+
+/** @brief A descriptor port right taken for the message: 0 or the mach_msg error. */
+static uint32_t desc_copyin(uint32_t name, uint32_t disp, mac_right *r)
+{
+    r->type = copyin_type(disp);
+    if (!VALID(name)) {
+        r->port = name;
+        return 0;
+    }
+    uint32_t pi = 0;
+    if (disp < MAC_MSGT_MOVE_RECEIVE || disp > MAC_MSGT_MAKE_SEND_ONCE || copyin_locked(name, disp, &pi))
+        return SEND_INVALID_RIGHT;
+    r->port = pi;
+    return 0;
+}
+
+/** @brief A guarded port descriptor's receive right: the guard must be what the sender says it is, else the Mac's
+ * kGUARD_EXC_INCORRECT_GUARD ends the process. */
+static uint32_t guarded_copyin(mac_kdesc *d)
+{
+    d->right.type = MSGT_PORT_RECEIVE;
+    if (!VALID(d->name)) {
+        d->right.port = d->name;
+        return 0;
+    }
+    entry *e = lookup(d->name, NULL);
+    if (!e || !(e->bits & MAC_TYPE_RECEIVE))
+        return SEND_INVALID_RIGHT;
+    port *p = &g_p[e->obj - 1];
+    bool ok = ((d->flags & GUARD_UNGUARDED_ON_SEND) && !p->guarded && !d->context) || (p->guarded && p->context == d->context);
+    if (!ok) {
+        guard_fatal();
+        return SEND_INVALID_RIGHT;
+    }
+    uint32_t pi = 0;
+    if (copyin_locked(d->name, MAC_MSGT_MOVE_RECEIVE, &pi))
+        return SEND_INVALID_RIGHT;
+    d->right.port = pi;
+    d->flags |= GUARD_UNGUARDED_ON_SEND;
+    return 0;
+}
+
+static uint32_t body_copyin(mac_msg *m, uint32_t dest, bool *circular)
+{
+    for (uint32_t i = 0; i < m->ndesc; i++) {
+        mac_kdesc *d = &m->desc[i];
+        uint32_t mr = 0;
+        switch (d->type) {
+        case MAC_DESC_PORT:
+            mr = desc_copyin(d->name, d->disp, &d->right);
+            if (!mr && d->right.type == MSGT_PORT_RECEIVE && d->right.port == dest)
+                *circular = true;
+            break;
+        case MAC_DESC_GUARDED:
+            mr = guarded_copyin(d);
+            if (!mr && d->right.port == dest)
+                *circular = true;
+            break;
+        case MAC_DESC_OOL_PORTS:
+            if (d->bad) {
+                mr = SEND_INVALID_MEMORY;
+                break;
+            }
+            d->rights = calloc(d->count ? d->count : 1, sizeof *d->rights);
+            if (!d->rights) {
+                mr = SEND_INVALID_MEMORY;
+                break;
+            }
+            for (uint32_t j = 0; j < d->count && !mr; j++) {
+                mr = desc_copyin(d->names[j], d->disp, &d->rights[j]);
+                if (mr) {
+                    for (uint32_t k = 0; k < j; k++)
+                        right_destroy(d->rights[k].port, d->rights[k].type);
+                    free(d->rights);
+                    d->rights = NULL;
+                } else if (d->rights[j].type == MSGT_PORT_RECEIVE && d->rights[j].port == dest) {
+                    *circular = true;
+                }
+            }
+            break;
+        default:
+            if (d->bad)
+                mr = SEND_INVALID_MEMORY;
+            break;
+        }
+        if (mr) {
+            desc_rights_drop(m, i);
+            return mr;
+        }
+    }
+    return 0;
+}
+
+/** @brief The rights of a message whose send failed go back into the space as a pseudo-receive puts them
+ * (ipc_kmsg_copyout_pseudo): the destination as a port, not turned round. */
+static void pseudo_locked(mac_msg *m, uint32_t dest, uint32_t dtype)
+{
+    uint32_t rtype = m->reply.type;
+    m->remote = copyout_locked(dest, dtype);
+    m->local = copyout_locked(m->reply.port, rtype);
+    m->reply.port = 0;
+    m->bits = (m->bits & ~0x1f1fu) | dtype | (m->bits >> 8 & 0x1f ? rtype << 8 : 0);
+    for (uint32_t i = 0; i < m->ndesc; i++) {
+        mac_kdesc *d = &m->desc[i];
+        if (d->type == MAC_DESC_PORT || d->type == MAC_DESC_GUARDED) {
+            d->name = copyout_locked(d->right.port, d->right.type);
+            d->disp = (uint8_t)d->right.type;
+            d->right.port = 0;
+            if (d->type == MAC_DESC_GUARDED)
+                d->flags &= (uint16_t)~GUARD_UNGUARDED_ON_SEND;
+        } else if (d->type == MAC_DESC_OOL_PORTS && d->rights) {
+            for (uint32_t j = 0; j < d->count; j++)
+                d->names[j] = copyout_locked(d->rights[j].port, d->rights[j].type);
+            d->disp = (uint8_t)copyin_type(d->disp);
+            free(d->rights);
+            d->rights = NULL;
+        }
+    }
+}
+
+static bool full(const port *p, uint32_t dtype)
+{
+    return dtype == MSGT_PORT_SEND_ONCE ? p->msgcount >= QLIMIT_KERNEL : p->msgcount >= p->qlimit;
+}
+
+static void sp_arm(uint32_t pi, uint32_t name)
+{
+    for (uint32_t i = 0; i < g_nreq; i++)
+        if (g_req[i].port == pi && g_req[i].name == name && g_req[i].sp)
+            g_req[i].armed = true;
+}
+
+uint32_t mac_ipc_msg_send(mac_msg *m, uint32_t flags, int64_t timeout_ns)
+{
+    lock();
+    if (!ready())
+        return finish(SEND_INVALID_DEST);
+    uint32_t ddisp = m->bits & 0x1f, rdisp = m->bits >> 8 & 0x1f;
+    entry *de = lookup(m->remote, NULL);
+    if (!de || !(de->bits & TYPE_PORT_RIGHTS))
+        return finish(SEND_INVALID_DEST);
+    bool rvalid = VALID(m->local), same = rvalid && m->local == m->remote;
+    if (rvalid) {
+        entry *re = lookup(m->local, NULL);
+        if (!re || !(re->bits & TYPE_PORT_RIGHTS) || !reply_ok(re->bits, rdisp))
+            return finish(SEND_INVALID_REPLY);
+    }
+    m->reply.port = rvalid ? 0 : m->local;
+    m->reply.type = rdisp ? copyin_type(rdisp) : 0;
+    uint32_t dest = 0, rpi = 0;
+    bool joint = same && ddisp != MAC_MSGT_MAKE_SEND && ddisp != MAC_MSGT_MAKE_SEND_ONCE && rdisp != MAC_MSGT_MAKE_SEND &&
+                 rdisp != MAC_MSGT_MAKE_SEND_ONCE;
+    if (joint && copyin_locked(m->local, MAC_MSGT_COPY_SEND, &rpi))
+        return finish(SEND_INVALID_REPLY);
+    if (copyin_locked(m->remote, ddisp, &dest)) {
+        if (joint)
+            right_destroy(rpi, MSGT_PORT_SEND);
+        return finish(SEND_INVALID_DEST);
+    }
+    uint32_t dtype = copyin_type(ddisp);
+    if (rvalid) {
+        if (!joint && copyin_locked(m->local, rdisp, &rpi))
+            rpi = PORT_DEAD;
+        m->reply.port = rpi;
+    }
+    if (flags & MAC_SEND_FLAG_KOBJECT_CALL) {
+        dest_drop(dest, dtype);
+        right_destroy(m->reply.port, m->reply.type);
+        guard_fatal();
+        return finish(SEND_INVALID_OPTIONS);
+    }
+    bool circular = false;
+    uint32_t mr = body_copyin(m, dest, &circular);
+    if (mr) {
+        dest_drop(dest, dtype);
+        right_destroy(m->reply.port, m->reply.type);
+        m->reply.port = 0;
+        return finish(mr);
+    }
+    if (circular) {
+        dest_drop(dest, dtype);
+        msg_drop_rights(m);
+        return finish(0);
+    }
+    int64_t deadline = timeout_ns < 0 ? -1 : now_ns() + timeout_ns;
+    for (;;) {
+        port *p = &g_p[dest];
+        if (!p->active || !full(p, dtype))
+            break;
+        if (flags & MAC_SEND_FLAG_NOTIFY)
+            sp_arm(dest, m->remote);
+        if ((flags & MAC_SEND_FLAG_TIMEOUT) && (timeout_ns == 0 || now_ns() >= deadline)) {
+            pseudo_locked(m, dest, dtype);
+            return finish(SEND_TIMED_OUT);
+        }
+        g_waiters++;
+        cond_wait((flags & MAC_SEND_FLAG_TIMEOUT) ? deadline : -1);
+        g_waiters--;
+    }
+    if (!g_p[dest].active) {
+        dest_drop(dest, dtype);
+        msg_drop_rights(m);
+        return finish(0);
+    }
+    kmsg *k = calloc(1, sizeof *k);
+    if (!k) {
+        pseudo_locked(m, dest, dtype);
+        return finish(SEND_TIMED_OUT);
+    }
+    k->dest = dest;
+    k->dest_type = dtype;
+    k->m = *m;
+    memset(m, 0, sizeof *m);
+    enqueue(dest, k);
+    return finish(0);
+}
+
+/** @brief The oldest message on port pi, or on any member of port set pi; *from is the port it is on. */
+static kmsg *pick(bool set, uint32_t obj, uint32_t *from)
+{
+    if (!set) {
+        *from = obj;
+        return g_p[obj].head;
+    }
+    kmsg *best = NULL;
+    for (uint32_t i = 0; i < g_nlinks; i++) {
+        if (g_links[i].pset != obj)
+            continue;
+        kmsg *k = g_p[g_links[i].port].head;
+        if (k && (!best || k->stamp < best->stamp)) {
+            best = k;
+            *from = g_links[i].port;
+        }
+    }
+    return best;
+}
+
+static void dequeue(uint32_t pi)
+{
+    port *p = &g_p[pi];
+    kmsg *k = p->head;
+    p->head = k->next;
+    if (!p->head)
+        p->tail = NULL;
+    p->msgcount--;
+    wake_all();
+}
+
+/** @brief Consumes the destination right of a received message and returns the name the receiver knows the port by
+ * (ipc_object_copyout_dest): its receive right's, none when the receive right is elsewhere, dead when the port is. */
+static uint32_t dest_copyout(uint32_t pi, uint32_t type)
+{
+    port *p = &g_p[pi];
+    uint32_t name = p->active ? (p->in_space ? p->rname : 0) : PORT_DEAD;
+    if (type == MSGT_PORT_SEND_ONCE)
+        sonce_drop(pi);
+    else
+        release_send(pi);
+    return name;
+}
+
+static void desc_copyout(mac_kdesc *d, const mac_rcv *r)
+{
+    switch (d->type) {
+    case MAC_DESC_PORT:
+        d->name = copyout_locked(d->right.port, d->right.type);
+        d->disp = (uint8_t)d->right.type;
+        break;
+    case MAC_DESC_GUARDED:
+        d->disp = MSGT_PORT_RECEIVE;
+        if (!(r->opt & OPT_RCV_GUARDED_DESC)) {
+            right_destroy(d->right.port, d->right.type);
+            d->name = 0;
+            d->context = 0;
+            break;
+        }
+        d->name = copyout_locked(d->right.port, d->right.type);
+        if (VALID(d->name) && (d->flags & GUARD_IMMOVABLE_RECEIVE)) {
+            port *p = &g_p[d->right.port];
+            p->guarded = true;
+            p->strict = false;
+            p->immovable = true;
+            p->context = r->buf;
+            d->context = r->buf;
+            d->flags &= (uint16_t)~GUARD_UNGUARDED_ON_SEND;
+        }
+        break;
+    case MAC_DESC_OOL_PORTS:
+        for (uint32_t j = 0; d->rights && j < d->count; j++)
+            d->names[j] = copyout_locked(d->rights[j].port, d->rights[j].type);
+        d->disp = (uint8_t)copyin_type(d->disp);
+        free(d->rights);
+        d->rights = NULL;
+        break;
+    default:
+        break;
+    }
+    d->right.port = 0;
+}
+
+static bool still_there(uint32_t name, bool set, uint32_t obj)
+{
+    entry *e = lookup(name, NULL);
+    if (!e || e->obj != obj + 1 || !(e->bits & (set ? MAC_TYPE_PORT_SET : MAC_TYPE_RECEIVE)))
+        return false;
+    return set || (g_p[obj].active && g_p[obj].in_space && g_p[obj].rname == name);
+}
+
+uint32_t mac_ipc_msg_receive(mac_rcv *r, mac_msg *out)
+{
+    memset(out, 0, sizeof *out);
+    lock();
+    if (!ready())
+        return finish(RCV_INVALID_NAME);
+    entry *e = lookup(r->name, NULL);
+    if (!e || !e->obj || !(e->bits & (MAC_TYPE_RECEIVE | MAC_TYPE_PORT_SET)))
+        return finish(RCV_INVALID_NAME);
+    bool set = (e->bits & MAC_TYPE_PORT_SET) != 0;
+    uint32_t obj = e->obj - 1, pi = 0;
+    int64_t deadline = r->timeout_ns < 0 ? -1 : now_ns() + r->timeout_ns;
+    kmsg *k;
+    for (;;) {
+        k = pick(set, obj, &pi);
+        if (k)
+            break;
+        if (r->timeout_ns == 0 || (deadline >= 0 && now_ns() >= deadline))
+            return finish(RCV_TIMED_OUT);
+        g_waiters++;
+        cond_wait(deadline);
+        g_waiters--;
+        if (!still_there(r->name, set, obj))
+            return finish(RCV_PORT_CHANGED);
+    }
+    port *p = &g_p[pi];
+    if ((uint64_t)k->m.size + r->trailer > r->size && (r->opt & OPT_RCV_LARGE)) {
+        r->need = k->m.size;
+        r->recv_name = p->rname;
+        return finish(RCV_TOO_LARGE);
+    }
+    dequeue(pi);
+    r->seqno = p->seqno++;
+    r->context = p->context;
+    r->kernel = k->kernel;
+    uint32_t rtype = k->m.reply.type;
+    if ((uint64_t)k->m.size + r->trailer > r->size) {
+        uint32_t reply = VALID(k->m.reply.port) ? 0 : k->m.reply.port;
+        msg_drop_rights(&k->m);
+        out->bits = (k->m.bits & ~0x801f1f1fu) | rtype | k->dest_type << 8;
+        out->size = 24;
+        out->remote = reply;
+        out->local = dest_copyout(pi, k->dest_type);
+        out->voucher = k->m.voucher;
+        out->id = k->m.id;
+        r->kernel = true;
+        msg_free(&k->m);
+        free(k);
+        return finish(RCV_TOO_LARGE);
+    }
+    spnotify(pi);
+    *out = k->m;
+    out->remote = copyout_locked(k->m.reply.port, rtype);
+    out->reply.port = 0;
+    out->local = dest_copyout(pi, k->dest_type);
+    out->bits = (k->m.bits & ~0x1f1f1fu) | rtype | k->dest_type << 8;
+    for (uint32_t i = 0; i < out->ndesc; i++)
+        desc_copyout(&out->desc[i], r);
+    free(k);
+    return finish(0);
+}
+
+static int32_t request_alloc(uint32_t name, bool sp, uint32_t sync, uint32_t n, mac_right *prev)
+{
+    entry *e = lookup(name, NULL);
+    if (!e)
+        return MAC_KERN_INVALID_NAME;
+    if (e->bits & TYPE_PORT_RIGHTS) {
+        uint32_t pi = e->obj - 1;
+        request old;
+        if (req_take(pi, name, &old))
+            prev->port = old.notify;
+        if (!n)
+            return MAC_KERN_SUCCESS;
+        port *p = &g_p[pi];
+        if (sp && sync && ((e->bits & MAC_TYPE_SEND_ONCE) || p->ko != MAC_KO_NONE || !full(p, MSGT_PORT_SEND))) {
+            notify_send(n, NOTIFY_SEND_POSSIBLE, true, name);
+            return MAC_KERN_SUCCESS;
+        }
+        request r = { pi, name, n, sp, sp && sync };
+        if (!req_add(r)) {
+            if (prev->port) {
+                req_add((request){ pi, name, prev->port, false, false });
+                prev->port = 0;
+            }
+            return MAC_KERN_RESOURCE_SHORTAGE;
+        }
+        return MAC_KERN_SUCCESS;
+    }
+    if (!n)
+        return MAC_KERN_SUCCESS;
+    if (sp && (e->bits & MAC_TYPE_DEAD_NAME)) {
+        if (UREFS(e->bits) < MAC_UREFS_MAX)
+            e->bits++;
+        notify_send(n, NOTIFY_DEAD_NAME, true, name);
+        return MAC_KERN_SUCCESS;
+    }
+    return (e->bits & (TYPE_PORT_RIGHTS | MAC_TYPE_DEAD_NAME)) ? MAC_KERN_INVALID_ARGUMENT : MAC_KERN_INVALID_RIGHT;
+}
+
+int32_t mac_ipc_request_notification(uint32_t name, int32_t id, uint32_t sync, mac_right notify, mac_right *previous)
+{
+    previous->port = 0;
+    previous->type = MSGT_PORT_SEND_ONCE;
+    if (notify.port == PORT_DEAD)
+        return MAC_KERN_INVALID_CAPABILITY;
+    if (!VALID(name))
+        return MAC_KERN_INVALID_ARGUMENT;
+    lock();
+    if (!ready())
+        return finish(MAC_KERN_RESOURCE_SHORTAGE);
+    uint32_t n = notify.port, pi = 0;
+    int32_t kr;
+    switch (id) {
+    case NOTIFY_PORT_DESTROYED:
+        if (sync)
+            return finish(MAC_KERN_INVALID_VALUE);
+        if ((kr = translate_receive(name, &pi)))
+            return finish(kr);
+        if (g_p[pi].immovable || g_p[pi].special_reply || g_p[pi].ko != MAC_KO_NONE)
+            return finish(MAC_KERN_INVALID_RIGHT);
+        if (g_p[pi].pdrequest)
+            return finish(MAC_KERN_FAILURE);
+        g_p[pi].pdrequest = n;
+        return finish(MAC_KERN_SUCCESS);
+    case NOTIFY_NO_SENDERS: {
+        if ((kr = translate_receive(name, &pi)))
+            return finish(kr);
+        port *p = &g_p[pi];
+        if (p->ko != MAC_KO_NONE)
+            return finish(MAC_KERN_INVALID_RIGHT);
+        previous->port = p->nsrequest;
+        if (p->srights == 0 && sync <= p->mscount && n) {
+            p->nsrequest = 0;
+            notify_send(n, NOTIFY_NO_SENDERS, true, p->mscount);
+        } else {
+            p->nsrequest = n;
+        }
+        return finish(MAC_KERN_SUCCESS);
+    }
+    case NOTIFY_SEND_POSSIBLE:
+    case NOTIFY_DEAD_NAME:
+        return finish(request_alloc(name, id == NOTIFY_SEND_POSSIBLE, sync, n, previous));
+    default:
+        return finish(MAC_KERN_INVALID_VALUE);
+    }
+}
+
+uint32_t mac_msg_waiters(void)
+{
+    lock();
+    uint32_t n = g_waiters;
+    unlock();
+    return n;
 }

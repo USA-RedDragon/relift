@@ -100,7 +100,7 @@ static int x64_syscall(rl_ctx *c, uint8_t *mem)
     case CLASS_UNIX:
         return unix_call(c, mem, nr);
     case CLASS_MACH:
-        if (!call_args(c, a, 0, nr == 47 ? 2 : 0)) {
+        if (!call_args(c, a, 0, nr == 47 || nr == 32 ? 2 : nr == 31 || nr == 77 ? 1 : 0)) {
             c->r[RL_X64_RAX] = 1;
             return RL_OK;
         }

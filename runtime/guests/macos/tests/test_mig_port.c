@@ -96,7 +96,7 @@ static uint64_t send_rcv(msg *m, int32_t id, uint32_t rcv)
     m->w[5] = (uint32_t)id;
     memset(mac_host(buf), 0xee, sizeof m->w);
     memcpy(mac_host(buf), m->w, m->len);
-    uint64_t a[8] = { buf, 3, bits | (uint64_t)m->len << 32, MAC_NAME_TASK | (uint64_t)REPLY << 32, (uint64_t)(uint32_t)id << 32,
+    uint64_t a[8] = { buf, 0x200000003ull, bits | (uint64_t)m->len << 32, MAC_NAME_TASK | (uint64_t)REPLY << 32, (uint64_t)(uint32_t)id << 32,
                       0, rcv, 0 };
     uint64_t kr = mac_mach_msg2(NULL, a);
     memcpy(m->w, mac_host(buf), sizeof m->w);

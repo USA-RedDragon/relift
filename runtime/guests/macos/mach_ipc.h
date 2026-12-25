@@ -142,6 +142,112 @@ typedef struct mac_right {
     uint32_t type;
 } mac_right;
 
+/** @brief The descriptor kinds of a complex message, as mach_msg_descriptor_type_t numbers them. */
+enum {
+    MAC_DESC_PORT = 0,
+    MAC_DESC_OOL = 1,
+    MAC_DESC_OOL_PORTS = 2,
+    MAC_DESC_OOL_VOLATILE = 3,
+    MAC_DESC_GUARDED = 4,
+};
+
+/**
+ * @brief One descriptor of a message (mach_msg.c parses the user layout into it and writes it back): the port name and
+ * disposition the sender gave (then the right taken, then the name it arrived under), out-of-line bytes the layer
+ * copied, or out-of-line port names and the rights taken for them. bad marks memory the sender's address did not
+ * cover: the send fails there with MACH_SEND_INVALID_MEMORY, after the rights before it were taken.
+ */
+typedef struct mac_kdesc {
+    uint8_t type;
+    uint8_t disp;
+    uint8_t copy;
+    uint8_t dealloc;
+    uint16_t flags;
+    bool bad;
+    uint32_t name;
+    uint32_t count;
+    uint64_t address;
+    uint64_t context;
+    uint8_t *data;
+    uint32_t *names;
+    mac_right right;
+    mac_right *rights;
+} mac_kdesc;
+
+/**
+ * @brief A message between the task's own ports, whatever side of the trap it is on: the header fields as the user
+ * layout has them (bits, size, remote, local, voucher, id), the reply right in flight once taken, the descriptors and
+ * the inline bytes after them. The memory belongs to whoever holds the message; mac_msg_release frees it.
+ */
+typedef struct mac_msg {
+    uint32_t bits;
+    uint32_t size;
+    uint32_t remote;
+    uint32_t local;
+    uint32_t voucher;
+    int32_t id;
+    mac_right reply;
+    uint32_t ndesc;
+    mac_kdesc *desc;
+    uint8_t *body;
+    uint32_t blen;
+} mac_msg;
+
+/** @brief Frees the memory of m (not the rights in it) and empties it. */
+void mac_msg_release(mac_msg *m);
+
+/** @brief What mac_ipc_msg_send is asked besides the message. */
+enum {
+    MAC_SEND_FLAG_TIMEOUT = 1,
+    MAC_SEND_FLAG_NOTIFY = 2,
+    MAC_SEND_FLAG_KOBJECT_CALL = 4,
+};
+
+/**
+ * @brief The send half of mach_msg as ipc_kmsg_copyin and ipc_mqueue_send do it: takes the header's destination and
+ * reply rights and every descriptor's rights out of the space, then queues m on the destination port, waiting while
+ * its queue is full (timeout_ns < 0: for ever). 0 when queued (m is the queue's now and comes back empty), a
+ * mach_msg error with nothing taken, or MACH_SEND_TIMED_OUT once the rights were taken: then they are put back as a
+ * pseudo-receive puts them (m holds the names and the header bits of the copied-in rights) for the caller to write
+ * back. A kobject call whose destination turns out to be a queue ends the process, as the Mac's guard does.
+ */
+uint32_t mac_ipc_msg_send(mac_msg *m, uint32_t flags, int64_t timeout_ns);
+
+/** @brief A receive: the name, options, buffer address and size and trailer size asked for, and what comes back. */
+typedef struct mac_rcv {
+    uint32_t name;
+    uint64_t opt;
+    uint64_t buf;
+    uint32_t size;
+    uint32_t trailer;
+    int64_t timeout_ns;
+    uint32_t seqno;
+    uint64_t context;
+    bool kernel;
+    uint32_t need;
+    uint32_t recv_name;
+} mac_rcv;
+
+/**
+ * @brief The receive half of mach_msg (ipc_mqueue_receive, ipc_kmsg_copyout): the first message on the receive right
+ * or port set r->name, waiting up to r->timeout_ns, with its rights put into the space and the header turned round as
+ * a receiver sees it. 0 with *out filled; MACH_RCV_TOO_LARGE with r->need and r->recv_name and the message left queued
+ * when MACH_RCV_LARGE asked for it, else with only the bare header in *out (the rest destroyed); or another
+ * MACH_RCV error.
+ */
+uint32_t mac_ipc_msg_receive(mac_rcv *r, mac_msg *out);
+
+/**
+ * @brief mach_port_request_notification in the space: a port-destroyed (69), no-senders (70), send-possible (66) or
+ * dead-name (72) request on name, sent to the send-once right notify (taken already; 0 for none). On success the
+ * request holds notify and *previous is the send-once right it replaced (port 0 for none); on failure notify is
+ * still the caller's.
+ */
+int32_t mac_ipc_request_notification(uint32_t name, int32_t id, uint32_t sync, mac_right notify, mac_right *previous);
+
+/** @brief The threads blocked in a send or receive now. */
+uint32_t mac_msg_waiters(void);
+
 /** @brief The names and types of every right in the space in index order, at most max of them; the total count. */
 uint32_t mac_ipc_names(uint32_t *names, uint32_t *types, uint32_t max);
 
@@ -226,5 +332,13 @@ uint64_t mac_t_special_reply_port(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_task_self(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_thread_self(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_host_self(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief The message traps (mach_msg.c). */
+uint64_t mac_t_mach_msg(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_mach_msg_overwrite(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_port_request_notification(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief mach_msg2 to a kernel port: the MIG routines the layer answers (mig.c). */
+uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8]);
 
 #endif

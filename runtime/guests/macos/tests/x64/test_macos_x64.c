@@ -230,3 +230,69 @@ TEST(sgdt_and_sidt_read_as_on_the_mac)
     CHECK_EQ((uint64_t)(i >> 16), 0);
     done();
 }
+
+/** @brief Writes a 32-byte simple message to dest at at (copy-send, id 900, "legacy!!" as its body). */
+static void legacy_msg(uint64_t at, uint32_t dest)
+{
+    uint32_t h[8] = { 0x13, 32, dest, 0, 0, 900, 0, 0 };
+    memcpy(&h[6], "legacy!!", 8);
+    rl_vm_kernel_write(&mac.vm, at, h, sizeof h);
+}
+
+TEST(mach_msg_traps_take_their_last_arguments_from_the_x86_64_stack)
+{
+    SPACE();
+    uint32_t r = 0;
+    CHECK_EQ(mac_ipc_allocate(MAC_RIGHT_RECEIVE, &r), 0);
+    CHECK_EQ(mac_ipc_insert_right(r, r, MAC_MSGT_MAKE_SEND), 0);
+    uint64_t buf = MAC_STACK_TOP - 0x3000, out = MAC_STACK_TOP - 0x2800, sp = c->r[RL_X64_RSP];
+    uint64_t stack[2] = { 0, 0 };
+    rl_vm_kernel_write(&mac.vm, sp + 8, stack, sizeof stack);
+    legacy_msg(buf, r);
+    c->r[RL_X64_RDI] = buf;
+    c->r[RL_X64_RSI] = 3;
+    c->r[RL_X64_RDX] = 32;
+    c->r[RL_X64_R10] = 256;
+    c->r[RL_X64_R8] = r;
+    c->r[RL_X64_R9] = 0;
+    CHECK_EQ(sys(c, 0x100001f), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    uint32_t got[10];
+    rl_vm_kernel_read(&mac.vm, got, buf, sizeof got);
+    uint32_t want[10] = { 0x1100, 32, 0, r, 0, 900, 0, 0, 0, 8 };
+    memcpy(&want[6], "legacy!!", 8);
+    CHECK_EQ(memcmp(got, want, sizeof want), 0);
+    legacy_msg(buf, r);
+    uint64_t ow[2] = { 0, out };
+    rl_vm_kernel_write(&mac.vm, sp + 8, ow, sizeof ow);
+    c->r[RL_X64_RSI] = 3;
+    CHECK_EQ(sys(c, 0x1000020), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    rl_vm_kernel_read(&mac.vm, got, out, sizeof got);
+    CHECK_EQ(memcmp(got, want, sizeof want), 0);
+    uint32_t sent[8];
+    rl_vm_kernel_read(&mac.vm, sent, buf, sizeof sent);
+    CHECK_EQ(sent[5], 900u);
+    CHECK_EQ(sent[0], 0x13u);
+    c->r[RL_X64_RSI] = 0x102;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_R9] = 0;
+    CHECK_EQ(sys(c, 0x100001f), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0x10004003u);
+    uint32_t n = 0, prev = 0x5a5a5a5a;
+    CHECK_EQ(mac_ipc_allocate(MAC_RIGHT_RECEIVE, &n), 0);
+    uint64_t pv = MAC_STACK_TOP - 0x2000;
+    rl_vm_kernel_write(&mac.vm, pv, &prev, 4);
+    rl_vm_kernel_write(&mac.vm, sp + 8, &pv, 8);
+    c->r[RL_X64_RDI] = MAC_NAME_TASK;
+    c->r[RL_X64_RSI] = r;
+    c->r[RL_X64_RDX] = 72;
+    c->r[RL_X64_R10] = 0;
+    c->r[RL_X64_R8] = n;
+    c->r[RL_X64_R9] = MAC_MSGT_MAKE_SEND_ONCE;
+    CHECK_EQ(sys(c, 0x100004d), RL_OK);
+    CHECK_EQ(c->r[RL_X64_RAX], 0);
+    rl_vm_kernel_read(&mac.vm, &prev, pv, 4);
+    CHECK_EQ(prev, 0u);
+    done();
+}
