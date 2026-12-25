@@ -1,0 +1,15 @@
+# title: Atari SIO bus peripherals the machine answers: disk drive commands common to the stock drives, and the cassette recorder
+# source: Altirra Hardware Reference Manual (Avery Lee), PDF as of 2026-12-24, chapter 9 (SIO protocol) and chapter 10 sections 10.2-10.4 (disk drive commands, Percom block), facts only
+# scope: the disk drive commands the manual lists as supported by all drives or most double density and high speed drives ($21, $22, $3F, $4E, $4F, $50, $52, $53, $57), and the cassette motor line and record playback; drive-specific commands (Happy, Archiver, Indus, Speedy, XF551 high speed), printers, the 850 and other devices are left out
+id	name	group
+disk:0x21	Format	Disk drive
+disk:0x22	Format medium (enhanced density)	Disk drive
+disk:0x3F	Get high speed index (US Doubler protocol)	Disk drive
+disk:0x4E	Read Percom block	Disk drive
+disk:0x4F	Write Percom block	Disk drive
+disk:0x50	Put sector (no verify)	Disk drive
+disk:0x52	Read sector	Disk drive
+disk:0x53	Status	Disk drive
+disk:0x57	Write sector with verify	Disk drive
+cassette.motor	Motor control line (PIA CA2) starts and stops the tape	Cassette
+cassette.records	Records played into POKEY's serial input at their baud rate after their gap	Cassette

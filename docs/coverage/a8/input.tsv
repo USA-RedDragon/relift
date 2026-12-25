@@ -1,0 +1,17 @@
+# title: Atari 8-bit computer input devices as the machine maps them
+# source: Altirra Hardware Reference Manual (Avery Lee), PDF as of 2026-12-24, sections 2.5 (PIA ports), 5.8 (keyboard scan), 5.9 (paddle scan), 6.11 (general purpose I/O) and chapter 7 (input devices); Atari OS manual keyboard code table; facts only
+# scope: the stock keyboard, console keys, joysticks, paddles and the light pen; the CX-85 keypad, mice, trackballs, the XEP80 and other chapter 7 devices are left out
+id	name	group
+keyboard.matrix	Key matrix scanned by POKEY (KBCODE)	Keyboard
+keyboard.shift	SHIFT on KR2	Keyboard
+keyboard.control	CONTROL on KR2	Keyboard
+keyboard.break	BREAK on KR2 (BREAK IRQ)	Keyboard
+console.start	START key (CONSOL bit 0)	Console keys
+console.select	SELECT key (CONSOL bit 1)	Console keys
+console.option	OPTION key (CONSOL bit 2)	Console keys
+joystick.12	Joysticks 1 and 2 directions on PIA port A	Joysticks
+joystick.34	Joysticks 3 and 4 directions on PIA port B (400/800)	Joysticks
+joystick.trigger	Joystick buttons on GTIA TRIG0-TRIG3	Joysticks
+paddle.pot	Paddle positions on POKEY POT0-POT7	Paddles
+paddle.button	Paddle buttons on joystick direction lines	Paddles
+lightpen.latch	Light pen or gun latching ANTIC PENH/PENV	Light pen

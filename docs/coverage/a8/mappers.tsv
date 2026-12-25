@@ -1,0 +1,118 @@
+# title: Atari 8-bit cartridge banking by CAR type number: which ROM the $8000-$BFFF windows show and how CCTL accesses switch it
+# source: the CAR type list of guests/a8/formats (car.rs, from the Atari800 project's DOC/cart.txt, sha256 bb29a063acc66b39df9a5738a96ce0207d1d5b32b061e1b5123f1b1237afcf37); banking behaviour from the AtariWin Plus help text quoted on AtariAge (https://forums.atariage.com/topic/111276-atari-8bit-bank-switching/, retrieved 2026-12-25) and the Altirra Hardware Reference Manual section 8.2 (Atarimax); facts only
+# scope: one row per CAR type number of the formats table (types 1-112, 159, 160); 5200 types belong to the 5200 guest (n/a here)
+id	name	group
+1	Standard 8 KB cartridge (8 KB)	Computer cartridges
+2	Standard 16 KB cartridge (16 KB)	Computer cartridges
+3	OSS two chip 16 KB cartridge (034M) (16 KB)	Computer cartridges
+4	Standard 32 KB 5200 cartridge (32 KB)	5200 cartridges
+5	DB 32 KB cartridge (32 KB)	Computer cartridges
+6	Two chip 16 KB 5200 cartridge (16 KB)	5200 cartridges
+7	Two-bank 40 KB 5200 cartridge (40 KB)	5200 cartridges
+8	64 KB Williams cartridge (64 KB)	Computer cartridges
+9	Express 64 KB cartridge (64 KB)	Computer cartridges
+10	Diamond 64 KB cartridge (64 KB)	Computer cartridges
+11	SpartaDOS X 64 KB cartridge (64 KB)	Computer cartridges
+12	XEGS 32 KB cartridge (32 KB)	Computer cartridges
+13	XEGS 64 KB cartridge (banks 0-7) (64 KB)	Computer cartridges
+14	XEGS 128 KB cartridge (128 KB)	Computer cartridges
+15	OSS one chip 16 KB cartridge (16 KB)	Computer cartridges
+16	One chip 16 KB 5200 cartridge (16 KB)	5200 cartridges
+17	Decoded Atrax 128 KB cartridge (128 KB)	Computer cartridges
+18	Two-bank 40 KB cartridge (40 KB)	Computer cartridges
+19	Standard 8 KB 5200 cartridge (8 KB)	5200 cartridges
+20	Standard 4 KB 5200 cartridge (4 KB)	5200 cartridges
+21	Right slot 8 KB cartridge (8 KB)	Right slot cartridges
+22	32 KB Williams cartridge (32 KB)	Computer cartridges
+23	XEGS 256 KB cartridge (256 KB)	Computer cartridges
+24	XEGS 512 KB cartridge (512 KB)	Computer cartridges
+25	XEGS 1 MB cartridge (1024 KB)	Computer cartridges
+26	MegaCart 16 KB cartridge (16 KB)	Computer cartridges
+27	MegaCart 32 KB cartridge (32 KB)	Computer cartridges
+28	MegaCart 64 KB cartridge (64 KB)	Computer cartridges
+29	MegaCart 128 KB cartridge (128 KB)	Computer cartridges
+30	MegaCart 256 KB cartridge (256 KB)	Computer cartridges
+31	MegaCart 512 KB cartridge (512 KB)	Computer cartridges
+32	MegaCart 1 MB cartridge (1024 KB)	Computer cartridges
+33	Switchable XEGS 32 KB cartridge (32 KB)	Computer cartridges
+34	Switchable XEGS 64 KB cartridge (64 KB)	Computer cartridges
+35	Switchable XEGS 128 KB cartridge (128 KB)	Computer cartridges
+36	Switchable XEGS 256 KB cartridge (256 KB)	Computer cartridges
+37	Switchable XEGS 512 KB cartridge (512 KB)	Computer cartridges
+38	Switchable XEGS 1 MB cartridge (1024 KB)	Computer cartridges
+39	Phoenix 8 KB cartridge (8 KB)	Computer cartridges
+40	Blizzard 16 KB cartridge (16 KB)	Computer cartridges
+41	Atarimax 128 KB Flash cartridge (128 KB)	Computer cartridges
+42	Atarimax 1 MB Flash cartridge (old) (1024 KB)	Computer cartridges
+43	SpartaDOS X 128 KB cartridge (128 KB)	Computer cartridges
+44	OSS 8 KB cartridge (8 KB)	Computer cartridges
+45	OSS two chip 16 KB cartridge (043M) (16 KB)	Computer cartridges
+46	Blizzard 4 KB cartridge (4 KB)	Computer cartridges
+47	AST 32 KB cartridge (32 KB)	Computer cartridges
+48	Atrax SDX 64 KB cartridge (64 KB)	Computer cartridges
+49	Atrax SDX 128 KB cartridge (128 KB)	Computer cartridges
+50	Turbosoft 64 KB cartridge (64 KB)	Computer cartridges
+51	Turbosoft 128 KB cartridge (128 KB)	Computer cartridges
+52	Ultracart 32 KB cartridge (32 KB)	Computer cartridges
+53	Low bank 8 KB cartridge (8 KB)	Computer cartridges
+54	SIC! 128 KB cartridge (128 KB)	Computer cartridges
+55	SIC! 256 KB cartridge (256 KB)	Computer cartridges
+56	SIC! 512 KB cartridge (512 KB)	Computer cartridges
+57	Standard 2 KB cartridge (2 KB)	Computer cartridges
+58	Standard 4 KB cartridge (4 KB)	Computer cartridges
+59	Right slot 4 KB cartridge (4 KB)	Right slot cartridges
+60	Blizzard 32 KB cartridge (32 KB)	Computer cartridges
+61	MegaMax 2 MB cartridge (2048 KB)	Computer cartridges
+62	The!Cart 128 MB cartridge (131072 KB)	Computer cartridges
+63	Flash MegaCart 4 MB cartridge (4096 KB)	Computer cartridges
+64	MegaCart 2 MB cartridge (2048 KB)	Computer cartridges
+65	The!Cart 32 MB cartridge (32768 KB)	Computer cartridges
+66	The!Cart 64 MB cartridge (65536 KB)	Computer cartridges
+67	XEGS 64 KB cartridge (banks 8-15) (64 KB)	Computer cartridges
+68	Atrax 128 KB cartridge (128 KB)	Computer cartridges
+69	aDawliah 32 KB cartridge (32 KB)	Computer cartridges
+70	aDawliah 64 KB cartridge (64 KB)	Computer cartridges
+71	Super Cart 64 KB 5200 cartridge (32K banks) (64 KB)	5200 cartridges
+72	Super Cart 128 KB 5200 cartridge (32K banks) (128 KB)	5200 cartridges
+73	Super Cart 256 KB 5200 cartridge (32K banks) (256 KB)	5200 cartridges
+74	Super Cart 512 KB 5200 cartridge (32K banks) (512 KB)	5200 cartridges
+75	Atarimax 1 MB Flash cartridge (new) (1024 KB)	Computer cartridges
+76	16 KB Williams cartridge (16 KB)	Computer cartridges
+77	MIO diagnostics 8KB cartridge (8 KB)	Computer cartridges
+78	Telelink II cartridge (8 KB)	Computer cartridges
+79	Pronto cartridge (16 KB)	Computer cartridges
+80	JRC64 cartridge (linear) (64 KB)	Computer cartridges
+81	MDDOS cartridge (64 KB)	Computer cartridges
+82	COS32 cartridge (32 KB)	Computer cartridges
+83	SIC+ 1024 KB cartridge (1024 KB)	Computer cartridges
+84	Corina 1M+8K EEPROM (1032 KB)	Computer cartridges
+85	Corina 512K + 512K SRAM + 8K EEPROM (520 KB)	Computer cartridges
+86	XE Multicart (8KB) (8 KB)	Computer cartridges
+87	XE Multicart (16KB) (16 KB)	Computer cartridges
+88	XE Multicart (32KB) (32 KB)	Computer cartridges
+89	XE Multicart (64KB) (64 KB)	Computer cartridges
+90	XE Multicart (128KB) (128 KB)	Computer cartridges
+91	XE Multicart (256KB) (256 KB)	Computer cartridges
+92	XE Multicart (512KB) (512 KB)	Computer cartridges
+93	XE Multicart (1024KB) (1024 KB)	Computer cartridges
+94	Ram-Cart 64 KB cartridge (64 KB)	Computer cartridges
+95	Ram-Cart 128 KB cartridge (128 KB)	Computer cartridges
+96	Double Ram-Cart 2x128/256 KB cartridge (256 KB)	Computer cartridges
+97	Ram-Cart 1 MB cartridge (1024 KB)	Computer cartridges
+98	Ram-Cart 2 MB cartridge (2048 KB)	Computer cartridges
+99	Ram-Cart 4 MB cartridge (4096 KB)	Computer cartridges
+100	Ram-Cart 8 MB cartridge (8192 KB)	Computer cartridges
+101	Ram-Cart 16 MB cartridge (16384 KB)	Computer cartridges
+102	Ram-Cart 32 MB cartridge (32768 KB)	Computer cartridges
+103	SiDiCar 32 KB cartridge (32 KB)	Computer cartridges
+104	J(atari)Cart8(kB) (8 KB)	Computer cartridges
+105	J(atari)Cart16(kB) (16 KB)	Computer cartridges
+106	J(atari)Cart32(kB) (32 KB)	Computer cartridges
+107	J(atari)Cart64(kB) (64 KB)	Computer cartridges
+108	J(atari)Cart128(kB) (128 KB)	Computer cartridges
+109	J(atari)Cart256(kB) (256 KB)	Computer cartridges
+110	J(atari)Cart512(kB) (512 KB)	Computer cartridges
+111	J(atari)Cart1024(kB) (1024 KB)	Computer cartridges
+112	DCart 512 KB (512 KB)	Computer cartridges
+159	Two-bank 40 KB 5200 cartridge, alternative order (40 KB)	5200 cartridges
+160	JRC64 cartridge (interleaved) (64 KB)	Computer cartridges

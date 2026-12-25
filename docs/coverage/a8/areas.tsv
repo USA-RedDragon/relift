@@ -5,9 +5,12 @@
 # cpus: 6502C
 area	kind	table	groups
 Media images	formats	formats	*
+Cartridges: banking	formats	mappers	*
 6502C instructions	cpu	census:cpus/mos6502/census.tsv	nmos
-Graphics: ANTIC and GTIA	gpu	-	-
-Audio: POKEY	audio	-	-
-Input: keyboard, joysticks, paddles	input	-	-
-Hardware: PIA, memory banking, SIO devices	registers	-	-
+Input: keyboard, joysticks, paddles	input	registers	POKEY input|GTIA input
+Graphics: ANTIC and GTIA	gpu	registers	ANTIC|GTIA
+Audio: POKEY	audio	registers	POKEY sound
+Input: keyboard, joysticks, paddles	input	input	*
+Hardware: PIA, memory banking, SIO devices	registers	registers	*
+Hardware: PIA, memory banking, SIO devices	registers	sio	*
 OS ROM calls (HLE)	os	-	-

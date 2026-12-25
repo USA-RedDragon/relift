@@ -253,6 +253,11 @@ runtime/guests/3ds	3ds	Services: graphics
 runtime/guests/3ds	3ds	Services: input	
 runtime/guests/3ds	3ds	Services: system, files and network	
 runtime/guests/a2600	-		Atari 2600 TIA and RIOT devices: the guest has no spec tables yet, so no area measures them
+runtime/guests/a8	a8	Audio: POKEY	
+runtime/guests/a8	a8	Cartridges: banking	
+runtime/guests/a8	a8	Graphics: ANTIC and GTIA	
+runtime/guests/a8	a8	Hardware: PIA, memory banking, SIO devices	
+runtime/guests/a8	a8	Input: keyboard, joysticks, paddles	
 runtime/guests/channelf	-		Channel F VRAM, tone, ports, 3853 and cartridge devices: the guest has no spec tables yet, so no area measures them
 runtime/guests/gb	gb	Audio: APU	
 runtime/guests/gb	gb	Cartridge: mappers and header	

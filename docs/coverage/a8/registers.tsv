@@ -1,0 +1,119 @@
+# title: Atari 8-bit computer hardware registers (ANTIC, GTIA, POKEY, PIA, cartridge control) by address and direction, and the PORTB memory banking functions
+# source: Altirra Hardware Reference Manual (Avery Lee), PDF as of 2026-12-24, chapters 2 (System Architecture: PIA, bank switching, extended memory), 4 (ANTIC), 5 (POKEY), 6 (GTIA) and 14 (register list), facts only
+# scope: every register address of ANTIC ($D400), GTIA ($D000), POKEY ($D200) and the PIA ($D300) that the manual's register list names, one row per direction (.r read, .w write; addresses no register answers are left out), the CCTL page as one row per direction, and the PORTB banking functions of the XL/XE and 130XE; extended memory schemes beyond the 130XE, the PBI ($D100, $D600-$D7FF), the stereo POKEY's mirror rows and the 1200XL LEDs are left out
+id	name	group
+0xD000.w	HPOSP0 (write)	GTIA
+0xD001.w	HPOSP1 (write)	GTIA
+0xD002.w	HPOSP2 (write)	GTIA
+0xD003.w	HPOSP3 (write)	GTIA
+0xD004.w	HPOSM0 (write)	GTIA
+0xD005.w	HPOSM1 (write)	GTIA
+0xD006.w	HPOSM2 (write)	GTIA
+0xD007.w	HPOSM3 (write)	GTIA
+0xD008.w	SIZEP0 (write)	GTIA
+0xD009.w	SIZEP1 (write)	GTIA
+0xD00A.w	SIZEP2 (write)	GTIA
+0xD00B.w	SIZEP3 (write)	GTIA
+0xD00C.w	SIZEM (write)	GTIA
+0xD00D.w	GRAFP0 (write)	GTIA
+0xD00E.w	GRAFP1 (write)	GTIA
+0xD00F.w	GRAFP2 (write)	GTIA
+0xD010.w	GRAFP3 (write)	GTIA
+0xD011.w	GRAFM (write)	GTIA
+0xD012.w	COLPM0 (write)	GTIA
+0xD013.w	COLPM1 (write)	GTIA
+0xD014.w	COLPM2 (write)	GTIA
+0xD015.w	COLPM3 (write)	GTIA
+0xD016.w	COLPF0 (write)	GTIA
+0xD017.w	COLPF1 (write)	GTIA
+0xD018.w	COLPF2 (write)	GTIA
+0xD019.w	COLPF3 (write)	GTIA
+0xD01A.w	COLBK (write)	GTIA
+0xD01B.w	PRIOR (write)	GTIA
+0xD01C.w	VDELAY (write)	GTIA
+0xD01D.w	GRACTL (write)	GTIA
+0xD01E.w	HITCLR (write)	GTIA
+0xD01F.w	CONSOL (write)	GTIA input
+0xD000.r	M0PF (read)	GTIA
+0xD001.r	M1PF (read)	GTIA
+0xD002.r	M2PF (read)	GTIA
+0xD003.r	M3PF (read)	GTIA
+0xD004.r	P0PF (read)	GTIA
+0xD005.r	P1PF (read)	GTIA
+0xD006.r	P2PF (read)	GTIA
+0xD007.r	P3PF (read)	GTIA
+0xD008.r	M0PL (read)	GTIA
+0xD009.r	M1PL (read)	GTIA
+0xD00A.r	M2PL (read)	GTIA
+0xD00B.r	M3PL (read)	GTIA
+0xD00C.r	P0PL (read)	GTIA
+0xD00D.r	P1PL (read)	GTIA
+0xD00E.r	P2PL (read)	GTIA
+0xD00F.r	P3PL (read)	GTIA
+0xD010.r	TRIG0 (read)	GTIA input
+0xD011.r	TRIG1 (read)	GTIA input
+0xD012.r	TRIG2 (read)	GTIA input
+0xD013.r	TRIG3 (read)	GTIA input
+0xD014.r	PAL (read)	GTIA
+0xD01F.r	CONSOL (read)	GTIA input
+0xD200.w	AUDF1 (write)	POKEY sound
+0xD201.w	AUDC1 (write)	POKEY sound
+0xD202.w	AUDF2 (write)	POKEY sound
+0xD203.w	AUDC2 (write)	POKEY sound
+0xD204.w	AUDF3 (write)	POKEY sound
+0xD205.w	AUDC3 (write)	POKEY sound
+0xD206.w	AUDF4 (write)	POKEY sound
+0xD207.w	AUDC4 (write)	POKEY sound
+0xD208.w	AUDCTL (write)	POKEY sound
+0xD209.w	STIMER (write)	POKEY timers and serial
+0xD20A.w	SKRES (write)	POKEY timers and serial
+0xD20B.w	POTGO (write)	POKEY input
+0xD20D.w	SEROUT (write)	POKEY timers and serial
+0xD20E.w	IRQEN (write)	POKEY timers and serial
+0xD20F.w	SKCTL (write)	POKEY timers and serial
+0xD200.r	POT0 (read)	POKEY input
+0xD201.r	POT1 (read)	POKEY input
+0xD202.r	POT2 (read)	POKEY input
+0xD203.r	POT3 (read)	POKEY input
+0xD204.r	POT4 (read)	POKEY input
+0xD205.r	POT5 (read)	POKEY input
+0xD206.r	POT6 (read)	POKEY input
+0xD207.r	POT7 (read)	POKEY input
+0xD208.r	ALLPOT (read)	POKEY input
+0xD209.r	KBCODE (read)	POKEY input
+0xD20A.r	RANDOM (read)	POKEY sound
+0xD20D.r	SERIN (read)	POKEY timers and serial
+0xD20E.r	IRQST (read)	POKEY timers and serial
+0xD20F.r	SKSTAT (read)	POKEY timers and serial
+0xD300.r	PORTA (read)	PIA
+0xD300.w	PORTA (write)	PIA
+0xD301.r	PORTB (read)	PIA
+0xD301.w	PORTB (write)	PIA
+0xD302.r	PACTL (read)	PIA
+0xD302.w	PACTL (write)	PIA
+0xD303.r	PBCTL (read)	PIA
+0xD303.w	PBCTL (write)	PIA
+0xD400.w	DMACTL (write)	ANTIC
+0xD401.w	CHACTL (write)	ANTIC
+0xD402.w	DLISTL (write)	ANTIC
+0xD403.w	DLISTH (write)	ANTIC
+0xD404.w	HSCROL (write)	ANTIC
+0xD405.w	VSCROL (write)	ANTIC
+0xD407.w	PMBASE (write)	ANTIC
+0xD409.w	CHBASE (write)	ANTIC
+0xD40A.w	WSYNC (write)	ANTIC
+0xD40E.w	NMIEN (write)	ANTIC
+0xD40F.w	NMIRES (write)	ANTIC
+0xD40B.r	VCOUNT (read)	ANTIC
+0xD40C.r	PENH (read)	ANTIC
+0xD40D.r	PENV (read)	ANTIC
+0xD40F.r	NMIST (read)	ANTIC
+0xD500.r	CCTL cartridge control page $D500-$D5FF (read)	Memory banking
+0xD500.w	CCTL cartridge control page $D500-$D5FF (write)	Memory banking
+bank.os	PORTB bit 0: OS ROM at $C000-$CFFF and $D800-$FFFF (XL/XE)	Memory banking
+bank.basic	PORTB bit 1: BASIC ROM at $A000-$BFFF (XL/XE but the 1200XL)	Memory banking
+bank.selftest	PORTB bit 7: self-test ROM at $5000-$57FF while the OS is on	Memory banking
+bank.game	PORTB bit 6: XEGS game ROM at $A000-$BFFF, below BASIC	Memory banking
+bank.ext_cpu	PORTB bit 4: 130XE extended window at $4000-$7FFF for the CPU	Memory banking
+bank.ext_antic	PORTB bit 5: 130XE extended window for ANTIC	Memory banking
+bank.ext_select	PORTB bits 2-3: 130XE extended bank select	Memory banking
