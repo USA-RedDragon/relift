@@ -23,3 +23,16 @@ $(MULTICPU_TESTS): $(MULTICPU_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS)
 .PHONY: test-multicpu
 test-multicpu: $(MULTICPU_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(MULTICPU_TESTS))"
+
+NM ?= nm
+CPU_LAYER_LIBS := $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(TLCS900H_LIB) $(M68K_LIB) $(SH_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(RSP_LIB) $(R3000A_LIB) $(R5900_LIB) $(ALLEGREX_LIB) $(MCS48_LIB) $(F8_LIB) $(MOS6502_LIB) $(S1C88_LIB) $(V810_LIB) $(M6809_LIB)
+CPU_LAYER_SHARED := rl_rtcode_[a-z]+|rl_call_guest
+
+.PHONY: test-cpu-symbols
+test-cpu-symbols: $(CPU_LAYER_LIBS) $(X86_LIB)
+	@for h in cpus/*/include/relift/*/abi.h; do if grep -q 'RL_RUNTIME_API.* rl_dispatch_miss(' $$h && ! grep -q '^#define rl_dispatch_miss rl_' $$h; then echo "$$h: rl_dispatch_miss is not a macro for the layer's own symbol" >&2; exit 1; fi; done
+	sh tests/multicpu/symbols.sh $(NM) '$(CPU_LAYER_SHARED)' $(CPU_LAYER_LIBS)
+	sh tests/multicpu/symbols.sh $(NM) '$(CPU_LAYER_SHARED)' $(filter-out $(X64_LIB),$(CPU_LAYER_LIBS)) $(X86_LIB)
+
+test: test-cpu-symbols
+test-multicpu: test-cpu-symbols

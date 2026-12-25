@@ -31,6 +31,13 @@
 
 #include <relift/abi_core.h>
 
+/** @brief The entries lifted code calls by their plain names are this CPU layer's own symbols, so layers of
+ * several CPU families link into one program. */
+#define rl_dispatch_miss rl_sh_dispatch_miss
+#define rl_dispatch_jump_miss rl_sh_dispatch_jump_miss
+#define rl_undefined rl_sh_undefined
+#define rl_trap rl_sh_trap
+
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>

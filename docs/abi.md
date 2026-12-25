@@ -920,6 +920,13 @@ original code and guesses of all its copies, including nested copies.
 `int rl_dispatch_miss(rl_ctx *c, uint8_t *mem)` has the lifted signature
 and reads the target from `c->pc`.
 
+Lifted code calls `rl_dispatch_miss`, `rl_dispatch_jump_miss`,
+`rl_undefined` and `rl_trap` by these names, and each CPU layer's
+`relift/<cpu>/abi.h` defines them as macros for its own symbols
+(`rl_z80_dispatch_miss`, `rl_m68k_trap`, ...). So the layers of several CPU
+families link into one program, each family's lifted code reaching its own
+layer, and the emitted C is the same for every family.
+
 ### Dev builds (`relift run`, `RL_HOTLOAD` defined)
 
 1. Take the process miss lock. If another thread already loaded the target,

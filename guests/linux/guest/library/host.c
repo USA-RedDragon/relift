@@ -14,7 +14,7 @@ int main(void)
 {
 #ifdef DYNAMIC
     void *so = dlopen("./libdemo.so", RTLD_NOW | RTLD_LOCAL);
-    assert(so && !dlsym(so, "main") && !dlsym(so, "rl_dispatch_miss"));
+    assert(so && !dlsym(so, "main") && !dlsym(so, "rl_arm64_dispatch_miss"));
 #define GET(name) __typeof__(&demo_##name) name = dlsym(so, "demo_" #name); assert(name)
 #else
 #define GET(name) __typeof__(&demo_##name) name = demo_##name
