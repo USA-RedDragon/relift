@@ -1,6 +1,6 @@
 [package]
 name = "relift-cpu-avm2"
-description = "AVM2 (ActionScript 3) frontend: reads ABC files with Ruffle's `swf` crate and verifies every method body (reachable instructions, control-flow graph with exception edges, operand-stack and scope-stack heights at every instruction) and decodes instructions through the templates generated from our AVM2 Sail model; no guest uses it yet"
+description = "AVM2 (ActionScript 3) frontend: reads ABC files with Ruffle's `swf` crate and verifies every method body (reachable instructions, control-flow graph with exception edges, operand-stack and scope-stack heights at every instruction) and decodes instructions through the templates generated from our AVM2 Sail model, which also lift the instructions on known tags (stack, locals, branches, arithmetic, comparisons, domain memory) to relift-ir; no guest uses it yet"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

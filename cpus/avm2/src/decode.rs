@@ -64,7 +64,7 @@ pub fn decode(code: &[u8], at: usize) -> Result<Insn, DecodeError> {
     let op = *code.get(at).ok_or(DecodeError::Empty)?;
     let t = lift::template(Group::Base, op).ok_or(DecodeError::Undefined(op))?;
     let mut b = lift::builder();
-    let mut st = lift::St::new(code, at);
+    let mut st = lift::St::new(code, at, None);
     lift::run(t, u32::from(op), &mut b, &mut st);
     let rest = (code.len() - at) as i128;
     let len = st.len.ok_or(DecodeError::Undefined(op))?;

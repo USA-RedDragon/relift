@@ -12,7 +12,11 @@
 //! [`decode`] decodes one instruction through the templates generated from
 //! our Sail model `cpus/avm2/sail/avm2.sail` (`cpus/avm2/gen`); the
 //! verifier still reads code with the `swf` crate, and the two agree on
-//! every instruction of the corpus (`tests/decode.rs`).
+//! every instruction of the corpus (`tests/decode.rs`). [`lift()`] lifts a
+//! verified instruction to `relift-ir` through the same templates, for the
+//! instructions whose semantics the model holds (stack, locals, branches,
+//! arithmetic, conversions and comparisons on number tags, domain memory);
+//! the rest touch the object model and are refused for now.
 
 mod decode;
 mod effect;
@@ -24,7 +28,7 @@ mod verify;
 pub use decode::{DecodeError, Insn, Operand, decode};
 pub use effect::{Effect, ScopeEffect, can_throw, effect, is_terminator};
 pub use error::{Pool, ReadError, Refusal, VerifyError};
-pub use lift::{Group, has_template};
+pub use lift::{Group, LiftError, Lifted, TRAP_RANGE, TRAP_SLOW, has_template, lift};
 pub use module::Module;
 pub use swf::avm2::types::Op;
 pub use verify::{Block, Edge, EdgeKind, Handler, Instruction, Verified, verify};

@@ -1,11 +1,22 @@
 //! The cut line of the AVM2 model: the Sail functions declared with `val`
-//! and no body in `avm2.sail`, which the generator replaces with calls into
-//! the template's `St` (`cpus/avm2/src/lift/rt.rs`).
+//! and no body in `avm2.sail` and `es.sail`, which the generator replaces
+//! with calls into the template's `St` (`cpus/avm2/src/lift/rt.rs`).
 //!
-//! - CODE: `Byte`, byte `i` of the instruction, and in a lookupswitch case
-//!   `CaseBase`, where the case table starts; both known at lift time.
+//! - CODE: `Byte`, byte `i` of the instruction, in a lookupswitch case
+//!   `CaseBase`, where the case table starts, `SP`, the first free slot of
+//!   the register window, and `PoolInt`, `PoolUint` and `PoolDouble`, the
+//!   module's constant pools; all known at lift time.
 //! - DECODE: `Name`, `Arg`, `Offset`, `Length` and `Cases`, what the
 //!   decoder reports.
+//! - FRAME: `SlotTag`, `SlotPayload`, `SlotSetTag` and `SlotSetPayload`,
+//!   the two halves of a slot of the register window by number, and
+//!   `DomainLength`, `DomainLoad` and `DomainStore`, the domain memory.
+//! - CTRL: `BranchTo`, `Return`, `RangeError` (a guard) and `NotYet` (an
+//!   instruction whose semantics are not in the model yet).
+//! - FP: `F64` and `FConvert` (from `es.sail`), IEEE operations of the IR.
+//! - PRIM: every `rl_avm2_*` function, the slow path of an instruction
+//!   (a guard naming the runtime primitive and the operand slots, or a
+//!   call when unconditional), and `rl_es_fmod`, a call giving a value.
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -15,16 +26,36 @@ use relift_sail::value::{K, V};
 #[derive(Default)]
 pub struct Avm2;
 
-/// Every cut function and its group.
+/// Every cut function besides the runtime primitives, and its group.
 const CUT: &[(&str, &str)] = &[
     ("Byte", "CODE"),
     ("CaseBase", "CODE"),
+    ("SP", "CODE"),
+    ("PoolInt", "CODE"),
+    ("PoolUint", "CODE"),
+    ("PoolDouble", "CODE"),
     ("Name", "DECODE"),
     ("Arg", "DECODE"),
     ("Offset", "DECODE"),
     ("Length", "DECODE"),
     ("Cases", "DECODE"),
+    ("SlotTag", "FRAME"),
+    ("SlotPayload", "FRAME"),
+    ("SlotSetTag", "FRAME"),
+    ("SlotSetPayload", "FRAME"),
+    ("DomainLength", "FRAME"),
+    ("DomainLoad", "FRAME"),
+    ("DomainStore", "FRAME"),
+    ("BranchTo", "CTRL"),
+    ("Return", "CTRL"),
+    ("RangeError", "CTRL"),
+    ("NotYet", "CTRL"),
+    ("F64", "FP"),
+    ("FConvert", "FP"),
 ];
+
+/// The runtime primitives that give a value: name and result width.
+const VALUED: &[(&str, u32)] = &[("rl_es_fmod", 64)];
 
 impl Cpu for Avm2 {
     fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V], _hint: Option<u32>) -> R<Option<V>> {
@@ -33,7 +64,14 @@ impl Cpu for Avm2 {
 }
 
 impl Stage for Avm2 {
-    const PURE_READS: &'static [&'static str] = &["st.byte(", "st.case_base("];
+    const PURE_READS: &'static [&'static str] = &[
+        "st.byte(",
+        "st.case_base(",
+        "st.sp(",
+        "st.pool_int(",
+        "st.pool_uint(",
+        "st.pool_double(",
+    ];
 }
 
 /// The member name of an enum argument.
@@ -45,6 +83,28 @@ fn member(g: &Gen<'_, Avm2>, v: &V, en: &str) -> R<String> {
 }
 
 fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V]) -> R<Option<V>> {
+    if let Some(&(_, w)) = VALUED.iter().find(|(n, _)| *n == name) {
+        g.used_cut.insert("PRIM");
+        let x = g.dx(&a[0])?;
+        let y = g.dx(&a[1])?;
+        return Ok(Some(g.dy(
+            K::Bits(w),
+            format!("st.call(b, \"{name}\", &[{x}, {y}], {w})"),
+        )));
+    }
+    if name.starts_with("rl_avm2_") {
+        g.used_cut.insert("PRIM");
+        let mut args = Vec::new();
+        for v in a {
+            args.push(format!("({}) as u128", g.sx(v)?));
+        }
+        let gd = g.gd();
+        g.effect(format!(
+            "st.prim(b, \"{name}\", &[{}], {gd});",
+            args.join(", ")
+        ));
+        return Ok(Some(V::Unit));
+    }
     let Some(&(_, key)) = CUT.iter().find(|(c, _)| *c == name) else {
         return Ok(None);
     };
@@ -55,6 +115,16 @@ fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V]) -> R<Option<V>> {
             g.st(K::Bits(8), format!("st.byte({i})"), 0)
         }
         "CaseBase" => g.st(K::Int, "st.case_base()", 0),
+        "SP" => g.st(K::Int, "st.sp()", 0),
+        "PoolInt" | "PoolUint" | "PoolDouble" => {
+            let i = g.sx(&a[0])?;
+            let (f, w) = match name {
+                "PoolInt" => ("pool_int", 32),
+                "PoolUint" => ("pool_uint", 32),
+                _ => ("pool_double", 64),
+            };
+            g.st(K::Bits(w), format!("st.{f}({i})"), 0)
+        }
         "Name" => {
             let V::Str(s) = &a[0] else {
                 return fail("an instruction name that is not a literal");
@@ -79,11 +149,90 @@ fn cut(g: &mut Gen<'_, Avm2>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.length(({n}) as i128);"));
             V::Unit
         }
-        _ => {
+        "Cases" => {
             let c = g.sx(&a[0])?;
             let p = g.sx(&a[1])?;
             g.effect(format!("st.cases(({c}) as u128, ({p}) as i128);"));
             V::Unit
+        }
+        "SlotTag" | "SlotPayload" => {
+            let n = g.sx(&a[0])?;
+            let (f, w) = if name == "SlotTag" {
+                ("slot_tag", 8)
+            } else {
+                ("slot_payload", 64)
+            };
+            g.dy(K::Bits(w), format!("st.{f}(b, ({n}) as i128)"))
+        }
+        "SlotSetTag" | "SlotSetPayload" => {
+            let n = g.sx(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let f = if name == "SlotSetTag" {
+                "set_tag"
+            } else {
+                "set_payload"
+            };
+            let gd = g.gd();
+            g.effect(format!("st.{f}(b, ({n}) as i128, {x}, {gd});"));
+            V::Unit
+        }
+        "DomainLength" => g.dy(K::Bits(32), "st.domain_len(b)"),
+        "DomainLoad" => {
+            let addr = g.dx(&a[0])?;
+            let n = g.cint(&a[1])?;
+            g.dy(K::Bits(n as u32), format!("st.domain_load(b, {addr}, {n})"))
+        }
+        "DomainStore" => {
+            let addr = g.dx(&a[0])?;
+            let v = g.bitify(&a[1])?;
+            let x = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.domain_store(b, {addr}, {x}, {gd});"));
+            V::Unit
+        }
+        "BranchTo" => {
+            let off = g.sx(&a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.branch(b, ({off}) as u128, {gd});"));
+            V::Unit
+        }
+        "Return" | "RangeError" => {
+            let f = if name == "Return" {
+                "ret"
+            } else {
+                "range_error"
+            };
+            let gd = g.gd();
+            g.effect(format!("st.{f}(b, {gd});"));
+            V::Unit
+        }
+        "NotYet" => {
+            g.effect("st.not_yet();");
+            V::Unit
+        }
+        "F64" => {
+            let x = g.dx(&a[1])?;
+            let y = g.dx(&a[2])?;
+            let (op, args) = match member(g, &a[0], "FpKind")?.as_str() {
+                "Fp_add" => ("FpOp::Add", format!("&[{x}, {y}]")),
+                "Fp_sub" => ("FpOp::Sub", format!("&[{x}, {y}]")),
+                "Fp_mul" => ("FpOp::Mul", format!("&[{x}, {y}]")),
+                "Fp_div" => ("FpOp::Div", format!("&[{x}, {y}]")),
+                _ => ("FpOp::RoundInt(FpRound::Zero)", format!("&[{x}]")),
+            };
+            g.dy(K::Bits(64), format!("st.fp(b, {op}, {args}, 64)"))
+        }
+        _ => {
+            let op = match member(g, &a[0], "ConvKind")?.as_str() {
+                "Conv_to_int" => "FpOp::ToSInt(FpRound::Zero)",
+                "Conv_from_int" => "FpOp::FromSInt",
+                "Conv_from_uint" => "FpOp::FromUInt",
+                _ => "FpOp::Convert",
+            };
+            let x = g.dx(&a[1])?;
+            let m = g.cint(&a[2])?;
+            g.dy(K::Bits(m as u32), format!("st.fp(b, {op}, &[{x}], {m})"))
         }
     };
     Ok(Some(v))

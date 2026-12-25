@@ -4,7 +4,7 @@
 
 #![allow(non_snake_case, unused, clippy::all)]
 
-use relift_ir::Builder;
+use relift_ir::{BinOp, Builder, CmpOp, FpOp, FpRound, UnOp, Width};
 
 use super::rt::{self, LiftError, St};
 
@@ -351,13 +351,14 @@ pub enum Encoding {
 
 /// `Op01`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op01(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op01;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bkpt");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
@@ -375,19 +376,20 @@ pub(super) fn Op02(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op03`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op03(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op03;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("throw");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op04`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op04;
     let w = u128::from(word);
@@ -437,12 +439,13 @@ pub(super) fn Op04(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op05`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op05;
     let w = u128::from(word);
@@ -492,12 +495,13 @@ pub(super) fn Op05(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op06`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op06;
     let w = u128::from(word);
@@ -547,24 +551,26 @@ pub(super) fn Op06(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("string", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op07`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op07(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op07;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("dxnslate");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op08`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op08(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op08;
     let w = u128::from(word);
@@ -614,6 +620,44 @@ pub(super) fn Op08(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = b.konst(Width::new(8), 0x0);
+    st.set_tag(b, (s84) as i128, v85, None);
+    let v86 = b.konst(Width::new(64), 0x0);
+    st.set_payload(b, (s84) as i128, v86, None);
     Ok(())
 }
 
@@ -631,7 +675,7 @@ pub(super) fn Op09(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op0C`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op0C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0C;
     let w = u128::from(word);
@@ -645,12 +689,130 @@ pub(super) fn Op0C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifnlt",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v100 = b.bin(BinOp::Or, v62, v83);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v62, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v62, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v83, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v83, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v62, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v62);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v62, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v83, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v83);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v83, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let s144: u128 = st.byte((3i128));
+    let s145: u128 = st.byte((2i128));
+    let s146: u128 = st.byte((1i128));
+    let s147: u128 = (s145 << 8) | s146;
+    let s148: u128 = (s144 << 16) | s147;
+    let s149: u128 = rt::sext(s148, 24, 32);
+    let s150: u128 = s149.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s150) as u128, Some(v143));
     Ok(())
 }
 
 /// `Op0D`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op0D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0D;
     let w = u128::from(word);
@@ -664,12 +826,148 @@ pub(super) fn Op0D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifnle",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v84 = b.extract(v62, 52, Width::new(11));
+    let v85 = b.konst(Width::new(11), 0x7ff);
+    let v86 = b.cmp(CmpOp::Eq, v84, v85);
+    let v87 = b.extract(v62, 0, Width::new(52));
+    let v88 = b.konst(Width::new(52), 0x0);
+    let v89 = b.cmp(CmpOp::Ne, v87, v88);
+    let v90 = b.and(v86, v89);
+    let v91 = b.extract(v83, 52, Width::new(11));
+    let v92 = b.konst(Width::new(11), 0x7ff);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v83, 0, Width::new(52));
+    let v95 = b.konst(Width::new(52), 0x0);
+    let v96 = b.cmp(CmpOp::Ne, v94, v95);
+    let v97 = b.and(v93, v96);
+    let v98 = b.or(v90, v97);
+    let v99 = b.not(v98);
+    let v100 = b.bin(BinOp::Or, v83, v62);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v83, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v83, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v62, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v62, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v83, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v83);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v83, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v62, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v62);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v62, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let v144 = b.and(v99, v143);
+    let v145 = b.not(v144);
+    let s146: u128 = st.byte((3i128));
+    let s147: u128 = st.byte((2i128));
+    let s148: u128 = st.byte((1i128));
+    let s149: u128 = (s147 << 8) | s148;
+    let s150: u128 = (s146 << 16) | s149;
+    let s151: u128 = rt::sext(s150, 24, 32);
+    let s152: u128 = s151.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s152) as u128, Some(v145));
     Ok(())
 }
 
 /// `Op0E`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0E;
     let w = u128::from(word);
@@ -683,12 +981,130 @@ pub(super) fn Op0E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifngt",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v100 = b.bin(BinOp::Or, v83, v62);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v83, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v83, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v62, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v62, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v83, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v83);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v83, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v62, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v62);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v62, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let s144: u128 = st.byte((3i128));
+    let s145: u128 = st.byte((2i128));
+    let s146: u128 = st.byte((1i128));
+    let s147: u128 = (s145 << 8) | s146;
+    let s148: u128 = (s144 << 16) | s147;
+    let s149: u128 = rt::sext(s148, 24, 32);
+    let s150: u128 = s149.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s150) as u128, Some(v143));
     Ok(())
 }
 
 /// `Op0F`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op0F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op0F;
     let w = u128::from(word);
@@ -702,12 +1118,148 @@ pub(super) fn Op0F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifnge",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v84 = b.extract(v62, 52, Width::new(11));
+    let v85 = b.konst(Width::new(11), 0x7ff);
+    let v86 = b.cmp(CmpOp::Eq, v84, v85);
+    let v87 = b.extract(v62, 0, Width::new(52));
+    let v88 = b.konst(Width::new(52), 0x0);
+    let v89 = b.cmp(CmpOp::Ne, v87, v88);
+    let v90 = b.and(v86, v89);
+    let v91 = b.extract(v83, 52, Width::new(11));
+    let v92 = b.konst(Width::new(11), 0x7ff);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v83, 0, Width::new(52));
+    let v95 = b.konst(Width::new(52), 0x0);
+    let v96 = b.cmp(CmpOp::Ne, v94, v95);
+    let v97 = b.and(v93, v96);
+    let v98 = b.or(v90, v97);
+    let v99 = b.not(v98);
+    let v100 = b.bin(BinOp::Or, v62, v83);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v62, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v62, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v83, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v83, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v62, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v62);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v62, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v83, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v83);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v83, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let v144 = b.and(v99, v143);
+    let v145 = b.not(v144);
+    let s146: u128 = st.byte((3i128));
+    let s147: u128 = st.byte((2i128));
+    let s148: u128 = st.byte((1i128));
+    let s149: u128 = (s147 << 8) | s148;
+    let s150: u128 = (s146 << 16) | s149;
+    let s151: u128 = rt::sext(s150, 24, 32);
+    let s152: u128 = s151.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s152) as u128, Some(v145));
     Ok(())
 }
 
 /// `Op10`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op10(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op10;
     let w = u128::from(word);
@@ -721,12 +1273,20 @@ pub(super) fn Op10(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: u128 = st.byte((3i128));
+    let s8: u128 = st.byte((2i128));
+    let s9: u128 = st.byte((1i128));
+    let s10: u128 = (s8 << 8) | s9;
+    let s11: u128 = (s7 << 16) | s10;
+    let s12: u128 = rt::sext(s11, 24, 32);
+    let s13: u128 = s12.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s13) as u128, None);
     Ok(())
 }
 
 /// `Op11`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FRAME, PRIM.
 pub(super) fn Op11(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op11;
     let w = u128::from(word);
@@ -740,12 +1300,68 @@ pub(super) fn Op11(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let v12 = b.konst(Width::new(8), 0x5);
+    let v13 = b.cmp(CmpOp::Ne, v10, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_iftrue", &[(s17) as u128], Some(v14));
+    let v19 = b.zext(v10, Width::W128);
+    let v20 = b.konst(Width::new(128), 1u128);
+    let v21 = b.cmp(CmpOp::Sle, v19, v20);
+    let v23 = b.konst(Width::new(8), 0x2);
+    let v24 = b.cmp(CmpOp::Eq, v10, v23);
+    let v26 = b.extract(v11, 0, Width::new(1));
+    let v27 = b.konst(Width::new(1), 0x1);
+    let v28 = b.cmp(CmpOp::Eq, v26, v27);
+    let v31 = b.konst(Width::new(8), 0x3);
+    let v32 = b.cmp(CmpOp::Eq, v10, v31);
+    let v34 = b.extract(v11, 52, Width::new(11));
+    let v35 = b.konst(Width::new(11), 0x7ff);
+    let v36 = b.cmp(CmpOp::Eq, v34, v35);
+    let v37 = b.extract(v11, 0, Width::new(52));
+    let v38 = b.konst(Width::new(52), 0x0);
+    let v39 = b.cmp(CmpOp::Ne, v37, v38);
+    let v40 = b.and(v36, v39);
+    let v41 = b.not(v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v11, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Ne, v43, v44);
+    let v46 = b.and(v41, v45);
+    let v49 = b.konst(Width::new(8), 0x4);
+    let v50 = b.cmp(CmpOp::Eq, v10, v49);
+    let v52 = b.extract(v11, 0, Width::new(32));
+    let v53 = b.konst(Width::new(32), 0x0);
+    let v54 = b.cmp(CmpOp::Ne, v52, v53);
+    let v57 = b.konst(Width::new(1), 1);
+    let v58 = b.select(v50, v54, v57);
+    let v59 = b.select(v32, v46, v58);
+    let v60 = b.select(v24, v28, v59);
+    let v61 = b.konst(Width::new(1), 0);
+    let v62 = b.select(v21, v61, v60);
+    let v63 = b.konst(Width::new(1), 1);
+    let v64 = b.cmp(CmpOp::Eq, v62, v63);
+    let s65: u128 = st.byte((3i128));
+    let s66: u128 = st.byte((2i128));
+    let s67: u128 = st.byte((1i128));
+    let s68: u128 = (s66 << 8) | s67;
+    let s69: u128 = (s65 << 16) | s68;
+    let s70: u128 = rt::sext(s69, 24, 32);
+    let s71: u128 = s70.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s71) as u128, Some(v64));
     Ok(())
 }
 
 /// `Op12`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FRAME, PRIM.
 pub(super) fn Op12(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op12;
     let w = u128::from(word);
@@ -759,12 +1375,68 @@ pub(super) fn Op12(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((0i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let v12 = b.konst(Width::new(8), 0x5);
+    let v13 = b.cmp(CmpOp::Ne, v10, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_iffalse", &[(s17) as u128], Some(v14));
+    let v19 = b.zext(v10, Width::W128);
+    let v20 = b.konst(Width::new(128), 1u128);
+    let v21 = b.cmp(CmpOp::Sle, v19, v20);
+    let v23 = b.konst(Width::new(8), 0x2);
+    let v24 = b.cmp(CmpOp::Eq, v10, v23);
+    let v26 = b.extract(v11, 0, Width::new(1));
+    let v27 = b.konst(Width::new(1), 0x1);
+    let v28 = b.cmp(CmpOp::Eq, v26, v27);
+    let v31 = b.konst(Width::new(8), 0x3);
+    let v32 = b.cmp(CmpOp::Eq, v10, v31);
+    let v34 = b.extract(v11, 52, Width::new(11));
+    let v35 = b.konst(Width::new(11), 0x7ff);
+    let v36 = b.cmp(CmpOp::Eq, v34, v35);
+    let v37 = b.extract(v11, 0, Width::new(52));
+    let v38 = b.konst(Width::new(52), 0x0);
+    let v39 = b.cmp(CmpOp::Ne, v37, v38);
+    let v40 = b.and(v36, v39);
+    let v41 = b.not(v40);
+    let v42 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v43 = b.bin(BinOp::And, v11, v42);
+    let v44 = b.konst(Width::new(64), 0x0);
+    let v45 = b.cmp(CmpOp::Ne, v43, v44);
+    let v46 = b.and(v41, v45);
+    let v49 = b.konst(Width::new(8), 0x4);
+    let v50 = b.cmp(CmpOp::Eq, v10, v49);
+    let v52 = b.extract(v11, 0, Width::new(32));
+    let v53 = b.konst(Width::new(32), 0x0);
+    let v54 = b.cmp(CmpOp::Ne, v52, v53);
+    let v57 = b.konst(Width::new(1), 1);
+    let v58 = b.select(v50, v54, v57);
+    let v59 = b.select(v32, v46, v58);
+    let v60 = b.select(v24, v28, v59);
+    let v61 = b.konst(Width::new(1), 0);
+    let v62 = b.select(v21, v61, v60);
+    let v63 = b.konst(Width::new(1), 0);
+    let v64 = b.cmp(CmpOp::Eq, v62, v63);
+    let s65: u128 = st.byte((3i128));
+    let s66: u128 = st.byte((2i128));
+    let s67: u128 = st.byte((1i128));
+    let s68: u128 = (s66 << 8) | s67;
+    let s69: u128 = (s65 << 16) | s68;
+    let s70: u128 = rt::sext(s69, 24, 32);
+    let s71: u128 = s70.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s71) as u128, Some(v64));
     Ok(())
 }
 
 /// `Op13`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op13(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op13;
     let w = u128::from(word);
@@ -778,12 +1450,111 @@ pub(super) fn Op13(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.zext(v10, Width::W128);
+    let v18 = b.konst(Width::new(128), 4u128);
+    let v19 = b.cmp(CmpOp::Sle, v17, v18);
+    let v20 = b.zext(v15, Width::W128);
+    let v21 = b.konst(Width::new(128), 4u128);
+    let v22 = b.cmp(CmpOp::Sle, v20, v21);
+    let v23 = b.and(v19, v22);
+    let v24 = b.not(v23);
+    let s25: i128 = st.sp();
+    let s26: i128 = s25.wrapping_sub((1i128));
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = st.sp();
+    let s29: i128 = s28.wrapping_sub((1i128));
+    let s30: i128 = s29.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifeq",
+        &[(s27) as u128, (s30) as u128],
+        Some(v24),
+    );
+    let v32 = b.zext(v10, Width::W128);
+    let v33 = b.konst(Width::new(128), 1u128);
+    let v34 = b.cmp(CmpOp::Sle, v32, v33);
+    let v35 = b.zext(v15, Width::W128);
+    let v36 = b.konst(Width::new(128), 1u128);
+    let v37 = b.cmp(CmpOp::Sle, v35, v36);
+    let v38 = b.or(v34, v37);
+    let v39 = b.and(v34, v37);
+    let v41 = b.konst(Width::new(8), 0x3);
+    let v42 = b.cmp(CmpOp::Eq, v10, v41);
+    let v46 = b.konst(Width::new(8), 0x4);
+    let v47 = b.cmp(CmpOp::Eq, v10, v46);
+    let v49 = b.extract(v11, 0, Width::new(32));
+    let v50 = st.fp(b, FpOp::FromSInt, &[v49], 64);
+    let v53 = b.extract(v11, 0, Width::new(1));
+    let v54 = b.konst(Width::new(1), 0x1);
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v59 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v60 = b.konst(Width::new(64), 0x0);
+    let v61 = b.select(v55, v59, v60);
+    let v62 = b.select(v47, v50, v61);
+    let v63 = b.select(v42, v11, v62);
+    let v64 = b.konst(Width::new(8), 0x3);
+    let v65 = b.cmp(CmpOp::Eq, v15, v64);
+    let v69 = b.konst(Width::new(8), 0x4);
+    let v70 = b.cmp(CmpOp::Eq, v15, v69);
+    let v72 = b.extract(v16, 0, Width::new(32));
+    let v73 = st.fp(b, FpOp::FromSInt, &[v72], 64);
+    let v76 = b.extract(v16, 0, Width::new(1));
+    let v77 = b.konst(Width::new(1), 0x1);
+    let v78 = b.cmp(CmpOp::Eq, v76, v77);
+    let v82 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v83 = b.konst(Width::new(64), 0x0);
+    let v84 = b.select(v78, v82, v83);
+    let v85 = b.select(v70, v73, v84);
+    let v86 = b.select(v65, v16, v85);
+    let v87 = b.bin(BinOp::Or, v63, v86);
+    let v88 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v89 = b.bin(BinOp::And, v87, v88);
+    let v90 = b.konst(Width::new(64), 0x0);
+    let v91 = b.cmp(CmpOp::Eq, v89, v90);
+    let v92 = b.extract(v63, 52, Width::new(11));
+    let v93 = b.konst(Width::new(11), 0x7ff);
+    let v94 = b.cmp(CmpOp::Eq, v92, v93);
+    let v95 = b.extract(v63, 0, Width::new(52));
+    let v96 = b.konst(Width::new(52), 0x0);
+    let v97 = b.cmp(CmpOp::Ne, v95, v96);
+    let v98 = b.and(v94, v97);
+    let v99 = b.extract(v86, 52, Width::new(11));
+    let v100 = b.konst(Width::new(11), 0x7ff);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v86, 0, Width::new(52));
+    let v103 = b.konst(Width::new(52), 0x0);
+    let v104 = b.cmp(CmpOp::Ne, v102, v103);
+    let v105 = b.and(v101, v104);
+    let v106 = b.or(v98, v105);
+    let v107 = b.not(v106);
+    let v108 = b.cmp(CmpOp::Eq, v63, v86);
+    let v109 = b.or(v108, v91);
+    let v110 = b.and(v107, v109);
+    let v111 = b.select(v38, v39, v110);
+    let s112: u128 = st.byte((3i128));
+    let s113: u128 = st.byte((2i128));
+    let s114: u128 = st.byte((1i128));
+    let s115: u128 = (s113 << 8) | s114;
+    let s116: u128 = (s112 << 16) | s115;
+    let s117: u128 = rt::sext(s116, 24, 32);
+    let s118: u128 = s117.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s118) as u128, Some(v111));
     Ok(())
 }
 
 /// `Op14`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op14(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op14;
     let w = u128::from(word);
@@ -797,12 +1568,112 @@ pub(super) fn Op14(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.zext(v10, Width::W128);
+    let v18 = b.konst(Width::new(128), 4u128);
+    let v19 = b.cmp(CmpOp::Sle, v17, v18);
+    let v20 = b.zext(v15, Width::W128);
+    let v21 = b.konst(Width::new(128), 4u128);
+    let v22 = b.cmp(CmpOp::Sle, v20, v21);
+    let v23 = b.and(v19, v22);
+    let v24 = b.not(v23);
+    let s25: i128 = st.sp();
+    let s26: i128 = s25.wrapping_sub((1i128));
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = st.sp();
+    let s29: i128 = s28.wrapping_sub((1i128));
+    let s30: i128 = s29.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifne",
+        &[(s27) as u128, (s30) as u128],
+        Some(v24),
+    );
+    let v32 = b.zext(v10, Width::W128);
+    let v33 = b.konst(Width::new(128), 1u128);
+    let v34 = b.cmp(CmpOp::Sle, v32, v33);
+    let v35 = b.zext(v15, Width::W128);
+    let v36 = b.konst(Width::new(128), 1u128);
+    let v37 = b.cmp(CmpOp::Sle, v35, v36);
+    let v38 = b.or(v34, v37);
+    let v39 = b.and(v34, v37);
+    let v41 = b.konst(Width::new(8), 0x3);
+    let v42 = b.cmp(CmpOp::Eq, v10, v41);
+    let v46 = b.konst(Width::new(8), 0x4);
+    let v47 = b.cmp(CmpOp::Eq, v10, v46);
+    let v49 = b.extract(v11, 0, Width::new(32));
+    let v50 = st.fp(b, FpOp::FromSInt, &[v49], 64);
+    let v53 = b.extract(v11, 0, Width::new(1));
+    let v54 = b.konst(Width::new(1), 0x1);
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v59 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v60 = b.konst(Width::new(64), 0x0);
+    let v61 = b.select(v55, v59, v60);
+    let v62 = b.select(v47, v50, v61);
+    let v63 = b.select(v42, v11, v62);
+    let v64 = b.konst(Width::new(8), 0x3);
+    let v65 = b.cmp(CmpOp::Eq, v15, v64);
+    let v69 = b.konst(Width::new(8), 0x4);
+    let v70 = b.cmp(CmpOp::Eq, v15, v69);
+    let v72 = b.extract(v16, 0, Width::new(32));
+    let v73 = st.fp(b, FpOp::FromSInt, &[v72], 64);
+    let v76 = b.extract(v16, 0, Width::new(1));
+    let v77 = b.konst(Width::new(1), 0x1);
+    let v78 = b.cmp(CmpOp::Eq, v76, v77);
+    let v82 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v83 = b.konst(Width::new(64), 0x0);
+    let v84 = b.select(v78, v82, v83);
+    let v85 = b.select(v70, v73, v84);
+    let v86 = b.select(v65, v16, v85);
+    let v87 = b.bin(BinOp::Or, v63, v86);
+    let v88 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v89 = b.bin(BinOp::And, v87, v88);
+    let v90 = b.konst(Width::new(64), 0x0);
+    let v91 = b.cmp(CmpOp::Eq, v89, v90);
+    let v92 = b.extract(v63, 52, Width::new(11));
+    let v93 = b.konst(Width::new(11), 0x7ff);
+    let v94 = b.cmp(CmpOp::Eq, v92, v93);
+    let v95 = b.extract(v63, 0, Width::new(52));
+    let v96 = b.konst(Width::new(52), 0x0);
+    let v97 = b.cmp(CmpOp::Ne, v95, v96);
+    let v98 = b.and(v94, v97);
+    let v99 = b.extract(v86, 52, Width::new(11));
+    let v100 = b.konst(Width::new(11), 0x7ff);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v86, 0, Width::new(52));
+    let v103 = b.konst(Width::new(52), 0x0);
+    let v104 = b.cmp(CmpOp::Ne, v102, v103);
+    let v105 = b.and(v101, v104);
+    let v106 = b.or(v98, v105);
+    let v107 = b.not(v106);
+    let v108 = b.cmp(CmpOp::Eq, v63, v86);
+    let v109 = b.or(v108, v91);
+    let v110 = b.and(v107, v109);
+    let v111 = b.select(v38, v39, v110);
+    let v112 = b.not(v111);
+    let s113: u128 = st.byte((3i128));
+    let s114: u128 = st.byte((2i128));
+    let s115: u128 = st.byte((1i128));
+    let s116: u128 = (s114 << 8) | s115;
+    let s117: u128 = (s113 << 16) | s116;
+    let s118: u128 = rt::sext(s117, 24, 32);
+    let s119: u128 = s118.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s119) as u128, Some(v112));
     Ok(())
 }
 
 /// `Op15`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op15(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op15;
     let w = u128::from(word);
@@ -816,12 +1687,129 @@ pub(super) fn Op15(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_iflt",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v100 = b.bin(BinOp::Or, v62, v83);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v62, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v62, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v83, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v83, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v62, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v62);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v62, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v83, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v83);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v83, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let s143: u128 = st.byte((3i128));
+    let s144: u128 = st.byte((2i128));
+    let s145: u128 = st.byte((1i128));
+    let s146: u128 = (s144 << 8) | s145;
+    let s147: u128 = (s143 << 16) | s146;
+    let s148: u128 = rt::sext(s147, 24, 32);
+    let s149: u128 = s148.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s149) as u128, Some(v142));
     Ok(())
 }
 
 /// `Op16`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op16;
     let w = u128::from(word);
@@ -835,12 +1823,147 @@ pub(super) fn Op16(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifle",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v84 = b.extract(v62, 52, Width::new(11));
+    let v85 = b.konst(Width::new(11), 0x7ff);
+    let v86 = b.cmp(CmpOp::Eq, v84, v85);
+    let v87 = b.extract(v62, 0, Width::new(52));
+    let v88 = b.konst(Width::new(52), 0x0);
+    let v89 = b.cmp(CmpOp::Ne, v87, v88);
+    let v90 = b.and(v86, v89);
+    let v91 = b.extract(v83, 52, Width::new(11));
+    let v92 = b.konst(Width::new(11), 0x7ff);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v83, 0, Width::new(52));
+    let v95 = b.konst(Width::new(52), 0x0);
+    let v96 = b.cmp(CmpOp::Ne, v94, v95);
+    let v97 = b.and(v93, v96);
+    let v98 = b.or(v90, v97);
+    let v99 = b.not(v98);
+    let v100 = b.bin(BinOp::Or, v83, v62);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v83, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v83, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v62, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v62, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v83, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v83);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v83, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v62, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v62);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v62, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let v144 = b.and(v99, v143);
+    let s145: u128 = st.byte((3i128));
+    let s146: u128 = st.byte((2i128));
+    let s147: u128 = st.byte((1i128));
+    let s148: u128 = (s146 << 8) | s147;
+    let s149: u128 = (s145 << 16) | s148;
+    let s150: u128 = rt::sext(s149, 24, 32);
+    let s151: u128 = s150.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s151) as u128, Some(v144));
     Ok(())
 }
 
 /// `Op17`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op17;
     let w = u128::from(word);
@@ -854,12 +1977,129 @@ pub(super) fn Op17(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifgt",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v100 = b.bin(BinOp::Or, v83, v62);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v83, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v83, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v62, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v62, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v83, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v83);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v83, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v62, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v62);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v62, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let s143: u128 = st.byte((3i128));
+    let s144: u128 = st.byte((2i128));
+    let s145: u128 = st.byte((1i128));
+    let s146: u128 = (s144 << 8) | s145;
+    let s147: u128 = (s143 << 16) | s146;
+    let s148: u128 = rt::sext(s147, 24, 32);
+    let s149: u128 = s148.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s149) as u128, Some(v142));
     Ok(())
 }
 
 /// `Op18`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op18(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op18;
     let w = u128::from(word);
@@ -873,12 +2113,147 @@ pub(super) fn Op18(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v10, v17);
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v10, v19);
+    let v21 = b.konst(Width::new(8), 0x4);
+    let v22 = b.cmp(CmpOp::Eq, v10, v21);
+    let v23 = b.or(v20, v22);
+    let v24 = b.or(v18, v23);
+    let v25 = b.konst(Width::new(8), 0x2);
+    let v26 = b.cmp(CmpOp::Eq, v15, v25);
+    let v27 = b.konst(Width::new(8), 0x3);
+    let v28 = b.cmp(CmpOp::Eq, v15, v27);
+    let v29 = b.konst(Width::new(8), 0x4);
+    let v30 = b.cmp(CmpOp::Eq, v15, v29);
+    let v31 = b.or(v28, v30);
+    let v32 = b.or(v26, v31);
+    let v33 = b.and(v24, v32);
+    let v34 = b.not(v33);
+    let s35: i128 = st.sp();
+    let s36: i128 = s35.wrapping_sub((1i128));
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = st.sp();
+    let s39: i128 = s38.wrapping_sub((1i128));
+    let s40: i128 = s39.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifge",
+        &[(s37) as u128, (s40) as u128],
+        Some(v34),
+    );
+    let v42 = b.konst(Width::new(8), 0x3);
+    let v43 = b.cmp(CmpOp::Eq, v10, v42);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v10, v45);
+    let v48 = b.extract(v11, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v11, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v43, v11, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v15, v63);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v69 = b.extract(v16, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v16, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v64, v16, v82);
+    let v84 = b.extract(v62, 52, Width::new(11));
+    let v85 = b.konst(Width::new(11), 0x7ff);
+    let v86 = b.cmp(CmpOp::Eq, v84, v85);
+    let v87 = b.extract(v62, 0, Width::new(52));
+    let v88 = b.konst(Width::new(52), 0x0);
+    let v89 = b.cmp(CmpOp::Ne, v87, v88);
+    let v90 = b.and(v86, v89);
+    let v91 = b.extract(v83, 52, Width::new(11));
+    let v92 = b.konst(Width::new(11), 0x7ff);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v83, 0, Width::new(52));
+    let v95 = b.konst(Width::new(52), 0x0);
+    let v96 = b.cmp(CmpOp::Ne, v94, v95);
+    let v97 = b.and(v93, v96);
+    let v98 = b.or(v90, v97);
+    let v99 = b.not(v98);
+    let v100 = b.bin(BinOp::Or, v62, v83);
+    let v101 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v102 = b.bin(BinOp::And, v100, v101);
+    let v103 = b.konst(Width::new(64), 0x0);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v62, 52, Width::new(11));
+    let v106 = b.konst(Width::new(11), 0x7ff);
+    let v107 = b.cmp(CmpOp::Eq, v105, v106);
+    let v108 = b.extract(v62, 0, Width::new(52));
+    let v109 = b.konst(Width::new(52), 0x0);
+    let v110 = b.cmp(CmpOp::Ne, v108, v109);
+    let v111 = b.and(v107, v110);
+    let v112 = b.extract(v83, 52, Width::new(11));
+    let v113 = b.konst(Width::new(11), 0x7ff);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v115 = b.extract(v83, 0, Width::new(52));
+    let v116 = b.konst(Width::new(52), 0x0);
+    let v117 = b.cmp(CmpOp::Ne, v115, v116);
+    let v118 = b.and(v114, v117);
+    let v119 = b.or(v111, v118);
+    let v120 = b.not(v119);
+    let v121 = b.not(v104);
+    let v122 = b.extract(v62, 63, Width::new(1));
+    let v123 = b.konst(Width::new(1), 0x1);
+    let v124 = b.cmp(CmpOp::Eq, v122, v123);
+    let v125 = b.not(v62);
+    let v127 = b.konst(Width::new(64), 0x8000000000000000);
+    let v128 = b.bin(BinOp::Or, v62, v127);
+    let v129 = b.select(v124, v125, v128);
+    let v130 = b.zext(v129, Width::W128);
+    let v131 = b.extract(v83, 63, Width::new(1));
+    let v132 = b.konst(Width::new(1), 0x1);
+    let v133 = b.cmp(CmpOp::Eq, v131, v132);
+    let v134 = b.not(v83);
+    let v136 = b.konst(Width::new(64), 0x8000000000000000);
+    let v137 = b.bin(BinOp::Or, v83, v136);
+    let v138 = b.select(v133, v134, v137);
+    let v139 = b.zext(v138, Width::W128);
+    let v140 = b.cmp(CmpOp::Slt, v130, v139);
+    let v141 = b.and(v121, v140);
+    let v142 = b.and(v120, v141);
+    let v143 = b.not(v142);
+    let v144 = b.and(v99, v143);
+    let s145: u128 = st.byte((3i128));
+    let s146: u128 = st.byte((2i128));
+    let s147: u128 = st.byte((1i128));
+    let s148: u128 = (s146 << 8) | s147;
+    let s149: u128 = (s145 << 16) | s148;
+    let s150: u128 = rt::sext(s149, 24, 32);
+    let s151: u128 = s150.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s151) as u128, Some(v144));
     Ok(())
 }
 
 /// `Op19`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op19(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op19;
     let w = u128::from(word);
@@ -892,12 +2267,121 @@ pub(super) fn Op19(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.zext(v10, Width::W128);
+    let v18 = b.konst(Width::new(128), 4u128);
+    let v19 = b.cmp(CmpOp::Sle, v17, v18);
+    let v20 = b.zext(v15, Width::W128);
+    let v21 = b.konst(Width::new(128), 4u128);
+    let v22 = b.cmp(CmpOp::Sle, v20, v21);
+    let v23 = b.and(v19, v22);
+    let v24 = b.not(v23);
+    let s25: i128 = st.sp();
+    let s26: i128 = s25.wrapping_sub((1i128));
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = st.sp();
+    let s29: i128 = s28.wrapping_sub((1i128));
+    let s30: i128 = s29.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifstricteq",
+        &[(s27) as u128, (s30) as u128],
+        Some(v24),
+    );
+    let v32 = b.konst(Width::new(8), 0x3);
+    let v33 = b.cmp(CmpOp::Eq, v10, v32);
+    let v34 = b.konst(Width::new(8), 0x4);
+    let v35 = b.cmp(CmpOp::Eq, v10, v34);
+    let v36 = b.or(v33, v35);
+    let v37 = b.konst(Width::new(8), 0x3);
+    let v38 = b.cmp(CmpOp::Eq, v15, v37);
+    let v39 = b.konst(Width::new(8), 0x4);
+    let v40 = b.cmp(CmpOp::Eq, v15, v39);
+    let v41 = b.or(v38, v40);
+    let v42 = b.and(v36, v41);
+    let v43 = b.konst(Width::new(8), 0x3);
+    let v44 = b.cmp(CmpOp::Eq, v10, v43);
+    let v48 = b.konst(Width::new(8), 0x4);
+    let v49 = b.cmp(CmpOp::Eq, v10, v48);
+    let v51 = b.extract(v11, 0, Width::new(32));
+    let v52 = st.fp(b, FpOp::FromSInt, &[v51], 64);
+    let v55 = b.extract(v11, 0, Width::new(1));
+    let v56 = b.konst(Width::new(1), 0x1);
+    let v57 = b.cmp(CmpOp::Eq, v55, v56);
+    let v61 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v62 = b.konst(Width::new(64), 0x0);
+    let v63 = b.select(v57, v61, v62);
+    let v64 = b.select(v49, v52, v63);
+    let v65 = b.select(v44, v11, v64);
+    let v66 = b.konst(Width::new(8), 0x3);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v71 = b.konst(Width::new(8), 0x4);
+    let v72 = b.cmp(CmpOp::Eq, v15, v71);
+    let v74 = b.extract(v16, 0, Width::new(32));
+    let v75 = st.fp(b, FpOp::FromSInt, &[v74], 64);
+    let v78 = b.extract(v16, 0, Width::new(1));
+    let v79 = b.konst(Width::new(1), 0x1);
+    let v80 = b.cmp(CmpOp::Eq, v78, v79);
+    let v84 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v85 = b.konst(Width::new(64), 0x0);
+    let v86 = b.select(v80, v84, v85);
+    let v87 = b.select(v72, v75, v86);
+    let v88 = b.select(v67, v16, v87);
+    let v89 = b.bin(BinOp::Or, v65, v88);
+    let v90 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v91 = b.bin(BinOp::And, v89, v90);
+    let v92 = b.konst(Width::new(64), 0x0);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v65, 52, Width::new(11));
+    let v95 = b.konst(Width::new(11), 0x7ff);
+    let v96 = b.cmp(CmpOp::Eq, v94, v95);
+    let v97 = b.extract(v65, 0, Width::new(52));
+    let v98 = b.konst(Width::new(52), 0x0);
+    let v99 = b.cmp(CmpOp::Ne, v97, v98);
+    let v100 = b.and(v96, v99);
+    let v101 = b.extract(v88, 52, Width::new(11));
+    let v102 = b.konst(Width::new(11), 0x7ff);
+    let v103 = b.cmp(CmpOp::Eq, v101, v102);
+    let v104 = b.extract(v88, 0, Width::new(52));
+    let v105 = b.konst(Width::new(52), 0x0);
+    let v106 = b.cmp(CmpOp::Ne, v104, v105);
+    let v107 = b.and(v103, v106);
+    let v108 = b.or(v100, v107);
+    let v109 = b.not(v108);
+    let v110 = b.cmp(CmpOp::Eq, v65, v88);
+    let v111 = b.or(v110, v93);
+    let v112 = b.and(v109, v111);
+    let v114 = b.cmp(CmpOp::Eq, v10, v15);
+    let v115 = b.zext(v10, Width::W128);
+    let v116 = b.konst(Width::new(128), 1u128);
+    let v117 = b.cmp(CmpOp::Sle, v115, v116);
+    let v118 = b.cmp(CmpOp::Eq, v11, v16);
+    let v119 = b.or(v117, v118);
+    let v120 = b.and(v114, v119);
+    let v121 = b.select(v42, v112, v120);
+    let s122: u128 = st.byte((3i128));
+    let s123: u128 = st.byte((2i128));
+    let s124: u128 = st.byte((1i128));
+    let s125: u128 = (s123 << 8) | s124;
+    let s126: u128 = (s122 << 16) | s125;
+    let s127: u128 = rt::sext(s126, 24, 32);
+    let s128: u128 = s127.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s128) as u128, Some(v121));
     Ok(())
 }
 
 /// `Op1A`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op1A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1A;
     let w = u128::from(word);
@@ -911,12 +2395,122 @@ pub(super) fn Op1A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s6: u128 = rt::sext(s5, 24, 32);
     st.offset((s6) as u128);
     st.length((4i128) as i128);
+    let s7: i128 = st.sp();
+    let s8: i128 = s7.wrapping_sub((1i128));
+    let s9: i128 = s8.wrapping_sub((1i128));
+    let v10 = st.slot_tag(b, (s9) as i128);
+    let v11 = st.slot_payload(b, (s9) as i128);
+    let s12: i128 = st.sp();
+    let s13: i128 = s12.wrapping_sub((1i128));
+    let s14: i128 = s13.wrapping_sub((0i128));
+    let v15 = st.slot_tag(b, (s14) as i128);
+    let v16 = st.slot_payload(b, (s14) as i128);
+    let v17 = b.zext(v10, Width::W128);
+    let v18 = b.konst(Width::new(128), 4u128);
+    let v19 = b.cmp(CmpOp::Sle, v17, v18);
+    let v20 = b.zext(v15, Width::W128);
+    let v21 = b.konst(Width::new(128), 4u128);
+    let v22 = b.cmp(CmpOp::Sle, v20, v21);
+    let v23 = b.and(v19, v22);
+    let v24 = b.not(v23);
+    let s25: i128 = st.sp();
+    let s26: i128 = s25.wrapping_sub((1i128));
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = st.sp();
+    let s29: i128 = s28.wrapping_sub((1i128));
+    let s30: i128 = s29.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_ifstrictne",
+        &[(s27) as u128, (s30) as u128],
+        Some(v24),
+    );
+    let v32 = b.konst(Width::new(8), 0x3);
+    let v33 = b.cmp(CmpOp::Eq, v10, v32);
+    let v34 = b.konst(Width::new(8), 0x4);
+    let v35 = b.cmp(CmpOp::Eq, v10, v34);
+    let v36 = b.or(v33, v35);
+    let v37 = b.konst(Width::new(8), 0x3);
+    let v38 = b.cmp(CmpOp::Eq, v15, v37);
+    let v39 = b.konst(Width::new(8), 0x4);
+    let v40 = b.cmp(CmpOp::Eq, v15, v39);
+    let v41 = b.or(v38, v40);
+    let v42 = b.and(v36, v41);
+    let v43 = b.konst(Width::new(8), 0x3);
+    let v44 = b.cmp(CmpOp::Eq, v10, v43);
+    let v48 = b.konst(Width::new(8), 0x4);
+    let v49 = b.cmp(CmpOp::Eq, v10, v48);
+    let v51 = b.extract(v11, 0, Width::new(32));
+    let v52 = st.fp(b, FpOp::FromSInt, &[v51], 64);
+    let v55 = b.extract(v11, 0, Width::new(1));
+    let v56 = b.konst(Width::new(1), 0x1);
+    let v57 = b.cmp(CmpOp::Eq, v55, v56);
+    let v61 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v62 = b.konst(Width::new(64), 0x0);
+    let v63 = b.select(v57, v61, v62);
+    let v64 = b.select(v49, v52, v63);
+    let v65 = b.select(v44, v11, v64);
+    let v66 = b.konst(Width::new(8), 0x3);
+    let v67 = b.cmp(CmpOp::Eq, v15, v66);
+    let v71 = b.konst(Width::new(8), 0x4);
+    let v72 = b.cmp(CmpOp::Eq, v15, v71);
+    let v74 = b.extract(v16, 0, Width::new(32));
+    let v75 = st.fp(b, FpOp::FromSInt, &[v74], 64);
+    let v78 = b.extract(v16, 0, Width::new(1));
+    let v79 = b.konst(Width::new(1), 0x1);
+    let v80 = b.cmp(CmpOp::Eq, v78, v79);
+    let v84 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v85 = b.konst(Width::new(64), 0x0);
+    let v86 = b.select(v80, v84, v85);
+    let v87 = b.select(v72, v75, v86);
+    let v88 = b.select(v67, v16, v87);
+    let v89 = b.bin(BinOp::Or, v65, v88);
+    let v90 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v91 = b.bin(BinOp::And, v89, v90);
+    let v92 = b.konst(Width::new(64), 0x0);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v65, 52, Width::new(11));
+    let v95 = b.konst(Width::new(11), 0x7ff);
+    let v96 = b.cmp(CmpOp::Eq, v94, v95);
+    let v97 = b.extract(v65, 0, Width::new(52));
+    let v98 = b.konst(Width::new(52), 0x0);
+    let v99 = b.cmp(CmpOp::Ne, v97, v98);
+    let v100 = b.and(v96, v99);
+    let v101 = b.extract(v88, 52, Width::new(11));
+    let v102 = b.konst(Width::new(11), 0x7ff);
+    let v103 = b.cmp(CmpOp::Eq, v101, v102);
+    let v104 = b.extract(v88, 0, Width::new(52));
+    let v105 = b.konst(Width::new(52), 0x0);
+    let v106 = b.cmp(CmpOp::Ne, v104, v105);
+    let v107 = b.and(v103, v106);
+    let v108 = b.or(v100, v107);
+    let v109 = b.not(v108);
+    let v110 = b.cmp(CmpOp::Eq, v65, v88);
+    let v111 = b.or(v110, v93);
+    let v112 = b.and(v109, v111);
+    let v114 = b.cmp(CmpOp::Eq, v10, v15);
+    let v115 = b.zext(v10, Width::W128);
+    let v116 = b.konst(Width::new(128), 1u128);
+    let v117 = b.cmp(CmpOp::Sle, v115, v116);
+    let v118 = b.cmp(CmpOp::Eq, v11, v16);
+    let v119 = b.or(v117, v118);
+    let v120 = b.and(v114, v119);
+    let v121 = b.select(v42, v112, v120);
+    let v122 = b.not(v121);
+    let s123: u128 = st.byte((3i128));
+    let s124: u128 = st.byte((2i128));
+    let s125: u128 = st.byte((1i128));
+    let s126: u128 = (s124 << 8) | s125;
+    let s127: u128 = (s123 << 16) | s126;
+    let s128: u128 = rt::sext(s127, 24, 32);
+    let s129: u128 = s128.wrapping_add(0x4u128) & 0xffffffff;
+    st.branch(b, (s129) as u128, Some(v122));
     Ok(())
 }
 
 /// `Op1B`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1B;
     let w = u128::from(word);
@@ -979,96 +2573,190 @@ pub(super) fn Op1B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s52: i128 = (3i128).wrapping_mul(s51);
     let s53: i128 = s49.wrapping_add(s52);
     st.length((s53) as i128);
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
+    let v57 = st.slot_tag(b, (s56) as i128);
+    let v58 = st.slot_payload(b, (s56) as i128);
+    let v59 = b.konst(Width::new(8), 0x2);
+    let v60 = b.cmp(CmpOp::Eq, v57, v59);
+    let v61 = b.konst(Width::new(8), 0x3);
+    let v62 = b.cmp(CmpOp::Eq, v57, v61);
+    let v63 = b.konst(Width::new(8), 0x4);
+    let v64 = b.cmp(CmpOp::Eq, v57, v63);
+    let v65 = b.or(v62, v64);
+    let v66 = b.or(v60, v65);
+    let v67 = b.not(v66);
+    let s68: i128 = st.sp();
+    let s69: i128 = s68.wrapping_sub((1i128));
+    let s70: i128 = s69.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_lookupswitch", &[(s70) as u128], Some(v67));
+    let s72: u128 = st.byte((4i128));
+    let s73: u128 = st.byte((5i128));
+    let s74: u128 = st.byte((6i128));
+    let s75: u128 = st.byte((7i128));
+    let s76: u128 = st.byte((8i128));
+    let s77: u128 = (s72 >> 7) & 0x1;
+    let s78: u128 = (s73 >> 7) & 0x1;
+    let s79: u128 = s77 & s78;
+    let s80: u128 = (s74 >> 7) & 0x1;
+    let s81: u128 = s79 & s80;
+    let s82: u128 = (s75 >> 7) & 0x1;
+    let s83: u128 = s81 & s82;
+    let s84: u128 = (s72 >> 0) & 0x7f;
+    let s85: u128 = (s73 >> 0) & 0x7f;
+    let s86: u128 = rt::shl(s85, (7i128), 32);
+    let s87: u128 = rt::sext(s77, 1, 32);
+    let s88: u128 = s86 & s87;
+    let s89: u128 = (s74 >> 0) & 0x7f;
+    let s90: u128 = rt::shl(s89, (14i128), 32);
+    let s91: u128 = rt::sext(s79, 1, 32);
+    let s92: u128 = s90 & s91;
+    let s93: u128 = (s75 >> 0) & 0x7f;
+    let s94: u128 = rt::shl(s93, (21i128), 32);
+    let s95: u128 = rt::sext(s81, 1, 32);
+    let s96: u128 = s94 & s95;
+    let s97: u128 = (s76 >> 0) & 0x7f;
+    let s98: u128 = rt::shl(s97, (28i128), 32);
+    let s99: u128 = rt::sext(s83, 1, 32);
+    let s100: u128 = s98 & s99;
+    let s101: u128 = s84 | s88;
+    let s102: u128 = s92 | s96;
+    let s103: u128 = s101 | s102;
+    let s104: u128 = s103 | s100;
+    let s113: i128 = st.sp();
+    let s114: i128 = s113.wrapping_sub((1i128));
+    let s115: i128 = s114.wrapping_sub((0i128));
+    let v116 = st.slot_tag(b, (s115) as i128);
+    let v117 = st.slot_payload(b, (s115) as i128);
+    let v118 = b.konst(Width::new(8), 0x3);
+    let v119 = b.cmp(CmpOp::Eq, v116, v118);
+    let v120 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v121 = st.fp(b, FpOp::Mul, &[v117, v120], 64);
+    let v122 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v121], 64);
+    let v123 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v124 = st.fp(b, FpOp::Mul, &[v122, v123], 64);
+    let v125 = st.fp(b, FpOp::Sub, &[v117, v124], 64);
+    let v126 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v125], 64);
+    let v127 = b.extract(v126, 0, Width::new(32));
+    let v129 = b.extract(v117, 0, Width::new(32));
+    let v130 = b.select(v119, v127, v129);
+    let v131 = b.zext(v130, Width::W128);
+    let s132: i128 = s104 as i128;
+    let v133 = b.konst(Width::new(128), (s132) as u128);
+    let v134 = b.cmp(CmpOp::Slt, v133, v131);
+    let s135: u128 = st.byte((3i128));
+    let s136: u128 = st.byte((2i128));
+    let s137: u128 = st.byte((1i128));
+    let s138: u128 = (s136 << 8) | s137;
+    let s139: u128 = (s135 << 16) | s138;
+    let s140: u128 = rt::sext(s139, 24, 32);
+    st.branch(b, (s140) as u128, Some(v134));
     Ok(())
 }
 
 /// `Op1C`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op1C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushwith");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op1D`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op1D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("popscope");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op1E`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op1E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("nextname");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op1F`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op1F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op1F;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("hasnext");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op20`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op20(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op20;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushnull");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let v2 = b.konst(Width::new(8), 0x1);
+    st.set_tag(b, (s1) as i128, v2, None);
+    let v3 = b.konst(Width::new(64), 0x0);
+    st.set_payload(b, (s1) as i128, v3, None);
     Ok(())
 }
 
 /// `Op21`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op21(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op21;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushundefined");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let v2 = b.konst(Width::new(8), 0x0);
+    st.set_tag(b, (s1) as i128, v2, None);
+    let v3 = b.konst(Width::new(64), 0x0);
+    st.set_payload(b, (s1) as i128, v3, None);
     Ok(())
 }
 
 /// `Op23`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op23(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op23;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("nextvalue");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op24`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op24;
     let w = u128::from(word);
@@ -1077,12 +2765,20 @@ pub(super) fn Op24(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s1: u128 = st.byte((1i128));
     st.arg("byte", (s1) as u128);
     st.length((2i128) as i128);
+    let s2: u128 = st.byte((1i128));
+    let s3: u128 = rt::sext(s2, 8, 32);
+    let s4: u128 = rt::sext(s3, 32, 64);
+    let s5: i128 = st.sp();
+    let v6 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s5) as i128, v6, None);
+    let v7 = b.konst(Width::new(64), s4);
+    st.set_payload(b, (s5) as i128, v7, None);
     Ok(())
 }
 
 /// `Op25`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op25(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op25;
     let w = u128::from(word);
@@ -1134,42 +2830,98 @@ pub(super) fn Op25(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("short", (s43) as u128);
     let s44: i128 = (1i128).wrapping_add(s41);
     st.length((s44) as i128);
+    let s45: u128 = st.byte((1i128));
+    let s46: u128 = st.byte((2i128));
+    let s47: u128 = st.byte((3i128));
+    let s48: u128 = st.byte((4i128));
+    let s49: u128 = st.byte((5i128));
+    let s50: u128 = (s45 >> 7) & 0x1;
+    let s51: u128 = (s46 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s47 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s48 >> 7) & 0x1;
+    let s56: u128 = s54 & s55;
+    let s57: u128 = (s45 >> 0) & 0x7f;
+    let s58: u128 = (s46 >> 0) & 0x7f;
+    let s59: u128 = rt::shl(s58, (7i128), 32);
+    let s60: u128 = rt::sext(s50, 1, 32);
+    let s61: u128 = s59 & s60;
+    let s62: u128 = (s47 >> 0) & 0x7f;
+    let s63: u128 = rt::shl(s62, (14i128), 32);
+    let s64: u128 = rt::sext(s52, 1, 32);
+    let s65: u128 = s63 & s64;
+    let s66: u128 = (s48 >> 0) & 0x7f;
+    let s67: u128 = rt::shl(s66, (21i128), 32);
+    let s68: u128 = rt::sext(s54, 1, 32);
+    let s69: u128 = s67 & s68;
+    let s70: u128 = (s49 >> 0) & 0x7f;
+    let s71: u128 = rt::shl(s70, (28i128), 32);
+    let s72: u128 = rt::sext(s56, 1, 32);
+    let s73: u128 = s71 & s72;
+    let s74: u128 = s57 | s61;
+    let s75: u128 = s65 | s69;
+    let s76: u128 = s74 | s75;
+    let s77: u128 = s76 | s73;
+    let s86: u128 = (s77 >> 0) & 0xffff;
+    let s87: u128 = rt::sext(s86, 16, 32);
+    let s88: u128 = rt::sext(s87, 32, 64);
+    let s89: i128 = st.sp();
+    let v90 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s89) as i128, v90, None);
+    let v91 = b.konst(Width::new(64), s88);
+    st.set_payload(b, (s89) as i128, v91, None);
     Ok(())
 }
 
 /// `Op26`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op26(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op26;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushtrue");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let v2 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s1) as i128, v2, None);
+    let v3 = b.konst(Width::new(64), 0x1);
+    st.set_payload(b, (s1) as i128, v3, None);
     Ok(())
 }
 
 /// `Op27`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op27(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op27;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushfalse");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let v2 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s1) as i128, v2, None);
+    let v3 = b.konst(Width::new(64), 0x0);
+    st.set_payload(b, (s1) as i128, v3, None);
     Ok(())
 }
 
 /// `Op28`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op28(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op28;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushnan");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let v2 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s1) as i128, v2, None);
+    let v3 = b.konst(Width::new(64), 0x7ff8000000000000);
+    st.set_payload(b, (s1) as i128, v3, None);
     Ok(())
 }
 
@@ -1187,31 +2939,59 @@ pub(super) fn Op29(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 
 /// `Op2A`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op2A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("dup");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    st.set_tag(b, (s6) as i128, v4, None);
+    st.set_payload(b, (s6) as i128, v5, None);
     Ok(())
 }
 
 /// `Op2B`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op2B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("swap");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let s11: i128 = st.sp();
+    let s12: i128 = s11.wrapping_sub((1i128));
+    let s13: i128 = s12.wrapping_sub((1i128));
+    st.set_tag(b, (s13) as i128, v9, None);
+    st.set_payload(b, (s13) as i128, v10, None);
+    let s14: i128 = st.sp();
+    let s15: i128 = s14.wrapping_sub((1i128));
+    let s16: i128 = s15.wrapping_sub((0i128));
+    st.set_tag(b, (s16) as i128, v4, None);
+    st.set_payload(b, (s16) as i128, v5, None);
     Ok(())
 }
 
 /// `Op2C`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, PRIM.
 pub(super) fn Op2C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2C;
     let w = u128::from(word);
@@ -1261,12 +3041,53 @@ pub(super) fn Op2C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("string", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = st.sp();
+    let s85: i128 = s75 as i128;
+    st.prim(
+        b,
+        "rl_avm2_pushstring",
+        &[(s84) as u128, (s85) as u128],
+        None,
+    );
     Ok(())
 }
 
 /// `Op2D`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op2D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2D;
     let w = u128::from(word);
@@ -1316,12 +3137,52 @@ pub(super) fn Op2D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("int", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: u128 = st.pool_int(s75);
+    let s85: u128 = rt::sext(s84, 32, 64);
+    let s86: i128 = st.sp();
+    let v87 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s86) as i128, v87, None);
+    let v88 = b.konst(Width::new(64), s85);
+    st.set_payload(b, (s86) as i128, v88, None);
     Ok(())
 }
 
 /// `Op2E`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FP, FRAME.
 pub(super) fn Op2E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2E;
     let w = u128::from(word);
@@ -1371,12 +3232,58 @@ pub(super) fn Op2E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("uint", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: u128 = st.pool_uint(s75);
+    let s85: u128 = (s84 >> 31) & 0x1;
+    let s86: bool = s85 == 0x0u128;
+    let s87: u128 = rt::sext(s84, 32, 64);
+    let v89 = b.konst(Width::new(32), s84);
+    let v90 = st.fp(b, FpOp::FromUInt, &[v89], 64);
+    let s91: u128 = if s86 { 0x4u128 } else { 0x3u128 };
+    let v92 = b.konst(Width::new(64), s87);
+    let v93 = if s86 { v92 } else { v90 };
+    let s94: i128 = st.sp();
+    let v95 = b.konst(Width::new(8), s91);
+    st.set_tag(b, (s94) as i128, v95, None);
+    st.set_payload(b, (s94) as i128, v93, None);
     Ok(())
 }
 
 /// `Op2F`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op2F;
     let w = u128::from(word);
@@ -1426,24 +3333,64 @@ pub(super) fn Op2F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("double", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: u128 = st.pool_double(s75);
+    let s85: i128 = st.sp();
+    let v86 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s85) as i128, v86, None);
+    let v87 = b.konst(Width::new(64), s84);
+    st.set_payload(b, (s85) as i128, v87, None);
     Ok(())
 }
 
 /// `Op30`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op30(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op30;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("pushscope");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op31`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op31;
     let w = u128::from(word);
@@ -1493,12 +3440,13 @@ pub(super) fn Op31(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("namespace", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op32`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op32;
     let w = u128::from(word);
@@ -1596,132 +3544,755 @@ pub(super) fn Op32(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op35`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op35(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op35;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("li8");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li8", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
+    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
+    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
+    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
+    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v30 = b.extract(v5, 0, Width::new(32));
+    let v31 = b.select(v20, v28, v30);
+    let v32 = b.zext(v31, Width::new(64));
+    let v33 = b.konst(Width::new(64), 0x1);
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.zext(v34, Width::W128);
+    let v36 = st.domain_len(b);
+    let v37 = b.zext(v36, Width::new(64));
+    let v38 = b.zext(v37, Width::W128);
+    let v39 = b.cmp(CmpOp::Slt, v38, v35);
+    st.range_error(b, Some(v39));
+    let v41 = st.domain_load(b, v31, 8);
+    let v42 = b.zext(v41, Width::new(32));
+    let v43 = b.sext(v42, Width::new(64));
+    let s44: i128 = st.sp();
+    let s45: i128 = s44.wrapping_sub((1i128));
+    let s46: i128 = s45.wrapping_sub((0i128));
+    let v47 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s46) as i128, v47, None);
+    st.set_payload(b, (s46) as i128, v43, None);
     Ok(())
 }
 
 /// `Op36`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op36(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op36;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("li16");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li16", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
+    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
+    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
+    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
+    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v30 = b.extract(v5, 0, Width::new(32));
+    let v31 = b.select(v20, v28, v30);
+    let v32 = b.zext(v31, Width::new(64));
+    let v33 = b.konst(Width::new(64), 0x2);
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.zext(v34, Width::W128);
+    let v36 = st.domain_len(b);
+    let v37 = b.zext(v36, Width::new(64));
+    let v38 = b.zext(v37, Width::W128);
+    let v39 = b.cmp(CmpOp::Slt, v38, v35);
+    st.range_error(b, Some(v39));
+    let v41 = st.domain_load(b, v31, 16);
+    let v42 = b.zext(v41, Width::new(32));
+    let v43 = b.sext(v42, Width::new(64));
+    let s44: i128 = st.sp();
+    let s45: i128 = s44.wrapping_sub((1i128));
+    let s46: i128 = s45.wrapping_sub((0i128));
+    let v47 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s46) as i128, v47, None);
+    st.set_payload(b, (s46) as i128, v43, None);
     Ok(())
 }
 
 /// `Op37`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op37(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op37;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("li32");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_li32", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
+    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
+    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
+    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
+    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v30 = b.extract(v5, 0, Width::new(32));
+    let v31 = b.select(v20, v28, v30);
+    let v32 = b.zext(v31, Width::new(64));
+    let v33 = b.konst(Width::new(64), 0x4);
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.zext(v34, Width::W128);
+    let v36 = st.domain_len(b);
+    let v37 = b.zext(v36, Width::new(64));
+    let v38 = b.zext(v37, Width::W128);
+    let v39 = b.cmp(CmpOp::Slt, v38, v35);
+    st.range_error(b, Some(v39));
+    let v41 = st.domain_load(b, v31, 32);
+    let v42 = b.sext(v41, Width::new(64));
+    let s43: i128 = st.sp();
+    let s44: i128 = s43.wrapping_sub((1i128));
+    let s45: i128 = s44.wrapping_sub((0i128));
+    let v46 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s45) as i128, v46, None);
+    st.set_payload(b, (s45) as i128, v42, None);
     Ok(())
 }
 
 /// `Op38`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op38(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op38;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("lf32");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_lf32", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
+    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
+    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
+    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
+    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v30 = b.extract(v5, 0, Width::new(32));
+    let v31 = b.select(v20, v28, v30);
+    let v32 = b.zext(v31, Width::new(64));
+    let v33 = b.konst(Width::new(64), 0x4);
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.zext(v34, Width::W128);
+    let v36 = st.domain_len(b);
+    let v37 = b.zext(v36, Width::new(64));
+    let v38 = b.zext(v37, Width::W128);
+    let v39 = b.cmp(CmpOp::Slt, v38, v35);
+    st.range_error(b, Some(v39));
+    let v41 = st.domain_load(b, v31, 32);
+    let v42 = st.fp(b, FpOp::Convert, &[v41], 64);
+    let s43: i128 = st.sp();
+    let s44: i128 = s43.wrapping_sub((1i128));
+    let s45: i128 = s44.wrapping_sub((0i128));
+    let v46 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s45) as i128, v46, None);
+    st.set_payload(b, (s45) as i128, v42, None);
     Ok(())
 }
 
 /// `Op39`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op39(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op39;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("lf64");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_lf64", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v21 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v22 = st.fp(b, FpOp::Mul, &[v5, v21], 64);
+    let v23 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v22], 64);
+    let v24 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v25 = st.fp(b, FpOp::Mul, &[v23, v24], 64);
+    let v26 = st.fp(b, FpOp::Sub, &[v5, v25], 64);
+    let v27 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v26], 64);
+    let v28 = b.extract(v27, 0, Width::new(32));
+    let v30 = b.extract(v5, 0, Width::new(32));
+    let v31 = b.select(v20, v28, v30);
+    let v32 = b.zext(v31, Width::new(64));
+    let v33 = b.konst(Width::new(64), 0x8);
+    let v34 = b.bin(BinOp::Add, v32, v33);
+    let v35 = b.zext(v34, Width::W128);
+    let v36 = st.domain_len(b);
+    let v37 = b.zext(v36, Width::new(64));
+    let v38 = b.zext(v37, Width::W128);
+    let v39 = b.cmp(CmpOp::Slt, v38, v35);
+    st.range_error(b, Some(v39));
+    let v41 = st.domain_load(b, v31, 64);
+    let s42: i128 = st.sp();
+    let s43: i128 = s42.wrapping_sub((1i128));
+    let s44: i128 = s43.wrapping_sub((0i128));
+    let v45 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s44) as i128, v45, None);
+    st.set_payload(b, (s44) as i128, v41, None);
     Ok(())
 }
 
 /// `Op3A`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3A;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("si8");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_si8", &[(s31) as u128, (s34) as u128], Some(v28));
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
+    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
+    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
+    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
+    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.extract(v44, 0, Width::new(32));
+    let v47 = b.extract(v10, 0, Width::new(32));
+    let v48 = b.select(v37, v45, v47);
+    let v49 = b.zext(v48, Width::new(64));
+    let v50 = b.konst(Width::new(64), 0x1);
+    let v51 = b.bin(BinOp::Add, v49, v50);
+    let v52 = b.zext(v51, Width::W128);
+    let v53 = st.domain_len(b);
+    let v54 = b.zext(v53, Width::new(64));
+    let v55 = b.zext(v54, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v52);
+    st.range_error(b, Some(v56));
+    let v58 = b.konst(Width::new(8), 0x3);
+    let v59 = b.cmp(CmpOp::Eq, v4, v58);
+    let v60 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
+    let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
+    let v63 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v64 = st.fp(b, FpOp::Mul, &[v62, v63], 64);
+    let v65 = st.fp(b, FpOp::Sub, &[v5, v64], 64);
+    let v66 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v65], 64);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v69 = b.extract(v5, 0, Width::new(32));
+    let v70 = b.select(v59, v67, v69);
+    let v71 = b.extract(v70, 0, Width::new(8));
+    st.domain_store(b, v48, v71, None);
     Ok(())
 }
 
 /// `Op3B`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3B(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3B;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("si16");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_si16",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
+    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
+    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
+    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
+    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.extract(v44, 0, Width::new(32));
+    let v47 = b.extract(v10, 0, Width::new(32));
+    let v48 = b.select(v37, v45, v47);
+    let v49 = b.zext(v48, Width::new(64));
+    let v50 = b.konst(Width::new(64), 0x2);
+    let v51 = b.bin(BinOp::Add, v49, v50);
+    let v52 = b.zext(v51, Width::W128);
+    let v53 = st.domain_len(b);
+    let v54 = b.zext(v53, Width::new(64));
+    let v55 = b.zext(v54, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v52);
+    st.range_error(b, Some(v56));
+    let v58 = b.konst(Width::new(8), 0x3);
+    let v59 = b.cmp(CmpOp::Eq, v4, v58);
+    let v60 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
+    let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
+    let v63 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v64 = st.fp(b, FpOp::Mul, &[v62, v63], 64);
+    let v65 = st.fp(b, FpOp::Sub, &[v5, v64], 64);
+    let v66 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v65], 64);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v69 = b.extract(v5, 0, Width::new(32));
+    let v70 = b.select(v59, v67, v69);
+    let v71 = b.extract(v70, 0, Width::new(16));
+    st.domain_store(b, v48, v71, None);
     Ok(())
 }
 
 /// `Op3C`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3C;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("si32");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_si32",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
+    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
+    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
+    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
+    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.extract(v44, 0, Width::new(32));
+    let v47 = b.extract(v10, 0, Width::new(32));
+    let v48 = b.select(v37, v45, v47);
+    let v49 = b.zext(v48, Width::new(64));
+    let v50 = b.konst(Width::new(64), 0x4);
+    let v51 = b.bin(BinOp::Add, v49, v50);
+    let v52 = b.zext(v51, Width::W128);
+    let v53 = st.domain_len(b);
+    let v54 = b.zext(v53, Width::new(64));
+    let v55 = b.zext(v54, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v52);
+    st.range_error(b, Some(v56));
+    let v58 = b.konst(Width::new(8), 0x3);
+    let v59 = b.cmp(CmpOp::Eq, v4, v58);
+    let v60 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
+    let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
+    let v63 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v64 = st.fp(b, FpOp::Mul, &[v62, v63], 64);
+    let v65 = st.fp(b, FpOp::Sub, &[v5, v64], 64);
+    let v66 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v65], 64);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v69 = b.extract(v5, 0, Width::new(32));
+    let v70 = b.select(v59, v67, v69);
+    st.domain_store(b, v48, v70, None);
     Ok(())
 }
 
 /// `Op3D`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3D;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("sf32");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_sf32",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
+    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
+    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
+    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
+    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.extract(v44, 0, Width::new(32));
+    let v47 = b.extract(v10, 0, Width::new(32));
+    let v48 = b.select(v37, v45, v47);
+    let v49 = b.zext(v48, Width::new(64));
+    let v50 = b.konst(Width::new(64), 0x4);
+    let v51 = b.bin(BinOp::Add, v49, v50);
+    let v52 = b.zext(v51, Width::W128);
+    let v53 = st.domain_len(b);
+    let v54 = b.zext(v53, Width::new(64));
+    let v55 = b.zext(v54, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v52);
+    st.range_error(b, Some(v56));
+    let v60 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
+    let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
+    let v63 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v64 = st.fp(b, FpOp::Mul, &[v62, v63], 64);
+    let v65 = st.fp(b, FpOp::Sub, &[v5, v64], 64);
+    let v66 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v65], 64);
+    let v71 = b.konst(Width::new(8), 0x3);
+    let v72 = b.cmp(CmpOp::Eq, v4, v71);
+    let v74 = b.konst(Width::new(8), 0x4);
+    let v75 = b.cmp(CmpOp::Eq, v4, v74);
+    let v77 = b.extract(v5, 0, Width::new(32));
+    let v78 = st.fp(b, FpOp::FromSInt, &[v77], 64);
+    let v81 = b.extract(v5, 0, Width::new(1));
+    let v82 = b.konst(Width::new(1), 0x1);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v87 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v88 = b.konst(Width::new(64), 0x0);
+    let v89 = b.select(v83, v87, v88);
+    let v90 = b.select(v75, v78, v89);
+    let v91 = b.select(v72, v5, v90);
+    let v92 = st.fp(b, FpOp::Convert, &[v91], 32);
+    st.domain_store(b, v48, v92, None);
     Ok(())
 }
 
 /// `Op3E`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op3E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op3E;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("sf64");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_sf64",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v39 = st.fp(b, FpOp::Mul, &[v10, v38], 64);
+    let v40 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v39], 64);
+    let v41 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v40, v41], 64);
+    let v43 = st.fp(b, FpOp::Sub, &[v10, v42], 64);
+    let v44 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.extract(v44, 0, Width::new(32));
+    let v47 = b.extract(v10, 0, Width::new(32));
+    let v48 = b.select(v37, v45, v47);
+    let v49 = b.zext(v48, Width::new(64));
+    let v50 = b.konst(Width::new(64), 0x8);
+    let v51 = b.bin(BinOp::Add, v49, v50);
+    let v52 = b.zext(v51, Width::W128);
+    let v53 = st.domain_len(b);
+    let v54 = b.zext(v53, Width::new(64));
+    let v55 = b.zext(v54, Width::W128);
+    let v56 = b.cmp(CmpOp::Slt, v55, v52);
+    st.range_error(b, Some(v56));
+    let v60 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v61 = st.fp(b, FpOp::Mul, &[v5, v60], 64);
+    let v62 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v61], 64);
+    let v63 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v64 = st.fp(b, FpOp::Mul, &[v62, v63], 64);
+    let v65 = st.fp(b, FpOp::Sub, &[v5, v64], 64);
+    let v66 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v65], 64);
+    let v71 = b.konst(Width::new(8), 0x3);
+    let v72 = b.cmp(CmpOp::Eq, v4, v71);
+    let v74 = b.konst(Width::new(8), 0x4);
+    let v75 = b.cmp(CmpOp::Eq, v4, v74);
+    let v77 = b.extract(v5, 0, Width::new(32));
+    let v78 = st.fp(b, FpOp::FromSInt, &[v77], 64);
+    let v81 = b.extract(v5, 0, Width::new(1));
+    let v82 = b.konst(Width::new(1), 0x1);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v87 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v88 = b.konst(Width::new(64), 0x0);
+    let v89 = b.select(v83, v87, v88);
+    let v90 = b.select(v75, v78, v89);
+    let v91 = b.select(v72, v5, v90);
+    st.domain_store(b, v48, v91, None);
     Ok(())
 }
 
 /// `Op40`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op40;
     let w = u128::from(word);
@@ -1771,12 +4342,13 @@ pub(super) fn Op40(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("method", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op41`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op41;
     let w = u128::from(word);
@@ -1826,12 +4398,13 @@ pub(super) fn Op41(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op42`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op42;
     let w = u128::from(word);
@@ -1881,12 +4454,13 @@ pub(super) fn Op42(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op43`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op43;
     let w = u128::from(word);
@@ -1984,12 +4558,13 @@ pub(super) fn Op43(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op44`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op44;
     let w = u128::from(word);
@@ -2087,12 +4662,13 @@ pub(super) fn Op44(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op45`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op45;
     let w = u128::from(word);
@@ -2190,12 +4766,13 @@ pub(super) fn Op45(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op46`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op46;
     let w = u128::from(word);
@@ -2293,36 +4870,50 @@ pub(super) fn Op46(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op47`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE, FRAME.
 pub(super) fn Op47(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op47;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("returnvoid");
     st.length((1i128) as i128);
+    let v1 = b.konst(Width::new(8), 0x0);
+    st.set_tag(b, (0i128) as i128, v1, None);
+    let v2 = b.konst(Width::new(64), 0x0);
+    st.set_payload(b, (0i128) as i128, v2, None);
+    st.ret(b, None);
     Ok(())
 }
 
 /// `Op48`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, CTRL, DECODE, FRAME.
 pub(super) fn Op48(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op48;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("returnvalue");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    st.set_tag(b, (0i128) as i128, v4, None);
+    st.set_payload(b, (0i128) as i128, v5, None);
+    st.ret(b, None);
     Ok(())
 }
 
 /// `Op49`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op49;
     let w = u128::from(word);
@@ -2372,12 +4963,13 @@ pub(super) fn Op49(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op4A`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4A;
     let w = u128::from(word);
@@ -2475,12 +5067,13 @@ pub(super) fn Op4A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op4C`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4C;
     let w = u128::from(word);
@@ -2578,12 +5171,13 @@ pub(super) fn Op4C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op4E`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4E;
     let w = u128::from(word);
@@ -2681,12 +5275,13 @@ pub(super) fn Op4E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op4F`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op4F;
     let w = u128::from(word);
@@ -2784,48 +5379,172 @@ pub(super) fn Op4F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s88: i128 = (1i128).wrapping_add(s41);
     let s89: i128 = s88.wrapping_add(s87);
     st.length((s89) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op50`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op50(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op50;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("sxi1");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_sxi1", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.extract(v52, 0, Width::new(1));
+    let v54 = b.sext(v53, Width::new(32));
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `Op51`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op51(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op51;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("sxi8");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_sxi8", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.extract(v52, 0, Width::new(8));
+    let v54 = b.sext(v53, Width::new(32));
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `Op52`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op52(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op52;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("sxi16");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_sxi16", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.extract(v52, 0, Width::new(16));
+    let v54 = b.sext(v53, Width::new(32));
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `Op53`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op53;
     let w = u128::from(word);
@@ -2875,12 +5594,13 @@ pub(super) fn Op53(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op55`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op55;
     let w = u128::from(word);
@@ -2930,12 +5650,13 @@ pub(super) fn Op55(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op56`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op56;
     let w = u128::from(word);
@@ -2985,24 +5706,26 @@ pub(super) fn Op56(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("count", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op57`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op57(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op57;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("newactivation");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op58`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op58;
     let w = u128::from(word);
@@ -3052,12 +5775,13 @@ pub(super) fn Op58(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("class", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op59`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op59;
     let w = u128::from(word);
@@ -3107,12 +5831,13 @@ pub(super) fn Op59(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op5A`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5A;
     let w = u128::from(word);
@@ -3162,12 +5887,13 @@ pub(super) fn Op5A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("exception", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op5D`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5D;
     let w = u128::from(word);
@@ -3217,12 +5943,13 @@ pub(super) fn Op5D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op5E`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5E;
     let w = u128::from(word);
@@ -3272,12 +5999,13 @@ pub(super) fn Op5E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op5F`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op5F;
     let w = u128::from(word);
@@ -3327,12 +6055,13 @@ pub(super) fn Op5F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op60`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op60(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op60;
     let w = u128::from(word);
@@ -3382,12 +6111,13 @@ pub(super) fn Op60(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op61`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op61;
     let w = u128::from(word);
@@ -3437,12 +6167,13 @@ pub(super) fn Op61(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op62`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op62(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op62;
     let w = u128::from(word);
@@ -3492,12 +6223,51 @@ pub(super) fn Op62(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = st.slot_tag(b, (s84) as i128);
+    let v86 = st.slot_payload(b, (s84) as i128);
+    let s87: i128 = st.sp();
+    st.set_tag(b, (s87) as i128, v85, None);
+    st.set_payload(b, (s87) as i128, v86, None);
     Ok(())
 }
 
 /// `Op63`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op63;
     let w = u128::from(word);
@@ -3547,24 +6317,66 @@ pub(super) fn Op63(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let s85: i128 = st.sp();
+    let s86: i128 = s85.wrapping_sub((1i128));
+    let s87: i128 = s86.wrapping_sub((0i128));
+    let v88 = st.slot_tag(b, (s87) as i128);
+    let v89 = st.slot_payload(b, (s87) as i128);
+    st.set_tag(b, (s84) as i128, v88, None);
+    st.set_payload(b, (s84) as i128, v89, None);
     Ok(())
 }
 
 /// `Op64`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op64(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op64;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("getglobalscope");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op65`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op65(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op65;
     let w = u128::from(word);
@@ -3573,12 +6385,13 @@ pub(super) fn Op65(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s1: u128 = st.byte((1i128));
     st.arg("scope", (s1) as u128);
     st.length((2i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op66`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op66(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op66;
     let w = u128::from(word);
@@ -3628,12 +6441,13 @@ pub(super) fn Op66(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op67`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op67;
     let w = u128::from(word);
@@ -3683,12 +6497,13 @@ pub(super) fn Op67(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("scope", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op68`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op68;
     let w = u128::from(word);
@@ -3738,12 +6553,13 @@ pub(super) fn Op68(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op6A`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6A;
     let w = u128::from(word);
@@ -3793,12 +6609,13 @@ pub(super) fn Op6A(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op6C`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op6C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6C;
     let w = u128::from(word);
@@ -3848,12 +6665,13 @@ pub(super) fn Op6C(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op6D`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6D;
     let w = u128::from(word);
@@ -3903,12 +6721,13 @@ pub(super) fn Op6D(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op6E`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6E;
     let w = u128::from(word);
@@ -3958,12 +6777,13 @@ pub(super) fn Op6E(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op6F`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op6F;
     let w = u128::from(word);
@@ -4013,120 +6833,311 @@ pub(super) fn Op6F(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("slot", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op70`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op70(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op70;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_s");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op71`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op71(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op71;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("esc_xelem");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op72`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op72(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op72;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("esc_xattr");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op73`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op73(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op73;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_convert_i", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.sext(v52, Width::new(64));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
+    let v57 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s56) as i128, v57, None);
+    st.set_payload(b, (s56) as i128, v53, None);
     Ok(())
 }
 
 /// `Op74`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op74(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op74;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_u");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_convert_u", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.extract(v52, 31, Width::new(1));
+    let v54 = b.konst(Width::new(1), 0x0);
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v56 = b.sext(v52, Width::new(64));
+    let v58 = st.fp(b, FpOp::FromUInt, &[v52], 64);
+    let v59 = b.konst(Width::new(8), 0x4);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.select(v55, v59, v60);
+    let v62 = b.select(v55, v56, v58);
+    let s63: i128 = st.sp();
+    let s64: i128 = s63.wrapping_sub((1i128));
+    let s65: i128 = s64.wrapping_sub((0i128));
+    st.set_tag(b, (s65) as i128, v61, None);
+    st.set_payload(b, (s65) as i128, v62, None);
     Ok(())
 }
 
 /// `Op75`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op75(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op75;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_d");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_convert_d", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v22 = b.konst(Width::new(8), 0x4);
+    let v23 = b.cmp(CmpOp::Eq, v4, v22);
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v29 = b.extract(v5, 0, Width::new(1));
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.cmp(CmpOp::Eq, v29, v30);
+    let v35 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v36 = b.konst(Width::new(64), 0x0);
+    let v37 = b.select(v31, v35, v36);
+    let v38 = b.select(v23, v26, v37);
+    let v39 = b.select(v20, v5, v38);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let s53: i128 = st.sp();
+    let s54: i128 = s53.wrapping_sub((1i128));
+    let s55: i128 = s54.wrapping_sub((0i128));
+    let v56 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s55) as i128, v56, None);
+    st.set_payload(b, (s55) as i128, v39, None);
     Ok(())
 }
 
 /// `Op76`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op76(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op76;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_b");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x5);
+    let v7 = b.cmp(CmpOp::Ne, v4, v6);
+    let v8 = b.not(v7);
+    let s9: i128 = st.sp();
+    let s10: i128 = s9.wrapping_sub((1i128));
+    let s11: i128 = s10.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_convert_b", &[(s11) as u128], Some(v8));
+    let v13 = b.zext(v4, Width::W128);
+    let v14 = b.konst(Width::new(128), 1u128);
+    let v15 = b.cmp(CmpOp::Sle, v13, v14);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v4, v17);
+    let v20 = b.extract(v5, 0, Width::new(1));
+    let v21 = b.konst(Width::new(1), 0x1);
+    let v22 = b.cmp(CmpOp::Eq, v20, v21);
+    let v25 = b.konst(Width::new(8), 0x3);
+    let v26 = b.cmp(CmpOp::Eq, v4, v25);
+    let v28 = b.extract(v5, 52, Width::new(11));
+    let v29 = b.konst(Width::new(11), 0x7ff);
+    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    let v31 = b.extract(v5, 0, Width::new(52));
+    let v32 = b.konst(Width::new(52), 0x0);
+    let v33 = b.cmp(CmpOp::Ne, v31, v32);
+    let v34 = b.and(v30, v33);
+    let v35 = b.not(v34);
+    let v36 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v37 = b.bin(BinOp::And, v5, v36);
+    let v38 = b.konst(Width::new(64), 0x0);
+    let v39 = b.cmp(CmpOp::Ne, v37, v38);
+    let v40 = b.and(v35, v39);
+    let v43 = b.konst(Width::new(8), 0x4);
+    let v44 = b.cmp(CmpOp::Eq, v4, v43);
+    let v46 = b.extract(v5, 0, Width::new(32));
+    let v47 = b.konst(Width::new(32), 0x0);
+    let v48 = b.cmp(CmpOp::Ne, v46, v47);
+    let v51 = b.konst(Width::new(1), 1);
+    let v52 = b.select(v44, v48, v51);
+    let v53 = b.select(v26, v40, v52);
+    let v54 = b.select(v18, v22, v53);
+    let v55 = b.konst(Width::new(1), 0);
+    let v56 = b.select(v15, v55, v54);
+    let s57: i128 = st.sp();
+    let s58: i128 = s57.wrapping_sub((1i128));
+    let s59: i128 = s58.wrapping_sub((0i128));
+    let v61 = b.konst(Width::new(64), 0x1);
+    let v62 = b.konst(Width::new(64), 0x0);
+    let v63 = b.select(v56, v61, v62);
+    let v64 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s59) as i128, v64, None);
+    st.set_payload(b, (s59) as i128, v63, None);
     Ok(())
 }
 
 /// `Op77`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op77(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op77;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("convert_o");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op78`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op78(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op78;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("checkfilter");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op80`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op80;
     let w = u128::from(word);
@@ -4176,72 +7187,214 @@ pub(super) fn Op80(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op81`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op81(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op81;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_b");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x5);
+    let v7 = b.cmp(CmpOp::Ne, v4, v6);
+    let v8 = b.not(v7);
+    let s9: i128 = st.sp();
+    let s10: i128 = s9.wrapping_sub((1i128));
+    let s11: i128 = s10.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_coerce_b", &[(s11) as u128], Some(v8));
+    let v13 = b.zext(v4, Width::W128);
+    let v14 = b.konst(Width::new(128), 1u128);
+    let v15 = b.cmp(CmpOp::Sle, v13, v14);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v4, v17);
+    let v20 = b.extract(v5, 0, Width::new(1));
+    let v21 = b.konst(Width::new(1), 0x1);
+    let v22 = b.cmp(CmpOp::Eq, v20, v21);
+    let v25 = b.konst(Width::new(8), 0x3);
+    let v26 = b.cmp(CmpOp::Eq, v4, v25);
+    let v28 = b.extract(v5, 52, Width::new(11));
+    let v29 = b.konst(Width::new(11), 0x7ff);
+    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    let v31 = b.extract(v5, 0, Width::new(52));
+    let v32 = b.konst(Width::new(52), 0x0);
+    let v33 = b.cmp(CmpOp::Ne, v31, v32);
+    let v34 = b.and(v30, v33);
+    let v35 = b.not(v34);
+    let v36 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v37 = b.bin(BinOp::And, v5, v36);
+    let v38 = b.konst(Width::new(64), 0x0);
+    let v39 = b.cmp(CmpOp::Ne, v37, v38);
+    let v40 = b.and(v35, v39);
+    let v43 = b.konst(Width::new(8), 0x4);
+    let v44 = b.cmp(CmpOp::Eq, v4, v43);
+    let v46 = b.extract(v5, 0, Width::new(32));
+    let v47 = b.konst(Width::new(32), 0x0);
+    let v48 = b.cmp(CmpOp::Ne, v46, v47);
+    let v51 = b.konst(Width::new(1), 1);
+    let v52 = b.select(v44, v48, v51);
+    let v53 = b.select(v26, v40, v52);
+    let v54 = b.select(v18, v22, v53);
+    let v55 = b.konst(Width::new(1), 0);
+    let v56 = b.select(v15, v55, v54);
+    let s57: i128 = st.sp();
+    let s58: i128 = s57.wrapping_sub((1i128));
+    let s59: i128 = s58.wrapping_sub((0i128));
+    let v61 = b.konst(Width::new(64), 0x1);
+    let v62 = b.konst(Width::new(64), 0x0);
+    let v63 = b.select(v56, v61, v62);
+    let v64 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s59) as i128, v64, None);
+    st.set_payload(b, (s59) as i128, v63, None);
     Ok(())
 }
 
 /// `Op82`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op82(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op82;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_a");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op83`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op83(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op83;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_coerce_i", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.sext(v52, Width::new(64));
+    let s54: i128 = st.sp();
+    let s55: i128 = s54.wrapping_sub((1i128));
+    let s56: i128 = s55.wrapping_sub((0i128));
+    let v57 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s56) as i128, v57, None);
+    st.set_payload(b, (s56) as i128, v53, None);
     Ok(())
 }
 
 /// `Op84`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op84(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op84;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_d");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_coerce_d", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v22 = b.konst(Width::new(8), 0x4);
+    let v23 = b.cmp(CmpOp::Eq, v4, v22);
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v29 = b.extract(v5, 0, Width::new(1));
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.cmp(CmpOp::Eq, v29, v30);
+    let v35 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v36 = b.konst(Width::new(64), 0x0);
+    let v37 = b.select(v31, v35, v36);
+    let v38 = b.select(v23, v26, v37);
+    let v39 = b.select(v20, v5, v38);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let s53: i128 = st.sp();
+    let s54: i128 = s53.wrapping_sub((1i128));
+    let s55: i128 = s54.wrapping_sub((0i128));
+    let v56 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s55) as i128, v56, None);
+    st.set_payload(b, (s55) as i128, v39, None);
     Ok(())
 }
 
 /// `Op85`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op85(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op85;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_s");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op86`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op86;
     let w = u128::from(word);
@@ -4291,72 +7444,222 @@ pub(super) fn Op86(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op87`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op87(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op87;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("astypelate");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op88`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op88(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op88;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_u");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_coerce_u", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.extract(v52, 31, Width::new(1));
+    let v54 = b.konst(Width::new(1), 0x0);
+    let v55 = b.cmp(CmpOp::Eq, v53, v54);
+    let v56 = b.sext(v52, Width::new(64));
+    let v58 = st.fp(b, FpOp::FromUInt, &[v52], 64);
+    let v59 = b.konst(Width::new(8), 0x4);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.select(v55, v59, v60);
+    let v62 = b.select(v55, v56, v58);
+    let s63: i128 = st.sp();
+    let s64: i128 = s63.wrapping_sub((1i128));
+    let s65: i128 = s64.wrapping_sub((0i128));
+    st.set_tag(b, (s65) as i128, v61, None);
+    st.set_payload(b, (s65) as i128, v62, None);
     Ok(())
 }
 
 /// `Op89`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op89(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op89;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("coerce_o");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op90`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op90(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op90;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("negate");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_negate", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v22 = b.konst(Width::new(8), 0x4);
+    let v23 = b.cmp(CmpOp::Eq, v4, v22);
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v29 = b.extract(v5, 0, Width::new(1));
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.cmp(CmpOp::Eq, v29, v30);
+    let v35 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v36 = b.konst(Width::new(64), 0x0);
+    let v37 = b.select(v31, v35, v36);
+    let v38 = b.select(v23, v26, v37);
+    let v39 = b.select(v20, v5, v38);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v53 = b.konst(Width::new(64), 0x8000000000000000);
+    let v54 = b.bin(BinOp::Xor, v39, v53);
+    let s55: i128 = st.sp();
+    let s56: i128 = s55.wrapping_sub((1i128));
+    let s57: i128 = s56.wrapping_sub((0i128));
+    let v58 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s57) as i128, v58, None);
+    st.set_payload(b, (s57) as i128, v54, None);
     Ok(())
 }
 
 /// `Op91`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op91(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op91;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("increment");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_increment", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v22 = b.konst(Width::new(8), 0x4);
+    let v23 = b.cmp(CmpOp::Eq, v4, v22);
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v29 = b.extract(v5, 0, Width::new(1));
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.cmp(CmpOp::Eq, v29, v30);
+    let v35 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v36 = b.konst(Width::new(64), 0x0);
+    let v37 = b.select(v31, v35, v36);
+    let v38 = b.select(v23, v26, v37);
+    let v39 = b.select(v20, v5, v38);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v53 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v54 = st.fp(b, FpOp::Add, &[v39, v53], 64);
+    let v55 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v54], 32);
+    let v56 = st.fp(b, FpOp::FromSInt, &[v55], 64);
+    let v57 = b.cmp(CmpOp::Eq, v56, v54);
+    let v58 = b.sext(v55, Width::new(64));
+    let v60 = b.konst(Width::new(8), 0x4);
+    let v61 = b.konst(Width::new(8), 0x3);
+    let v62 = b.select(v57, v60, v61);
+    let v63 = b.select(v57, v58, v54);
+    let s64: i128 = st.sp();
+    let s65: i128 = s64.wrapping_sub((1i128));
+    let s66: i128 = s65.wrapping_sub((0i128));
+    st.set_tag(b, (s66) as i128, v62, None);
+    st.set_payload(b, (s66) as i128, v63, None);
     Ok(())
 }
 
 /// `Op92`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op92(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op92;
     let w = u128::from(word);
@@ -4406,24 +7709,143 @@ pub(super) fn Op92(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = st.slot_tag(b, (s84) as i128);
+    let v86 = st.slot_payload(b, (s84) as i128);
+    let v87 = b.konst(Width::new(8), 0x2);
+    let v88 = b.cmp(CmpOp::Eq, v85, v87);
+    let v89 = b.konst(Width::new(8), 0x3);
+    let v90 = b.cmp(CmpOp::Eq, v85, v89);
+    let v91 = b.konst(Width::new(8), 0x4);
+    let v92 = b.cmp(CmpOp::Eq, v85, v91);
+    let v93 = b.or(v90, v92);
+    let v94 = b.or(v88, v93);
+    let v95 = b.not(v94);
+    st.prim(b, "rl_avm2_inclocal", &[(s84) as u128], Some(v95));
+    let v97 = b.konst(Width::new(8), 0x3);
+    let v98 = b.cmp(CmpOp::Eq, v85, v97);
+    let v100 = b.konst(Width::new(8), 0x4);
+    let v101 = b.cmp(CmpOp::Eq, v85, v100);
+    let v103 = b.extract(v86, 0, Width::new(32));
+    let v104 = st.fp(b, FpOp::FromSInt, &[v103], 64);
+    let v107 = b.extract(v86, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x1);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v113 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v114 = b.konst(Width::new(64), 0x0);
+    let v115 = b.select(v109, v113, v114);
+    let v116 = b.select(v101, v104, v115);
+    let v117 = b.select(v98, v86, v116);
+    let v118 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v119 = st.fp(b, FpOp::Add, &[v117, v118], 64);
+    let v120 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s84) as i128, v120, None);
+    st.set_payload(b, (s84) as i128, v119, None);
     Ok(())
 }
 
 /// `Op93`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op93(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op93;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("decrement");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_decrement", &[(s17) as u128], Some(v14));
+    let v19 = b.konst(Width::new(8), 0x3);
+    let v20 = b.cmp(CmpOp::Eq, v4, v19);
+    let v22 = b.konst(Width::new(8), 0x4);
+    let v23 = b.cmp(CmpOp::Eq, v4, v22);
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v29 = b.extract(v5, 0, Width::new(1));
+    let v30 = b.konst(Width::new(1), 0x1);
+    let v31 = b.cmp(CmpOp::Eq, v29, v30);
+    let v35 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v36 = b.konst(Width::new(64), 0x0);
+    let v37 = b.select(v31, v35, v36);
+    let v38 = b.select(v23, v26, v37);
+    let v39 = b.select(v20, v5, v38);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v53 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v54 = st.fp(b, FpOp::Sub, &[v39, v53], 64);
+    let v55 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v54], 32);
+    let v56 = st.fp(b, FpOp::FromSInt, &[v55], 64);
+    let v57 = b.cmp(CmpOp::Eq, v56, v54);
+    let v58 = b.sext(v55, Width::new(64));
+    let v60 = b.konst(Width::new(8), 0x4);
+    let v61 = b.konst(Width::new(8), 0x3);
+    let v62 = b.select(v57, v60, v61);
+    let v63 = b.select(v57, v58, v54);
+    let s64: i128 = st.sp();
+    let s65: i128 = s64.wrapping_sub((1i128));
+    let s66: i128 = s65.wrapping_sub((0i128));
+    st.set_tag(b, (s66) as i128, v62, None);
+    st.set_payload(b, (s66) as i128, v63, None);
     Ok(())
 }
 
 /// `Op94`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op94;
     let w = u128::from(word);
@@ -4473,264 +7895,2045 @@ pub(super) fn Op94(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = st.slot_tag(b, (s84) as i128);
+    let v86 = st.slot_payload(b, (s84) as i128);
+    let v87 = b.konst(Width::new(8), 0x2);
+    let v88 = b.cmp(CmpOp::Eq, v85, v87);
+    let v89 = b.konst(Width::new(8), 0x3);
+    let v90 = b.cmp(CmpOp::Eq, v85, v89);
+    let v91 = b.konst(Width::new(8), 0x4);
+    let v92 = b.cmp(CmpOp::Eq, v85, v91);
+    let v93 = b.or(v90, v92);
+    let v94 = b.or(v88, v93);
+    let v95 = b.not(v94);
+    st.prim(b, "rl_avm2_declocal", &[(s84) as u128], Some(v95));
+    let v97 = b.konst(Width::new(8), 0x3);
+    let v98 = b.cmp(CmpOp::Eq, v85, v97);
+    let v100 = b.konst(Width::new(8), 0x4);
+    let v101 = b.cmp(CmpOp::Eq, v85, v100);
+    let v103 = b.extract(v86, 0, Width::new(32));
+    let v104 = st.fp(b, FpOp::FromSInt, &[v103], 64);
+    let v107 = b.extract(v86, 0, Width::new(1));
+    let v108 = b.konst(Width::new(1), 0x1);
+    let v109 = b.cmp(CmpOp::Eq, v107, v108);
+    let v113 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v114 = b.konst(Width::new(64), 0x0);
+    let v115 = b.select(v109, v113, v114);
+    let v116 = b.select(v101, v104, v115);
+    let v117 = b.select(v98, v86, v116);
+    let v118 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v119 = st.fp(b, FpOp::Sub, &[v117, v118], 64);
+    let v120 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s84) as i128, v120, None);
+    st.set_payload(b, (s84) as i128, v119, None);
     Ok(())
 }
 
 /// `Op95`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn Op95(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op95;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("typeof");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `Op96`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME, PRIM.
 pub(super) fn Op96(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op96;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("not");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x5);
+    let v7 = b.cmp(CmpOp::Ne, v4, v6);
+    let v8 = b.not(v7);
+    let s9: i128 = st.sp();
+    let s10: i128 = s9.wrapping_sub((1i128));
+    let s11: i128 = s10.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_not", &[(s11) as u128], Some(v8));
+    let v13 = b.zext(v4, Width::W128);
+    let v14 = b.konst(Width::new(128), 1u128);
+    let v15 = b.cmp(CmpOp::Sle, v13, v14);
+    let v17 = b.konst(Width::new(8), 0x2);
+    let v18 = b.cmp(CmpOp::Eq, v4, v17);
+    let v20 = b.extract(v5, 0, Width::new(1));
+    let v21 = b.konst(Width::new(1), 0x1);
+    let v22 = b.cmp(CmpOp::Eq, v20, v21);
+    let v25 = b.konst(Width::new(8), 0x3);
+    let v26 = b.cmp(CmpOp::Eq, v4, v25);
+    let v28 = b.extract(v5, 52, Width::new(11));
+    let v29 = b.konst(Width::new(11), 0x7ff);
+    let v30 = b.cmp(CmpOp::Eq, v28, v29);
+    let v31 = b.extract(v5, 0, Width::new(52));
+    let v32 = b.konst(Width::new(52), 0x0);
+    let v33 = b.cmp(CmpOp::Ne, v31, v32);
+    let v34 = b.and(v30, v33);
+    let v35 = b.not(v34);
+    let v36 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v37 = b.bin(BinOp::And, v5, v36);
+    let v38 = b.konst(Width::new(64), 0x0);
+    let v39 = b.cmp(CmpOp::Ne, v37, v38);
+    let v40 = b.and(v35, v39);
+    let v43 = b.konst(Width::new(8), 0x4);
+    let v44 = b.cmp(CmpOp::Eq, v4, v43);
+    let v46 = b.extract(v5, 0, Width::new(32));
+    let v47 = b.konst(Width::new(32), 0x0);
+    let v48 = b.cmp(CmpOp::Ne, v46, v47);
+    let v51 = b.konst(Width::new(1), 1);
+    let v52 = b.select(v44, v48, v51);
+    let v53 = b.select(v26, v40, v52);
+    let v54 = b.select(v18, v22, v53);
+    let v55 = b.konst(Width::new(1), 0);
+    let v56 = b.select(v15, v55, v54);
+    let s57: i128 = st.sp();
+    let s58: i128 = s57.wrapping_sub((1i128));
+    let s59: i128 = s58.wrapping_sub((0i128));
+    let v60 = b.not(v56);
+    let v62 = b.konst(Width::new(64), 0x1);
+    let v63 = b.konst(Width::new(64), 0x0);
+    let v64 = b.select(v60, v62, v63);
+    let v65 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s59) as i128, v65, None);
+    st.set_payload(b, (s59) as i128, v64, None);
     Ok(())
 }
 
 /// `Op97`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn Op97(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Op97;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bitnot");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_bitnot", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.not(v52);
+    let v54 = b.sext(v53, Width::new(64));
+    let s55: i128 = st.sp();
+    let s56: i128 = s55.wrapping_sub((1i128));
+    let s57: i128 = s56.wrapping_sub((0i128));
+    let v58 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s57) as i128, v58, None);
+    st.set_payload(b, (s57) as i128, v54, None);
     Ok(())
 }
 
 /// `OpA0`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("add");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_add", &[(s31) as u128, (s34) as u128], Some(v28));
+    let v42 = b.extract(v5, 0, Width::new(32));
+    let v43 = st.fp(b, FpOp::FromSInt, &[v42], 64);
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = st.fp(b, FpOp::FromSInt, &[v63], 64);
+    let s78: i128 = st.sp();
+    let s79: i128 = s78.wrapping_sub((1i128));
+    let s80: i128 = s79.wrapping_sub((1i128));
+    let v81 = b.konst(Width::new(8), 0x3);
+    let v82 = b.cmp(CmpOp::Eq, v4, v81);
+    let v84 = b.konst(Width::new(8), 0x4);
+    let v85 = b.cmp(CmpOp::Eq, v4, v84);
+    let v87 = b.extract(v5, 0, Width::new(32));
+    let v88 = st.fp(b, FpOp::FromSInt, &[v87], 64);
+    let v91 = b.extract(v5, 0, Width::new(1));
+    let v92 = b.konst(Width::new(1), 0x1);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v97 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v98 = b.konst(Width::new(64), 0x0);
+    let v99 = b.select(v93, v97, v98);
+    let v100 = b.select(v85, v88, v99);
+    let v101 = b.select(v82, v5, v100);
+    let v102 = b.konst(Width::new(8), 0x3);
+    let v103 = b.cmp(CmpOp::Eq, v9, v102);
+    let v105 = b.konst(Width::new(8), 0x4);
+    let v106 = b.cmp(CmpOp::Eq, v9, v105);
+    let v108 = b.extract(v10, 0, Width::new(32));
+    let v109 = st.fp(b, FpOp::FromSInt, &[v108], 64);
+    let v112 = b.extract(v10, 0, Width::new(1));
+    let v113 = b.konst(Width::new(1), 0x1);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v118 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v119 = b.konst(Width::new(64), 0x0);
+    let v120 = b.select(v114, v118, v119);
+    let v121 = b.select(v106, v109, v120);
+    let v122 = b.select(v103, v10, v121);
+    let v123 = b.extract(v5, 0, Width::new(32));
+    let v124 = b.sext(v123, Width::new(64));
+    let v125 = b.extract(v10, 0, Width::new(32));
+    let v126 = b.sext(v125, Width::new(64));
+    let v127 = b.bin(BinOp::Add, v124, v126);
+    let v128 = st.fp(b, FpOp::Add, &[v101, v122], 64);
+    let v129 = b.konst(Width::new(8), 0x4);
+    let v130 = b.cmp(CmpOp::Eq, v4, v129);
+    let v131 = b.konst(Width::new(8), 0x4);
+    let v132 = b.cmp(CmpOp::Eq, v9, v131);
+    let v133 = b.and(v130, v132);
+    let v134 = b.extract(v127, 0, Width::new(32));
+    let v135 = b.sext(v134, Width::new(64));
+    let v136 = b.cmp(CmpOp::Eq, v135, v127);
+    let v138 = b.extract(v127, 0, Width::new(32));
+    let v139 = b.sext(v138, Width::new(64));
+    let v142 = b.konst(Width::new(8), 0x4);
+    let v143 = b.konst(Width::new(8), 0x3);
+    let v144 = b.select(v136, v142, v143);
+    let v145 = b.select(v136, v139, v128);
+    let v147 = b.konst(Width::new(8), 0x3);
+    let v148 = b.select(v133, v144, v147);
+    let v149 = b.select(v133, v145, v128);
+    st.set_tag(b, (s80) as i128, v148, None);
+    st.set_payload(b, (s80) as i128, v149, None);
     Ok(())
 }
 
 /// `OpA1`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("subtract");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_subtract",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v42 = b.extract(v5, 0, Width::new(32));
+    let v43 = st.fp(b, FpOp::FromSInt, &[v42], 64);
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = st.fp(b, FpOp::FromSInt, &[v63], 64);
+    let s78: i128 = st.sp();
+    let s79: i128 = s78.wrapping_sub((1i128));
+    let s80: i128 = s79.wrapping_sub((1i128));
+    let v81 = b.konst(Width::new(8), 0x3);
+    let v82 = b.cmp(CmpOp::Eq, v4, v81);
+    let v84 = b.konst(Width::new(8), 0x4);
+    let v85 = b.cmp(CmpOp::Eq, v4, v84);
+    let v87 = b.extract(v5, 0, Width::new(32));
+    let v88 = st.fp(b, FpOp::FromSInt, &[v87], 64);
+    let v91 = b.extract(v5, 0, Width::new(1));
+    let v92 = b.konst(Width::new(1), 0x1);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v97 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v98 = b.konst(Width::new(64), 0x0);
+    let v99 = b.select(v93, v97, v98);
+    let v100 = b.select(v85, v88, v99);
+    let v101 = b.select(v82, v5, v100);
+    let v102 = b.konst(Width::new(8), 0x3);
+    let v103 = b.cmp(CmpOp::Eq, v9, v102);
+    let v105 = b.konst(Width::new(8), 0x4);
+    let v106 = b.cmp(CmpOp::Eq, v9, v105);
+    let v108 = b.extract(v10, 0, Width::new(32));
+    let v109 = st.fp(b, FpOp::FromSInt, &[v108], 64);
+    let v112 = b.extract(v10, 0, Width::new(1));
+    let v113 = b.konst(Width::new(1), 0x1);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v118 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v119 = b.konst(Width::new(64), 0x0);
+    let v120 = b.select(v114, v118, v119);
+    let v121 = b.select(v106, v109, v120);
+    let v122 = b.select(v103, v10, v121);
+    let v123 = b.extract(v5, 0, Width::new(32));
+    let v124 = b.sext(v123, Width::new(64));
+    let v125 = b.extract(v10, 0, Width::new(32));
+    let v126 = b.sext(v125, Width::new(64));
+    let v127 = b.bin(BinOp::Sub, v124, v126);
+    let v128 = st.fp(b, FpOp::Sub, &[v101, v122], 64);
+    let v129 = b.konst(Width::new(8), 0x4);
+    let v130 = b.cmp(CmpOp::Eq, v4, v129);
+    let v131 = b.konst(Width::new(8), 0x4);
+    let v132 = b.cmp(CmpOp::Eq, v9, v131);
+    let v133 = b.and(v130, v132);
+    let v134 = b.extract(v127, 0, Width::new(32));
+    let v135 = b.sext(v134, Width::new(64));
+    let v136 = b.cmp(CmpOp::Eq, v135, v127);
+    let v138 = b.extract(v127, 0, Width::new(32));
+    let v139 = b.sext(v138, Width::new(64));
+    let v142 = b.konst(Width::new(8), 0x4);
+    let v143 = b.konst(Width::new(8), 0x3);
+    let v144 = b.select(v136, v142, v143);
+    let v145 = b.select(v136, v139, v128);
+    let v147 = b.konst(Width::new(8), 0x3);
+    let v148 = b.select(v133, v144, v147);
+    let v149 = b.select(v133, v145, v128);
+    st.set_tag(b, (s80) as i128, v148, None);
+    st.set_payload(b, (s80) as i128, v149, None);
     Ok(())
 }
 
 /// `OpA2`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA2;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("multiply");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_multiply",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v42 = b.extract(v5, 0, Width::new(32));
+    let v43 = st.fp(b, FpOp::FromSInt, &[v42], 64);
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = st.fp(b, FpOp::FromSInt, &[v63], 64);
+    let s78: i128 = st.sp();
+    let s79: i128 = s78.wrapping_sub((1i128));
+    let s80: i128 = s79.wrapping_sub((1i128));
+    let v81 = b.konst(Width::new(8), 0x3);
+    let v82 = b.cmp(CmpOp::Eq, v4, v81);
+    let v84 = b.konst(Width::new(8), 0x4);
+    let v85 = b.cmp(CmpOp::Eq, v4, v84);
+    let v87 = b.extract(v5, 0, Width::new(32));
+    let v88 = st.fp(b, FpOp::FromSInt, &[v87], 64);
+    let v91 = b.extract(v5, 0, Width::new(1));
+    let v92 = b.konst(Width::new(1), 0x1);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v97 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v98 = b.konst(Width::new(64), 0x0);
+    let v99 = b.select(v93, v97, v98);
+    let v100 = b.select(v85, v88, v99);
+    let v101 = b.select(v82, v5, v100);
+    let v102 = b.konst(Width::new(8), 0x3);
+    let v103 = b.cmp(CmpOp::Eq, v9, v102);
+    let v105 = b.konst(Width::new(8), 0x4);
+    let v106 = b.cmp(CmpOp::Eq, v9, v105);
+    let v108 = b.extract(v10, 0, Width::new(32));
+    let v109 = st.fp(b, FpOp::FromSInt, &[v108], 64);
+    let v112 = b.extract(v10, 0, Width::new(1));
+    let v113 = b.konst(Width::new(1), 0x1);
+    let v114 = b.cmp(CmpOp::Eq, v112, v113);
+    let v118 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v119 = b.konst(Width::new(64), 0x0);
+    let v120 = b.select(v114, v118, v119);
+    let v121 = b.select(v106, v109, v120);
+    let v122 = b.select(v103, v10, v121);
+    let v123 = b.extract(v5, 0, Width::new(32));
+    let v124 = b.sext(v123, Width::new(64));
+    let v125 = b.extract(v10, 0, Width::new(32));
+    let v126 = b.sext(v125, Width::new(64));
+    let v127 = b.bin(BinOp::Mul, v124, v126);
+    let v128 = st.fp(b, FpOp::Mul, &[v101, v122], 64);
+    let v129 = b.konst(Width::new(8), 0x4);
+    let v130 = b.cmp(CmpOp::Eq, v4, v129);
+    let v131 = b.konst(Width::new(8), 0x4);
+    let v132 = b.cmp(CmpOp::Eq, v9, v131);
+    let v133 = b.and(v130, v132);
+    let v134 = b.extract(v127, 0, Width::new(32));
+    let v135 = b.sext(v134, Width::new(64));
+    let v136 = b.cmp(CmpOp::Eq, v135, v127);
+    let v138 = b.extract(v127, 0, Width::new(32));
+    let v139 = b.sext(v138, Width::new(64));
+    let v142 = b.konst(Width::new(8), 0x4);
+    let v143 = b.konst(Width::new(8), 0x3);
+    let v144 = b.select(v136, v142, v143);
+    let v145 = b.select(v136, v139, v128);
+    let v147 = b.konst(Width::new(8), 0x3);
+    let v148 = b.select(v133, v144, v147);
+    let v149 = b.select(v133, v145, v128);
+    st.set_tag(b, (s80) as i128, v148, None);
+    st.set_payload(b, (s80) as i128, v149, None);
     Ok(())
 }
 
 /// `OpA3`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("divide");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_divide",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v4, v36);
+    let v39 = b.konst(Width::new(8), 0x4);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.extract(v5, 0, Width::new(32));
+    let v43 = st.fp(b, FpOp::FromSInt, &[v42], 64);
+    let v46 = b.extract(v5, 0, Width::new(1));
+    let v47 = b.konst(Width::new(1), 0x1);
+    let v48 = b.cmp(CmpOp::Eq, v46, v47);
+    let v52 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v53 = b.konst(Width::new(64), 0x0);
+    let v54 = b.select(v48, v52, v53);
+    let v55 = b.select(v40, v43, v54);
+    let v56 = b.select(v37, v5, v55);
+    let v57 = b.konst(Width::new(8), 0x3);
+    let v58 = b.cmp(CmpOp::Eq, v9, v57);
+    let v60 = b.konst(Width::new(8), 0x4);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = st.fp(b, FpOp::FromSInt, &[v63], 64);
+    let v67 = b.extract(v10, 0, Width::new(1));
+    let v68 = b.konst(Width::new(1), 0x1);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v73 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v74 = b.konst(Width::new(64), 0x0);
+    let v75 = b.select(v69, v73, v74);
+    let v76 = b.select(v61, v64, v75);
+    let v77 = b.select(v58, v10, v76);
+    let s78: i128 = st.sp();
+    let s79: i128 = s78.wrapping_sub((1i128));
+    let s80: i128 = s79.wrapping_sub((1i128));
+    let v81 = st.fp(b, FpOp::Div, &[v56, v77], 64);
+    let v82 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v81], 32);
+    let v83 = st.fp(b, FpOp::FromSInt, &[v82], 64);
+    let v84 = b.cmp(CmpOp::Eq, v83, v81);
+    let v85 = b.sext(v82, Width::new(64));
+    let v87 = b.konst(Width::new(8), 0x4);
+    let v88 = b.konst(Width::new(8), 0x3);
+    let v89 = b.select(v84, v87, v88);
+    let v90 = b.select(v84, v85, v81);
+    st.set_tag(b, (s80) as i128, v89, None);
+    st.set_payload(b, (s80) as i128, v90, None);
     Ok(())
 }
 
 /// `OpA4`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("modulo");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_modulo",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let v36 = b.konst(Width::new(8), 0x3);
+    let v37 = b.cmp(CmpOp::Eq, v4, v36);
+    let v39 = b.konst(Width::new(8), 0x4);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.extract(v5, 0, Width::new(32));
+    let v43 = st.fp(b, FpOp::FromSInt, &[v42], 64);
+    let v46 = b.extract(v5, 0, Width::new(1));
+    let v47 = b.konst(Width::new(1), 0x1);
+    let v48 = b.cmp(CmpOp::Eq, v46, v47);
+    let v52 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v53 = b.konst(Width::new(64), 0x0);
+    let v54 = b.select(v48, v52, v53);
+    let v55 = b.select(v40, v43, v54);
+    let v56 = b.select(v37, v5, v55);
+    let v57 = b.konst(Width::new(8), 0x3);
+    let v58 = b.cmp(CmpOp::Eq, v9, v57);
+    let v60 = b.konst(Width::new(8), 0x4);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = st.fp(b, FpOp::FromSInt, &[v63], 64);
+    let v67 = b.extract(v10, 0, Width::new(1));
+    let v68 = b.konst(Width::new(1), 0x1);
+    let v69 = b.cmp(CmpOp::Eq, v67, v68);
+    let v73 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v74 = b.konst(Width::new(64), 0x0);
+    let v75 = b.select(v69, v73, v74);
+    let v76 = b.select(v61, v64, v75);
+    let v77 = b.select(v58, v10, v76);
+    let s78: i128 = st.sp();
+    let s79: i128 = s78.wrapping_sub((1i128));
+    let s80: i128 = s79.wrapping_sub((1i128));
+    let v81 = st.call(b, "rl_es_fmod", &[v56, v77], 64);
+    let v82 = b.konst(Width::new(8), 0x3);
+    st.set_tag(b, (s80) as i128, v82, None);
+    st.set_payload(b, (s80) as i128, v81, None);
     Ok(())
 }
 
 /// `OpA5`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("lshift");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_lshift",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.extract(v64, 0, Width::new(5));
+    let v66 = b.zext(v65, Width::W128);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v68 = b.bin(BinOp::Shl, v51, v67);
+    let v69 = b.sext(v68, Width::new(64));
+    let v70 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v70, None);
+    st.set_payload(b, (s38) as i128, v69, None);
     Ok(())
 }
 
 /// `OpA6`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("rshift");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_rshift",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.extract(v64, 0, Width::new(5));
+    let v66 = b.zext(v65, Width::W128);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v68 = b.bin(BinOp::AShr, v51, v67);
+    let v69 = b.sext(v68, Width::new(64));
+    let v70 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v70, None);
+    st.set_payload(b, (s38) as i128, v69, None);
     Ok(())
 }
 
 /// `OpA7`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("urshift");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_urshift",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.extract(v64, 0, Width::new(5));
+    let v66 = b.zext(v65, Width::W128);
+    let v67 = b.extract(v66, 0, Width::new(32));
+    let v68 = b.bin(BinOp::LShr, v51, v67);
+    let v69 = b.extract(v68, 31, Width::new(1));
+    let v70 = b.konst(Width::new(1), 0x0);
+    let v71 = b.cmp(CmpOp::Eq, v69, v70);
+    let v72 = b.sext(v68, Width::new(64));
+    let v74 = st.fp(b, FpOp::FromUInt, &[v68], 64);
+    let v75 = b.konst(Width::new(8), 0x4);
+    let v76 = b.konst(Width::new(8), 0x3);
+    let v77 = b.select(v71, v75, v76);
+    let v78 = b.select(v71, v72, v74);
+    st.set_tag(b, (s38) as i128, v77, None);
+    st.set_payload(b, (s38) as i128, v78, None);
     Ok(())
 }
 
 /// `OpA8`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA8(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA8;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bitand");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_bitand",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::And, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpA9`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpA9(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpA9;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bitor");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_bitor",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::Or, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpAA`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAA(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAA;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("bitxor");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_bitxor",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::Xor, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpAB`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAB(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAB;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("equals");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.zext(v4, Width::W128);
+    let v12 = b.konst(Width::new(128), 4u128);
+    let v13 = b.cmp(CmpOp::Sle, v11, v12);
+    let v14 = b.zext(v9, Width::W128);
+    let v15 = b.konst(Width::new(128), 4u128);
+    let v16 = b.cmp(CmpOp::Sle, v14, v15);
+    let v17 = b.and(v13, v16);
+    let v18 = b.not(v17);
+    let s19: i128 = st.sp();
+    let s20: i128 = s19.wrapping_sub((1i128));
+    let s21: i128 = s20.wrapping_sub((1i128));
+    let s22: i128 = st.sp();
+    let s23: i128 = s22.wrapping_sub((1i128));
+    let s24: i128 = s23.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_equals",
+        &[(s21) as u128, (s24) as u128],
+        Some(v18),
+    );
+    let s26: i128 = st.sp();
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = s27.wrapping_sub((1i128));
+    let v29 = b.zext(v4, Width::W128);
+    let v30 = b.konst(Width::new(128), 1u128);
+    let v31 = b.cmp(CmpOp::Sle, v29, v30);
+    let v32 = b.zext(v9, Width::W128);
+    let v33 = b.konst(Width::new(128), 1u128);
+    let v34 = b.cmp(CmpOp::Sle, v32, v33);
+    let v35 = b.or(v31, v34);
+    let v36 = b.and(v31, v34);
+    let v38 = b.konst(Width::new(8), 0x3);
+    let v39 = b.cmp(CmpOp::Eq, v4, v38);
+    let v43 = b.konst(Width::new(8), 0x4);
+    let v44 = b.cmp(CmpOp::Eq, v4, v43);
+    let v46 = b.extract(v5, 0, Width::new(32));
+    let v47 = st.fp(b, FpOp::FromSInt, &[v46], 64);
+    let v50 = b.extract(v5, 0, Width::new(1));
+    let v51 = b.konst(Width::new(1), 0x1);
+    let v52 = b.cmp(CmpOp::Eq, v50, v51);
+    let v56 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v57 = b.konst(Width::new(64), 0x0);
+    let v58 = b.select(v52, v56, v57);
+    let v59 = b.select(v44, v47, v58);
+    let v60 = b.select(v39, v5, v59);
+    let v61 = b.konst(Width::new(8), 0x3);
+    let v62 = b.cmp(CmpOp::Eq, v9, v61);
+    let v66 = b.konst(Width::new(8), 0x4);
+    let v67 = b.cmp(CmpOp::Eq, v9, v66);
+    let v69 = b.extract(v10, 0, Width::new(32));
+    let v70 = st.fp(b, FpOp::FromSInt, &[v69], 64);
+    let v73 = b.extract(v10, 0, Width::new(1));
+    let v74 = b.konst(Width::new(1), 0x1);
+    let v75 = b.cmp(CmpOp::Eq, v73, v74);
+    let v79 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v80 = b.konst(Width::new(64), 0x0);
+    let v81 = b.select(v75, v79, v80);
+    let v82 = b.select(v67, v70, v81);
+    let v83 = b.select(v62, v10, v82);
+    let v84 = b.bin(BinOp::Or, v60, v83);
+    let v85 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v86 = b.bin(BinOp::And, v84, v85);
+    let v87 = b.konst(Width::new(64), 0x0);
+    let v88 = b.cmp(CmpOp::Eq, v86, v87);
+    let v89 = b.extract(v60, 52, Width::new(11));
+    let v90 = b.konst(Width::new(11), 0x7ff);
+    let v91 = b.cmp(CmpOp::Eq, v89, v90);
+    let v92 = b.extract(v60, 0, Width::new(52));
+    let v93 = b.konst(Width::new(52), 0x0);
+    let v94 = b.cmp(CmpOp::Ne, v92, v93);
+    let v95 = b.and(v91, v94);
+    let v96 = b.extract(v83, 52, Width::new(11));
+    let v97 = b.konst(Width::new(11), 0x7ff);
+    let v98 = b.cmp(CmpOp::Eq, v96, v97);
+    let v99 = b.extract(v83, 0, Width::new(52));
+    let v100 = b.konst(Width::new(52), 0x0);
+    let v101 = b.cmp(CmpOp::Ne, v99, v100);
+    let v102 = b.and(v98, v101);
+    let v103 = b.or(v95, v102);
+    let v104 = b.not(v103);
+    let v105 = b.cmp(CmpOp::Eq, v60, v83);
+    let v106 = b.or(v105, v88);
+    let v107 = b.and(v104, v106);
+    let v108 = b.select(v35, v36, v107);
+    let v110 = b.konst(Width::new(64), 0x1);
+    let v111 = b.konst(Width::new(64), 0x0);
+    let v112 = b.select(v108, v110, v111);
+    let v113 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s28) as i128, v113, None);
+    st.set_payload(b, (s28) as i128, v112, None);
     Ok(())
 }
 
 /// `OpAC`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAC(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAC;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("strictequals");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.zext(v4, Width::W128);
+    let v12 = b.konst(Width::new(128), 4u128);
+    let v13 = b.cmp(CmpOp::Sle, v11, v12);
+    let v14 = b.zext(v9, Width::W128);
+    let v15 = b.konst(Width::new(128), 4u128);
+    let v16 = b.cmp(CmpOp::Sle, v14, v15);
+    let v17 = b.and(v13, v16);
+    let v18 = b.not(v17);
+    let s19: i128 = st.sp();
+    let s20: i128 = s19.wrapping_sub((1i128));
+    let s21: i128 = s20.wrapping_sub((1i128));
+    let s22: i128 = st.sp();
+    let s23: i128 = s22.wrapping_sub((1i128));
+    let s24: i128 = s23.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_strictequals",
+        &[(s21) as u128, (s24) as u128],
+        Some(v18),
+    );
+    let s26: i128 = st.sp();
+    let s27: i128 = s26.wrapping_sub((1i128));
+    let s28: i128 = s27.wrapping_sub((1i128));
+    let v29 = b.konst(Width::new(8), 0x3);
+    let v30 = b.cmp(CmpOp::Eq, v4, v29);
+    let v31 = b.konst(Width::new(8), 0x4);
+    let v32 = b.cmp(CmpOp::Eq, v4, v31);
+    let v33 = b.or(v30, v32);
+    let v34 = b.konst(Width::new(8), 0x3);
+    let v35 = b.cmp(CmpOp::Eq, v9, v34);
+    let v36 = b.konst(Width::new(8), 0x4);
+    let v37 = b.cmp(CmpOp::Eq, v9, v36);
+    let v38 = b.or(v35, v37);
+    let v39 = b.and(v33, v38);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v45 = b.konst(Width::new(8), 0x4);
+    let v46 = b.cmp(CmpOp::Eq, v4, v45);
+    let v48 = b.extract(v5, 0, Width::new(32));
+    let v49 = st.fp(b, FpOp::FromSInt, &[v48], 64);
+    let v52 = b.extract(v5, 0, Width::new(1));
+    let v53 = b.konst(Width::new(1), 0x1);
+    let v54 = b.cmp(CmpOp::Eq, v52, v53);
+    let v58 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v59 = b.konst(Width::new(64), 0x0);
+    let v60 = b.select(v54, v58, v59);
+    let v61 = b.select(v46, v49, v60);
+    let v62 = b.select(v41, v5, v61);
+    let v63 = b.konst(Width::new(8), 0x3);
+    let v64 = b.cmp(CmpOp::Eq, v9, v63);
+    let v68 = b.konst(Width::new(8), 0x4);
+    let v69 = b.cmp(CmpOp::Eq, v9, v68);
+    let v71 = b.extract(v10, 0, Width::new(32));
+    let v72 = st.fp(b, FpOp::FromSInt, &[v71], 64);
+    let v75 = b.extract(v10, 0, Width::new(1));
+    let v76 = b.konst(Width::new(1), 0x1);
+    let v77 = b.cmp(CmpOp::Eq, v75, v76);
+    let v81 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v82 = b.konst(Width::new(64), 0x0);
+    let v83 = b.select(v77, v81, v82);
+    let v84 = b.select(v69, v72, v83);
+    let v85 = b.select(v64, v10, v84);
+    let v86 = b.bin(BinOp::Or, v62, v85);
+    let v87 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v88 = b.bin(BinOp::And, v86, v87);
+    let v89 = b.konst(Width::new(64), 0x0);
+    let v90 = b.cmp(CmpOp::Eq, v88, v89);
+    let v91 = b.extract(v62, 52, Width::new(11));
+    let v92 = b.konst(Width::new(11), 0x7ff);
+    let v93 = b.cmp(CmpOp::Eq, v91, v92);
+    let v94 = b.extract(v62, 0, Width::new(52));
+    let v95 = b.konst(Width::new(52), 0x0);
+    let v96 = b.cmp(CmpOp::Ne, v94, v95);
+    let v97 = b.and(v93, v96);
+    let v98 = b.extract(v85, 52, Width::new(11));
+    let v99 = b.konst(Width::new(11), 0x7ff);
+    let v100 = b.cmp(CmpOp::Eq, v98, v99);
+    let v101 = b.extract(v85, 0, Width::new(52));
+    let v102 = b.konst(Width::new(52), 0x0);
+    let v103 = b.cmp(CmpOp::Ne, v101, v102);
+    let v104 = b.and(v100, v103);
+    let v105 = b.or(v97, v104);
+    let v106 = b.not(v105);
+    let v107 = b.cmp(CmpOp::Eq, v62, v85);
+    let v108 = b.or(v107, v90);
+    let v109 = b.and(v106, v108);
+    let v111 = b.cmp(CmpOp::Eq, v4, v9);
+    let v112 = b.zext(v4, Width::W128);
+    let v113 = b.konst(Width::new(128), 1u128);
+    let v114 = b.cmp(CmpOp::Sle, v112, v113);
+    let v115 = b.cmp(CmpOp::Eq, v5, v10);
+    let v116 = b.or(v114, v115);
+    let v117 = b.and(v111, v116);
+    let v118 = b.select(v39, v109, v117);
+    let v120 = b.konst(Width::new(64), 0x1);
+    let v121 = b.konst(Width::new(64), 0x0);
+    let v122 = b.select(v118, v120, v121);
+    let v123 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s28) as i128, v123, None);
+    st.set_payload(b, (s28) as i128, v122, None);
     Ok(())
 }
 
 /// `OpAD`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAD(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAD;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("lessthan");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_lessthan",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.konst(Width::new(8), 0x4);
+    let v43 = b.cmp(CmpOp::Eq, v4, v42);
+    let v45 = b.extract(v5, 0, Width::new(32));
+    let v46 = st.fp(b, FpOp::FromSInt, &[v45], 64);
+    let v49 = b.extract(v5, 0, Width::new(1));
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    let v55 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v56 = b.konst(Width::new(64), 0x0);
+    let v57 = b.select(v51, v55, v56);
+    let v58 = b.select(v43, v46, v57);
+    let v59 = b.select(v40, v5, v58);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.konst(Width::new(8), 0x4);
+    let v64 = b.cmp(CmpOp::Eq, v9, v63);
+    let v66 = b.extract(v10, 0, Width::new(32));
+    let v67 = st.fp(b, FpOp::FromSInt, &[v66], 64);
+    let v70 = b.extract(v10, 0, Width::new(1));
+    let v71 = b.konst(Width::new(1), 0x1);
+    let v72 = b.cmp(CmpOp::Eq, v70, v71);
+    let v76 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v77 = b.konst(Width::new(64), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    let v79 = b.select(v64, v67, v78);
+    let v80 = b.select(v61, v10, v79);
+    let v97 = b.bin(BinOp::Or, v59, v80);
+    let v98 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v99 = b.bin(BinOp::And, v97, v98);
+    let v100 = b.konst(Width::new(64), 0x0);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v59, 52, Width::new(11));
+    let v103 = b.konst(Width::new(11), 0x7ff);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v59, 0, Width::new(52));
+    let v106 = b.konst(Width::new(52), 0x0);
+    let v107 = b.cmp(CmpOp::Ne, v105, v106);
+    let v108 = b.and(v104, v107);
+    let v109 = b.extract(v80, 52, Width::new(11));
+    let v110 = b.konst(Width::new(11), 0x7ff);
+    let v111 = b.cmp(CmpOp::Eq, v109, v110);
+    let v112 = b.extract(v80, 0, Width::new(52));
+    let v113 = b.konst(Width::new(52), 0x0);
+    let v114 = b.cmp(CmpOp::Ne, v112, v113);
+    let v115 = b.and(v111, v114);
+    let v116 = b.or(v108, v115);
+    let v117 = b.not(v116);
+    let v118 = b.not(v101);
+    let v119 = b.extract(v59, 63, Width::new(1));
+    let v120 = b.konst(Width::new(1), 0x1);
+    let v121 = b.cmp(CmpOp::Eq, v119, v120);
+    let v122 = b.not(v59);
+    let v124 = b.konst(Width::new(64), 0x8000000000000000);
+    let v125 = b.bin(BinOp::Or, v59, v124);
+    let v126 = b.select(v121, v122, v125);
+    let v127 = b.zext(v126, Width::W128);
+    let v128 = b.extract(v80, 63, Width::new(1));
+    let v129 = b.konst(Width::new(1), 0x1);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.not(v80);
+    let v133 = b.konst(Width::new(64), 0x8000000000000000);
+    let v134 = b.bin(BinOp::Or, v80, v133);
+    let v135 = b.select(v130, v131, v134);
+    let v136 = b.zext(v135, Width::W128);
+    let v137 = b.cmp(CmpOp::Slt, v127, v136);
+    let v138 = b.and(v118, v137);
+    let v139 = b.and(v117, v138);
+    let v141 = b.konst(Width::new(64), 0x1);
+    let v142 = b.konst(Width::new(64), 0x0);
+    let v143 = b.select(v139, v141, v142);
+    let v144 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s38) as i128, v144, None);
+    st.set_payload(b, (s38) as i128, v143, None);
     Ok(())
 }
 
 /// `OpAE`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAE(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAE;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("lessequals");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_lessequals",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.konst(Width::new(8), 0x4);
+    let v43 = b.cmp(CmpOp::Eq, v4, v42);
+    let v45 = b.extract(v5, 0, Width::new(32));
+    let v46 = st.fp(b, FpOp::FromSInt, &[v45], 64);
+    let v49 = b.extract(v5, 0, Width::new(1));
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    let v55 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v56 = b.konst(Width::new(64), 0x0);
+    let v57 = b.select(v51, v55, v56);
+    let v58 = b.select(v43, v46, v57);
+    let v59 = b.select(v40, v5, v58);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.konst(Width::new(8), 0x4);
+    let v64 = b.cmp(CmpOp::Eq, v9, v63);
+    let v66 = b.extract(v10, 0, Width::new(32));
+    let v67 = st.fp(b, FpOp::FromSInt, &[v66], 64);
+    let v70 = b.extract(v10, 0, Width::new(1));
+    let v71 = b.konst(Width::new(1), 0x1);
+    let v72 = b.cmp(CmpOp::Eq, v70, v71);
+    let v76 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v77 = b.konst(Width::new(64), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    let v79 = b.select(v64, v67, v78);
+    let v80 = b.select(v61, v10, v79);
+    let v81 = b.extract(v59, 52, Width::new(11));
+    let v82 = b.konst(Width::new(11), 0x7ff);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v84 = b.extract(v59, 0, Width::new(52));
+    let v85 = b.konst(Width::new(52), 0x0);
+    let v86 = b.cmp(CmpOp::Ne, v84, v85);
+    let v87 = b.and(v83, v86);
+    let v88 = b.extract(v80, 52, Width::new(11));
+    let v89 = b.konst(Width::new(11), 0x7ff);
+    let v90 = b.cmp(CmpOp::Eq, v88, v89);
+    let v91 = b.extract(v80, 0, Width::new(52));
+    let v92 = b.konst(Width::new(52), 0x0);
+    let v93 = b.cmp(CmpOp::Ne, v91, v92);
+    let v94 = b.and(v90, v93);
+    let v95 = b.or(v87, v94);
+    let v96 = b.not(v95);
+    let v97 = b.bin(BinOp::Or, v80, v59);
+    let v98 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v99 = b.bin(BinOp::And, v97, v98);
+    let v100 = b.konst(Width::new(64), 0x0);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v80, 52, Width::new(11));
+    let v103 = b.konst(Width::new(11), 0x7ff);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v80, 0, Width::new(52));
+    let v106 = b.konst(Width::new(52), 0x0);
+    let v107 = b.cmp(CmpOp::Ne, v105, v106);
+    let v108 = b.and(v104, v107);
+    let v109 = b.extract(v59, 52, Width::new(11));
+    let v110 = b.konst(Width::new(11), 0x7ff);
+    let v111 = b.cmp(CmpOp::Eq, v109, v110);
+    let v112 = b.extract(v59, 0, Width::new(52));
+    let v113 = b.konst(Width::new(52), 0x0);
+    let v114 = b.cmp(CmpOp::Ne, v112, v113);
+    let v115 = b.and(v111, v114);
+    let v116 = b.or(v108, v115);
+    let v117 = b.not(v116);
+    let v118 = b.not(v101);
+    let v119 = b.extract(v80, 63, Width::new(1));
+    let v120 = b.konst(Width::new(1), 0x1);
+    let v121 = b.cmp(CmpOp::Eq, v119, v120);
+    let v122 = b.not(v80);
+    let v124 = b.konst(Width::new(64), 0x8000000000000000);
+    let v125 = b.bin(BinOp::Or, v80, v124);
+    let v126 = b.select(v121, v122, v125);
+    let v127 = b.zext(v126, Width::W128);
+    let v128 = b.extract(v59, 63, Width::new(1));
+    let v129 = b.konst(Width::new(1), 0x1);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.not(v59);
+    let v133 = b.konst(Width::new(64), 0x8000000000000000);
+    let v134 = b.bin(BinOp::Or, v59, v133);
+    let v135 = b.select(v130, v131, v134);
+    let v136 = b.zext(v135, Width::W128);
+    let v137 = b.cmp(CmpOp::Slt, v127, v136);
+    let v138 = b.and(v118, v137);
+    let v139 = b.and(v117, v138);
+    let v140 = b.not(v139);
+    let v141 = b.and(v96, v140);
+    let v143 = b.konst(Width::new(64), 0x1);
+    let v144 = b.konst(Width::new(64), 0x0);
+    let v145 = b.select(v141, v143, v144);
+    let v146 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s38) as i128, v146, None);
+    st.set_payload(b, (s38) as i128, v145, None);
     Ok(())
 }
 
 /// `OpAF`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpAF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpAF;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("greaterthan");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_greaterthan",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.konst(Width::new(8), 0x4);
+    let v43 = b.cmp(CmpOp::Eq, v4, v42);
+    let v45 = b.extract(v5, 0, Width::new(32));
+    let v46 = st.fp(b, FpOp::FromSInt, &[v45], 64);
+    let v49 = b.extract(v5, 0, Width::new(1));
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    let v55 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v56 = b.konst(Width::new(64), 0x0);
+    let v57 = b.select(v51, v55, v56);
+    let v58 = b.select(v43, v46, v57);
+    let v59 = b.select(v40, v5, v58);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.konst(Width::new(8), 0x4);
+    let v64 = b.cmp(CmpOp::Eq, v9, v63);
+    let v66 = b.extract(v10, 0, Width::new(32));
+    let v67 = st.fp(b, FpOp::FromSInt, &[v66], 64);
+    let v70 = b.extract(v10, 0, Width::new(1));
+    let v71 = b.konst(Width::new(1), 0x1);
+    let v72 = b.cmp(CmpOp::Eq, v70, v71);
+    let v76 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v77 = b.konst(Width::new(64), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    let v79 = b.select(v64, v67, v78);
+    let v80 = b.select(v61, v10, v79);
+    let v97 = b.bin(BinOp::Or, v80, v59);
+    let v98 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v99 = b.bin(BinOp::And, v97, v98);
+    let v100 = b.konst(Width::new(64), 0x0);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v80, 52, Width::new(11));
+    let v103 = b.konst(Width::new(11), 0x7ff);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v80, 0, Width::new(52));
+    let v106 = b.konst(Width::new(52), 0x0);
+    let v107 = b.cmp(CmpOp::Ne, v105, v106);
+    let v108 = b.and(v104, v107);
+    let v109 = b.extract(v59, 52, Width::new(11));
+    let v110 = b.konst(Width::new(11), 0x7ff);
+    let v111 = b.cmp(CmpOp::Eq, v109, v110);
+    let v112 = b.extract(v59, 0, Width::new(52));
+    let v113 = b.konst(Width::new(52), 0x0);
+    let v114 = b.cmp(CmpOp::Ne, v112, v113);
+    let v115 = b.and(v111, v114);
+    let v116 = b.or(v108, v115);
+    let v117 = b.not(v116);
+    let v118 = b.not(v101);
+    let v119 = b.extract(v80, 63, Width::new(1));
+    let v120 = b.konst(Width::new(1), 0x1);
+    let v121 = b.cmp(CmpOp::Eq, v119, v120);
+    let v122 = b.not(v80);
+    let v124 = b.konst(Width::new(64), 0x8000000000000000);
+    let v125 = b.bin(BinOp::Or, v80, v124);
+    let v126 = b.select(v121, v122, v125);
+    let v127 = b.zext(v126, Width::W128);
+    let v128 = b.extract(v59, 63, Width::new(1));
+    let v129 = b.konst(Width::new(1), 0x1);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.not(v59);
+    let v133 = b.konst(Width::new(64), 0x8000000000000000);
+    let v134 = b.bin(BinOp::Or, v59, v133);
+    let v135 = b.select(v130, v131, v134);
+    let v136 = b.zext(v135, Width::W128);
+    let v137 = b.cmp(CmpOp::Slt, v127, v136);
+    let v138 = b.and(v118, v137);
+    let v139 = b.and(v117, v138);
+    let v141 = b.konst(Width::new(64), 0x1);
+    let v142 = b.konst(Width::new(64), 0x0);
+    let v143 = b.select(v139, v141, v142);
+    let v144 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s38) as i128, v144, None);
+    st.set_payload(b, (s38) as i128, v143, None);
     Ok(())
 }
 
 /// `OpB0`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpB0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("greaterequals");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_greaterequals",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v42 = b.konst(Width::new(8), 0x4);
+    let v43 = b.cmp(CmpOp::Eq, v4, v42);
+    let v45 = b.extract(v5, 0, Width::new(32));
+    let v46 = st.fp(b, FpOp::FromSInt, &[v45], 64);
+    let v49 = b.extract(v5, 0, Width::new(1));
+    let v50 = b.konst(Width::new(1), 0x1);
+    let v51 = b.cmp(CmpOp::Eq, v49, v50);
+    let v55 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v56 = b.konst(Width::new(64), 0x0);
+    let v57 = b.select(v51, v55, v56);
+    let v58 = b.select(v43, v46, v57);
+    let v59 = b.select(v40, v5, v58);
+    let v60 = b.konst(Width::new(8), 0x3);
+    let v61 = b.cmp(CmpOp::Eq, v9, v60);
+    let v63 = b.konst(Width::new(8), 0x4);
+    let v64 = b.cmp(CmpOp::Eq, v9, v63);
+    let v66 = b.extract(v10, 0, Width::new(32));
+    let v67 = st.fp(b, FpOp::FromSInt, &[v66], 64);
+    let v70 = b.extract(v10, 0, Width::new(1));
+    let v71 = b.konst(Width::new(1), 0x1);
+    let v72 = b.cmp(CmpOp::Eq, v70, v71);
+    let v76 = b.konst(Width::new(64), 0x3ff0000000000000);
+    let v77 = b.konst(Width::new(64), 0x0);
+    let v78 = b.select(v72, v76, v77);
+    let v79 = b.select(v64, v67, v78);
+    let v80 = b.select(v61, v10, v79);
+    let v81 = b.extract(v59, 52, Width::new(11));
+    let v82 = b.konst(Width::new(11), 0x7ff);
+    let v83 = b.cmp(CmpOp::Eq, v81, v82);
+    let v84 = b.extract(v59, 0, Width::new(52));
+    let v85 = b.konst(Width::new(52), 0x0);
+    let v86 = b.cmp(CmpOp::Ne, v84, v85);
+    let v87 = b.and(v83, v86);
+    let v88 = b.extract(v80, 52, Width::new(11));
+    let v89 = b.konst(Width::new(11), 0x7ff);
+    let v90 = b.cmp(CmpOp::Eq, v88, v89);
+    let v91 = b.extract(v80, 0, Width::new(52));
+    let v92 = b.konst(Width::new(52), 0x0);
+    let v93 = b.cmp(CmpOp::Ne, v91, v92);
+    let v94 = b.and(v90, v93);
+    let v95 = b.or(v87, v94);
+    let v96 = b.not(v95);
+    let v97 = b.bin(BinOp::Or, v59, v80);
+    let v98 = b.konst(Width::new(64), 0x7fffffffffffffff);
+    let v99 = b.bin(BinOp::And, v97, v98);
+    let v100 = b.konst(Width::new(64), 0x0);
+    let v101 = b.cmp(CmpOp::Eq, v99, v100);
+    let v102 = b.extract(v59, 52, Width::new(11));
+    let v103 = b.konst(Width::new(11), 0x7ff);
+    let v104 = b.cmp(CmpOp::Eq, v102, v103);
+    let v105 = b.extract(v59, 0, Width::new(52));
+    let v106 = b.konst(Width::new(52), 0x0);
+    let v107 = b.cmp(CmpOp::Ne, v105, v106);
+    let v108 = b.and(v104, v107);
+    let v109 = b.extract(v80, 52, Width::new(11));
+    let v110 = b.konst(Width::new(11), 0x7ff);
+    let v111 = b.cmp(CmpOp::Eq, v109, v110);
+    let v112 = b.extract(v80, 0, Width::new(52));
+    let v113 = b.konst(Width::new(52), 0x0);
+    let v114 = b.cmp(CmpOp::Ne, v112, v113);
+    let v115 = b.and(v111, v114);
+    let v116 = b.or(v108, v115);
+    let v117 = b.not(v116);
+    let v118 = b.not(v101);
+    let v119 = b.extract(v59, 63, Width::new(1));
+    let v120 = b.konst(Width::new(1), 0x1);
+    let v121 = b.cmp(CmpOp::Eq, v119, v120);
+    let v122 = b.not(v59);
+    let v124 = b.konst(Width::new(64), 0x8000000000000000);
+    let v125 = b.bin(BinOp::Or, v59, v124);
+    let v126 = b.select(v121, v122, v125);
+    let v127 = b.zext(v126, Width::W128);
+    let v128 = b.extract(v80, 63, Width::new(1));
+    let v129 = b.konst(Width::new(1), 0x1);
+    let v130 = b.cmp(CmpOp::Eq, v128, v129);
+    let v131 = b.not(v80);
+    let v133 = b.konst(Width::new(64), 0x8000000000000000);
+    let v134 = b.bin(BinOp::Or, v80, v133);
+    let v135 = b.select(v130, v131, v134);
+    let v136 = b.zext(v135, Width::W128);
+    let v137 = b.cmp(CmpOp::Slt, v127, v136);
+    let v138 = b.and(v118, v137);
+    let v139 = b.and(v117, v138);
+    let v140 = b.not(v139);
+    let v141 = b.and(v96, v140);
+    let v143 = b.konst(Width::new(64), 0x1);
+    let v144 = b.konst(Width::new(64), 0x0);
+    let v145 = b.select(v141, v143, v144);
+    let v146 = b.konst(Width::new(8), 0x2);
+    st.set_tag(b, (s38) as i128, v146, None);
+    st.set_payload(b, (s38) as i128, v145, None);
     Ok(())
 }
 
 /// `OpB1`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn OpB1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("instanceof");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpB2`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB2;
     let w = u128::from(word);
@@ -4780,60 +9983,145 @@ pub(super) fn OpB2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("multiname", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpB3`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn OpB3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("istypelate");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpB4`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn OpB4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpB4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("in");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpC0`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC0;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("increment_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_increment_i", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.konst(Width::new(32), 0x1);
+    let v54 = b.bin(BinOp::Add, v52, v53);
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `OpC1`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC1;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("decrement_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_decrement_i", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.konst(Width::new(32), 0x1);
+    let v54 = b.bin(BinOp::Sub, v52, v53);
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `OpC2`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC2;
     let w = u128::from(word);
@@ -4883,12 +10171,76 @@ pub(super) fn OpC2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = st.slot_tag(b, (s84) as i128);
+    let v86 = st.slot_payload(b, (s84) as i128);
+    let v87 = b.konst(Width::new(8), 0x2);
+    let v88 = b.cmp(CmpOp::Eq, v85, v87);
+    let v89 = b.konst(Width::new(8), 0x3);
+    let v90 = b.cmp(CmpOp::Eq, v85, v89);
+    let v91 = b.konst(Width::new(8), 0x4);
+    let v92 = b.cmp(CmpOp::Eq, v85, v91);
+    let v93 = b.or(v90, v92);
+    let v94 = b.or(v88, v93);
+    let v95 = b.not(v94);
+    st.prim(b, "rl_avm2_inclocal_i", &[(s84) as u128], Some(v95));
+    let v97 = b.konst(Width::new(8), 0x3);
+    let v98 = b.cmp(CmpOp::Eq, v85, v97);
+    let v99 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v100 = st.fp(b, FpOp::Mul, &[v86, v99], 64);
+    let v101 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v100], 64);
+    let v102 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v103 = st.fp(b, FpOp::Mul, &[v101, v102], 64);
+    let v104 = st.fp(b, FpOp::Sub, &[v86, v103], 64);
+    let v105 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v104], 64);
+    let v106 = b.extract(v105, 0, Width::new(32));
+    let v108 = b.extract(v86, 0, Width::new(32));
+    let v109 = b.select(v98, v106, v108);
+    let v110 = b.konst(Width::new(32), 0x1);
+    let v111 = b.bin(BinOp::Add, v109, v110);
+    let v112 = b.sext(v111, Width::new(64));
+    let v113 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s84) as i128, v113, None);
+    st.set_payload(b, (s84) as i128, v112, None);
     Ok(())
 }
 
 /// `OpC3`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC3;
     let w = u128::from(word);
@@ -4938,60 +10290,381 @@ pub(super) fn OpC3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("local", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    let s43: u128 = st.byte((1i128));
+    let s44: u128 = st.byte((2i128));
+    let s45: u128 = st.byte((3i128));
+    let s46: u128 = st.byte((4i128));
+    let s47: u128 = st.byte((5i128));
+    let s48: u128 = (s43 >> 7) & 0x1;
+    let s49: u128 = (s44 >> 7) & 0x1;
+    let s50: u128 = s48 & s49;
+    let s51: u128 = (s45 >> 7) & 0x1;
+    let s52: u128 = s50 & s51;
+    let s53: u128 = (s46 >> 7) & 0x1;
+    let s54: u128 = s52 & s53;
+    let s55: u128 = (s43 >> 0) & 0x7f;
+    let s56: u128 = (s44 >> 0) & 0x7f;
+    let s57: u128 = rt::shl(s56, (7i128), 32);
+    let s58: u128 = rt::sext(s48, 1, 32);
+    let s59: u128 = s57 & s58;
+    let s60: u128 = (s45 >> 0) & 0x7f;
+    let s61: u128 = rt::shl(s60, (14i128), 32);
+    let s62: u128 = rt::sext(s50, 1, 32);
+    let s63: u128 = s61 & s62;
+    let s64: u128 = (s46 >> 0) & 0x7f;
+    let s65: u128 = rt::shl(s64, (21i128), 32);
+    let s66: u128 = rt::sext(s52, 1, 32);
+    let s67: u128 = s65 & s66;
+    let s68: u128 = (s47 >> 0) & 0x7f;
+    let s69: u128 = rt::shl(s68, (28i128), 32);
+    let s70: u128 = rt::sext(s54, 1, 32);
+    let s71: u128 = s69 & s70;
+    let s72: u128 = s55 | s59;
+    let s73: u128 = s63 | s67;
+    let s74: u128 = s72 | s73;
+    let s75: u128 = s74 | s71;
+    let s84: i128 = s75 as i128;
+    let v85 = st.slot_tag(b, (s84) as i128);
+    let v86 = st.slot_payload(b, (s84) as i128);
+    let v87 = b.konst(Width::new(8), 0x2);
+    let v88 = b.cmp(CmpOp::Eq, v85, v87);
+    let v89 = b.konst(Width::new(8), 0x3);
+    let v90 = b.cmp(CmpOp::Eq, v85, v89);
+    let v91 = b.konst(Width::new(8), 0x4);
+    let v92 = b.cmp(CmpOp::Eq, v85, v91);
+    let v93 = b.or(v90, v92);
+    let v94 = b.or(v88, v93);
+    let v95 = b.not(v94);
+    st.prim(b, "rl_avm2_declocal_i", &[(s84) as u128], Some(v95));
+    let v97 = b.konst(Width::new(8), 0x3);
+    let v98 = b.cmp(CmpOp::Eq, v85, v97);
+    let v99 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v100 = st.fp(b, FpOp::Mul, &[v86, v99], 64);
+    let v101 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v100], 64);
+    let v102 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v103 = st.fp(b, FpOp::Mul, &[v101, v102], 64);
+    let v104 = st.fp(b, FpOp::Sub, &[v86, v103], 64);
+    let v105 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v104], 64);
+    let v106 = b.extract(v105, 0, Width::new(32));
+    let v108 = b.extract(v86, 0, Width::new(32));
+    let v109 = b.select(v98, v106, v108);
+    let v110 = b.konst(Width::new(32), 0x1);
+    let v111 = b.bin(BinOp::Sub, v109, v110);
+    let v112 = b.sext(v111, Width::new(64));
+    let v113 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s84) as i128, v113, None);
+    st.set_payload(b, (s84) as i128, v112, None);
     Ok(())
 }
 
 /// `OpC4`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC4;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("negate_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let v6 = b.konst(Width::new(8), 0x2);
+    let v7 = b.cmp(CmpOp::Eq, v4, v6);
+    let v8 = b.konst(Width::new(8), 0x3);
+    let v9 = b.cmp(CmpOp::Eq, v4, v8);
+    let v10 = b.konst(Width::new(8), 0x4);
+    let v11 = b.cmp(CmpOp::Eq, v4, v10);
+    let v12 = b.or(v9, v11);
+    let v13 = b.or(v7, v12);
+    let v14 = b.not(v13);
+    let s15: i128 = st.sp();
+    let s16: i128 = s15.wrapping_sub((1i128));
+    let s17: i128 = s16.wrapping_sub((0i128));
+    st.prim(b, "rl_avm2_negate_i", &[(s17) as u128], Some(v14));
+    let v25 = b.extract(v5, 0, Width::new(32));
+    let v26 = st.fp(b, FpOp::FromSInt, &[v25], 64);
+    let v40 = b.konst(Width::new(8), 0x3);
+    let v41 = b.cmp(CmpOp::Eq, v4, v40);
+    let v42 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v43 = st.fp(b, FpOp::Mul, &[v5, v42], 64);
+    let v44 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v43], 64);
+    let v45 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v46 = st.fp(b, FpOp::Mul, &[v44, v45], 64);
+    let v47 = st.fp(b, FpOp::Sub, &[v5, v46], 64);
+    let v48 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v47], 64);
+    let v49 = b.extract(v48, 0, Width::new(32));
+    let v51 = b.extract(v5, 0, Width::new(32));
+    let v52 = b.select(v41, v49, v51);
+    let v53 = b.konst(Width::new(32), 0x0);
+    let v54 = b.bin(BinOp::Sub, v53, v52);
+    let v55 = b.sext(v54, Width::new(64));
+    let s56: i128 = st.sp();
+    let s57: i128 = s56.wrapping_sub((1i128));
+    let s58: i128 = s57.wrapping_sub((0i128));
+    let v59 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s58) as i128, v59, None);
+    st.set_payload(b, (s58) as i128, v55, None);
     Ok(())
 }
 
 /// `OpC5`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC5;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("add_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_add_i",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::Add, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpC6`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC6;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("subtract_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_subtract_i",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::Sub, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpC7`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FP, FRAME, PRIM.
 pub(super) fn OpC7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpC7;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("multiply_i");
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((1i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    let s6: i128 = st.sp();
+    let s7: i128 = s6.wrapping_sub((1i128));
+    let s8: i128 = s7.wrapping_sub((0i128));
+    let v9 = st.slot_tag(b, (s8) as i128);
+    let v10 = st.slot_payload(b, (s8) as i128);
+    let v11 = b.konst(Width::new(8), 0x2);
+    let v12 = b.cmp(CmpOp::Eq, v4, v11);
+    let v13 = b.konst(Width::new(8), 0x3);
+    let v14 = b.cmp(CmpOp::Eq, v4, v13);
+    let v15 = b.konst(Width::new(8), 0x4);
+    let v16 = b.cmp(CmpOp::Eq, v4, v15);
+    let v17 = b.or(v14, v16);
+    let v18 = b.or(v12, v17);
+    let v19 = b.konst(Width::new(8), 0x2);
+    let v20 = b.cmp(CmpOp::Eq, v9, v19);
+    let v21 = b.konst(Width::new(8), 0x3);
+    let v22 = b.cmp(CmpOp::Eq, v9, v21);
+    let v23 = b.konst(Width::new(8), 0x4);
+    let v24 = b.cmp(CmpOp::Eq, v9, v23);
+    let v25 = b.or(v22, v24);
+    let v26 = b.or(v20, v25);
+    let v27 = b.and(v18, v26);
+    let v28 = b.not(v27);
+    let s29: i128 = st.sp();
+    let s30: i128 = s29.wrapping_sub((1i128));
+    let s31: i128 = s30.wrapping_sub((1i128));
+    let s32: i128 = st.sp();
+    let s33: i128 = s32.wrapping_sub((1i128));
+    let s34: i128 = s33.wrapping_sub((0i128));
+    st.prim(
+        b,
+        "rl_avm2_multiply_i",
+        &[(s31) as u128, (s34) as u128],
+        Some(v28),
+    );
+    let s36: i128 = st.sp();
+    let s37: i128 = s36.wrapping_sub((1i128));
+    let s38: i128 = s37.wrapping_sub((1i128));
+    let v39 = b.konst(Width::new(8), 0x3);
+    let v40 = b.cmp(CmpOp::Eq, v4, v39);
+    let v41 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v42 = st.fp(b, FpOp::Mul, &[v5, v41], 64);
+    let v43 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v42], 64);
+    let v44 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v45 = st.fp(b, FpOp::Mul, &[v43, v44], 64);
+    let v46 = st.fp(b, FpOp::Sub, &[v5, v45], 64);
+    let v47 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v46], 64);
+    let v48 = b.extract(v47, 0, Width::new(32));
+    let v50 = b.extract(v5, 0, Width::new(32));
+    let v51 = b.select(v40, v48, v50);
+    let v52 = b.konst(Width::new(8), 0x3);
+    let v53 = b.cmp(CmpOp::Eq, v9, v52);
+    let v54 = b.konst(Width::new(64), 0x3df0000000000000);
+    let v55 = st.fp(b, FpOp::Mul, &[v10, v54], 64);
+    let v56 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v55], 64);
+    let v57 = b.konst(Width::new(64), 0x41f0000000000000);
+    let v58 = st.fp(b, FpOp::Mul, &[v56, v57], 64);
+    let v59 = st.fp(b, FpOp::Sub, &[v10, v58], 64);
+    let v60 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v59], 64);
+    let v61 = b.extract(v60, 0, Width::new(32));
+    let v63 = b.extract(v10, 0, Width::new(32));
+    let v64 = b.select(v53, v61, v63);
+    let v65 = b.bin(BinOp::Mul, v51, v64);
+    let v66 = b.sext(v65, Width::new(64));
+    let v67 = b.konst(Width::new(8), 0x4);
+    st.set_tag(b, (s38) as i128, v67, None);
+    st.set_payload(b, (s38) as i128, v66, None);
     Ok(())
 }
 
 /// `OpD0`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD0;
     let w = u128::from(word);
@@ -4999,12 +10672,17 @@ pub(super) fn OpD0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("getlocal_0");
     st.arg("local", (0x0u128) as u128);
     st.length((1i128) as i128);
+    let v1 = st.slot_tag(b, (0i128) as i128);
+    let v2 = st.slot_payload(b, (0i128) as i128);
+    let s3: i128 = st.sp();
+    st.set_tag(b, (s3) as i128, v1, None);
+    st.set_payload(b, (s3) as i128, v2, None);
     Ok(())
 }
 
 /// `OpD1`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD1;
     let w = u128::from(word);
@@ -5012,12 +10690,17 @@ pub(super) fn OpD1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("getlocal_1");
     st.arg("local", (0x1u128) as u128);
     st.length((1i128) as i128);
+    let v1 = st.slot_tag(b, (1i128) as i128);
+    let v2 = st.slot_payload(b, (1i128) as i128);
+    let s3: i128 = st.sp();
+    st.set_tag(b, (s3) as i128, v1, None);
+    st.set_payload(b, (s3) as i128, v2, None);
     Ok(())
 }
 
 /// `OpD2`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD2;
     let w = u128::from(word);
@@ -5025,12 +10708,17 @@ pub(super) fn OpD2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("getlocal_2");
     st.arg("local", (0x2u128) as u128);
     st.length((1i128) as i128);
+    let v1 = st.slot_tag(b, (2i128) as i128);
+    let v2 = st.slot_payload(b, (2i128) as i128);
+    let s3: i128 = st.sp();
+    st.set_tag(b, (s3) as i128, v1, None);
+    st.set_payload(b, (s3) as i128, v2, None);
     Ok(())
 }
 
 /// `OpD3`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD3;
     let w = u128::from(word);
@@ -5038,12 +10726,17 @@ pub(super) fn OpD3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("getlocal_3");
     st.arg("local", (0x3u128) as u128);
     st.length((1i128) as i128);
+    let v1 = st.slot_tag(b, (3i128) as i128);
+    let v2 = st.slot_payload(b, (3i128) as i128);
+    let s3: i128 = st.sp();
+    st.set_tag(b, (s3) as i128, v1, None);
+    st.set_payload(b, (s3) as i128, v2, None);
     Ok(())
 }
 
 /// `OpD4`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD4;
     let w = u128::from(word);
@@ -5051,12 +10744,19 @@ pub(super) fn OpD4(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("setlocal_0");
     st.arg("local", (0x0u128) as u128);
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    st.set_tag(b, (0i128) as i128, v4, None);
+    st.set_payload(b, (0i128) as i128, v5, None);
     Ok(())
 }
 
 /// `OpD5`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD5;
     let w = u128::from(word);
@@ -5064,12 +10764,19 @@ pub(super) fn OpD5(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("setlocal_1");
     st.arg("local", (0x1u128) as u128);
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    st.set_tag(b, (1i128) as i128, v4, None);
+    st.set_payload(b, (1i128) as i128, v5, None);
     Ok(())
 }
 
 /// `OpD6`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD6;
     let w = u128::from(word);
@@ -5077,12 +10784,19 @@ pub(super) fn OpD6(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("setlocal_2");
     st.arg("local", (0x2u128) as u128);
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    st.set_tag(b, (2i128) as i128, v4, None);
+    st.set_payload(b, (2i128) as i128, v5, None);
     Ok(())
 }
 
 /// `OpD7`.
 ///
-/// Cut: DECODE.
+/// Cut: CODE, DECODE, FRAME.
 pub(super) fn OpD7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpD7;
     let w = u128::from(word);
@@ -5090,12 +10804,19 @@ pub(super) fn OpD7(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.name("setlocal_3");
     st.arg("local", (0x3u128) as u128);
     st.length((1i128) as i128);
+    let s1: i128 = st.sp();
+    let s2: i128 = s1.wrapping_sub((1i128));
+    let s3: i128 = s2.wrapping_sub((0i128));
+    let v4 = st.slot_tag(b, (s3) as i128);
+    let v5 = st.slot_payload(b, (s3) as i128);
+    st.set_tag(b, (3i128) as i128, v4, None);
+    st.set_payload(b, (3i128) as i128, v5, None);
     Ok(())
 }
 
 /// `OpEF`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpEF;
     let w = u128::from(word);
@@ -5198,12 +10919,13 @@ pub(super) fn OpEF(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     let s91: i128 = (3i128).wrapping_add(s42);
     let s92: i128 = s91.wrapping_add(s90);
     st.length((s92) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpF0`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn OpF0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF0;
     let w = u128::from(word);
@@ -5253,12 +10975,13 @@ pub(super) fn OpF0(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("line", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpF1`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF1;
     let w = u128::from(word);
@@ -5308,12 +11031,13 @@ pub(super) fn OpF1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("string", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpF2`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE.
 pub(super) fn OpF2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF2;
     let w = u128::from(word);
@@ -5363,18 +11087,20 @@ pub(super) fn OpF2(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
     st.arg("line", (s33) as u128);
     let s42: i128 = (1i128).wrapping_add(s41);
     st.length((s42) as i128);
+    st.not_yet();
     Ok(())
 }
 
 /// `OpF3`.
 ///
-/// Cut: DECODE.
+/// Cut: CTRL, DECODE.
 pub(super) fn OpF3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::OpF3;
     let w = u128::from(word);
     let pc = u128::from(b.pc());
     st.name("timestamp");
     st.length((1i128) as i128);
+    st.not_yet();
     Ok(())
 }
 
@@ -5382,7 +11108,7 @@ pub(super) fn OpF3(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
 ///
 /// Split on the word bits `0x80000000`.
 ///
-/// Cut: CODE, DECODE.
+/// Cut: CODE, CTRL, DECODE, FP, FRAME.
 pub(super) fn Case(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
     const ENC: Encoding = Encoding::Case;
     let w = u128::from(word);
@@ -5403,6 +11129,38 @@ pub(super) fn Case(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s13: u128 = (s8 << 16) | s12;
             let s14: u128 = rt::sext(s13, 24, 32);
             st.offset((s14) as u128);
+            let s15: i128 = st.sp();
+            let s16: i128 = s15.wrapping_sub((1i128));
+            let s17: i128 = s16.wrapping_sub((0i128));
+            let v18 = st.slot_tag(b, (s17) as i128);
+            let v19 = st.slot_payload(b, (s17) as i128);
+            let v20 = b.konst(Width::new(8), 0x3);
+            let v21 = b.cmp(CmpOp::Eq, v18, v20);
+            let v22 = b.konst(Width::new(64), 0x3df0000000000000);
+            let v23 = st.fp(b, FpOp::Mul, &[v19, v22], 64);
+            let v24 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v23], 64);
+            let v25 = b.konst(Width::new(64), 0x41f0000000000000);
+            let v26 = st.fp(b, FpOp::Mul, &[v24, v25], 64);
+            let v27 = st.fp(b, FpOp::Sub, &[v19, v26], 64);
+            let v28 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v27], 64);
+            let v29 = b.extract(v28, 0, Width::new(32));
+            let v31 = b.extract(v19, 0, Width::new(32));
+            let v32 = b.select(v21, v29, v31);
+            let v33 = b.konst(Width::new(32), s2);
+            let v34 = b.cmp(CmpOp::Eq, v32, v33);
+            let s35: i128 = st.case_base();
+            let s36: i128 = s2 as i128;
+            let s37: i128 = (3i128).wrapping_mul(s36);
+            let s38: i128 = s35.wrapping_add(s37);
+            let s39: i128 = s38.wrapping_add((2i128));
+            let s40: u128 = st.byte(s39);
+            let s41: i128 = s38.wrapping_add((1i128));
+            let s42: u128 = st.byte(s41);
+            let s43: u128 = st.byte(s38);
+            let s44: u128 = (s42 << 8) | s43;
+            let s45: u128 = (s40 << 16) | s44;
+            let s46: u128 = rt::sext(s45, 24, 32);
+            st.branch(b, (s46) as u128, Some(v34));
             Ok(())
         }
         0x80000000 => {
@@ -5420,6 +11178,38 @@ pub(super) fn Case(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftEr
             let s13: u128 = (s8 << 16) | s12;
             let s14: u128 = rt::sext(s13, 24, 32);
             st.offset((s14) as u128);
+            let s15: i128 = st.sp();
+            let s16: i128 = s15.wrapping_sub((1i128));
+            let s17: i128 = s16.wrapping_sub((0i128));
+            let v18 = st.slot_tag(b, (s17) as i128);
+            let v19 = st.slot_payload(b, (s17) as i128);
+            let v20 = b.konst(Width::new(8), 0x3);
+            let v21 = b.cmp(CmpOp::Eq, v18, v20);
+            let v22 = b.konst(Width::new(64), 0x3df0000000000000);
+            let v23 = st.fp(b, FpOp::Mul, &[v19, v22], 64);
+            let v24 = st.fp(b, FpOp::RoundInt(FpRound::Zero), &[v23], 64);
+            let v25 = b.konst(Width::new(64), 0x41f0000000000000);
+            let v26 = st.fp(b, FpOp::Mul, &[v24, v25], 64);
+            let v27 = st.fp(b, FpOp::Sub, &[v19, v26], 64);
+            let v28 = st.fp(b, FpOp::ToSInt(FpRound::Zero), &[v27], 64);
+            let v29 = b.extract(v28, 0, Width::new(32));
+            let v31 = b.extract(v19, 0, Width::new(32));
+            let v32 = b.select(v21, v29, v31);
+            let v33 = b.konst(Width::new(32), s2);
+            let v34 = b.cmp(CmpOp::Eq, v32, v33);
+            let s35: i128 = st.case_base();
+            let s36: i128 = s2 as i128;
+            let s37: i128 = (3i128).wrapping_mul(s36);
+            let s38: i128 = s35.wrapping_add(s37);
+            let s39: i128 = s38.wrapping_add((2i128));
+            let s40: u128 = st.byte(s39);
+            let s41: i128 = s38.wrapping_add((1i128));
+            let s42: u128 = st.byte(s41);
+            let s43: u128 = st.byte(s38);
+            let s44: u128 = (s42 << 8) | s43;
+            let s45: u128 = (s40 << 16) | s44;
+            let s46: u128 = rt::sext(s45, 24, 32);
+            st.branch(b, (s46) as u128, Some(v34));
             Ok(())
         }
         _ => unreachable!(),

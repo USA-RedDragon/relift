@@ -1,7 +1,9 @@
 //! Generates the AVM2 templates in `cpus/avm2/src/lift/generated.rs` from
 //! the Sail model in `cpus/avm2/sail/avm2.sail`: one template per defined
-//! opcode and one for an entry of a lookupswitch's case table. Run it only
-//! to regenerate; normal builds use the committed output.
+//! opcode and one for an entry of a lookupswitch's case table: each
+//! decodes its instruction and, for the instructions whose semantics the
+//! model holds, lifts it. Run it only to regenerate; normal builds use the
+//! committed output.
 //!
 //! ```text
 //! relift-cpu-avm2-gen gen SAIL_LIB MODEL > OUT
@@ -126,7 +128,7 @@ const HEADER: &str = "\
 
 #![allow(non_snake_case, unused, clippy::all)]
 
-use relift_ir::Builder;
+use relift_ir::{BinOp, Builder, CmpOp, FpOp, FpRound, UnOp, Width};
 
 use super::rt::{self, LiftError, St};
 
