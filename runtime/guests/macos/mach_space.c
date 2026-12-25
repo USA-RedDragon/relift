@@ -69,7 +69,12 @@ enum {
     FLAVOR_LIMITS = 1,
     FLAVOR_RECEIVE_STATUS = 2,
     FLAVOR_DNREQUESTS_SIZE = 3,
+    FLAVOR_TEMPOWNER = 4,
+    FLAVOR_IMPORTANCE_RECEIVER = 5,
+    FLAVOR_DENAP_RECEIVER = 6,
     FLAVOR_INFO_EXT = 7,
+    FLAVOR_GUARD_INFO = 8,
+    COUNT_GUARD_INFO = 2,
     FLAVOR_SERVICE_THROTTLED = 9,
     COUNT_STATUS = 10,
     COUNT_INFO_EXT = 17,
@@ -81,6 +86,7 @@ typedef struct kmsg {
     uint32_t dest;
     uint32_t dest_type;
     uint32_t size;
+    bool kernel;
     uint8_t *bytes;
 } kmsg;
 
@@ -355,6 +361,7 @@ static void release_send_once(uint32_t pi)
             m->dest = pi;
             m->dest_type = MSGT_PORT_SEND_ONCE;
             m->size = 24;
+            m->kernel = true;
             m->bytes = b;
             enqueue(pi, m);
             return;
@@ -1523,6 +1530,348 @@ uint32_t mac_ipc_special_reply_port(void)
     p->mscount++;
     p->srights++;
     g_e[name >> 8].bits = MAC_TYPE_SEND | MAC_TYPE_RECEIVE | 1;
+    unlock();
+    return name;
+}
+uint32_t mac_ipc_names(uint32_t *names, uint32_t *types, uint32_t max)
+{
+    lock();
+    uint32_t n = 0;
+    for (uint32_t i = 1; ready() && i < g_ne; i++) {
+        uint32_t t = TYPE(g_e[i].bits);
+        if (!t)
+            continue;
+        if (n < max) {
+            names[n] = NAME(i, g_e[i].gen);
+            types[n] = t;
+        }
+        n++;
+    }
+    unlock();
+    return n;
+}
+
+void mac_ipc_space_basic(uint32_t *size, uint32_t *inuse)
+{
+    lock();
+    uint32_t n = 0;
+    for (uint32_t i = 1; ready() && i < g_ne; i++)
+        n += TYPE(g_e[i].bits) != 0;
+    *size = g_ne;
+    *inuse = n;
+    unlock();
+}
+
+static uint32_t object_hash(uint32_t obj) { return obj ? (obj * 0x9e3779b1u) | 1u : 0; }
+
+uint32_t mac_ipc_space_table(mac_ipc_name_info *out, uint32_t max)
+{
+    lock();
+    uint32_t n = ready() ? g_ne : 0;
+    for (uint32_t i = 0; i < n && i < max; i++) {
+        const entry *e = &g_e[i];
+        mac_ipc_name_info *o = &out[i];
+        memset(o, 0, sizeof *o);
+        o->name = i ? NAME(i, e->gen) : 0xffu;
+        o->type = i ? TYPE(e->bits) : 0;
+        o->urefs = i ? UREFS(e->bits) : 0;
+        o->object = i ? object_hash(e->obj) : 0;
+        o->next = i ? (TYPE(e->bits) ? 0 : e->next_free) : g_efree;
+    }
+    unlock();
+    return n;
+}
+
+static int name_cmp(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return x < y ? -1 : x > y;
+}
+
+static int32_t translate_pset(uint32_t name, uint32_t *ps)
+{
+    entry *e = lookup(name, NULL);
+    if (!e || !e->obj)
+        return MAC_KERN_INVALID_NAME;
+    if (!(e->bits & MAC_TYPE_PORT_SET))
+        return MAC_KERN_INVALID_RIGHT;
+    *ps = e->obj - 1;
+    return MAC_KERN_SUCCESS;
+}
+
+int32_t mac_ipc_set_members(uint32_t pset, uint32_t *names, uint32_t max, uint32_t *count)
+{
+    if (!VALID(pset))
+        return MAC_KERN_INVALID_RIGHT;
+    lock();
+    uint32_t si = 0;
+    int32_t kr = ready() ? translate_pset(pset, &si) : MAC_KERN_RESOURCE_SHORTAGE;
+    if (kr)
+        return finish(kr);
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < g_nlinks; i++) {
+        if (g_links[i].pset != si)
+            continue;
+        if (n < max)
+            names[n] = g_p[g_links[i].port].rname;
+        n++;
+    }
+    if (names && n)
+        qsort(names, n < max ? n : max, sizeof *names, name_cmp);
+    *count = n;
+    return finish(MAC_KERN_SUCCESS);
+}
+
+static int32_t receive_port(uint32_t name, uint32_t *pi)
+{
+    lock();
+    return ready() ? translate_receive(name, pi) : MAC_KERN_RESOURCE_SHORTAGE;
+}
+
+int32_t mac_ipc_set_mscount(uint32_t name, uint32_t mscount)
+{
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    if (!kr)
+        g_p[pi].mscount = mscount;
+    return finish(kr);
+}
+
+int32_t mac_ipc_set_seqno(uint32_t name, uint32_t seqno)
+{
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    if (!kr)
+        g_p[pi].seqno = seqno;
+    return finish(kr);
+}
+
+int32_t mac_ipc_get_context(uint32_t name, uint64_t *context)
+{
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    if (!kr)
+        *context = g_p[pi].strict ? 0 : g_p[pi].context;
+    return finish(kr);
+}
+
+int32_t mac_ipc_set_context(uint32_t name, uint64_t context)
+{
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    if (kr)
+        return finish(kr);
+    if (g_p[pi].strict) {
+        guard_fatal();
+        return finish(MAC_KERN_INVALID_ARGUMENT);
+    }
+    g_p[pi].context = context;
+    return finish(MAC_KERN_SUCCESS);
+}
+
+int32_t mac_ipc_swap_guard(uint32_t name, uint64_t old_guard, uint64_t new_guard)
+{
+    if (!VALID(name))
+        return MAC_KERN_INVALID_NAME;
+    lock();
+    uint32_t pi = 0;
+    int32_t kr = ready() ? translate_receive(name, &pi) : MAC_KERN_RESOURCE_SHORTAGE;
+    if (kr)
+        return finish(kr);
+    port *p = &g_p[pi];
+    if (!p->guarded || p->strict || p->context != old_guard) {
+        guard_fatal();
+        return finish(MAC_KERN_INVALID_ARGUMENT);
+    }
+    p->context = new_guard;
+    return finish(MAC_KERN_SUCCESS);
+}
+
+int32_t mac_ipc_get_srights(uint32_t name, uint32_t *srights)
+{
+    lock();
+    uint32_t pi = 0;
+    int32_t kr = ready() ? translate_receive(name, &pi) : MAC_KERN_RESOURCE_SHORTAGE;
+    if (!kr)
+        *srights = g_p[pi].srights;
+    return finish(kr);
+}
+
+int32_t mac_ipc_receive_kr(uint32_t name)
+{
+    lock();
+    uint32_t pi = 0;
+    return finish(ready() ? translate_receive(name, &pi) : MAC_KERN_RESOURCE_SHORTAGE);
+}
+
+static int32_t donation(port *p, bool tempowner)
+{
+    if (p->ko != MAC_KO_NONE || p->special_reply)
+        return MAC_KERN_INVALID_ARGUMENT;
+    p->impdonation = true;
+    if (tempowner)
+        p->tempowner = true;
+    return MAC_KERN_SUCCESS;
+}
+
+static int32_t set_attr_locked(uint32_t pi, int32_t flavor, const uint32_t *info)
+{
+    switch (flavor) {
+    case FLAVOR_LIMITS:
+        g_p[pi].qlimit = info[0];
+        return MAC_KERN_SUCCESS;
+    case FLAVOR_DNREQUESTS_SIZE:
+        return MAC_KERN_SUCCESS;
+    case FLAVOR_TEMPOWNER:
+        return donation(&g_p[pi], true);
+    case FLAVOR_IMPORTANCE_RECEIVER:
+    case FLAVOR_DENAP_RECEIVER:
+        return donation(&g_p[pi], false);
+    default:
+        return MAC_KERN_INVALID_CAPABILITY;
+    }
+}
+
+int32_t mac_ipc_set_attributes(uint32_t name, int32_t flavor, const uint32_t *info, uint32_t count)
+{
+    switch (flavor) {
+    case FLAVOR_LIMITS:
+        if (count < 1)
+            return MAC_KERN_FAILURE;
+        if (info[0] > QLIMIT_MAX)
+            return MAC_KERN_INVALID_VALUE;
+        break;
+    case FLAVOR_DNREQUESTS_SIZE:
+        if (count < 1)
+            return MAC_KERN_FAILURE;
+        break;
+    case FLAVOR_TEMPOWNER:
+    case FLAVOR_IMPORTANCE_RECEIVER:
+    case FLAVOR_DENAP_RECEIVER:
+    case FLAVOR_SERVICE_THROTTLED:
+        break;
+    default:
+        return MAC_KERN_INVALID_ARGUMENT;
+    }
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    return finish(kr ? kr : set_attr_locked(pi, flavor, info));
+}
+
+int32_t mac_ipc_assert_attributes(uint32_t name, int32_t flavor, const uint32_t *info, uint32_t count)
+{
+    if (flavor != FLAVOR_GUARD_INFO)
+        return MAC_KERN_INVALID_ARGUMENT;
+    if (count < COUNT_GUARD_INFO)
+        return MAC_KERN_FAILURE;
+    if (!VALID(name))
+        return MAC_KERN_INVALID_RIGHT;
+    uint32_t pi = 0;
+    int32_t kr = receive_port(name, &pi);
+    if (kr)
+        return finish(kr);
+    uint64_t guard = (uint64_t)info[0] | (uint64_t)info[1] << 32;
+    port *p = &g_p[pi];
+    if (!p->guarded || !p->strict || p->context != guard) {
+        guard_fatal();
+        return finish(MAC_KERN_INVALID_ARGUMENT);
+    }
+    return finish(MAC_KERN_SUCCESS);
+}
+
+int32_t mac_ipc_peek(uint32_t name, uint32_t *seqno, mac_ipc_peeked *out)
+{
+    lock();
+    uint32_t pi = 0;
+    int32_t kr = ready() ? translate_receive(name, &pi) : MAC_KERN_RESOURCE_SHORTAGE;
+    if (kr)
+        return finish(kr);
+    port *p = &g_p[pi];
+    uint32_t want = *seqno ? *seqno : p->seqno;
+    if (want < p->seqno || want - p->seqno >= p->msgcount)
+        return finish(MAC_KERN_FAILURE);
+    const kmsg *m = p->head;
+    for (uint32_t k = want - p->seqno; k; k--)
+        m = m->next;
+    int32_t id = 0;
+    memcpy(&id, m->bytes + 20, 4);
+    *seqno = want;
+    out->size = m->size;
+    out->id = id;
+    out->kernel = m->kernel;
+    return finish(MAC_KERN_SUCCESS);
+}
+
+int32_t mac_ipc_kobject_kind(uint32_t name, mac_ko *ko)
+{
+    lock();
+    entry *e = ready() ? lookup(name, NULL) : NULL;
+    if (!e || !e->obj)
+        return finish(MAC_KERN_INVALID_NAME);
+    if (!(e->bits & (MAC_TYPE_SEND | MAC_TYPE_RECEIVE)))
+        return finish(MAC_KERN_INVALID_RIGHT);
+    *ko = g_p[e->obj - 1].ko;
+    return finish(MAC_KERN_SUCCESS);
+}
+
+int32_t mac_ipc_copyin(uint32_t name, uint32_t msgt, mac_right *r)
+{
+    r->type = copyin_type(msgt);
+    r->port = 0;
+    if (msgt < MAC_MSGT_MOVE_RECEIVE || msgt > MAC_MSGT_MAKE_SEND_ONCE)
+        return MAC_KERN_INVALID_VALUE;
+    if (name == 0 || name == PORT_DEAD) {
+        r->port = name;
+        return MAC_KERN_SUCCESS;
+    }
+    lock();
+    uint32_t pi = 0;
+    int32_t kr = ready() ? copyin_locked(name, msgt, &pi) : MAC_KERN_RESOURCE_SHORTAGE;
+    r->port = kr ? 0 : pi;
+    return finish(kr);
+}
+
+void mac_ipc_right_drop(mac_right r)
+{
+    lock();
+    right_destroy(r.port, r.type);
+    unlock();
+}
+
+int32_t mac_ipc_copyout_name(mac_right r, uint32_t name)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return MAC_KERN_INVALID_CAPABILITY;
+    lock();
+    int32_t kr = copyout_name_locked(r.port, r.type, name);
+    if (kr)
+        right_destroy(r.port, r.type);
+    return finish(kr);
+}
+
+uint32_t mac_ipc_copyout(mac_right r)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return r.port;
+    lock();
+    port *p = &g_p[r.port];
+    uint32_t name = r.type == MSGT_PORT_SEND_ONCE ? 0 : (p->in_space ? p->rname : p->sname);
+    if (!name && !new_entry(&name))
+        name = 0;
+    if (!name || copyout_name_locked(r.port, r.type, name)) {
+        right_destroy(r.port, r.type);
+        name = PORT_DEAD;
+    }
     unlock();
     return name;
 }

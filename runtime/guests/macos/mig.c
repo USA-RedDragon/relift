@@ -436,6 +436,17 @@ static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32
     return 36;
 }
 
+/** @brief A reply too large for the receive buffer: the kernel destroys it and delivers only its header, sized 24 and
+ * keeping its bits, with a format-0 trailer, as the Mac does (oracle migport4.c), then MACH_RCV_TOO_LARGE. */
+static uint64_t too_large(uint64_t buf, uint8_t *msg, uint32_t local, int32_t id, uint32_t receive)
+{
+    uint32_t h[8] = { 0, MSGH_HDR, 0, local, 0, (uint32_t)(id + 100), 0, 8 };
+    memcpy(h, msg, 4);
+    if (receive >= sizeof h)
+        mac_copyout(buf, h, sizeof h);
+    return MACH_RCV_TOO_LARGE;
+}
+
 uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
@@ -466,9 +477,15 @@ uint64_t mac_mach_msg2(rl_ctx *c, const uint64_t a[8])
     }
     if (!mac_user_span(buf, receive < sizeof msg ? receive : sizeof msg, RL_VM_W))
         return MACH_RCV_INVALID_DATA;
-    uint32_t size = answer(msg, ko, kid, id, local);
+    uint32_t size = 0, mr = 0;
+    if (ko == MAC_KO_TASK && id >= 3200 && id <= 3242)
+        size = mac_mig_port(msg, send, local, id, receive, &mr);
+    else
+        size = answer(msg, ko, kid, id, local);
+    if (mr)
+        return mr;
     if (receive < size + 8)
-        return MACH_RCV_TOO_LARGE;
+        return too_large(buf, msg, local, id, receive);
     trailer(msg, size);
     return mac_copyout(buf, msg, size + 8) ? 0 : MACH_RCV_INVALID_DATA;
 }

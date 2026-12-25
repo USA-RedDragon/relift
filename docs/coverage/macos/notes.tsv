@@ -33,3 +33,7 @@ mig	partial	200	Only the HOST_PRIORITY_INFO flavor; any other flavor gets MIG_BA
 mig	partial	1001	Only the resolution flavor (CLOCK_GET_TIME_RES, 10 ms as the Mac reports).
 mig	partial	8000	Ranges are validated and kept; no thread is ever restarted at a recovery address (GAPS.md).
 mig	partial	8001	Answers success and resets nothing (GAPS.md).
+mig	partial	3223 3235	The fields mean what they mean on the Mac, but the numbers are relift's: the table grows in powers of two from 64, the object column is an opaque tag and the hash column is 0.
+mig	partial	3224	Always 0 total and 0 used: the layer registers no dead-name request table sizes.
+mig	partial	3209	Sender and audit trailers carry this process's own identity.
+mig	partial	3231	Options are read as the Mac's kernel reads them (a plain receive right, queue limit 0); a deallocating options descriptor does not free the sender's memory.

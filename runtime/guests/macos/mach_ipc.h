@@ -122,6 +122,76 @@ int32_t mac_ipc_guard(uint32_t name, uint64_t guard, uint64_t flags);
 int32_t mac_ipc_unguard(uint32_t name, uint64_t guard);
 int32_t mac_ipc_get_attributes(uint32_t name, int32_t flavor, uint32_t *info, uint32_t *count);
 
+/** @brief One row of mach_port_space_info's table (ipc_info_name_t): the object is an opaque nonzero tag for an entry
+ * that holds a port or port set, next the free-list link of a free entry, collision and hash always 0. */
+typedef struct mac_ipc_name_info {
+    uint32_t name, collision, type, urefs, object, next, hash;
+} mac_ipc_name_info;
+
+/** @brief A message mach_port_peek found: its size as the kernel holds it, its id, and whether the kernel sent it. */
+typedef struct mac_ipc_peeked {
+    uint32_t size;
+    int32_t id;
+    bool kernel;
+} mac_ipc_peeked;
+
+/** @brief A port right in flight, taken out of the space as a message descriptor takes it: the port (0 for none,
+ * 0xffffffff for a dead right) and the disposition it arrives with (16 receive, 17 send, 18 send-once). */
+typedef struct mac_right {
+    uint32_t port;
+    uint32_t type;
+} mac_right;
+
+/** @brief The names and types of every right in the space in index order, at most max of them; the total count. */
+uint32_t mac_ipc_names(uint32_t *names, uint32_t *types, uint32_t max);
+
+/** @brief The table size and the entries in use, as mach_port_space_basic_info counts them. */
+void mac_ipc_space_basic(uint32_t *size, uint32_t *inuse);
+
+/** @brief Fills at most max rows of the table (index 0 first, as xnu's mach_port_space_info); the table size. */
+uint32_t mac_ipc_space_table(mac_ipc_name_info *out, uint32_t max);
+
+/** @brief The receive-right names of the port set pset, sorted, at most max of them; *count is the total. */
+int32_t mac_ipc_set_members(uint32_t pset, uint32_t *names, uint32_t max, uint32_t *count);
+
+int32_t mac_ipc_set_mscount(uint32_t name, uint32_t mscount);
+int32_t mac_ipc_set_seqno(uint32_t name, uint32_t seqno);
+int32_t mac_ipc_get_context(uint32_t name, uint64_t *context);
+int32_t mac_ipc_set_context(uint32_t name, uint64_t context);
+int32_t mac_ipc_swap_guard(uint32_t name, uint64_t old_guard, uint64_t new_guard);
+int32_t mac_ipc_get_srights(uint32_t name, uint32_t *srights);
+int32_t mac_ipc_set_attributes(uint32_t name, int32_t flavor, const uint32_t *info, uint32_t count);
+int32_t mac_ipc_assert_attributes(uint32_t name, int32_t flavor, const uint32_t *info, uint32_t count);
+
+/** @brief What ipc_port_translate_receive answers for name: 0 when it denotes a live receive right. */
+int32_t mac_ipc_receive_kr(uint32_t name);
+
+/** @brief mach_port_peek's lookup: the message with sequence number *seqno (0: the first queued) on receive right
+ * name; *seqno becomes its number. */
+int32_t mac_ipc_peek(uint32_t name, uint32_t *seqno, mac_ipc_peeked *out);
+
+/** @brief The kernel object kind behind the send or receive right name, as mach_port_kobject looks it up. */
+int32_t mac_ipc_kobject_kind(uint32_t name, mac_ko *ko);
+
+/** @brief Takes the right name with disposition msgt out of the space into r, as a message port descriptor does. */
+int32_t mac_ipc_copyin(uint32_t name, uint32_t msgt, mac_right *r);
+
+/** @brief Puts r into the space under name, as mach_port_insert_right does; on failure r is destroyed. */
+int32_t mac_ipc_copyout_name(mac_right r, uint32_t name);
+
+/** @brief Puts r into the space under the name it merges with or a new one and returns it, as a received port
+ * descriptor is: 0 for no right, 0xffffffff for a dead one. */
+uint32_t mac_ipc_copyout(mac_right r);
+
+/** @brief Destroys a right in flight, as destroying the message that carries it does. */
+void mac_ipc_right_drop(mac_right r);
+
+/** @brief Answers mach_port routine id (3200 to 3242) sent to the task port in the request buf of len bytes; the
+ * reply is written in place and its size returned. rcv is the receive size: a reply that will not fit hands out
+ * nothing, as the kernel destroys a reply too large to receive. A request whose descriptors cannot be taken fails
+ * the send: *mr is the mach_msg error and nothing is answered. */
+uint32_t mac_mig_port(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t *mr);
+
 /** @brief mach_reply_port: a new receive right, or 0. */
 uint32_t mac_ipc_reply_port(void);
 
