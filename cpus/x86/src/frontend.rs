@@ -11,7 +11,10 @@
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure, ReturnLink};
 use relift_ir::{Block, FpOp, Reg, RegFile, Width};
 
-use crate::lift::{CPUID, EIP, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes};
+use crate::lift::{
+    CPUID, EIP, LOAD_IF, LOAD_SEG, PORT_IN, PORT_OUT, RDMSR, RDTSC, STORE_IF, STR, STRV, SYS,
+    WRMSR, lift_bytes, lift_bytes_sys,
+};
 use crate::regs;
 
 /// The intrinsics the lifted blocks call.
@@ -58,9 +61,180 @@ const INTRINSICS: &[IntrinsicSig] = &[
     },
 ];
 
+/// The intrinsics the system set adds.
+const SYS_INTRINSICS: &[IntrinsicSig] = &[
+    IntrinsicSig {
+        name: PORT_IN,
+        args: 2,
+        result: true,
+    },
+    IntrinsicSig {
+        name: PORT_OUT,
+        args: 3,
+        result: false,
+    },
+    IntrinsicSig {
+        name: RDMSR,
+        args: 1,
+        result: true,
+    },
+    IntrinsicSig {
+        name: WRMSR,
+        args: 2,
+        result: false,
+    },
+    IntrinsicSig {
+        name: SYS,
+        args: 3,
+        result: true,
+    },
+];
+
 /// The IA-32 frontend.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct X86;
+
+impl X86 {
+    /// The frontend of CPL 0 code on the system profile's CPU (a Pentium
+    /// III): the system templates, whose privileged instructions call the
+    /// guest layer through `x86.port_in`, `x86.port_out`, `x86.rdmsr`,
+    /// `x86.wrmsr` and `x86.sys`, and no SSE2 or later.
+    pub fn system() -> X86Sys {
+        X86Sys
+    }
+}
+
+/// The IA-32 frontend of CPL 0 code ([`X86::system`]): [`X86`] but for
+/// lifting and the system intrinsics.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct X86Sys;
+
+/// The C of one of the system intrinsics.
+fn sys_intrinsic(name: &str, args: &[String]) -> Option<String> {
+    Some(match (name, args) {
+        (PORT_IN, [p, w]) => format!("rl_x86_port_in(c, (uint32_t)({p}), (unsigned)({w}))"),
+        (PORT_OUT, [p, v, w]) => {
+            format!("rl_x86_port_out(c, (uint32_t)({p}), (uint32_t)({v}), (unsigned)({w}))")
+        }
+        (RDMSR, [m]) => format!("rl_x86_rdmsr(c, (uint32_t)({m}))"),
+        (WRMSR, [m, v]) => format!("rl_x86_wrmsr(c, (uint32_t)({m}), (uint64_t)({v}))"),
+        (SYS, [op, a, x]) => {
+            format!("rl_x86_sys(c, mem, (unsigned)({op}), (uint64_t)({a}), (uint64_t)({x}))")
+        }
+        _ => return None,
+    })
+}
+
+impl Frontend for X86Sys {
+    fn granule(&self) -> u64 {
+        X86.granule()
+    }
+
+    fn regs(&self) -> RegFile {
+        X86.regs()
+    }
+
+    fn stack_pointer(&self) -> Option<Reg> {
+        X86.stack_pointer()
+    }
+
+    fn pad_resume(&self) -> Option<&'static str> {
+        X86.pad_resume()
+    }
+
+    fn preserved(&self) -> Vec<Reg> {
+        X86.preserved()
+    }
+
+    fn return_on_stack(&self) -> bool {
+        X86.return_on_stack()
+    }
+
+    fn bookkeeping(&self) -> Vec<Reg> {
+        X86.bookkeeping()
+    }
+
+    fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
+        lift_bytes_sys(bytes, pc as u32)
+            .map(|l| l.block)
+            .map_err(|e| LiftFailure {
+                insn: insn_word(bytes),
+                message: e.to_string(),
+            })
+    }
+
+    fn abi_headers(&self) -> &'static [&'static str] {
+        X86.abi_headers()
+    }
+
+    fn home(&self, reg: Reg) -> Home {
+        X86.home(reg)
+    }
+
+    fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
+        sys_intrinsic(name, args).or_else(|| X86.intrinsic(name, args))
+    }
+
+    fn intrinsic_list(&self) -> &'static [IntrinsicSig] {
+        static ALL: std::sync::OnceLock<Vec<IntrinsicSig>> = std::sync::OnceLock::new();
+        ALL.get_or_init(|| {
+            let mut v = X86.intrinsic_list().to_vec();
+            v.extend_from_slice(SYS_INTRINSICS);
+            v
+        })
+    }
+
+    fn unreachable_trap(&self, code: u32) -> bool {
+        X86.unreachable_trap(code)
+    }
+
+    fn trap(&self, code: u32) -> String {
+        X86.trap(code)
+    }
+
+    fn undefined(&self, pc: u64, insn: u64) -> String {
+        X86.undefined(pc, insn)
+    }
+
+    fn monitor(&self) -> &'static str {
+        X86.monitor()
+    }
+
+    fn preempt_resume_fn(&self) -> &'static str {
+        X86.preempt_resume_fn()
+    }
+
+    fn preempt_clock(&self) -> Option<&'static str> {
+        X86.preempt_clock()
+    }
+
+    fn return_link(&self) -> Option<ReturnLink> {
+        X86.return_link()
+    }
+
+    fn fp(
+        &self,
+        op: FpOp,
+        from: Width,
+        to: Width,
+        args: &[String],
+        reg: &dyn Fn(Reg) -> String,
+    ) -> Option<String> {
+        X86.fp(op, from, to, args, reg)
+    }
+
+    fn fp_state(&self) -> Vec<Reg> {
+        X86.fp_state()
+    }
+
+    fn guard_state(&self, code: u32) -> Option<Reg> {
+        X86.guard_state(code)
+    }
+
+    fn guard_slow(&self, code: u32, pc: u64, insn: u64) -> Option<String> {
+        X86.guard_slow(code, pc, insn)
+    }
+}
 
 /// The instruction bytes at the start of `bytes`, first byte in the top
 /// byte, for reports.

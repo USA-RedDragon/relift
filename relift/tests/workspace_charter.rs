@@ -521,6 +521,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-x86-t32-m0f-2",
             "relift-cpu-x86-t32-m0f38-0",
             "relift-cpu-x86-t32-m0f3a-0",
+            "relift-cpu-x86-t32-sys",
             "relift-cpu-x86-t32-v0f-0",
             "relift-cpu-x86-t32-v0f-1",
             "relift-cpu-x86-t32-v0f-2",
@@ -578,6 +579,13 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-x86-t32-shared",
             "relift-ir",
         ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-t32-sys",
+        why: "the generated CPL 0 system templates of relift-cpu-x86 (cpus/x86/templates/32-sys), over the template runtime; one crate with its statements inline",
+        normal: &["relift-cpu-x86-rt", "relift-ir"],
         dev: NONE,
         build: NONE,
     },
@@ -2098,7 +2106,7 @@ const X86_TEMPLATES_64: &str = "relift-cpu-x86-t64-*";
 
 /// The charter row name of member `name`.
 fn row_name(name: &str) -> &str {
-    if name.ends_with("-shared") {
+    if name.ends_with("-shared") || name == "relift-cpu-x86-t32-sys" {
         name
     } else if name.starts_with("relift-cpu-x86-t32-") {
         X86_TEMPLATES_32

@@ -13,6 +13,7 @@
 
 mod generated;
 mod generated64;
+mod generated_sys;
 mod hand;
 
 pub use relift_cpu_x86_rt::lift::*;
@@ -68,7 +69,26 @@ pub fn lift_bytes64(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
 ///
 /// The bytes do not hold an instruction a template lifts.
 pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
+    lift_with(bytes, pc, mode, false)
+}
+
+/// Lifts the 32-bit instruction at `pc` as CPL 0 code of the system
+/// profile (a Pentium III): the system set's templates first, then the
+/// user set's; SSE2 and later extensions are refused.
+///
+/// # Errors
+///
+/// The bytes do not hold an instruction a template lifts, or one the
+/// profile's CPU does not have.
+pub fn lift_bytes_sys(bytes: &[u8], pc: u32) -> Result<Lifted, LiftError> {
+    lift_with(bytes, u64::from(pc), Mode::Protected, true)
+}
+
+fn lift_with(bytes: &[u8], pc: u64, mode: Mode, sys: bool) -> Result<Lifted, LiftError> {
     let h = head_in(bytes, mode)?;
+    if sys {
+        crate::features::pentium3_refuses(&h)?;
+    }
     let map = h.map();
     let long = mode == Mode::Long;
     let at = |n: u32| wrap(mode, pc.wrapping_add(u64::from(n)));
@@ -156,16 +176,20 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     if h.vex_ud {
         return Ok(trap_ud(mode, pc, h.after_opcode));
     }
-    let template = match hand {
-        Some(t) => t,
-        None if long => generated64::template(h.table(), h.opcode())
-            .ok_or(LiftError::NoTemplate(map, h.opcode(), h.vex()))?,
-        None => generated::template(h.table(), h.opcode()).ok_or(LiftError::NoTemplate(
-            map,
-            h.opcode(),
-            h.vex(),
-        ))?,
+    let sys_t = if sys {
+        generated_sys::template(h.table(), h.opcode())
+    } else {
+        None
     };
+    let template =
+        match (sys_t, hand) {
+            (Some(t), _) => t,
+            (None, Some(t)) => t,
+            (None, None) if long => generated64::template(h.table(), h.opcode())
+                .ok_or(LiftError::NoTemplate(map, h.opcode(), h.vex()))?,
+            (None, None) => generated::template(h.table(), h.opcode())
+                .ok_or(LiftError::NoTemplate(map, h.opcode(), h.vex()))?,
+        };
     let run = |len: Option<usize>, units: u8| {
         let mut b = builder(mode, pc);
         if units != 0 {
@@ -179,7 +203,7 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     };
     let (mut b, mut st) = match run(None, 0) {
         Ok(x) => x,
-        Err(LiftError::Undefined(_) | LiftError::Undefined64(_)) => {
+        Err(LiftError::Undefined(_) | LiftError::Undefined64(_) | LiftError::UndefinedSys(_)) => {
             return Ok(trap_ud(mode, pc, h.after_opcode));
         }
         Err(e) => return Err(e),

@@ -11,7 +11,7 @@ pub mod profile;
 
 pub use relift_cpu_x86_rt::{decode, regs, regs64};
 
-pub use frontend::X86;
+pub use frontend::{X86, X86Sys};
 pub use frontend64::{Abi, X64};
 
 use relift_guest::IntrinsicSig;

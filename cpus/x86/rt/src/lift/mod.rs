@@ -6,6 +6,7 @@
 
 pub mod encoding;
 pub mod encoding64;
+pub mod encoding_sys;
 pub mod fp;
 pub mod rt;
 pub mod tab;
@@ -105,6 +106,52 @@ pub const DESC: &str = "x86.desc";
 /// the leaf, the same on every host so a lifted program sees one CPU.
 pub const CPUID: &str = "x86.cpuid";
 
+/// The intrinsic of `IN` and `INS` in the system set:
+/// `x86.port_in(port, bits)` gives the 8, 16 or 32-bit value the guest
+/// layer's device at `port` (16 bits) answers.
+pub const PORT_IN: &str = "x86.port_in";
+
+/// The intrinsic of `OUT` and `OUTS` in the system set:
+/// `x86.port_out(port, value, bits)` writes the low `bits` of `value` to
+/// the guest layer's device at `port`.
+pub const PORT_OUT: &str = "x86.port_out";
+
+/// The intrinsic of `RDMSR` in the system set: `x86.rdmsr(msr)` gives the
+/// 64-bit model-specific register the guest layer holds for `msr`.
+pub const RDMSR: &str = "x86.rdmsr";
+
+/// The intrinsic of `WRMSR` in the system set: `x86.wrmsr(msr, value)`.
+pub const WRMSR: &str = "x86.wrmsr";
+
+/// The intrinsic of a system instruction with no value in the system set:
+/// `x86.sys(op, a, b)`, `op` one of [`sys`]'s codes; it gives a 64-bit
+/// result where the operation reads one (a control register, a descriptor
+/// table register).
+pub const SYS: &str = "x86.sys";
+
+/// The codes of [`SYS`].
+pub mod sys {
+    /// `HLT`: wait for an interrupt.
+    pub const HLT: u32 = 0;
+    /// `MOV r32, CRn`: control register `a`.
+    pub const READ_CR: u32 = 1;
+    /// `MOV CRn, r32`: control register `a` gets `b`.
+    pub const WRITE_CR: u32 = 2;
+    /// `INVLPG`: the page of linear address `a`.
+    pub const INVLPG: u32 = 4;
+    /// A read of descriptor-table register `a` (0 GDTR base, 1 GDTR
+    /// limit, 2 IDTR base, 3 IDTR limit, 4 LDTR, 5 TR): `SGDT`, `SIDT`,
+    /// `SLDT`, `STR`.
+    pub const READ_DT: u32 = 5;
+    /// A write of descriptor-table register `a` with `b`: `LGDT`, `LIDT`.
+    pub const WRITE_DT: u32 = 6;
+    /// `LLDT` (`a` 0) and `LTR` (`a` 1) of selector `b`.
+    pub const LOAD_SEL: u32 = 7;
+    /// A far `JMP`, `CALL`, `RET` or `IRETD` to selector `a`, offset `b`:
+    /// the guest layer checks the selector, which CS then holds.
+    pub const FAR: u32 = 10;
+}
+
 /// Why an instruction was not lifted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiftError {
@@ -126,6 +173,13 @@ pub enum LiftError {
     Unsupported(encoding::Encoding),
     /// The form of this 64-bit mode template the generator could not build.
     Unsupported64(encoding64::Encoding),
+    /// The model raises #UD for this form of the system set.
+    UndefinedSys(encoding_sys::Encoding),
+    /// The form of this system-set template the generator could not build.
+    UnsupportedSys(encoding_sys::Encoding),
+    /// The system mode refuses the instruction: an extension the profile's
+    /// CPU (a Pentium III) does not have.
+    NotInProfile(Map, u8),
     /// A combination `St` cannot express.
     Inexpressible(&'static str),
 }
@@ -144,6 +198,11 @@ impl fmt::Display for LiftError {
             LiftError::Unsupported(e) => write!(f, "a form of {e:?} is not generated"),
             LiftError::Unsupported64(e) => {
                 write!(f, "a 64-bit mode form of {e:?} is not generated")
+            }
+            LiftError::UndefinedSys(e) => write!(f, "{e:?} raises #UD at CPL 0"),
+            LiftError::UnsupportedSys(e) => write!(f, "a CPL 0 form of {e:?} is not generated"),
+            LiftError::NotInProfile(m, op) => {
+                write!(f, "{m:?} {op:#04x} is not in the system profile's CPU")
             }
             LiftError::Inexpressible(what) => write!(f, "{what} is not lifted"),
         }

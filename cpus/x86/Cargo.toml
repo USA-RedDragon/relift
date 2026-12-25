@@ -28,6 +28,7 @@ relift-cpu-x86-t32-v0f-2 = { path = "templates/32-v0f-2" }
 relift-cpu-x86-t32-v0f38-0 = { path = "templates/32-v0f38-0" }
 relift-cpu-x86-t32-v0f38-1 = { path = "templates/32-v0f38-1" }
 relift-cpu-x86-t32-v0f3a-0 = { path = "templates/32-v0f3a-0" }
+relift-cpu-x86-t32-sys = { path = "templates/32-sys" }
 relift-cpu-x86-t64-base-0 = { path = "templates/64-base-0" }
 relift-cpu-x86-t64-base-1 = { path = "templates/64-base-1" }
 relift-cpu-x86-t64-base-2 = { path = "templates/64-base-2" }

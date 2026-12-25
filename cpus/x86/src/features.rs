@@ -5,7 +5,7 @@
 //! would send it into a stop; when the forms land the bit turns on by
 //! itself.
 
-use crate::lift::lift_bytes;
+use crate::lift::{LiftError, lift_bytes};
 
 /// One CPUID.1 feature: its bit, its name, and encodings of the forms that
 /// make it up (a sample that covers each class the feature adds).
@@ -151,6 +151,42 @@ pub const FEATURES_ECX: &[Feature] = &[
         forms: &[&[0xf3, 0x0f, 0xb8, 0xc1]],
     },
 ];
+
+/// Refuses, for the system profile's CPU (a Pentium III: x87, MMX, SSE,
+/// FXSR, CMOV, CX8, TSC), an instruction of a later extension: VEX, the
+/// 0F 38 and 0F 3A maps, the 66 and F2 forms of the SSE and MMX opcodes
+/// (SSE2 and SSE3), the F3 forms SSE added none of, and the SSE2 fences,
+/// CLFLUSH, MOVNTI, POPCNT and the 64-bit system calls.
+///
+/// # Errors
+///
+/// [`LiftError::NotInProfile`] for such an instruction.
+pub fn pentium3_refuses(h: &crate::decode::Head) -> Result<(), LiftError> {
+    use crate::decode::{Map, word};
+    let (map, op) = (h.map(), h.opcode());
+    let no = Err(LiftError::NotInProfile(map, op));
+    if h.vex() || matches!(map, Map::M0f38 | Map::M0f3a) {
+        return no;
+    }
+    if map != Map::M0f {
+        return Ok(());
+    }
+    let simd = matches!(op, 0x10..=0x17 | 0x28..=0x2F | 0x50..=0x7F | 0xC2..=0xC6 | 0xD0..=0xFF);
+    let sse_f3 = matches!(
+        op,
+        0x10 | 0x11 | 0x2A | 0x2C | 0x2D | 0x51..=0x53 | 0x58 | 0x59 | 0x5C..=0x5F | 0xC2
+    );
+    let modrm = h.modrm();
+    let reg = (modrm >> 3) & 7;
+    let refused = (simd && h.word & (word::OPSIZE | word::REPNE) != 0)
+        || (simd && h.word & word::REP != 0 && !sse_f3)
+        || matches!(op, 0x05 | 0x07 | 0x0D | 0xB8 | 0xC3)
+        || (matches!(op, 0xBC | 0xBD) && h.word & word::REP != 0)
+        || (op == 0xAE && modrm >> 6 == 3 && matches!(reg, 5 | 6))
+        || (op == 0xAE && modrm >> 6 != 3 && reg >= 4)
+        || (op == 0xC7 && reg >= 6);
+    if refused { no } else { Ok(()) }
+}
 
 /// Whether every form of `f` lifts.
 pub fn lifts(f: &Feature) -> bool {

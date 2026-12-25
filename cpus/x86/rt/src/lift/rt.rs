@@ -698,6 +698,76 @@ impl<'a> St<'a> {
         }
     }
 
+    /// `IN`: the `w`-bit value of port `port` ([`super::PORT_IN`]). Under a
+    /// run-time condition it is not expressible.
+    pub fn port_in(&mut self, b: &mut Builder, port: Value, w: u32, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("a port read under a run-time condition");
+        }
+        self.effects = true;
+        let p = b.zext(port, Width::W32);
+        let k = b.konst(Width::W32, u128::from(w));
+        let v = b.intrinsic(super::PORT_IN, &[p, k], Some(Width::W32));
+        if w == 32 {
+            v
+        } else {
+            b.trunc(v, Width::new(w))
+        }
+    }
+
+    /// `OUT`: writes the `w`-bit `v` to port `port` ([`super::PORT_OUT`]).
+    pub fn port_out(&mut self, b: &mut Builder, port: Value, v: Value, w: u32, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a port write under a run-time condition");
+        }
+        self.effects = true;
+        let p = b.zext(port, Width::W32);
+        let x = if w == 32 { v } else { b.zext(v, Width::W32) };
+        let k = b.konst(Width::W32, u128::from(w));
+        b.intrinsic(super::PORT_OUT, &[p, x, k], None);
+    }
+
+    /// `RDMSR`: the 64-bit register `msr` ([`super::RDMSR`]).
+    pub fn rdmsr(&mut self, b: &mut Builder, msr: Value, g: Option<Value>) -> Value {
+        if g.is_some() {
+            self.bad = Some("an MSR read under a run-time condition");
+        }
+        self.effects = true;
+        let m = b.zext(msr, Width::W32);
+        b.intrinsic(super::RDMSR, &[m], Some(Width::W64))
+    }
+
+    /// `WRMSR`: register `msr` gets `v` ([`super::WRMSR`]).
+    pub fn wrmsr(&mut self, b: &mut Builder, msr: Value, v: Value, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("an MSR write under a run-time condition");
+        }
+        self.effects = true;
+        let m = b.zext(msr, Width::W32);
+        let x = b.zext(v, Width::W64);
+        b.intrinsic(super::WRMSR, &[m, x], None);
+    }
+
+    /// The system operation `op` ([`super::sys`]) on `a` and `b64`
+    /// ([`super::SYS`]); gives its 64-bit result (0 where it has none).
+    pub fn sys(
+        &mut self,
+        b: &mut Builder,
+        op: u32,
+        a: Value,
+        b64: Value,
+        g: Option<Value>,
+    ) -> Value {
+        if g.is_some() {
+            self.bad = Some("a system instruction under a run-time condition");
+        }
+        self.effects = true;
+        let k = b.konst(Width::W32, u128::from(op));
+        let a = b.zext(a, Width::W64);
+        let x = b.zext(b64, Width::W64);
+        b.intrinsic(super::SYS, &[k, a, x], Some(Width::W64))
+    }
+
     /// A memory fence of `order` (MFENCE, LFENCE, SFENCE).
     pub fn fence(&mut self, b: &mut Builder, order: Order) {
         self.effects = true;
