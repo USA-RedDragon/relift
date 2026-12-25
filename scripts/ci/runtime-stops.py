@@ -24,6 +24,7 @@ reviewed = {
     'guests/gb/exact/exact.c': [report + pend],
     'guests/sms/run/run.c': [report + pend],
     'guests/ngp/run/ngpmain.c': [report + pend],
+    'guests/channelf/run/channelfmain.c': [report + pend],
     'guests/switch/nvn/nvn_vk.c': [report + r'free\(text\);\s*' + pend],
     'guests/gc/gxvk.c': [r'rl_fault_fatal\(RL_EXIT_SOFTWARE, failure, sizeof failure - 1\);'],
 }

@@ -74,6 +74,7 @@ def compiler(unit):
         "gc": "ppc",
         "sms": "z80",
         "ngp": "tlcs900h",
+        "channelf": "f8",
         "gb": "sm83",
         "linux": "x64",
         "orbis": "x64",

@@ -304,6 +304,7 @@ runtime/guests/a8	a8	Graphics: ANTIC and GTIA
 runtime/guests/a8	a8	Hardware: PIA, memory banking, SIO devices	
 runtime/guests/a8	a8	Input: keyboard, joysticks, paddles	
 runtime/guests/channelf	-		Channel F VRAM, tone, ports, 3853 and cartridge devices: the guest has no spec tables yet, so no area measures them
+runtime/guests/channelf/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
 runtime/guests/gb	gb	Audio: APU	
 runtime/guests/gb	gb	Cartridge: mappers and header	
 runtime/guests/gb	gb	Graphics: PPU and CGB	
