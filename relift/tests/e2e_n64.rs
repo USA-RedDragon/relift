@@ -702,3 +702,120 @@ fn a_cartridge_runs_disk_code_it_reads_through_the_drive() {
         "{text}"
     );
 }
+
+/// A synthetic 64DD IPL image: boot code at `0x40` that loads `0x100` bytes
+/// from `0x06001000` to `0x80100000` by PI DMA and jumps there, and a main
+/// block at `0x1000` that stores `0x42` at `0x80300000` and spins.
+fn synthetic_ipl() -> Vec<u8> {
+    let boot = [
+        lui(T0, 0xA460),
+        lui(T1, 0x0010),
+        sw(T1, 0, T0),
+        lui(T1, 0x0600),
+        ori(T1, T1, 0x1000),
+        sw(T1, 4, T0),
+        ori(T1, 0, 0xFF),
+        sw(T1, 0xC, T0),
+        lw(T2, 0x10, T0),
+        andi(T2, T2, 1),
+        bne(T2, 0, -3),
+        NOP,
+        lui(T3, 0x8010),
+        jr(T3),
+        NOP,
+    ];
+    let main = [
+        lui(T4, 0x8030),
+        ori(T5, 0, 0x42),
+        sw(T5, 0, T4),
+        NOP,
+        bne(0, T4, -1),
+        NOP,
+    ];
+    let mut ipl = vec![0u8; 0x2000];
+    for (k, w) in boot.iter().enumerate() {
+        ipl[0x40 + 4 * k..0x44 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    for (k, w) in main.iter().enumerate() {
+        ipl[0x1000 + 4 * k..0x1004 + 4 * k].copy_from_slice(&w.to_be_bytes());
+    }
+    ipl
+}
+
+/// A disk-only title with a user-supplied IPL named in `relift.toml`: the
+/// build lifts the IPL's boot code and main code, the program boots through
+/// them (nothing interpreted, no missed code) and the main code's store
+/// shows in RDRAM.
+#[test]
+fn a_disk_title_boots_through_the_users_ipl() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let disk = synth::disk(0, 0x8000_1000, &[0u8; 8]);
+    let root = tiny::scratch("e2e-n64-ipl");
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let image = root.join("title.ndd");
+    relift_cache::write_if_changed(&image, &disk).expect("the disk is writable");
+    let ipl_path = root.join("user.ipl");
+    let ipl = synthetic_ipl();
+    relift_cache::write_if_changed(&ipl_path, &ipl).expect("the IPL is writable");
+    let cache = root.join("cache").display().to_string();
+    let out = tiny::relift(
+        &project,
+        &[
+            "--cache-dir",
+            &cache,
+            "import",
+            &image.display().to_string(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let toml_path = project.join("relift.toml");
+    let toml = std::fs::read_to_string(&toml_path).expect("relift.toml");
+    assert!(!toml.contains("ipl = "), "{toml}");
+    let pin: String = relift_stage::sha256(&ipl)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let toml = toml.replace(
+        "[game]\n",
+        &format!(
+            "[game]\nipl = \"{}\"\nipl_sha256 = \"{pin}\"\n",
+            ipl_path.display()
+        ),
+    );
+    relift_cache::write_if_changed(&toml_path, toml.as_bytes()).expect("relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("0 instructions not lifted"), "{stderr}");
+    let host = root.join("cache/projects/sample/build/host");
+    let dump = root.join("dump").display().to_string();
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "3", "--stats", "--dump", &dump])
+        .output()
+        .expect("the program runs");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    let rdram = std::fs::read(root.join("dump.rdram")).expect("the RDRAM dump");
+    assert_eq!(
+        &rdram[0x30_0000..0x30_0004],
+        &0x42u32.to_be_bytes(),
+        "{text}"
+    );
+    assert_eq!(&rdram[0x10_0000..0x10_0004], &ipl[0x1000..0x1004], "{text}");
+    assert!(
+        text.contains("misses 0") || !text.contains("missed"),
+        "{text}"
+    );
+}

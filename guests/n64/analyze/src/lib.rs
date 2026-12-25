@@ -115,7 +115,7 @@ mod scan;
 mod ucode;
 mod val;
 
-pub use analysis::{AnalyzeError, Options, analyze, analyze_disk, analyze_with};
+pub use analysis::{AnalyzeError, Options, analyze, analyze_dd, analyze_disk, analyze_with};
 pub use boot::disk_data;
 pub use image::{Segment, SegmentOrigin, Source};
 pub use report::{

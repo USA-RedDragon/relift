@@ -147,7 +147,7 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
     const bool disk = p->disk_path && *p->disk_path;
     if (disk) {
         disk_image = disk_load(p->disk_path);
-        if (!disk_image || rl_n64_dd_attach(m, NULL, 0) != 0 || rl_n64_dd_insert(m, disk_image, NULL) != 0) {
+        if (!disk_image || rl_n64_dd_attach(m, p->ipl, p->ipl ? p->ipl_len : 0) != 0 || rl_n64_dd_insert(m, disk_image, NULL) != 0) {
             rl_startup_abort(tx);
             rl_n64_destroy(m);
             free(disk_image);
@@ -158,7 +158,7 @@ int rl_n64_main(const rl_n64_program *p, int argc, char **argv)
             fprintf(stderr, "relift: the disk save %s is not one; it is ignored\n", disk_save_path);
     }
     char why[256];
-    const int booted = disk && p->dd_boot && (!p->rom || !p->rom_len)
+    const int booted = disk && p->dd_boot && !(p->ipl && p->ipl_len) && (!p->rom || !p->rom_len)
                            ? rl_n64_run_init_disk(&run, m, p->dd_boot, p->dd_boot_count, p->dd_entry)
                            : rl_n64_run_init(&run, m, p->cic, p->entry);
     if (booted != 0 || rl_n64_run_rsp(&run, p->rsp, p->rsp_count, why, sizeof why) != 0) {

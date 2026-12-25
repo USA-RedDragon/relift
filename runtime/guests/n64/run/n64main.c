@@ -364,7 +364,7 @@ static int run_body(void *arg)
     bool disk = p->disk_path && *p->disk_path;
     if (disk) {
         H->disk = disk_load(p->disk_path);
-        if (!H->disk || rl_n64_dd_attach(m, NULL, 0) != 0 || rl_n64_dd_insert(m, H->disk, NULL) != 0) {
+        if (!H->disk || rl_n64_dd_attach(m, p->ipl, p->ipl ? p->ipl_len : 0) != 0 || rl_n64_dd_insert(m, H->disk, NULL) != 0) {
             rl_startup_abort(tx);
             fprintf(stderr, "relift-n64: cannot insert the disk %s\n", p->disk_path);
             return 1;
@@ -374,7 +374,7 @@ static int run_body(void *arg)
         if (H->disk_save[0] && rl_n64_dd_save_load(m, H->disk_save, host_seconds()) < 0)
             rl_log(RL_LOG_WARN, "n64", "the disk save %s is not one; it is ignored", H->disk_save);
     }
-    int booted = disk && p->dd_boot && (!p->rom || !p->rom_len)
+    int booted = disk && p->dd_boot && !(p->ipl && p->ipl_len) && (!p->rom || !p->rom_len)
                      ? rl_n64_run_init_disk(&H->run, m, p->dd_boot, p->dd_boot_count, p->dd_entry)
                      : rl_n64_run_init(&H->run, m, p->cic, p->entry);
     if (booted != 0) {

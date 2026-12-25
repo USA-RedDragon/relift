@@ -270,6 +270,22 @@ TEST(n64_dd_maps_the_ipl_rom_and_the_buffers)
     CHECK_EQ(rd(&u, IPL + 0x10), 0x00100010u);
     mach_free(&u);
 }
+TEST(n64_pi_dma_reads_the_ipl_window_into_rdram)
+{
+    static uint8_t ipl[0x2000];
+    for (unsigned i = 0; i < sizeof ipl; i++)
+        ipl[i] = (uint8_t)(i * 5u + 1u);
+    mach t;
+    mach_new(&t, ipl, sizeof ipl, false);
+    wr(&t, 0x04600000u, 0x2000u);
+    wr(&t, 0x04600004u, IPL + 0x1000u);
+    wr(&t, 0x0460000Cu, 0x7Fu);
+    uint8_t got[8];
+    rl_n64_rdram_get(t.m, 0x2000u, got, 8);
+    CHECK(!memcmp(got, ipl + 0x1000, 8));
+    CHECK_EQ(rl_n64_get_stats(t.m)->pi_dmas, 1);
+    mach_free(&t);
+}
 TEST(n64_dd_high_level_boot_copies_the_boot_load_to_rdram)
 {
     mach t;

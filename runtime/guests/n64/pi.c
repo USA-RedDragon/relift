@@ -105,6 +105,8 @@ static void dma_write(rl_n64 *m)
     uint32_t n = m->pi.dram - dram0;
     if (cart0 >= 0x10000000u && cart0 < 0x1FC00000u)
         rl_n64_code_loaded(m, 0, cart0 - 0x10000000u, dram0, n);
+    else if (cart0 >= 0x06000000u && cart0 < 0x06400000u && m->dd && m->dd->ipl)
+        rl_n64_code_loaded(m, RL_N64_SOURCE_IPL, cart0 - 0x06000000u, dram0, n);
     else
         rl_n64_code_written(m, dram0, n);
 }

@@ -25,6 +25,10 @@ pub enum Boot {
         /// The number of LBAs loaded.
         blocks: u16,
     },
+    /// A 64DD with the user's IPL ROM and no cartridge: the PIF starts the
+    /// CPU at the boot code in the IPL's first 4 KiB in SP DMEM, which
+    /// loads the IPL's main code from `0x06001000` by PI DMA.
+    Ipl,
 }
 
 /// Why an address is a function entry.

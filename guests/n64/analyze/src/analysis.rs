@@ -97,13 +97,38 @@ pub fn analyze_disk(
     disk: Option<&Disk>,
     opts: Options,
 ) -> Result<Report, AnalyzeError> {
+    analyze_dd(rom, disk, None, opts)
+}
+
+/// The physical address of the 64DD's IPL ROM on the cartridge bus.
+const IPL_BASE: u32 = 0x0600_0000;
+
+/// [`analyze_disk`] with the user's 64DD IPL ROM. Without a cartridge the
+/// IPL boots like one ([`Boot::Ipl`]): its first 4 KiB in SP DMEM are the
+/// boot code, rooted at `0xA4000040`, and the PI DMAs from `0x06000000` up
+/// that load the rest place [`Source::Ipl`] segments in RDRAM, followed
+/// like a cartridge's. The disk, when given, is one more source. With a
+/// cartridge the cartridge boots and the IPL is not analyzed (the console
+/// only maps it).
+///
+/// # Errors
+///
+/// As [`analyze_disk`].
+pub fn analyze_dd(
+    rom: Option<&[u8]>,
+    disk: Option<&Disk>,
+    ipl: Option<&[u8]>,
+    opts: Options,
+) -> Result<Report, AnalyzeError> {
     let rom = rom
         .map(Rom::new)
         .transpose()
         .map_err(AnalyzeError::Format)?;
     let data = disk.map(boot::disk_data).filter(|d| !d.is_empty());
+    let ipl = ipl.filter(|i| rom.is_none() && !i.is_empty());
     let (boot_kind, entry, boot_segs) = match (&rom, disk) {
         (Some(r), _) => boot::boot(r, opts.cic.or_else(|| r.cic())),
+        (None, _) if ipl.is_some() => boot::ipl_boot(ipl.map_or(0, <[u8]>::len)),
         (None, Some(d)) => boot::disk_boot(d, data.as_ref().map_or(0, Vec::len)),
         (None, None) => return Err(AnalyzeError::NoEntry(0)),
     };
@@ -120,6 +145,7 @@ pub fn analyze_disk(
         rom: rom_bytes,
         streams,
         disk: data,
+        ipl,
     };
     let mut stats = Stats::default();
 
@@ -127,6 +153,7 @@ pub fn analyze_disk(
     known.extend(tables(rom_bytes));
     let mut taken: BTreeSet<Loc> = BTreeSet::new();
     let rom_len = rom_bytes.len() as u32;
+    let ipl_len = ipl.map_or(0, <[u8]>::len) as u32;
     loop {
         stats.rounds += 1;
         let mut d = Driver::new(Image {
@@ -167,15 +194,27 @@ pub fn analyze_disk(
         }
         for (loc, run) in d.runs() {
             for (site, dma) in &run.dma {
+                let from = |cart: u32| {
+                    if let Some(off) = cart.checked_sub(0x1000_0000)
+                        && off < rom_len
+                    {
+                        Some((Source::Rom, off, rom_len))
+                    } else if let Some(off) = cart.checked_sub(IPL_BASE)
+                        && off < ipl_len
+                    {
+                        Some((Source::Ipl, off, ipl_len))
+                    } else {
+                        None
+                    }
+                };
                 if let DmaConst::Pi { dram, cart, len } = *dma
-                    && let Some(off) = cart.checked_sub(0x1000_0000)
-                    && off < rom_len
+                    && let Some((source, off, size)) = from(cart)
                     && dram < RDRAM_END
                 {
                     let seg = Segment {
-                        source: Source::Rom,
+                        source,
                         offset: off,
-                        len: len.min(rom_len - off) & !3,
+                        len: len.min(size - off) & !3,
                         link: Some(0x8000_0000 | dram),
                         origin: SegmentOrigin::PiDma { site: *site },
                     };
@@ -202,7 +241,7 @@ pub fn analyze_disk(
     let mut moved: Vec<Segment> = Vec::new();
     for (si, s) in src.all().enumerate() {
         let w = &words[si];
-        let from = if s == Source::Rom {
+        let from = if matches!(s, Source::Rom | Source::Ipl) {
             boot::BOOT_OFFSET as usize / 4
         } else {
             0

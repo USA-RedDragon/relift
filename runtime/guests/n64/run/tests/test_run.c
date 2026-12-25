@@ -436,6 +436,61 @@ TEST(n64_run_starts_the_boot_code_in_dmem)
     CHECK_EQ(rl_n64_get_stats(mach)->mismatches, 1u);
 }
 
+static uint32_t ipl_loaded_state;
+
+static uint64_t ipl_boot_fn(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    hs.boots++;
+    rl_n64 *m = c->machine;
+    rl_n64_write(m, 0x04600000u, 4, 0x1000u);
+    rl_n64_write(m, 0x04600004u, 4, 0x06001000u);
+    rl_n64_write(m, 0x0460000Cu, 4, 7u);
+    ipl_loaded_state = m->code.state[0];
+    return RL_OK;
+}
+
+TEST(n64_run_boots_a_disk_title_through_the_ipl_and_its_dma_binds_ipl_code)
+{
+    static uint8_t ipl[0x2000];
+    for (size_t i = 0; i < sizeof ipl; i++)
+        ipl[i] = (uint8_t)(i * 7u + 3u);
+    CHECK_EQ(rl_core_init(&test_guest, rl_mips_cpu()), 0);
+    rl_units_reset();
+    if (mach) {
+        rl_n64_run_free(&run);
+        rl_n64_destroy(mach);
+        mach = NULL;
+    }
+    memset(&hs, 0, sizeof hs);
+    static const rl_fn_entry fns[] = {
+        {K1(0x04000040), 8, RL_FN_RANGE, ipl_boot_fn},
+        {K0(0x1000), 8, RL_FN_RANGE, main_fn},
+    };
+    memset(&unit, 0, sizeof unit);
+    unit.abi_version = RL_ABI_VERSION;
+    unit.ctx_size = sizeof(rl_ctx);
+    unit.name = "n64-ipl-test";
+    unit.fn_count = 2;
+    unit.fns = fns;
+    code[0] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x1000u, 8u, K0(0x1000), fnv(ipl + 0x1000, 8)};
+    code[1] = (rl_n64_code){0, RL_N64_SOURCE_IPL, 0x40u, 8u, K1(0x04000040), fnv(ipl + 0x40, 8)};
+    mach = rl_n64_create(NULL, 0);
+    static const rl_unit *list[] = {&unit};
+    CHECK(mach != NULL);
+    CHECK_EQ(rl_n64_code_init(mach, list, 1, code, 2), 0);
+    CHECK_EQ(rl_n64_dd_attach(mach, ipl, sizeof ipl), 0);
+    CHECK_EQ(rl_n64_run_init(&run, mach, 8303, 0x80001000u), 0);
+    CHECK_EQ(run.entry, K1(0x04000040));
+    CHECK_EQ(memcmp(rl_n64_spmem(mach), ipl, 0x1000), 0);
+    ipl_loaded_state = 99;
+    CHECK_EQ(rl_n64_run_start(&run), RL_OK);
+    CHECK_EQ(hs.boots, 1);
+    CHECK_EQ(ipl_loaded_state, (uint32_t)CODE_LOADED);
+    CHECK(ram_eq(mach, 0x1000, ipl + 0x1000, 8));
+    CHECK_EQ(rl_n64_get_stats(mach)->checks, 1u);
+}
+
 #include "gdbstub.h"
 
 #if defined(RL_DEBUG_STUB)

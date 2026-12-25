@@ -137,6 +137,23 @@ pub fn disk_data(disk: &Disk) -> Vec<u8> {
         .map_or_else(Vec::new, <[u8]>::to_vec)
 }
 
+/// The IPL boot: the IPL's first 4 KiB in SP DMEM, the boot code rooted at
+/// `0xA4000040`, which is the entry. The IPL's main code is found where the
+/// boot code's PI DMA from `0x06000000` and up loads it.
+pub(crate) fn ipl_boot(ipl_len: usize) -> (Boot, u32, Vec<Segment>) {
+    (
+        Boot::Ipl,
+        CODE_ENTRY,
+        vec![Segment {
+            source: Source::Ipl,
+            offset: 0,
+            len: (ipl_len as u32).min(CODE_LEN) & !3,
+            link: Some(CODE_ENTRY & !0xFFF),
+            origin: SegmentOrigin::BootCode,
+        }],
+    )
+}
+
 /// The high-level disk boot: the first `load_blocks` LBAs from LBA 24 of
 /// `data` as a segment linked at the load address, which is the entry.
 pub(crate) fn disk_boot(disk: &Disk, data_len: usize) -> (Boot, u32, Vec<Segment>) {

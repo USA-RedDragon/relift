@@ -44,6 +44,10 @@ const PHYS: u32 = 0x1FFF_FFFF;
 /// stream `n` is `1 + n`.
 pub const DISK_SOURCE: u32 = 0xFFFF_FFFE;
 
+/// The [`Code::source`] of code that runs from the user's 64DD IPL ROM: its
+/// [`Code::offset`] is the offset in the IPL image (physical `0x06000000`).
+pub const IPL_SOURCE: u32 = 0xFFFF_FFFD;
+
 /// An instruction that did not lift.
 #[derive(Clone, Debug)]
 pub struct Unlifted {
@@ -76,7 +80,7 @@ pub struct Code {
     /// The lifted unit, an index into [`Lifted::units`].
     pub unit: usize,
     /// 0 for the ROM, `1 + n` for decoded stream `n`, [`DISK_SOURCE`] for
-    /// the disk.
+    /// the disk, [`IPL_SOURCE`] for the IPL.
     pub source: u32,
     /// The offset in the source.
     pub offset: u32,
@@ -226,11 +230,18 @@ fn reach(blocks: &Blocks, entry: u64, taken: &BTreeSet<u64>) -> BTreeSet<u64> {
     seen
 }
 
-/// The bytes of `source`: the ROM, a decoded stream or the disk's data.
-fn source_bytes<'a>(rom: &'a [u8], disk: &'a [u8], streams: &'a [Vec<u8>], s: Source) -> &'a [u8] {
+/// The bytes of `source`: the ROM, a decoded stream, the disk's data or the
+/// IPL.
+fn source_bytes<'a>(
+    rom: &'a [u8],
+    (disk, ipl): (&'a [u8], &'a [u8]),
+    streams: &'a [Vec<u8>],
+    s: Source,
+) -> &'a [u8] {
     match s {
         Source::Rom => rom,
         Source::Disk => disk,
+        Source::Ipl => ipl,
         Source::Stream(i) => streams.get(i as usize).map_or(&[][..], Vec::as_slice),
     }
 }
@@ -265,6 +276,20 @@ pub fn lift_with_disk(
     image_id: [u8; 32],
     hooks: Option<relift_emit::HookSource<'_>>,
 ) -> Lifted {
+    lift_with_ipl(rom, (disk, &[]), report, image_id, hooks)
+}
+
+/// [`lift_with_disk`] for a 64DD title with the user's IPL ROM: `sources`
+/// are the disk's data and the IPL image that [`Source::Disk`] and
+/// [`Source::Ipl`] name.
+#[must_use]
+pub fn lift_with_ipl(
+    rom: &[u8],
+    sources: (&[u8], &[u8]),
+    report: &Report,
+    image_id: [u8; 32],
+    hooks: Option<relift_emit::HookSource<'_>>,
+) -> Lifted {
     let streams: Vec<Vec<u8>> = report
         .streams
         .iter()
@@ -286,7 +311,7 @@ pub fn lift_with_disk(
             out.skipped.push((si, "linked outside RDRAM and SP memory"));
             continue;
         }
-        let bytes = source_bytes(rom, disk, &streams, seg.source);
+        let bytes = source_bytes(rom, sources, &streams, seg.source);
         let end = seg.offset.saturating_add(seg.len) as usize;
         let runs = Runs(
             units
@@ -402,6 +427,7 @@ pub fn lift_with_disk(
                 Source::Rom => 0,
                 Source::Stream(n) => n + 1,
                 Source::Disk => DISK_SOURCE,
+                Source::Ipl => IPL_SOURCE,
             };
             let first = sext(u.link.unwrap_or(link));
             out.code.push(Code {
@@ -488,6 +514,7 @@ pub fn cic_number(boot: Boot) -> u32 {
             _ => 0,
         },
         Boot::Elf(_) | Boot::Unknown | Boot::Disk { .. } => 0,
+        Boot::Ipl => 8303,
     }
 }
 
@@ -574,6 +601,9 @@ pub struct Program<'a> {
     /// The disk boot of a 64DD title; `None` for a cartridge-only program,
     /// whose output is then unchanged.
     pub dd: Option<DdBoot<'a>>,
+    /// The length of the user's 64DD IPL image `ipl.c` embeds
+    /// ([`ipl_c`]); `None` when the project has none.
+    pub ipl_len: Option<usize>,
 }
 
 #[cfg(test)]
@@ -603,6 +633,18 @@ pub fn rom_c(rom: &[u8], sha256: [u8; 32]) -> String {
         t,
         "const rl_n64_rom_identity rl_n64_embedded_rom = {{ rl_n64_rom, {}u, {{ {crcs} }}, \"{digest}\" }};",
         rom.len()
+    );
+    t
+}
+
+/// `ipl.c`, which embeds `ipl.bin` (the user's 64DD IPL ROM, as supplied).
+#[must_use]
+pub fn ipl_c(ipl: &[u8]) -> String {
+    let mut t = relift_guest::blob::blob_c("rl_n64_ipl", "c/ipl.bin", ipl);
+    let _ = writeln!(
+        t,
+        "#include <stddef.h>\nextern const size_t rl_n64_ipl_len;\nconst size_t rl_n64_ipl_len = {}u;",
+        ipl.len()
     );
     t
 }
@@ -691,6 +733,10 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
             c_string(dd.disk_path)
         )
     });
+    let ipl_tail = p.ipl_len.map_or_else(String::new, |n| {
+        s.push_str("extern const uint8_t rl_n64_ipl[];\nextern const size_t rl_n64_ipl_len;\n");
+        format!(", .ipl = rl_n64_ipl, .ipl_len = {n}u")
+    });
     let rom_path = match p.launch {
         Entry::Android => {
             mobile(
@@ -719,7 +765,7 @@ pub fn program_c_with_mods(p: &Program<'_>, bundled: bool) -> String {
     };
     let _ = write!(
         s,
-        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom{dd_tail} }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
+        "    rl_n64_program prog = {{ rl_n64_rom, rl_n64_rom_len, units, {}u, code, {}u, rl_n64_rsp_images, rl_n64_rsp_count, {}, {}u, {:#x}u, {rom_path}, RL_N64_RENDERER, picture, {mods}, &rl_n64_embedded_rom{dd_tail}{ipl_tail} }};\n    int status = rl_n64_main(&prog, argc, argv);\n{}    return rl_finish_main(status);\n}}\n",
         p.units.len(),
         p.code.len(),
         c_string(p.title),
@@ -904,6 +950,7 @@ mod tests {
             rdp_variants: "",
             launch: Entry::Main,
             dd: None,
+            ipl_len: None,
         });
         assert!(p.contains("units[] = { &rl_unit_n64_s0 }"), "{p}");
         assert!(p.contains("picture[] = { \"upscale=2x\", NULL };"), "{p}");
@@ -932,6 +979,7 @@ mod tests {
             rdp_variants: "0123 0=1\n",
             launch: Entry::Ios,
             dd: None,
+            ipl_len: None,
         });
         assert!(app.contains("int rl_ios_main(int argc"), "{app}");
         assert!(app.contains("rl_ios_documents_dir()"), "{app}");
@@ -986,6 +1034,7 @@ mod tests {
             rdp_variants: "",
             launch: Entry::Main,
             dd: None,
+            ipl_len: None,
         };
         let cart = program_c(&base);
         assert!(!cart.contains("dd_boot"), "{cart}");
@@ -1006,5 +1055,38 @@ mod tests {
             p.contains("&rl_n64_embedded_rom, dd_boot, 2u, 0x80100000u, \"/g/disk.ndd\" };"),
             "{p}"
         );
+    }
+
+    #[test]
+    fn an_ipl_title_embeds_the_ipl_and_passes_it_to_the_program() {
+        let base = Program {
+            title: "T",
+            rom_path: "",
+            units: &[],
+            code: &[],
+            cic: 8303,
+            entry: 0xA400_0040,
+            picture: &[],
+            rdp_variants: "",
+            launch: Entry::Main,
+            dd: None,
+            ipl_len: Some(0x1000),
+        };
+        let p = program_c(&base);
+        assert!(p.ends_with("&rl_n64_embedded_rom, .ipl = rl_n64_ipl, .ipl_len = 4096u };\n    int status = rl_n64_main(&prog, argc, argv);\n    return rl_finish_main(status);\n}\n") || p.contains(".ipl = rl_n64_ipl, .ipl_len = 4096u }"), "{p}");
+        assert!(p.contains("extern const uint8_t rl_n64_ipl[];"), "{p}");
+        assert!(
+            !program_c(&Program {
+                ipl_len: None,
+                ..base
+            })
+            .contains("rl_n64_ipl")
+        );
+        let c = ipl_c(&[1, 2, 3, 4]);
+        assert!(
+            c.contains("rl_n64_ipl_len = 4u;") && c.contains("c/ipl.bin"),
+            "{c}"
+        );
+        assert_eq!(cic_number(Boot::Ipl), 8303);
     }
 }

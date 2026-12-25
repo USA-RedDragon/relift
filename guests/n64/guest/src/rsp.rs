@@ -488,10 +488,16 @@ fn reach(blocks: &Blocks, entry: u64, taken: &BTreeSet<u64>) -> BTreeSet<u64> {
     seen
 }
 
-fn source_bytes<'a>(rom: &'a [u8], disk: &'a [u8], streams: &'a [Vec<u8>], s: Source) -> &'a [u8] {
+fn source_bytes<'a>(
+    rom: &'a [u8],
+    (disk, ipl): (&'a [u8], &'a [u8]),
+    streams: &'a [Vec<u8>],
+    s: Source,
+) -> &'a [u8] {
     match s {
         Source::Rom => rom,
         Source::Disk => disk,
+        Source::Ipl => ipl,
         Source::Stream(i) => streams.get(i as usize).map_or(&[][..], Vec::as_slice),
     }
 }
@@ -539,6 +545,7 @@ fn pieces(images: &[RspImage]) -> Vec<(Source, u32, u32)> {
             Source::Rom => (0, 0),
             Source::Stream(n) => (1, n),
             Source::Disk => (2, 0),
+            Source::Ipl => (3, 0),
         };
         let start = im.offset & !3;
         by.entry(key)
@@ -550,7 +557,8 @@ fn pieces(images: &[RspImage]) -> Vec<(Source, u32, u32)> {
         let source = match kind {
             0 => Source::Rom,
             1 => Source::Stream(n),
-            _ => Source::Disk,
+            2 => Source::Disk,
+            _ => Source::Ipl,
         };
         ranges.sort_unstable();
         let mut merged: Vec<(u32, u32)> = Vec::new();
@@ -664,12 +672,24 @@ pub fn lift(rom: &[u8], report: &Report, image_id: [u8; 32]) -> Images {
 /// ([`relift_n64_analyze::disk_data`]) that [`Source::Disk`] names.
 #[must_use]
 pub fn lift_with_disk(rom: &[u8], disk: &[u8], report: &Report, image_id: [u8; 32]) -> Images {
+    lift_with_ipl(rom, (disk, &[]), report, image_id)
+}
+
+/// [`lift_with_disk`] with the user's 64DD IPL image as the bytes of
+/// [`Source::Ipl`]; `sources` are the disk's data and the IPL.
+#[must_use]
+pub fn lift_with_ipl(
+    rom: &[u8],
+    sources: (&[u8], &[u8]),
+    report: &Report,
+    image_id: [u8; 32],
+) -> Images {
     let streams: Vec<Vec<u8>> = report
         .streams
         .iter()
         .map(|s| s.kind.decode(&rom[s.offset..]).unwrap_or_default())
         .collect();
-    let src = |s: Source| source_bytes(rom, disk, &streams, s);
+    let src = |s: Source| source_bytes(rom, sources, &streams, s);
     let mut ranges: Vec<RspImage> = report.rsp.clone();
     ranges.extend(report.rsp_layouts.iter().flat_map(|l| {
         l.parts.iter().map(|p| RspImage {

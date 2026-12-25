@@ -14,13 +14,17 @@ pub enum Source {
     /// The 64DD disk's data in LBA order from LBA 24 up to the end of the
     /// ROM area, by offset from the start of LBA 24.
     Disk,
+    /// The 64DD's IPL ROM the user supplied, by offset from its start
+    /// (physical `0x06000000`).
+    Ipl,
 }
 
-/// The ROM, its decoded streams and the disk's ROM-area data.
+/// The ROM, its decoded streams, the disk's ROM-area data and the IPL.
 pub(crate) struct Sources<'a> {
     pub rom: &'a [u8],
     pub streams: Vec<(Stream, Vec<u8>)>,
     pub disk: Option<Vec<u8>>,
+    pub ipl: Option<&'a [u8]>,
 }
 
 impl Sources<'_> {
@@ -29,6 +33,7 @@ impl Sources<'_> {
             Source::Rom => self.rom,
             Source::Stream(i) => &self.streams[i as usize].1,
             Source::Disk => self.disk.as_deref().unwrap_or(&[]),
+            Source::Ipl => self.ipl.unwrap_or(&[]),
         }
     }
 
@@ -38,6 +43,7 @@ impl Sources<'_> {
             Source::Rom => 0,
             Source::Stream(i) => i as usize + 1,
             Source::Disk => self.streams.len() + 1,
+            Source::Ipl => self.streams.len() + 1 + usize::from(self.disk.is_some()),
         }
     }
 
@@ -52,6 +58,7 @@ impl Sources<'_> {
         std::iter::once(Source::Rom)
             .chain((0..self.streams.len() as u32).map(Source::Stream))
             .chain(self.disk.is_some().then_some(Source::Disk))
+            .chain(self.ipl.is_some().then_some(Source::Ipl))
     }
 }
 

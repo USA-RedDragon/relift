@@ -51,6 +51,9 @@ typedef struct rl_n64_program {
     uint32_t dd_entry;
     /** @brief The disk the project imported (its physical image), \"\" or NULL for none. */
     const char *disk_path;
+    /** @brief The user's 64DD IPL ROM, kept not copied (NULL for none: a disk title then boots at a high level). */
+    const uint8_t *ipl;
+    size_t ipl_len;
 } rl_n64_program;
 
 /**

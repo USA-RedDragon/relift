@@ -280,6 +280,7 @@ fn source_json(s: Source) -> Value {
         Source::Rom => json!("rom"),
         Source::Stream(i) => json!({"stream": i}),
         Source::Disk => json!("disk"),
+        Source::Ipl => json!("ipl"),
     }
 }
 
@@ -288,6 +289,7 @@ fn source_text(s: Source) -> String {
         Source::Rom => "rom".to_owned(),
         Source::Stream(i) => format!("stream{i}"),
         Source::Disk => "disk".to_owned(),
+        Source::Ipl => "ipl".to_owned(),
     }
 }
 
@@ -320,6 +322,7 @@ fn boot_json(b: Boot) -> Value {
         Boot::Disk { load_addr, blocks } => {
             json!({"disk": {"load_addr": hex8(load_addr), "blocks": blocks}})
         }
+        Boot::Ipl => json!("ipl"),
     }
 }
 
@@ -416,6 +419,7 @@ fn functions(
         Boot::Disk { load_addr, blocks } => {
             format!("disk boot, {blocks} blocks at {}", hex8(load_addr))
         }
+        Boot::Ipl => "the user's 64DD IPL".to_owned(),
     };
     writeln!(out, "entry: {} ({boot})", hex8(r.entry))?;
     let s = r.stats;

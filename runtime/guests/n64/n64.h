@@ -564,6 +564,8 @@ RL_RUNTIME_API int rl_n64_code_init(rl_n64 *m, const rl_unit *const *units, uint
 RL_RUNTIME_API rl_fn rl_n64_code_check(rl_n64 *m, uint64_t pc, char *why, size_t n);
 /** @brief The function dispatch holds for a run that is loaded but not checked yet (the run layer's entry check). */
 RL_RUNTIME_API void rl_n64_code_set_stub(rl_n64 *m, rl_fn entry_stub);
+/** @brief The source of code that runs from the user's 64DD IPL ROM (offset in the IPL image); the ROM is 0, decoded streams 1 + n and the disk 0xFFFFFFFE. */
+#define RL_N64_SOURCE_IPL 0xFFFFFFFDu
 /** @brief The source bytes [offset, offset + len) of source were copied to RDRAM at dram: runs linked there are loaded and checked at their next entry. */
 RL_RUNTIME_API void rl_n64_code_loaded(rl_n64 *m, uint32_t source, uint32_t offset, uint32_t dram, uint32_t len);
 /** @brief RDRAM [paddr, paddr + len) changed or its instruction cache lines were invalidated: runs there are checked again at their next entry. */

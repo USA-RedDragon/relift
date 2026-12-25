@@ -227,8 +227,8 @@ guests/trs80/formats/src/dmk.rs	coverage	trs80/formats	dmk.header dmk.realdisk d
 guests/trs80/formats/src/crc.rs	coverage	trs80/formats	disk.crc
 guests/trs80/formats/src/disk.rs	coverage	trs80/formats	disk.lookup
 guests/trs80/formats/src/image.rs	coverage	trs80/formats	machine.guess
-guests/n64/analyze/src/analysis.rs	coverage	n64/disk	boot.combo code.disk
-guests/n64/analyze/src/boot.rs	coverage	n64/disk	boot.hle
+guests/n64/analyze/src/analysis.rs	coverage	n64/disk	boot.combo code.disk ipl.lift
+guests/n64/analyze/src/boot.rs	coverage	n64/disk	boot.hle boot.ipl
 guests/n64/analyze/tests/disk.rs	coverage-test	n64/disk	code.disk boot.hle boot.combo
 guests/n64/formats/src/disk.rs	coverage	n64/disk	fmt.ndd fmt.d64 fmt.physical layout.lba layout.defects type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area fmt.dev layout.disk-id fmt.convert
 guests/n64/formats/tests/disk.rs	coverage-test	n64/disk	fmt.ndd fmt.physical fmt.convert type.0 type.1 type.2 type.3 type.4 type.5 type.6 layout.system-area layout.disk-id fmt.d64 fmt.dev layout.lba layout.defects layout.zones
@@ -266,7 +266,7 @@ runtime/guests/trs80/trs80.c	coverage	trs80/modes	keyboard.matrix cassette.motor
 runtime/guests/trs80/trs80.c	coverage	trs80/modes	map.model1 map.model3 map.model4.1 map.model4.2 map.model4.3 map.bank cpu.speed sound.port90
 runtime/guests/trs80/cassette.c	coverage	trs80/modes	cassette.500 cassette.1500
 runtime/guests/trs80/video.c	coverage	trs80/modes	video.64x16 video.32x16 video.80x24 video.inverse video.altchars video.blocks video.lowercase video.chargen
-relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm
+relift/tests/e2e_n64.rs	coverage-test	n64/disk	boot.combo code.disk bm.read cmd.0x01 cmd.0x0B irq.bm ipl.import boot.ipl ipl.lift
 guests/vb/formats/src/header.rs	coverage	vb/formats	rom.size rom.mirror header.title header.reserved header.maker header.game_code header.version vector.fe00 vector.fe10 vector.fe20 vector.fe30 vector.fe40 vector.ff60 vector.ff80 vector.ff90 vector.ffa0 vector.ffb0 vector.ffc0 vector.ffd0 vector.fff0
 guests/pcfx/formats/src/disc.rs	coverage	pcfx/formats	disc.cue disc.iso disc.raw disc.toc
 guests/pcfx/formats/src/boot.rs	coverage	pcfx/formats	boot.id boot.title boot.sector boot.count boot.load boot.entry boot.maker_id boot.maker boot.volume boot.version boot.country boot.date
@@ -278,3 +278,6 @@ runtime/guests/enterprise/ep.c	coverage	enterprise/modes	cpu.wait dave.tone dave
 runtime/guests/enterprise/nick.c	coverage	enterprise/modes	nick.lpt nick.vsync nick.pixel nick.lpixel nick.attribute nick.ch256 nick.ch128 nick.ch64 nick.colours nick.border nick.vint
 guests/snes/formats/src/header.rs	coverage	snes/modes	map.header map.copier
 guests/snes/formats/src/map.rs	coverage	snes/modes	map.lorom map.hirom map.exhirom map.sram
+guests/n64/stage/src/lib.rs	coverage	n64/disk	ipl.import
+guests/n64/analyze/tests/ipl.rs	coverage-test	n64/disk	ipl.lift boot.ipl
+runtime/guests/n64/run/tests/test_run.c	coverage-test	n64/disk	boot.ipl

@@ -7,6 +7,11 @@
 //! one unit (`relift-n64`), and links them with the runtime's core, VR4300
 //! and N64 layers. The program binds each unit when it finds its bytes in
 //! RDRAM. `relift run` opens the program's window.
+//!
+//! relift ships no 64DD IPL. A disk title boots at a high level; with
+//! `ipl = "FILE"` in `[game]` (pinned by `ipl_sha256`, copied into the import
+//! directory as `ipl.n64`) the build lifts the IPL's code ahead of time and
+//! the title boots through it, as the console does.
 
 pub mod parallel_rdp;
 mod picture;
@@ -67,6 +72,9 @@ const RDP_VARIANTS: &str = "rdp-variants.txt";
 /// The ROM's file name in the import directory (big-endian).
 const ROM_FILE: &str = "rom.z64";
 
+/// The user's 64DD IPL ROM's file name in the import directory.
+const IPL_FILE: &str = "ipl.n64";
+
 /// The runtime directories the program compiles, below the runtime root.
 const LAYERS: [&str; 5] = [
     "core",
@@ -111,6 +119,13 @@ fn title_of(rom: &Rom) -> String {
 pub fn is_input(path: &Path) -> bool {
     is_rom(path) || formats::disk::is_disk_file(path)
 }
+
+/// The `--original` slot that binds an IPL picked outside the import
+/// directory.
+const IPL_SLOT: &str = "game.ipl";
+
+/// The largest IPL the drive maps: 4 MiB at `0x06000000`.
+const IPL_MAX: usize = 4 << 20;
 
 /// The disk's file name in the import directory (the physical image).
 const DISK_FILE: &str = "disk.n64dd";
@@ -219,6 +234,11 @@ pub fn import(
             hex(&sha256(&d.physical))
         ));
         disk_note = format!(", 64DD disk type {}", d.disk_type);
+        if rom.is_none() {
+            text.push_str(
+                "# relift ships no 64DD IPL: set ipl to your IPL ROM (and ipl_sha256) to boot through it.\n",
+            );
+        }
     }
     let manifest = Path::new("relift.toml");
     let wrote = tk.write_stub(manifest, &text)?;
@@ -242,8 +262,50 @@ struct Project {
     rom: Option<Rom>,
     disk: Option<Disk>,
     disk_file: PathBuf,
+    ipl: Option<Vec<u8>>,
     title: String,
     source: PathBuf,
+}
+
+/// The 64DD IPL ROM `game.ipl` names, copied into `dir` as [`IPL_FILE`] and
+/// checked against `game.ipl_sha256` when the project has one; `None` when
+/// the project names none. The file is the user's: relift ships no IPL.
+fn read_ipl(tk: &dyn Toolkit, g: &toml::Value, dir: &Path) -> Result<Option<Vec<u8>>, BoxError> {
+    let Some(name) = g
+        .get("ipl")
+        .and_then(toml::Value::as_str)
+        .filter(|p| !p.is_empty())
+    else {
+        return Ok(None);
+    };
+    let staged = dir.join(IPL_FILE);
+    let path = tk.original(IPL_SLOT).unwrap_or_else(|| PathBuf::from(name));
+    let bytes = match std::fs::read(&path) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && staged.is_file() => {
+            std::fs::read(&staged).map_err(|e| format!("{}: {e}", staged.display()))?
+        }
+        Err(e) => return Err(format!("relift.toml: game.ipl {}: {e}", path.display()).into()),
+    };
+    if bytes.is_empty() || bytes.len() > IPL_MAX {
+        return Err(format!(
+            "relift.toml: game.ipl {} must be 1 to {IPL_MAX} bytes (the drive's 4 MiB ROM)",
+            path.display()
+        )
+        .into());
+    }
+    if let Some(pin) = g.get("ipl_sha256").and_then(toml::Value::as_str)
+        && !pin.eq_ignore_ascii_case(&hex(&sha256(&bytes)))
+    {
+        return Err(format!(
+            "relift.toml: game.ipl {} does not match game.ipl_sha256",
+            path.display()
+        )
+        .into());
+    }
+    std::fs::create_dir_all(dir)?;
+    relift_cache::write_if_changed(&staged, &bytes)?;
+    Ok(Some(bytes))
 }
 
 fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
@@ -273,10 +335,12 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
     } else {
         None
     };
+    let ipl = read_ipl(tk, g, &dir)?;
     Ok(Project {
         rom,
         disk,
         disk_file,
+        ipl,
         title: s("title").unwrap_or_default(),
         source,
     })
@@ -305,6 +369,7 @@ pub fn build(
         rom,
         disk,
         disk_file,
+        ipl,
         title: project_title,
         source,
     } = project(tk)?;
@@ -346,9 +411,10 @@ pub fn build(
     ));
     let row = ui.row("rom");
     let report = discover(ui, row, "analyze", "in ROM", |_| {
-        analyze::analyze_disk(
+        analyze::analyze_dd(
             rom.as_ref().map(|r| r.bytes.as_slice()),
             disk.as_ref(),
+            ipl.as_deref(),
             analyze::Options::default(),
         )
     })
@@ -382,15 +448,19 @@ pub fn build(
             (module == "rdram" && off < MAX_RDRAM).then_some(RDRAM.wrapping_add(off))
         })
     };
+    let ipl_bytes: &[u8] = ipl.as_deref().unwrap_or(&[]);
     let rom_sha256 = sha256(rom_bytes);
     let image_id = match (&rom, &disk) {
         (Some(_), Some(d)) => sha256(&[rom_sha256, sha256(&d.physical)].concat()),
+        (None, Some(d)) if ipl.is_some() => {
+            sha256(&[sha256(&d.physical), sha256(ipl_bytes)].concat())
+        }
         (None, Some(d)) => sha256(&d.physical),
         _ => rom_sha256,
     };
-    let lifted = prog::lift_with_disk(
+    let lifted = prog::lift_with_ipl(
         rom_bytes,
-        &disk_data,
+        (&disk_data, ipl_bytes),
         &report,
         image_id,
         (!mods.is_empty()).then_some(&hook_src as relift_emit::HookSource<'_>),
@@ -414,7 +484,7 @@ pub fn build(
     }
     let rrow = ui.row("rsp");
     ui.begin(rrow, "lift");
-    let rsp = rsp_lift::lift_with_disk(rom_bytes, &disk_data, &report, image_id);
+    let rsp = rsp_lift::lift_with_ipl(rom_bytes, (&disk_data, ipl_bytes), &report, image_id);
     for im in &rsp.images {
         let udir = cdir.join(&im.dir);
         std::fs::create_dir_all(&udir)?;
@@ -509,6 +579,7 @@ pub fn build(
                     rdp_variants: &rdp_variants,
                     launch: tk.entry(),
                     dd,
+                    ipl_len: ipl.as_ref().map(Vec::len),
                 },
                 !mods.is_empty(),
             ),
@@ -516,6 +587,12 @@ pub fn build(
     ] {
         let path = cdir.join(n);
         relift_cache::write_if_changed(&path, text.as_bytes())?;
+        prog.push(path);
+    }
+    if ipl.is_some() {
+        relift_cache::write_if_changed(&cdir.join("ipl.bin"), ipl_bytes)?;
+        let path = cdir.join("ipl.c");
+        relift_cache::write_if_changed(&path, prog::ipl_c(ipl_bytes).as_bytes())?;
         prog.push(path);
     }
     prog.extend(mods.write_program_units(&cdir, &[("rdram".into(), RDRAM)], false)?);

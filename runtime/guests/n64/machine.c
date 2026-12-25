@@ -430,14 +430,22 @@ bool rl_n64_is_pal(const rl_n64 *m) { return m->pal; }
 /** @brief What the PIF's boot leaves before the boot code runs: the ROM's first 4 KiB in DMEM, the PI domain 1 timing from the header and the RI registers. */
 static void pif_state(rl_n64 *m)
 {
-    size_t head = m->rom_len < 0x1000u ? m->rom_len : 0x1000u;
-    memcpy(m->spmem, m->rom, head);
-    rl_n64_code_loaded(m, 0, 0, 0x04000000u, (uint32_t)head);
-    if (m->rom_len >= 4) {
-        m->pi.bsd[0].latency = m->rom[3];
-        m->pi.bsd[0].pulse_width = m->rom[2];
-        m->pi.bsd[0].page_size = m->rom[1] & 0xFu;
-        m->pi.bsd[0].release = (m->rom[1] >> 4) & 3u;
+    const uint8_t *boot = m->rom;
+    size_t boot_len = m->rom_len;
+    uint32_t source = 0;
+    if (!boot_len && m->dd && m->dd->ipl) {
+        boot = m->dd->ipl;
+        boot_len = m->dd->ipl_len;
+        source = RL_N64_SOURCE_IPL;
+    }
+    size_t head = boot_len < 0x1000u ? boot_len : 0x1000u;
+    memcpy(m->spmem, boot, head);
+    rl_n64_code_loaded(m, source, 0, 0x04000000u, (uint32_t)head);
+    if (boot_len >= 4) {
+        m->pi.bsd[0].latency = boot[3];
+        m->pi.bsd[0].pulse_width = boot[2];
+        m->pi.bsd[0].page_size = boot[1] & 0xFu;
+        m->pi.bsd[0].release = (boot[1] >> 4) & 3u;
     }
     m->ri.regs[0] = 0x0Eu;
     m->ri.regs[1] = 0x40u;
