@@ -1,0 +1,30 @@
+# title: Sinclair QL media and code images: microdrive images, QL5A and QL5B floppies, QXL.WIN, the QDOS file header and its carriers, job and ROM headers
+# source: MAME devices/imagedev/microdrv.cpp (QLay layout, BSD-3-Clause), SMSQ/E 3.43 sys/gold/mdv.asm, keys/QL5B, keys/hdr, dv3/qlf (BSD-2-Clause), Info-ZIP proginfo/extrafld.txt (SMS/QDOS extra field), retrieved 2026-12-25; facts only
+# scope: In: every container a QL program is distributed in and the headers the system reads to start it. Out: tape-level microdrive formats with gaps (MAME's MDV tape layout), which no distributed image uses.
+id	name	group
+mdv.image	QLay image: 255 records of 686 bytes	Microdrive
+mdv.preamble	Record preambles and sync bytes	Microdrive
+mdv.header	Sector header: flag, sector number, medium name, random word	Microdrive
+mdv.block	Block header: file and block number	Microdrive
+mdv.checksum	Header, block and data checksums ($0F0F plus the byte sum)	Microdrive
+mdv.map	Map sector: file and block of every sector	Microdrive
+mdv.directory	Directory file and its 64-byte entries	Microdrive
+mdv.file	File data from its blocks	Microdrive
+mdv.write	Writing a microdrive image	Microdrive
+flp.id	QL5A and QL5B ids	Floppy
+flp.header	Medium name, random word, update count, sector counts	Floppy
+flp.geometry	Sectors per track and cylinder, cylinders, group size	Floppy
+flp.translate	Logical-to-physical table and per-cylinder skew	Floppy
+flp.map	Group map: 12-bit file and block entries	Floppy
+flp.directory	Directory file and its end pointer	Floppy
+flp.file	File data from its groups	Floppy
+flp.write	Writing a floppy image	Floppy
+flp.ed	Extra-density (3.2 MB) floppies	Floppy
+qxl.win	QXL.WIN hard disk container (QLWA)	Hard disk
+hdr.fields	64-byte file header: length, access, type, data space, name, dates, version	File header
+hdr.xtcc	XTcc trailer carrying the data space	File header
+hdr.zip	ZIP extra field $FB4A (QZHD and QDOS)	File header
+job.header	Job header: flag $4AFB at byte 6 and the job name	Code
+rom.header	ROM header: flag $4AFB0001, procedure table, init routine, name	Code
+rom.procs	SuperBASIC procedure and function tables	Code
+rom.system	System ROM: reset vectors and size	Code

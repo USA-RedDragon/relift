@@ -1,0 +1,174 @@
+# title: QDOS system calls: the trap #1 manager calls, trap #2 I/O allocation, trap #3 I/O calls and the vectored utilities at $C0-$13A
+# source: SMSQ/E 3.43 sources (BSD-2-Clause), keys/qdos.sms, keys/qdos.ioa, keys/qdos.io, keys/qlv, https://wlenerz.com/smsqe/ (smsqe343.zip sha256 fc2e19a4f096867bfa6566f38a98e394bbbf92bfb2d13a20e5d06b4de8ae2bfd), retrieved 2026-12-25; names and numbers only
+# scope: In: the QDOS-compatible call numbers (trap #1 $00-$24, trap #2 $01-$04, trap #3 $00-$4F, vectors $C0-$13A). Out: the SMSQ/E-only calls (trap #1 $25 and up, trap #2 $05-$06, trap #3 $50 and up, the pointer environment), which no stock QL ROM has.
+id	name	group
+trap1.00	sms.info: get INFOrmation on SMS	Trap #1 manager
+trap1.01	sms.crjb: CReate JoB	Trap #1 manager
+trap1.02	sms.injb: get INformation on JoB	Trap #1 manager
+trap1.03	sms.cbas: set current SBASIC job	Trap #1 manager
+trap1.04	sms.rmjb: ReMove JoB	Trap #1 manager
+trap1.05	sms.frjb: Forced Remove JoB	Trap #1 manager
+trap1.06	sms.frtp: find largest FRee space in TPa	Trap #1 manager
+trap1.07	sms.exv: set EXception Vector	Trap #1 manager
+trap1.08	sms.ssjb: SuSpend a JoB	Trap #1 manager
+trap1.09	sms.usjb: UnSuspend a JoB	Trap #1 manager
+trap1.0a	sms.acjb: ACtivate a JoB	Trap #1 manager
+trap1.0b	sms.spjb: Set Priority of JoB	Trap #1 manager
+trap1.0c	sms.alhp: ALlocate in HeaP	Trap #1 manager
+trap1.0d	sms.rehp: RElease to HeaP	Trap #1 manager
+trap1.0e	sms.arpa: Allocate in Resident Procedure Area	Trap #1 manager
+trap1.10	sms.dmod: set the Display MODe	Trap #1 manager
+trap1.11	sms.hdop: do a Hardware Dependent OPeration	Trap #1 manager
+trap1.12	sms.comm: set COMMuncation baud rate etc.	Trap #1 manager
+trap1.13	sms.rrtc: Read Real Time Clock	Trap #1 manager
+trap1.14	sms.srtc: Set Real Time Clock	Trap #1 manager
+trap1.15	sms.artc: Adjust Real Time Clock	Trap #1 manager
+trap1.16	sms.ampa: Allocate space in Moveable Program Area	Trap #1 manager
+trap1.17	sms.rmpa: Release space to Moveable Program Area	Trap #1 manager
+trap1.18	sms.achp: Allocate space in Common HeaP	Trap #1 manager
+trap1.19	sms.rchp: Release space in Common HeaP	Trap #1 manager
+trap1.1a	sms.lexi: Link in EXternal Interrupt action	Trap #1 manager
+trap1.1b	sms.rexi: Remove EXternal Interrupt action	Trap #1 manager
+trap1.1c	sms.lpol: Link in POLled action	Trap #1 manager
+trap1.1d	sms.rpol: Remove POLled action	Trap #1 manager
+trap1.1e	sms.lshd: Link in ScHeDuler action	Trap #1 manager
+trap1.1f	sms.rshd: Remove ScHeDuler action	Trap #1 manager
+trap1.20	sms.liod: Link in IO Device driver	Trap #1 manager
+trap1.21	sms.riod: Remove IO Device driver	Trap #1 manager
+trap1.22	sms.lfsd: Link in Filing System Device driver	Trap #1 manager
+trap1.23	sms.rfsd: Remove Filing System Device driver	Trap #1 manager
+trap1.24	sms.trns: Set translate (QDOS Compatible)	Trap #1 manager
+trap2.01	ioa.open: OPEN IOSS channel	Trap #2 I/O allocation
+trap2.02	ioa.clos: CLOSe IOSS channel	Trap #2 I/O allocation
+trap2.03	ioa.frmt: FoRMaT medium on device	Trap #2 I/O allocation
+trap2.04	ioa.delf: DELete file from device	Trap #2 I/O allocation
+trap3.00	iob.test: TEST input	Trap #3 I/O
+trap3.01	iob.fbyt: Fetch BYTe from input	Trap #3 I/O
+trap3.02	iob.flin: Fetch LINe from input	Trap #3 I/O
+trap3.03	iob.fmul: Fetch MULtiple characters/bytes	Trap #3 I/O
+trap3.04	iob.elin: Edit LINe of characters	Trap #3 I/O
+trap3.05	iob.sbyt: Send BYTe to output	Trap #3 I/O
+trap3.06	iob.suml: Send Untranslated MuLtiple bytes	Trap #3 I/O
+trap3.07	iob.smul: Send MULtiple bytes	Trap #3 I/O
+trap3.09	iow.xtop: eXTernal OPeration on screen	Trap #3 I/O
+trap3.0a	iow.pixq: PIXel coordinate Query	Trap #3 I/O
+trap3.0b	iow.chrq: CHaRacter coordinate Query	Trap #3 I/O
+trap3.0c	iow.defb: DEFine Border	Trap #3 I/O
+trap3.0d	iow.defw: DEFine Window	Trap #3 I/O
+trap3.0e	iow.ecur: Enable CURsor	Trap #3 I/O
+trap3.0f	iow.dcur: Disable CURsor	Trap #3 I/O
+trap3.10	iow.scur: Set CURsor position (character coordinates)	Trap #3 I/O
+trap3.11	iow.scol: Set cursor COLumn	Trap #3 I/O
+trap3.12	iow.newl: put cursor on a NEW Line	Trap #3 I/O
+trap3.13	iow.pcol: move cursor to Previous COLumn	Trap #3 I/O
+trap3.14	iow.ncol: move cursor to Next COLumn	Trap #3 I/O
+trap3.15	iow.prow: move cursor to Prevous ROW	Trap #3 I/O
+trap3.16	iow.nrow: move cursor to Next ROW	Trap #3 I/O
+trap3.17	iow.spix: Set cursor to PIXel position	Trap #3 I/O
+trap3.18	iow.scra: SCRoll All of window	Trap #3 I/O
+trap3.19	iow.scrt: SCRoll Top of window (above cursor)	Trap #3 I/O
+trap3.1a	iow.scrb: SCRoll Bottom of window (below cursor)	Trap #3 I/O
+trap3.1b	iow.pana: PAN All of window	Trap #3 I/O
+trap3.1e	iow.panl: PAN cursor Line	Trap #3 I/O
+trap3.1f	iow.panr: PAN Right hand end of cursor line	Trap #3 I/O
+trap3.20	iow.clra: CLeaR All of window	Trap #3 I/O
+trap3.21	iow.clrt: CLeaR Top of window (above cursor)	Trap #3 I/O
+trap3.22	iow.clrb: CLeaR Bottom of window (below cursor)	Trap #3 I/O
+trap3.23	iow.clrl: CLeaR cursor Line	Trap #3 I/O
+trap3.24	iow.clrr: CLeaR Right hand side of cursor line	Trap #3 I/O
+trap3.25	iow.font: set / read FOuNT (font U.S.A.)	Trap #3 I/O
+trap3.26	iow.rclr: ReCoLouR a window	Trap #3 I/O
+trap3.27	iow.spap: Set PAPer colour	Trap #3 I/O
+trap3.28	iow.sstr: Set STRip colour	Trap #3 I/O
+trap3.29	iow.sink: Set INK colour	Trap #3 I/O
+trap3.2a	iow.sfla: Set FLash Attribute	Trap #3 I/O
+trap3.2b	iow.sula: Set UnderLine Attribute	Trap #3 I/O
+trap3.2c	iow.sova: Set OVerwrite Attributes	Trap #3 I/O
+trap3.2d	iow.ssiz: Set character SIZe	Trap #3 I/O
+trap3.2e	iow.blok: fill a BLOcK with colour	Trap #3 I/O
+trap3.2f	iow.donl: DO a pending newline	Trap #3 I/O
+trap3.30	iog.dot: draw (list of) DOTs	Trap #3 I/O
+trap3.31	iog.line: draw (list of) LINEs	Trap #3 I/O
+trap3.32	iog.arc: draw (list of) ARCs	Trap #3 I/O
+trap3.33	iog.elip: draw ELlIPse	Trap #3 I/O
+trap3.34	iog.scal: set graphics SCALe	Trap #3 I/O
+trap3.35	iog.fill: set area FILL	Trap #3 I/O
+trap3.36	iog.sgcr: Set Graphics CuRsor position	Trap #3 I/O
+trap3.40	iof.chek: CHEcK all pending operations on file	Trap #3 I/O
+trap3.41	iof.flsh: FLuSH all buffers	Trap #3 I/O
+trap3.42	iof.posa: set file POSition to Absolute address	Trap #3 I/O
+trap3.43	iof.posr: move file POSition Relative to current position	Trap #3 I/O
+trap3.44	iof.posv: set file POSition to Virtual address	Trap #3 I/O
+trap3.45	iof.minf: get Medium INFormation	Trap #3 I/O
+trap3.46	iof.shdr: Set file HeaDeR	Trap #3 I/O
+trap3.47	iof.rhdr: Read file HeaDeR	Trap #3 I/O
+trap3.48	iof.load: (scatter) LOAD file	Trap #3 I/O
+trap3.49	iof.save: (scatter) SAVE file	Trap #3 I/O
+trap3.4a	iof.rnam: ReNAMe file	Trap #3 I/O
+trap3.4b	iof.trnc: TRuNCate file to current position	Trap #3 I/O
+trap3.4c	iof.date: set or get file DATEs	Trap #3 I/O
+trap3.4d	iof.mkdr: MaKe DiRectory	Trap #3 I/O
+trap3.4e	iof.vers: set or get VERSion (d1 keys as iof.date)	Trap #3 I/O
+trap3.4f	iof.xinf: get eXtended INFormation	Trap #3 I/O
+vec.0c0	mem.achp: Allocate space in Common HeaP	Vectored utilities
+vec.0c2	mem.rchp: Return space to Common HeaP	Vectored utilities
+vec.0c4	opw.wind: Open WINDow using name	Vectored utilities
+vec.0c6	opw.con: Open CONsole	Vectored utilities
+vec.0c8	opw.scr: Open SCReen	Vectored utilities
+vec.0ca	ut.wersy: Write an ERror to SYstem window	Vectored utilities
+vec.0cc	ut.werms: Write an ERror MeSsage	Vectored utilities
+vec.0ce	ut.wint: Write an INTeger	Vectored utilities
+vec.0d0	ut.wtext: Write TEXT	Vectored utilities
+vec.0d2	mem.llst: Link into LiST	Vectored utilities
+vec.0d4	mem.rlst: Remove from LiST	Vectored utilities
+vec.0d8	mem.alhp: ALlocate in HeaP	Vectored utilities
+vec.0da	mem.rehp: REturn to HeaP	Vectored utilities
+vec.0dc	ioq.setq: SET up a Queue in standard form	Vectored utilities
+vec.0de	ioq.test: TEST a queue for pending byte / space available	Vectored utilities
+vec.0e0	ioq.pbyt: Put a BYTe into a queue	Vectored utilities
+vec.0e2	ioq.gbyt: Get a BYTe out of a queue	Vectored utilities
+vec.0e4	ioq.seof: Set EOF in queue	Vectored utilities
+vec.0e6	ut.cstr: Compare STRings	Vectored utilities
+vec.0e8	iou.ssq: Standard Serial Queue handling	Vectored utilities
+vec.0ea	iou.ssio: Standard Serial IO	Vectored utilities
+vec.0d6	cv.datil: DATE and time (6 words) to Integer Long	Vectored utilities
+vec.0ec	cv.ildat: Integer (Long) to DAte and Time string	Vectored utilities
+vec.0ee	cv.ilday: Integer (Long) to DAY string	Vectored utilities
+vec.0f0	cv.fpdec: Floating Point to ascii DECimal	Vectored utilities
+vec.0f2	cv.iwdec: integer (word) to ascii decimal	Vectored utilities
+vec.0f4	cv.ibbin: integer (byte) to ascii binary	Vectored utilities
+vec.0f6	cv.iwbin: integer (word) to ascii binary	Vectored utilities
+vec.0f8	cv.ilbin: integer (long) to ascii binary	Vectored utilities
+vec.0fa	cv.ibhex: integer (byte) to ascii hexadecimal	Vectored utilities
+vec.0fc	cv.iwhex: integer (word) to ascii hexadecimal	Vectored utilities
+vec.0fe	cv.ilhex: integer (long) to ascii hexadecimal	Vectored utilities
+vec.100	cv.decfp: decimal to floating point	Vectored utilities
+vec.102	cv.deciw: decimal to integer word	Vectored utilities
+vec.104	cv.binib: binary ascii to integer (byte)	Vectored utilities
+vec.106	cv.biniw: binary ascii to integer (word)	Vectored utilities
+vec.108	cv.binil: binary ascii to integer (long)	Vectored utilities
+vec.10a	cv.hexib: hexadecimal ascii to integer (byte)	Vectored utilities
+vec.10c	cv.hexiw: hexadecimal ascii to integer (word)	Vectored utilities
+vec.10e	cv.hexil: hexadecimal ascii to integer (long)	Vectored utilities
+vec.110	sb.inipr: INITialise PRocedure table	Vectored utilities
+vec.112	sb.gtint: GeT INTeger	Vectored utilities
+vec.114	sb.gtfp: GeT Floating Point	Vectored utilities
+vec.116	sb.gtstr: GeT STRing	Vectored utilities
+vec.118	sb.gtlin: GeT Long INteger	Vectored utilities
+vec.11a	qa.resri: REServe RI stack	Vectored utilities
+vec.120	sb.putp: PUT Parameter	Vectored utilities
+vec.11c	qa.op: QL Arithmetic OPeration	Vectored utilities
+vec.11e	qa.mop: QL Arithmetic Multiple OPeration	Vectored utilities
+vec.122	iou.dnam: decode Device NAMe	Vectored utilities
+vec.124	md.read: read a sector	Vectored utilities
+vec.126	md.write: write a sector	Vectored utilities
+vec.128	md.verif: verify a sector	Vectored utilities
+vec.12a	md.rdhdr: read sector header	Vectored utilities
+vec.12c	sb.parse: parse (a2) points to table	Vectored utilities
+vec.12e	sb.graph: main syntax graph	Vectored utilities
+vec.130	sb.expgr: expression graph	Vectored utilities
+vec.132	sb.strip: strip spaces from tokenised line	Vectored utilities
+vec.134	sb.paerr: parser error	Vectored utilities
+vec.136	sb.ledit: edit line into pf (just line number deletes)	Vectored utilities
+vec.138	sb.expnd: expand / print line(s) (+$4004 A4 points to PF)	Vectored utilities
+vec.13a	sb.paini: initialise parser	Vectored utilities

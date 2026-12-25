@@ -187,6 +187,8 @@ guests/ps3/guest	ps3	Cell PPE instructions
 guests/ps3/guest	ps3	Cell SPU instructions	
 guests/psp/formats	-		PBP, SFO, ELF, PRX and UMD readers: the PSP reference tables list firmware imports only
 guests/psp/guest	psp	Allegrex instructions	
+guests/ql/formats	ql	Media and code images	
+guests/ql/tools	-		command line tool over the formats crate
 guests/samcoupe/formats	samcoupe	Disk and file formats	
 guests/samcoupe/tools	-		command line tool over the formats crate
 guests/saturn/formats	-		disc image import, no spec table for Saturn yet

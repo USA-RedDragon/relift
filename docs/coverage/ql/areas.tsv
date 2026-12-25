@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of ql feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 68008
+area	kind	table	groups
+Media and code images	formats	formats	*
+QDOS system calls	os	system	*
+CPU: 68008 bus and memory map	hardware	hardware	CPU|Memory map
+Graphics: ZX8301	gpu	hardware	ZX8301 video
+Audio: IPC sound	audio	hardware	Sound
+Input: IPC keyboard and joysticks	input	hardware	Input|IPC commands
+Registers: ZX8301 and ZX8302	registers	hardware	*
+MC68008 instructions (68000 forms on the 8-bit bus)	cpu	-	-

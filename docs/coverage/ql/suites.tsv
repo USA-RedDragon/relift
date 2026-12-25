@@ -1,0 +1,4 @@
+# title: Sinclair QL conformance suites
+# source: none fetched
+# scope: No public conformance suite for the QL hardware or media formats has been fetched and checked, so none is listed. The 68000 instruction set is checked by the cpus/m68k suites.
+suite	source	license	status	runs	results	note

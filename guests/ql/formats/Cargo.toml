@@ -1,0 +1,18 @@
+[package]
+name = "relift-ql-formats"
+description = "Sinclair QL media formats: QLay microdrive images with their checksums, map and directory, QL5A and QL5B floppies, QDOS file headers (XTcc trailer, ZIP extra field), job and ROM headers with SuperBASIC procedure tables, system ROM vectors; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

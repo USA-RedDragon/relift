@@ -1,0 +1,35 @@
+[package]
+name = "relift-ql-tools"
+description = "`relift-qlimg`: `info` prints a QL microdrive, floppy, ROM or job as text or JSON, `files` lists a medium's files, `extract` writes one out, `build` makes a medium from host files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-ql-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+relift-ql-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-qlimg"
+path = "src/bin/relift-qlimg.rs"
+test = false

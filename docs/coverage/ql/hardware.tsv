@@ -1,0 +1,57 @@
+# title: Sinclair QL hardware: the 68008, the memory map, the ZX8301 and ZX8302 registers, interrupts, video modes, the IPC's commands, sound, input, microdrives and serial ports
+# source: MAME src/mame/sinclair/ql.cpp, zx8301.cpp, zx8302.cpp, devices/imagedev/microdrv.cpp (BSD-3-Clause, master retrieved 2026-12-25) and SMSQ/E 3.43 keys/qlhw and smsq/gold (BSD-2-Clause); facts only
+# scope: In: the stock QL. Out: expansion cards (floppy and hard disk interfaces, Gold Card, mouse interfaces), which later rows will add as settings.
+id	name	group
+cpu.68008	MC68008: 68000 instruction set on an 8-bit data bus (word accesses as two byte cycles)	CPU
+cpu.addr20	20 address lines: 1 MiB space, higher bits ignored	CPU
+cpu.ipl	Interrupt level 2 from the ZX8302 (autovectored)	CPU
+mem.rom	System ROM $0000-$BFFF	Memory map
+mem.slot	ROM slot $C000-$FFFF	Memory map
+mem.io	On-board I/O $18000-$1BFFF	Memory map
+mem.ram	Base RAM $20000-$3FFFF	Memory map
+mem.exp	Expansion RAM and ROMs $40000-$FFFFF	Memory map
+0x18000	pc_clock: real-time clock, seconds since 1961 (read; write steps it)	ZX8302 registers
+0x18002	pc_tctrl: transmit control (baud, serial/microdrive/network mode)	ZX8302 registers
+0x18003	pc_ipcwr: IPC link write	ZX8302 registers
+0x18020	pc_mctrl / pc_ipcrd: microdrive control, IPC read and status	ZX8302 registers
+0x18021	pc_intr: interrupt status and mask	ZX8302 registers
+0x18022	pc_tdata / pc_trak1: transmit data, microdrive track 1	ZX8302 registers
+0x18023	pc_trak2: microdrive track 2	ZX8302 registers
+0x18063	mc_stat: display mode, screen base, blank	ZX8301 registers
+int.gap	Gap interrupt (microdrive)	ZX8302 interrupts
+int.interface	Interface interrupt (IPC)	ZX8302 interrupts
+int.transmit	Transmit interrupt	ZX8302 interrupts
+int.frame	Frame interrupt (50 Hz)	ZX8302 interrupts
+int.external	External interrupt (expansion port)	ZX8302 interrupts
+video.mode4	Mode 4: 512x256, 4 colours	ZX8301 video
+video.mode8	Mode 8: 256x256, 8 colours and flash	ZX8301 video
+video.screen2	Second screen at $28000	ZX8301 video
+video.blank	Display blank	ZX8301 video
+video.contention	CPU wait states on screen RAM during display	ZX8301 video
+video.ntsc	60 Hz (NTSC) timing	ZX8301 video
+ipc.0	IPC command 0: initialise	IPC commands
+ipc.1	IPC command 1: status (keyboard, sound, serial buffers)	IPC commands
+ipc.2	IPC command 2: open SER1	IPC commands
+ipc.3	IPC command 3: open SER2	IPC commands
+ipc.4	IPC command 4: close SER1	IPC commands
+ipc.5	IPC command 5: close SER2	IPC commands
+ipc.6	IPC command 6: read SER1	IPC commands
+ipc.7	IPC command 7: read SER2	IPC commands
+ipc.8	IPC command 8: read keyboard	IPC commands
+ipc.9	IPC command 9: read a keyboard row (KEYROW)	IPC commands
+ipc.10	IPC command 10: start sound (BEEP parameters)	IPC commands
+ipc.11	IPC command 11: kill sound	IPC commands
+ipc.12	IPC command 12: manual (unused by QDOS)	IPC commands
+ipc.13	IPC command 13: set baud rate	IPC commands
+ipc.14	IPC command 14: random number	IPC commands
+ipc.15	IPC command 15: test	IPC commands
+sound.beep	BEEP: two pitches, gradient, step, duration, wrap, fuzz and random	Sound
+input.keyboard	65-key matrix, key buffer and auto-repeat	Input
+input.joystick	CTL1 and CTL2 joysticks (cursor and F keys)	Input
+mdv.motor	Microdrive select shift register and motor	Microdrive
+mdv.read	Microdrive read: two tracks, byte pairs, preamble sync	Microdrive
+mdv.write	Microdrive write and erase	Microdrive
+mdv.gap	Microdrive gap timing	Microdrive
+ser.ser1	SER1 transmit and receive	Serial and network
+ser.ser2	SER2 transmit and receive	Serial and network
+net	QL network (QLAN)	Serial and network

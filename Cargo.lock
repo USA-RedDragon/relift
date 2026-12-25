@@ -3623,6 +3623,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-ql-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-ql-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-proc",
+ "relift-ql-formats",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-rtables"
 version = "0.0.0"
 dependencies = [
