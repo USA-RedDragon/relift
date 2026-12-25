@@ -434,8 +434,11 @@ runtime/guests/enterprise	enterprise	Audio: Dave
 runtime/guests/enterprise	enterprise	Graphics: Nick	
 runtime/guests/enterprise	enterprise	Hardware: memory, disk and I/O	
 runtime/guests/enterprise	enterprise	Input	
-runtime/guests/supervision	-		Supervision memory map, banking, LCD controller and DMA, timer, NMI, sound (squares, noise, audio DMA) and joypad over the 6502 layer: the guest has no areas yet, so no area measures them
 runtime/guests/pokemini	pokemini	Hardware: timers, interrupts, EEPROM, IR and rumble	
+runtime/guests/supervision	supervision	Audio: sound channels	
+runtime/guests/supervision	supervision	Graphics: LCD controller	
+runtime/guests/supervision	supervision	Hardware: timers, DMA and registers	
+runtime/guests/supervision	supervision	Input: buttons	
 runtime/guests/saturn	-		Saturn machine skeleton (memory map, SMPC, SCU, dual SH-2, HLE boot); the Saturn guest has no areas yet, so no meter measures it
 runtime/guests/segacd	segacd	Audio: PCM chip	
 runtime/guests/segacd	segacd	CD drive and controller	

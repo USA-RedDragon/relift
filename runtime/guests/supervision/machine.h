@@ -1,6 +1,6 @@
 /**
  * @file machine.h
- * @brief The Watara Supervision machine around its 65C02: the memory map,
+ * @brief The Watara Supervision machine around its 65SC02: the memory map,
  * the cartridge bank window, the LCD controller with its scroll and size
  * registers and its VRAM to LCD DMA, the IRQ timer, the frame NMI, the sound
  * unit (sound.h), the joypad and the link port.
@@ -8,7 +8,7 @@
  * Relift's own code from Kevin Horton's public reverse engineering notes
  * (Supervision_Tech.txt V4.00, 2011; preserved under the Unlicense at
  * github.com/GrenderG/supervision_reveng_notes). Time is in CPU clocks
- * (4 MHz, one per 65C02 cycle) from power on. The machine is lazy:
+ * (4 MHz, one per 65SC02 cycle) from power on. The machine is lazy:
  * sv_catch_up runs the LCD scan and the sound to a clock and sv_next_event
  * gives the first clock at which an interrupt input may change on its own.
  *

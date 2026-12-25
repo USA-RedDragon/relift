@@ -6,8 +6,8 @@
 area	kind	table	groups
 Cartridge image	formats	formats	*
 65SC02 instructions	cpu	census:cpus/mos6502/census.tsv	65sc02
-Graphics: LCD controller	gpu	-	-
-Audio: sound channels	audio	-	-
-Input: buttons	input	-	-
-Hardware: timers, DMA and registers	registers	-	-
+Graphics: LCD controller	gpu	hardware	LCD controller
+Audio: sound channels	audio	hardware	Sound|Audio DMA
+Input: buttons	input	hardware	Input|Link port
+Hardware: timers, DMA and registers	registers	hardware	Memory and bus|LCD DMA|Timer and interrupts
 System software	os	n/a	the Supervision has no BIOS; the cartridge is the only code
