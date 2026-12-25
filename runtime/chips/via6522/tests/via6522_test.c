@@ -23,6 +23,8 @@ typedef struct rec {
     uint8_t pb;
     int pb_edges;
     uint8_t pa;
+    rl_via6522_cause pa_cause, pb_cause;
+    int pb_timer_edges;
 } rec;
 
 static rec r;
@@ -52,19 +54,23 @@ static void on_irq(void *ctx, uint64_t time, bool level)
     r.irq_edges++;
 }
 
-static void on_pb(void *ctx, uint64_t time, uint8_t value)
+static void on_pb(void *ctx, uint64_t time, uint8_t value, rl_via6522_cause cause)
 {
     (void)ctx;
     (void)time;
     r.pb = value;
+    r.pb_cause = cause;
     r.pb_edges++;
+    if (cause == RL_VIA6522_CAUSE_TIMER)
+        r.pb_timer_edges++;
 }
 
-static void on_pa(void *ctx, uint64_t time, uint8_t value)
+static void on_pa(void *ctx, uint64_t time, uint8_t value, rl_via6522_cause cause)
 {
     (void)ctx;
     (void)time;
     r.pa = value;
+    r.pa_cause = cause;
 }
 
 static void fresh(void)
@@ -163,6 +169,46 @@ TEST(timer1_pb7_goes_low_on_load_and_toggles_each_timeout)
     CHECK_EQ(rl_via6522_read(&dev, CLK(12), RL_VIA6522_IRB) & 0x80, 0);
     CHECK_EQ(r.pb & 0x80, 0);
     CHECK_EQ(rl_via6522_drive_b(&dev) & 0x80, 0);
+}
+
+TEST(timer1_pb7_reaches_the_out_b_hook_with_the_timer_cause)
+{
+    fresh();
+    rl_via6522_write(&dev, 0, RL_VIA6522_DDRB, 0x80);
+    rl_via6522_write(&dev, 0, RL_VIA6522_ACR, 0xC0);
+    CHECK_EQ(r.pb_cause, RL_VIA6522_CAUSE_CONTROL);
+    rl_via6522_write(&dev, 0, RL_VIA6522_T1CL, 4);
+    rl_via6522_write(&dev, 0, RL_VIA6522_T1CH, 0);
+    CHECK_EQ(r.pb_cause, RL_VIA6522_CAUSE_CONTROL);
+    CHECK_EQ(r.pb & 0x80, 0);
+    CHECK_EQ(r.pb_timer_edges, 0);
+    rl_via6522_catch_up(&dev, CLK(5));
+    CHECK_EQ(r.pb_timer_edges, 0);
+    rl_via6522_catch_up(&dev, CLK(6));
+    CHECK_EQ(r.pb_timer_edges, 1);
+    CHECK_EQ(r.pb_cause, RL_VIA6522_CAUSE_TIMER);
+    CHECK_EQ(r.pb & 0x80, 0x80);
+    rl_via6522_catch_up(&dev, CLK(12));
+    CHECK_EQ(r.pb_timer_edges, 2);
+    CHECK_EQ(r.pb & 0x80, 0);
+    rl_via6522_write(&dev, CLK(13), RL_VIA6522_IRB, 0x00);
+    CHECK_EQ(r.pb_cause, RL_VIA6522_CAUSE_WRITE);
+    CHECK_EQ(r.pb_timer_edges, 2);
+}
+
+TEST(port_writes_report_the_write_cause_on_both_ports)
+{
+    fresh();
+    rl_via6522_write(&dev, 0, RL_VIA6522_DDRA, 0xFF);
+    CHECK_EQ(r.pa_cause, RL_VIA6522_CAUSE_WRITE);
+    r.pa_cause = RL_VIA6522_CAUSE_TIMER;
+    rl_via6522_write(&dev, 0, RL_VIA6522_IRA, 0x12);
+    CHECK_EQ(r.pa_cause, RL_VIA6522_CAUSE_WRITE);
+    r.pa_cause = RL_VIA6522_CAUSE_TIMER;
+    rl_via6522_write(&dev, 0, RL_VIA6522_IRA_NH, 0x34);
+    CHECK_EQ(r.pa_cause, RL_VIA6522_CAUSE_WRITE);
+    rl_via6522_write(&dev, 0, RL_VIA6522_DDRB, 0xFF);
+    CHECK_EQ(r.pb_cause, RL_VIA6522_CAUSE_WRITE);
 }
 
 TEST(timer1_one_shot_pb7_stays_high_after_the_timeout)
@@ -351,6 +397,41 @@ TEST(shift_out_under_phi2_sends_the_byte_msb_first_and_interrupts)
         CHECK_EQ(r.cb2_bits[i], want[i]);
     CHECK_EQ(rl_via6522_peek(&dev, CLK(40), RL_VIA6522_IFR) & 0x04, 0x04);
     CHECK_EQ(rl_via6522_read(&dev, CLK(40), RL_VIA6522_SR), 0xA5);
+}
+
+TEST(shift_out_stops_after_eight_bits_with_cb2_holding_the_last_bit)
+{
+    static const uint8_t acrs[2] = { 0x18, 0x14 };
+    for (int m = 0; m < 2; m++) {
+        fresh();
+        if (m != 0)
+            rl_via6522_write(&dev, 0, RL_VIA6522_T2CL, 2);
+        rl_via6522_write(&dev, 0, RL_VIA6522_ACR, acrs[m]);
+        rl_via6522_write(&dev, CLK(1), RL_VIA6522_SR, 0xA5);
+        rl_via6522_catch_up(&dev, CLK(1200));
+        CHECK_EQ(r.cb2_n, 8);
+        CHECK_EQ(r.cb2_bits[7], 1);
+        CHECK(dev.s.out_cb2);
+        CHECK(dev.s.shift_done);
+        CHECK_EQ(dev.s.shift_counter, 0);
+        bool cb1 = dev.s.out_cb1;
+        rl_via6522_catch_up(&dev, CLK(5000));
+        CHECK_EQ(r.cb2_n, 8);
+        CHECK(dev.s.out_cb2);
+        CHECK_EQ(dev.s.out_cb1, cb1);
+        CHECK_EQ(rl_via6522_peek(&dev, CLK(5000), RL_VIA6522_IFR) & 0x04, 0x04);
+    }
+}
+
+TEST(shift_out_stop_holds_a_low_last_bit_too)
+{
+    fresh();
+    rl_via6522_write(&dev, 0, RL_VIA6522_ACR, 0x18);
+    rl_via6522_write(&dev, CLK(1), RL_VIA6522_SR, 0xA4);
+    rl_via6522_catch_up(&dev, CLK(500));
+    CHECK_EQ(r.cb2_n, 8);
+    CHECK_EQ(r.cb2_bits[7], 0);
+    CHECK(!dev.s.out_cb2);
 }
 
 TEST(shift_in_under_phi2_collects_cb2_on_each_clock_pulse)

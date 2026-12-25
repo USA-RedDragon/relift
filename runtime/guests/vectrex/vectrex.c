@@ -60,17 +60,19 @@ static void apply_dac(vectrex *m, uint64_t t)
     }
 }
 
-static void hook_out_a(void *ctx, uint64_t t, uint8_t value)
+static void hook_out_a(void *ctx, uint64_t t, uint8_t value, rl_via6522_cause cause)
 {
     vectrex *m = ctx;
     (void)value;
+    (void)cause;
     if (m->writing_dac && m->via.s.ddr_a == 0xFFu)
         apply_dac(m, t);
 }
 
-static void hook_out_b(void *ctx, uint64_t t, uint8_t value)
+static void hook_out_b(void *ctx, uint64_t t, uint8_t value, rl_via6522_cause cause)
 {
     vectrex *m = ctx;
+    (void)cause;
     uint8_t prev = m->pb;
     m->pb = value;
     m->bank = (value & PB_BANK) ? 1u : 0u;

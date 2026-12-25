@@ -38,6 +38,16 @@ enum rl_via6522_int {
     RL_VIA6522_INT_T1 = 0x40, RL_VIA6522_INT_ANY = 0x80
 };
 
+/** @brief Why an output hook fired. */
+typedef enum rl_via6522_cause {
+    /** @brief A write to a port or a data direction register. */
+    RL_VIA6522_CAUSE_WRITE = 0,
+    /** @brief Timer 1 timed out and toggled or restored PB7. */
+    RL_VIA6522_CAUSE_TIMER = 1,
+    /** @brief A write to ACR or T1C-H changed what PB7 shows. */
+    RL_VIA6522_CAUSE_CONTROL = 2
+} rl_via6522_cause;
+
 /** @brief The time of an event that is not scheduled. */
 #define RL_VIA6522_NEVER UINT64_MAX
 
@@ -66,9 +76,9 @@ typedef struct rl_via6522 {
     rl_via6522_state s;
     void *ctx;
     /** @brief Port A pins changed: the value the chip drives (inputs read high). */
-    void (*out_a)(void *ctx, uint64_t time, uint8_t value);
+    void (*out_a)(void *ctx, uint64_t time, uint8_t value, rl_via6522_cause cause);
     /** @brief Port B pins changed (PB7 carries timer 1 when ACR bit 7 is set). */
-    void (*out_b)(void *ctx, uint64_t time, uint8_t value);
+    void (*out_b)(void *ctx, uint64_t time, uint8_t value, rl_via6522_cause cause);
     void (*out_ca2)(void *ctx, uint64_t time, bool level);
     void (*out_cb1)(void *ctx, uint64_t time, bool level);
     void (*out_cb2)(void *ctx, uint64_t time, bool level);

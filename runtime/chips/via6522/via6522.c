@@ -143,11 +143,11 @@ static uint8_t input_pa(rl_via6522 *v)
     return (uint8_t)((s->out_a & s->ddr_a) | (in & (uint8_t)~s->ddr_a));
 }
 
-static void output_pa(rl_via6522 *v)
+static void output_pa(rl_via6522 *v, rl_via6522_cause cause)
 {
     uint8_t pa = (uint8_t)((v->s.out_a & v->s.ddr_a) | (uint8_t)~v->s.ddr_a);
     if (v->out_a)
-        v->out_a(v->ctx, t2(&v->s), pa);
+        v->out_a(v->ctx, t2(&v->s), pa, cause);
 }
 
 uint8_t rl_via6522_drive_b(const rl_via6522 *v)
@@ -159,10 +159,10 @@ uint8_t rl_via6522_drive_b(const rl_via6522 *v)
     return pb;
 }
 
-static void output_pb(rl_via6522 *v)
+static void output_pb(rl_via6522 *v, rl_via6522_cause cause)
 {
     if (v->out_b)
-        v->out_b(v->ctx, t2(&v->s), rl_via6522_drive_b(v));
+        v->out_b(v->ctx, t2(&v->s), rl_via6522_drive_b(v), cause);
 }
 
 static uint8_t input_pb(rl_via6522 *v)
@@ -330,7 +330,7 @@ static void t1_tick(rl_via6522 *v)
         s->t1_expire = NEVER;
     }
     if (T1_SET_PB7(s->acr))
-        output_pb(v);
+        output_pb(v, RL_VIA6522_CAUSE_TIMER);
     set_int(v, RL_VIA6522_INT_T1);
 }
 
@@ -511,7 +511,7 @@ void rl_via6522_write(rl_via6522 *v, uint64_t time, uint8_t reg, uint8_t data)
     case RL_VIA6522_IRB:
         s->out_b = data;
         if (s->ddr_b != 0)
-            output_pb(v);
+            output_pb(v, RL_VIA6522_CAUSE_WRITE);
         clr_pb_int(v);
         if (s->out_cb2 && (CB2_PULSE_OUTPUT(s->pcr) || CB2_AUTO_HS(s->pcr)))
             set_cb2_out(v, false);
@@ -521,7 +521,7 @@ void rl_via6522_write(rl_via6522 *v, uint64_t time, uint8_t reg, uint8_t data)
     case RL_VIA6522_IRA:
         s->out_a = data;
         if (s->ddr_a != 0)
-            output_pa(v);
+            output_pa(v, RL_VIA6522_CAUSE_WRITE);
         clr_pa_int(v);
         if (s->out_ca2 && (CA2_PULSE_OUTPUT(s->pcr) || CA2_AUTO_HS(s->pcr)))
             set_ca2_out(v, false);
@@ -531,18 +531,18 @@ void rl_via6522_write(rl_via6522 *v, uint64_t time, uint8_t reg, uint8_t data)
     case RL_VIA6522_IRA_NH:
         s->out_a = data;
         if (s->ddr_a != 0)
-            output_pa(v);
+            output_pa(v, RL_VIA6522_CAUSE_WRITE);
         break;
     case RL_VIA6522_DDRB:
         if (data != s->ddr_b) {
             s->ddr_b = data;
-            output_pb(v);
+            output_pb(v, RL_VIA6522_CAUSE_WRITE);
         }
         break;
     case RL_VIA6522_DDRA:
         if (s->ddr_a != data) {
             s->ddr_a = data;
-            output_pa(v);
+            output_pa(v, RL_VIA6522_CAUSE_WRITE);
         }
         break;
     case RL_VIA6522_T1CL:
@@ -561,7 +561,7 @@ void rl_via6522_write(rl_via6522 *v, uint64_t time, uint8_t reg, uint8_t data)
         clear_int(v, RL_VIA6522_INT_T1);
         s->t1_pb7 = T1_SET_PB7(s->acr) ? false : true;
         if (T1_SET_PB7(s->acr))
-            output_pb(v);
+            output_pb(v, RL_VIA6522_CAUSE_CONTROL);
         s->time1 = s->now;
         s->t1_value = (uint16_t)TIMER1_VALUE(s);
         s->t1_expire = s->now + TIMER1_VALUE(s) + 2;
@@ -613,7 +613,7 @@ void rl_via6522_write(rl_via6522 *v, uint64_t time, uint8_t reg, uint8_t data)
         if (!PB_LATCH_ENABLE(s->acr) && PB_LATCH_ENABLE(data))
             s->latch_b = input_pb(v);
         s->acr = data;
-        output_pb(v);
+        output_pb(v, RL_VIA6522_CAUSE_CONTROL);
         if (SR_DISABLED(s->acr) || SI_EXT_CONTROL(s->acr) || SO_EXT_CONTROL(s->acr)) {
             s->shift_expire = NEVER;
             if (SR_DISABLED(s->acr) && !s->out_cb1)
