@@ -35,6 +35,8 @@
 
 #include "bios.h"
 
+#include <relift/settings.h>
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -708,33 +710,137 @@ static void boot_regs(rl_nds_arm *k, uint32_t sp, uint32_t sp_irq, uint32_t sp_s
 }
 
 /**
+ * @brief The console the cartridge starts as: 0 for DS mode, 1 for DSi mode, -1 for a combination that does not run
+ * (logged). A DS cartridge (unit code bit 1 clear) is a DS; a DSi-exclusive one (unit code 3) is a DSi; a DSi-enhanced
+ * one (unit code 2) is a DSi unless the console.mode setting says ds.
+ *
+ * coverage: nds/dsi modes.ds modes.dsi modes.enhanced modes.exclusive modes.select
+ */
+static int console_mode(const rl_nds_program *p)
+{
+    uint8_t unit = p->rom_len > 0x12 ? p->rom[0x12] : 0;
+    uint32_t want = rl_setting_enum("console.mode");
+    bool ds = want == 1, dsi = want == 2;
+    if (!(unit & 2)) {
+        if (dsi) {
+            rl_log(RL_LOG_ERROR, "nds", "console.mode is dsi, but the cartridge is a DS one (unit code %u) and runs in DS mode only", unit);
+            return -1;
+        }
+        return 0;
+    }
+    if (unit & 1 && ds) {
+        rl_log(RL_LOG_ERROR, "nds", "console.mode is ds, but the cartridge is DSi-exclusive (unit code %u) and does not run in DS mode", unit);
+        return -1;
+    }
+    if (p->rom_len < 0x1000) {
+        rl_log(RL_LOG_ERROR, "nds", "the DSi cartridge is shorter than its 0x1000-byte header");
+        return -1;
+    }
+    return ds ? 0 : 1;
+}
+
+/** @brief SCFG_EXT7 of a DSi cartridge as the launcher leaves it (GBATEK 13FBFB06h) with bits 0, 1, 2, 10, 18 and 31 from header word 0x1B8. */
+static uint32_t dsi_ext7(const rl_nds_program *p)
+{
+    enum { FROM_HEADER = 0x80040407u, CARTRIDGE = 0x13FBFB06u };
+    return (CARTRIDGE & ~FROM_HEADER) | (hdr32(p, 0x1B8) & FROM_HEADER);
+}
+
+/**
+ * @brief The cartridge's DSi settings: SCFG_EXT9 for a DSi title (GBATEK 8307F100h), SCFG_EXT7 from dsi_ext7, MBK1 to
+ * MBK5 from header 0x180, MBK6 to MBK8 of the ARM9 from 0x194 and of the ARM7 from 0x1A0, MBK9 from the three bytes at
+ * 0x1AC and the old shared WRAM control from 0x1AF.
+ *
+ * coverage: nds/dsi cartridge.mbk.apply
+ */
+static void dsi_settings(rl_nds *m, const rl_nds_program *p)
+{
+    rl_nds_dsi_set_ext(m, 0x8307F100u, dsi_ext7(p));
+    for (unsigned n = 1; n <= 5; n++)
+        rl_nds_dsi_set_mbk(m, n, RL_NDS_ARM9, hdr32(p, 0x180 + 4 * (n - 1)));
+    for (unsigned n = 6; n <= 8; n++) {
+        rl_nds_dsi_set_mbk(m, n, RL_NDS_ARM9, hdr32(p, 0x194 + 4 * (n - 6)));
+        rl_nds_dsi_set_mbk(m, n, RL_NDS_ARM7, hdr32(p, 0x1A0 + 4 * (n - 6)));
+    }
+    rl_nds_dsi_set_mbk(m, 9, RL_NDS_ARM7, hdr32(p, 0x1AC) & 0x00FFFFFFu);
+    rl_nds_write(m, RL_NDS_ARM9, 0x04000247u, 1, p->rom[0x1AF]);
+}
+
+/**
+ * @brief The cartridge's ARM9i and ARM7i binaries at their RAM addresses (header 0x1C0 and 0x1D0), and the header
+ * copies of the DSi boot RAM (GBATEK "BIOS RAM Usage", DSi): the full header at 0x02FFC000 as for a cartridge and at
+ * 0x02FFE000, the short headers (0x160 bytes) at 0x02FFFA80 and 0x02FFFE00. Returns -1 for a binary outside the image.
+ *
+ * coverage: nds/dsi cartridge.twl.areas memory.boot.ram memory.boot.header bios.ram
+ */
+static int dsi_load(rl_nds *m, const rl_nds_program *p)
+{
+    static const size_t at[2] = {0x1C0, 0x1D0};
+    for (unsigned cpu = 0; cpu < 2; cpu++) {
+        uint32_t off = hdr32(p, at[cpu]), ram = hdr32(p, at[cpu] + 8), size = hdr32(p, at[cpu] + 12);
+        if (!off || !size)
+            continue;
+        if ((uint64_t)off + size > p->rom_len)
+            return -1;
+        load(m, cpu, ram, p->rom + off, size);
+    }
+    load(m, RL_NDS_ARM9, 0x02FFC000u, p->rom, 0x1000);
+    load(m, RL_NDS_ARM9, 0x02FFE000u, p->rom, 0x1000);
+    load(m, RL_NDS_ARM9, 0x02FFFA80u, p->rom, 0x160);
+    load(m, RL_NDS_ARM9, 0x02FFFE00u, p->rom, 0x160);
+    return 0;
+}
+
+/**
  * @brief The memory the BIOS and firmware leave at cartridge boot (GBATEK
  * "BIOS RAM Usage"): the header at 0x027FFE00, the boot indicator, both
  * binaries at their RAM addresses as stored, the shared work RAM given to
  * the ARM7, POWCNT1 at 0x820F (the oracle's boot) and the ARM9's vectors
- * high. Runs before the machine is attached
- * to the scheduler, whose clocks have not started.
+ * high. A cartridge that starts as a DSi (console_mode) gets the DSi's: 16 MiB
+ * RAM, SCFG and MBK from the header, the ARM9i and ARM7i binaries after the
+ * two main ones, and the boot RAM at 0x02FFxxxx instead. Runs before the
+ * machine is attached to the scheduler, whose clocks have not started.
  */
 static int boot_memory(rl_nds_run *r)
 {
     const rl_nds_program *p = r->p;
     rl_nds *m = r->m;
-    if (p->rom_len < 0x170)
+    if (p->rom_len < 0x170) {
+        rl_log(RL_LOG_ERROR, "nds", "the cartridge image is shorter than its header");
         return -1;
+    }
+    int dsi = console_mode(p);
+    if (dsi < 0)
+        return -1;
+    if (dsi) {
+        rl_nds_set_dsi(m, true);
+        dsi_settings(m, p);
+    }
     for (unsigned cpu = 0; cpu < 2; cpu++) {
         size_t h = cpu == RL_NDS_ARM9 ? 0x20 : 0x30;
         uint32_t off = hdr32(p, h), entry = hdr32(p, h + 4), ram = hdr32(p, h + 8), size = hdr32(p, h + 12);
-        if ((uint64_t)off + size > p->rom_len)
+        if ((uint64_t)off + size > p->rom_len) {
+            rl_log(RL_LOG_ERROR, "nds", "the cartridge's binaries lie outside the image");
             return -1;
+        }
         load(m, cpu, ram, p->rom + off, size);
         r->cpu[cpu].entry = entry;
     }
-    load(m, RL_NDS_ARM9, 0x027FFE00u, p->rom, 0x170);
+    if (dsi && dsi_load(m, p) != 0) {
+        rl_log(RL_LOG_ERROR, "nds", "the cartridge's ARM9i or ARM7i binary lies outside the image");
+        return -1;
+    }
+    if (!dsi)
+        load(m, RL_NDS_ARM9, 0x027FFE00u, p->rom, 0x170);
     if (rl_nds_set_cartridge(m, p->rom, p->rom_len) != 0)
         return -1;
-    rl_nds_boot_state(m);
-    rl_nds_write(m, RL_NDS_ARM9, 0x027FFC40u, 2, 1);
-    rl_nds_write(m, RL_NDS_ARM9, 0x04000247u, 1, 3);
+    if (dsi) {
+        rl_nds_boot_state_dsi(m, dsi_ext7(p));
+    } else {
+        rl_nds_boot_state(m);
+        rl_nds_write(m, RL_NDS_ARM9, 0x027FFC40u, 2, 1);
+        rl_nds_write(m, RL_NDS_ARM9, 0x04000247u, 1, 3);
+    }
     rl_nds_write(m, RL_NDS_ARM9, 0x04000304u, 2, 0x820F);
     rl_nds_cp15_write(m, RL_CP15_KEY(0, 1, 0, 0), rl_nds_cp15(m)->control | RL_CP15_HIGH_VECTORS);
     r->cpu[RL_NDS_ARM9].vectors = rl_arm32_cp15_vectors(rl_nds_cp15(m));
@@ -816,10 +922,8 @@ int rl_nds_run_init(rl_nds_run *r, const rl_nds_program *p)
         if (!k->k || !k->t)
             goto fail;
     }
-    if (boot_memory(r) != 0) {
-        rl_log(RL_LOG_ERROR, "nds", "the cartridge's binaries lie outside the image");
+    if (boot_memory(r) != 0)
         goto fail;
-    }
     if (rl_nds_attach(r->m, r->s, r->cpu[0].k, r->cpu[1].k) != 0)
         goto fail;
     r->first = calloc(p->unit_count + 1u, sizeof *r->first);

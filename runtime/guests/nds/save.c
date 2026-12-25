@@ -168,3 +168,22 @@ void rl_nds_boot_state(rl_nds *m)
     for (unsigned i = 0; i < 0x70; i += 4)
         poke(m, 0x027FFC80u + i, 4, (uint32_t)user[i] | (uint32_t)user[i + 1] << 8 | (uint32_t)user[i + 2] << 16 | (uint32_t)user[i + 3] << 24);
 }
+
+/**
+ * coverage: nds/dsi memory.boot.userdata
+ */
+void rl_nds_boot_state_dsi(rl_nds *m, uint32_t ext7)
+{
+    static const uint8_t gba_header[12] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    rl_nds_write(m, RL_NDS_ARM9, 0x04000204u, 2, 0xE880u);
+    poke(m, 0x02FFFC00u, 4, m->cart.chip_id);
+    for (unsigned i = 0; i < sizeof gba_header; i++)
+        poke(m, 0x02FFFC30u + i, 1, gba_header[i]);
+    poke(m, 0x02FFFC40u, 2, 1);
+    poke(m, 0x02FFFDF0u, 4, ext7);
+    poke(m, 0x0380FFC4u, 4, ext7);
+    uint8_t user[0x70];
+    rl_nds_user_settings(m, user);
+    for (unsigned i = 0; i < 0x70; i += 4)
+        poke(m, 0x02FFFC80u + i, 4, (uint32_t)user[i] | (uint32_t)user[i + 1] << 8 | (uint32_t)user[i + 2] << 16 | (uint32_t)user[i + 3] << 24);
+}

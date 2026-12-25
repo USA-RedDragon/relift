@@ -408,6 +408,14 @@ uint32_t rl_nds_chip_id(const rl_nds *m);
 void rl_nds_boot_state(rl_nds *m);
 
 /**
+ * @brief rl_nds_boot_state for a title started in DSi mode (GBATEK "DSi BIOS RAM"): the boot RAM sits at 0x02FFxxxx
+ * instead of 0x027FFxxx. Writes the chip ID at 0x02FFFC00, the GBA slot header bytes, the boot indicator (1, a ROM
+ * cartridge), the user settings at 0x02FFFC80, and the ARM7's SCFG_EXT7 setting ext7 at 0x02FFFDF0 and 0x0380FFC4.
+ * Needs rl_nds_set_dsi and the 16 MiB RAM limit. The header copies are the caller's.
+ */
+void rl_nds_boot_state_dsi(rl_nds *m, uint32_t ext7);
+
+/**
  * @brief Chooses the backup chip by name (auto, eeprom512, eeprom8k, eeprom64k,
  * eeprom128k, fram8k, fram32k, flash256k, flash512k, flash1m) before a save
  * is loaded; "auto" keeps the rule of backup.c. Returns -1 for an unknown name.

@@ -85,7 +85,8 @@ typedef struct rl_nds_program {
  * headless until each has stopped: a halt nothing can end, or the end of the
  * run. Options: --max-ticks N (stop with a report once a CPU passes tick N),
  * --peek ADDR (print the ARM9's word at ADDR at the end; repeatable),
- * --stats (counters on stderr), --frames N (stop after N frames),
+ * --stats (counters on stderr), --console auto|ds|dsi (the console.mode setting: the console a DSi cartridge
+ * starts as), --frames N (stop after N frames),
  * --frame-log (one line per frame on stdout: "F <n> tick=<ARM9 tick>
  * h=<frame hash>" and the --peek words in hex), --png FILE (the last frame),
  * --png-dir DIR with --png-every N or --png-frames LIST, --save FILE,

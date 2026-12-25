@@ -472,7 +472,15 @@ static int options(int argc, char **argv, int first, uint64_t *max_ticks)
             }
         } else if (!strcmp(a, "--stats"))
             H.stats = true;
-        else if (!strcmp(a, "--frame-log"))
+        else if (!strcmp(a, "--console")) {
+            const char *v = arg_value(argc, argv, &i);
+            if (!v)
+                return 2;
+            if (rl_settings_set("console.mode", v) != RL_SETTING_OK) {
+                fprintf(stderr, "relift-nds: invalid --console %s (expected auto, ds or dsi)\n", v);
+                return 2;
+            }
+        } else if (!strcmp(a, "--frame-log"))
             H.frame_log = true;
         else if (!strcmp(a, "--until-debug"))
             H.stop_debug = arg_value(argc, argv, &i);

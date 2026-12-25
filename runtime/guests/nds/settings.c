@@ -10,6 +10,7 @@
 
 static const char *const g_layouts[] = {"auto",       "stacked",  "side_by_side", "large_top",
                                         "large_bottom", "top_only", "bottom_only"};
+static const char *const g_consoles[] = {"auto", "ds", "dsi"};
 static const char *const g_displays[] = {"auto", "swapped", "top_both", "bottom_both", "single"};
 
 static const char *const g_ui_video_nds_layout_labels[] = {
@@ -36,6 +37,18 @@ static const rl_setting_def g_defs[] = {
         .label = "RTC start time",
         .description = "Clock start as YYYY-MM-DD HH:MM:SS from 2000 through 2099; empty uses host local time",
         .env = "RELIFT_NDS_RTC_TIME",
+        .audience = RL_AUDIENCE_DEBUG,
+    },
+    {
+        .key = "console.mode",
+        .type = RL_SETTING_ENUM,
+        .label = "Console mode",
+        .description = "The console a DSi cartridge starts as. auto: DSi mode, which both DSi-enhanced and DSi-exclusive "
+                       "cartridges run in; ds: DS mode, for a DSi-enhanced cartridge only (a DSi-exclusive one does not run "
+                       "in DS mode); dsi: DSi mode. A DS cartridge always runs in DS mode",
+        .env = "RELIFT_NDS_CONSOLE",
+        .choices = g_consoles,
+        .nchoices = 3,
         .audience = RL_AUDIENCE_DEBUG,
     },
     {

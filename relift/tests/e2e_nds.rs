@@ -167,7 +167,12 @@ fn put32(r: &mut [u8], at: usize, v: u32) {
 /// The cartridge image: a header, the ARM9 binary at `0x200` loaded to
 /// `0x02000000`, the ARM7 binary loaded to `0x02380000`, no file system.
 fn image(arm9: &[u8], arm7: &[u8]) -> Vec<u8> {
-    let mut r = vec![0u8; 0x200];
+    image_at(arm9, arm7, 0x200)
+}
+
+/// [`image`] with the binaries starting at `start`.
+fn image_at(arm9: &[u8], arm7: &[u8], start: usize) -> Vec<u8> {
+    let mut r = vec![0u8; start];
     r[..12].copy_from_slice(b"RELIFTTEST\0\0");
     r[0x0C..0x10].copy_from_slice(b"TEST");
     r[0x10..0x12].copy_from_slice(b"00");
@@ -409,4 +414,258 @@ fn two_cpus_trade_words_over_the_fifo_lifted_end_to_end() {
     }
     assert!(err.contains("turned the console off"), "{err}");
     assert!(err.contains("misses 0"), "{err}");
+}
+
+const DSI_ARM9_C: &str = r#"
+#define R16(a) (*(volatile unsigned short *)(a))
+#define R32(a) (*(volatile unsigned *)(a))
+static void (*const arm9i_entry)(void) = (void (*)(void))0x02400000;
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    unsigned mode = R16(0x04004000);
+    R32(0x02100000) = mode == 1 ? 0x51 : 0x50;
+    R32(0x02100004) = R32(0x02FFE000 + 0x12) & 0xFF;
+    R32(0x02100008) = R32(0x02FFE000 + 0x1C0) != 0;
+    if (mode == 1)
+        arm9i_entry();
+    while (R16(0x04000006) != 194)
+        ;
+    R16(0x04000184) = 0xC008;
+    R32(0x04000188) = 1;
+    for (;;)
+        __asm__ volatile("mcr p15, 0, %0, c7, c0, 4" ::"r"(0));
+}
+"#;
+
+const DSI_ARM9I_C: &str = r#"
+__asm__(
+    ".section .text.start,\"ax\"\n"
+    ".arm\n"
+    ".global _start\n"
+    "_start:\n"
+    "    push {r4, lr}\n"
+    "    ldr r0, =0x0210000C\n"
+    "    ldr r1, =0x9A1D\n"
+    "    str r1, [r0]\n"
+    "    pop {r4, pc}\n"
+    "    .ltorg\n");
+"#;
+
+const DSI_ARM7_C: &str = r#"
+#define R8(a) (*(volatile unsigned char *)(a))
+#define R16(a) (*(volatile unsigned short *)(a))
+
+__attribute__((section(".text.start"), noreturn)) void _start(void)
+{
+    R16(0x04000184) = 0xC008;
+    while (R16(0x04000184) & 0x100)
+        ;
+    (void)*(volatile unsigned *)0x04100000;
+    R16(0x040001C0) = 0x8800;
+    R16(0x040001C2) = 0x00;
+    while (R16(0x040001C0) & 0x80)
+        ;
+    R16(0x040001C0) = 0x8000;
+    R16(0x040001C2) = 0x40;
+    for (;;)
+        R8(0x04000301) = 0x80;
+}
+"#;
+
+/// The DSi-enhanced or -exclusive (`unit`) image of the two-CPU cartridge:
+/// the ARM9 code reads SCFG_A9ROM to learn the console and calls into the
+/// ARM9i binary only in DSi mode.
+fn dsi_image(arm9: &[u8], arm9i: &[u8], arm7: &[u8], unit: u8) -> Vec<u8> {
+    let mut r = image_at(arm9, arm7, 0x1000);
+    r[0x12] = unit;
+    r[0x1C] = 1;
+    let at9i = r.len();
+    r.extend_from_slice(arm9i);
+    r.resize(r.len().next_multiple_of(0x200), 0);
+    put32(&mut r, 0x1C0, u32::try_from(at9i).expect("small"));
+    put32(&mut r, 0x1C8, 0x0240_0000);
+    put32(&mut r, 0x1CC, u32::try_from(arm9i.len()).expect("small"));
+    put32(&mut r, 0x1B8, 0x0000_0007);
+    for (i, v) in [
+        0x8D89_8581u32,
+        0x0C08_0400,
+        0x1814_1008,
+        0x8480_8C88,
+        0x9490_9C98,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        put32(&mut r, 0x180 + 4 * i, v);
+    }
+    let total = u32::try_from(r.len()).expect("small");
+    put32(&mut r, 0x210, total);
+    put32(&mut r, 0x80, total);
+    relift_nds_formats::synth::fix_crcs(&mut r);
+    r
+}
+
+fn dsi_project(root: &Path, unit: u8) -> (PathBuf, String) {
+    let src = root.join("src");
+    std::fs::create_dir_all(&src).expect("the source dir is creatable");
+    let arm9 = binary(
+        &src,
+        "arm9",
+        DSI_ARM9_C,
+        "armv5te-none-eabi",
+        "arm946e-s",
+        0x0200_0000,
+    );
+    let arm9i = binary(
+        &src,
+        "arm9i",
+        DSI_ARM9I_C,
+        "armv5te-none-eabi",
+        "arm946e-s",
+        0x0240_0000,
+    );
+    let arm7 = binary(
+        &src,
+        "arm7",
+        DSI_ARM7_C,
+        "armv4t-none-eabi",
+        "arm7tdmi",
+        0x0380_0000,
+    );
+    let project = root.join("sample");
+    std::fs::create_dir_all(&project).expect("the project dir is creatable");
+    let nds: PathBuf = root.join("dsi.nds");
+    relift_cache::write_if_changed(&nds, &dsi_image(&arm9, &arm9i, &arm7, unit))
+        .expect("the image is writable");
+    let cache = root.join("cache").display().to_string();
+    let out = tiny::relift(
+        &project,
+        &["--cache-dir", &cache, "import", &nds.display().to_string()],
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("Nintendo DSi"), "{stderr}");
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    let text = text.replace(
+        "peek = []",
+        "peek = [0x02100000, 0x02100004, 0x02100008, 0x0210000C]",
+    );
+    relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
+    (project, cache)
+}
+
+fn peeks(stdout: &str) -> Vec<u32> {
+    [0x0210_0000u32, 0x0210_0004, 0x0210_0008, 0x0210_000C]
+        .iter()
+        .map(|a| {
+            let key = format!("peek {a:#010x} = 0x");
+            let at = stdout
+                .find(&key)
+                .unwrap_or_else(|| panic!("{key}: {stdout}"));
+            u32::from_str_radix(
+                stdout[at + key.len()..].split_whitespace().next().unwrap(),
+                16,
+            )
+            .unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn a_dsi_enhanced_image_gives_different_results_in_ds_and_dsi_mode() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi");
+    let (project, cache) = dsi_project(&root, 2);
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 3 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let host = root.join("cache/projects/sample/build/host");
+    let run = |console: &str| {
+        let out = relift_proc::command(host.join("sample"))
+            .args([
+                "--headless",
+                "--no-save",
+                "--stats",
+                "--max-ticks",
+                "200000000",
+            ])
+            .args(["--console", console])
+            .output()
+            .expect("the program runs");
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.success(), "{console}: {stdout}{err}");
+        assert!(err.contains("unfound 0"), "{console}: {err}");
+        (peeks(&stdout), format!("{stdout}{err}"))
+    };
+    for console in ["dsi", "auto"] {
+        let (words, log) = run(console);
+        assert_eq!(words, [0x51, 2, 1, 0x9A1D], "{console}: {words:x?} {log}");
+    }
+}
+
+#[test]
+fn a_dsi_enhanced_image_boots_as_a_ds_when_the_project_says_so() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-ds");
+    let (project, cache) = dsi_project(&root, 2);
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");
+    relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("in 2 units, 0 instructions not lifted"),
+        "{stderr}"
+    );
+    let host = root.join("cache/projects/sample/build/host");
+    let out = relift_proc::command(host.join("sample"))
+        .args([
+            "--headless",
+            "--no-save",
+            "--stats",
+            "--max-ticks",
+            "200000000",
+        ])
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{stdout}{err}");
+    assert_eq!(peeks(&stdout), [0x50, 0, 0, 0]);
+}
+
+#[test]
+fn a_dsi_exclusive_image_refuses_ds_mode() {
+    if !tools() {
+        relift_build::skip_test("clang, ld.lld or llvm-objcopy is not on PATH");
+        return;
+    }
+    let root = tiny::scratch("e2e-nds-dsi-exclusive");
+    let (project, cache) = dsi_project(&root, 3);
+    let manifest = project.join("relift.toml");
+    let text = std::fs::read_to_string(&manifest).expect("relift.toml");
+    let text = text.replace("[nds]\n", "[nds]\nconsole = \"ds\"\n");
+    relift_cache::write_if_changed(&manifest, text.as_bytes()).expect("relift.toml is writable");
+    let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("DSi-exclusive") && stderr.contains("does not run in DS mode"),
+        "{stderr}"
+    );
 }

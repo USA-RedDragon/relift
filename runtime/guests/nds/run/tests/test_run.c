@@ -1053,6 +1053,173 @@ TEST(nds_run_boots_both_cpus_and_trades_words_over_the_fifo)
     rl_nds_run_free(&r);
 }
 
+/** @brief Offsets of the DSi binaries in the synthetic DSi cartridge and their RAM addresses. */
+#define DSI_ARM9I_OFF 0x1000u
+#define DSI_ARM7I_OFF 0x1100u
+#define DSI_ARM9I_RAM 0x02400000u
+#define DSI_ARM7I_RAM 0x02E80000u
+
+static uint8_t g_dsi_rom[0x1400];
+
+/** @brief make_rom's cartridge with a DSi header: unit code, MBK settings, SCFG_EXT7 word and an ARM9i and an ARM7i binary. */
+static void make_dsi_rom(uint8_t unit, uint32_t ext7)
+{
+    memset(g_dsi_rom, 0, sizeof g_dsi_rom);
+    make_rom(0x90);
+    memcpy(g_dsi_rom, g_rom, sizeof g_rom);
+    g_dsi_rom[0x12] = unit;
+    g_dsi_rom[0x1C] = 1;
+    uint32_t mbk[5] = {0x8D898581u, 0x0C080400u, 0x18141008u, 0x84808C88u, 0x94909C98u};
+    for (unsigned i = 0; i < 5; i++)
+        put32(g_dsi_rom + 0x180 + 4 * i, mbk[i]);
+    uint32_t win9[3] = {0x03000000u, 0x07C03000u, 0x07C03000u}, win7[3] = {0x03000000u, 0x07800000u, 0x07800000u};
+    for (unsigned i = 0; i < 3; i++) {
+        put32(g_dsi_rom + 0x194 + 4 * i, win9[i]);
+        put32(g_dsi_rom + 0x1A0 + 4 * i, win7[i]);
+    }
+    put32(g_dsi_rom + 0x1AC, 0x00FCFF0Fu);
+    g_dsi_rom[0x1AF] = 3;
+    put32(g_dsi_rom + 0x1B8, ext7);
+    put32(g_dsi_rom + 0x1C0, DSI_ARM9I_OFF);
+    put32(g_dsi_rom + 0x1C8, DSI_ARM9I_RAM);
+    put32(g_dsi_rom + 0x1CC, CODE_LEN);
+    put32(g_dsi_rom + 0x1D0, DSI_ARM7I_OFF);
+    put32(g_dsi_rom + 0x1D8, DSI_ARM7I_RAM);
+    put32(g_dsi_rom + 0x1DC, CODE_LEN);
+    for (unsigned i = 0; i < CODE_LEN; i++) {
+        g_dsi_rom[DSI_ARM9I_OFF + i] = (uint8_t)(0xA0 + i);
+        g_dsi_rom[DSI_ARM7I_OFF + i] = (uint8_t)(0xB0 + i);
+    }
+}
+
+/** @brief Initializes a run of the synthetic DSi cartridge without running it; returns rl_nds_run_init's result. */
+static int init_dsi(rl_nds_run *r, uint8_t unit, uint32_t ext7, const char *console)
+{
+    memset(&T, 0, sizeof T);
+    if (rl_core_init(&test_guest, rl_arm32_cpu()) != 0)
+        return -2;
+    rl_nds_declare_settings();
+    if (rl_settings_set("console.mode", console) != RL_SETTING_OK)
+        return -3;
+    make_dsi_rom(unit, ext7);
+    make_program();
+    g_prog.rom = g_dsi_rom;
+    g_prog.rom_len = sizeof g_dsi_rom;
+    return rl_nds_run_init(r, &g_prog);
+}
+
+static uint32_t g_scfg_reads[3];
+
+static uint64_t arm9_scfg(rl_ctx *c, uint8_t *mem)
+{
+    if (rl_nds_cpu_enter(c, 0, 0))
+        return rl_nds_cpu_variant(c, ENTRY9, 0)(c, mem);
+    g_scfg_reads[0] = (uint32_t)rl_nds_cpu_read(c, mem, 0x04004000u, 2);
+    g_scfg_reads[1] = (uint32_t)rl_nds_cpu_read(c, mem, 0x04004000u, 2);
+    g_scfg_reads[2] = (uint32_t)rl_nds_cpu_read(c, mem, 0x04004008u, 4);
+    rl_nds_cpu_cp_write(c, RL_CP15_KEY(0, 7, 0, 4), 0, 1);
+    return RL_OK;
+}
+
+TEST(nds_run_the_arm9_reads_scfg_a9rom_as_one_from_its_first_instruction)
+{
+    static rl_nds_run r;
+    memset(&T, 0, sizeof T);
+    CHECK_EQ(rl_core_init(&test_guest, rl_arm32_cpu()), 0);
+    rl_nds_declare_settings();
+    CHECK_EQ(rl_settings_set("console.mode", "auto"), RL_SETTING_OK);
+    make_dsi_rom(2, 7);
+    make_program();
+    g_fns[0].fn = arm9_scfg;
+    g_prog.rom = g_dsi_rom;
+    g_prog.rom_len = sizeof g_dsi_rom;
+    CHECK_EQ(rl_nds_run_init(&r, &g_prog), 0);
+    rl_set_exit_hook(on_exit_code);
+    rl_nds_run_start(&r);
+    rl_set_exit_hook(NULL);
+    CHECK_EQ(g_scfg_reads[0], 1);
+    CHECK_EQ(g_scfg_reads[1], 1);
+    CHECK_EQ(g_scfg_reads[2] & 0x8307F100u, 0x8307F100u);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_dsi_mode)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 0x00000007u, "auto"), 0);
+    rl_nds *m = r.m;
+    CHECK(rl_nds_is_dsi(m));
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004000u, 2), 1);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004008u, 4) & ~0x03000000u, 0x8007F100u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM7, 0x04004008u, 4), 0);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004040u, 4), 0x8D898581u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004044u, 4), 0x0C080400u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004048u, 4), 0x18141008u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x0400404Cu, 4), 0x84808C88u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004050u, 4), 0x94909C98u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004054u, 4), 0x03000000u & 0x1FF03FF0u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004058u, 4), 0x07C03000u & 0x1FF83FF8u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04000247u, 1), 3);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, DSI_ARM9I_RAM, 4), 0xA3A2A1A0u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM7, DSI_ARM7I_RAM, 4), 0xB3B2B1B0u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, ENTRY9, 4), 0x93929190u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFE012u, 1), 2);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFC012u, 1), 2);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFE1B8u, 4), 7);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFE12u, 1), 2);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFA92u, 1), 2);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFE24u, 4), ENTRY9);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFC00u, 4), rl_nds_chip_id(m));
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFC40u, 2), 1);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x02FFFDF0u, 4), 0x13FBFB07u);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x027FFE00u, 4), 0);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x027FFC40u, 2), 0);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_boots_a_dsi_enhanced_cartridge_in_ds_mode_when_asked)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 2, 0x00000007u, "ds"), 0);
+    rl_nds *m = r.m;
+    CHECK(!rl_nds_is_dsi(m));
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04004000u, 2), 0);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x027FFE12u, 1), 2);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x027FFC40u, 2), 1);
+    CHECK_EQ(rl_nds_read(m, RL_NDS_ARM9, 0x04000247u, 1), 3);
+    CHECK(rl_nds_read(m, RL_NDS_ARM9, DSI_ARM9I_RAM, 4) != 0xA3A2A1A0u);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_takes_scfg_ext7_bits_from_the_header)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 3, 0x80040405u, "dsi"), 0);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x04004008u, 4) & 0x80040407u, 0x80040405u);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM7, 0x04004008u, 4) & 0x13F80000u, 0x13F80000u & 0x93FF0F07u);
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, 0x02FFFDF0u, 4), 0x93FFFF05u);
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_refuses_ds_mode_for_a_dsi_exclusive_cartridge)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 3, 7, "ds"), -1);
+    CHECK_EQ(init_dsi(&r, 3, 7, "auto"), 0);
+    CHECK(rl_nds_is_dsi(r.m));
+    rl_nds_run_free(&r);
+}
+
+TEST(nds_run_refuses_dsi_mode_for_a_ds_cartridge)
+{
+    static rl_nds_run r;
+    CHECK_EQ(init_dsi(&r, 0, 7, "dsi"), -1);
+    CHECK_EQ(init_dsi(&r, 0, 7, "auto"), 0);
+    CHECK(!rl_nds_is_dsi(r.m));
+    CHECK_EQ(rl_nds_read(r.m, RL_NDS_ARM9, 0x027FFC40u, 2), 1);
+    rl_nds_run_free(&r);
+}
+
 TEST(nds_run_entry_with_other_bytes_goes_on_in_the_unit_lifted_from_them)
 {
     static rl_nds_run r;
