@@ -8,6 +8,7 @@
  * Registers are reached only through x86.h (the CPU layer).
  */
 #include "abi_i386.h"
+#include "sys_proc.h"
 #include "arch.h"
 #include "gorder.h"
 #include "compat.h"
@@ -852,13 +853,45 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_getppid: id = NR_getppid; break;
     case I386_gettid: id = NR_gettid; break;
     case I386_getuid:
-    case I386_getuid32: id = NR_getuid; break;
     case I386_geteuid:
-    case I386_geteuid32: id = NR_geteuid; break;
     case I386_getgid:
-    case I386_getgid32: id = NR_getgid; break;
     case I386_getegid:
+    case I386_setuid:
+    case I386_setgid:
+    case I386_setreuid:
+    case I386_setregid:
+    case I386_setresuid:
+    case I386_getresuid:
+    case I386_setresgid:
+    case I386_getresgid:
+    case I386_getgroups:
+    case I386_setgroups: return lx_i386_id16(c, mem, nr, a);
+    case I386_getuid32: id = NR_getuid; break;
+    case I386_geteuid32: id = NR_geteuid; break;
+    case I386_getgid32: id = NR_getgid; break;
     case I386_getegid32: id = NR_getegid; break;
+    case I386_setuid32: id = NR_setuid; break;
+    case I386_setgid32: id = NR_setgid; break;
+    case I386_setreuid32: id = NR_setreuid; break;
+    case I386_setregid32: id = NR_setregid; break;
+    case I386_setresuid32: id = NR_setresuid; break;
+    case I386_getresuid32: id = NR_getresuid; break;
+    case I386_setresgid32: id = NR_setresgid; break;
+    case I386_getresgid32: id = NR_getresgid; break;
+    case I386_getgroups32: id = NR_getgroups; break;
+    case I386_setgroups32: id = NR_setgroups; break;
+    case I386_capget: id = NR_capget; break;
+    case I386_capset: id = NR_capset; break;
+    case I386_setpgid: id = NR_setpgid; break;
+    case I386_getpgrp:
+        id = NR_getpgid;
+        b[0] = 0;
+        break;
+    case I386_setsid: id = NR_setsid; break;
+    case I386_getpgid: id = NR_getpgid; break;
+    case I386_getsid: id = NR_getsid; break;
+    case I386_getpriority: id = NR_getpriority; break;
+    case I386_setpriority: id = NR_setpriority; break;
     case I386_uname: id = NR_uname; break;
     case I386_sysinfo: id = NR_sysinfo; break;
     case I386_times: id = NR_times; break;

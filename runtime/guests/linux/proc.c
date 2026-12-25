@@ -83,45 +83,6 @@ static int64_t sys_getppid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return hio_ppid();
 }
 
-static int64_t sys_getuid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    (void)a;
-    return hio_uid();
-}
-
-static int64_t sys_getgid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    (void)a;
-    return hio_gid();
-}
-
-/** @brief getresuid and getresgid: real, effective and saved ids, all the host's. */
-static int64_t sys_getresuid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t id = hio_uid();
-    for (int i = 0; i < 3; i++)
-        if (!lx_put_u32(a[i], id))
-            return -L_EFAULT;
-    return 0;
-}
-
-static int64_t sys_getresgid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
-{
-    (void)c;
-    (void)mem;
-    uint32_t id = hio_gid();
-    for (int i = 0; i < 3; i++)
-        if (!lx_put_u32(a[i], id))
-            return -L_EFAULT;
-    return 0;
-}
-
 /** @brief The nice value the process asked for (setpriority), per process as the guest sees it; the host thread priorities are relift's own. */
 static int g_nice;
 
@@ -586,13 +547,7 @@ lx_sys_fn *lx_proc_call(uint32_t nr)
     case NR_getpid: return sys_getpid;
     case NR_gettid: return sys_gettid;
     case NR_getppid: return sys_getppid;
-    case NR_getuid:
-    case NR_geteuid: return sys_getuid;
-    case NR_getgid:
-    case NR_getegid: return sys_getgid;
     case NR_set_robust_list: return sys_zero;
-    case NR_getresuid: return sys_getresuid;
-    case NR_getresgid: return sys_getresgid;
     case NR_getpriority: return sys_getpriority;
     case NR_setpriority: return sys_setpriority;
     case NR_sched_setaffinity: return sys_sched_setaffinity;

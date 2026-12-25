@@ -229,6 +229,7 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
 
 void lx_thread_end(lx_thread *t)
 {
+    lx_px_end(t);
     if (t->clear_child_tid && lx_ok(t->clear_child_tid, 4, RL_VM_W)) {
         __atomic_store_n((uint32_t *)(rl_mem_base() + t->clear_child_tid), 0, __ATOMIC_SEQ_CST);
         lx_futex_wake(t->clear_child_tid, 1, ~0u);
@@ -304,6 +305,7 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     t->rt = rt;
     t->start = site;
     t->blocked = lx_cur()->blocked;
+    lx_px_clone(t, lx_cur());
     rt->guest = t;
     lx_mutex_lock(&lx_big);
     t->tid = lx.next_tid++;

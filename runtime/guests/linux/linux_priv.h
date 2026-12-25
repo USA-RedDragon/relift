@@ -11,6 +11,7 @@
 #include "linux.h"
 #include "hostio.h"
 #include "lxsync.h"
+#include "sys_proc.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -113,6 +114,8 @@ typedef struct lx_thread {
     uint64_t clear_child_tid;
     /** @brief The wake handle blocking waits of this thread take (hio_waker_*). */
     void *waker;
+    /** @brief Credentials, nice value and robust list (sys_*.c). */
+    lx_px px;
     /** @brief The next thread. */
     struct lx_thread *next;
 } lx_thread;

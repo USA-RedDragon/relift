@@ -38,3 +38,5 @@ syscalls-mips-n32	n/a	6152 6167 6170 6171 6173 6174 6175 6176 6177 6193 6206 624
 syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 5236 5277	the kernel returns ENOSYS for this number at all times
 syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
+syscalls-x86_64	partial	141	keeps one process-wide nice value; no per-thread or per-user targets
+syscalls-i386	partial	97	keeps one process-wide nice value; no per-thread or per-user targets

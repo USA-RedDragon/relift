@@ -8,6 +8,7 @@
  * only through x64.h (the CPU layer).
  */
 #include "abi_x64.h"
+#include "sys_proc.h"
 #include "arch.h"
 #include "gorder.h"
 #include "compat.h"
@@ -785,6 +786,26 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_eventfd2;
         b[1] = 0;
         break;
+    case X64_setuid: id = NR_setuid; break;
+    case X64_setgid: id = NR_setgid; break;
+    case X64_setreuid: id = NR_setreuid; break;
+    case X64_setregid: id = NR_setregid; break;
+    case X64_setresuid: id = NR_setresuid; break;
+    case X64_setresgid: id = NR_setresgid; break;
+    case X64_getgroups: id = NR_getgroups; break;
+    case X64_setgroups: id = NR_setgroups; break;
+    case X64_capget: id = NR_capget; break;
+    case X64_capset: id = NR_capset; break;
+    case X64_setpgid: id = NR_setpgid; break;
+    case X64_getpgrp:
+        id = NR_getpgid;
+        b[0] = 0;
+        break;
+    case X64_setsid: id = NR_setsid; break;
+    case X64_getpgid: id = NR_getpgid; break;
+    case X64_getsid: id = NR_getsid; break;
+    case X64_getpriority: id = NR_getpriority; break;
+    case X64_setpriority: id = NR_setpriority; break;
     default: break;
     }
     /* coverage:end */
