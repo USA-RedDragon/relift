@@ -1,0 +1,27 @@
+[package]
+name = "relift-orbis"
+description = "The PlayStation 4 and PlayStation 5 guest: a decrypted Sony ELF (eboot or PRX, plain or in a fake SELF) as a program image (loaded segments, relocations applied, entry, init and fini arrays, exports, unwind table, system library imports by NID) lifted over the x86-64 frontend into C"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-x86 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-objfile = { workspace = true }
+relift-orbis-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

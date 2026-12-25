@@ -1,0 +1,15 @@
+//! The PlayStation 4 guest (and, through its profile, the PlayStation 5):
+//! a decrypted Sony ELF as a program image and its code lifted into C over
+//! the x86-64 frontend for the console's CPU.
+//!
+//! - [`program`]: the file as a module (loaded segments with relocations
+//!   applied, discovery roots, landing pads) and its system library imports
+//!   by NID.
+//! - [`lift`]: discovery and emission, with a structured report of what did
+//!   not lift and which computed transfers go to which import.
+
+pub mod lift;
+pub mod program;
+
+pub use lift::{Discovered, Lifted, Unlifted, discover, frontend, lift};
+pub use program::{Import, LOAD_BASE, Program, ProgramError};

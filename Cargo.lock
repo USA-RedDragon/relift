@@ -3455,6 +3455,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-orbis"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cpu-x86",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-objfile",
+ "relift-orbis-formats",
+]
+
+[[package]]
 name = "relift-orbis-formats"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,117 @@
+use relift_orbis::{LOAD_BASE, Program, discover, lift};
+use relift_orbis_formats::elf::ET_SCE_DYNEXEC;
+use relift_orbis_formats::nid::nid;
+use relift_orbis_formats::synth::{self, BASE, ExportSpec, ImportSpec, Spec};
+
+fn spec() -> Spec {
+    let mut code = vec![0xCC; 0x40];
+    code[0..5].copy_from_slice(&[0xE8, 0x0B, 0x00, 0x00, 0x00]);
+    code[5] = 0xC3;
+    let disp = (0x40i32 - (0x10 + 6)).to_le_bytes();
+    code[0x10..0x12].copy_from_slice(&[0xFF, 0x25]);
+    code[0x12..0x16].copy_from_slice(&disp);
+    code[0x20..0x23].copy_from_slice(&[0x31, 0xC0, 0xC3]);
+    code[0x30..0x35].copy_from_slice(&[0xC5, 0xF5, 0xFE, 0xC2, 0xC3]);
+    Spec {
+        e_type: ET_SCE_DYNEXEC,
+        code,
+        entry: 0,
+        imports: vec![ImportSpec {
+            library: "libkernel".into(),
+            library_id: 1,
+            module: "libkernel".into(),
+            module_id: 1,
+            funcs: vec!["sceKernelUsleep".into()],
+        }],
+        exports: vec![ExportSpec {
+            library: "synthetic".into(),
+            library_id: 0,
+            funcs: vec![("zero".into(), 0x20), ("wide".into(), 0x30)],
+        }],
+        ..Spec::default()
+    }
+}
+
+fn at(off: u64) -> u64 {
+    LOAD_BASE + BASE + off
+}
+
+fn program() -> Program {
+    Program::parse(&synth::build(&spec())).expect("program")
+}
+
+#[test]
+fn entry_exports_and_plt_calls_are_found() {
+    let p = program();
+    assert_eq!(p.entry(), at(0));
+    assert_eq!(p.imports.len(), 1);
+    assert_eq!(p.imports[0].slot, at(0x40));
+    assert_eq!(p.imports[0].nid.nid, nid("sceKernelUsleep"));
+    assert_eq!(p.imports[0].library.as_deref(), Some("libkernel"));
+    let d = discover(&p);
+    for f in [0, 0x10, 0x20, 0x30] {
+        assert!(d.analysis.functions.contains_key(&at(f)), "{f:#x}");
+    }
+    let call = d.library_calls.get(&at(0x10)).expect("PLT call");
+    assert_eq!(call.nid.nid, nid("sceKernelUsleep"));
+    assert!(d.unresolved.is_empty(), "{:x?}", d.unresolved);
+}
+
+#[test]
+fn instructions_jaguar_lacks_are_reported() {
+    let d = discover(&program());
+    assert_eq!(d.unlifted.len(), 1, "{:?}", d.unlifted);
+    assert_eq!(d.unlifted[0].at, at(0x30));
+    assert_eq!(d.unlifted[0].raw >> 32, 0xC5F5_FEC2);
+}
+
+#[test]
+fn a_fake_self_gives_the_same_program() {
+    let s = synth::fake_self(&synth::build(&spec()), 0x3800_0000_0000_0011, 0);
+    let a = Program::parse(&s).expect("program from fake SELF");
+    let b = program();
+    assert_eq!(a.image, b.image);
+    assert_eq!(a.imports, b.imports);
+}
+
+#[test]
+fn lifting_emits_c() {
+    let l = lift(&program());
+    assert_eq!(l.found.instructions, 5);
+    assert!(!l.output.files.is_empty());
+}
+
+#[test]
+fn a_non_code_entry_is_refused() {
+    let mut s = spec();
+    s.entry = 0x1000;
+    assert!(Program::parse(&synth::build(&s)).is_err());
+}
+
+#[test]
+fn local_sample_is_found_completely() {
+    let Some(path) = std::env::var_os("RELIFT_ORBIS_SAMPLE") else {
+        return;
+    };
+    let p = Program::parse(&std::fs::read(&path).expect("sample")).expect("program");
+    let d = discover(&p);
+    println!(
+        "functions {} instructions {} imports {} library calls {} pointers {} dropped {} unlifted {} unresolved {}",
+        d.analysis.functions.len(),
+        d.instructions,
+        p.imports.len(),
+        d.library_calls.len(),
+        d.pointers,
+        d.data_entries,
+        d.unlifted.len(),
+        d.unresolved.len()
+    );
+    for u in d.unlifted.iter().take(20) {
+        println!("unlifted {:#x} {:016x} {}", u.at, u.raw, u.message);
+    }
+    for u in d.unresolved.iter().take(20) {
+        println!("unresolved {u:#x}");
+    }
+    assert!(d.instructions > 0);
+    assert!(d.unlifted.is_empty());
+}

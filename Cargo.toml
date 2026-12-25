@@ -67,6 +67,7 @@ relift-wasm-formats = { path = "guests/wasm/formats" }
 relift-wiiu-formats = { path = "guests/wiiu/formats" }
 relift-ps3 = { path = "guests/ps3/guest" }
 relift-ps3-formats = { path = "guests/ps3/formats" }
+relift-orbis-formats = { path = "guests/orbis/formats" }
 relift-3ds = { path = "guests/3ds/guest" }
 relift-3ds-analyze = { path = "guests/3ds/analyze" }
 relift-3ds-formats = { path = "guests/3ds/formats" }
