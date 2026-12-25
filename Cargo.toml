@@ -96,6 +96,7 @@ relift-ps1-stage = { path = "guests/ps1/stage" }
 relift-a2600-formats = { path = "guests/a2600/formats" }
 relift-intv-formats = { path = "guests/intv/formats" }
 relift-atarist-formats = { path = "guests/atarist/formats" }
+relift-atarist-analyze = { path = "guests/atarist/analyze" }
 relift-a5200-formats = { path = "guests/a5200/formats" }
 relift-a7800-formats = { path = "guests/a7800/formats" }
 relift-c64-formats = { path = "guests/c64/formats" }

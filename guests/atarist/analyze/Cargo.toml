@@ -1,0 +1,24 @@
+[package]
+name = "relift-atarist-analyze"
+description = "Build-time Atari ST code discovery: 68000 functions and blocks of GEMDOS executables, executable boot sectors and the AUTO programs of a FAT12 volume over the shared discovery, the vectors and handlers the code installs, the system calls it makes, and code that only a concrete run can reach"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-atarist-formats = { workspace = true }
+relift-cpu-m68k = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

@@ -140,6 +140,7 @@ const STANDALONE: &[&str] = &[
     "relift-intv-formats",
     "relift-intv-tools",
     "relift-atarist-formats",
+    "relift-atarist-analyze",
     "relift-atarist-tools",
     "relift-a5200-formats",
     "relift-a5200-tools",
@@ -1115,10 +1116,24 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-atarist-analyze",
+        why: "build-time Atari ST code discovery: 68000 functions and blocks of GEMDOS executables, executable boot sectors and AUTO programs over the shared discovery, the vectors and handlers the code installs, the system calls it makes, and the places that need a concrete run",
+        normal: &[
+            "relift-analyze",
+            "relift-atarist-formats",
+            "relift-cpu-m68k",
+            "relift-guest",
+            "relift-ir",
+        ],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-atarist-tools",
         why: "`relift-atarist`: `info` describes a FAT12 volume, executable, cartridge or TOS ROM as text or JSON, `files` lists a volume, `extract` copies a file out",
         normal: &[
             "clap",
+            "relift-atarist-analyze",
             "relift-atarist-formats",
             "relift-cache",
             "serde_json",

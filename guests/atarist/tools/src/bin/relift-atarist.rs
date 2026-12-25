@@ -58,6 +58,17 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Discover the 68000 code of a program or volume and report its functions.
+    Functions {
+        /// The program or volume, or - for stdin.
+        file: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+        /// The address of the base page a program loads at.
+        #[arg(long, default_value_t = 0x1_0000)]
+        basepage: u32,
+    },
     /// Write one file of a FAT12 volume to stdout or to `--out`.
     Extract {
         /// The volume.
@@ -121,6 +132,26 @@ fn main() -> ExitCode {
                 Ok(())
             }
         }),
+        Command::Functions {
+            file,
+            json,
+            basepage,
+        } => {
+            let b = input(&file)?;
+            let config = relift_atarist_analyze::Config {
+                basepage,
+                boot_base: basepage,
+                ..relift_atarist_analyze::Config::default()
+            };
+            let r = relift_atarist_analyze::analyze(&b, config)
+                .map_err(|e| format!("{}: {e}", file.display()))?;
+            if json {
+                print_json(&functions_json(&r))
+            } else {
+                print_functions(&r);
+                Ok(())
+            }
+        }
         Command::Extract { file, path, out } => {
             let bytes = with_fat(&file, |fs| Ok(fs.read(&path)?))?;
             match out {
@@ -210,6 +241,109 @@ fn print_text(v: &Value) {
                 }
                 other => println!("{k}: {other}"),
             }
+        }
+    }
+}
+
+fn hex(v: u32) -> String {
+    format!("{v:#08x}")
+}
+
+fn functions_json(r: &relift_atarist_analyze::Report) -> Value {
+    let units: Vec<Value> = r
+        .units
+        .iter()
+        .map(|u| {
+            json!({
+                "name": u.name,
+                "kind": u.kind.name(),
+                "base": hex(u.base),
+                "entry": hex(u.entry),
+                "text_bytes": u.text_len,
+                "covered_bytes": u.covered,
+                "instructions": u.instructions.len(),
+                "blocks": u.blocks.len(),
+                "rounds": u.rounds,
+                "functions": u.functions.iter().map(|f| json!({
+                    "entry": hex(f.entry),
+                    "how": f.how,
+                    "instructions": f.instructions,
+                    "bytes": f.bytes,
+                })).collect::<Vec<_>>(),
+                "unresolved": u.open.iter().map(|o| json!({
+                    "pc": hex(o.pc),
+                    "kind": o.kind,
+                    "why": o.why,
+                })).collect::<Vec<_>>(),
+                "os_calls": u.os_calls.iter().map(|c| json!({
+                    "trap": c.trap,
+                    "function": c.function,
+                    "sites": c.sites.iter().map(|s| hex(*s)).collect::<Vec<_>>(),
+                })).collect::<Vec<_>>(),
+                "installs": u.installs.iter().map(|i| json!({
+                    "site": hex(i.site),
+                    "slot": i.slot.map(relift_atarist_analyze::slot_name),
+                    "handler": hex(i.handler),
+                    "via": i.via,
+                })).collect::<Vec<_>>(),
+                "needs_concrete_run": u.findings.iter().map(|f| json!({
+                    "site": hex(f.site),
+                    "what": f.what,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    json!({ "units": units })
+}
+
+fn print_functions(r: &relift_atarist_analyze::Report) {
+    for u in &r.units {
+        println!(
+            "{} ({}) base {} entry {}",
+            u.name,
+            u.kind.name(),
+            hex(u.base),
+            hex(u.entry)
+        );
+        println!(
+            "  {} functions, {} blocks, {} instructions, {} of {} text bytes ({:.1}%)",
+            u.functions.len(),
+            u.blocks.len(),
+            u.instructions.len(),
+            u.covered,
+            u.text_len,
+            u.coverage() * 100.0
+        );
+        for f in &u.functions {
+            println!(
+                "  {} {:<16} {:>5} insns {:>6} bytes",
+                hex(f.entry),
+                f.how,
+                f.instructions,
+                f.bytes
+            );
+        }
+        for o in &u.open {
+            println!("  unresolved {} at {}: {}", o.kind, hex(o.pc), o.why);
+        }
+        for c in &u.os_calls {
+            let n = c.function.map_or("?".to_string(), |f| format!("{f:#x}"));
+            println!("  trap #{} function {n}: {} sites", c.trap, c.sites.len());
+        }
+        for i in &u.installs {
+            let s = i
+                .slot
+                .map_or("?".to_string(), relift_atarist_analyze::slot_name);
+            println!(
+                "  installs {} at {} by {} at {}",
+                hex(i.handler),
+                s,
+                i.via,
+                hex(i.site)
+            );
+        }
+        for f in &u.findings {
+            println!("  needs a concrete run at {}: {}", hex(f.site), f.what);
         }
     }
 }

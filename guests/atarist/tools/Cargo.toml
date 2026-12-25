@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 clap = { workspace = true }
+relift-atarist-analyze = { workspace = true }
 relift-cache = { workspace = true }
 relift-atarist-formats = { workspace = true }
 serde_json = { workspace = true }

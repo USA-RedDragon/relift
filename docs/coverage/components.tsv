@@ -110,6 +110,7 @@ guests/amiga/formats	amiga	Disks, files and ROMs
 guests/amiga/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
 guests/android/formats	android	Native ABIs	
+guests/atarist/analyze	-		function discovery tool for lifting, no platform part
 guests/atarist/formats	atarist	Boot, file system and program formats	
 guests/atarist/tools	-		command line tool over the formats crate
 guests/dreamcast/formats	-		disc and boot readers: GDI, CUE, CHD, ISO 9660, IP.BIN and ELF; no spec table measures them

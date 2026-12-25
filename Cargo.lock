@@ -2229,6 +2229,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-atarist-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-atarist-formats",
+ "relift-cpu-m68k",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-atarist-formats"
 version = "0.0.0"
 
@@ -2237,6 +2248,7 @@ name = "relift-atarist-tools"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "relift-atarist-analyze",
  "relift-atarist-formats",
  "relift-cache",
  "relift-proc",

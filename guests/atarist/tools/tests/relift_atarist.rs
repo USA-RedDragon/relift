@@ -104,3 +104,30 @@ fn bad_input_is_one_line_on_stderr() {
     let out = tool(&d, &["info", path(&f), "--kind", "prg"]);
     assert_eq!(out.status.code(), Some(1));
 }
+
+#[test]
+fn functions_reports_a_program_and_a_volume() {
+    let d = dir("atarist-functions");
+    let text: Vec<u8> = [0x7001u16, 0x6104, 0x6004, 0x4E71, 0x4E75, 0x4E75]
+        .iter()
+        .flat_map(|w| w.to_be_bytes())
+        .collect();
+    let p = put(&d, "p.prg", &program(&text, &[], 0, &[]));
+    let v: serde_json::Value =
+        serde_json::from_slice(&ok(&tool(&d, &["functions", path(&p), "--json"])).stdout)
+            .expect("JSON output");
+    let u = &v["units"][0];
+    assert_eq!(u["functions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(u["covered_bytes"], 10);
+    assert_eq!(u["text_bytes"], 12);
+    let t = String::from_utf8_lossy(&ok(&tool(&d, &["functions", path(&p)])).stdout).into_owned();
+    assert!(t.contains("2 functions"), "{t}");
+    let f = put(&d, "d.st", &disk());
+    let v: serde_json::Value =
+        serde_json::from_slice(&ok(&tool(&d, &["functions", path(&f), "--json"])).stdout)
+            .expect("JSON output");
+    assert_eq!(v["units"].as_array().map(Vec::len), Some(2));
+    assert_eq!(v["units"][0]["kind"], "boot sector");
+    let out = tool(&d, &["functions", path(&put(&d, "e.st", &[]))]);
+    assert_eq!(out.status.code(), Some(1));
+}
