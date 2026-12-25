@@ -326,6 +326,8 @@ void jobj_free(rl_j_ref r);
 uint32_t jobj_object_size(rl_j_ref r);
 /** @brief Size of an array of length n of class cls, alignment included; UINT64_MAX when it overflows. */
 uint64_t jobj_array_bytes(const rl_j_class *cls, uint64_t n);
+/** @brief The allocation size of an RL_J_STRING_INLINE String whose count field is count_field. */
+uint64_t jobj_inline_string_bytes(uint32_t count_field);
 
 /** @brief Whether r is the start of an allocated object (bounds and alignment checked). */
 bool jobj_is_object(rl_j_ref r);

@@ -1035,6 +1035,135 @@ TEST(jobj_string_offset_and_count_fields)
     CHECK_EQ(rl_j_string_intern(e, str(e, "cde")), rl_j_string_intern(e, s));
 }
 
+static int set_layout(uint32_t layout)
+{
+    make_prog();
+    lib.string_layout = layout;
+    if (layout == RL_J_STRING_BYTES_CODER) {
+        lib.string_value = 8;
+        lib.string_offset = 0;
+        lib.string_count = 0;
+        lib.string_coder = 12;
+        lib.string_hash = 16;
+    } else if (layout == RL_J_STRING_INLINE) {
+        lib.string_value = 0;
+        lib.string_offset = 0;
+        lib.string_count = 8;
+        lib.string_hash = 12;
+        lib.string_data = 16;
+        cls[C_STRING].flags &= ~(uint32_t)RL_J_CLASS_REFS;
+        cls[C_STRING].ref_count = 0;
+        cls[C_STRING].size = 16;
+    }
+    rl_j_config c = config(1u << 20);
+    return rl_core_init(&test_guest, &test_cpu) != 0 ? -1 : rl_j_init(&prog, &c);
+}
+
+static rl_j_env *boot_layout(uint32_t layout) { return set_layout(layout) == 0 ? rl_j_main_env() : NULL; }
+
+static void check_layout(uint32_t layout)
+{
+    rl_j_env *e = boot_layout(layout);
+    CHECK(e != NULL);
+    bool compact = layout != RL_J_STRING_CHARS;
+    static const uint16_t lat[] = { 'h', 0xE9, 'l', 'l', 'o' };
+    static const uint16_t wide[] = { 'h', 0x20AC, 0xD83D, 0xDE00 };
+    rl_j_ref a = hold(rl_j_string_utf16(e, lat, 5));
+    rl_j_ref b = hold(rl_j_string_utf16(e, wide, 4));
+    CHECK(a != 0 && b != 0);
+    CHECK_EQ(rl_j_string_length(a), 5);
+    CHECK_EQ(rl_j_string_length(b), 4);
+    CHECK_EQ(rl_j_string_char_at(a, 1), 0xE9);
+    CHECK_EQ(rl_j_string_char_at(b, 3), 0xDE00);
+    CHECK(rl_j_string_latin1(a) == compact);
+    CHECK(!rl_j_string_latin1(b));
+    uint16_t got[5] = { 0 };
+    rl_j_string_copy(a, 2, 3, got);
+    CHECK(got[0] == 'l' && got[1] == 'l' && got[2] == 'o');
+    rl_j_string_copy(b, 0, 4, got);
+    CHECK(memcmp(got, wide, sizeof wide) == 0);
+    uint32_t n;
+    const uint16_t *c = rl_j_string_chars(a, &n);
+    CHECK_EQ(n, 5);
+    CHECK(compact ? c == NULL : (c != NULL && memcmp(c, lat, sizeof lat) == 0));
+    c = rl_j_string_chars(b, &n);
+    CHECK_EQ(n, 4);
+    CHECK(c != NULL && memcmp(c, wide, sizeof wide) == 0);
+    if (layout == RL_J_STRING_BYTES_CODER) {
+        CHECK_EQ(jobj_g.base[a + 12], 0);
+        CHECK_EQ(jobj_g.base[b + 12], 1);
+        CHECK_EQ(rl_j_array_length(e, jobj_get32(a, 8)), 5);
+        CHECK_EQ(rl_j_array_length(e, jobj_get32(b, 8)), 8);
+    }
+    if (layout == RL_J_STRING_INLINE) {
+        CHECK_EQ(jobj_get32(a, 8), 5u << 1);
+        CHECK_EQ(jobj_get32(b, 8), 4u << 1 | 1u);
+        CHECK_EQ(jobj_object_size(a), 24);
+        CHECK_EQ(jobj_object_size(b), 24);
+        CHECK_EQ(jobj_get32(rl_j_string_utf16(e, lat, 0), 8), 0);
+    }
+    char buf[32];
+    size_t len = rl_j_string_mutf8_into(b, buf, sizeof buf);
+    rl_j_ref back = rl_j_string_mutf8(e, buf, (uint32_t)len);
+    CHECK_EQ(rl_j_string_length(back), 4);
+    rl_j_string_copy(back, 0, 4, got);
+    CHECK(memcmp(got, wide, sizeof wide) == 0);
+    rl_j_ref hello = str(e, "hello");
+    uint16_t h5[5];
+    rl_j_string_copy(hello, 0, 5, h5);
+    CHECK_EQ(jobj_string_hash(h5, 5), 99162322);
+    CHECK(rl_j_string_latin1(hello) == compact);
+    rl_j_ref k0 = rl_j_string(e, 0);
+    CHECK_EQ(rl_j_string(e, 3), k0);
+    CHECK_EQ(rl_j_string_intern(e, hello), k0);
+    CHECK_EQ(rl_j_string_intern(e, str(e, "h\xc3\xa9llo")), rl_j_string_intern(e, a));
+    CHECK_EQ(rl_j_string_length(rl_j_string(e, 4)), 2);
+    CHECK_EQ(rl_j_string_char_at(rl_j_string(e, 4), 1), 0x20AC);
+    held_n = 0;
+}
+
+TEST(jobj_string_layout_chars) { check_layout(RL_J_STRING_CHARS); }
+
+TEST(jobj_string_layout_bytes_coder) { check_layout(RL_J_STRING_BYTES_CODER); }
+
+TEST(jobj_string_layout_inline) { check_layout(RL_J_STRING_INLINE); }
+
+TEST(jobj_string_layout_inline_strings_are_collected)
+{
+    held_n = 0;
+    rl_j_env *e = boot_layout(RL_J_STRING_INLINE);
+    CHECK(e != NULL);
+    rl_j_gc(e);
+    uint64_t f0 = rl_j_heap_free();
+    char text[48];
+    memset(text, 'x', 40);
+    text[40] = 0;
+    for (int i = 0; i < 100; i++)
+        CHECK(str(e, text) != 0);
+    rl_j_ref keep = hold(str(e, "kept \xe2\x82\xac"));
+    CHECK(f0 - rl_j_heap_free() >= 100 * 56);
+    rl_j_gc(e);
+    CHECK_EQ(f0 - rl_j_heap_free(), jobj_object_size(keep));
+    CHECK_EQ(jobj_object_size(keep), 32);
+    CHECK_EQ(rl_j_string_length(keep), 6);
+    CHECK_EQ(rl_j_string_char_at(keep, 5), 0x20AC);
+    held_n = 0;
+}
+
+TEST(jobj_string_layout_needs_its_offsets)
+{
+    CHECK(set_layout(7) != 0);
+    make_prog();
+    lib.string_layout = RL_J_STRING_INLINE;
+    lib.string_data = 0;
+    rl_j_config c = config(1u << 20);
+    CHECK(rl_core_init(&test_guest, &test_cpu) != 0 || rl_j_init(&prog, &c) != 0);
+    make_prog();
+    lib.string_layout = RL_J_STRING_BYTES_CODER;
+    lib.string_coder = 0;
+    CHECK(rl_core_init(&test_guest, &test_cpu) != 0 || rl_j_init(&prog, &c) != 0);
+}
+
 TEST(jobj_array_new_and_multi)
 {
     rl_j_env *e = boot();

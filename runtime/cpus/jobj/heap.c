@@ -97,7 +97,16 @@ static bool library_complete(const rl_j_library *l)
     for (size_t i = 0; i < sizeof need / sizeof need[0]; i++)
         if (!need[i])
             return false;
-    return l->string_value != 0;
+    switch (l->string_layout) {
+    case RL_J_STRING_CHARS:
+        return l->string_value != 0;
+    case RL_J_STRING_BYTES_CODER:
+        return l->string_value != 0 && l->string_coder != 0;
+    case RL_J_STRING_INLINE:
+        return l->string_count != 0 && l->string_data >= RL_J_HEADER;
+    default:
+        return false;
+    }
 }
 
 int rl_j_init(const rl_j_program *p, const rl_j_config *cfg)
@@ -232,6 +241,8 @@ uint32_t jobj_object_size(rl_j_ref r)
     const rl_j_class *c = rl_j_class_of(r);
     if (c->flags & RL_J_CLASS_ARRAY)
         return (uint32_t)jobj_array_bytes(c, jobj_get32(r, RL_J_ARRAY_LENGTH));
+    if (c == jobj_g.lib->string && jobj_g.lib->string_layout == RL_J_STRING_INLINE)
+        return (uint32_t)jobj_inline_string_bytes(jobj_get32(r, jobj_g.lib->string_count));
     return (c->size + JOBJ_ALIGN - 1) & ~(JOBJ_ALIGN - 1);
 }
 
