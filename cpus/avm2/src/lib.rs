@@ -9,16 +9,22 @@
 //! lift a register window: slot `i < num_locals` is local `i`, and stack
 //! depth `d` is slot `num_locals + d`.
 //!
-//! The decoder is kept apart from the lifter so a Sail model of AVM2 can
-//! replace it later.
+//! [`decode`] decodes one instruction through the templates generated from
+//! our Sail model `cpus/avm2/sail/avm2.sail` (`cpus/avm2/gen`); the
+//! verifier still reads code with the `swf` crate, and the two agree on
+//! every instruction of the corpus (`tests/decode.rs`).
 
+mod decode;
 mod effect;
 mod error;
+pub mod lift;
 mod module;
 mod verify;
 
+pub use decode::{DecodeError, Insn, Operand, decode};
 pub use effect::{Effect, ScopeEffect, can_throw, effect, is_terminator};
 pub use error::{Pool, ReadError, Refusal, VerifyError};
+pub use lift::{Group, has_template};
 pub use module::Module;
 pub use swf::avm2::types::Op;
 pub use verify::{Block, Edge, EdgeKind, Handler, Instruction, Verified, verify};

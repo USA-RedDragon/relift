@@ -2183,7 +2183,16 @@ dependencies = [
 name = "relift-cpu-avm2"
 version = "0.0.0"
 dependencies = [
+ "relift-ir",
  "swf",
+]
+
+[[package]]
+name = "relift-cpu-avm2-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-avm2",
+ "relift-sail",
 ]
 
 [[package]]
