@@ -8,7 +8,8 @@ pub(crate) const SET_MAX: usize = 256;
 const PAIRS_MAX: usize = 4096;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum Abs {
+/// An abstract value: a known constant, a small set, any value, or none (unreachable).
+pub enum Abs {
     K(u32),
     S(Rc<[u32]>),
     T,
@@ -16,7 +17,8 @@ pub(crate) enum Abs {
 }
 
 impl Abs {
-    pub(crate) fn of(mut v: Vec<u32>) -> Abs {
+    /// The value that is exactly one of `v`.
+    pub fn of(mut v: Vec<u32>) -> Abs {
         v.sort_unstable();
         v.dedup();
         match v.len() {
@@ -36,7 +38,8 @@ impl Abs {
         }
     }
 
-    pub(crate) fn k(&self) -> Option<u32> {
+    /// The constant, when known.
+    pub fn k(&self) -> Option<u32> {
         match self {
             Abs::K(k) => Some(*k),
             _ => None,

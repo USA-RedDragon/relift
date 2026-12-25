@@ -3,14 +3,99 @@ use relift_sms_formats::{MapperKind, banks::mirrored_offset};
 use crate::state::{Mem, State};
 use crate::val::Abs;
 
+/// What a CPU address shows on a path.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Byte {
+pub enum Byte {
+    /// The byte at this offset of the ROM image.
     Rom(u32),
+    /// This RAM cell.
     Ram(u16),
+    /// The byte at this offset of the BIOS.
     Bios(u16),
+    /// The byte at this offset of an MSX cartridge.
     Cart(u32),
+    /// A constant (open bus, a mapper's read-back).
     Value(u8),
+    /// Not known: a bank register or a slot is not.
     Unknown,
+}
+
+/// The machine around the CPU as the discovery sees it: what each address
+/// shows given the mapper registers of a path, and which stores and port
+/// writes set those registers.
+pub trait Machine {
+    /// What `addr` shows in `st`.
+    fn locate(&self, st: &State, addr: u16) -> Byte;
+    /// The byte at `off` of the ROM image ([`Byte::Rom`]).
+    fn rom_byte(&self, off: u32) -> u8;
+    /// The byte at `off` of a cartridge ([`Byte::Cart`]).
+    fn cart_byte(&self, _off: u32) -> u8 {
+        0xFF
+    }
+    /// The byte at `off` of the BIOS ([`Byte::Bios`]).
+    fn bios_byte(&self, _off: u16) -> u8 {
+        0xFF
+    }
+    /// The mapper register a store to `addr` sets.
+    fn mapper_write(&self, _st: &State, _addr: u16) -> Option<MapperReg> {
+        None
+    }
+    /// The mapper register an OUT or IN of `port` reaches.
+    fn port_reg(&self, _port: u8) -> Option<MapperReg> {
+        None
+    }
+    /// The bank a read of `addr` selects at 0xC000.
+    fn read_select(&self, _addr: u16) -> Option<u32> {
+        None
+    }
+    /// The banks at power on.
+    fn power_on(&self) -> [u32; 4];
+    /// The control register at power on.
+    fn power_ctl(&self) -> u32 {
+        0
+    }
+    /// The RAM layout.
+    fn mem(&self) -> Mem;
+    /// Whether this is the MSX1 (shorter runs, forks over RAM code bytes).
+    fn is_msx(&self) -> bool {
+        false
+    }
+}
+
+impl Machine for Image<'_> {
+    fn locate(&self, st: &State, addr: u16) -> Byte {
+        Image::locate(self, st, addr)
+    }
+    fn rom_byte(&self, off: u32) -> u8 {
+        Image::rom_byte(self, off)
+    }
+    fn cart_byte(&self, off: u32) -> u8 {
+        Image::cart_byte(self, off)
+    }
+    fn bios_byte(&self, off: u16) -> u8 {
+        Image::bios_byte(self, off)
+    }
+    fn mapper_write(&self, st: &State, addr: u16) -> Option<MapperReg> {
+        Image::mapper_write(self, st, addr)
+    }
+    fn port_reg(&self, port: u8) -> Option<MapperReg> {
+        (self.is_msx() && port == 0xA8).then_some(MapperReg::Control)
+    }
+    fn read_select(&self, addr: u16) -> Option<u32> {
+        Image::read_select(self, addr)
+    }
+    fn power_on(&self) -> [u32; 4] {
+        Image::power_on(self)
+    }
+    fn power_ctl(&self) -> u32 {
+        Image::power_ctl(self)
+    }
+    fn mem(&self) -> Mem {
+        Image::mem(self)
+    }
+    fn is_msx(&self) -> bool {
+        Image::is_msx(self)
+    }
 }
 
 pub(crate) struct Image<'a> {
@@ -337,9 +422,12 @@ fn msx_base_page(rom: &[u8]) -> u16 {
     if n > 0 && n == high { 2 } else { 1 }
 }
 
+/// A mapper register a store or port write sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MapperReg {
+pub enum MapperReg {
+    /// The bank of CPU slot `n` (`State::banks`).
     Bank(usize),
+    /// The control register (`State::ctl`).
     Control,
 }
 

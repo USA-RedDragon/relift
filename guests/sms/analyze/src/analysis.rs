@@ -6,7 +6,7 @@ use relift_ir::{Block, Flow, IoMap, dce, simplify};
 use relift_sms_formats::MapperKind;
 
 use crate::eval::{self, Done, Exit, Facts, Need, Src, force, read_cell};
-use crate::image::{Byte, Image};
+use crate::image::{Byte, Image, Machine};
 use crate::report::{CodeSrc, Loc, Report, UnresolvedKind};
 use crate::state::{Frame, Key, State, TAG_LIFE};
 
@@ -91,16 +91,27 @@ pub fn analyze(rom: &[u8], config: Config) -> Report {
 /// discovery starts at its reset vector.
 #[must_use]
 pub fn analyze_with_bios(rom: &[u8], bios: &[u8], config: Config) -> Report {
-    let img = match config.console {
-        Console::Cv => Image::colecovision(rom, config.mapper, bios),
-        Console::Msx1 => Image::msx1(rom, config.mapper, bios),
-        Console::Sega => Image::new(rom, config.mapper),
+    let img: Box<dyn Machine + '_> = match config.console {
+        Console::Cv => Box::new(Image::colecovision(rom, config.mapper, bios)),
+        Console::Msx1 => Box::new(Image::msx1(rom, config.mapper, bios)),
+        Console::Sega => Box::new(Image::new(rom, config.mapper)),
     };
     let mut d = Driver::with_image(img, config);
     match config.console {
         Console::Cv | Console::Msx1 => d.insert(d.reset()),
         Console::Sega => d.work.push_back(Work::Path(d.reset())),
     }
+    d.run();
+    d.report.stats.keys = d.keys.len();
+    d.report
+}
+
+/// Discovery of the code of `machine` from reset, with the interrupt entries
+/// of `config` (its `mapper` and `console` are not used).
+#[must_use]
+pub fn analyze_machine<'a>(machine: Box<dyn Machine + 'a>, config: Config) -> Report {
+    let mut d = Driver::with_image(machine, config);
+    d.work.push_back(Work::Path(d.reset()));
     d.run();
     d.report.stats.keys = d.keys.len();
     d.report
@@ -141,7 +152,7 @@ struct Trail {
 }
 
 struct Driver<'a> {
-    img: Image<'a>,
+    img: Box<dyn Machine + 'a>,
     config: Config,
     opts: Options,
     lifted: HashMap<(u64, [u8; 4]), Option<LiftedInsn>>,
@@ -159,7 +170,7 @@ struct Driver<'a> {
 impl<'a> Driver<'a> {
     #[cfg(test)]
     fn new(rom: &'a [u8], config: Config) -> Driver<'a> {
-        Driver::with_image(Image::new(rom, config.mapper), config)
+        Driver::with_image(Box::new(Image::new(rom, config.mapper)), config)
     }
 
     fn run_visits(&self) -> u16 {
@@ -174,7 +185,7 @@ impl<'a> Driver<'a> {
         State::reset_in(self.img.power_on(), self.img.power_ctl(), self.img.mem())
     }
 
-    fn with_image(img: Image<'a>, config: Config) -> Driver<'a> {
+    fn with_image(img: Box<dyn Machine + 'a>, config: Config) -> Driver<'a> {
         Driver {
             img,
             config,
@@ -521,7 +532,7 @@ impl<'a> Driver<'a> {
             return;
         };
         let start = st.key();
-        match eval::run(&self.img, &self.facts, &block, &st) {
+        match eval::run(&*self.img, &self.facts, &block, &st) {
             Ok(d) => {
                 self.record(&d, true, &start);
                 if let Exit::To(t) = d.exit {
@@ -539,7 +550,7 @@ impl<'a> Driver<'a> {
                 for s in Self::forks(&st, need) {
                     let mut s = s;
                     s.irq = true;
-                    if let Ok(d) = eval::run(&self.img, &self.facts, &block, &s)
+                    if let Ok(d) = eval::run(&*self.img, &self.facts, &block, &s)
                         && let Exit::To(t) = d.exit
                     {
                         let mut n = d.state;
@@ -664,7 +675,7 @@ impl<'a> Driver<'a> {
             }
             self.contribute(&s);
             let pre = s.clone();
-            let d = match eval::run(&self.img, &self.facts, &block, &s) {
+            let d = match eval::run(&*self.img, &self.facts, &block, &s) {
                 Ok(d) => d,
                 Err(need) => {
                     for f in Self::forks(&s, need) {
@@ -796,7 +807,7 @@ impl<'a> Driver<'a> {
             let mut s = st.clone();
             s.pc = pc;
             let start = s.key();
-            match eval::run(&self.img, &self.facts, &half, &s) {
+            match eval::run(&*self.img, &self.facts, &half, &s) {
                 Ok(d) => {
                     self.record(&d, s.irq, &start);
                     let f = d.flow;
@@ -845,9 +856,9 @@ impl<'a> Driver<'a> {
     fn run_trail(&self, t: &Trail, mut st: State) -> Option<Done> {
         let n = t.blocks.len();
         for b in &t.blocks[..n - 1] {
-            st = eval::run(&self.img, &self.facts, b, &st).ok()?.state;
+            st = eval::run(&*self.img, &self.facts, b, &st).ok()?.state;
         }
-        eval::run(&self.img, &self.facts, &t.blocks[n - 1], &st)
+        eval::run(&*self.img, &self.facts, &t.blocks[n - 1], &st)
             .ok()
             .filter(|d| !d.dead)
     }

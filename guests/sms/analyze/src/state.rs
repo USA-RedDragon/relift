@@ -5,13 +5,22 @@ use crate::val::Abs;
 
 pub(crate) const RAM: u16 = 0xC000;
 
+/// How a machine decides which addresses are RAM.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MemKind {
+    /// RAM at one fixed range.
+    Flat,
+    /// The MSX1: a page is RAM when its slot (port 0xA8) is 3.
+    Msx,
+}
+
 /// Where a console's work RAM sits and how its cells mirror.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct Mem {
+pub struct Mem {
     pub lo: u16,
     pub hi: u16,
     pub mask: u16,
-    pub msx: bool,
+    pub kind: MemKind,
 }
 
 impl Mem {
@@ -19,19 +28,19 @@ impl Mem {
         lo: RAM,
         hi: 0xFFFF,
         mask: 0x1FFF,
-        msx: false,
+        kind: MemKind::Flat,
     };
     pub(crate) const CV: Mem = Mem {
         lo: 0x6000,
         hi: 0x7FFF,
         mask: 0x3FF,
-        msx: false,
+        kind: MemKind::Flat,
     };
     pub(crate) const MSX: Mem = Mem {
         lo: 0x0000,
         hi: 0xFFFF,
         mask: 0xFFFF,
-        msx: true,
+        kind: MemKind::Msx,
     };
 
     pub(crate) fn holds(self, a: u16) -> bool {
@@ -39,7 +48,11 @@ impl Mem {
     }
 
     pub(crate) fn cell(self, a: u16) -> u16 {
-        if self.msx { a } else { RAM | (a & self.mask) }
+        if self.kind == MemKind::Msx {
+            a
+        } else {
+            RAM | (a & self.mask)
+        }
     }
 }
 
@@ -49,18 +62,20 @@ pub(crate) struct Frame {
     pub sp: u16,
 }
 
+/// The state of a path: registers, known RAM and the machine's mapper
+/// registers (`banks` by slot, `ctl`).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct State {
-    pub pc: u16,
-    pub regs: Vec<Abs>,
-    pub ram: Ram,
+pub struct State {
+    pub(crate) pc: u16,
+    pub(crate) regs: Vec<Abs>,
+    pub(crate) ram: Ram,
     pub banks: [Abs; 4],
     pub ctl: Abs,
-    pub calls: Vec<Frame>,
-    pub irq: bool,
-    pub irq_sp: Option<u16>,
-    pub tag: Option<(u16, u32)>,
-    pub tag_age: u16,
+    pub(crate) calls: Vec<Frame>,
+    pub(crate) irq: bool,
+    pub(crate) irq_sp: Option<u16>,
+    pub(crate) tag: Option<(u16, u32)>,
+    pub(crate) tag_age: u16,
     pub mem: Mem,
 }
 
@@ -74,7 +89,9 @@ impl State {
         State::reset_in([banks[0], banks[1], banks[2], 0], 0, Mem::SEGA)
     }
 
-    pub(crate) fn reset_in(banks: [u32; 4], ctl: u32, mem: Mem) -> State {
+    /// The state at reset: the mapper registers `banks` and `ctl` and the RAM layout.
+    #[must_use]
+    pub fn reset_in(banks: [u32; 4], ctl: u32, mem: Mem) -> State {
         let mut regs = vec![Abs::T; regs::DECLS.len()];
         for r in [regs::IFF1, regs::IFF2, regs::IM, regs::EIDELAY] {
             regs[r.index()] = Abs::K(0);
@@ -82,7 +99,11 @@ impl State {
         State {
             pc: 0,
             regs,
-            ram: if mem.msx { Ram::full() } else { Ram::default() },
+            ram: if mem.kind == MemKind::Flat {
+                Ram::default()
+            } else {
+                Ram::full()
+            },
             banks: banks.map(Abs::K),
             ctl: Abs::K(ctl),
             calls: Vec::new(),
@@ -106,10 +127,9 @@ impl State {
     /// Whether a byte at `a` is work RAM now: on the MSX1, when page `a`
     /// shows slot 3.
     pub(crate) fn in_ram(&self, a: u16) -> bool {
-        if self.mem.msx {
-            self.msx_slot(a) == Some(3)
-        } else {
-            self.mem.holds(a)
+        match self.mem.kind {
+            MemKind::Msx => self.msx_slot(a) == Some(3),
+            MemKind::Flat => self.mem.holds(a),
         }
     }
 

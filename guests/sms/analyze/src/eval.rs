@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use relift_cpu_z80::{PORT_IN, PORT_OUT, regs};
 use relift_ir::{BinOp, Block, Endian, Flow, Next, Op, Reg, Width};
 
-use crate::image::{Byte, Image, MapperReg};
+use crate::image::{Byte, Machine, MapperReg};
 use crate::state::State;
 use crate::val::{self, Abs};
 
@@ -139,13 +139,18 @@ pub(crate) fn read_cell(st: &State, facts: &Facts, c: u16, reads: &mut Vec<u16>)
 
 const SPLIT_MAX: usize = 1024;
 
-pub(crate) fn run(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result<Done, Need> {
+pub(crate) fn run(
+    img: &dyn Machine,
+    facts: &Facts,
+    block: &Block,
+    st: &State,
+) -> Result<Done, Need> {
     let mut budget = SPLIT_MAX;
     run_split(img, facts, block, st, &mut budget)
 }
 
 fn run_split(
-    img: &Image<'_>,
+    img: &dyn Machine,
     facts: &Facts,
     block: &Block,
     st: &State,
@@ -261,7 +266,7 @@ fn merge(a: Done, b: Done) -> Option<Done> {
     })
 }
 
-fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result<Done, Need> {
+fn run_once(img: &dyn Machine, facts: &Facts, block: &Block, st: &State) -> Result<Done, Need> {
     let mut vals: Vec<V> = Vec::with_capacity(block.insts.len());
     let mut out = st.clone();
     let mut writes: Vec<(Reg, V)> = Vec::new();
@@ -506,24 +511,31 @@ fn run_once(img: &Image<'_>, facts: &Facts, block: &Block, st: &State) -> Result
                 }
                 k(Abs::T)
             }
-            Op::Intrinsic(call) if img.is_msx() && matches!(call.name, PORT_IN | PORT_OUT) => {
+            Op::Intrinsic(call) if matches!(call.name, PORT_IN | PORT_OUT) => {
                 let port = call
                     .args
                     .first()
-                    .map(|x| val::extract(&get(x).a, 0, Width::W8));
-                let slots = port.as_ref().and_then(Abs::k) == Some(0xA8);
-                match (call.name, slots, call.args.get(1)) {
-                    (PORT_OUT, true, Some(x)) => {
+                    .map(|x| val::extract(&get(x).a, 0, Width::W8))
+                    .as_ref()
+                    .and_then(Abs::k);
+                let reg = port.and_then(|p| img.port_reg(p as u8));
+                match (call.name, reg, call.args.get(1)) {
+                    (PORT_OUT, Some(reg), Some(x)) => {
                         let x = get(x).clone();
                         if x.a.is_set()
                             && let Some(need) = fork_on(&x, &out)
                         {
                             return Err(need);
                         }
-                        out.ctl = if x.a.k().is_some() { x.a } else { Abs::T };
+                        let v = if x.a.k().is_some() { x.a } else { Abs::T };
+                        match reg {
+                            MapperReg::Bank(s) => out.banks[s] = v,
+                            MapperReg::Control => out.ctl = v,
+                        }
                         k(Abs::T)
                     }
-                    (PORT_IN, true, _) => k(out.ctl.clone()),
+                    (PORT_IN, Some(MapperReg::Control), _) => k(out.ctl.clone()),
+                    (PORT_IN, Some(MapperReg::Bank(s)), _) => k(out.banks[s].clone()),
                     _ => k(Abs::T),
                 }
             }
@@ -615,7 +627,7 @@ fn op_width(block: &Block, v: &relift_ir::Value) -> Width {
 }
 
 fn load(
-    img: &Image<'_>,
+    img: &dyn Machine,
     facts: &Facts,
     st: &State,
     a: u16,
@@ -701,7 +713,13 @@ fn word_values(facts: &Facts, lo: u16, st: &State) -> Option<Vec<u32>> {
     (out.len() <= WORD_FORK_MAX).then_some(out)
 }
 
-fn store_byte(img: &Image<'_>, st: &mut State, at: u16, v: &V, stores: &mut Vec<(u16, Abs, bool)>) {
+fn store_byte(
+    img: &dyn Machine,
+    st: &mut State,
+    at: u16,
+    v: &V,
+    stores: &mut Vec<(u16, Abs, bool)>,
+) {
     if let Some(reg) = img.mapper_write(st, at) {
         match reg {
             MapperReg::Bank(s) => st.banks[s] = v.a.clone(),
