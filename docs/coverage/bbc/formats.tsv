@@ -1,0 +1,27 @@
+# title: BBC Micro media images: SSD and DSD discs with the Acorn DFS catalogue, UEF tapes and the cassette filing system, sideways ROM headers
+# source: Acorn DFS catalogue layout (Acorn Disc Filing System user guide and the BBC Micro Advanced User Guide), UEF file format 0.10 (Thomas Harte, public specification), BBC Micro Advanced User Guide sections on the cassette filing system and paged ROMs; facts only, retrieved 2026-12-25
+# scope: In: the image containers and the catalogue, block and header fields the readers decode. Out: ADFS and other filing systems, FSD/HFE and other low-level disc formats, the tape's audio-level chunks (carrier tones, gaps, phase), which only space the data out.
+id	name	group
+ssd	SSD single-sided image	Disc
+dsd	DSD track-interleaved double-sided image	Disc
+dfs.catalogue	DFS catalogue sectors 0 and 1	Disc
+dfs.title	Disc title (12 characters)	Disc
+dfs.cycle	Write cycle	Disc
+dfs.boot	Boot option (*OPT 4)	Disc
+dfs.entry	File entry: load, exec, length, start sector	Disc
+dfs.lock	Locked file	Disc
+dfs.watford	Watford DFS 62-file catalogue	Disc
+uef.header	UEF magic and version	Tape
+uef.gzip	gzip-compressed UEF	Tape
+uef.chunks	UEF chunk list	Tape
+uef.machine	Target machine chunk 0x0005	Tape
+uef.data.0100	Implicit start/stop bit data chunk 0x0100	Tape
+uef.data.0104	Defined format data chunk 0x0104	Tape
+cfs.block	Cassette filing system block header and data	Tape
+cfs.crc	Block header and data CRC	Tape
+cfs.file	File from consecutive blocks	Tape
+rom.header	Sideways ROM language and service entries	ROM
+rom.type	ROM type byte	ROM
+rom.title	Title and version strings	ROM
+rom.copyright	Copyright string check	ROM
+rom.relocation	Second processor relocation address	ROM

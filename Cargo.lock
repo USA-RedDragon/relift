@@ -2275,6 +2275,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-bbc-formats"
+version = "0.0.0"
+dependencies = [
+ "flate2",
+]
+
+[[package]]
+name = "relift-bbc-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-bbc-formats",
+ "relift-cache",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-build"
 version = "0.0.0"
 dependencies = [

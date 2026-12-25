@@ -36,6 +36,8 @@ cpus/m6809	-		the 6809 frontend, not yet used by a guest; it moves to the Vectre
 cpus/mos6502	a2600	6507 instructions	
 cpus/mos6502	a5200	6502C instructions	
 cpus/mos6502	a7800	6502C instructions	
+cpus/mos6502	bbc	6502 instructions (Model B and B+)	
+cpus/mos6502	bbc	65SC12 instructions (Master)	
 cpus/mos6502	a8	6502C instructions	
 cpus/mos6502	nes	2A03 (6502) instructions	
 cpus/mos6502	lynx	65SC02 instructions	
@@ -109,6 +111,8 @@ guests/a5200/formats	-		Atari 5200 cartridge format reader: the guest has no spe
 guests/a5200/tools	-		command line tool over the formats crate
 guests/a7800/formats	-		Atari 7800 cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/a7800/tools	-		command line tool over the formats crate
+guests/bbc/formats	bbc	Disc, tape and ROM images	
+guests/bbc/tools	-		command line tool over the formats crate
 guests/c64/formats	c64	Media images	
 guests/c64/tools	-		command line tool over the formats crate
 guests/a8/formats	a8	Media images	

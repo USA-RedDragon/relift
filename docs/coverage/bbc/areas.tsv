@@ -1,0 +1,14 @@
+# title: which area of the meter each group of each table of bbc feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: console
+# cpus: 6502|65SC12
+area	kind	table	groups
+Disc, tape and ROM images	formats	formats	*
+6502 instructions (Model B and B+)	cpu	census:cpus/mos6502/census.tsv	nmos
+65SC12 instructions (Master)	cpu	census:cpus/mos6502/census.tsv	65sc02
+Graphics: 6845 CRTC, video ULA and teletext	gpu	-	-
+Audio: SN76489	audio	-	-
+Input: keyboard matrix and analogue port	input	-	-
+Hardware: VIAs, memory paging, disc and tape interfaces	hardware	-	-
+System software: MOS calls	os	-	-

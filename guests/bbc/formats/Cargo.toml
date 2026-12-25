@@ -1,0 +1,21 @@
+[package]
+name = "relift-bbc-formats"
+description = "BBC Micro media formats: SSD and DSD disc images with the Acorn DFS and Watford catalogues, UEF tape images (plain or gzip) with their CFS files, and sideways ROM headers; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+flate2 = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false
