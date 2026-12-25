@@ -26,17 +26,12 @@ const KW: &str = concat!("uns", "afe");
 
 /// The crates that may spell the keyword. Each carries `[lints.rust]` with
 /// `unsafe_code = "deny"` and `unsafe_op_in_unsafe_fn = "deny"` instead of
-/// `workspace = true`:
-///
-/// * `relift-override`: overrides export C symbols with
-///   `#[unsafe(export_name)]`, which `forbid(unsafe_code)` rejects. It holds
-///   its seat from the start, by design, while it is still empty.
-const ROSTER: [&str; 1] = ["relift-override"];
+/// `workspace = true`. No crate holds a seat.
+const ROSTER: [&str; 0] = [];
 
 /// Keyword tokens per rostered crate, over every `.rs` file under the crate
-/// directory. Measured at the commit that added this file: the crate is
-/// empty, so the ceiling is 0 until the first export lands with its count.
-const CEILINGS: [(&str, usize); 1] = [("relift-override", 0)];
+/// directory.
+const CEILINGS: [(&str, usize); 0] = [];
 
 fn is_rostered(member: &Member) -> bool {
     ROSTER.contains(&member.name.as_str())

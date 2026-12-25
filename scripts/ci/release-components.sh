@@ -58,11 +58,11 @@ case $mode in
       gb) paths+=(guests/gb/devices) ;;
       switch|linux|macos|windows)
         # The translator and runtime code libraries inherit workspace manifests.
-        paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests override relift testguest)
+        paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest)
         ;;
       gba|nds|n64|sms) ;;
       gc)
-        paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests override relift testguest runtime/Makefile)
+        paths+=(Cargo.toml Cargo.lock rust-toolchain.toml core cpus gpus guests relift testguest runtime/Makefile)
         ;;
       *) echo "unknown guest $guest" >&2; exit 1 ;;
     esac

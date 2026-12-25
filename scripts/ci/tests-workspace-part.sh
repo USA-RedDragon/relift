@@ -5,7 +5,7 @@
 #   switch  gpus/ and guests/switch/: the zstd, font and shader dependencies
 #   x86     cpus/x86/ and guests/linux/guest: the generated x86 templates and
 #           the one crate besides relift that builds on them
-#   core    core/, override/ and testguest
+#   core    core/ and testguest
 #   handhelds  guests/gb, gba, n64, nds and sms
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone, but the two libogc Wii boots
@@ -30,7 +30,7 @@ part_of() {
     cpus/x86 | cpus/x86/* | guests/linux/guest) echo x86 ;;
     cpus/*) echo cpus ;;
     gpus/* | guests/switch/*) echo switch ;;
-    core/* | override/* | testguest) echo core ;;
+    core/* | testguest) echo core ;;
     guests/gb/* | guests/gba/* | guests/n64/* | guests/nds/* | guests/sms/*) echo handhelds ;;
     guests/gc/*) echo gc ;;
     guests/wiiu/*) echo wiiu ;;

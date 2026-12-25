@@ -1899,20 +1899,6 @@ const CHARTERS: &[Charter] = &[
         dev: &["relift-cache"],
         build: NONE,
     },
-    Charter {
-        member: "relift-override-macros",
-        why: "override attribute macros for game repos; nothing from the tool",
-        normal: NONE,
-        dev: NONE,
-        build: NONE,
-    },
-    Charter {
-        member: "relift-override",
-        why: "the Rust override API for game repos; nothing from the tool",
-        normal: &["relift-override-macros"],
-        dev: NONE,
-        build: NONE,
-    },
 ];
 
 /// The folder a member sits in, which is what the cut edges are about.
@@ -1926,7 +1912,6 @@ enum Folder {
     Guest(String),
     /// `testguest/`, a guest of its own.
     TestGuest,
-    Override,
     /// `relift/`, the CLI, its shared defaults and its release check.
     Tool,
     /// `cpus/<cpu>/gen`, a generator run by hand to refresh committed code.
@@ -1942,7 +1927,6 @@ impl Folder {
             ["gpus", _] => Folder::Gpus,
             ["guests", name, _] => Folder::Guest((*name).to_string()),
             ["testguest"] => Folder::TestGuest,
-            ["override", _] => Folder::Override,
             ["relift"] | ["relift", "defaults" | "keyguard"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
             ["cpus", _, "templates", _] => Folder::Cpus,
@@ -2628,37 +2612,6 @@ fn no_guest_reaches_another_guest() {
         }
     }
     report("no guest reaches another guest", broken);
-}
-
-/// `override/` crates reach nothing in the tool: game repos link them, and
-/// they must not drag the recompiler along.
-#[test]
-fn override_reaches_no_tool_crate() {
-    let ws = workspace();
-    let overrides = ws.in_folder(|f| *f == Folder::Override);
-    assert!(
-        overrides.len() >= 2,
-        "control: fewer than two members under override/"
-    );
-    let api = ws.members_reached(ws.id_of("relift-override"));
-    assert!(
-        api.iter().any(|(m, _)| m.name == "relift-override-macros"),
-        "control: relift-override does not reach relift-override-macros, so the walk is empty"
-    );
-    let mut broken = Vec::new();
-    for (id, m) in &overrides {
-        for (reached, route) in ws.members_reached(id) {
-            if reached.folder != Folder::Override {
-                broken.push(format!(
-                    "{} reaches {}: {}",
-                    m.name,
-                    reached.rel,
-                    render(ws, id, &route)
-                ));
-            }
-        }
-    }
-    report("override/ reaches no tool crate", broken);
 }
 
 /// Nothing in this workspace reaches `check/`, which links a GPL-2

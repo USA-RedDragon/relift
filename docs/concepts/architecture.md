@@ -59,8 +59,8 @@ list of hard rules; read it before changing anything.
   band and exact dependencies, so a new crate or dependency needs a row
   edit. The core never reaches a CPU or a guest, CPUs reach only `core/ir`
   and `core/guest` (plus `core/rtables` and `core/native` where they use
-  them), guests never reach each other, `override/` reaches
-  nothing in the tool, and nothing reaches `check/` or a generator.
+  them), guests never reach each other, and nothing reaches `check/` or a
+  generator.
 - **Generated code is committed.** `cpus/arm64/src/decode/generated.rs`
   (from AARCHMRS) and `cpus/arm64/src/lift/sail/generated/*.rs` (from sail-arm,
   one file per instruction class, `linguist-generated` in `.gitattributes`)
@@ -103,7 +103,7 @@ list of hard rules; read it before changing anything.
 One Cargo workspace (`Cargo.toml`), resolver <!-- docgen:cargo field=workspace.resolver -->`2`<!-- /docgen:cargo -->, edition <!-- docgen:cargo field=workspace.package.edition -->`2024`<!-- /docgen:cargo -->,
 toolchain pinned exactly in `rust-toolchain.toml` (channel <!-- docgen:cargo file=rust-toolchain.toml field=toolchain.channel -->`1.100.1`<!-- /docgen:cargo -->). Crates are grouped in
 folders by kind; package names stay flat (`relift-<area>`). `members` uses
-globs (`core/*`, `cpus/*`, `guests/*/*`, `override/*`) plus `relift` and
+globs (`core/*`, `cpus/*`, `guests/*/*`) plus `relift` and
 `testguest`. No crate sits at the root of a folder that also holds nested
 crates, because a glob such as `guests/*/*` would then match that crate's
 `src/` and `cargo metadata` fails. So the Switch guest lives at
@@ -242,8 +242,7 @@ flowchart BT
 The layers above tell the core their page size, address width, tick rate,
 context layout, code granule and byte order through two descriptor structs
 at start-up. Each layer builds with only its own include paths and those
-below it, and each layer's tests link nothing above it. The public override
-header (`include/relift/override.h`) does not exist yet.
+below it, and each layer's tests link nothing above it.
 
 The contract between emitted C and that runtime is
 `runtime/cpus/arm64/include/relift/arm64/abi.h`, over the CPU-neutral
@@ -408,8 +407,6 @@ each choice.
 | `relift-objfile` | `core/objfile` | lib |  | Executable and library file formats (ELF now, PE and Mach-O later): segments, sections, symbols, relocations, dynamic tags, entry, TLS, unwind tables and the code addresses a file names | 1 |
 | `relift-odyssey2-formats` | `guests/odyssey2/formats` | lib |  | Odyssey 2 / Videopac cartridge format: no header, the board (standard 2 KiB pages on P1, 3 KiB pages, the Videopac+ latch board, the P2 data board) from the image size, an override and an ambiguity report, and the 1 KiB 8048 BIOS size check; reads bytes only | 2 |
 | `relift-odyssey2-tools` | `guests/odyssey2/tools` | lib, bin | `relift-odyssey2-formats` | `relift-odyssey2rom`: `info` prints a Odyssey 2 / Videopac cartridge's size, board, pages or RAM and the reasons and alternatives behind the choice as text or JSON; `bios` checks a user-supplied BIOS image's size | 2 |
-| `relift-override` | `override/api` | lib | `relift-override-macros` | The Rust override API for game repos | 1 |
-| `relift-override-macros` | `override/macros` | proc-macro |  | Override attribute macros for game repos | 0 |
 | `relift-palm-formats` | `guests/palm/formats` | lib |  | Palm OS database files: PDB, PRC and PQA headers, attributes, record and resource lists, app info, categories, dates and the 68k app resources (code 0, data 0, pref), bitmap families and fonts; reads bytes only | 2 |
 | `relift-palm-tools` | `guests/palm/tools` | lib, bin | `relift-cache`, `relift-palm-formats` | `relift-palmdb`: `info`, `records`, `resources`, `code`, `bitmaps` and `fonts` print a Palm OS database's header, entries, 68k app resources, bitmap families and fonts as text or JSON; `bitmap` writes one bitmap as a PNG | 2 |
 | `relift-patch` | `core/patch` | lib |  | Binary patch formats IPS, IPS32, UPS and BPS applied to a byte image, with the ranges each patch wrote | 0 |
@@ -466,7 +463,6 @@ All of these run in `cargo test` and in CI's checks job.
 | Nothing under `core/` reaches anything under `cpus/`, `guests/` or `testguest/` by any route | `workspace_charter.rs`: `core_reaches_no_cpu_and_no_guest` |
 | `cpus/` crates reach only `core/ir` and `core/guest` (and `core/rtables`, `core/native`) | `workspace_charter.rs`: `cpus_reach_only_ir_and_guest` |
 | No guest reaches another guest (each `guests/<name>/` is one guest, `testguest/` another) | `workspace_charter.rs`: `no_guest_reaches_another_guest` |
-| `override/` crates reach no tool crate | `workspace_charter.rs`: `override_reaches_no_tool_crate` |
 | Nothing reaches `check/`; it stays its own workspace and is excluded | `workspace_charter.rs`: `nothing_reaches_check` |
 | No crate of the separate conversion tool (`switch-formats`, `switch-io`, `switch-tools`) is in the resolved graph or declared by a member; controls: `sha2`, `digest` and `relift-switch-formats` are found. Crypto crates are not banned: a charter row states why one is allowed | `workspace_charter.rs`: `no_crate_of_the_separate_tool_is_in_the_graph` |
 | No workspace source names key files or key material (`prod.keys`, `title.keys`, title keys, header keys, key area keys, `titlekek`, `eticket`, master keys) or the NCA, ticket and BKTR structures; the allow list is empty; controls: a fixture built at run time with each kind of word is found, a clean one is not | `relift/tests/decrypted_only.rs`: `no_workspace_source_handles_key_material`, `the_scan_finds_planted_words`, `the_allow_list_is_empty_or_names_real_files` |
@@ -502,8 +498,7 @@ outright as a cycle.
 A ceiling equals the count it measures. The change that sheds an occurrence
 lowers the constant in the same commit; a ceiling is never raised without a
 written plan amendment, and a needle is never hidden by re-spelling it.
-`relift-override` holds its roster seat at a ceiling of 0 because overrides
-will export symbols with `#[unsafe(export_name)]`, which `forbid` rejects.
+No crate holds a roster seat, so every member inherits the forbid.
 
 ### The funnels
 

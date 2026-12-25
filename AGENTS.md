@@ -15,7 +15,7 @@ relift is a static recompiler: guest machine code becomes portable C11, built wi
 | `runtime/{core,cpus,guests,host}` | The C runtime in three layers plus optional host backends. Built by `runtime/Makefile` |
 | `relift` | The `relift` binary and its end-to-end tests |
 | `check` | Separate Cargo workspace: the differential checker and external oracles |
-| `testguest`, `override` | A synthetic guest for core tests; the override API |
+| `testguest` | A synthetic guest for core tests |
 | `scripts/ci` | One script per CI job; `all.sh` runs them |
 | `docs` | Pages of the docs site; `docs/nav.md` is the outline |
 

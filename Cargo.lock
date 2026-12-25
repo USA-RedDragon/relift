@@ -3263,17 +3263,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "relift-override"
-version = "0.0.0"
-dependencies = [
- "relift-override-macros",
-]
-
-[[package]]
-name = "relift-override-macros"
-version = "0.0.0"
-
-[[package]]
 name = "relift-palm-formats"
 version = "0.0.0"
 

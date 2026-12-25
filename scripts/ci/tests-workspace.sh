@@ -6,7 +6,7 @@
 # runner. A crate lands in a part by where its manifest lives:
 #   cpus    cpus/ (but the x86 crates): the CPU lifters, generators and KATs
 #   switch  gpus/ and guests/switch/: the GPU translators and the Switch guest
-#   core    core/, override/ and testguest: the lifter's own crates
+#   core    core/ and testguest: the lifter's own crates
 #   handhelds  guests/gb, gba, n64, nds and sms: the handheld guests
 #   gc      guests/gc: the GameCube guest without relift-gc's emitted-C tests
 #   gc-emitted  relift-gc's emitted-C tests alone, but the two libogc Wii boots
@@ -32,7 +32,7 @@ part_of() {
     relift | cpus/x86 | cpus/x86/rt | cpus/x86/gen | guests/linux/guest) echo elsewhere ;;
     cpus/*) echo cpus ;;
     gpus/* | guests/switch/*) echo switch ;;
-    core/* | override/* | testguest) echo core ;;
+    core/* | testguest) echo core ;;
     guests/gb/* | guests/gba/* | guests/n64/* | guests/nds/* | guests/sms/*) echo handhelds ;;
     guests/gc/*) echo gc ;;
     guests/wiiu/*) echo wiiu ;;
