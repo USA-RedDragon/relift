@@ -75,7 +75,7 @@ pub struct Choice {
     pub aarch64: Option<&'static str>,
 }
 
-pub use relift_cli_defaults::THIS_COMPUTER;
+pub use relift_build::THIS_COMPUTER;
 
 /// The choices, in the order help and docs list them.
 pub const CHOICES: &[Choice] = &[

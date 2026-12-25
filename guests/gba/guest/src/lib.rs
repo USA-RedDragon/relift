@@ -5,3 +5,9 @@
 
 pub mod frontend;
 pub mod program;
+
+/// The optimization of lifted code in a dev build (`relift run`); a release
+/// build uses `RELEASE_LIFTED_OPT`. Every access is a bus
+/// call, so the lifted bodies are a small part of a run, and -O0 compiles
+/// fastest.
+pub const LIFTED_OPT: &str = "-O0";

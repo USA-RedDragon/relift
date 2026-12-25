@@ -44,7 +44,7 @@ fn cartridge_title(rom: &[u8], header: &str) -> String {
         .to_owned()
 }
 
-use relift_cli_defaults::NDS_LIFTED_OPT as LIFTED_OPT;
+use relift_nds::LIFTED_OPT;
 
 /// What the program compiles.
 pub(crate) const NDS_LAYERS: Layers = Layers {

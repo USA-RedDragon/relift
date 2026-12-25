@@ -21,9 +21,9 @@ use crate::layers::{Layers, RuntimeCtx, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-use relift_cli_defaults::N64_LIFTED_OPT as LIFTED_OPT;
+use relift_n64::LIFTED_OPT;
 
-use relift_cli_defaults::N64_RSP_OPT as RSP_OPT;
+use relift_n64::RSP_OPT;
 
 /// Whether the lifted C file at `src` holds RSP code (`c/rsp<k>/...`).
 fn rsp_unit(src: &Path, cdir: &Path) -> bool {

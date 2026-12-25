@@ -55,9 +55,9 @@ stop with "not implemented yet" and say which command to use instead.
 
 ## Optimization of lifted code
 
-A release build compiles lifted C at <!-- docgen:const crate=relift-cli-defaults name=RELEASE_LIFTED_OPT -->`-O2`<!-- /docgen:const -->:
+A release build compiles lifted C at <!-- docgen:const crate=relift-build name=RELEASE_LIFTED_OPT -->`-O2`<!-- /docgen:const -->:
 
-<!-- docgen:doc crate=relift-cli-defaults name=RELEASE_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-build name=RELEASE_LIFTED_OPT -->
 The optimization of lifted C in a release build: `relift build` for this
 host or for any `--target`, and the packages made from it (AppImage,
 macOS app, APK, iOS app, Windows program). A release build is made
@@ -66,47 +66,47 @@ game's 650 lifted files hold 469 MB of x86-64 code at -O2 against 898 MB
 at -O0, and run 3000 frames in 21.2 s against 27.4 s, for 4660 CPU
 seconds of compiling against 1040 at -O0 and 4150 at -O1. A dev build
 (`relift run`, `relift build --dev`) compiles lifted C at its guest's
-own choice, the `LIFTED_OPT` of each guest module, which favors compile
+own choice, the `LIFTED_OPT` of each guest crate, which favors compile
 time.
 <!-- /docgen:doc -->
 
 The dev build of each guest:
 
-**Game Boy**: <!-- docgen:const crate=relift-cli-defaults name=GB_LIFTED_OPT -->`-Os`<!-- /docgen:const -->.
+**Game Boy**: <!-- docgen:const crate=relift-gb name=LIFTED_OPT -->`-Os`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift-cli-defaults name=GB_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-gb name=LIFTED_OPT -->
 Optimize each compiled bank for size: in exact mode the device library
 still does the work at each access and boundary.
 <!-- /docgen:doc -->
 
-**Game Boy Advance**: <!-- docgen:const crate=relift-cli-defaults name=GBA_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Game Boy Advance**: <!-- docgen:const crate=relift-gba name=LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift-cli-defaults name=GBA_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-gba name=LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`); a release
 build uses `RELEASE_LIFTED_OPT`. Every access is a bus
 call, so the lifted bodies are a small part of a run, and -O0 compiles
 fastest.
 <!-- /docgen:doc -->
 
-**Nintendo DS**: <!-- docgen:const crate=relift-cli-defaults name=NDS_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Nintendo DS**: <!-- docgen:const crate=relift-nds name=LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift-cli-defaults name=NDS_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-nds name=LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`), as on the
 GBA: every access is a bus call, and -O0 compiles fastest. A release
 build uses `RELEASE_LIFTED_OPT`.
 <!-- /docgen:doc -->
 
-**Master System**: <!-- docgen:const crate=relift-cli-defaults name=SMS_LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
+**Master System**: <!-- docgen:const crate=relift-sms name=LIFTED_OPT -->`-O0`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift-cli-defaults name=SMS_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-sms name=LIFTED_OPT -->
 The optimization of lifted code in a dev build (`relift run`), as on the
 GBA: -O0 compiles fastest. A release build uses
 `RELEASE_LIFTED_OPT`.
 <!-- /docgen:doc -->
 
-**Nintendo 64**: <!-- docgen:const crate=relift-cli-defaults name=N64_LIFTED_OPT -->`-O1`<!-- /docgen:const -->.
+**Nintendo 64**: <!-- docgen:const crate=relift-n64 name=LIFTED_OPT -->`-O1`<!-- /docgen:const -->.
 
-<!-- docgen:doc crate=relift-cli-defaults name=N64_LIFTED_OPT -->
+<!-- docgen:doc crate=relift-n64 name=LIFTED_OPT -->
 The optimization of lifted CPU code in a dev build (`relift run`): -O1
 runs a frame about twice as fast as -O0 and within a few percent of -O2,
 which builds the most. A release build uses
@@ -114,14 +114,14 @@ which builds the most. A release build uses
 <!-- /docgen:doc -->
 
 Lifted RSP code of a Nintendo 64 program is always built at
-<!-- docgen:const crate=relift-cli-defaults name=N64_RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
+<!-- docgen:const crate=relift-n64 name=RSP_OPT -->`-O2`<!-- /docgen:const -->. A Switch program's lifted code is
 built at -O2 in both builds, and its cold copy at -Os.
 
 ## Building for another computer
 
 A relift game is built on the player's own computer, so a desktop build
 compiles its lifted code and the runtime for that computer's CPU: the
-setting `cpu` defaults to <!-- docgen:const crate=relift-cli-defaults name=THIS_COMPUTER -->`this-computer`<!-- /docgen:const -->, the
+setting `cpu` defaults to <!-- docgen:const crate=relift-build name=THIS_COMPUTER -->`this-computer`<!-- /docgen:const -->, the
 compiler's `native`. A build made on one computer and played on another
 (a desktop build copied to a Steam Deck, say) needs the other computer's
 CPU named, since a desktop CPU may have extensions the other lacks (a
@@ -244,7 +244,7 @@ same as a plain build's.
 2. Play the parts of the game that should be fast, then quit. The program
    writes a raw profile when it exits, through the game's own exit or the
    window's close. Without `LLVM_PROFILE_FILE` the file is
-   <!-- docgen:const crate=relift-cli-defaults name=RAW_NAME -->`profile/raw/%p.profraw`<!-- /docgen:const --> below the program's folder (`%p` is the process
+   <!-- docgen:const crate=relift-build name=RAW_NAME -->`profile/raw/%p.profraw`<!-- /docgen:const --> below the program's folder (`%p` is the process
    id, so each run keeps its own file). `LLVM_PROFILE_FILE` names another
    file, with the profile runtime's patterns (`%p`, `%h`, `%m`).
 

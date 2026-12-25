@@ -21,7 +21,7 @@ use crate::settings::Settings;
 /// writes.
 pub const PROFILE_DIR: &str = "profile";
 
-pub use relift_cli_defaults::RAW_NAME;
+pub use relift_build::RAW_NAME;
 
 /// The define of the runtime's compiles in an instrumented build, which
 /// makes the runtime name the default raw profile ([`RAW_NAME`]) at start

@@ -1776,7 +1776,6 @@ dependencies = [
  "relift-analyze",
  "relift-build",
  "relift-cache",
- "relift-cli-defaults",
  "relift-cpu-arm32-analyze",
  "relift-cpu-arm64",
  "relift-cpu-m68k",
@@ -1990,10 +1989,6 @@ dependencies = [
  "relift-proc",
  "serde_json",
 ]
-
-[[package]]
-name = "relift-cli-defaults"
-version = "0.0.0"
 
 [[package]]
 name = "relift-coverage"

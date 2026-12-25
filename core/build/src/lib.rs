@@ -21,6 +21,27 @@ pub const FAR_CFLAGS: &str =
 /// lifted code in a separate segment after `.bss` (GNU ld and lld).
 pub const COLD_SCRIPT: &str = "SECTIONS { . = ALIGN(CONSTANT(MAXPAGESIZE)); relift_cold : { *(relift_cold) } } INSERT AFTER .bss;\n";
 
+/// The optimization of lifted C in a release build: `relift build` for this
+/// host or for any `--target`, and the packages made from it (AppImage,
+/// macOS app, APK, iOS app, Windows program). A release build is made
+/// rarely and kept, so it pays for the smaller, faster code: a Nintendo DS
+/// game's 650 lifted files hold 469 MB of x86-64 code at -O2 against 898 MB
+/// at -O0, and run 3000 frames in 21.2 s against 27.4 s, for 4660 CPU
+/// seconds of compiling against 1040 at -O0 and 4150 at -O1. A dev build
+/// (`relift run`, `relift build --dev`) compiles lifted C at its guest's
+/// own choice, the `LIFTED_OPT` of each guest crate, which favors compile
+/// time.
+pub const RELEASE_LIFTED_OPT: &str = "-O2";
+
+/// The default choice: the building computer's own CPU.
+pub const THIS_COMPUTER: &str = "this-computer";
+
+/// The file an instrumented program writes when `LLVM_PROFILE_FILE` is
+/// unset, below the folder of the program; the profile runtime puts the
+/// process id for `%p`, so runs never overwrite each other. Giving
+/// `--profile-use` this folder merges every run in it.
+pub const RAW_NAME: &str = "profile/raw/%p.profraw";
+
 /// One C translation unit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Compile {

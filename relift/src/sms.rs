@@ -48,7 +48,7 @@ const LAYERS: [&str; 5] = [
     "third_party/emu2149",
 ];
 
-use relift_cli_defaults::SMS_LIFTED_OPT as LIFTED_OPT;
+use relift_sms::LIFTED_OPT;
 
 const SMS_LAYERS: Layers = Layers {
     dirs: &LAYERS,

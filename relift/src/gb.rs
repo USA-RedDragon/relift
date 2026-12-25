@@ -21,7 +21,7 @@ use crate::layers::{Layers, compile_layers};
 use crate::settings::Settings;
 use crate::ui::Ui;
 
-use relift_cli_defaults::GB_LIFTED_OPT as LIFTED_OPT;
+use relift_gb::LIFTED_OPT;
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.gb";

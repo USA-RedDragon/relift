@@ -1774,13 +1774,6 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
-        member: "relift-cli-defaults",
-        why: "dependency-free CLI defaults evaluated by docgen without building the CLI unit tests",
-        normal: NONE,
-        dev: NONE,
-        build: NONE,
-    },
-    Charter {
         member: "relift",
         why: "the binary: settings, dispatch and the guest registry",
         normal: &[
@@ -1800,7 +1793,6 @@ const CHARTERS: &[Charter] = &[
             "relift-analyze",
             "relift-build",
             "relift-cache",
-            "relift-cli-defaults",
             "relift-cpu-arm64",
             "relift-cpu-x86",
             "relift-cpu-sm83",
@@ -1912,7 +1904,7 @@ enum Folder {
     Guest(String),
     /// `testguest/`, a guest of its own.
     TestGuest,
-    /// `relift/`, the CLI, its shared defaults and its release check.
+    /// `relift/`, the CLI and its release check.
     Tool,
     /// `cpus/<cpu>/gen`, a generator run by hand to refresh committed code.
     Generator,
@@ -1927,7 +1919,7 @@ impl Folder {
             ["gpus", _] => Folder::Gpus,
             ["guests", name, _] => Folder::Guest((*name).to_string()),
             ["testguest"] => Folder::TestGuest,
-            ["relift"] | ["relift", "defaults" | "keyguard"] => Folder::Tool,
+            ["relift"] | ["relift", "keyguard"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
             ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,

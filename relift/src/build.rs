@@ -1433,7 +1433,7 @@ pub(crate) fn pinned_glibc(cache_root: &Path) -> Option<String> {
     (!v.is_empty() && v.chars().all(|c| c.is_ascii_digit() || c == '.')).then(|| v.to_string())
 }
 
-pub(crate) use relift_cli_defaults::RELEASE_LIFTED_OPT;
+pub(crate) use relift_build::RELEASE_LIFTED_OPT;
 
 /// The architecture flag that lets the compiler lower the guest's RCpc
 /// acquire loads (LDAPR) to the host's LDAPR instead of LDAR, which costs up

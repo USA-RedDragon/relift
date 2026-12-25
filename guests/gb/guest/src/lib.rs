@@ -5,3 +5,7 @@
 
 pub mod frontend;
 pub mod program;
+
+/// Optimize each compiled bank for size: in exact mode the device library
+/// still does the work at each access and boundary.
+pub const LIFTED_OPT: &str = "-Os";
