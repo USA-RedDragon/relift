@@ -26,6 +26,7 @@ reviewed = {
     'guests/ngp/run/ngpmain.c': [report + pend],
     'guests/odyssey2/run/odyssey2main.c': [report + pend],
     'guests/channelf/run/channelfmain.c': [report + pend],
+    'cpus/w65c816/w65c816.c': [report + pend],
     'guests/switch/nvn/nvn_vk.c': [report + r'free\(text\);\s*' + pend],
     'guests/gc/gxvk.c': [r'rl_fault_fatal\(RL_EXIT_SOFTWARE, failure, sizeof failure - 1\);'],
 }

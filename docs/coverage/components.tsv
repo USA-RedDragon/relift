@@ -324,6 +324,7 @@ runtime/cpus/sm83	gb	SM83 opcodes
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 runtime/cpus/v810	vb	V810 instructions	
+runtime/cpus/w65c816	-		the 65C816 per-CPU runtime layer (context, interrupt entries per mode, WAI and STP, miss reports), not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
 runtime/cpus/wasm	wasm	WASI calls	
 runtime/cpus/wasm	wasm	WebAssembly operators	
 runtime/cpus/x64	macos	x86-64 opcodes	

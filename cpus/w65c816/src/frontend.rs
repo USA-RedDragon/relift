@@ -1,6 +1,9 @@
 //! The 65C816 [`Frontend`]: lifting through [`crate::lift`]. Each register
-//! slot is a field of the context with the slot's name; the context layout
-//! belongs to the per-CPU runtime (`runtime/cpus/w65c816`, a later stage).
+//! slot is a field of the context with the slot's name, except
+//! [`regs::PC`], the address an interrupt entry returns to, which is
+//! `c->ret`: `c->pc` is the dispatch target the emitter and the runtime
+//! write. The context layout is `runtime/cpus/w65c816`'s
+//! `relift/w65c816/abi.h`.
 //! A block address carries the mode its template set runs in
 //! ([`crate::block_addr`]); an address without one runs in `mode`.
 
@@ -72,6 +75,9 @@ impl Frontend for W65c816 {
     }
 
     fn home(&self, reg: Reg) -> Home {
+        if reg == regs::PC {
+            return Home::Field("c->ret".to_string());
+        }
         Home::Field(format!("c->{}", regs::DECLS[reg.index()].name))
     }
 
