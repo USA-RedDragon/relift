@@ -1,0 +1,27 @@
+; Variable-size (subdivision) geometry shader: c0 holds the vertex
+; count, c1.. the full vertices (two registers each), then positions.
+.gsh variable c48 3
+.out p position
+.out q color
+.proc main
+	mov r0, c1
+	add r0, c3, r0
+	add r0, c5, r0
+	mova a0.x, c0
+	mov p, c1
+	mov q, c2
+	setemit 0
+	emit
+	mov p, c3
+	mov q, c4
+	setemit 1
+	emit
+	mov p, c7[a0.x]
+	mov q, c6
+	setemit 2, prim
+	emit
+	mov p, r0
+	setemit 0, prim inv
+	emit
+	end
+.end

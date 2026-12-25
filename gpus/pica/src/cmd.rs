@@ -20,7 +20,7 @@ use crate::merger::{self, Merger, VkState};
 use crate::regs::Regs;
 use crate::shbin::{Output, Semantic, Stage};
 use crate::texture;
-use crate::translate::{self, Options, UNIFORM_DEPTH, UNIFORM_LEN};
+use crate::translate::{self, Form, Options, UNIFORM_DEPTH, UNIFORM_LEN};
 use std::collections::HashMap;
 
 /// Register ids the processor acts on.
@@ -67,6 +67,26 @@ pub mod id {
     pub const VSH_CODETRANSFER_DATA: u16 = 0x2CC;
     pub const VSH_OPDESCS_INDEX: u16 = 0x2D5;
     pub const VSH_OPDESCS_DATA: u16 = 0x2D6;
+    pub const VSH_COM_MODE: u16 = 0x244;
+    pub const VSH_OUTMAP_TOTAL1: u16 = 0x24A;
+    pub const GSH_MISC0: u16 = 0x252;
+    pub const GSH_MISC1: u16 = 0x254;
+    pub const GSH_BOOLUNIFORM: u16 = 0x280;
+    pub const GSH_INTUNIFORM_I0: u16 = 0x281;
+    pub const GSH_INPUTBUFFER_CONFIG: u16 = 0x289;
+    pub const GSH_ENTRYPOINT: u16 = 0x28A;
+    pub const GSH_ATTRIBUTES_PERMUTATION_LOW: u16 = 0x28B;
+    pub const GSH_ATTRIBUTES_PERMUTATION_HIGH: u16 = 0x28C;
+    pub const GSH_OUTMAP_MASK: u16 = 0x28D;
+    pub const GSH_FLOATUNIFORM_INDEX: u16 = 0x290;
+    pub const GSH_FLOATUNIFORM_DATA: u16 = 0x291;
+    pub const GSH_CODETRANSFER_INDEX: u16 = 0x29B;
+    pub const GSH_CODETRANSFER_DATA: u16 = 0x29C;
+    pub const GSH_OPDESCS_INDEX: u16 = 0x2A5;
+    pub const GSH_OPDESCS_DATA: u16 = 0x2A6;
+    /// The geometry shader unit's registers are the vertex unit's less
+    /// this (libctru's `regOffset` of -0x30).
+    pub const GSH_DELTA: u16 = 0x30;
 }
 
 /// Floats a set-up vertex takes: `v0..v15`, four components each.
@@ -117,6 +137,40 @@ pub struct Target {
     pub depth_format: u32,
 }
 
+/// The geometry stage of a draw: two compute passes ahead of the draw.
+///
+/// The vertex pass runs `vs` once per entry of [`Draw::vertices`] and
+/// writes one record ([`translate::RECORD_WORDS`] words: `o0..o15`) per
+/// vertex; the geometry pass runs `gs` for `invocations` invocations over
+/// those records with `gather` as its input table and `uniforms` as its
+/// uniform block, and writes `3 invocations capacity` vertices of
+/// [`VERTEX_FLOATS`] floats; the draw then reads that buffer as its
+/// vertex buffer through [`Draw::vs`].
+#[derive(Clone, Debug)]
+pub struct Geometry {
+    pub vs_key: u64,
+    pub vs: std::rc::Rc<Vec<u32>>,
+    pub gs_key: u64,
+    pub gs: std::rc::Rc<Vec<u32>>,
+    /// The geometry unit's uniform block ([`UNIFORM_LEN`] `uvec4`).
+    pub uniforms: Vec<u32>,
+    /// [`translate::GATHER_BINDING`]'s table.
+    pub gather: Vec<u32>,
+    pub invocations: u32,
+    /// Triangles an invocation may emit.
+    pub capacity: u32,
+}
+
+/// The vertex stage of a draw ready to run: the vertex program's key and
+/// SPIR-V, the geometry stage when one runs, and the vertices in record
+/// order.
+struct Staged {
+    vs_key: u64,
+    vs: std::rc::Rc<Vec<u32>>,
+    geometry: Option<Geometry>,
+    vertices: Vec<f32>,
+}
+
 /// One draw, ready for a Vulkan host.
 #[derive(Clone, Debug)]
 pub struct Draw {
@@ -126,8 +180,12 @@ pub struct Draw {
     pub vs: std::rc::Rc<Vec<u32>>,
     pub fs_key: u64,
     pub fs: std::rc::Rc<Vec<u32>>,
-    /// Triangle list, [`VERTEX_FLOATS`] floats a vertex (`v0..v15`).
+    /// Triangle list, [`VERTEX_FLOATS`] floats a vertex (`v0..v15`); with
+    /// a geometry shader, the vertices its vertex pass shades, in record
+    /// order.
     pub vertices: Vec<f32>,
+    /// With a geometry shader: its passes; `vs` then draws their output.
+    pub geometry: Option<Geometry>,
     /// The vertex form's uniform block ([`UNIFORM_LEN`] `uvec4`).
     pub uniforms: Vec<u32>,
     /// `frag::data`: [`frag::DATA_LEN`] `uvec4` for the uniform block, the
@@ -168,18 +226,15 @@ type TexKey = ([u32; 6], u32, u32, u32, u32);
 /// The GPU's command processor and the vertex shader unit's memories.
 pub struct Gpu {
     pub regs: Regs,
-    code: Vec<u32>,
-    descs: Vec<u32>,
-    code_hash: Option<u64>,
-    /// c0..c95 as f32 bits of f24 values, x y z w.
-    floats: [[u32; 4]; 96],
-    float_words: Vec<u32>,
+    /// The vertex shader unit (0) and the geometry shader unit (1).
+    units: [Unit; 2],
     /// Fixed attributes 0..11 as f32 bits.
     fixed: [[u32; 4]; 12],
     fixed_words: Vec<u32>,
     immediate: Vec<[[u32; 4]; 16]>,
     immediate_attrs: Vec<[u32; 4]>,
     vs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
+    gs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
     fs_cache: HashMap<u64, Result<std::rc::Rc<Vec<u32>>, String>>,
     tex_cache: HashMap<TexKey, (u64, Texture)>,
     /// Draws built so far.
@@ -190,20 +245,50 @@ impl Default for Gpu {
     fn default() -> Gpu {
         Gpu {
             regs: Regs::default(),
-            code: vec![0; 512],
-            descs: vec![0; 128],
-            code_hash: None,
-            floats: [[0; 4]; 96],
-            float_words: Vec::new(),
+            units: [Unit::new(512), Unit::new(512)],
             fixed: [[0; 4]; 12],
             fixed_words: Vec::new(),
             immediate: Vec::new(),
             immediate_attrs: Vec::new(),
             vs_cache: HashMap::new(),
+            gs_cache: HashMap::new(),
             fs_cache: HashMap::new(),
             tex_cache: HashMap::new(),
             draws: 0,
         }
+    }
+}
+
+/// A shader unit's memories.
+struct Unit {
+    code: Vec<u32>,
+    descs: Vec<u32>,
+    code_hash: Option<u64>,
+    /// c0..c95 as f32 bits of f24 values, x y z w.
+    floats: [[u32; 4]; 96],
+    float_words: Vec<u32>,
+}
+
+impl Unit {
+    fn new(words: usize) -> Unit {
+        Unit {
+            code: vec![0; words],
+            descs: vec![0; 128],
+            code_hash: None,
+            floats: [[0; 4]; 96],
+            float_words: Vec::new(),
+        }
+    }
+
+    fn hash(&mut self) -> u64 {
+        let (code, descs) = (&self.code, &self.descs);
+        *self
+            .code_hash
+            .get_or_insert_with(|| fnv(code.iter().chain(descs).copied(), FNV_START))
+    }
+
+    fn program(&self) -> Program {
+        Program::new(self.code.clone(), self.descs.clone())
     }
 }
 
@@ -267,6 +352,12 @@ impl Gpu {
     /// coverage: 3ds/gpu pica:0x02CB pica:0x02CC pica:0x02CD pica:0x02CE pica:0x02CF pica:0x02D0 pica:0x02D1 pica:0x02D2
     /// coverage: 3ds/gpu pica:0x02D3 pica:0x02D5 pica:0x02D6 pica:0x02D7 pica:0x02D8 pica:0x02D9 pica:0x02DA pica:0x02DB
     /// coverage: 3ds/gpu pica:0x02DC pica:0x02DD
+    /// coverage: 3ds/gpu pica:0x0244 pica:0x024A pica:0x0252 pica:0x0254 pica:0x0280 pica:0x0281 pica:0x0282 pica:0x0283
+    /// coverage: 3ds/gpu pica:0x0284 pica:0x0289 pica:0x028A pica:0x028B pica:0x028C pica:0x028D pica:0x0290 pica:0x0291
+    /// coverage: 3ds/gpu pica:0x0292 pica:0x0293 pica:0x0294 pica:0x0295 pica:0x0296 pica:0x0297 pica:0x0298 pica:0x029B
+    /// coverage: 3ds/gpu pica:0x029C pica:0x029D pica:0x029E pica:0x029F pica:0x02A0 pica:0x02A1 pica:0x02A2 pica:0x02A3
+    /// coverage: 3ds/gpu pica:0x02A5 pica:0x02A6 pica:0x02A7 pica:0x02A8 pica:0x02A9 pica:0x02AA pica:0x02AB pica:0x02AC
+    /// coverage: 3ds/gpu pica:0x02AD
     /// Runs a command list (3dbrew "Command Header": parameter, header
     /// with id in bits 0-15, mask 16-19, extra parameters 20-27 and
     /// consecutive writing in bit 31; each command padded to 8 bytes).
@@ -318,49 +409,93 @@ impl Gpu {
                 self.immediate_attrs.clear();
             }
             _ if in_immediate => self.fixed_word(v, mem, sink),
-            id::VSH_FLOATUNIFORM_INDEX => self.float_words.clear(),
-            _ if (id::VSH_FLOATUNIFORM_DATA..id::VSH_FLOATUNIFORM_DATA + 8).contains(&r) => {
-                self.float_word(v)
-            }
-            _ if (id::VSH_CODETRANSFER_DATA..id::VSH_CODETRANSFER_DATA + 8).contains(&r) => {
-                let i = self.regs.get(id::VSH_CODETRANSFER_INDEX);
-                if let Some(slot) = self.code.get_mut((i & 0xfff) as usize) {
-                    *slot = v;
-                }
-                self.regs.words[usize::from(id::VSH_CODETRANSFER_INDEX)] = i.wrapping_add(1);
-                self.code_hash = None;
-            }
-            _ if (id::VSH_OPDESCS_DATA..id::VSH_OPDESCS_DATA + 8).contains(&r) => {
-                let i = self.regs.get(id::VSH_OPDESCS_INDEX);
-                if let Some(slot) = self.descs.get_mut((i & 0xfff) as usize) {
-                    *slot = v;
-                }
-                self.regs.words[usize::from(id::VSH_OPDESCS_INDEX)] = i.wrapping_add(1);
-                self.code_hash = None;
-            }
+            _ if (0x280..0x2e0).contains(&r) => self.unit_write(r, v),
             _ => {}
         }
     }
 
-    fn float_word(&mut self, v: u32) {
-        self.float_words.push(v);
-        let ix = self.regs.get(id::VSH_FLOATUNIFORM_INDEX);
+    /// A write to a shader unit's register `r` (0x280..0x2DF): unit 1
+    /// for the geometry unit's copies, which also take the vertex unit's
+    /// program, descriptors and float uniforms while
+    /// `GPUREG_VSH_COM_MODE` bit 0 is clear (3dbrew).
+    fn unit_write(&mut self, r: u16, v: u32) {
+        let (u, vr) = if r < id::VSH_BOOLUNIFORM {
+            (1, r + id::GSH_DELTA)
+        } else {
+            (0, r)
+        };
+        let units: &[usize] = if u == 0 && self.regs.get(id::VSH_COM_MODE) & 1 == 0 {
+            &[0, 1]
+        } else if u == 0 {
+            &[0]
+        } else {
+            &[1]
+        };
+        for &n in units {
+            let at = |x: u16| if n == 1 { x - id::GSH_DELTA } else { x };
+            match vr {
+                id::VSH_FLOATUNIFORM_INDEX => {
+                    if n != u {
+                        let w = self.regs.get(r);
+                        self.regs.words[usize::from(at(vr))] = w;
+                    }
+                    self.units[n].float_words.clear()
+                }
+                _ if (id::VSH_FLOATUNIFORM_DATA..id::VSH_FLOATUNIFORM_DATA + 8).contains(&vr) => {
+                    self.float_word(n, v)
+                }
+                _ if (id::VSH_CODETRANSFER_DATA..id::VSH_CODETRANSFER_DATA + 8).contains(&vr) => {
+                    let ir = at(id::VSH_CODETRANSFER_INDEX);
+                    let i = self.regs.get(ir);
+                    if let Some(slot) = self.units[n].code.get_mut((i & 0xfff) as usize) {
+                        *slot = v;
+                    }
+                    self.regs.words[usize::from(ir)] = i.wrapping_add(1);
+                    self.units[n].code_hash = None;
+                }
+                _ if (id::VSH_OPDESCS_DATA..id::VSH_OPDESCS_DATA + 8).contains(&vr) => {
+                    let ir = at(id::VSH_OPDESCS_INDEX);
+                    let i = self.regs.get(ir);
+                    if let Some(slot) = self.units[n].descs.get_mut((i & 0xfff) as usize) {
+                        *slot = v;
+                    }
+                    self.regs.words[usize::from(ir)] = i.wrapping_add(1);
+                    self.units[n].code_hash = None;
+                }
+                id::VSH_CODETRANSFER_INDEX | id::VSH_OPDESCS_INDEX if n != u => {
+                    let w = self.regs.get(r);
+                    self.regs.words[usize::from(at(vr))] = w;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn float_word(&mut self, u: usize, v: u32) {
+        let ir = if u == 1 {
+            id::GSH_FLOATUNIFORM_INDEX
+        } else {
+            id::VSH_FLOATUNIFORM_INDEX
+        };
+        let unit = &mut self.units[u];
+        unit.float_words.push(v);
+        let ix = self.regs.get(ir);
         let f32_mode = ix >> 31 != 0;
         let need = if f32_mode { 4 } else { 3 };
-        if self.float_words.len() < need {
+        if unit.float_words.len() < need {
             return;
         }
-        let w = std::mem::take(&mut self.float_words);
+        let w = std::mem::take(&mut unit.float_words);
         let value = if f32_mode {
             [w[3], w[2], w[1], w[0]].map(f32_to_f24)
         } else {
             unpack_f24x4([w[0], w[1], w[2]])
         };
         let n = (ix & 0xff) as usize;
-        if let Some(slot) = self.floats.get_mut(n) {
+        if let Some(slot) = unit.floats.get_mut(n) {
             *slot = value;
         }
-        self.regs.words[usize::from(id::VSH_FLOATUNIFORM_INDEX)] = ix & !0xff | (ix + 1) & 0xff;
+        self.regs.words[usize::from(ir)] = ix & !0xff | (ix + 1) & 0xff;
     }
 
     fn attribute_count(&self) -> usize {
@@ -517,13 +652,15 @@ impl Gpu {
         })
     }
 
-    fn vs(&mut self) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
-        let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
-        let outputs = self.outputs();
-        let code_hash = *self
-            .code_hash
-            .get_or_insert_with(|| fnv(self.code.iter().chain(&self.descs).copied(), FNV_START));
-        let mut words = vec![entry];
+    /// A program of unit `u` in `form`, translated once per key.
+    fn program(
+        &mut self,
+        u: usize,
+        form: Form,
+        entry: u32,
+        outputs: Vec<Output>,
+    ) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
+        let mut words = vec![entry, form as u32];
         for o in &outputs {
             words.extend([
                 u32::from(o.semantic.raw()),
@@ -531,23 +668,84 @@ impl Gpu {
                 u32::from(o.mask),
             ]);
         }
-        let key = fnv(words, code_hash);
-        let r = self
-            .vs_cache
+        let key = fnv(words, self.units[u].hash());
+        let p = &self.units[u];
+        let cache = if u == 1 {
+            &mut self.gs_cache
+        } else {
+            &mut self.vs_cache
+        };
+        let r = cache
             .entry(key)
             .or_insert_with(|| {
-                let p = Program::new(self.code.clone(), self.descs.clone());
                 let o = Options {
-                    kat: false,
-                    stage: Stage::Vertex,
+                    form,
+                    stage: if u == 1 {
+                        Stage::Geometry
+                    } else {
+                        Stage::Vertex
+                    },
                     main: entry,
                     outputs,
                     input_mask: 0,
                     max_steps: 1 << 16,
                 };
-                translate::translate(&p, &o)
+                let what = if u == 1 { "geometry" } else { "vertex" };
+                translate::translate(&p.program(), &o)
                     .map(std::rc::Rc::new)
-                    .map_err(|e| format!("vertex shader: {e}"))
+                    .map_err(|e| format!("{what} shader: {e}"))
+            })
+            .clone();
+        if cache.len() > 1024 {
+            cache.clear();
+        }
+        (key, r)
+    }
+
+    fn vs(&mut self) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
+        let entry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
+        let outputs = self.outputs(id::VSH_OUTMAP_MASK);
+        self.program(0, Form::Vertex, entry, outputs)
+    }
+
+    /// The draw of a geometry shader's output: a vertex shader that moves
+    /// each output register from the input of the same number, through
+    /// `outputs`.
+    fn pass_through(
+        &mut self,
+        outputs: Vec<Output>,
+    ) -> (u64, Result<std::rc::Rc<Vec<u32>>, String>) {
+        let regs = translate::out_regs(&outputs);
+        let mut code: Vec<u32> = regs
+            .iter()
+            .map(|&r| 0x13 << 26 | u32::from(r) << 21 | u32::from(r) << 12)
+            .collect();
+        code.push(0x22 << 26);
+        let descs = vec![0x36f];
+        let mut words = vec![0x7061_7373];
+        for o in &outputs {
+            words.extend([
+                u32::from(o.semantic.raw()),
+                u32::from(o.reg),
+                u32::from(o.mask),
+            ]);
+        }
+        let key = fnv(words, fnv(code.iter().copied(), FNV_START));
+        let r = self
+            .vs_cache
+            .entry(key)
+            .or_insert_with(|| {
+                let o = Options {
+                    form: Form::Vertex,
+                    stage: Stage::Vertex,
+                    main: 0,
+                    outputs,
+                    input_mask: 0,
+                    max_steps: 64,
+                };
+                translate::translate(&Program::new(code, descs), &o)
+                    .map(std::rc::Rc::new)
+                    .map_err(|e| format!("geometry output: {e}"))
             })
             .clone();
         (key, r)
@@ -555,9 +753,11 @@ impl Gpu {
 
     /// The output map registers as the translator's output table: one
     /// entry per component, ordered by semantic and component, with an
-    /// empty entry for each fragment input no register feeds.
-    fn outputs(&self) -> Vec<Output> {
-        let mask = self.regs.get(id::VSH_OUTMAP_MASK) & 0xffff;
+    /// empty entry for each fragment input no register feeds. `mask_reg`
+    /// is the unit's `GPUREG_*SH_OUTMAP_MASK` (the geometry unit's when a
+    /// geometry shader runs: the map then describes its outputs).
+    fn outputs(&self, mask_reg: u16) -> Vec<Output> {
+        let mask = self.regs.get(mask_reg) & 0xffff;
         let total = (self.regs.get(id::SH_OUTMAP_TOTAL) & 7) as usize;
         let mut regs = (0..16u16).filter(|r| mask >> r & 1 != 0);
         let mut comps: Vec<(u16, u8, u16, u8)> = Vec::new();
@@ -601,18 +801,20 @@ impl Gpu {
         out
     }
 
-    fn uniforms(&self) -> Vec<u32> {
+    /// Unit `n`'s uniform block.
+    fn uniforms(&self, n: usize) -> Vec<u32> {
+        let d = if n == 1 { id::GSH_DELTA } else { 0 };
         let mut u = vec![0u32; 4 * UNIFORM_LEN as usize];
-        for (n, c) in self.floats.iter().enumerate() {
+        for (n, c) in self.units[n].floats.iter().enumerate() {
             u[4 * n..4 * n + 4].copy_from_slice(c);
         }
         for k in 0..4 {
-            let v = self.regs.get(id::VSH_INTUNIFORM_I0 + k as u16);
+            let v = self.regs.get(id::VSH_INTUNIFORM_I0 + k as u16 - d);
             for c in 0..4 {
                 u[4 * (96 + k) + c] = v >> (8 * c) & 0xff;
             }
         }
-        u[4 * 100] = self.regs.get(id::VSH_BOOLUNIFORM) & 0xffff;
+        u[4 * 100] = self.regs.get(id::VSH_BOOLUNIFORM - d) & 0xffff;
         let d = 4 * UNIFORM_DEPTH as usize;
         u[d] = f24_value(self.regs.get(id::DEPTHMAP_SCALE)).to_bits();
         u[d + 1] = f24_value(self.regs.get(id::DEPTHMAP_OFFSET)).to_bits();
@@ -739,6 +941,106 @@ impl Gpu {
         }
     }
 
+    /// The geometry stage of a draw of `order` (3dbrew
+    /// `GPUREG_GEOSTAGE_CONFIG`, `GPUREG_GSH_MISC0/1`,
+    /// `GPUREG_GSH_INPUTBUFFER_CONFIG`; libctru `shaderProgramConfigure`
+    /// for how they are set): the vertex pass, the geometry pass and its
+    /// input table, the vertices in record order and the program that
+    /// draws the result. `None`: nothing to draw.
+    fn geometry(
+        &mut self,
+        order: &[u32],
+        fetch: &dyn Fn(u32) -> [[u32; 4]; 16],
+    ) -> Result<Option<Staged>, String> {
+        let vmask = self.regs.get(id::VSH_OUTMAP_MASK) & 0xffff;
+        let total = (self.regs.get(id::VSH_OUTMAP_TOTAL1) & 0xf) as usize + 1;
+        let vregs: Vec<u32> = (0..16)
+            .filter(|r| vmask >> r & 1 != 0)
+            .take(total)
+            .collect();
+        let stride = (self.regs.get(id::GSH_INPUTBUFFER_CONFIG) & 0xf) as usize + 1;
+        let perm = {
+            let lo = self.regs.get(id::GSH_ATTRIBUTES_PERMUTATION_LOW);
+            let hi = self.regs.get(id::GSH_ATTRIBUTES_PERMUTATION_HIGH);
+            let w = u64::from(lo) | u64::from(hi) << 32;
+            std::array::from_fn::<u32, 16, _>(|k| (w >> (4 * k) & 15) as u32)
+        };
+        let misc0 = self.regs.get(id::GSH_MISC0);
+        let variable = misc0 & 0xff == 1 || self.regs.get(id::GEOSTAGE_CONFIG) >> 31 != 0;
+        let mode = if variable { 1 } else { misc0 & 0xff };
+        let prims = gs_inputs(
+            mode,
+            order,
+            &vregs,
+            stride,
+            &perm,
+            misc0,
+            self.regs.get(id::GSH_MISC1),
+        )?;
+        if prims.is_empty() {
+            return Ok(None);
+        }
+        let mut records: HashMap<u32, u32> = HashMap::new();
+        let mut vertices = Vec::new();
+        let mut gather = vec![prims.len() as u32, 0];
+        gather.extend(std::iter::repeat_n(0, prims.len()));
+        for (i, p) in prims.iter().enumerate() {
+            gather[2 + i] = gather.len() as u32;
+            gather.push(p.len() as u32);
+            for &(t, src) in p {
+                let s = match src {
+                    GsSrc::Const(n) => 1 << 31 | n,
+                    GsSrc::Vertex(v, reg) => {
+                        let next = records.len() as u32;
+                        let rec = *records.entry(v).or_insert_with(|| {
+                            for c in fetch(v).iter().flatten() {
+                                vertices.push(f32::from_bits(*c));
+                            }
+                            next
+                        });
+                        rec * 16 + reg
+                    }
+                };
+                gather.extend([t, s]);
+            }
+        }
+        let gs_outputs = self.outputs(id::GSH_OUTMAP_MASK);
+        let gentry = self.regs.get(id::GSH_ENTRYPOINT) & 0xffff;
+        let (gs_key, gs) = self.program(1, Form::Geometry, gentry, gs_outputs.clone());
+        let gs = gs?;
+        let ventry = self.regs.get(id::VSH_ENTRYPOINT) & 0xffff;
+        let (cvs_key, cvs) = self.program(0, Form::VertexCompute, ventry, Vec::new());
+        let cvs = cvs?;
+        let (vs_key, vs) = self.pass_through(gs_outputs);
+        let vs = vs?;
+        let invocations = prims.len() as u32;
+        let bound = {
+            let p = self.units[1].program();
+            emit_bound(&p, gentry)
+        };
+        let capacity = match bound {
+            Some(0) => return Ok(None),
+            Some(n) => n,
+            None => (GS_TRIANGLES / invocations).clamp(1, 1024),
+        };
+        gather[1] = capacity;
+        Ok(Some(Staged {
+            vs_key,
+            vs,
+            geometry: Some(Geometry {
+                vs_key: cvs_key,
+                vs: cvs,
+                gs_key,
+                gs,
+                uniforms: self.uniforms(1),
+                gather,
+                invocations,
+                capacity,
+            }),
+            vertices,
+        }))
+    }
+
     fn build(
         &mut self,
         order: &[u32],
@@ -746,19 +1048,46 @@ impl Gpu {
         mem: &dyn Memory,
         sink: &mut dyn FnMut(Event<'_>),
     ) {
-        if self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2 {
-            sink(Event::Stop("geometry shaders are not drawn yet".into()));
-            return;
-        }
-        let tris = expand(self.topology(), order);
-        if tris.is_empty() {
-            return;
-        }
-        let (vs_key, vs) = match self.vs() {
-            (k, Ok(v)) => (k, v),
-            (_, Err(e)) => {
-                sink(Event::Stop(e));
+        let gs_on = self.regs.get(id::GEOSTAGE_CONFIG) & 3 == 2;
+        let Staged {
+            vs_key,
+            vs,
+            geometry,
+            vertices,
+        } = if gs_on {
+            match self.geometry(order, fetch) {
+                Ok(Some(g)) => g,
+                Ok(None) => return,
+                Err(e) => {
+                    sink(Event::Stop(e));
+                    return;
+                }
+            }
+        } else {
+            let tris = expand(self.topology(), order);
+            if tris.is_empty() {
                 return;
+            }
+            let (vs_key, vs) = match self.vs() {
+                (k, Ok(v)) => (k, v),
+                (_, Err(e)) => {
+                    sink(Event::Stop(e));
+                    return;
+                }
+            };
+            let mut cache: HashMap<u32, [[u32; 4]; 16]> = HashMap::new();
+            let mut vertices = Vec::with_capacity(tris.len() * VERTEX_FLOATS);
+            for &i in &tris {
+                let v = *cache.entry(i).or_insert_with(|| fetch(i));
+                for c in v.iter().flatten() {
+                    vertices.push(f32::from_bits(*c));
+                }
+            }
+            Staged {
+                vs_key,
+                vs,
+                geometry: None,
+                vertices,
             }
         };
         let fstate = self.regs.frag();
@@ -790,14 +1119,6 @@ impl Gpu {
                 }
             }
         }
-        let mut cache: HashMap<u32, [[u32; 4]; 16]> = HashMap::new();
-        let mut vertices = Vec::with_capacity(tris.len() * VERTEX_FLOATS);
-        for &i in &tris {
-            let v = *cache.entry(i).or_insert_with(|| fetch(i));
-            for c in v.iter().flatten() {
-                vertices.push(f32::from_bits(*c));
-            }
-        }
         let target = self.target();
         let vx = self.regs.get(id::VIEWPORT_XY);
         let viewport = [
@@ -825,7 +1146,8 @@ impl Gpu {
             fs_key,
             fs,
             vertices,
-            uniforms: self.uniforms(),
+            geometry,
+            uniforms: self.uniforms(0),
             frag_data: frag::data(&fstate),
             textures,
             vk,
@@ -899,6 +1221,226 @@ impl Loaders<'_> {
         }
         out
     }
+}
+
+/// Triangles a geometry draw may emit in all when the program's own
+/// bound is unknown (it loops): split evenly between its invocations.
+const GS_TRIANGLES: u32 = 1 << 15;
+
+/// Where a geometry shader input comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GsSrc {
+    /// Vertex index, output register.
+    Vertex(u32, u32),
+    /// A value in all components.
+    Const(u32),
+}
+
+/// Each invocation's inputs as (target, source): target `t < 16` is
+/// `v t`, `16 + n` is `c n`.
+///
+/// - Point mode (0): the vertex outputs in draw order are one stream of
+///   registers; each invocation takes the next `stride` and input `k`
+///   goes to `v perm[k]` (3dbrew; the stream reading is assumed).
+/// - Variable mode (1, subdivision): the index list holds primitives each
+///   prefixed by its vertex count `n`; `c0` = `n`, the first `MISC1 + 1`
+///   vertices' `stride` registers from `c1` on, then the first register
+///   (the position) of each remaining one (picasso manual; libctru writes
+///   `MISC1`).
+/// - Fixed mode (2, particle): every `MISC0[8..11] + 1` vertices are a
+///   primitive whose registers go from `c MISC0[16..23]` on, `stride` a
+///   vertex (libctru's field layout).
+fn gs_inputs(
+    mode: u32,
+    order: &[u32],
+    vregs: &[u32],
+    stride: usize,
+    perm: &[u32; 16],
+    misc0: u32,
+    misc1: u32,
+) -> Result<Vec<Vec<(u32, GsSrc)>>, String> {
+    let reg = |v: u32, j: usize| vregs.get(j).map(|&r| GsSrc::Vertex(v, r));
+    let mut out = Vec::new();
+    match mode {
+        0 => {
+            let stream: Vec<GsSrc> = order
+                .iter()
+                .flat_map(|&v| (0..vregs.len()).filter_map(move |j| reg(v, j)))
+                .collect();
+            for chunk in stream.as_chunks_dyn(stride) {
+                out.push(
+                    chunk
+                        .iter()
+                        .enumerate()
+                        .map(|(k, &s)| (perm[k & 15], s))
+                        .collect(),
+                );
+            }
+        }
+        1 => {
+            let full = (misc1 & 0x1f) as usize + 1;
+            let mut at = 0;
+            while at < order.len() {
+                let n = order[at] as usize;
+                at += 1;
+                if n == 0 || at + n > order.len() {
+                    break;
+                }
+                let mut p = vec![(16, GsSrc::Const(n as u32))];
+                let mut c = 17u32;
+                for (k, &v) in order[at..at + n].iter().enumerate() {
+                    if k < full {
+                        for j in 0..stride {
+                            if let Some(s) = reg(v, j) {
+                                p.push((c, s));
+                            }
+                            c += 1;
+                        }
+                    } else {
+                        if let Some(s) = reg(v, 0) {
+                            p.push((c, s));
+                        }
+                        c += 1;
+                    }
+                }
+                if c > 16 + 96 {
+                    return Err(format!(
+                        "a subdivision primitive of {n} vertices needs c{} (past c95)",
+                        c - 17
+                    ));
+                }
+                out.push(p);
+                at += n;
+            }
+        }
+        2 => {
+            let n = (misc0 >> 8 & 0xf) as usize + 1;
+            let start = misc0 >> 16 & 0xff;
+            for prim in order.as_chunks_dyn(n) {
+                let mut p = Vec::new();
+                let mut c = 16 + start;
+                for &v in prim {
+                    for j in 0..stride {
+                        if let Some(s) = reg(v, j) {
+                            p.push((c, s));
+                        }
+                        c += 1;
+                    }
+                }
+                if c > 16 + 96 {
+                    return Err(format!("a particle primitive needs c{} (past c95)", c - 17));
+                }
+                out.push(p);
+            }
+        }
+        m => return Err(format!("geometry shader mode {m}")),
+    }
+    Ok(out)
+}
+
+/// Whole chunks of a slice.
+trait ChunksDyn<T> {
+    fn as_chunks_dyn(&self, n: usize) -> std::slice::ChunksExact<'_, T>;
+}
+
+impl<T> ChunksDyn<T> for [T] {
+    fn as_chunks_dyn(&self, n: usize) -> std::slice::ChunksExact<'_, T> {
+        self.chunks_exact(n.max(1))
+    }
+}
+
+/// The most primitives one invocation of `p` entered at `main` can emit,
+/// over every path through its flow (each condition either way), or
+/// `None` when a path loops or the walk is too long.
+pub fn emit_bound(p: &Program, main: u32) -> Option<u32> {
+    use crate::decode::Kind;
+    use crate::isa::Op;
+    let insts = p.decode_all().ok()?;
+    type State = (u32, Vec<(u32, u32)>);
+    fn walk(
+        insts: &[crate::decode::Inst],
+        s: State,
+        prim: bool,
+        memo: &mut HashMap<(State, bool), Option<u32>>,
+        open: &mut std::collections::HashSet<(State, bool)>,
+        budget: &mut u32,
+    ) -> Option<u32> {
+        let key = (s.clone(), prim);
+        if let Some(&r) = memo.get(&key) {
+            return r;
+        }
+        if !open.insert(key.clone()) || *budget == 0 || s.1.len() > 16 {
+            return None;
+        }
+        *budget -= 1;
+        let (pc, stack) = s;
+        let r = (|| {
+            let i = insts.get(pc as usize)?;
+            let next = |to: u32, mut st: Vec<(u32, u32)>, push: Option<(u32, u32)>| {
+                let mut to = to;
+                if let Some(e) = push {
+                    st.push(e);
+                }
+                while let Some(&(end, ret)) = st.last() {
+                    if end != to {
+                        break;
+                    }
+                    st.pop();
+                    to = ret;
+                }
+                (to, st)
+            };
+            let seq = pc + 1;
+            let mut succ: Vec<(State, bool, u32)> = Vec::new();
+            match (i.op(), i.kind) {
+                (Op::End, _) => return Some(0),
+                (Op::Loop, _) | (Op::Break, _) | (Op::Breakc, _) => return None,
+                (Op::Emit, _) => succ.push((next(seq, stack.clone(), None), prim, u32::from(prim))),
+                (Op::Setemit, Kind::Setemit { prim: pf, .. }) => {
+                    succ.push((next(seq, stack.clone(), None), pf, 0))
+                }
+                (
+                    Op::Call | Op::Callc | Op::Callu,
+                    Kind::Flow { dst, num, .. } | Kind::Bool { dst, num, .. },
+                ) => {
+                    let mut st = stack.clone();
+                    st.push((dst + num, seq));
+                    succ.push(((dst, st), prim, 0));
+                    if i.op() != Op::Call {
+                        succ.push((next(seq, stack.clone(), None), prim, 0));
+                    }
+                }
+                (Op::Ifc | Op::Ifu, Kind::Flow { dst, num, .. } | Kind::Bool { dst, num, .. }) => {
+                    succ.push((next(seq, stack.clone(), Some((dst, dst + num))), prim, 0));
+                    succ.push((next(dst, stack.clone(), None), prim, 0));
+                }
+                (Op::Jmpc | Op::Jmpu, Kind::Flow { dst, .. } | Kind::Bool { dst, .. }) => {
+                    succ.push((next(dst, stack.clone(), None), prim, 0));
+                    succ.push((next(seq, stack.clone(), None), prim, 0));
+                }
+                _ => succ.push((next(seq, stack.clone(), None), prim, 0)),
+            }
+            let mut best = 0;
+            for (st, pf, add) in succ {
+                best = best.max(add + walk(insts, st, pf, memo, open, budget)?);
+            }
+            Some(best)
+        })();
+        open.remove(&key);
+        memo.insert(key, r);
+        r
+    }
+    let mut memo = HashMap::new();
+    let mut open = std::collections::HashSet::new();
+    let mut budget = 1 << 16;
+    walk(
+        &insts,
+        (main, Vec::new()),
+        false,
+        &mut memo,
+        &mut open,
+        &mut budget,
+    )
 }
 
 /// The vertex order of a triangle list drawing `order` as `topo`.

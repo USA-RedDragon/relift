@@ -1,4 +1,4 @@
-; Geometry shader emission: decodes and lists; translation refuses.
+; Point-mode geometry shader emission: decodes, lists and translates.
 .gsh point c0
 .in a v0
 .in b v1

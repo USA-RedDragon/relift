@@ -1,0 +1,30 @@
+; Fixed-size (particle) geometry shader: four vertices of three
+; registers each from c0, one quad per particle, a loop over i0.
+.gsh fixed c24 c0 4
+.fvec size
+.consti count(1, 0, 1, 0)
+.out p position
+.out t texcoord0
+.proc main
+	for count
+		mov r0, c0
+		add p, size, r0
+		mov t, c1
+		setemit 0
+		emit
+		mov r0, c3
+		add p, size, r0
+		setemit 1
+		emit
+		mov r0, c6
+		add p, size, r0
+		setemit 2, prim
+		emit
+		mov r0, c9
+		add p, size, r0
+		setemit 0, prim inv
+		emit
+		nop
+	.end
+	end
+.end

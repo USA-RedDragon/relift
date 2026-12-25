@@ -1,3 +1,3 @@
 # title: PICA200 shader operations of 3dbrew's opcode table (formats 1, 1i, 1u, 1c, 2, 3, 4, 5, 5i and the operand-free ones), and how many the translator lifts
 # profile	lifting	defined
-pica	37	39
+pica	39	39

@@ -10,7 +10,7 @@ use common::*;
 use relift_gpu_pica::decode::Kind;
 use relift_gpu_pica::isa::Format;
 use relift_gpu_pica::shbin::{Constant, Semantic, Stage};
-use relift_gpu_pica::translate::{Error, Options};
+use relift_gpu_pica::translate::Options;
 use relift_gpu_pica::{Shbin, listing, parse, source, translate};
 
 fn have_picasso() -> bool {
@@ -98,13 +98,7 @@ fn fixtures_translate() {
         let d = &sh.dvles[0];
         for kat in [false, true] {
             let r = translate(&sh.program, &Options::of(d, kat));
-            match d.stage {
-                Stage::Vertex => spirv_val(&r.unwrap_or_else(|e| panic!("{name}: {e}"))),
-                Stage::Geometry => assert!(
-                    matches!(r, Err(Error::Unsupported(_))),
-                    "{name}: geometry shaders are refused"
-                ),
-            }
+            spirv_val(&r.unwrap_or_else(|e| panic!("{name} ({:?}): {e}", d.stage)));
         }
     }
 }
@@ -233,4 +227,86 @@ fn geometry_fixture_decodes_emission() {
         ]
     );
     assert_eq!(sh.dvles[0].stage, Stage::Geometry);
+}
+
+type Uniforms = Vec<(u32, [u32; 4])>;
+
+/// The geometry fixtures as picasso assembles them, run in the geometry
+/// form with the gather table `cmd` builds for each mode.
+#[test]
+fn geometry_fixtures_emit_through_the_gather_table() {
+    if !have_picasso() {
+        return;
+    }
+    use relift_gpu_pica::shbin::GshMode;
+    let f = |x: f32| x.to_bits();
+    for (name, text) in fixtures() {
+        let sh = build(&name, &text, false);
+        let d = &sh.dvles[0];
+        if d.stage != Stage::Geometry {
+            continue;
+        }
+        let regs = relift_gpu_pica::translate::out_regs(&d.outputs);
+        let rec = |k: usize| -> [[u32; 4]; 16] {
+            let mut r = [[0; 4]; 16];
+            r[0] = [f(k as f32), f(1.0), 0, f(1.0)];
+            r[1] = [f(0.5), f(k as f32), 0, f(1.0)];
+            r
+        };
+        let records: Vec<_> = (0..5).map(rec).collect();
+        let (gather, mut uniforms, tris): (Vec<u32>, Uniforms, usize) = match d.gsh_mode {
+            GshMode::Point => (
+                vec![1, 2, 3, 6, 0, 0, 1, 1, 2, 16, 3, 17, 4, 32, 5, 33],
+                vec![],
+                2,
+            ),
+            GshMode::Variable => (
+                vec![
+                    1,
+                    2,
+                    3,
+                    6,
+                    16,
+                    1 << 31,
+                    17,
+                    0,
+                    18,
+                    1,
+                    19,
+                    16,
+                    20,
+                    17,
+                    23,
+                    48,
+                ],
+                vec![],
+                2,
+            ),
+            GshMode::Fixed => {
+                let mut g = vec![1, 2, 3, 8];
+                for k in 0..4u32 {
+                    g.extend([16 + 3 * k, 16 * k, 17 + 3 * k, 16 * k + 1]);
+                }
+                (g, vec![(24, [f(0.25), 0, 0, 0])], 2)
+            }
+            GshMode::Other(m) => panic!("{name}: mode {m}"),
+        };
+        for c in &d.constants {
+            if let Constant::Float { reg, value } = *c {
+                uniforms.push((u32::from(reg), value.map(relift_gpu_pica::f24::to_f32)));
+            }
+        }
+        let w = run_geometry(
+            &sh.program,
+            d.main,
+            &d.outputs,
+            &uniforms,
+            &records,
+            &gather,
+        );
+        let rw = relift_gpu_pica::translate::RECORD_WORDS as usize;
+        let p = u32::from(regs[0]) as usize * 4;
+        let made = (0..3 * tris).filter(|&v| w[v * rw + p + 3] != 0).count();
+        assert_eq!(made, 3 * tris, "{name}: {tris} triangles with w set");
+    }
 }

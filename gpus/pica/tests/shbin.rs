@@ -201,18 +201,14 @@ fn vertex_form_validates() {
     spirv_val(&spv);
     let mut gs: Dvle = sh.dvles[0].clone();
     gs.stage = Stage::Geometry;
-    assert!(matches!(
-        translate(&sh.program, &Options::of(&gs, false)),
-        Err(Error::Unsupported(_))
-    ));
+    spirv_val(&translate(&sh.program, &Options::of(&gs, false)).expect("geometry form"));
 }
 
 #[test]
-fn emission_is_refused_in_vertex_programs() {
+fn emission_ends_a_vertex_program() {
     let mut a = Asm::default();
     a.setemit(0, false, false).plain(EMIT).plain(END);
-    assert!(matches!(
-        translate(&a.program(), &Options::kat(0)),
-        Err(Error::Unsupported(_))
-    ));
+    let mut o = Options::kat(0);
+    o.form = relift_gpu_pica::translate::Form::Vertex;
+    spirv_val(&translate(&a.program(), &o).expect("a vertex form with emission"));
 }

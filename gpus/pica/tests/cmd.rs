@@ -1,5 +1,5 @@
 //! The command processor: f24 uniform packing, the attribute loaders with
-//! the permutation, strips, the stop report for geometry shaders, and the
+//! the permutation, strips, the geometry stage's passes, and the
 //! textures a draw carries (row order, cube faces).
 
 use relift_gpu_pica::cmd::{Event, Gpu, Memory, VERTEX_FLOATS, id, unpack_f24x4};
@@ -16,6 +16,16 @@ impl Memory for Ram {
 fn cmd(list: &mut Vec<u32>, reg: u16, vals: &[u32]) {
     list.push(vals[0]);
     list.push(u32::from(reg) | 0xf << 16 | (vals.len() as u32 - 1) << 20 | 1 << 31);
+    list.extend_from_slice(&vals[1..]);
+    if list.len() % 2 == 1 {
+        list.push(0);
+    }
+}
+
+/// Writes `vals` to `reg` one after another (a FIFO register).
+fn fifo(list: &mut Vec<u32>, reg: u16, vals: &[u32]) {
+    list.push(vals[0]);
+    list.push(u32::from(reg) | 0xf << 16 | (vals.len() as u32 - 1) << 20);
     list.extend_from_slice(&vals[1..]);
     if list.len() % 2 == 1 {
         list.push(0);
@@ -94,17 +104,89 @@ fn a_strip_becomes_triangles_that_keep_their_winding() {
     assert_eq!(firsts, [1.0, 4.0, 7.0, 7.0, 4.0, 10.0]);
 }
 
-#[test]
-fn a_geometry_shader_draw_is_a_stop_report() {
-    let mut l = list(3, 0);
-    let draw = l.split_off(l.len() - 2);
+/// The geometry unit's program: `o0` from v0, v1, v2 as one triangle.
+fn gs_words() -> Vec<u32> {
+    let mov = |dst: u32, src: u32| 0x13 << 26 | dst << 21 | src << 12;
+    vec![
+        mov(0, 0),
+        0x2b << 26,
+        0x2a << 26,
+        mov(0, 1),
+        0x2b << 26 | 1 << 24,
+        0x2a << 26,
+        mov(0, 2),
+        0x2b << 26 | 2 << 24 | 1 << 23,
+        0x2a << 26,
+        0x22 << 26,
+    ]
+}
+
+/// [`list`] with a point-mode geometry shader of stride 3 before the draw.
+fn gs_list(n: u32) -> Vec<u32> {
+    let mut l = list(n, 3);
+    let draw = l.split_off(l.len() - 4);
     cmd(&mut l, id::GEOSTAGE_CONFIG, &[2]);
-    l.extend(draw);
-    let seen = run(&l);
-    assert!(
-        matches!(&seen[..], [Err(s)] if s.contains("geometry")),
-        "{seen:?}"
+    cmd(&mut l, id::VSH_COM_MODE, &[1]);
+    cmd(&mut l, id::GSH_CODETRANSFER_INDEX, &[0]);
+    fifo(&mut l, id::GSH_CODETRANSFER_DATA, &gs_words());
+    cmd(&mut l, id::GSH_OPDESCS_INDEX, &[0]);
+    cmd(&mut l, id::GSH_OPDESCS_DATA, &[0x36f]);
+    cmd(&mut l, id::GSH_ENTRYPOINT, &[0x7fff_0000]);
+    cmd(&mut l, id::GSH_OUTMAP_MASK, &[1]);
+    cmd(&mut l, id::GSH_INPUTBUFFER_CONFIG, &[0x0800_0002]);
+    cmd(
+        &mut l,
+        id::GSH_ATTRIBUTES_PERMUTATION_LOW,
+        &[0x7654_3210, 0xfedc_ba98],
     );
+    cmd(&mut l, id::GSH_MISC0, &[0]);
+    l.extend(draw);
+    l
+}
+
+#[test]
+fn a_point_mode_geometry_draw_carries_its_passes() {
+    let mut g = Gpu::new();
+    let mut seen = Vec::new();
+    g.run(&gs_list(6), &ram(), &mut |e| match e {
+        Event::Draw(d) => seen.push(Ok(d.clone())),
+        Event::Stop(s) => seen.push(Err(s)),
+        Event::Flush => {}
+    });
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let d = seen[0].as_ref().expect("a draw");
+    let geo = d.geometry.as_ref().expect("geometry passes");
+    assert_eq!(geo.invocations, 2);
+    assert_eq!(geo.capacity, 1, "the program emits one primitive");
+    assert_eq!(
+        d.vertices.len(),
+        6 * VERTEX_FLOATS,
+        "each vertex shaded once"
+    );
+    assert_eq!(
+        geo.gather,
+        [2, 1, 4, 11, 3, 0, 0, 1, 16, 2, 32, 3, 0, 48, 1, 64, 2, 80],
+        "invocation n takes records 3n..3n+2, register o0, as v0..v2"
+    );
+    assert!(!geo.gs.is_empty() && !geo.vs.is_empty() && !d.vs.is_empty());
+}
+
+#[test]
+fn a_geometry_program_that_cannot_emit_draws_nothing() {
+    let mut l = gs_list(3);
+    let at = l
+        .iter()
+        .position(|&w| w == gs_words()[0])
+        .expect("program upload");
+    l[at] = 0x22 << 26;
+    let mut g = Gpu::new();
+    let mut n = 0;
+    g.run(&l, &ram(), &mut |e| {
+        if !matches!(e, Event::Flush) {
+            n += 1;
+        }
+    });
+    assert_eq!(n, 0);
 }
 
 #[test]

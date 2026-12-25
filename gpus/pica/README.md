@@ -18,9 +18,12 @@ framebuffer formats.
   output map, uniforms, geometry shader mode), plus the GPUREG_SH_OUTMAP
   words libctru derives from the output table.
 - `f24`: the 24-bit float format and relift's reference arithmetic.
-- `translate`: SPIR-V 1.5 for Vulkan (a vertex shader), plus a known-answer
-  form (a compute entry point whose inputs and outputs are one storage
-  buffer) that `relift-gpu-spvi` runs in the tests.
+- `translate`: SPIR-V 1.5 for Vulkan in four forms (`translate::Form`): a
+  vertex shader, a known-answer form (a compute entry point whose inputs
+  and outputs are one storage buffer) that `relift-gpu-spvi` runs in the
+  tests, and the two compute passes of the geometry stage (the vertex
+  program over a vertex buffer, the geometry program over its records; see
+  "Geometry shaders").
 - `regs`: the internal registers of texturing and the fragment stage as
   command lists write them (byte masks, consecutive mode, the fog,
   lighting and procedural-texture table FIFOs), decoded into `FragState`:
@@ -66,8 +69,13 @@ framebuffer formats.
   their winding), the uniforms, `frag::data`, textures 0-2 decoded to RGBA8
   (cached by address, format, size and the bytes' hash), the merger's
   Vulkan state, viewport, scissor, culling and the render targets.
-  Geometry shaders are reported as stops; the geometry primitive mode
-  without one draws a triangle list (citro3d's indexed draws use it).
+  With `GPUREG_GEOSTAGE_CONFIG` = 2 the draw carries a `cmd::Geometry`:
+  the geometry unit's program translated in the geometry form (cached like
+  the vertex program, by a hash of the geometry unit's words, descriptors,
+  entry point and output map), the vertex program's compute form, the
+  geometry unit's uniforms and the input table; the geometry primitive
+  mode without a geometry shader draws a triangle list (citro3d's indexed
+  draws use it).
 
 `gpus/picac` puts `cmd` behind a C ABI (`include/rlpc.h`), the static
 library the runtime's 3DS layer links (`runtime/guests/3ds/pica.c` draws
@@ -125,6 +133,8 @@ that page and checked against picasso's encoder and the tests.
   `gpu/enums.h` and citro3d `texenv.h` (zlib) for names and field layouts.
 - The Khronos Data Format Specification (ETC1) for the test's reference
   decoder.
+- libctru `shaderProgram.c` and citro3d (zlib): how the geometry stage's
+  registers are written (`shaderProgramConfigure`); field layouts only.
 - No emulator source is used.
 
 ## Registers in the translation
@@ -452,6 +462,62 @@ What fixed function cannot do exactly, and how it is handled:
   masked (the runtime's job).
 - Gas and shadow fragment operation modes are refused.
 
+## Geometry shaders
+
+The PICA200 runs a geometry program on one of its four shader units after
+the vertex program, over the vertex program's output registers. relift
+runs both as Vulkan compute passes and then draws their output with an
+ordinary pipeline:
+
+1. The vertex pass (`Form::VertexCompute`) runs the vertex program once
+   per vertex the draw fetched (each index once) and stores its sixteen
+   output registers (`RECORD_WORDS` words) per vertex.
+2. The geometry pass (`Form::Geometry`) runs the geometry program once per
+   primitive. Its inputs come from a table `cmd` builds from the index list
+   and the mode (`GATHER_BINDING`): for each invocation, (target, source)
+   pairs naming which record register lands in which `v` or `c` register.
+   SETEMIT and EMIT write a four-slot vertex buffer in function memory; an
+   EMIT with the primitive flag stores slots 0, 1, 2 (0, 2, 1 with the
+   winding flag) as a triangle at the invocation's next place in the
+   output (`OUT_BINDING`), `capacity` triangles per invocation.
+3. The draw binds that buffer as its vertex buffer (each vertex a record,
+   so register n reads as attribute n) with a vertex shader that moves
+   each output register through the geometry unit's output map and the
+   depth map, as the vertex form does. Unused triangle places stay zero
+   (the runtime clears the buffer) and have no area.
+
+Why compute and not a Vulkan geometry shader: MoltenVK and many Android
+drivers have no `geometryShader` feature, and relift's hosts include
+macOS, iOS and Android; a compute pass works on every Vulkan device. It
+also keeps the translation in the form the vertex program already has (a
+dispatch loop over integer f24 arithmetic, the same code in every form),
+and the PICA200's emit model (a reusable four-vertex buffer, per-primitive
+winding) does not map onto GLSL's strips anyway. `gpus/nv` made the same
+choice for MoltenVK (`Options::gs_compute`). The cost is a capacity per
+invocation: `cmd::emit_bound` walks every path of the program to bound the
+primitives it can emit; a program that loops (the particle sample) gets
+an even share of `GS_TRIANGLES`. Nothing runs on the CPU at draw time
+but the table (index bookkeeping).
+
+| Rule | Status |
+|---|---|
+| GEOSTAGE_CONFIG bits 0-1 = 2 turns the geometry stage on; bit 31 the variable-size mode | documented |
+| `GPUREG_GSH_*` (0x280-0x2AD) are the vertex unit's registers less 0x30 | documented (register list), libctru `regOffset` |
+| VSH_COM_MODE bit 0 clear: the vertex unit's program, descriptors and float uniforms also go to the geometry unit | documented ("propagated"); applied to code, descriptors and floats (assumed: uniforms and outmap mask too in the text) |
+| GSH_INPUTBUFFER_CONFIG bits 0-3 = input registers per invocation - 1 (the stride); bit 8 set in the variable and fixed modes | documented fields; libctru's writes |
+| GSH_MISC0: bits 0-7 the mode (0 point, 1 variable, 2 fixed); fixed mode: vertices - 1 in 8-11, stride - 1 in 12-15, first float register in 16-23 | libctru `shaderProgramConfigure` (3dbrew documents only the two magic values) |
+| GSH_MISC1 bits 0-4: vertices with full attributes - 1 (variable mode) | libctru; 3dbrew names the field "subdivision type" |
+| The geometry unit's output map registers (`GPUREG_SH_OUTMAP_*`, `GPUREG_GSH_OUTMAP_MASK`) describe the rasterized vertices | documented (shared registers), libctru writes the geometry DVLE's map |
+| VSH_OUTMAP_TOTAL1 bits 0-3 + 1 = the vertex unit's output registers | documented |
+| Point mode: the vertex outputs in draw order are one stream of registers, `stride` per invocation, register k to `v` (permutation k) | picasso manual ("input stride and input permutation"); the stream reading is assumed |
+| Variable mode: each primitive in the index list is prefixed by its vertex count n; c0 = n in all components, then full vertices from c1, `stride` registers each, then one register (position) per extra vertex | picasso manual; register order assumed |
+| Fixed mode: each `vertices` indices are a primitive, its registers from `c first`, `stride` a vertex | picasso manual, libctru |
+| Uniforms the table does not replace keep the geometry unit's values | assumed |
+| SETEMIT sets the slot (0-3), primitive and winding flags of the next EMIT; the slots are not cleared after a primitive | documented ("working hypothesis") |
+| A primitive is slots 0, 1, 2 in that order; the winding flag swaps 1 and 2 | assumed (3dbrew: the flag "controls the winding") |
+| EMIT copies the output registers as they are at the EMIT | assumed |
+| EMIT and SETEMIT reached by a vertex program end its invocation (the vertex and geometry entry points share one program, so they are translated, not refused) | relift's choice |
+
 ## Gaps
 
 - Drawing (`cmd`, `runtime/guests/3ds/pica.c`): the render targets are
@@ -461,10 +527,15 @@ What fixed function cannot do exactly, and how it is handled:
   quantized on write-back); the attribute loaders' fixed per-buffer
   layout follows libctru's `GPUREG_ATTRIBBUFFERi_CONFIG` reading; texture
   units 1 and 2 use their own coordinates; shadow, projection and
-  disabled unit-0 types and the geometry shader stop the draw.
+  disabled unit-0 types stop the draw.
 
-- Geometry shaders: EMIT and SETEMIT decode and list; translation stops
-  with `Error::Unsupported` (census: 37 of 39 operations).
+- Geometry shaders (see "Geometry shaders"): the four-vertex buffer's
+  reuse, winding and the variable and fixed modes follow 3dbrew's
+  hypothesis and libctru's register writes, not hardware runs; an
+  invocation's primitives past its capacity are dropped; the reserved
+  (hardware) subdivision of `GPUREG_GSH_MISC0` = 1 with no geometry program
+  is not modeled; a geometry program that loops is bounded by
+  `cmd::GS_TRIANGLES` split between invocations.
 - The arithmetic marked assumed above needs hardware or Azahar runs (used
   as an unmodified binary oracle only); none were available to this crate.
 - RCP/RSQ/EX2/LG2 are not bit-exact to the hardware: their precision is

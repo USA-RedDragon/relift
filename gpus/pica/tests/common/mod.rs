@@ -5,7 +5,9 @@
 #![allow(dead_code)]
 
 use relift_gpu_pica::translate::{
-    KAT_BINDING, KAT_LEN, KAT_OUTPUTS, KAT_STATE, KAT_TEMPS, KAT_UNIFORMS, Options,
+    GATHER_BINDING, IN_BINDING, KAT_BINDING, KAT_EMIT_CAP, KAT_EMITS, KAT_LEN, KAT_OUTPUTS,
+    KAT_STATE, KAT_TEMPS, KAT_UNIFORMS, OUT_BINDING, Options, RECORD_WORDS, UNIFORM_BINDING,
+    UNIFORM_LEN,
 };
 use relift_gpu_pica::{Program, translate};
 use relift_gpu_spvi::{Denorm, Env, Memory, Module, Run};
@@ -287,6 +289,10 @@ pub struct Out {
     /// 1 END, 2 pc outside the program, 3 BREAK on an empty loop stack,
     /// 0 step limit.
     pub ended: u32,
+    /// Primitives EMIT made, and the o0 of each one's vertices (at most
+    /// `KAT_EMIT_CAP`).
+    pub prims: u32,
+    pub tris: Vec<[[u32; 4]; 3]>,
 }
 
 const IO: u64 = 0x10_0000;
@@ -369,6 +375,10 @@ pub fn run_module(m: &Module, inp: &Inputs) -> Out {
         al: st2[0],
         steps: st2[1],
         ended: st2[2],
+        prims: st2[3],
+        tris: (0..st2[3].min(KAT_EMIT_CAP))
+            .map(|t| std::array::from_fn(|k| rd(KAT_EMITS + 3 * t + k as u32)))
+            .collect(),
     }
 }
 
@@ -466,4 +476,86 @@ pub fn fixtures() -> Vec<(String, String)> {
         .collect();
     out.sort();
     out
+}
+
+pub const UNI: u64 = 0x1_0000;
+pub const INB: u64 = 0x10_0000;
+pub const OUTB: u64 = 0x20_0000;
+pub const GATH: u64 = 0x30_0000;
+
+pub fn words(w: &[u32]) -> Vec<u8> {
+    w.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// Runs the geometry form of `p` entered at `main` for each invocation of `gather` over
+/// `records` (16 registers each), returning the output words.
+pub fn run_geometry(
+    p: &Program,
+    main: u32,
+    outputs: &[relift_gpu_pica::shbin::Output],
+    uniforms: &[(u32, [u32; 4])],
+    records: &[[[u32; 4]; 16]],
+    gather: &[u32],
+) -> Vec<u32> {
+    let o = Options {
+        form: relift_gpu_pica::translate::Form::Geometry,
+        stage: relift_gpu_pica::shbin::Stage::Geometry,
+        main,
+        outputs: outputs.to_vec(),
+        input_mask: 0,
+        max_steps: 1 << 12,
+    };
+    let spv = translate(p, &o).expect("translate");
+    spirv_val(&spv);
+    let m = Module::parse(&spv);
+    let mut u = vec![0u32; 4 * UNIFORM_LEN as usize];
+    for &(n, v) in uniforms {
+        u[4 * n as usize..4 * n as usize + 4].copy_from_slice(&v);
+    }
+    let rec: Vec<u32> = records.iter().flatten().flatten().copied().collect();
+    let tris = gather[0] * gather[1];
+    let mut out = words(&vec![0u32; (3 * tris * RECORD_WORDS) as usize]);
+    for i in 0..gather[0] {
+        let env = Env {
+            denorm: Denorm::Preserve,
+            canonical_nan: false,
+            mul_zero_positive: false,
+            uniforms: HashMap::from([
+                ((0, UNIFORM_BINDING), UNI),
+                ((0, IN_BINDING), INB),
+                ((0, OUT_BINDING), OUTB),
+                ((0, GATHER_BINDING), GATH),
+            ]),
+            arrays: HashMap::new(),
+            io: HashMap::new(),
+            images: HashMap::new(),
+            log_stores: false,
+            local_id: [0; 3],
+            group_id: [i, 0, 0],
+            local_index: 0,
+            subgroup_size: 1,
+            fold_identity: false,
+        };
+        let mut run = Run::new(
+            &m,
+            &env,
+            Memory {
+                regions: vec![
+                    (UNI, words(&u)),
+                    (INB, words(&rec)),
+                    (OUTB, out.clone()),
+                    (GATH, words(gather)),
+                ],
+            },
+        );
+        run.main();
+        out = (0..out.len() as u64)
+            .map(|k| run.mem.read(OUTB + k, 1) as u8)
+            .collect();
+    }
+    out.as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect()
 }

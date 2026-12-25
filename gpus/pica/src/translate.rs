@@ -37,16 +37,33 @@ fn unsupported<T>(s: impl Into<String>) -> Result<T, Error> {
     Err(Error::Unsupported(s.into()))
 }
 
+/// The shape of the module [`translate`] makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// A Vulkan vertex shader: attribute `n` at location `n`, the output
+    /// table's semantics as outputs.
+    Vertex,
+    /// The known-answer form: a compute entry point whose inputs and
+    /// outputs are one storage buffer (see [`KAT_BINDING`]).
+    Kat,
+    /// The vertex program as a compute pass ahead of a geometry shader:
+    /// invocation `i` reads vertex `i` ([`VERTEX_WORDS`] words) from
+    /// [`IN_BINDING`] and writes its sixteen output registers
+    /// ([`RECORD_WORDS`] words) to [`OUT_BINDING`].
+    VertexCompute,
+    /// A geometry shader as a compute pass (see [`GATHER_BINDING`] for its
+    /// inputs and [`OUT_BINDING`] for the triangles it emits).
+    Geometry,
+}
+
 /// What to translate and in which form.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Options {
-    /// The known-answer form: a compute entry point whose inputs and
-    /// outputs are one storage buffer (see [`KAT_BINDING`]).
-    pub kat: bool,
+    pub form: Form,
     pub stage: Stage,
     /// The entry point (word index).
     pub main: u32,
-    /// The output map (vertex form).
+    /// The output map (vertex and geometry forms).
     pub outputs: Vec<Output>,
     /// Inputs to declare besides those the program reads (vertex form).
     pub input_mask: u16,
@@ -59,7 +76,7 @@ impl Options {
     /// The known-answer form of a program entered at `main`.
     pub fn kat(main: u32) -> Options {
         Options {
-            kat: true,
+            form: Form::Kat,
             stage: Stage::Vertex,
             main,
             outputs: Vec::new(),
@@ -68,10 +85,16 @@ impl Options {
         }
     }
 
-    /// The form of DVLE `d`: a vertex shader, or the known-answer form.
+    /// The form of DVLE `d`: a vertex shader or a geometry shader's
+    /// compute pass, or the known-answer form.
     pub fn of(d: &Dvle, kat: bool) -> Options {
+        let form = match (kat, d.stage) {
+            (true, _) => Form::Kat,
+            (false, Stage::Geometry) => Form::Geometry,
+            (false, Stage::Vertex) => Form::Vertex,
+        };
         Options {
-            kat,
+            form,
             stage: d.stage,
             main: d.main,
             outputs: d.outputs.clone(),
@@ -81,20 +104,65 @@ impl Options {
     }
 }
 
+/// Words of one vertex the compute vertex pass reads: `v0..v15`, four
+/// f32 components each (the `cmd::Draw::vertices` layout).
+pub const VERTEX_WORDS: u32 = 64;
+/// Words of one vertex record the compute vertex pass writes: `o0..o15`,
+/// four components each, as f32 bits.
+pub const RECORD_WORDS: u32 = 64;
+/// The compute passes' input storage buffer (set 0): vertices for the
+/// vertex pass, vertex records for the geometry pass.
+pub const IN_BINDING: u32 = 7;
+/// The compute passes' output storage buffer. The vertex pass writes
+/// vertex `i`'s record at word `RECORD_WORDS i`; the geometry pass writes
+/// invocation `i`'s `t`-th triangle at vertex `3 (i C + t)` (`C` the
+/// capacity, gather word 1), each vertex [`RECORD_WORDS`] words with
+/// register `r` of [`out_regs`] at word `4 r`. Triangles past the capacity
+/// are dropped; slots the program leaves unused keep what the buffer held
+/// (the runtime clears it to zero, which has no area).
+pub const OUT_BINDING: u32 = 8;
+/// The geometry pass's input table, `u32` words: 0 the invocation count,
+/// 1 the capacity in triangles, then for invocation `i` at word `2 + i`
+/// the word offset of its entry list: a count `n` and `n` pairs
+/// (target, source). Target `t < 16` is `v t`, `16 + n` is `c n`; source
+/// `s` is vertex record register `s` (record `s / 16`, register `s % 16`)
+/// or, with bit 31 set, the value `s & 0x7fff_ffff` in all components.
+pub const GATHER_BINDING: u32 = 9;
+/// Invocations a dispatch row holds: invocation `y * DISPATCH_ROW + x`
+/// for workgroup `(x, y)`.
+pub const DISPATCH_ROW: u32 = 65535;
+
+/// The registers the geometry pass stores per emitted vertex: the
+/// distinct registers of `outputs` that have components, in order.
+pub fn out_regs(outputs: &[Output]) -> Vec<u16> {
+    let set: BTreeSet<u16> = outputs
+        .iter()
+        .filter(|o| o.mask != 0)
+        .map(|o| o.reg & 15)
+        .collect();
+    set.into_iter().collect()
+}
+
 /// The KAT buffer: set 0, this binding, [`KAT_LEN`] × `uvec4`. In:
 /// elements 0..15 v0..v15 (f32 bits, rounded to f24 on load), 16..111
 /// c0..c95 (f32 bits of f24 values), 112..115 i0..i3 (bytes x, y, z, w
 /// in the components), 116.x the b0..b15 bits. Out: 128..143 o0..o15,
 /// 144..159 r0..r15, [`KAT_STATE`] = (cmp.x, cmp.y, a0.x, a0.y),
-/// `KAT_STATE + 1` = (aL, dispatch steps, how it ended, 0): 1 END, 2 a
-/// program counter outside the program, 3 BREAK with an empty loop stack,
-/// 0 the step limit.
+/// `KAT_STATE + 1` = (aL, dispatch steps, how it ended, primitives
+/// emitted): 1 END, 2 a program counter outside the program, 3 BREAK with
+/// an empty loop stack, 4 EMIT or SETEMIT in a vertex form, 0 the step
+/// limit.
 pub const KAT_BINDING: u32 = 15;
 pub const KAT_LEN: u32 = 256;
 pub const KAT_UNIFORMS: u32 = 16;
 pub const KAT_OUTPUTS: u32 = 128;
 pub const KAT_TEMPS: u32 = 144;
 pub const KAT_STATE: u32 = 160;
+/// Known-answer form of EMIT: triangle `n < KAT_EMIT_CAP` stores the o0
+/// of its three vertices at `KAT_EMITS + 3 n + k`, in emission order
+/// (slots 0, 1, 2, or 0, 2, 1 with the winding flag).
+pub const KAT_EMITS: u32 = 168;
+pub const KAT_EMIT_CAP: u32 = 8;
 /// The vertex form's uniforms: set 0, this binding, a block of
 /// [`UNIFORM_LEN`] `uvec4`: c0..c95, i0..i3, the b bits in `.x`, then
 /// [`UNIFORM_DEPTH`]. The binding is not the fragment form's data
@@ -130,6 +198,8 @@ const DECO_DESCRIPTOR_SET: u32 = 34;
 const DECO_OFFSET: u32 = 35;
 const DECO_NO_CONTRACTION: u32 = 42;
 const BUILTIN_POSITION: u32 = 0;
+const BUILTIN_GLOBAL_INVOCATION_ID: u32 = 28;
+const OP_ARRAY_LENGTH: u16 = 68;
 const U_MUL_EXTENDED: u16 = 151;
 const F_DIV: u16 = 136;
 
@@ -175,6 +245,18 @@ struct Tx<'a> {
     ifs: Stack,
     calls: Stack,
     loops: Stack,
+    /// Geometry form: `v0..v15` then `c0..c95`, four words each, as the
+    /// gather table and the uniforms leave them.
+    gin: Option<u32>,
+    ssbos: BTreeMap<u32, u32>,
+    invocation: u32,
+    emit_vtx: u32,
+    emit_prim: u32,
+    emit_inv: u32,
+    prims: u32,
+    capacity: u32,
+    slots: u32,
+    oregs: Vec<u16>,
 }
 
 /// Register file index: v 0..15, r 16..31, o 32..47.
@@ -240,6 +322,20 @@ impl<'a> Tx<'a> {
                 count: 0,
                 depth: 0,
             },
+            gin: None,
+            ssbos: BTreeMap::new(),
+            invocation: 0,
+            emit_vtx: 0,
+            emit_prim: 0,
+            emit_inv: 0,
+            prims: 0,
+            capacity: 0,
+            slots: 0,
+            oregs: if o.form == Form::Kat {
+                vec![0]
+            } else {
+                out_regs(&o.outputs)
+            },
         };
         t.pc = t.fvar(o.main);
         t.running = t.fvar(1);
@@ -253,7 +349,141 @@ impl<'a> Tx<'a> {
         t.ifs = t.stack(crate::isa::IF_DEPTH as u32, 2);
         t.calls = t.stack(crate::isa::CALL_DEPTH as u32, 2);
         t.loops = t.stack(crate::isa::LOOP_DEPTH as u32, 4);
+        t.invocation = t.fvar(0);
+        t.emit_vtx = t.fvar(0);
+        t.emit_prim = t.fvar(0);
+        t.emit_inv = t.fvar(0);
+        t.prims = t.fvar(0);
+        t.capacity = t.fvar(0);
+        if o.form == Form::Kat {
+            let cap = t.cu(KAT_EMIT_CAP);
+            t.inits.push((t.capacity, cap));
+        }
+        if matches!(o.form, Form::Geometry | Form::Kat) {
+            let k = t.oregs.len().max(1) as u32;
+            let n = t.cu(4 * 4 * k);
+            let arr = t.m.t_array_of(t.u32t, n);
+            let pt = t.m.t_ptr(STORAGE_FUNCTION, arr);
+            let v = t.m.id();
+            inst(&mut t.prologue, op::VARIABLE, &[pt, v, STORAGE_FUNCTION]);
+            let z = t.m.c_null(arr);
+            t.inits.push((v, z));
+            t.slots = v;
+        }
+        if o.form == Form::Geometry {
+            let n = t.cu(4 * (16 + 96));
+            let arr = t.m.t_array_of(t.u32t, n);
+            let pt = t.m.t_ptr(STORAGE_FUNCTION, arr);
+            let v = t.m.id();
+            inst(&mut t.prologue, op::VARIABLE, &[pt, v, STORAGE_FUNCTION]);
+            let z = t.m.c_null(arr);
+            t.inits.push((v, z));
+            t.gin = Some(v);
+        }
         t
+    }
+
+    fn kat(&self) -> bool {
+        self.o.form == Form::Kat
+    }
+
+    /// The `u32` runtime-array storage buffer at `binding`.
+    fn ssbo(&mut self, binding: u32) -> u32 {
+        if let Some(&v) = self.ssbos.get(&binding) {
+            return v;
+        }
+        let arr = self.m.id();
+        inst(&mut self.m.types, op::TYPE_RUNTIME_ARRAY, &[arr, self.u32t]);
+        self.m.deco(arr, DECO_ARRAY_STRIDE, &[4]);
+        let st = self.m.t_struct_unique(&[arr]);
+        self.m.deco(st, DECO_BLOCK, &[]);
+        self.m.member_deco(st, 0, DECO_OFFSET, &[0]);
+        let pt = self.m.t_ptr(STORAGE_BUFFER, st);
+        let v = self.m.global(pt, STORAGE_BUFFER);
+        self.m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
+        self.m.deco(v, DECO_BINDING, &[binding]);
+        self.interface.push(v);
+        self.ssbos.insert(binding, v);
+        v
+    }
+
+    fn sb_ptr(&mut self, binding: u32, index: u32) -> u32 {
+        let var = self.ssbo(binding);
+        let pt = self.m.t_ptr(STORAGE_BUFFER, self.u32t);
+        let z = self.cu(0);
+        self.m.emit(op::ACCESS_CHAIN, pt, &[var, z, index])
+    }
+
+    fn sb_load(&mut self, binding: u32, index: u32) -> u32 {
+        let p = self.sb_ptr(binding, index);
+        self.ld(p)
+    }
+
+    fn sb_store(&mut self, binding: u32, index: u32, v: u32) {
+        let p = self.sb_ptr(binding, index);
+        self.st(p, v);
+    }
+
+    /// Words in the storage buffer at `binding`.
+    fn sb_len(&mut self, binding: u32) -> u32 {
+        let var = self.ssbo(binding);
+        self.m.emit(OP_ARRAY_LENGTH, self.u32t, &[var, 0])
+    }
+
+    /// `if c { body }`, the body emitted by `f` in its own block.
+    fn when(&mut self, c: u32, f: &mut dyn FnMut(&mut Tx<'_>)) {
+        let then = self.m.id();
+        let merge = self.m.id();
+        self.m.emit_void(op::SELECTION_MERGE, &[merge, 0]);
+        self.m.emit_void(op::BRANCH_CONDITIONAL, &[c, then, merge]);
+        self.m.emit_void(op::LABEL, &[then]);
+        f(self);
+        self.m.emit_void(op::BRANCH, &[merge]);
+        self.m.emit_void(op::LABEL, &[merge]);
+    }
+
+    /// `for i in 0..n { body(i) }` with `i` a function variable.
+    fn repeat(&mut self, n: u32, f: &mut dyn FnMut(&mut Tx<'_>, u32)) {
+        let pt = self.m.t_ptr(STORAGE_FUNCTION, self.u32t);
+        let i = self.m.id();
+        inst(&mut self.prologue, op::VARIABLE, &[pt, i, STORAGE_FUNCTION]);
+        let z = self.cu(0);
+        self.st(i, z);
+        let (head, body, cont, merge) = (self.m.id(), self.m.id(), self.m.id(), self.m.id());
+        self.m.emit_void(op::BRANCH, &[head]);
+        self.m.emit_void(op::LABEL, &[head]);
+        let iv = self.ld(i);
+        let go = self.b2(op::U_LESS_THAN, iv, n);
+        self.m.emit_void(op::LOOP_MERGE, &[merge, cont, 0]);
+        self.m.emit_void(op::BRANCH_CONDITIONAL, &[go, body, merge]);
+        self.m.emit_void(op::LABEL, &[body]);
+        f(self, iv);
+        self.m.emit_void(op::BRANCH, &[cont]);
+        self.m.emit_void(op::LABEL, &[cont]);
+        let i1 = self.uk(op::I_ADD, iv, 1);
+        self.st(i, i1);
+        self.m.emit_void(op::BRANCH, &[head]);
+        self.m.emit_void(op::LABEL, &[merge]);
+    }
+
+    /// The flat invocation index of a compute form.
+    fn invocation_index(&mut self) -> u32 {
+        let v3 = self.m.t_vec(self.u32t, 3);
+        let pt = self.m.t_ptr(STORAGE_INPUT, v3);
+        let g = self.m.global(pt, STORAGE_INPUT);
+        self.m
+            .deco(g, DECO_BUILTIN, &[BUILTIN_GLOBAL_INVOCATION_ID]);
+        self.interface.push(g);
+        let v = self.m.emit(op::LOAD, v3, &[g]);
+        let x = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[v, 0]);
+        let y = self.m.emit(op::COMPOSITE_EXTRACT, self.u32t, &[v, 1]);
+        let row = self.uk(op::I_MUL, y, DISPATCH_ROW);
+        self.u2(op::I_ADD, row, x)
+    }
+
+    fn gin_ptr(&mut self, index: u32) -> u32 {
+        let gin = self.gin.expect("geometry form");
+        self.elem(gin, index)
     }
 
     fn cu(&mut self, v: u32) -> u32 {
@@ -651,7 +881,7 @@ impl<'a> Tx<'a> {
             return v;
         }
         let v4 = self.m.t_vec(self.u32t, 4);
-        let (len, class) = if self.o.kat {
+        let (len, class) = if self.kat() {
             (KAT_LEN, STORAGE_BUFFER)
         } else {
             (U_LEN, STORAGE_UNIFORM)
@@ -666,7 +896,7 @@ impl<'a> Tx<'a> {
         let pt = self.m.t_ptr(class, st);
         let v = self.m.global(pt, class);
         self.m.deco(v, DECO_DESCRIPTOR_SET, &[0]);
-        let b = if self.o.kat {
+        let b = if self.kat() {
             KAT_BINDING
         } else {
             UNIFORM_BINDING
@@ -679,7 +909,7 @@ impl<'a> Tx<'a> {
 
     fn buf_ptr(&mut self, index: u32, c: u32) -> u32 {
         let var = self.buffer();
-        let class = if self.o.kat {
+        let class = if self.kat() {
             STORAGE_BUFFER
         } else {
             STORAGE_UNIFORM
@@ -692,7 +922,7 @@ impl<'a> Tx<'a> {
 
     /// Uniform array element `index` (an id), component `c`.
     fn uniform(&mut self, index: u32, c: u32) -> u32 {
-        let index = if self.o.kat {
+        let index = if self.kat() {
             self.uk(op::I_ADD, index, KAT_UNIFORMS)
         } else {
             index
@@ -704,6 +934,89 @@ impl<'a> Tx<'a> {
     fn uniform_k(&mut self, index: u32, c: u32) -> u32 {
         let i = self.cu(index);
         self.uniform(i, c)
+    }
+
+    /// Float uniform `index` (an id), component `c`: the uniform block, or
+    /// in the geometry form the copy the gather table may have replaced.
+    fn creg(&mut self, index: u32, c: u32) -> u32 {
+        if self.gin.is_none() {
+            return self.uniform(index, c);
+        }
+        let i = self.uk(op::I_ADD, index, 16);
+        let i = self.uk(op::SHIFT_LEFT_LOGICAL, i, 2);
+        let i = self.uk(op::I_ADD, i, c);
+        let p = self.gin_ptr(i);
+        self.ld(p)
+    }
+
+    /// SETEMIT: the vertex slot and flags the next EMIT uses.
+    fn setemit(&mut self, vtx: u32, prim: bool, winding: bool) {
+        let v = self.cu(vtx & 3);
+        self.st(self.emit_vtx, v);
+        let p = self.cu(u32::from(prim));
+        self.st(self.emit_prim, p);
+        let w = self.cu(u32::from(winding));
+        self.st(self.emit_inv, w);
+    }
+
+    /// EMIT: the output registers to the SETEMIT slot and, with its
+    /// primitive flag, the triangle of slots 0, 1, 2 (0, 2, 1 with the
+    /// winding flag) to the output, while the invocation has capacity.
+    fn emit(&mut self) {
+        let prim = self.ld(self.emit_prim);
+        let prim = self.bk(op::I_NOT_EQUAL, prim, 0);
+        let k = self.oregs.len() as u32;
+        let vtx = self.ld(self.emit_vtx);
+        let base = self.uk(op::I_MUL, vtx, 4 * k);
+        for (j, r) in self.oregs.clone().into_iter().enumerate() {
+            for c in 0..4u32 {
+                let rv = self.reg(32 + u32::from(r), c);
+                let v = self.ld(rv);
+                let at = self.uk(op::I_ADD, base, 4 * j as u32 + c);
+                let p = self.elem(self.slots, at);
+                self.st(p, v);
+            }
+        }
+        let n = self.ld(self.prims);
+        let cap = self.ld(self.capacity);
+        let room = self.b2(op::U_LESS_THAN, n, cap);
+        let go = self.m.emit(op::LOGICAL_AND, self.boolt, &[prim, room]);
+        self.when(go, &mut |t| {
+            let inv = t.ld(t.emit_inv);
+            let inv = t.bk(op::I_NOT_EQUAL, inv, 0);
+            let one = t.cu(1);
+            let two = t.cu(2);
+            let s1 = t.sel(inv, two, one);
+            let s2 = t.sel(inv, one, two);
+            let s0 = t.cu(0);
+            let i = t.ld(t.invocation);
+            let ic = t.u2(op::I_MUL, i, cap);
+            let tri = t.u2(op::I_ADD, ic, n);
+            let first = t.uk(op::I_MUL, tri, 3);
+            let regs = t.oregs.clone();
+            for (j, s) in [s0, s1, s2].into_iter().enumerate() {
+                let vtx = t.uk(op::I_ADD, first, j as u32);
+                let src = t.uk(op::I_MUL, s, 4 * k);
+                for (q, &r) in regs.iter().enumerate() {
+                    for c in 0..4u32 {
+                        let a = t.uk(op::I_ADD, src, 4 * q as u32 + c);
+                        let p = t.elem(t.slots, a);
+                        let v = t.ld(p);
+                        if t.kat() {
+                            let e = t.uk(op::I_ADD, vtx, KAT_EMITS);
+                            let p = t.buf_ptr(e, c);
+                            t.st(p, v);
+                        } else {
+                            let d = t.uk(op::I_MUL, vtx, RECORD_WORDS);
+                            let d = t.uk(op::I_ADD, d, 4 * u32::from(r) + c);
+                            t.sb_store(OUT_BINDING, d, v);
+                        }
+                    }
+                }
+            }
+            let n1 = t.uk(op::I_ADD, n, 1);
+            t.st(t.prims, n1);
+        });
     }
 
     fn kat_store(&mut self, e: u32, c: u32, v: u32) {
@@ -732,7 +1045,10 @@ impl<'a> Tx<'a> {
                 let var = self.reg(file, comp);
                 self.ld(var)
             }
-            (None, Src::Const(n)) if o.index == Index::None => self.uniform_k(u32::from(n), comp),
+            (None, Src::Const(n)) if o.index == Index::None => {
+                let i = self.cu(u32::from(n));
+                self.creg(i, comp)
+            }
             (None, Src::Const(n)) => {
                 let off = match o.index {
                     Index::A0x => self.ld(self.a0x),
@@ -753,7 +1069,7 @@ impl<'a> Tx<'a> {
                 let idx = self.uk(op::BITWISE_AND, idx, 0x7f);
                 let k95 = self.cu(95);
                 let safe = self.ext(self.u32t, glsl::U_MIN, &[idx, k95]);
-                let v = self.uniform(safe, comp);
+                let v = self.creg(safe, comp);
                 let past = self.b2(op::U_GREATER_THAN, idx, k95);
                 self.selk(past, f24::ONE, v)
             }
@@ -1152,11 +1468,16 @@ impl<'a> Tx<'a> {
                 self.push(Which::Loop, yes, &[e, s, x, z]);
                 self.advance(seq, None, None);
             }
-            (Op::Emit | Op::Setemit, _) => {
-                return unsupported(format!(
-                    "{} at {pc} (geometry shader vertex emission)",
-                    i.opcode.name
-                ));
+            (Op::Emit | Op::Setemit, _) if !matches!(self.o.form, Form::Kat | Form::Geometry) => {
+                self.stop(4);
+            }
+            (Op::Emit, _) => {
+                self.emit();
+                self.advance(seq, None, None);
+            }
+            (Op::Setemit, Kind::Setemit { vtx, prim, winding }) => {
+                self.setemit(vtx, prim, winding);
+                self.advance(seq, None, None);
             }
             _ => {
                 let d = p.desc(i);
@@ -1239,9 +1560,6 @@ fn is_flow(i: &Inst) -> bool {
 
 /// Translates `p` to a SPIR-V module whose entry point is `main`.
 pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
-    if o.stage == Stage::Geometry {
-        return unsupported("geometry shaders (EMIT and SETEMIT are not translated)");
-    }
     let insts = p.decode_all().map_err(Error::Decode)?;
     let mut t = Tx::new(o);
     let void = t.m.t_void();
@@ -1265,9 +1583,31 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
             }
         }
     }
+    let mut index = 0;
+    if matches!(o.form, Form::VertexCompute | Form::Geometry) {
+        index = t.invocation_index();
+        let count = if o.form == Form::Geometry {
+            let z = t.cu(0);
+            t.sb_load(GATHER_BINDING, z)
+        } else {
+            let words = t.sb_len(IN_BINDING);
+            t.uk(op::U_DIV, words, VERTEX_WORDS)
+        };
+        let inb = t.b2(op::U_LESS_THAN, index, count);
+        let (ret, go) = (t.m.id(), t.m.id());
+        t.m.emit_void(op::SELECTION_MERGE, &[go, 0]);
+        t.m.emit_void(op::BRANCH_CONDITIONAL, &[inb, go, ret]);
+        t.m.emit_void(op::LABEL, &[ret]);
+        t.m.emit_void(op::RETURN, &[]);
+        t.m.emit_void(op::LABEL, &[go]);
+        t.st(t.invocation, index);
+    }
+    if o.form == Form::Geometry {
+        gather(&mut t, index);
+    }
     let mut inputs: BTreeMap<u32, u32> = BTreeMap::new();
     for &r in &used_inputs {
-        if !o.kat {
+        if o.form == Form::Vertex {
             let v4 = t.m.t_vec(t.f32t, 4);
             let pt = t.m.t_ptr(STORAGE_INPUT, v4);
             let v = t.m.global(pt, STORAGE_INPUT);
@@ -1276,9 +1616,17 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
             inputs.insert(r, v);
         }
         for c in 0..4 {
-            let bits = if o.kat {
+            let bits = if o.form == Form::Kat {
                 let i = t.cu(r);
                 let p = t.buf_ptr(i, c);
+                t.ld(p)
+            } else if o.form == Form::VertexCompute {
+                let at = t.uk(op::I_MUL, index, VERTEX_WORDS);
+                let at = t.uk(op::I_ADD, at, 4 * r + c);
+                t.sb_load(IN_BINDING, at)
+            } else if o.form == Form::Geometry {
+                let at = t.cu(4 * r + c);
+                let p = t.gin_ptr(at);
                 t.ld(p)
             } else {
                 let pt = t.m.t_ptr(STORAGE_INPUT, t.f32t);
@@ -1350,7 +1698,7 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
     let go = t.m.emit(op::LOGICAL_AND, t.boolt, &[r, lim]);
     t.m.emit_void(op::BRANCH_CONDITIONAL, &[go, header, merge]);
     t.m.emit_void(op::LABEL, &[merge]);
-    if o.kat {
+    if o.form == Form::Kat {
         for r in 0..16 {
             for c in 0..4 {
                 let vo = t.reg(32 + r, c);
@@ -1365,16 +1713,72 @@ pub fn translate(p: &Program, o: &Options) -> Result<Vec<u32>, Error> {
             let v = t.ld(var);
             t.kat_store(KAT_STATE, c as u32, v);
         }
-        for (c, var) in [t.al, t.steps, t.ended].into_iter().enumerate() {
+        for (c, var) in [t.al, t.steps, t.ended, t.prims].into_iter().enumerate() {
             let v = t.ld(var);
             t.kat_store(KAT_STATE + 1, c as u32, v);
         }
-    } else {
+    } else if o.form == Form::VertexCompute {
+        for r in 0..16 {
+            for c in 0..4 {
+                let vo = t.reg(32 + r, c);
+                let v = t.ld(vo);
+                let at = t.uk(op::I_MUL, index, RECORD_WORDS);
+                let at = t.uk(op::I_ADD, at, 4 * r + c);
+                t.sb_store(OUT_BINDING, at, v);
+            }
+        }
+    } else if o.form == Form::Vertex {
         outputs(&mut t)?;
     }
     t.m.emit_void(op::RETURN, &[]);
     t.m.emit_void(op::FUNCTION_END, &[]);
     Ok(finish(t, splice_at))
+}
+
+/// The geometry form's inputs: the uniforms, then the gather table's
+/// entries for invocation `index`.
+fn gather(t: &mut Tx<'_>, index: u32) {
+    let one = t.cu(1);
+    let cap = t.sb_load(GATHER_BINDING, one);
+    t.st(t.capacity, cap);
+    for n in 0..96 {
+        for c in 0..4 {
+            let v = t.uniform_k(n, c);
+            let at = t.cu(4 * (16 + n) + c);
+            let p = t.gin_ptr(at);
+            t.st(p, v);
+        }
+    }
+    let slot = t.uk(op::I_ADD, index, 2);
+    let off = t.sb_load(GATHER_BINDING, slot);
+    let n = t.sb_load(GATHER_BINDING, off);
+    t.repeat(n, &mut |t, i| {
+        let at = t.uk(op::SHIFT_LEFT_LOGICAL, i, 1);
+        let at = t.u2(op::I_ADD, at, off);
+        let at1 = t.uk(op::I_ADD, at, 1);
+        let at2 = t.uk(op::I_ADD, at, 2);
+        let target = t.sb_load(GATHER_BINDING, at1);
+        let last = t.cu(16 + 95);
+        let target = t.ext(t.u32t, glsl::U_MIN, &[target, last]);
+        let src = t.sb_load(GATHER_BINDING, at2);
+        let hi = t.uk(op::SHIFT_RIGHT_LOGICAL, src, 31);
+        let konst = t.bk(op::I_EQUAL, hi, 1);
+        let value = t.uk(op::BITWISE_AND, src, 0x7fff_ffff);
+        let f = t.m.emit(op::CONVERT_U_TO_F, t.f32t, &[value]);
+        let kbits = t.u(f);
+        let z = t.cu(0);
+        let rec = t.sel(konst, z, src);
+        let rec = t.uk(op::SHIFT_LEFT_LOGICAL, rec, 2);
+        let dst = t.uk(op::SHIFT_LEFT_LOGICAL, target, 2);
+        for c in 0..4 {
+            let ra = t.uk(op::I_ADD, rec, c);
+            let rv = t.sb_load(IN_BINDING, ra);
+            let v = t.sel(konst, kbits, rv);
+            let da = t.uk(op::I_ADD, dst, c);
+            let p = t.gin_ptr(da);
+            t.st(p, v);
+        }
+    });
 }
 
 /// The vertex form's outputs: Position from the position entry, every
@@ -1461,7 +1865,8 @@ fn finish(mut t: Tx<'_>, splice_at: usize) -> Vec<u32> {
         inst(&mut pro, op::STORE, &[v, z]);
     }
     t.m.body.splice(splice_at..splice_at, pro);
-    let model = if t.o.kat { 5 } else { 0 };
+    let compute = t.o.form != Form::Vertex;
+    let model = if compute { 5 } else { 0 };
     t.m.caps.extend([0x0002_0011, 1]);
     let mut imp = vec![t.glsl];
     imp.extend(str_words("GLSL.std.450"));
@@ -1471,7 +1876,7 @@ fn finish(mut t: Tx<'_>, splice_at: usize) -> Vec<u32> {
     ep.extend(str_words("main"));
     ep.extend(&t.interface);
     inst(&mut t.m.head, op::ENTRY_POINT, &ep);
-    if t.o.kat {
+    if compute {
         inst(
             &mut t.m.modes,
             op::EXECUTION_MODE,
