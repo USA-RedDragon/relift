@@ -1997,9 +1997,10 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-windows",
-        why: "the Windows guest: x86-64 PE images lifted and written back as host PE images, over the PE reader, the x86 frontend, discovery and the C emitter",
+        why: "the Windows guest: x86-64 and ARM64 PE images lifted and written back as host PE images, over the PE reader, the x86 and A64 frontends, discovery and the C emitter",
         normal: &[
             "relift-analyze",
+            "relift-cpu-arm64",
             "relift-cpu-x86",
             "relift-emit",
             "relift-guest",

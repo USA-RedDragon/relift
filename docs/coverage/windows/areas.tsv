@@ -2,11 +2,12 @@
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
 # class: os
-# cpus: x86-64
+# cpus: x86-64|A64
 area	kind	table	groups
 ntdll syscalls	os	ntdll-syscalls	*	Kernel calls
 Runtime	os	runtime	*	OS libraries and frameworks
 x86-64 opcodes	cpu	x86:cpus/x86/gen/missing64.txt	-
+A64 encodings (Snapdragon X)	cpu	census:cpus/arm64/census.tsv	snapdragon-x
 Graphics API: Direct3D, OpenGL and Vulkan	gpu	-	-
 Audio: WASAPI and XAudio2	audio	-	-
 Input: XInput and raw input	input	-	-

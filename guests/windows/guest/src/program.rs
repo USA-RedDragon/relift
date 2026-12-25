@@ -22,17 +22,26 @@ pub struct Image {
     pub pe: Pe,
 }
 
+/// The instruction set of an image's code.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Isa {
+    /// x86-64 (`IMAGE_FILE_MACHINE_AMD64`).
+    X64,
+    /// A64 (`IMAGE_FILE_MACHINE_ARM64`), Windows on Arm.
+    Arm64,
+}
+
 impl Image {
     /// Reads `file` named `name`.
     ///
     /// # Errors
     ///
-    /// Not a PE32+ image, or not x86-64 code.
+    /// Not a PE32+ image, or neither x86-64 nor ARM64 code.
     pub fn parse(name: &str, file: Vec<u8>) -> Result<Image, String> {
         let pe = Pe::parse(&file).map_err(|e| format!("{name}: {e}"))?;
-        if pe.machine != pe::MACHINE_AMD64 {
+        if pe.machine != pe::MACHINE_AMD64 && pe.machine != pe::MACHINE_ARM64 {
             return Err(format!(
-                "{name}: machine {:#06x}, relift lifts x86-64 (0x8664) PE images",
+                "{name}: machine {:#06x}, relift lifts x86-64 (0x8664) and ARM64 (0xaa64) PE images",
                 pe.machine
             ));
         }
@@ -86,6 +95,15 @@ impl Image {
         Ok(())
     }
 
+    /// The instruction set of the image's code.
+    pub fn isa(&self) -> Isa {
+        if self.pe.machine == pe::MACHINE_ARM64 {
+            Isa::Arm64
+        } else {
+            Isa::X64
+        }
+    }
+
     /// The preferred base.
     pub fn base(&self) -> u64 {
         self.pe.image_base
@@ -99,12 +117,22 @@ impl Image {
         })
     }
 
+    /// The x64 exception table: the entries whose `UNWIND_INFO` this
+    /// image's handlers, chains and landing pads are read from. An ARM64
+    /// image's table has another format and gives none here.
+    fn x64_functions(&self) -> Vec<pe::RuntimeFunction> {
+        match self.isa() {
+            Isa::X64 => self.pe.runtime_functions(),
+            Isa::Arm64 => Vec::new(),
+        }
+    }
+
     /// The language handlers the exception table names: `(UNWIND_INFO RVA,
     /// handler RVA, handler data RVA)` for every entry that has one.
     pub fn handlers(&self) -> Vec<(u32, u32, u32)> {
         let mut seen = BTreeSet::new();
         let mut out = Vec::new();
-        for f in self.pe.runtime_functions() {
+        for f in self.x64_functions() {
             if !seen.insert(f.unwind & !1) {
                 continue;
             }
@@ -209,7 +237,7 @@ fn scope_fields(img: &Image, field: u32) -> Vec<(u32, u64)> {
     };
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
-    for f in pe.runtime_functions() {
+    for f in img.x64_functions() {
         let Some(u) = pe.unwind_info(f.unwind) else {
             continue;
         };
@@ -474,7 +502,7 @@ pub fn escapes(img: &Image) -> BTreeSet<u64> {
 pub fn chained_fragments(img: &Image) -> Vec<(u64, u64, u64)> {
     let pe = &img.pe;
     let b = pe.image_base;
-    pe.runtime_functions()
+    img.x64_functions()
         .iter()
         .filter_map(|f| {
             let p = pe.unwind_info(f.unwind)?.chained?;
@@ -522,8 +550,11 @@ pub fn module(img: &Image) -> Module {
             add(base + u64::from(e.rva), RootKind::Symbol, e.name.clone());
         }
     }
-    let functions = pe.runtime_functions();
-    for f in &functions {
+    for f in &pe.runtime_functions() {
+        if img.isa() == Isa::Arm64 {
+            add(base + u64::from(f.begin), RootKind::Unwind, None);
+            continue;
+        }
         // A chained entry (UNW_FLAG_CHAININFO) describes a fragment of its
         // parent function: MSVC's hot/cold and shrink-wrap splitting. It is
         // no entry: the parent's code reaches it, and rooting it cuts the
@@ -564,7 +595,7 @@ pub fn module(img: &Image) -> Module {
     roots.sort_by_key(|r| (r.addr, r.kind));
     roots.dedup_by_key(|r| r.addr);
     let mut pads = Vec::new();
-    for f in &functions {
+    for f in &img.x64_functions() {
         if let Some(u) = pe.unwind_info(f.unwind)
             && let Some(d) = u.handler_data
         {
@@ -613,6 +644,59 @@ pub(crate) mod tests {
                 addr: pe.image_base + 0x30,
             }]
         );
+    }
+
+    /// An ARM64 PE (base 0x1_4000_0000) whose one code section at RVA
+    /// 0x1000 holds `code` and whose entry point is its first word.
+    pub(crate) fn arm64_pe(code: &[u32]) -> Vec<u8> {
+        let mut f = vec![0u8; 0x400];
+        f[0] = b'M';
+        f[1] = b'Z';
+        f[0x3C] = 0x80;
+        f[0x80..0x84].copy_from_slice(b"PE\0\0");
+        let fh = 0x84;
+        f[fh..fh + 2].copy_from_slice(&pe::MACHINE_ARM64.to_le_bytes());
+        f[fh + 2..fh + 4].copy_from_slice(&1u16.to_le_bytes());
+        f[fh + 16..fh + 18].copy_from_slice(&240u16.to_le_bytes());
+        f[fh + 18..fh + 20].copy_from_slice(&0x22u16.to_le_bytes());
+        let o = fh + 20;
+        f[o..o + 2].copy_from_slice(&0x20Bu16.to_le_bytes());
+        f[o + 16..o + 20].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 24..o + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+        f[o + 32..o + 36].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[o + 36..o + 40].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 56..o + 60].copy_from_slice(&0x2000u32.to_le_bytes());
+        f[o + 60..o + 64].copy_from_slice(&0x200u32.to_le_bytes());
+        f[o + 108..o + 112].copy_from_slice(&16u32.to_le_bytes());
+        let s = o + 240;
+        f[s..s + 5].copy_from_slice(b".text");
+        f[s + 8..s + 12].copy_from_slice(&0x200u32.to_le_bytes());
+        f[s + 12..s + 16].copy_from_slice(&0x1000u32.to_le_bytes());
+        f[s + 16..s + 20].copy_from_slice(&0x200u32.to_le_bytes());
+        f[s + 20..s + 24].copy_from_slice(&0x200u32.to_le_bytes());
+        f[s + 36..s + 40].copy_from_slice(&0x6000_0020u32.to_le_bytes());
+        for (i, w) in code.iter().enumerate() {
+            f[0x200 + 4 * i..0x204 + 4 * i].copy_from_slice(&w.to_le_bytes());
+        }
+        f
+    }
+
+    #[test]
+    fn an_arm64_image_is_read_as_arm64_and_its_entry_is_a_root() {
+        let img = Image::parse("a.exe", arm64_pe(&[0xD280_0020, 0xD65F_03C0])).expect("parses");
+        assert_eq!(img.isa(), Isa::Arm64);
+        let m = module(&img);
+        assert_eq!(m.roots.first().map(|r| r.addr), Some(0x1_4000_1000));
+        assert!(img.handlers().is_empty());
+        assert!(chained_fragments(&img).is_empty());
+    }
+
+    #[test]
+    fn a_machine_other_than_x64_and_arm64_is_refused() {
+        let mut f = arm64_pe(&[0xD65F_03C0]);
+        f[0x84..0x86].copy_from_slice(&0x01C4u16.to_le_bytes());
+        let e = Image::parse("t.exe", f).expect_err("ARMNT is refused");
+        assert!(e.contains("0x01c4"), "{e}");
     }
 
     /// A PE with one code section at RVA 0x1000 and two exception entries:

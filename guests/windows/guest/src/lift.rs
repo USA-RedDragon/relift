@@ -6,12 +6,71 @@
 use std::collections::BTreeSet;
 
 use relift_analyze::{Insn, Progress, discover_with};
+use relift_cpu_arm64::cpu::{Cpu, Va};
+use relift_cpu_arm64::decode::Features;
+use relift_cpu_arm64::frontend::Arm64;
 use relift_cpu_x86::X64;
 use relift_emit::{File, Options};
 use relift_guest::{Frontend, LiftFailure, Module};
 use relift_ir::Op;
 
-use crate::program::{self, Image};
+use crate::program::{self, Image, Isa};
+
+/// The CPU an ARM64 Windows program is lifted for: the Snapdragon X, with
+/// the 47-bit user address space of Windows on Arm. Windows leaves top-byte
+/// ignore off; the nearest generated layout ignores the top byte of data
+/// addresses, which only a program that faults on a tagged pointer can see.
+pub const ARM64_CPU: Cpu = Cpu::new(Features::SNAPDRAGON_X, Va::BITS47_TBID);
+
+/// A frontend a Windows image lifts with, and how it reads the raw
+/// instruction the emitter records.
+pub trait Target: Frontend + Sync {
+    /// The raw instruction at `pc`, for the emitter's reports (0 when
+    /// unreadable).
+    fn raw(&self, module: &Module, pc: u64) -> u64;
+
+    /// The frontend itself.
+    fn as_frontend(&self) -> &(dyn Frontend + Sync);
+}
+
+impl Target for X64 {
+    /// The first eight bytes of the instruction, big-endian.
+    fn raw(&self, module: &Module, pc: u64) -> u64 {
+        module.bytes_at(pc).map_or(0, |b| {
+            let mut w = [0u8; 8];
+            let n = b.len().min(8);
+            w[..n].copy_from_slice(&b[..n]);
+            u64::from_be_bytes(w)
+        })
+    }
+
+    fn as_frontend(&self) -> &(dyn Frontend + Sync) {
+        self
+    }
+}
+
+impl Target for Arm64 {
+    /// The instruction word.
+    fn raw(&self, module: &Module, pc: u64) -> u64 {
+        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        })
+    }
+
+    fn as_frontend(&self) -> &(dyn Frontend + Sync) {
+        self
+    }
+}
+
+/// The frontend of `isa`.
+pub fn frontend(isa: Isa) -> &'static dyn Target {
+    static X: X64 = X64::WIN64;
+    static A: Arm64 = Arm64 { cpu: ARM64_CPU };
+    match isa {
+        Isa::X64 => &X,
+        Isa::Arm64 => &A,
+    }
+}
 
 /// The C symbol of the unit of module `index`.
 pub fn unit_symbol(index: usize) -> String {
@@ -54,17 +113,6 @@ pub struct Lifted {
     /// Unreached chained fragments that hold data, not code (a jump table
     /// MSVC places inside its function's range): reported, never rooted.
     pub data_fragments: Vec<u64>,
-}
-
-/// The instruction bytes at `pc` as the emitter records them (the first
-/// eight, big-endian).
-fn raw(module: &Module, pc: u64) -> u64 {
-    module.bytes_at(pc).map_or(0, |b| {
-        let mut w = [0u8; 8];
-        let n = b.len().min(8);
-        w[..n].copy_from_slice(&b[..n]);
-        u64::from_be_bytes(w)
-    })
 }
 
 /// The function entries `a`'s code materializes as constants (a `lea` of a
@@ -241,11 +289,11 @@ pub fn lift_redirected_with(
     redirects: &BTreeSet<u64>,
     on: &mut dyn FnMut(usize, Progress),
 ) -> Lifted {
-    let fe = X64::WIN64;
+    let fe = frontend(img.isa());
     let mut pass = 0;
     let mut analyze = |module: &Module| {
         pass += 1;
-        discover_with(&fe, module, &mut |event| on(pass, event))
+        discover_with(fe.as_frontend(), module, &mut |event| on(pass, event))
     };
     let mut module = program::module(img);
     let mut analysis = analyze(&module);
@@ -311,7 +359,7 @@ pub fn lift_redirected_with(
     }
     unlifted.sort_by_key(|u| u.at);
     unlifted.dedup_by_key(|u| u.at);
-    let rawf = |pc: u64| raw(&module, pc);
+    let rawf = |pc: u64| fe.raw(&module, pc);
     let heads: Vec<relift_emit::Head> = funcs
         .iter()
         .map(|f| relift_emit::Head {
@@ -329,7 +377,7 @@ pub fn lift_redirected_with(
     };
     let mut files = Vec::new();
     relift_emit::emit_streamed(
-        &fe,
+        fe.as_frontend(),
         &heads,
         &lend,
         &[],
@@ -410,5 +458,18 @@ mod tests {
         assert_eq!(l.data_fragments, [0x1_4000_1010]);
         assert!(l.uncovered_fragments.is_empty());
         assert!(!l.module.roots.iter().any(|r| r.addr == 0x1_4000_1010));
+    }
+
+    /// An ARM64 image lifts with the A64 frontend: its entry function
+    /// (`mov x0, #1`, `ret`) is found and every instruction lifts.
+    #[test]
+    fn an_arm64_image_lifts_with_the_a64_frontend() {
+        let bytes = crate::program::tests::arm64_pe(&[0xD280_0020, 0xD65F_03C0]);
+        let img = Image::parse("a.exe", bytes).expect("parses");
+        let l = lift_module(&img, 0, [0; 32], &|_, _| {});
+        assert!(l.entries.contains(&0x1_4000_1000));
+        assert_eq!(l.instructions, 2);
+        assert!(l.unlifted.is_empty(), "{:?}", l.unlifted);
+        assert_eq!(frontend(Isa::Arm64).as_frontend().granule(), 4);
     }
 }

@@ -122,6 +122,42 @@ impl Features {
         .with(Feature::PAuth2)
         .with(Feature::PACQARMA5);
 
+    /// The Qualcomm Snapdragon X (Oryon), the Windows on Arm baseline, from
+    /// the user-visible features its Linux kernel reports: Armv8.7-A class
+    /// with the Cryptographic Extension including SHA3, SHA512, SM3 and SM4,
+    /// LSE and LSE2, FP16, FHM, DotProd, I8MM, BF16, JSCVT, FCMA, FRINTTS,
+    /// FlagM2, DPB2, SB, SSBS, DIT, ECV, BTI and pointer authentication, and
+    /// no SVE. RNG, AFP and RPRES change no encoding and are not listed.
+    pub const SNAPDRAGON_X: Features = Features::CORTEX_A57
+        .with(Feature::SHA3)
+        .with(Feature::SHA512)
+        .with(Feature::SM3)
+        .with(Feature::SM4)
+        .with(Feature::LSE)
+        .with(Feature::LSE2)
+        .with(Feature::RDM)
+        .with(Feature::FP16)
+        .with(Feature::FHM)
+        .with(Feature::DotProd)
+        .with(Feature::FCMA)
+        .with(Feature::JSCVT)
+        .with(Feature::LRCPC)
+        .with(Feature::LRCPC2)
+        .with(Feature::DPB)
+        .with(Feature::DPB2)
+        .with(Feature::FlagM)
+        .with(Feature::FlagM2)
+        .with(Feature::FRINTTS)
+        .with(Feature::SB)
+        .with(Feature::SSBS)
+        .with(Feature::BTI)
+        .with(Feature::DIT)
+        .with(Feature::ECV)
+        .with(Feature::BF16)
+        .with(Feature::I8MM)
+        .with(Feature::PAuth)
+        .with(Feature::PACQARMA5);
+
     /// Every feature the specification names; what [`super::decode`] uses.
     pub const ALL: Features = {
         let mut s = Features::NONE;
@@ -183,6 +219,7 @@ impl Features {
                 "cortex-a57" => Some(Features::CORTEX_A57),
                 "cortex-a78c" => Some(Features::CORTEX_A78C),
                 "apple-m2" => Some(Features::APPLE_M2),
+                "snapdragon-x" => Some(Features::SNAPDRAGON_X),
                 "all" => Some(Features::ALL),
                 "none" => Some(Features::NONE),
                 _ => None,

@@ -30,6 +30,7 @@ fn the_census_is_current() {
         ("cortex-a57", Features::CORTEX_A57),
         ("cortex-a78c", Features::CORTEX_A78C),
         ("apple-m2", Features::APPLE_M2),
+        ("snapdragon-x", Features::SNAPDRAGON_X),
     ] {
         let on: Vec<Encoding> = Encoding::all().filter(|e| exists(*e, &f)).collect();
         let have = on.iter().filter(|e| lifts.contains(e)).count();

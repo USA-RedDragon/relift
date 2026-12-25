@@ -4512,6 +4512,7 @@ name = "relift-windows"
 version = "0.0.0"
 dependencies = [
  "relift-analyze",
+ "relift-cpu-arm64",
  "relift-cpu-x86",
  "relift-emit",
  "relift-guest",
