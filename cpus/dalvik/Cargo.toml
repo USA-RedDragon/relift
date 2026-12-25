@@ -1,0 +1,24 @@
+[package]
+name = "relift-cpu-dalvik"
+description = "Dalvik bytecode decoder and lifter to `relift-ir` over the templates generated from our Dalvik Sail model (every instruction format, the payloads, the register machine, and calls of named runtime primitives for the object model); no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

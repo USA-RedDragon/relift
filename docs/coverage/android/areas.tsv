@@ -7,7 +7,7 @@ area	kind	table	groups
 DEX files	formats	dex	*
 Native ABIs	formats	abis	*
 A64 encodings (Cortex-A57)	cpu	census:cpus/arm64/census.tsv	cortex-a57
-Dalvik bytecode	cpu	-	-
+Dalvik bytecode	cpu	dalvik	*
 Kernel calls: Linux syscalls through Bionic	os	-	-	Kernel calls
 Android framework and NDK libraries	os	-	-	OS libraries and frameworks
 Graphics API: Vulkan and OpenGL ES	gpu	-	-

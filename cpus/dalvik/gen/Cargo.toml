@@ -1,0 +1,21 @@
+[package]
+name = "relift-cpu-dalvik-gen"
+description = "Generates the Dalvik lifting templates (`cpus/dalvik/src/lift/generated.rs`) from our Sail model `cpus/dalvik/sail/dalvik.sail`: the Dalvik cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-dalvik = { workspace = true }
+relift-sail = { workspace = true }
+
+[dev-dependencies]
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true

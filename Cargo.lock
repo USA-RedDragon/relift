@@ -2420,6 +2420,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-dalvik"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-dalvik-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-dalvik",
+ "relift-proc",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-f8"
 version = "0.0.0"
 dependencies = [

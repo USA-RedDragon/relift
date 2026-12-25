@@ -76,6 +76,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-x86",
     "relift-cpu-z80",
     "relift-cpu-avm2",
+    "relift-cpu-dalvik",
     "relift-cpu-tlcs900h",
     "relift-cpu-mcs48",
     "relift-cpu-f8",
@@ -692,6 +693,13 @@ const CHARTERS: &[Charter] = &[
         why: "the AVM2 frontend of the Flash guest: ABC files read with Ruffle's swf crate, every method body verified to reachable instructions, a control-flow graph and the stack and scope heights, and instructions decoded by the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-ir", "swf"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-dalvik",
+        why: "the Dalvik bytecode decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
+        normal: &["relift-guest", "relift-ir"],
+        dev: &["relift-cache"],
         build: NONE,
     },
     Charter {
@@ -2469,6 +2477,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Z80 template generator over the lifter's template groups and the Sail frontend, run by hand, writing the templates' tables through relift-cache; nothing links it",
         normal: &["relift-cache", "relift-cpu-z80", "relift-sail"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-dalvik-gen",
+        why: "the Dalvik template generator over the lifter's template groups and the Sail frontend, run by hand, with the dexdump decode oracle test (which starts dexdump through relift-proc); nothing links it",
+        normal: &["relift-cpu-dalvik", "relift-sail"],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {
