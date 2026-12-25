@@ -1,13 +1,16 @@
 /**
  * @file test_services.c
  * @brief The host services through srv: and svcSendSyncRequest as a
- * libctru program calls them: APT's start and close sequence, cfg, ptm, ndm,
+ * libctru program calls them: APT's start and close sequence and its shared
+ * font, cfg, ptm, ndm,
  * ac, hid's shared memory and events, and fs:USER's archives and sessions.
  */
 #include "ctr.h"
 #include "services.h"
 #include "srv_fs.h"
 #include "srv_hid.h"
+#include "gsp.h"
+#include "sysfont.h"
 
 #include <relift/settings.h>
 
@@ -178,6 +181,78 @@ TEST(apt_starts_wakes_and_closes_the_application)
     CHECK_EQ(request(c, apt, close, 6, out), RL_PENDING);
     CHECK(ctr_p.exiting);
     CHECK_EQ(ctr_p.exit_code, 0u);
+}
+
+static uint32_t rd(uint32_t a) { return ctr_read32(a); }
+
+static uint16_t rd16(uint32_t a)
+{
+    uint16_t v = 0;
+    ctr_read(a, &v, 2);
+    return v;
+}
+
+TEST(apt_shares_relifts_own_font_at_its_fixed_address)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    CHECK(c);
+    const char *names[] = { "APT:U", "APT:A", "APT:S" };
+    uint32_t handle = 0;
+    for (unsigned n = 0; n < 3; n++) {
+        uint32_t apt = service(c, names[n]);
+        CHECK(apt != 0);
+        uint32_t get[] = { 0x00440000u }, out[16];
+        CHECK_EQ(request(c, apt, get, 1, out), RL_OK);
+        CHECK_EQ(out[0], 0x00440082u);
+        CHECK_EQ(out[1], CTR_OK);
+        CHECK_EQ(out[2], CTR_SHARED_FONT);
+        CHECK(out[4] != 0);
+        handle = out[4];
+    }
+    c->r[0] = handle;
+    c->r[1] = 0;
+    c->r[2] = CTR_PERM_R;
+    c->r[3] = CTR_PERM_DONTCARE;
+    CHECK_EQ(svc(c, 0x1F), RL_OK);
+    CHECK_EQ(c->r[0], CTR_OK);
+    c->r[0] = handle;
+    c->r[1] = 0;
+    c->r[2] = CTR_PERM_R;
+    c->r[3] = CTR_PERM_DONTCARE;
+    CHECK_EQ(svc(c, 0x1F), RL_OK);
+    CHECK_EQ(c->r[0], CTR_INVALID_ADDRESS_STATE);
+    uint32_t b = CTR_SHARED_FONT, f = b + 0x80u;
+    CHECK_EQ(rd(b), 2u);
+    CHECK_EQ(rd(b + 4), 1u);
+    CHECK_EQ(rd(b + 8), ctr_sysfont_size);
+    char magic[4];
+    CHECK(ctr_read(f, magic, 4));
+    CHECK(memcmp(magic, "CFNU", 4) == 0);
+    CHECK_EQ(rd16(f + 4), 0xFEFFu);
+    CHECK_EQ(rd(f + 12), ctr_sysfont_size);
+    uint32_t tglp = rd(f + 0x24), cwdh = rd(f + 0x28), cmap = rd(f + 0x2C);
+    CHECK(tglp > f && tglp < f + ctr_sysfont_size);
+    CHECK(ctr_read(tglp - 8, magic, 4));
+    CHECK(memcmp(magic, "TGLP", 4) == 0);
+    CHECK(ctr_read(cwdh - 8, magic, 4));
+    CHECK(memcmp(magic, "CWDH", 4) == 0);
+    uint32_t sheet = rd(tglp + 0x14);
+    CHECK_EQ(sheet % 0x80u, 0u);
+    CHECK_EQ(ctr_gsp_to_phys(sheet), 0x20000000u + (sheet - CTR_LINEAR_BASE));
+    CHECK_EQ(rd16(tglp + 10), 0xBu);
+    unsigned maps = 0;
+    for (uint32_t m = cmap; m; m = rd(m + 8)) {
+        CHECK(ctr_read(m - 8, magic, 4));
+        CHECK(memcmp(magic, "CMAP", 4) == 0);
+        if (++maps > 8)
+            break;
+    }
+    CHECK_EQ(maps, 3u);
+    CHECK_EQ(rd16(cmap), 0x20u);
+    CHECK_EQ(rd16(cmap + 2), 0x7Eu);
+    CHECK(!ctr_write(f, "X", 1));
 }
 
 TEST(apt_stops_at_a_home_menu_jump)

@@ -217,7 +217,7 @@ static uint32_t alloc_linear(uint32_t size, uint32_t perm, uint32_t *out)
     if (ctr_p.linear_next + (uint64_t)size > CTR_LINEAR_END)
         return CTR_OUT_OF_MEMORY;
     uint32_t a = ctr_p.linear_next;
-    if (map(a, size, CTR_MS_CONTINUOUS, perm) != 0)
+    if (!all_state(a, size, CTR_MS_FREE) || map(a, size, CTR_MS_CONTINUOUS, perm) != 0)
         return CTR_OUT_OF_MEMORY;
     ctr_p.linear_next += size;
     ctr_p.committed += size;
@@ -341,10 +341,15 @@ uint32_t ctr_memblock_map(ctr_memblock *b, uint32_t addr, uint32_t perm)
             return CTR_OK;
         return CTR_INVALID_COMBINATION;
     }
+    if (!addr && b->fixed)
+        addr = b->fixed;
+    bool fixed = b->fixed && addr == b->fixed;
     if (b->mapped)
-        return CTR_INVALID_COMBINATION;
-    if (addr < CTR_SHARED_BASE || addr + (uint64_t)b->size > CTR_SHARED_END || !all_state(addr, b->size, CTR_MS_FREE))
+        return fixed ? CTR_INVALID_ADDRESS_STATE : CTR_INVALID_COMBINATION;
+    if (!fixed && (addr < CTR_SHARED_BASE || addr + (uint64_t)b->size > CTR_SHARED_END))
         return CTR_INVALID_ADDRESS;
+    if (!all_state(addr, b->size, CTR_MS_FREE))
+        return fixed ? CTR_INVALID_ADDRESS_STATE : CTR_INVALID_ADDRESS;
     if (perm == CTR_PERM_DONTCARE)
         perm = b->other_perm;
     perm &= CTR_PERM_R | CTR_PERM_W;

@@ -23,4 +23,10 @@ extern const ctr_service ctr_srv_ac_i;
 extern const ctr_service ctr_srv_hid_user;
 extern const ctr_service ctr_srv_fs_user;
 
+/**
+ * @brief Writes APT's shared font block for a block at guest address addr: the 0x80-byte header, then relift's
+ * system font with the CFNU magic and its pointers relocated to addr + 0x80.
+ */
+void ctr_shared_font_fill(uint8_t *block, uint32_t addr);
+
 #endif

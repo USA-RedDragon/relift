@@ -8,9 +8,17 @@
  * transition and shell utilities, the CPU time limit and the close sequence
  * (CloseApplication ends the process with code 0). The home menu, applets
  * and application jumps are not here: their commands stop the program.
+ *
+ * GetSharedFont serves relift's own system font (sysfont.c, never the
+ * console's) the way 3dbrew's System Font page lays the shared block out: a
+ * 0x80-byte header (status 2, loaded; region 1; the font's size), then the
+ * font with its magic renamed CFNU and every pointer converted from a file
+ * offset to its address, in a block that lives at CTR_SHARED_FONT in the
+ * linear region, where a map at address 0 puts it.
  */
 #include "ctrsvc.h"
 #include "services.h"
+#include "sysfont.h"
 
 #include <string.h>
 
@@ -22,6 +30,8 @@ enum {
 };
 
 #define APT_NO_PARAMETER 0xC8A0CFEFu
+#define FONT_BLOCK 0x332000u
+#define FONT_HEADER 0x80u
 
 static struct {
     uint64_t boot;
@@ -31,6 +41,7 @@ static struct {
     uint32_t sender, dest, command, size;
     uint8_t data[PARAM_MAX];
     uint32_t cpu_limit;
+    ctr_memblock *font;
 } A;
 
 static void fresh(void)
@@ -216,7 +227,47 @@ static int yes(ctr_call *k)
     return ctr_reply(k, CTR_OK, 2);
 }
 
-/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0102 APT:U:0x0104
+static void put32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)v;
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
+
+void ctr_shared_font_fill(uint8_t *block, uint32_t addr)
+{
+    memset(block, 0, FONT_HEADER);
+    put32(block, 2);
+    put32(block + 4, 1);
+    put32(block + 8, ctr_sysfont_size);
+    uint8_t *f = block + FONT_HEADER;
+    memcpy(f, ctr_sysfont, ctr_sysfont_size);
+    memcpy(f, "CFNU", 4);
+    uint32_t base = addr + FONT_HEADER;
+    for (uint32_t i = 0; i < ctr_sysfont_pointer_count; i++) {
+        uint8_t *p = f + ctr_sysfont_pointers[i];
+        uint32_t off = (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+        if (off)
+            put32(p, base + off);
+    }
+}
+
+static int get_shared_font(ctr_call *k)
+{
+    if (!A.font) {
+        A.font = ctr_memblock_kernel(FONT_BLOCK, CTR_PERM_R, CTR_PERM_R);
+        if (!A.font)
+            return ctr_reply(k, CTR_OUT_OF_MEMORY, 1);
+        A.font->fixed = CTR_SHARED_FONT;
+        ctr_shared_font_fill(ctr_memblock_host(A.font), CTR_SHARED_FONT);
+    }
+    k->cmd[2] = CTR_SHARED_FONT;
+    ctr_obj *o = &A.font->o;
+    return ctr_reply_handles(k, CTR_OK, 2, &o, 1);
+}
+
+/// coverage: 3ds/ipc APT:U:0x0001 APT:U:0x0002 APT:U:0x0003 APT:U:0x0004 APT:U:0x0005 APT:U:0x0009 APT:U:0x000B APT:U:0x000D APT:U:0x000E APT:U:0x000F APT:U:0x0022 APT:U:0x0027 APT:U:0x0035 APT:U:0x003E APT:U:0x003F APT:U:0x0042 APT:U:0x0043 APT:U:0x0044 APT:U:0x004B APT:U:0x004F APT:U:0x0050 APT:U:0x0058 APT:U:0x0102 APT:U:0x0104
 static const ctr_cmd apt_cmds[] = {
     { 0x0001, "GetLockHandle", get_lock_handle },
     { 0x0002, "Initialize", initialize },
@@ -245,7 +296,7 @@ static const ctr_cmd apt_cmds[] = {
     { 0x0040, "SendCaptureBufferInfo", NULL },
     { 0x0042, "SleepSystem", ok },
     { 0x0043, "NotifyToWait", ok },
-    { 0x0044, "GetSharedFont", NULL },
+    { 0x0044, "GetSharedFont", get_shared_font },
     { 0x004B, "AppletUtility", applet_utility },
     { 0x004F, "SetApplicationCpuTimeLimit", set_cpu_time_limit },
     { 0x0050, "GetApplicationCpuTimeLimit", get_cpu_time_limit },

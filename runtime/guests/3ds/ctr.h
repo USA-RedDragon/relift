@@ -44,6 +44,8 @@
 #define CTR_SHARED_END 0x14000000u
 #define CTR_LINEAR_BASE 0x14000000u
 #define CTR_LINEAR_END 0x1C000000u
+/** @brief Where APT's shared font block lives: the start of the system memory region, past the application's 64 MiB of linear memory. */
+#define CTR_SHARED_FONT 0x18000000u
 #define CTR_CONFIG_MEM 0x1FF80000u
 #define CTR_SHARED_PAGE 0x1FF81000u
 #define CTR_TLS_BASE 0x1FF82000u
@@ -64,6 +66,7 @@
 #define CTR_TIMEOUT 0x09401BFEu
 #define CTR_INVALID_HANDLE 0xD8E007F7u
 #define CTR_INVALID_ADDRESS 0xE0E01BF5u
+#define CTR_INVALID_ADDRESS_STATE 0xE0A01BF5u
 #define CTR_INVALID_SIZE 0xE0E01BF2u
 #define CTR_INVALID_ENUM 0xF8C007F4u
 #define CTR_INVALID_COMBINATION 0xE0E01BEEu
@@ -165,6 +168,11 @@ typedef struct ctr_memblock {
     bool has_shm;
     /** @brief Where the process mapped it, 0 for nowhere. */
     uint32_t mapped;
+    /**
+     * @brief For a kernel block that lives at one address of the process (the shared font in the linear region):
+     * that address, where a map at address 0 puts it; 0 for a block mapped only in the shared memory region.
+     */
+    uint32_t fixed;
     /**
      * @brief The mapping is private guest pages holding the block's bytes, not the shared object (a host page larger
      * than the block's, so the object cannot be mapped there); shm.host is out of date until the unmap copies back.
