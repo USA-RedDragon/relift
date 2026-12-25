@@ -2130,6 +2130,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-avm2"
+version = "0.0.0"
+dependencies = [
+ "swf",
+]
+
+[[package]]
 name = "relift-cpu-f8"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,20 @@
+[package]
+name = "relift-cpu-avm2"
+description = "AVM2 (ActionScript 3) frontend: reads ABC files with Ruffle's `swf` crate and verifies every method body (reachable instructions, control-flow graph with exception edges, operand-stack and scope-stack heights at every instruction); no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+swf = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

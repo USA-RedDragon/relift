@@ -74,6 +74,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-mips",
     "relift-cpu-x86",
     "relift-cpu-z80",
+    "relift-cpu-avm2",
     "relift-cpu-tlcs900h",
     "relift-cpu-mcs48",
     "relift-cpu-f8",
@@ -648,6 +649,13 @@ const CHARTERS: &[Charter] = &[
         why: "the Z80 decoder, lifter and frontend over the templates generated from our Sail model; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
         dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-avm2",
+        why: "the AVM2 frontend of the Flash guest: ABC files read with Ruffle's swf crate, and every method body verified to reachable instructions, a control-flow graph and the stack and scope heights; no guest uses it yet",
+        normal: &["swf"],
+        dev: NONE,
         build: NONE,
     },
     Charter {

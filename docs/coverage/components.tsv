@@ -9,6 +9,7 @@ cpus/arm32	3do	ARM60 (ARMv3) instructions
 cpus/arm64	linux	A64 encodings (Cortex-A57)	
 cpus/arm64	macos	A64 encodings (Apple M2)	
 cpus/arm64	switch	A64 encodings (Cortex-A57)	
+cpus/avm2	-		the AVM2 (ActionScript 3) reader and verifier, not yet lifting; it moves to the Flash guest's AVM2 instructions area when the lifter lands
 cpus/arm64	ios	A64 encodings (Apple M2)	
 cpus/arm64	android	A64 encodings (Cortex-A57)	
 cpus/m68k	neogeo	M68000 instructions	
