@@ -1,0 +1,303 @@
+//! Vector memory: GLOBAL and MUBUF loads and stores of dwords, bytes and
+//! shorts in the known-answer memory window, with EXEC, the address forms
+//! and the raw buffer range check (ISA §8.1.5, §9.4).
+
+use crate::common::*;
+use relift_gpu_amdgpu::lower::{KAT_MEMORY_BYTES, fault};
+
+/// Memory word `k` starts as `0xa000_0000 | k`.
+fn wave_with_memory() -> Wave {
+    let mut w = Wave::new();
+    for (k, m) in w.mem.iter_mut().enumerate() {
+        *m = 0xa000_0000 | k as u32;
+    }
+    w
+}
+
+fn byte_at(mem: &[u32], addr: u32) -> u32 {
+    mem[(addr / 4) as usize] >> (8 * (addr % 4)) & 0xff
+}
+
+/// GLOBAL with a 64-bit VGPR address (SADDR off): dword loads and stores
+/// per lane under EXEC, with the signed instruction offset.
+#[test]
+fn global_vgpr_address() {
+    let exec = 0xdfff_fffd;
+    let mut w = wave_with_memory();
+    w.s[EXEC_LO as usize] = exec;
+    for l in 0..32u32 {
+        w.v[2][l as usize] = 0x100 + 8 * l;
+        w.v[3][l as usize] = 0;
+        w.v[4][l as usize] = 0x7700_0000 | l;
+    }
+    let code = prog(&[
+        global(12, 6, 2, 0, NULL, -8),
+        global(28, 0, 2, 4, NULL, 0x200),
+    ]);
+    assert_eq!(
+        dis(&code[..2]),
+        "global_load_dword v6, v[2:3], off offset:-8"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let on = exec >> l & 1 == 1;
+        let a = 0x100 + 8 * l - 8;
+        let want = if on {
+            w.mem[(a / 4) as usize]
+        } else {
+            6 << 16 | l
+        };
+        assert_eq!(w2.v[6][l as usize], want);
+        let s = ((0x100 + 8 * l + 0x200) / 4) as usize;
+        assert_eq!(w2.mem[s], if on { 0x7700_0000 | l } else { w.mem[s] });
+    }
+    assert_eq!(w2.fault, 0);
+}
+
+/// GLOBAL with an SGPR base and a 32-bit VGPR offset, and the X2, X3 and
+/// X4 forms.
+#[test]
+fn global_saddr_and_wide() {
+    let mut w = wave_with_memory();
+    w.s[10] = 0x800;
+    w.s[11] = 0;
+    w.s[12] = 0x1000;
+    w.s[13] = 0;
+    for l in 0..32u32 {
+        w.v[2][l as usize] = 16 * l;
+        for c in 0..4u32 {
+            w.v[20 + c as usize][l as usize] = 0x5500_0000 | l << 8 | c;
+        }
+    }
+    let code = prog(&[
+        global(13, 6, 2, 0, 10, 0),
+        global(15, 8, 2, 0, 10, 4),
+        global(14, 12, 2, 0, 10, -16),
+        global(30, 0, 2, 20, 10, 0x400),
+        global(29, 0, 2, 20, 12, 0),
+        global(31, 0, 2, 20, 12, 0x200),
+    ]);
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let lu = l as usize;
+        let word = |a: u32| w.mem[(a / 4) as usize];
+        let base = 0x800 + 16 * l;
+        assert_eq!([w2.v[6][lu], w2.v[7][lu]], [word(base), word(base + 4)]);
+        let three = [word(base + 4), word(base + 8), word(base + 12)];
+        assert_eq!([w2.v[8][lu], w2.v[9][lu], w2.v[10][lu]], three);
+        for c in 0..4 {
+            assert_eq!(w2.v[12 + c as usize][lu], word(base - 16 + 4 * c));
+        }
+        let data = |c: u32| 0x5500_0000 | l << 8 | c;
+        for c in 0..4u32 {
+            assert_eq!(w2.mem[((0xc00 + 16 * l + 4 * c) / 4) as usize], data(c));
+        }
+        let x2 = ((0x1000 + 16 * l) / 4) as usize;
+        let x3 = ((0x1200 + 16 * l) / 4) as usize;
+        assert_eq!(w2.mem[x2 + 2], w.mem[x2 + 2]);
+        assert_eq!(w2.mem[x3 + 3], w.mem[x3 + 3]);
+        assert_eq!([w2.mem[x2], w2.mem[x2 + 1]], [data(0), data(1)]);
+        assert_eq!(w2.mem[x3..x3 + 3], [data(0), data(1), data(2)]);
+    }
+}
+
+/// Byte and short loads extend by sign or zero; byte and short stores
+/// keep the rest of the word.
+#[test]
+fn global_bytes_and_shorts() {
+    let mut w = wave_with_memory();
+    w.mem[0x40] = 0x80ff_7f01;
+    w.mem[0x41] = 0x8001_7ffe;
+    for l in 0..32u32 {
+        w.v[2][l as usize] = 0x100 + (l % 4);
+        w.v[3][l as usize] = 0;
+        w.v[4][l as usize] = 0x104 + 2 * (l % 2);
+        w.v[5][l as usize] = 0;
+        w.v[8][l as usize] = 0x200 + l;
+        w.v[9][l as usize] = 0;
+        w.v[10][l as usize] = 0x300 + 2 * l;
+        w.v[11][l as usize] = 0;
+        w.v[12][l as usize] = 0xabcd_e000 | l;
+    }
+    let code = prog(&[
+        global(8, 20, 2, 0, NULL, 0),
+        global(9, 21, 2, 0, NULL, 0),
+        global(10, 22, 4, 0, NULL, 0),
+        global(11, 23, 4, 0, NULL, 0),
+        global(24, 0, 8, 12, NULL, 0),
+        global(26, 0, 10, 12, NULL, 0),
+    ]);
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let lu = l as usize;
+        let b = byte_at(&w.mem, 0x100 + l % 4);
+        assert_eq!(w2.v[20][lu], b);
+        assert_eq!(w2.v[21][lu], b as u8 as i8 as i32 as u32);
+        let h = w.mem[0x41] >> (16 * (l % 2)) & 0xffff;
+        assert_eq!(w2.v[22][lu], h);
+        assert_eq!(w2.v[23][lu], h as u16 as i16 as i32 as u32);
+        assert_eq!(byte_at(&w2.mem, 0x200 + l), l);
+        let s = w2.mem[((0x300 + 2 * l) / 4) as usize] >> (16 * (l % 2)) & 0xffff;
+        assert_eq!(s, 0xe000 | l);
+    }
+    assert_eq!(w2.mem[0x88], w.mem[0x88]);
+}
+
+/// An access outside the window or not aligned to its size reads zero,
+/// writes nothing and sets a fault bit.
+#[test]
+fn global_faults() {
+    let mut w = wave_with_memory();
+    w.s[EXEC_LO as usize] = 0b111;
+    w.v[2][0] = 0x10;
+    w.v[2][1] = 0x11;
+    w.v[2][2] = KAT_MEMORY_BYTES - 4;
+    w.v[3] = [0; 32];
+    w.v[3][2] = 1;
+    let w2 = run(&prog(&[global(12, 6, 2, 0, NULL, 0)]), &w);
+    assert_eq!(w2.v[6][0], w.mem[4]);
+    assert_eq!(w2.v[6][1], 0);
+    assert_eq!(w2.v[6][2], 0);
+    assert_eq!(w2.fault, fault::MISALIGNED | fault::OUTSIDE);
+    w.v[3][2] = 0;
+    w.v[2][1] = 0x20;
+    let w2 = run(&prog(&[global(28, 0, 2, 2, NULL, 4)]), &w);
+    assert_eq!(w2.fault, fault::OUTSIDE);
+    assert_eq!(w2.mem[0x14 / 4], 0x10);
+    assert_eq!(w2.mem[0x24 / 4], 0x20);
+}
+
+/// A raw buffer resource (stride 0, OOB_SELECT 3): base, SOFFSET,
+/// VGPR offset and instruction offset add, and each dword past
+/// NUM_RECORDS reads zero and is not written.
+fn raw_resource(w: &mut Wave, quad: usize, base: u32, num_records: u32) {
+    w.s[4 * quad] = base;
+    w.s[4 * quad + 1] = 0;
+    w.s[4 * quad + 2] = num_records;
+    w.s[4 * quad + 3] = 3 << 28 | 0x0002_7fac;
+}
+
+#[test]
+fn buffer_raw_offsets_and_range() {
+    let mut w = wave_with_memory();
+    raw_resource(&mut w, 1, 0x400, 0x48);
+    w.s[9] = 8;
+    for l in 0..32u32 {
+        w.v[2][l as usize] = 4 * l;
+        w.v[3][l as usize] = 0x6600_0000 | l;
+    }
+    let code = prog(&[
+        mubuf(12, 6, 2, 1, 9, 4),
+        mubuf(14, 10, 2, 1, int(0), 0),
+        mubuf(28, 3, 2, 1, int(4), 0x20),
+    ]);
+    assert_eq!(
+        dis(&code[..2]),
+        "buffer_load_dword v6, v2, s[4:7], s9 offen offset:4"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let lu = l as usize;
+        let rel = 8 + 4 * l + 4;
+        let want = if rel + 4 <= 0x48 {
+            w.mem[((0x400 + rel) / 4) as usize]
+        } else {
+            0
+        };
+        assert_eq!(w2.v[6][lu], want, "lane {l}");
+        for c in 0..4u32 {
+            let rel = 4 * l + 4 * c;
+            let want = if rel + 4 <= 0x48 {
+                w.mem[((0x400 + rel) / 4) as usize]
+            } else {
+                0
+            };
+            assert_eq!(w2.v[10 + c as usize][lu], want, "x4 lane {l} c {c}");
+        }
+        let rel = 4 + 4 * l + 0x20;
+        let at = ((0x400 + rel) / 4) as usize;
+        let want = if rel + 4 <= 0x48 {
+            0x6600_0000 | l
+        } else {
+            w.mem[at]
+        };
+        if at < w.mem.len() {
+            assert_eq!(w2.mem[at], want, "store lane {l}");
+        }
+    }
+    assert_eq!(w2.fault, 0);
+}
+
+/// IDXEN with a stride: the index VGPR times the stride plus the offset
+/// VGPR; a resource the form does not model reads zero and sets a fault.
+#[test]
+fn buffer_index_and_unmodelled_resources() {
+    let mut w = wave_with_memory();
+    raw_resource(&mut w, 2, 0x800, 0x1000);
+    w.s[9] = 12 << 16;
+    for l in 0..32u32 {
+        w.v[2][l as usize] = l;
+        w.v[3][l as usize] = 4 * (l % 3);
+    }
+    let code = prog(&[[
+        0xe000_0000 | 12 << 18 | 1 << 13 | 1 << 12,
+        2 | 6 << 8 | 2 << 16 | 0x80 << 24,
+    ]
+    .to_vec()]);
+    assert_eq!(
+        dis(&code),
+        "buffer_load_dword v6, v[2:3], s[8:11], 0 idxen offen"
+    );
+    let w2 = run(&code, &w);
+    for l in 0..32u32 {
+        let a = 0x800 + 12 * l + 4 * (l % 3);
+        assert_eq!(w2.v[6][l as usize], w.mem[(a / 4) as usize]);
+    }
+    for word3 in [0x0002_7fac, 1 << 28 | 0x0002_7fac, 3 << 28 | 1 << 23] {
+        let mut w3 = w.clone();
+        w3.s[11] = word3;
+        let w4 = run(&code, &w3);
+        assert_eq!(w4.v[6], [0; 32]);
+        assert_eq!(w4.fault, fault::RESOURCE);
+    }
+}
+
+/// A small kernel: each lane loads two dwords, adds them, and stores the
+/// sum, skipping the work with S_CBRANCH_EXECZ when no lane is on.
+#[test]
+fn kernel_add_arrays() {
+    for exec in [u32::MAX, 0x0000_ffff, 0] {
+        let mut w = wave_with_memory();
+        w.s[EXEC_LO as usize] = exec;
+        w.s[0] = 0x1000;
+        w.s[1] = 0;
+        w.s[2] = 0x2000;
+        w.s[3] = 0;
+        for l in 0..32u32 {
+            w.v[0][l as usize] = l;
+        }
+        let code = prog(&[
+            sopp(8, 8),
+            vop2(26, 1, int(2), 0),
+            global(12, 2, 1, 0, 0, 0),
+            global(12, 3, 1, 0, 2, 0),
+            vop2(37, 4, v(2), 3),
+            global(28, 0, 1, 4, 2, 0x80),
+            sopp(12, 0),
+            sop1(3, 20, int(7)),
+        ]);
+        let w2 = run(&code, &w);
+        for l in 0..32u32 {
+            let a = w.mem[(0x1000 / 4 + l) as usize];
+            let b = w.mem[(0x2000 / 4 + l) as usize];
+            let at = (0x2080 / 4 + l) as usize;
+            let want = if exec >> l & 1 == 1 {
+                a.wrapping_add(b)
+            } else {
+                w.mem[at]
+            };
+            assert_eq!(w2.mem[at], want);
+        }
+        assert_eq!(w2.s[20], 7);
+    }
+}

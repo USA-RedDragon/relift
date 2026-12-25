@@ -1,0 +1,785 @@
+//! Vector ALU instructions on 32-bit integers and floats (VOP1, VOP2,
+//! VOPC and VOP3, including the VOP3B carry forms), one lane at a time
+//! under EXEC.
+
+use super::salu::cmp_op;
+use super::tx::{EXEC_LO, NULL, Res, Tx, VCC_LO, unsupported};
+use crate::Inst;
+use relift_gpu_nv::spirv::{glsl, op};
+
+/// Where a vector instruction's source comes from.
+#[derive(Clone, Copy)]
+enum Src {
+    /// The same value for every lane.
+    Uniform(u32),
+    /// A VGPR, read per lane.
+    Vgpr(u32),
+}
+
+/// One source with its float modifiers.
+#[derive(Clone, Copy)]
+struct Arg {
+    src: Src,
+    abs: bool,
+    neg: bool,
+}
+
+/// What a vector instruction writes besides a VGPR.
+enum Out {
+    Value,
+    /// A lane mask: VCC_LO, an SGPR or EXEC_LO.
+    Mask(u32),
+    /// A VGPR and a carry mask.
+    Carry(u32),
+}
+
+const QUIET: u32 = 0x40_0000;
+
+impl Tx {
+    fn vsrc(&mut self, i: &Inst, code: u32) -> Res<Src> {
+        if code >= 256 {
+            return Ok(Src::Vgpr(code - 256));
+        }
+        Ok(Src::Uniform(self.scode32(i, code)?))
+    }
+
+    fn arg(&mut self, a: Arg, lane: u32) -> u32 {
+        let mut v = match a.src {
+            Src::Uniform(v) => v,
+            Src::Vgpr(n) => self.vreg(n, lane),
+        };
+        if a.abs {
+            v = self.opk(op::BITWISE_AND, v, 0x7fff_ffff);
+        }
+        if a.neg {
+            v = self.opk(op::BITWISE_XOR, v, 0x8000_0000);
+        }
+        v
+    }
+
+    /// The page's V_MIN_F32 or V_MAX_F32 (ISA §12.7): with MODE.IEEE a
+    /// signalling NaN comes back quieted, otherwise a NaN loses to the
+    /// other operand; -0 is below +0.
+    pub(super) fn fminmax(&mut self, max: bool, a: u32, b: u32) -> u32 {
+        let r = if max {
+            let o = if self.ieee {
+                op::F_ORD_GREATER_THAN_EQUAL
+            } else {
+                op::F_ORD_GREATER_THAN
+            };
+            let c = self.ftest(o, a, b);
+            self.sel(c, a, b)
+        } else {
+            let c = self.ftest(op::F_ORD_LESS_THAN, a, b);
+            self.sel(c, a, b)
+        };
+        let or = self.op(op::BITWISE_OR, a, b);
+        let and = self.op(op::BITWISE_AND, a, b);
+        let one_neg = self.testk(op::I_EQUAL, or, 0x8000_0000);
+        let none = self.testk(op::I_EQUAL, and, 0);
+        let zeros = self.and_b(one_neg, none);
+        let z = self.cu(if max { 0 } else { 0x8000_0000 });
+        let r = self.sel(zeros, z, r);
+        let na = self.is_nan(a);
+        let nb = self.is_nan(b);
+        let r = self.sel(nb, a, r);
+        let r = self.sel(na, b, r);
+        if !self.ieee {
+            return r;
+        }
+        let qa = self.opk(op::BITWISE_OR, a, QUIET);
+        let qb = self.opk(op::BITWISE_OR, b, QUIET);
+        let ua = self.opk(op::BITWISE_AND, a, QUIET);
+        let ua = self.testk(op::I_EQUAL, ua, 0);
+        let sa = self.and_b(na, ua);
+        let ub = self.opk(op::BITWISE_AND, b, QUIET);
+        let ub = self.testk(op::I_EQUAL, ub, 0);
+        let sb = self.and_b(nb, ub);
+        let r = self.sel(sb, qb, r);
+        self.sel(sa, qa, r)
+    }
+
+    /// V_MED3_F32 as its page writes it.
+    fn fmed3(&mut self, a: u32, b: u32, c: u32) -> u32 {
+        let ab = self.fminmax(false, a, b);
+        let mn = self.fminmax(false, ab, c);
+        let ab = self.fminmax(true, a, b);
+        let mx = self.fminmax(true, ab, c);
+        let bc = self.fminmax(true, b, c);
+        let ac = self.fminmax(true, a, c);
+        let ea = self.ftest(op::F_ORD_EQUAL, mx, a);
+        let eb = self.ftest(op::F_ORD_EQUAL, mx, b);
+        let r = self.sel(eb, ac, ab);
+        let r = self.sel(ea, bc, r);
+        let na = self.is_nan(a);
+        let nb = self.is_nan(b);
+        let nc = self.is_nan(c);
+        let n = self.or_b(na, nb);
+        let n = self.or_b(n, nc);
+        self.sel(n, mn, r)
+    }
+
+    /// Truncation to a 32-bit integer with NaN giving 0 and values out of
+    /// range saturating (V_CVT_I32_F32, V_CVT_U32_F32).
+    fn f2i(&mut self, a: u32, signed: bool) -> u32 {
+        let fa = self.f(a);
+        let (lo, hi, lo_v, hi_v, conv) = if signed {
+            (
+                0xcf00_0000u32,
+                0x4f00_0000u32,
+                0x8000_0000u32,
+                0x7fff_ffffu32,
+                op::CONVERT_F_TO_S,
+            )
+        } else {
+            (0, 0x4f80_0000, 0, u32::MAX, op::CONVERT_F_TO_U)
+        };
+        let flo = self.m.c_f32(lo);
+        let fhi = self.m.c_f32(hi);
+        let clamped = self.ext(self.f32t, glsl::N_CLAMP, &[fa, flo, fhi]);
+        let t = self.ext(self.f32t, glsl::TRUNC, &[clamped]);
+        let ty = if signed { self.i32t } else { self.u32t };
+        let r = self.m.emit(conv, ty, &[t]);
+        let r = if signed {
+            self.m.emit(op::BITCAST, self.u32t, &[r])
+        } else {
+            r
+        };
+        let ge = self.test(op::F_ORD_GREATER_THAN_EQUAL, fa, fhi);
+        let r = self.selk_keep(ge, hi_v, r);
+        let lt = self.test(op::F_ORD_LESS_THAN, fa, flo);
+        let r = self.selk_keep(lt, lo_v, r);
+        let nan = self.is_nan(a);
+        self.selk_keep(nan, 0, r)
+    }
+
+    fn selk_keep(&mut self, c: u32, k: u32, x: u32) -> u32 {
+        let k = self.cu(k);
+        self.sel(c, k, x)
+    }
+
+    fn i2f(&mut self, a: u32, signed: bool) -> u32 {
+        let o = if signed {
+            op::CONVERT_S_TO_F
+        } else {
+            op::CONVERT_U_TO_F
+        };
+        let r = self.m.emit(o, self.f32t, &[a]);
+        self.u(r)
+    }
+
+    /// V_MUL_LEGACY_F32's zero rule: a zero factor gives +0.
+    fn legacy_zero(&mut self, a: u32, b: u32) -> u32 {
+        let z = self.m.c_f32(0);
+        let fa = self.f(a);
+        let fb = self.f(b);
+        let za = self.test(op::F_ORD_EQUAL, fa, z);
+        let zb = self.test(op::F_ORD_EQUAL, fb, z);
+        self.or_b(za, zb)
+    }
+
+    /// V_CMP_CLASS_F32: whether the class of `a` is one of those `mask`
+    /// selects (ISA §12.9).
+    fn class(&mut self, a: u32, mask: u32) -> u32 {
+        let mag = self.opk(op::BITWISE_AND, a, 0x7fff_ffff);
+        let neg = self.testk(op::U_GREATER_THAN, a, 0x7fff_ffff);
+        let pick = |t: &mut Tx, n: u32, p: u32| t.selk(neg, n, p);
+        let normal = pick(self, 3, 8);
+        let denorm = pick(self, 4, 7);
+        let zero = pick(self, 5, 6);
+        let inf = pick(self, 2, 9);
+        let q = self.opk(op::BITWISE_AND, a, QUIET);
+        let quiet = self.nz(q);
+        let nan = self.selk(quiet, 1, 0);
+        let is_den = self.testk(op::U_LESS_THAN, mag, 0x80_0000);
+        let r = self.sel(is_den, denorm, normal);
+        let is_zero = self.testk(op::I_EQUAL, mag, 0);
+        let r = self.sel(is_zero, zero, r);
+        let is_inf = self.testk(op::I_EQUAL, mag, 0x7f80_0000);
+        let r = self.sel(is_inf, inf, r);
+        let is_nan = self.testk(op::U_GREATER_THAN, mag, 0x7f80_0000);
+        let idx = self.sel(is_nan, nan, r);
+        let s = self.op(op::SHIFT_RIGHT_LOGICAL, mask, idx);
+        let s = self.opk(op::BITWISE_AND, s, 1);
+        self.nz(s)
+    }
+
+    fn vcmp(&mut self, i: &Inst, cmp: &str, ty: &str, x: &[u32]) -> Res<u32> {
+        let (a, b) = (x[0], x[1]);
+        if ty == "F32" {
+            let ord = |t: &mut Tx, o: u16| t.ftest(o, a, b);
+            return Ok(match cmp {
+                "F" => self.m.c_bool(false),
+                "TRU" => self.m.c_bool(true),
+                "LT" => ord(self, op::F_ORD_LESS_THAN),
+                "EQ" => ord(self, op::F_ORD_EQUAL),
+                "LE" => ord(self, op::F_ORD_LESS_THAN_EQUAL),
+                "GT" => ord(self, op::F_ORD_GREATER_THAN),
+                "LG" => ord(self, op::F_ORD_NOT_EQUAL),
+                "GE" => ord(self, op::F_ORD_GREATER_THAN_EQUAL),
+                "NGE" => ord(self, op::F_UNORD_LESS_THAN),
+                "NLG" => ord(self, op::F_UNORD_EQUAL),
+                "NGT" => ord(self, op::F_UNORD_LESS_THAN_EQUAL),
+                "NLE" => ord(self, op::F_UNORD_GREATER_THAN),
+                "NEQ" => ord(self, op::F_UNORD_NOT_EQUAL),
+                "NLT" => ord(self, op::F_UNORD_GREATER_THAN_EQUAL),
+                "O" | "U" => {
+                    let na = self.is_nan(a);
+                    let nb = self.is_nan(b);
+                    let u = self.or_b(na, nb);
+                    if cmp == "U" { u } else { self.not_b(u) }
+                }
+                "CLASS" => self.class(a, b),
+                _ => return unsupported(i, "compare"),
+            });
+        }
+        Ok(match cmp {
+            "F" => self.m.c_bool(false),
+            "T" => self.m.c_bool(true),
+            _ => {
+                let Some(o) = cmp_op(cmp, ty == "I32") else {
+                    return unsupported(i, "compare");
+                };
+                self.test(o, a, b)
+            }
+        })
+    }
+
+    /// The 24-bit operand of the I24 and U24 multiplies.
+    fn int24(&mut self, a: u32, signed: bool) -> u32 {
+        if signed {
+            let l = self.opk(op::SHIFT_LEFT_LOGICAL, a, 8);
+            self.opk(op::SHIFT_RIGHT_ARITHMETIC, l, 8)
+        } else {
+            self.opk(op::BITWISE_AND, a, 0xff_ffff)
+        }
+    }
+
+    /// V_PERM_B32's byte `sel` of `{a, b}` (`ab` as a `u64`).
+    fn perm_byte(&mut self, ab: u32, sel: u32) -> u32 {
+        let k = self.opk(op::BITWISE_AND, sel, 7);
+        let sh = self.opk(op::SHIFT_LEFT_LOGICAL, k, 3);
+        let sh = self.zext(sh);
+        let v = self.op64(op::SHIFT_RIGHT_LOGICAL, ab, sh);
+        let v = self.lo(v);
+        let byte = self.opk(op::BITWISE_AND, v, 0xff);
+        let s = self.opk(op::I_SUB, sel, 8);
+        let s = self.opk(op::SHIFT_LEFT_LOGICAL, s, 4);
+        let s = self.opk(op::I_ADD, s, 15);
+        let s = self.zext(s);
+        let sign = self.op64(op::SHIFT_RIGHT_LOGICAL, ab, s);
+        let sign = self.lo(sign);
+        let sign = self.opk(op::BITWISE_AND, sign, 1);
+        let sign = self.opk(op::I_MUL, sign, 0xff);
+        let r = self.selk_keep_lt(sel, 8, byte, sign);
+        let twelve = self.testk(op::I_EQUAL, sel, 12);
+        let r = self.selk_keep(twelve, 0, r);
+        let big = self.testk(op::U_GREATER_THAN_EQUAL, sel, 13);
+        self.selk_keep(big, 0xff, r)
+    }
+
+    fn selk_keep_lt(&mut self, x: u32, k: u32, a: u32, b: u32) -> u32 {
+        let c = self.testk(op::U_LESS_THAN, x, k);
+        self.sel(c, a, b)
+    }
+
+    /// The value one lane of a value-producing instruction computes.
+    fn vvalue(&mut self, i: &Inst, x: &[u32], lane: u32, d: u32, mask: u32) -> Res<u32> {
+        let name = i.name();
+        let need = |n: usize| -> Res<()> {
+            if x.len() < n {
+                unsupported(i, "operands")
+            } else {
+                Ok(())
+            }
+        };
+        need(1)?;
+        let a = x[0];
+        let b = x.get(1).copied().unwrap_or(a);
+        let c = x.get(2).copied().unwrap_or(a);
+        Ok(match name {
+            "V_MOV_B32" => a,
+            "V_NOT_B32" => self.not(a),
+            "V_BFREV_B32" => self.un(op::BIT_REVERSE, a),
+            "V_FFBH_U32" => self.clz(a),
+            "V_FFBL_B32" => self.lsb(a),
+            "V_FFBH_I32" => self.cls(a),
+            "V_CVT_F32_I32" => self.i2f(a, true),
+            "V_CVT_F32_U32" => self.i2f(a, false),
+            "V_CVT_I32_F32" => self.f2i(a, true),
+            "V_CVT_U32_F32" => self.f2i(a, false),
+            "V_CVT_RPI_I32_F32" | "V_CVT_FLR_I32_F32" => {
+                let v = if name == "V_CVT_RPI_I32_F32" {
+                    let h = self.cu(0x3f00_0000);
+                    self.farith(op::F_ADD, a, h)
+                } else {
+                    a
+                };
+                let fl = self.fext(glsl::FLOOR, v);
+                self.f2i(fl, true)
+            }
+            "V_CVT_F32_UBYTE0" | "V_CVT_F32_UBYTE1" | "V_CVT_F32_UBYTE2" | "V_CVT_F32_UBYTE3" => {
+                let k = u32::from(name.as_bytes()[name.len() - 1] - b'0');
+                let s = self.opk(op::SHIFT_RIGHT_LOGICAL, a, 8 * k);
+                let s = self.opk(op::BITWISE_AND, s, 0xff);
+                self.i2f(s, false)
+            }
+            "V_TRUNC_F32" => self.fext(glsl::TRUNC, a),
+            "V_CEIL_F32" => self.fext(glsl::CEIL, a),
+            "V_RNDNE_F32" => self.fext(glsl::ROUND_EVEN, a),
+            "V_FLOOR_F32" => self.fext(glsl::FLOOR, a),
+            "V_CNDMASK_B32" => {
+                need(2)?;
+                let s = self.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);
+                let s = self.opk(op::BITWISE_AND, s, 1);
+                let on = self.nz(s);
+                self.sel(on, b, a)
+            }
+            "V_ADD_F32" => self.farith(op::F_ADD, a, b),
+            "V_SUB_F32" => self.farith(op::F_SUB, a, b),
+            "V_SUBREV_F32" => self.farith(op::F_SUB, b, a),
+            "V_MUL_F32" => self.farith(op::F_MUL, a, b),
+            "V_MUL_LEGACY_F32" => {
+                let p = self.farith(op::F_MUL, a, b);
+                let z = self.legacy_zero(a, b);
+                self.selk_keep(z, 0, p)
+            }
+            "V_FMA_F32" | "V_FMAMK_F32" | "V_FMAAK_F32" => {
+                need(3)?;
+                self.fma(a, b, c)
+            }
+            "V_FMAC_F32" => self.fma(a, b, d),
+            "V_FMA_LEGACY_F32" | "V_FMAC_LEGACY_F32" => {
+                let acc = if name == "V_FMA_LEGACY_F32" {
+                    need(3)?;
+                    c
+                } else {
+                    d
+                };
+                let f = self.fma(a, b, acc);
+                let zero = self.cu(0);
+                let s = self.farith(op::F_ADD, zero, acc);
+                let z = self.legacy_zero(a, b);
+                self.sel(z, s, f)
+            }
+            "V_MIN_F32" => self.fminmax(false, a, b),
+            "V_MAX_F32" => self.fminmax(true, a, b),
+            "V_MIN3_F32" | "V_MAX3_F32" => {
+                need(3)?;
+                let max = name == "V_MAX3_F32";
+                let r = self.fminmax(max, a, b);
+                self.fminmax(max, r, c)
+            }
+            "V_MED3_F32" => {
+                need(3)?;
+                self.fmed3(a, b, c)
+            }
+            "V_LDEXP_F32" => {
+                let n = self.m.emit(op::BITCAST, self.i32t, &[b]);
+                let lo = self.m.c_i32(-320);
+                let hi = self.m.c_i32(320);
+                let n = self.ext(self.i32t, glsl::S_CLAMP, &[n, lo, hi]);
+                let fa = self.f(a);
+                let r = self.ext(self.f32t, glsl::LDEXP, &[fa, n]);
+                self.u(r)
+            }
+            "V_MUL_I32_I24" | "V_MUL_U32_U24" => {
+                let s = name == "V_MUL_I32_I24";
+                let p = self.int24(a, s);
+                let q = self.int24(b, s);
+                self.op(op::I_MUL, p, q)
+            }
+            "V_MUL_HI_I32_I24" | "V_MUL_HI_U32_U24" => {
+                let s = name == "V_MUL_HI_I32_I24";
+                let p = self.int24(a, s);
+                let q = self.int24(b, s);
+                self.mul_hi(p, q, s)
+            }
+            "V_MAD_I32_I24" | "V_MAD_U32_U24" => {
+                need(3)?;
+                let s = name == "V_MAD_I32_I24";
+                let p = self.int24(a, s);
+                let q = self.int24(b, s);
+                let m = self.op(op::I_MUL, p, q);
+                self.op(op::I_ADD, m, c)
+            }
+            "V_MIN_I32" | "V_MAX_I32" | "V_MIN_U32" | "V_MAX_U32" => {
+                let e = match name {
+                    "V_MIN_I32" => glsl::S_MIN,
+                    "V_MAX_I32" => glsl::S_MAX,
+                    "V_MIN_U32" => glsl::U_MIN,
+                    _ => glsl::U_MAX,
+                };
+                self.ext(self.u32t, e, &[a, b])
+            }
+            "V_MIN3_I32" | "V_MAX3_I32" | "V_MIN3_U32" | "V_MAX3_U32" => {
+                need(3)?;
+                let e = match name {
+                    "V_MIN3_I32" => glsl::S_MIN,
+                    "V_MAX3_I32" => glsl::S_MAX,
+                    "V_MIN3_U32" => glsl::U_MIN,
+                    _ => glsl::U_MAX,
+                };
+                let r = self.ext(self.u32t, e, &[a, b]);
+                self.ext(self.u32t, e, &[r, c])
+            }
+            "V_MED3_I32" | "V_MED3_U32" => {
+                need(3)?;
+                let e = if name == "V_MED3_I32" {
+                    glsl::S_MAX
+                } else {
+                    glsl::U_MAX
+                };
+                let ab = self.ext(self.u32t, e, &[a, b]);
+                let m = self.ext(self.u32t, e, &[ab, c]);
+                let bc = self.ext(self.u32t, e, &[b, c]);
+                let ac = self.ext(self.u32t, e, &[a, c]);
+                let ea = self.test(op::I_EQUAL, m, a);
+                let eb = self.test(op::I_EQUAL, m, b);
+                let r = self.sel(eb, ac, ab);
+                self.sel(ea, bc, r)
+            }
+            "V_LSHRREV_B32" | "V_ASHRREV_I32" | "V_LSHLREV_B32" => {
+                let o = match name {
+                    "V_LSHRREV_B32" => op::SHIFT_RIGHT_LOGICAL,
+                    "V_ASHRREV_I32" => op::SHIFT_RIGHT_ARITHMETIC,
+                    _ => op::SHIFT_LEFT_LOGICAL,
+                };
+                let n = self.opk(op::BITWISE_AND, a, 31);
+                self.op(o, b, n)
+            }
+            "V_AND_B32" => self.op(op::BITWISE_AND, a, b),
+            "V_OR_B32" => self.op(op::BITWISE_OR, a, b),
+            "V_XOR_B32" => self.op(op::BITWISE_XOR, a, b),
+            "V_XNOR_B32" => {
+                let r = self.op(op::BITWISE_XOR, a, b);
+                self.not(r)
+            }
+            "V_ADD_NC_U32" | "V_ADD_NC_I32" => self.op(op::I_ADD, a, b),
+            "V_SUB_NC_U32" | "V_SUB_NC_I32" => self.op(op::I_SUB, a, b),
+            "V_SUBREV_NC_U32" => self.op(op::I_SUB, b, a),
+            "V_BFE_U32" | "V_BFE_I32" => {
+                need(3)?;
+                let off = self.opk(op::BITWISE_AND, b, 31);
+                let w = self.opk(op::BITWISE_AND, c, 31);
+                self.bfe(a, off, w, name == "V_BFE_I32", 32)
+            }
+            "V_BFI_B32" => {
+                need(3)?;
+                let x = self.op(op::BITWISE_AND, a, b);
+                let na = self.not(a);
+                let y = self.op(op::BITWISE_AND, na, c);
+                self.op(op::BITWISE_OR, x, y)
+            }
+            "V_ALIGNBIT_B32" | "V_ALIGNBYTE_B32" => {
+                need(3)?;
+                let ab = self.pair(b, a);
+                let n = if name == "V_ALIGNBIT_B32" {
+                    self.opk(op::BITWISE_AND, c, 31)
+                } else {
+                    let n = self.opk(op::BITWISE_AND, c, 3);
+                    self.opk(op::SHIFT_LEFT_LOGICAL, n, 3)
+                };
+                let n = self.zext(n);
+                let r = self.op64(op::SHIFT_RIGHT_LOGICAL, ab, n);
+                self.lo(r)
+            }
+            "V_MUL_LO_U32" => self.op(op::I_MUL, a, b),
+            "V_MUL_HI_U32" => self.mul_hi(a, b, false),
+            "V_MUL_HI_I32" => self.mul_hi(a, b, true),
+            "V_XOR3_B32" | "V_OR3_B32" | "V_ADD3_U32" => {
+                need(3)?;
+                let o = match name {
+                    "V_XOR3_B32" => op::BITWISE_XOR,
+                    "V_OR3_B32" => op::BITWISE_OR,
+                    _ => op::I_ADD,
+                };
+                let r = self.op(o, a, b);
+                self.op(o, r, c)
+            }
+            "V_PERM_B32" => {
+                need(3)?;
+                let ab = self.pair(b, a);
+                let mut r = self.cu(0);
+                for k in 0..4 {
+                    let s = self.opk(op::SHIFT_RIGHT_LOGICAL, c, 8 * k);
+                    let s = self.opk(op::BITWISE_AND, s, 0xff);
+                    let v = self.perm_byte(ab, s);
+                    let v = self.opk(op::SHIFT_LEFT_LOGICAL, v, 8 * k);
+                    r = self.op(op::BITWISE_OR, r, v);
+                }
+                r
+            }
+            "V_XAD_U32" => {
+                need(3)?;
+                let r = self.op(op::BITWISE_XOR, a, b);
+                self.op(op::I_ADD, r, c)
+            }
+            "V_LSHL_ADD_U32" | "V_LSHL_OR_B32" => {
+                need(3)?;
+                let n = self.opk(op::BITWISE_AND, b, 31);
+                let s = self.op(op::SHIFT_LEFT_LOGICAL, a, n);
+                let o = if name == "V_LSHL_ADD_U32" {
+                    op::I_ADD
+                } else {
+                    op::BITWISE_OR
+                };
+                self.op(o, s, c)
+            }
+            "V_ADD_LSHL_U32" => {
+                need(3)?;
+                let s = self.op(op::I_ADD, a, b);
+                let n = self.opk(op::BITWISE_AND, c, 31);
+                self.op(op::SHIFT_LEFT_LOGICAL, s, n)
+            }
+            "V_AND_OR_B32" => {
+                need(3)?;
+                let s = self.op(op::BITWISE_AND, a, b);
+                self.op(op::BITWISE_OR, s, c)
+            }
+            "V_BFM_B32" => self.bfm(a, b),
+            "V_BCNT_U32_B32" => {
+                let n = self.un(op::BIT_COUNT, a);
+                self.op(op::I_ADD, n, b)
+            }
+            "V_MBCNT_LO_U32_B32" => {
+                let one = self.cu(1);
+                let m = self.op(op::SHIFT_LEFT_LOGICAL, one, lane);
+                let m = self.op(op::I_SUB, m, one);
+                let v = self.op(op::BITWISE_AND, a, m);
+                let n = self.un(op::BIT_COUNT, v);
+                self.op(op::I_ADD, n, b)
+            }
+            "V_MBCNT_HI_U32_B32" => b,
+            _ => return unsupported(i, "vector ALU"),
+        })
+    }
+
+    /// One lane of a carry instruction: the value and the carry-out.
+    fn vcarry(&mut self, i: &Inst, x: &[u32], cin: u32) -> Res<(u32, u32)> {
+        let name = i.name();
+        if x.len() < 2 {
+            return unsupported(i, "operands");
+        }
+        let (a, b) = (x[0], x[1]);
+        let rev = name.starts_with("V_SUBREV");
+        let (p, q) = if rev { (b, a) } else { (a, b) };
+        let with_cin = name.contains("_CI_");
+        let c = if with_cin { cin } else { self.cu(0) };
+        let x64 = self.zext(p);
+        let y64 = self.zext(q);
+        let c64 = self.zext(c);
+        if name.starts_with("V_ADD") {
+            let s = self.op64(op::I_ADD, x64, y64);
+            let s = self.op64(op::I_ADD, s, c64);
+            let h = self.hi(s);
+            let carry = self.nz(h);
+            Ok((self.lo(s), carry))
+        } else {
+            let r = self.op(op::I_SUB, p, q);
+            let r = self.op(op::I_SUB, r, c);
+            let yc = self.op64(op::I_ADD, y64, c64);
+            let borrow = self.test(op::U_GREATER_THAN, yc, x64);
+            Ok((r, borrow))
+        }
+    }
+
+    fn vfield(&self, i: &Inst, name: &str) -> Res<u32> {
+        match i.field(name) {
+            Some(v) => Ok(v),
+            None => unsupported(i, &format!("no {name} field")),
+        }
+    }
+
+    /// V_READFIRSTLANE_B32, V_READLANE_B32 and V_WRITELANE_B32, which run
+    /// once for the wave.
+    fn lane_access(&mut self, i: &Inst) -> Res<()> {
+        let name = i.name();
+        let d = self.vfield(i, "VDST")?;
+        if name == "V_WRITELANE_B32" {
+            let s = self.vfield(i, "SRC0")?;
+            let v = self.scode32(i, s)?;
+            let l = self.vfield(i, "SRC1")?;
+            let l = self.scode32(i, l)?;
+            let l = self.opk(op::BITWISE_AND, l, 31);
+            if d > 255 {
+                return unsupported(i, "VGPR");
+            }
+            self.set_vreg(d, l, v);
+            return Ok(());
+        }
+        let s = self.vfield(i, "SRC0")?;
+        if s < 256 {
+            return unsupported(i, "a source that is not a VGPR");
+        }
+        let lane = if name == "V_READLANE_B32" {
+            let l = self.vfield(i, "SRC1")?;
+            let l = self.scode32(i, l)?;
+            self.opk(op::BITWISE_AND, l, 31)
+        } else {
+            let e = self.sreg(EXEC_LO);
+            let first = self.lsb(e);
+            let z = self.testk(op::I_EQUAL, e, 0);
+            self.selk_keep(z, 0, first)
+        };
+        let v = self.vreg(s - 256, lane);
+        if d > 127 {
+            return unsupported(i, "scalar destination");
+        }
+        self.set_sreg(d, v);
+        Ok(())
+    }
+
+    pub(super) fn valu(&mut self, i: &Inst) -> Res<()> {
+        let name = i.name();
+        let enc = i.encoding().name;
+        let vop3 = enc.contains("VOP3");
+        let get = |f: &str| i.field(f).unwrap_or(0);
+        let (abs, neg) = (get("ABS"), get("NEG"));
+        if vop3 && get("OP_SEL") != 0 {
+            return unsupported(i, "OP_SEL");
+        }
+        let is_cmp = name.starts_with("V_CMP");
+        if vop3 && get("CLAMP") != 0 && !is_cmp {
+            return unsupported(i, "CLAMP");
+        }
+        match name {
+            "V_NOP" => return Ok(()),
+            "V_READFIRSTLANE_B32" | "V_READLANE_B32" | "V_WRITELANE_B32" => {
+                return self.lane_access(i);
+            }
+            _ => {}
+        }
+        let float_mods = name.contains("_F32") || name == "V_MOV_B32" || name == "V_CNDMASK_B32";
+        let carry = name.contains("_CO_");
+        let mut args = Vec::new();
+        let mut mask_src = None;
+        for o in i.op().operands.iter().filter(|o| o.input) {
+            let Some(f) = o.field else {
+                continue;
+            };
+            let code = self.vfield(i, f)?;
+            if o.format == "NUM_M64" {
+                mask_src = Some(code);
+                continue;
+            }
+            let src = match f {
+                "LITERAL" => Src::Uniform(self.cu(code)),
+                "VSRC1" => Src::Vgpr(code),
+                _ => self.vsrc(i, code)?,
+            };
+            let k = match f {
+                "SRC0" => Some(0),
+                "SRC1" => Some(1),
+                "SRC2" => Some(2),
+                _ => None,
+            };
+            let (a, n) = match k {
+                Some(k) if vop3 => (abs >> k & 1 == 1, neg >> k & 1 == 1),
+                _ => (false, false),
+            };
+            let float = o.format == "NUM_F32" || (float_mods && o.format == "NUM_B32");
+            if (a || n) && !float {
+                return unsupported(i, "ABS or NEG on an integer operand");
+            }
+            args.push(Arg {
+                src,
+                abs: a,
+                neg: n,
+            });
+        }
+        let exec = self.sreg(EXEC_LO);
+        let uses_mask = name == "V_CNDMASK_B32" || name.contains("_CO_CI_");
+        let mask = if uses_mask {
+            match mask_src {
+                Some(c) => self.scode32(i, c)?,
+                None => self.sreg(VCC_LO),
+            }
+        } else {
+            self.cu(0)
+        };
+        let out = if is_cmp {
+            let rest = name
+                .strip_prefix("V_CMPX_")
+                .or_else(|| name.strip_prefix("V_CMP_"))
+                .unwrap_or("");
+            let Some((_, ty)) = rest.rsplit_once('_') else {
+                return unsupported(i, "compare");
+            };
+            if !matches!(ty, "F32" | "I32" | "U32") {
+                return unsupported(i, "16- and 64-bit compares");
+            }
+            Out::Mask(if name.starts_with("V_CMPX") {
+                EXEC_LO
+            } else if vop3 {
+                self.vfield(i, "VDST")?
+            } else {
+                VCC_LO
+            })
+        } else if carry {
+            Out::Carry(if vop3 {
+                self.vfield(i, "SDST")?
+            } else {
+                VCC_LO
+            })
+        } else {
+            Out::Value
+        };
+        let vdst = if is_cmp { 0 } else { self.vfield(i, "VDST")? };
+        let acc = self.var(0);
+        let zero = self.cu(0);
+        self.st(acc, zero);
+        self.lanes(exec, |t, lane| {
+            let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
+            let bit = match out {
+                Out::Value => {
+                    let d = if name == "V_FMAC_F32" || name == "V_FMAC_LEGACY_F32" {
+                        t.vreg(vdst, lane)
+                    } else {
+                        zero
+                    };
+                    let r = t.vvalue(i, &x, lane, d, mask)?;
+                    t.set_vreg(vdst, lane, r);
+                    None
+                }
+                Out::Mask(_) => {
+                    let rest = name
+                        .strip_prefix("V_CMPX_")
+                        .or_else(|| name.strip_prefix("V_CMP_"))
+                        .unwrap_or("");
+                    let (cmp, ty) = rest.rsplit_once('_').unwrap_or(("", ""));
+                    if x.len() < 2 {
+                        return unsupported(i, "operands");
+                    }
+                    Some(t.vcmp(i, cmp, ty, &x)?)
+                }
+                Out::Carry(_) => {
+                    let s = t.op(op::SHIFT_RIGHT_LOGICAL, mask, lane);
+                    let cin = t.opk(op::BITWISE_AND, s, 1);
+                    let (r, c) = t.vcarry(i, &x, cin)?;
+                    t.set_vreg(vdst, lane, r);
+                    Some(c)
+                }
+            };
+            if let Some(b) = bit {
+                let b = t.bit(b);
+                let b = t.op(op::SHIFT_LEFT_LOGICAL, b, lane);
+                let m = t.ld(acc);
+                let m = t.op(op::BITWISE_OR, m, b);
+                t.st(acc, m);
+            }
+            Ok(())
+        })?;
+        match out {
+            Out::Value => {}
+            Out::Mask(d) | Out::Carry(d) => {
+                let m = self.ld(acc);
+                if d != NULL && d > 127 {
+                    return unsupported(i, "scalar destination");
+                }
+                self.set_sreg(d, m);
+            }
+        }
+        Ok(())
+    }
+}

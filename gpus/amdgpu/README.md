@@ -7,9 +7,9 @@ generation in the type (`Isa`):
   operands, operand value names), shared by every generation.
 - `decode`: the table-driven decoder (`Decode` for `Isa`, `Inst`).
 - `disasm`: text in the spelling of LLVM's AMDGPU disassembler.
-- `lower`: the lowering entry point (`Lower`), which a later stage fills in
-  with `relift-gpu-nv`'s IR and SPIR-V, tested on `relift-gpu-spvi` as
-  `gpus/r700` and `gpus/pica` are.
+- `lower`: the lowering (`Lower`) of RDNA 2 wave32 compute programs to
+  SPIR-V with `relift-gpu-nv`'s module builder, in the known-answer form
+  (below), tested on `relift-gpu-spvi` as `gpus/r700` and `gpus/pica` are.
 - `gfx10_3`: RDNA 2 (gfx1030, the PlayStation 5 and Xbox Series GPUs): its
   generated `table.rs` plus its buffer format and image dimension names.
 
@@ -103,3 +103,37 @@ Mismatch classes, counted by the test:
 
 LLVM prints two spaces after some image sampling mnemonics; the test
 compares with runs of spaces folded, a pure spelling difference.
+
+## Lowering
+
+`lower` takes a decoded gfx1030 program to SPIR-V through
+`relift_gpu_nv::spirv` (the builder `gpus/r700`, `gpus/pica` and
+`gpus/nv40` use). Only the known-answer form lowers so far: one GLCompute
+invocation runs the whole wave32, and one storage buffer (set 0, binding
+`KAT_BINDING`) holds the scalar file by operand code (SCC in the `NULL`
+slot), a fault word, the vector file (`v * 32 + lane`) and a 16 KiB memory
+window that GLOBAL and raw MUBUF addresses index. A vector instruction is a
+loop over the lanes `EXEC_LO` enables; its scalar results (VCC, carry-out,
+compare masks, EXEC) are written after the loop, with zero bits for lanes
+EXEC leaves out. The program is a loop over basic blocks with a switch on
+the program counter, as r700's dispatch form.
+
+Semantics follow the instruction pages of AMD's "RDNA 2" Instruction Set
+Architecture reference (document 70648, 2020-11-30). Floats are IEEE
+binary32 with round to nearest even and denormals kept (`FLOAT_MODE`
+0xf0; other modes answer `Unsupported`); the module asks for
+`DenormPreserve`, `SignedZeroInfNanPreserve` and `RoundingModeRTE`. The
+min, max and median family follow the pages to the bit, including
+signalling NaNs in IEEE mode; the payload of a NaN that arithmetic makes is
+not modelled. OMOD is ignored because output denormals are on (ISA §6.2.2).
+
+What lowers: the scalar ALU (SOP1, SOP2, SOPK, SOPC; SOPP branches,
+S_ENDPGM and the waits and hints), 32-bit integer and float VOP1, VOP2,
+VOPC and VOP3 (with VOP3B carries, ABS and NEG), V_READFIRSTLANE,
+V_READLANE and V_WRITELANE, and GLOBAL and raw MUBUF dword, byte and short
+loads and stores. Everything else answers `LowerError::Unsupported` naming
+the instruction: transcendentals, 16- and 64-bit vector ALU, packed math,
+DPP, SDWA, CLAMP, OP_SEL, LDS, images, scalar memory, atomics, format
+loads, swizzled or ADD_TID buffers, subroutines, indirect jumps and
+S_SETREG. `tests/lower/coverage.rs` tries every known-answer row and counts
+the instructions that lower.

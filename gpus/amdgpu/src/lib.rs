@@ -6,8 +6,8 @@
 //! - [`decode`]: the table-driven decoder ([`Decode`], [`Inst`]).
 //! - [`disasm`]: text in LLVM's AMDGPU assembler spelling, with the
 //!   per-generation spellings each generation module supplies.
-//! - [`lower`]: the entry point a later stage implements to lower decoded
-//!   programs into `relift-gpu-nv`'s IR and SPIR-V.
+//! - [`lower`]: decoded RDNA 2 compute programs to SPIR-V with
+//!   `relift-gpu-nv`'s module builder, in the known-answer form.
 //! - [`gfx10_3`]: RDNA 2 (gfx1030), its table generated from AMD's
 //!   machine-readable ISA (see README.md and NOTICE).
 
