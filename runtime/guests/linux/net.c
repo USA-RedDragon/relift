@@ -20,6 +20,7 @@
 #include "gorder.h"
 #include "hostio.h"
 #include "compat.h"
+#include "arch.h"
 #include "linux_priv.h"
 
 #include <stdlib.h>
@@ -410,7 +411,7 @@ static int64_t sys_sendto(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     hio_msg *m = calloc(1, sizeof *m);
     if (!m)
         return -L_ENOMEM;
-    m->data = mem + a[1];
+    m->data = mem + lx_arch_untag(a[1]);
     m->len = len;
     if (a[4]) {
         int64_t n = read_addr(a[4], a[5], name);
@@ -439,7 +440,7 @@ static int64_t sys_recvfrom(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     hio_msg *m = calloc(1, sizeof *m);
     if (!m)
         return -L_ENOMEM;
-    m->data = mem + a[1];
+    m->data = mem + lx_arch_untag(a[1]);
     m->len = len;
     m->name = name;
     m->namelen = sizeof name;
@@ -471,7 +472,7 @@ static uint8_t *gather(const l_msghdr *h, uint64_t (*v)[2], uint64_t *total, boo
     if (out) {
         uint64_t at = 0;
         for (uint64_t i = 0; i < h->iovlen; i++) {
-            memcpy(buf + at, rl_mem_base() + v[i][0], v[i][1]);
+            memcpy(buf + at, rl_mem_base() + lx_arch_untag(v[i][0]), v[i][1]);
             at += v[i][1];
         }
     }
@@ -577,7 +578,7 @@ static int64_t sys_recvmsg(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint64_t at = 0, got = (uint64_t)r < total ? (uint64_t)r : total;
         for (uint64_t i = 0; i < gh.iovlen && at < got; i++) {
             uint64_t n = v[i][1] < got - at ? v[i][1] : got - at;
-            memcpy(rl_mem_base() + v[i][0], buf + at, n);
+            memcpy(rl_mem_base() + lx_arch_untag(v[i][0]), buf + at, n);
             at += n;
         }
         uint32_t out_flags = m->flags;

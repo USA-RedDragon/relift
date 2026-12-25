@@ -160,7 +160,7 @@ static int64_t sys_getrandom(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         len = 33554431u;
     if (!lx_ok(a[0], len, RL_VM_W))
         return -L_EFAULT;
-    if (len && !rl_host_random(mem + a[0], len))
+    if (len && !rl_host_random(mem + lx_arch_untag(a[0]), len))
         return -L_EAGAIN;
     return (int64_t)len;
 }

@@ -379,6 +379,7 @@ int lx_syscall_entry(rl_ctx *c, uint8_t *mem)
     uint64_t a[6];
     uint32_t nr;
     lx_arch_sys_args(c, &nr, a);
+    lx_arch_untag_args(nr, a);
     for (;;) {
         if (rl_cfg()->trace_os)
             rl_log(RL_LOG_INFO, "linux", "syscall %u (0x%llx, 0x%llx, 0x%llx, 0x%llx)", nr, (unsigned long long)a[0],

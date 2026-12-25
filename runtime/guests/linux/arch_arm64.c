@@ -295,3 +295,41 @@ int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
     default: return -L_EINVAL;
     }
 }
+
+static uint64_t untag_always(uint64_t a) { return (uint64_t)((int64_t)(a << 8) >> 8); }
+
+static _Thread_local const lx_px *g_untag_as;
+
+void lx_arch_untag_as(const lx_px *px) { g_untag_as = px; }
+
+uint64_t lx_arch_untag(uint64_t a)
+{
+    if (!(a >> 56))
+        return a;
+    const lx_px *px = g_untag_as ? g_untag_as : lx_px_of(lx_cur());
+    return px->tagged ? untag_always(a) : a;
+}
+
+void lx_arch_untag_args(uint32_t nr, uint64_t a[6])
+{
+    switch (nr) {
+    case 215:
+    case 216:
+    case 226:
+    case 227:
+    case 228:
+    case 229:
+    case 232:
+    case 233:
+    case 284:
+    case 462: a[0] = untag_always(a[0]); break;
+    case 98: {
+        a[0] = untag_always(a[0]);
+        uint32_t cmd = (uint32_t)a[1] & 127;
+        if (cmd == 3 || cmd == 4 || cmd == 5 || cmd == 12)
+            a[4] = untag_always(a[4]);
+        break;
+    }
+    default: break;
+    }
+}

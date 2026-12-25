@@ -232,10 +232,13 @@ int64_t lx_futex_wait(uint64_t a, uint32_t val, int64_t timeout_ns, uint32_t bit
 
 void lx_thread_end(lx_thread *t)
 {
+    lx_arch_untag_as(&t->px);
+    uint64_t ctid = t->clear_child_tid ? lx_arch_untag(t->clear_child_tid) : 0;
     lx_px_end(t);
-    if (t->clear_child_tid && lx_ok(t->clear_child_tid, 4, RL_VM_W)) {
-        __atomic_store_n((uint32_t *)(rl_mem_base() + t->clear_child_tid), 0, __ATOMIC_SEQ_CST);
-        lx_futex_wake(t->clear_child_tid, 1, ~0u);
+    lx_arch_untag_as(NULL);
+    if (ctid && lx_ok(ctid, 4, RL_VM_W)) {
+        __atomic_store_n((uint32_t *)(rl_mem_base() + ctid), 0, __ATOMIC_SEQ_CST);
+        lx_futex_wake(ctid, 1, ~0u);
     }
     lx_mutex_lock(&lx_big);
     for (lx_thread **p = &lx.threads; *p; p = &(*p)->next)

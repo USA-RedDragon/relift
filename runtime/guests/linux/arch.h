@@ -53,6 +53,17 @@ bool lx_arch_trampoline(void);
 
 /** @brief Reads the system call number and its six arguments from the context. */
 void lx_arch_sys_args(const rl_ctx *c, uint32_t *nr, uint64_t a[6]);
+/**
+ * @brief A guest pointer as the kernel's user accesses take it: on arm64,
+ * with PR_SET_TAGGED_ADDR_CTRL's tagged address ABI on, the top byte is
+ * dropped (sign-extended from bit 55); otherwise a tagged pointer stays
+ * outside the address space, so the access is EFAULT.
+ */
+uint64_t lx_arch_untag(uint64_t a);
+/** @brief Untags with thread px's tagged address ABI instead of the calling thread's (a thread's exit, walked by another), until called with NULL. */
+void lx_arch_untag_as(const lx_px *px);
+/** @brief The address arguments the kernel's memory calls untag whatever the tagged address ABI (arm64 munmap, mprotect, madvise, mremap's old address, the mlock family, msync, mincore, mseal and futex); no change on other architectures. */
+void lx_arch_untag_args(uint32_t nr, uint64_t a[6]);
 /** @brief Stores a system call's result. */
 void lx_arch_sys_result(rl_ctx *c, int64_t r);
 /** @brief Prepares the context to run a system call again, as the kernel does when it restarts one. */

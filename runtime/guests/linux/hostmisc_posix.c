@@ -28,6 +28,9 @@
 #if defined(__linux__)
 #include <sys/timex.h>
 #endif
+#if defined(__wasi__)
+#include <wasi/api.h>
+#endif
 #if defined(__APPLE__)
 #include <libproc.h>
 #include <sys/proc.h>
@@ -295,9 +298,24 @@ static int64_t mach_thread_ns(mach_port_t th, bool user, int64_t *ns)
 }
 #endif
 
+#if defined(__wasi__)
+static int64_t wasi_cpu_ns(__wasi_clockid_t id, int64_t *ns)
+{
+    __wasi_timestamp_t t;
+    if (__wasi_clock_time_get(id, 1, &t) != 0)
+        return -L_EINVAL;
+    *ns = (int64_t)t;
+    return 0;
+}
+#endif
+
 int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t *ns)
 {
-#if defined(__APPLE__)
+#if defined(__wasi__)
+    if (host || handle || user)
+        return -L_EINVAL;
+    return wasi_cpu_ns(__WASI_CLOCKID_THREAD_CPUTIME_ID, ns);
+#elif defined(__APPLE__)
     if (host)
         return mach_thread_ns(pthread_mach_thread_np(*(const pthread_t *)host), false, ns);
     if (handle)
@@ -336,6 +354,11 @@ int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t 
 int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
 {
     if (pid == 0 || pid == (int32_t)getpid()) {
+#if defined(__wasi__)
+        if (user)
+            return -L_EINVAL;
+        return wasi_cpu_ns(__WASI_CLOCKID_PROCESS_CPUTIME_ID, ns);
+#else
         if (!user) {
             struct timespec t;
             if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0)
@@ -348,6 +371,7 @@ int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
             return lx_fail();
         *ns = (int64_t)ru.ru_utime.tv_sec * 1000000000ll + (int64_t)ru.ru_utime.tv_usec * 1000;
         return 0;
+#endif
     }
 #if defined(__linux__)
     clockid_t id = (clockid_t)(((unsigned)~pid << 3) | (user ? 1u : 2u));

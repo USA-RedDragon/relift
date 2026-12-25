@@ -1302,7 +1302,7 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EFAULT;
         lx_fd *file = lx_io_fd((int)a[0]);
         lx_mutex_lock(&lx_big);
-        int64_t r = virt_read(vm, mem + a[1], n, file->virt_pos);
+        int64_t r = virt_read(vm, mem + lx_arch_untag(a[1]), n, file->virt_pos);
         file->virt_pos += (uint64_t)r;
         lx_mutex_unlock(&lx_big);
         return r;
@@ -1324,11 +1324,11 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t w = wait_readable((int)a[0], h);
     if (w < 0)
         return w;
-    int64_t r = hio_read(h, mem + a[1], n);
+    int64_t r = hio_read(h, mem + lx_arch_untag(a[1]), n);
     if (r > 0 && lx_io_fd((int)a[0])->records == LX_RECORDS_FANOTIFY)
-        lx_fanotify_events(mem + a[1], (uint64_t)r);
+        lx_fanotify_events(mem + lx_arch_untag(a[1]), (uint64_t)r);
     if (r > 0)
-        records_order(lx_io_fd((int)a[0])->records, mem + a[1], (uint64_t)r);
+        records_order(lx_io_fd((int)a[0])->records, mem + lx_arch_untag(a[1]), (uint64_t)r);
     return r;
 }
 
@@ -1392,11 +1392,11 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return -L_EINVAL;
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_U64 && n >= 8) {
         uint64_t v;
-        memcpy(&v, mem + a[1], 8);
+        memcpy(&v, mem + lx_arch_untag(a[1]), 8);
         v = lx_g64(v);
         return hio_write(h, &v, 8);
     }
-    int64_t r = write_interruptible((int)a[0], h, mem + a[1], n);
+    int64_t r = write_interruptible((int)a[0], h, mem + lx_arch_untag(a[1]), n);
     epipe(r);
     return r;
 }
@@ -1411,7 +1411,7 @@ static int64_t sys_pread64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         uint64_t n = a[2] > 0x7ffff000u ? 0x7ffff000u : a[2];
         if (!lx_ok(a[1], n, RL_VM_W))
             return -L_EFAULT;
-        return virt_read(vm, mem + a[1], n, a[3]);
+        return virt_read(vm, mem + lx_arch_untag(a[1]), n, a[3]);
     }
     int h = lx_host_fd((int)a[0]);
     if (h < 0)
@@ -1421,7 +1421,7 @@ static int64_t sys_pread64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t n = a[2] > 0x7ffff000u ? 0x7ffff000u : a[2];
     if (!lx_ok(a[1], n, RL_VM_W))
         return -L_EFAULT;
-    return hio_pread(h, mem + a[1], n, a[3]);
+    return hio_pread(h, mem + lx_arch_untag(a[1]), n, a[3]);
 }
 
 static int64_t sys_pwrite64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -1435,7 +1435,7 @@ static int64_t sys_pwrite64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     uint64_t n = a[2] > 0x7ffff000u ? 0x7ffff000u : a[2];
     if (!lx_ok(a[1], n, RL_VM_R))
         return -L_EFAULT;
-    int64_t r = hio_pwrite(h, mem + a[1], n, a[3]);
+    int64_t r = hio_pwrite(h, mem + lx_arch_untag(a[1]), n, a[3]);
     epipe(r);
     return r;
 }

@@ -5,8 +5,10 @@
  * user namespace (oracle prctl): per-thread values, the capability and
  * securebits rules, and every option's argument checks.
  */
+#include "arch.h"
 #include "arm64.h"
 #include "compat.h"
+#include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
 #include "runner.h"
@@ -303,4 +305,57 @@ TEST(prctl_process_options_check_their_arguments_like_the_kernel)
     CHECK_EQ(pc(c, 0x41555856, BUF, 8, 1, 0), -L_EINVAL);
     CHECK_EQ(pc(c, 0x41555856, 16, 64, 0, 0), -L_EFAULT);
     CHECK_EQ(pc(c, 0x41555856, 0, 0, 0, 0), full);
+}
+
+static int64_t sys4(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
+{
+    c->x[0] = a0;
+    c->x[1] = a1;
+    c->x[2] = a2;
+    c->x[3] = a3;
+    c->x[4] = c->x[5] = 0;
+    c->x[8] = nr;
+    int rc = rl_svc(c, rl_mem_base(), 0);
+    return rc == RL_PENDING ? INT64_MIN : (int64_t)c->x[0];
+}
+
+TEST(tagged_pointers_reach_the_calls_only_with_the_tagged_address_abi)
+{
+    rl_ctx *c = pr_boot();
+    CHECK(c != NULL);
+    const uint64_t tag = 0x5aull << 56, fds = QM + 0x200, data = QM + 0x240, uts = QM + 0x300;
+    CHECK_EQ(sys4(c, NR_pipe2, fds, 0, 0, 0), 0);
+    int32_t p[2];
+    memcpy(p, rl_mem_base() + fds, 8);
+    memcpy(rl_mem_base() + data, "tagged", 6);
+    CHECK_EQ(sys4(c, NR_write, (uint64_t)p[1], data | tag, 6, 0), -L_EFAULT);
+    CHECK_EQ(sys4(c, NR_uname, uts | tag, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sys4(c, NR_pipe2, fds | tag, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(pc(c, 55, 1, 0, 0, 0), 0);
+    CHECK_EQ(sys4(c, NR_write, (uint64_t)p[1], data | tag, 6, 0), 6);
+    memset(rl_mem_base() + data, 0, 8);
+    CHECK_EQ(sys4(c, NR_read, (uint64_t)p[0], data | tag, 6, 0), 6);
+    CHECK(memcmp(rl_mem_base() + data, "tagged", 6) == 0);
+    CHECK_EQ(sys4(c, NR_uname, uts | tag, 0, 0, 0), 0);
+    CHECK(strcmp((const char *)rl_mem_base() + uts, "Linux") == 0);
+    memcpy(rl_mem_base() + NAME, "tagname", 8);
+    CHECK_EQ(pc(c, 15, NAME | tag, 0, 0, 0), 0);
+    CHECK_EQ(pc(c, 16, BUF | tag, 0, 0, 0), 0);
+    CHECK(strcmp((const char *)rl_mem_base() + BUF, "tagname") == 0);
+    lx_put_u32(V, 7);
+    CHECK_EQ(sys4(c, NR_futex, V | tag, 0x80, 8, 0), -L_EAGAIN);
+    CHECK_EQ(sys4(c, NR_futex, V | tag, 0x81, 1, 0), 0);
+    lx_thread other;
+    memset(&other, 0, sizeof other);
+    lx_px_clone(&other, lx_cur());
+    CHECK_EQ(other.px.tagged, 1);
+    CHECK_EQ(pc(c, 55, 0, 0, 0, 0), 0);
+    CHECK_EQ(pc(c, 16, BUF | tag, 0, 0, 0), -L_EFAULT);
+    lx_arch_untag_as(&other.px);
+    CHECK_EQ(lx_arch_untag(BUF | tag), BUF);
+    lx_arch_untag_as(NULL);
+    CHECK_EQ(lx_arch_untag(BUF | tag), BUF | tag);
+    CHECK_EQ(sys4(c, NR_futex, V | tag, 0x80, 8, 0), -L_EAGAIN);
+    CHECK_EQ(sys4(c, NR_close, (uint64_t)p[0], 0, 0, 0), 0);
+    CHECK_EQ(sys4(c, NR_close, (uint64_t)p[1], 0, 0, 0), 0);
 }

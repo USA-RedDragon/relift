@@ -976,3 +976,13 @@ int64_t lx_arch_prctl(uint32_t option, const uint64_t a[6])
     default: return -L_EINVAL;
     }
 }
+
+uint64_t lx_arch_untag(uint64_t a) { return a; }
+
+void lx_arch_untag_as(const lx_px *px) { (void)px; }
+
+void lx_arch_untag_args(uint32_t nr, uint64_t a[6])
+{
+    (void)nr;
+    (void)a;
+}

@@ -21,6 +21,7 @@ bool lx_ok(uint64_t a, uint64_t n, uint32_t perm)
 {
     if (n == 0)
         return true;
+    a = lx_arch_untag(a);
     if (!in_space(a, n))
         return false;
     uint64_t start = a, end = a + n;
@@ -40,7 +41,7 @@ bool lx_get(void *dst, uint64_t a, uint64_t n)
     if (!lx_ok(a, n, RL_VM_R))
         return false;
     if (n)
-        memcpy(dst, rl_mem_base() + a, n);
+        memcpy(dst, rl_mem_base() + lx_arch_untag(a), n);
     return true;
 }
 
@@ -49,12 +50,13 @@ bool lx_put(uint64_t a, const void *src, uint64_t n)
     if (!lx_ok(a, n, RL_VM_W))
         return false;
     if (n)
-        memcpy(rl_mem_base() + a, src, n);
+        memcpy(rl_mem_base() + lx_arch_untag(a), src, n);
     return true;
 }
 
 int64_t lx_cstr(uint64_t a, char *dst, size_t cap)
 {
+    a = lx_arch_untag(a);
     for (size_t i = 0; i < cap; i++) {
         if (!lx_ok(a + i, 1, RL_VM_R))
             return -L_EFAULT;

@@ -205,6 +205,7 @@ static int64_t sys_get_robust_list(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 /** @brief handle_futex_death: marks the lock word at uaddr owner-died if thread tid holds it, and wakes one waiter. */
 static void futex_death(uint64_t uaddr, int32_t tid, bool pending)
 {
+    uaddr = lx_arch_untag(uaddr);
     if ((uaddr & 3) || !lx_ok(uaddr, 4, RL_VM_R | RL_VM_W))
         return;
     uint32_t *w = (uint32_t *)(rl_mem_base() + uaddr);
@@ -254,13 +255,21 @@ static void robust_walk(lx_thread *t)
         futex_death((pending + (uint64_t)off) & mask, t->tid, !pending_pi);
 }
 
-void lx_robust_exit(lx_thread *t) { robust_walk(t); }
+void lx_robust_exit(lx_thread *t)
+{
+    lx_arch_untag_as(&t->px);
+    robust_walk(t);
+    lx_arch_untag_as(NULL);
+}
 
 void lx_robust_exit_all(void)
 {
     lx_mutex_lock(&lx_big);
-    for (lx_thread *t = lx.threads; t; t = t->next)
+    for (lx_thread *t = lx.threads; t; t = t->next) {
+        lx_arch_untag_as(&t->px);
         robust_walk(t);
+    }
+    lx_arch_untag_as(NULL);
     lx_mutex_unlock(&lx_big);
 }
 
