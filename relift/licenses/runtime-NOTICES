@@ -1154,6 +1154,59 @@ WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
 ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
+===== ares · PC Engine =====
+License: ISC
+Link: ares source | https://github.com/ares-emulator/ares
+Source in relift: runtime/guests/pce/NOTICE
+
+Provenance of the PC Engine machine layer (runtime/guests/pce)
+
+Device behavior is ported from ares, https://github.com/ares-emulator/ares,
+pce/ as found in relift's local ares checkout, ISC license (text below).
+The code here is new C11 in relift's catch-up shape on master-clock time;
+each ported file keeps the ISC notice in its header.
+
+vdc.c     the HuC6270 VDC: register select and data ports, VRAM with
+          auto-increment, the status and interrupt flags, the horizontal
+          and vertical display timing and their latches, the raster
+          compare, the background and sprite units, the 16-per-line
+          sprite limit and collision, VRAM-VRAM and SATB transfers
+                                   pce/vdp/vdc.cpp, vdc.hpp, irq.cpp,
+                                   dma.cpp, background.cpp, sprite.cpp
+vce.c     the HuC6260 VCE: the color table and its ports, the dot clock,
+          the extra line and grayscale bits
+                                   pce/vdp/vce.cpp, color.cpp
+video.c   the line and frame loop driving the VDC at the dot clock
+                                   pce/vdp/vdp.cpp
+psg.c     the PSG registers, channel stepping and volume mix
+                                   pce/psg/psg.cpp, io.cpp, channel.cpp
+hucio.c   the timer, the joypad and the multitap
+                                   pce/cpu/cpu.cpp, io.cpp,
+                                   pce/controller/gamepad, multitap
+machine.c the I/O page dispatch and buffer, the SF2 mapper
+                                   pce/cpu/io.cpp,
+                                   pce/cartridge/board/banked.cpp
+
+relift's own code: the noise LFSR, the LFO, the resampler and DC blocker
+in psg.c, the next-event bounds, the integer gray conversion, and the
+HuCard mirroring (from relift's guests/pce/formats crate).
+
+ares license:
+
+Copyright (c) 2004-2025 ares team, Near et al
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 ===== z80e · TI calculator Z80 machine =====
 License: MIT
 Link: z80e source | https://github.com/KnightOS/z80e

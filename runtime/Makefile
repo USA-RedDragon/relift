@@ -185,6 +185,7 @@ MOS6502_INC := $(CORE_INC) -Icpus/mos6502/include -Icpus/mos6502
 GENESIS_INC := $(CORE_INC) -Iguests/genesis -Iguests/sms
 DC_INC := $(CORE_INC) -Iguests/dreamcast
 A2600_INC := $(CORE_INC) -Iguests/a2600
+PCE_INC := $(MOS6502_INC) -Iguests/pce
 ODYSSEY2_INC := $(MCS48_INC) -Iguests/odyssey2
 TICALC_INC := $(CORE_INC) -Iguests/ticalc
 TRS80_INC := $(CORE_INC) -Iguests/trs80 -Ichips/floppy -Ichips/wd
@@ -255,6 +256,7 @@ MOS6502_SRCS := $(wildcard cpus/mos6502/*.c)
 GENESIS_SRCS := $(wildcard guests/genesis/*.c)
 DC_SRCS := $(wildcard guests/dreamcast/*.c)
 A2600_SRCS := $(wildcard guests/a2600/*.c)
+PCE_SRCS := $(wildcard guests/pce/*.c)
 ODYSSEY2_SRCS := $(wildcard guests/odyssey2/*.c)
 TICALC_SRCS := $(wildcard guests/ticalc/*.c)
 TRS80_SRCS := $(wildcard guests/trs80/*.c)
@@ -299,6 +301,7 @@ MOS6502_HDRS := $(CORE_HDRS) $(wildcard cpus/mos6502/include/relift/mos6502/*.h 
 GENESIS_HDRS := $(CORE_HDRS) $(wildcard guests/genesis/*.h) guests/sms/psg.h
 DC_HDRS := $(CORE_HDRS) $(wildcard guests/dreamcast/*.h)
 A2600_HDRS := $(CORE_HDRS) $(wildcard guests/a2600/*.h)
+PCE_HDRS := $(MOS6502_HDRS) $(wildcard guests/pce/*.h)
 ODYSSEY2_HDRS := $(MCS48_HDRS) $(wildcard guests/odyssey2/*.h)
 TICALC_HDRS := $(CORE_HDRS) $(wildcard guests/ticalc/*.h)
 TRS80_HDRS := $(CORE_HDRS) $(wildcard guests/trs80/*.h) $(wildcard chips/floppy/*.h chips/wd/*.h)
@@ -444,6 +447,7 @@ GENESIS_TEST_SRCS := $(wildcard guests/genesis/tests/*.c)
 GENESIS_TOOL_SRCS := $(wildcard guests/genesis/tests/tool/*.c)
 DC_TEST_SRCS := $(wildcard guests/dreamcast/tests/*.c)
 A2600_TEST_SRCS := $(wildcard guests/a2600/tests/*.c)
+PCE_TEST_SRCS := $(wildcard guests/pce/tests/*.c)
 ODYSSEY2_TEST_SRCS := $(wildcard guests/odyssey2/tests/*.c)
 TICALC_TEST_SRCS := $(wildcard guests/ticalc/tests/*.c)
 TRS80_TEST_SRCS := $(wildcard guests/trs80/tests/*.c)
@@ -541,6 +545,7 @@ MOS6502_OBJS := $(call obj,$(MOS6502_SRCS))
 GENESIS_OBJS := $(call obj,$(GENESIS_SRCS))
 DC_OBJS := $(call obj,$(DC_SRCS))
 A2600_OBJS := $(call obj,$(A2600_SRCS))
+PCE_OBJS := $(call obj,$(PCE_SRCS))
 ORBIS_OBJS := $(call obj,$(ORBIS_SRCS))
 ODYSSEY2_OBJS := $(call obj,$(ODYSSEY2_SRCS))
 TICALC_OBJS := $(call obj,$(TICALC_SRCS))
@@ -663,6 +668,7 @@ GENESIS_TEST_OBJS := $(call obj,$(GENESIS_TEST_SRCS))
 GENESIS_TOOL_OBJS := $(call obj,$(GENESIS_TOOL_SRCS))
 DC_TEST_OBJS := $(call obj,$(DC_TEST_SRCS))
 A2600_TEST_OBJS := $(call obj,$(A2600_TEST_SRCS))
+PCE_TEST_OBJS := $(call obj,$(PCE_TEST_SRCS))
 ORBIS_TEST_OBJS := $(call obj,$(ORBIS_TEST_SRCS))
 ODYSSEY2_TEST_OBJS := $(call obj,$(ODYSSEY2_TEST_SRCS))
 TICALC_TEST_OBJS := $(call obj,$(TICALC_TEST_SRCS))
@@ -723,6 +729,7 @@ MOS6502_LIB := $(BUILD)/librelift_mos6502.a
 GENESIS_LIB := $(BUILD)/librelift_genesis.a
 DC_LIB := $(BUILD)/librelift_dreamcast.a
 A2600_LIB := $(BUILD)/librelift_a2600.a
+PCE_LIB := $(BUILD)/librelift_pce.a
 ORBIS_LIB := $(BUILD)/librelift_orbis.a
 ODYSSEY2_LIB := $(BUILD)/librelift_odyssey2.a
 TICALC_LIB := $(BUILD)/librelift_ticalc.a
@@ -803,6 +810,7 @@ DC_TESTS := $(BUILD)/dreamcast_tests
 GENESIS_VDP_REPLAY := $(BUILD)/genesis_vdp_replay
 GENESIS_YM2612_SCRIPT := $(BUILD)/genesis_ym2612_script
 A2600_TESTS := $(BUILD)/a2600_tests
+PCE_TESTS := $(BUILD)/pce_tests
 ORBIS_TESTS := $(BUILD)/orbis_tests
 ODYSSEY2_TESTS := $(BUILD)/odyssey2_tests
 TICALC_TESTS := $(BUILD)/ticalc_tests
@@ -887,6 +895,7 @@ TESTS += $(MOS6502_TESTS)
 TESTS += $(GENESIS_TESTS) $(GENESIS_VDP_REPLAY) $(GENESIS_YM2612_SCRIPT)
 TESTS += $(DC_TESTS)
 TESTS += $(A2600_TESTS)
+TESTS += $(PCE_TESTS)
 TESTS += $(ORBIS_TESTS)
 TESTS += $(ODYSSEY2_TESTS)
 TESTS += $(TICALC_TESTS)
@@ -958,6 +967,7 @@ all: $(MOS6502_LIB)
 all: $(GENESIS_LIB)
 all: $(DC_LIB)
 all: $(A2600_LIB)
+all: $(PCE_LIB)
 all: $(ORBIS_LIB)
 all: $(ODYSSEY2_LIB)
 all: $(TICALC_LIB)
@@ -999,6 +1009,7 @@ libs: $(MOS6502_LIB)
 libs: $(GENESIS_LIB)
 libs: $(DC_LIB)
 libs: $(A2600_LIB)
+libs: $(PCE_LIB)
 libs: $(ORBIS_LIB)
 libs: $(ODYSSEY2_LIB)
 libs: $(TICALC_LIB)
@@ -1119,6 +1130,9 @@ $(DC_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS)
 $(A2600_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(CFLAGS) -c $< -o $@
+$(PCE_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(CFLAGS) -c $< -o $@
 
 $(ORBIS_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS)
 	@mkdir -p $(dir $@)
@@ -1245,6 +1259,9 @@ $(DC_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(DC_HDRS) $(RUNNER_HDRS)
 $(A2600_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(A2600_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(A2600_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(PCE_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(PCE_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(PCE_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
 $(ORBIS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ORBIS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
@@ -1702,6 +1719,9 @@ $(DC_LIB): $(DC_OBJS)
 $(A2600_LIB): $(A2600_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(PCE_LIB): $(PCE_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(ORBIS_LIB): $(ORBIS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
@@ -1859,6 +1879,7 @@ $(DC_TESTS): $(DC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(DC_OBJS)
 $(GENESIS_VDP_REPLAY): $(BUILD)/obj/guests/genesis/tests/tool/vdp_replay.o $(call obj,guests/genesis/vdp.c core/crc32.c)
 $(GENESIS_YM2612_SCRIPT): $(BUILD)/obj/guests/genesis/tests/tool/ym2612_script.o $(call obj,guests/genesis/ym2612.c)
 $(A2600_TESTS): $(A2600_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A2600_OBJS)
+$(PCE_TESTS): $(PCE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PCE_OBJS)
 $(ORBIS_TESTS): $(ORBIS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X64_OBJS) $(ORBIS_OBJS)
 $(ODYSSEY2_TESTS): $(ODYSSEY2_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MCS48_OBJS) $(ODYSSEY2_OBJS)
 $(TICALC_TESTS): $(TICALC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(TICALC_OBJS)
@@ -2134,6 +2155,7 @@ TEST_RUN += $(MOS6502_TESTS)
 TEST_RUN += $(GENESIS_TESTS)
 TEST_RUN += $(DC_TESTS)
 TEST_RUN += $(A2600_TESTS)
+TEST_RUN += $(PCE_TESTS)
 TEST_RUN += $(ORBIS_TESTS)
 TEST_RUN += $(ODYSSEY2_TESTS)
 TEST_RUN += $(TICALC_TESTS)
@@ -2187,6 +2209,10 @@ test-m6809: $(M6809_TESTS)
 .PHONY: test-a2600
 test-a2600: $(A2600_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(A2600_TESTS))"
+
+.PHONY: test-pce
+test-pce: $(PCE_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(PCE_TESTS))"
 
 .PHONY: test-orbis orbis-nids-check
 orbis-nids-check:

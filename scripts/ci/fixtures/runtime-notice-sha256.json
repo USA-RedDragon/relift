@@ -47,6 +47,9 @@
     "ares · Atari 2600": {
       "runtime/guests/a2600/NOTICE": "1ab18b7f4f3ff0a88c9df04eb48a4cc485b4c2215c481e4f894f3908ae58561e"
     },
+    "ares · PC Engine": {
+      "runtime/guests/pce/NOTICE": "128f812ff1558ba99386673be9bf6091b94b7d710a05aaa1bf4159991524ba2b"
+    },
     "z80e · TI calculator Z80 machine": {
       "runtime/guests/ticalc/NOTICE": "898dbd4caf7fecdd3550edf19813cdfc75d5604fcbd39f808181b8f0f8ae74e7"
     },

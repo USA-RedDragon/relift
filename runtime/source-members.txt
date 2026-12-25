@@ -18,6 +18,7 @@ guests/ngp/NOTICE
 guests/ngp/NOTICE-machine
 guests/odyssey2/NOTICE
 guests/pc98/NOTICE-neetan
+guests/pce/NOTICE
 guests/sms/NOTICE
 guests/vectrex/NOTICE
 guests/segacd/NOTICE
