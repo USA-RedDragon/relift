@@ -87,7 +87,7 @@ pub fn regs_v6k() -> RegFile {
 /// The register file of a profile's lifted code.
 pub fn regs_for(profile: crate::decode::Profile) -> RegFile {
     match profile {
-        crate::decode::Profile::V6k => regs_v6k(),
+        crate::decode::Profile::V6k | crate::decode::Profile::V7 => regs_v6k(),
         _ => regs(),
     }
 }

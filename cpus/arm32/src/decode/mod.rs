@@ -23,6 +23,8 @@ pub enum Profile {
     /// ARMv3: the ARM60 of the 3DO, in its 32-bit configuration (A32 only,
     /// no Thumb state).
     V3,
+    /// ARMv7-A: the Cortex-A9 in user mode, with VFPv3-D32.
+    V7,
 }
 
 type Table = &'static [(u32, u32, Option<Encoding>, &'static str)];
@@ -38,6 +40,8 @@ struct Groups {
     /// The words with the condition field 1111 (ARMv5).
     unconditional: Option<Table>,
     t16: Table,
+    /// The 32-bit Thumb encodings (ARMv7).
+    t32: Option<Table>,
     forms: &'static [(Encoding, u32, u32, bool, &'static str)],
 }
 
@@ -50,6 +54,7 @@ static V4T: Groups = Groups {
     sys_asimd_fp: generated::A32_SYSASIMDFP,
     unconditional: None,
     t16: generated::T16,
+    t32: None,
     forms: generated::FORMS,
 };
 
@@ -62,6 +67,7 @@ static V5TE: Groups = Groups {
     sys_asimd_fp: generated::V5TE_A32_SYSASIMDFP,
     unconditional: Some(generated::V5TE_A32_UNCONDITIONAL),
     t16: generated::V5TE_T16,
+    t32: None,
     forms: generated::V5TE_FORMS,
 };
 
@@ -74,6 +80,7 @@ static V6K: Groups = Groups {
     sys_asimd_fp: generated::V6K_A32_SYSASIMDFP,
     unconditional: Some(generated::V6K_A32_UNCONDITIONAL),
     t16: generated::V6K_T16,
+    t32: None,
     forms: generated::V6K_FORMS,
 };
 
@@ -86,7 +93,21 @@ static V3: Groups = Groups {
     sys_asimd_fp: generated::V3_A32_SYSASIMDFP,
     unconditional: None,
     t16: &[],
+    t32: None,
     forms: generated::V3_FORMS,
+};
+
+static V7: Groups = Groups {
+    data_pro_misc: generated::V7_A32_DATAPROMISC,
+    load_store_imm_lit: generated::V7_A32_LOADSTOREIMMLIT,
+    load_store_reg: generated::V7_A32_LOADSTOREREG,
+    media: generated::V7_A32_MEDIA,
+    branch_block: generated::V7_A32_BRANCHBLOCK,
+    sys_asimd_fp: generated::V7_A32_SYSASIMDFP,
+    unconditional: Some(generated::V7_A32_UNCONDITIONAL),
+    t16: generated::V7_T16,
+    t32: Some(generated::V7_T32),
+    forms: generated::V7_FORMS,
 };
 
 fn groups(p: Profile) -> &'static Groups {
@@ -95,6 +116,7 @@ fn groups(p: Profile) -> &'static Groups {
         Profile::V5te => &V5TE,
         Profile::V6k => &V6K,
         Profile::V3 => &V3,
+        Profile::V7 => &V7,
     }
 }
 
@@ -163,6 +185,18 @@ pub fn sail_clause(w: u32, thumb: bool) -> &'static str {
 /// The encoding of the Thumb halfword `h` on `profile`, or `None`.
 pub fn decode_t16_for(h: u16, profile: Profile) -> Option<Encoding> {
     first(groups(profile).t16, u32::from(h))
+}
+
+/// The encoding of the 32-bit Thumb instruction `w` (first halfword in bits
+/// 31 to 16) on `profile`, or `None` (always on profiles before ARMv7).
+pub fn decode_t32_for(w: u32, profile: Profile) -> Option<Encoding> {
+    groups(profile).t32.and_then(|t| first(t, w))
+}
+
+/// Whether the Thumb halfword `h` is the first half of a 32-bit
+/// instruction (ARMv7).
+pub fn is_t32(h: u16) -> bool {
+    h >> 11 >= 0b11101
 }
 
 /// The ARMv4T encoding of the Thumb halfword `h`, or `None`.

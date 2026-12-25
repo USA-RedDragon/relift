@@ -1,14 +1,15 @@
-# ARMv3, ARMv4T, ARMv5TE and ARMv6K lifting templates from Sail
+# ARMv3, ARMv4T, ARMv5TE, ARMv6K and ARMv7 lifting templates from Sail
 
 `src/decode/generated.rs` (the decode tables of every profile, one
 `Encoding` for all) and `src/lift/generated/a32.rs` and `t16.rs` (ARMv4T),
 `a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE), `a32_v6k.rs` and `t16_v6k.rs`
-(ARMv6K) and `a32_v3.rs` (ARMv3, which has no Thumb state), one Rust
+(ARMv6K), `a32_v3.rs` (ARMv3, which has no Thumb state) and `a32_v7.rs`,
+`t16_v7.rs` and `t32_v7.rs` (ARMv7), one Rust
 function per
 encoding, are generated from the AArch32 part of the Sail model of the Arm
 architecture (sail-arm, BSD-3-Clause-Clear, see `NOTICE-sail-arm`) plus the
 profile's overlay, `armv4t.sail`, `armv5te.sail`, `armv6k.sail` or
-`armv3.sail`, by the
+`armv3.sail` and `armv7.sail`, by the
 `relift-cpu-arm32-gen` crate in this folder. Neither the generator nor the
 Sail sources are needed to build; `generated/mod.rs` and `decode/mod.rs` are
 hand-written.
@@ -18,6 +19,21 @@ in `src/cut.rs` implements `relift_sail::eval::Cpu` and
 `relift_sail::stage::Stage`, and `src/main.rs` implements
 `relift_sail::stage::Form` for every decode clause of the A32 and T16 groups
 that the overlay allows.
+
+`armv7.sail` (Cortex-A9, user mode) is a delta on `armv6k.sail` with the v7
+changes marked "v7:": MOVW, MOVT, BFI, BFC, UBFX, SBFX (the field bounds as
+lift-time shift amounts), RBIT, MLS, DMB, DSB and ISB (a full fence), PLI,
+the VFPv3 immediate VMOV, ALU writes of the PC that interwork in ARM state,
+and Thumb-2: the model's `__DecodeT32` group (`src/t32.rs`; its words are
+the two halfwords, the first in bits 31 to 16) plus CBZ, CBNZ, IT and the
+16-bit hints. The IT state is a lift-time input of `lift::t32::lift_thumb`:
+`InITBlock` and `LastInITBlock` are cut to it, the IT instruction sets the
+next state, and the condition guard of an instruction in an IT block tests
+the block's condition. Three B_T3 clauses with the condition's top bits
+fixed, and LDRD and STRD clauses with P and W not both zero, give the rest
+of their space to the later clauses the model reaches by `Error_See`. Not
+generated yet: LDRD (literal) in Thumb, the fixed-point VCVT, the
+privileged RFE, SRS and CPS forms, and Advanced SIMD.
 
 ## The overlays
 

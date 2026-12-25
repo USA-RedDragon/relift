@@ -141,6 +141,13 @@ pub struct St {
     vec_used: bool,
     /// The vector mode makes the instruction UNPREDICTABLE.
     vec_bad: bool,
+    /// The instruction is a 32-bit Thumb one (ARMv7).
+    pub(crate) wide: bool,
+    /// The IT state the instruction runs in (ARMv7 Thumb; 0 outside an IT
+    /// block).
+    pub(crate) it: u8,
+    /// The IT state an IT instruction sets.
+    pub(crate) it_next: Option<u8>,
 }
 
 impl St {
@@ -158,12 +165,15 @@ impl St {
             bus: Vec::new(),
             force_n: false,
             sync: false,
-            v5: matches!(profile, Profile::V5te | Profile::V6k),
-            v6: profile == Profile::V6k,
+            v5: matches!(profile, Profile::V5te | Profile::V6k | Profile::V7),
+            v6: matches!(profile, Profile::V6k | Profile::V7),
             t_bit: profile != Profile::V3,
             vec: VecMode::SCALAR,
             vec_used: false,
             vec_bad: false,
+            wide: false,
+            it: 0,
+            it_next: None,
         }
     }
 
@@ -180,7 +190,7 @@ impl St {
     }
 
     fn len(&self) -> u64 {
-        if self.thumb { 2 } else { 4 }
+        if self.thumb && !self.wide { 2 } else { 4 }
     }
 
     /// The current value of `r`.
@@ -1015,7 +1025,7 @@ impl St {
     /// runtime's); the code side is the prefetch of the next instruction
     /// (1S) plus the refill after a PC write (1N + 1S).
     pub fn finish(mut self, b: &mut Builder) -> (Exit, Vec<Bus>) {
-        let w = if self.thumb { 2 } else { 4 };
+        let w = self.len() as u32;
         let mut bus = vec![Bus::Code(true, w)];
         bus.append(&mut self.bus);
         if self.exit.is_some() {

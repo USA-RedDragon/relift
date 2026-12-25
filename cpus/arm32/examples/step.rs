@@ -17,13 +17,16 @@
 //! clear. The argument
 //! `--v5te` lifts with the ARMv5TE tables instead of the ARMv4T ones, and
 //! `--v6k` with the ARMv6K ones, for the FPSCR vector mode of the input
-//! state (FPEXC reads as 0x40000000, enabled).
+//! state (FPEXC reads as 0x40000000, enabled). `--v7` lifts with the ARMv7
+//! ones: a Thumb instruction is the first halfword in the low half and the
+//! second in the high half, and the third field is an IT instruction (0 for
+//! none) that runs at the address before it and sets its IT state.
 
 use std::cell::RefCell;
 use std::io::{BufRead, Write};
 
 use relift_cpu_arm32::decode::Profile;
-use relift_cpu_arm32::lift::{self, COND_FAIL, VecMode};
+use relift_cpu_arm32::lift::{self, COND_FAIL, VecMode, t32};
 use relift_cpu_arm32::regs;
 use relift_ir::interp::{self, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{Flow, simplify};
@@ -126,6 +129,29 @@ fn word(t: &str) -> Result<u32, String> {
     u32::from_str_radix(t, 16).map_err(|e| format!("{t}: {e}"))
 }
 
+/// Runs the Thumb instruction at `pc` once in IT state `it` (ARMv7); gives
+/// the next PC and the next IT state.
+fn step_thumb(
+    word: u32,
+    pc: u32,
+    it: u8,
+    st: &mut State,
+    mem: &RefCell<Mem>,
+) -> Result<(u32, u8), String> {
+    let ctrl = st.regs[regs::FPSCR_CTRL.index()] as u32;
+    let vec = VecMode::of(ctrl).ok_or("reserved FPSCR.STRIDE")?;
+    let l = t32::lift_thumb(word, pc, Profile::V7, vec, it).map_err(|e| e.to_string())?;
+    let block = simplify(&l.lifted.block);
+    let out = interp::run(&block, st, &mut Shared(mem), &mut Shared(mem))
+        .map_err(|e| format!("{}: {e}", l.lifted.enc.name()))?;
+    let next = match out.flow {
+        Flow::Trap(COND_FAIL) => pc.wrapping_add(l.len),
+        Flow::Trap(c) => return Err(format!("{}: trap {c:#x}", l.lifted.enc.name())),
+        _ => out.next as u32,
+    };
+    Ok((next, l.it_next))
+}
+
 /// Runs the instruction at `pc` once; gives the next PC.
 fn step(
     p: Profile,
@@ -135,7 +161,7 @@ fn step(
     st: &mut State,
     mem: &RefCell<Mem>,
 ) -> Result<u32, String> {
-    let vec = if p == Profile::V6k {
+    let vec = if matches!(p, Profile::V6k | Profile::V7) {
         let ctrl = st.regs[regs::FPSCR_CTRL.index()] as u32;
         VecMode::of(ctrl).ok_or("reserved FPSCR.STRIDE")?
     } else {
@@ -179,7 +205,15 @@ fn line(p: Profile, l: &str) -> Result<String, String> {
     for (i, v) in t[6..6 + slots].iter().enumerate() {
         st.regs[i] = u128::from(u64::from_str_radix(v, 16).map_err(|e| format!("{v}: {e}"))?);
     }
-    let next = if pair {
+    let next = if p == Profile::V7 && thumb {
+        let it_insn = word(t[2])?;
+        let it = if it_insn != 0 {
+            step_thumb(it_insn, pc.wrapping_sub(2), 0, &mut st, &mem)?.1
+        } else {
+            0
+        };
+        step_thumb(insn, pc, it, &mut st, &mem)?.0
+    } else if pair {
         step(p, insn & 0xffff, pc, true, &mut st, &mem)?;
         step(p, insn >> 16, pc.wrapping_add(2), true, &mut st, &mem)?
     } else {
@@ -197,7 +231,9 @@ fn line(p: Profile, l: &str) -> Result<String, String> {
 }
 
 fn main() {
-    let p = if std::env::args().any(|a| a == "--v6k") {
+    let p = if std::env::args().any(|a| a == "--v7") {
+        Profile::V7
+    } else if std::env::args().any(|a| a == "--v6k") {
         Profile::V6k
     } else if std::env::args().any(|a| a == "--v5te") {
         Profile::V5te

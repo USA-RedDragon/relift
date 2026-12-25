@@ -2,6 +2,7 @@
 
 mod generated;
 pub mod rt;
+pub mod t32;
 pub mod vfp;
 
 use std::fmt;

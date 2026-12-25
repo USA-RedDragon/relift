@@ -48,9 +48,15 @@ pub struct Arm32 {
     /// The overlay is of the ARMv6K profile (the GE and E bits and the v6
     /// cut functions).
     pub v6: bool,
+    /// The overlay is of the ARMv7 profile (Thumb-2 and the IT state).
+    pub v7: bool,
 }
 
-const ENV_NOOPS: &[&str] = &["Hint_PreloadData", "Hint_PreloadDataForWrite"];
+const ENV_NOOPS: &[&str] = &[
+    "Hint_PreloadData",
+    "Hint_PreloadDataForWrite",
+    "Hint_PreloadInstr",
+];
 
 /// Stubs whose empty body is right on ARMv4T: the syndrome only matters to
 /// an abort handler, and the GBA has no aborts.
@@ -221,6 +227,7 @@ thread_local! {
 }
 
 impl Stage for Arm32 {
+    const MAX_SPLIT: u32 = 11;
     const PURE_READS: &'static [&'static str] = &[
         "st.r_read(",
         "st.user_read(",
@@ -239,6 +246,7 @@ impl Stage for Arm32 {
                 cond: c.cond,
                 reg_shift: c.reg_shift,
                 v6: c.v6,
+                v7: c.v7,
             };
         });
     }
@@ -310,6 +318,8 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v6_ExclLoad" | "__v6_ExclStore" | "__v6_Clrex" if g.cpu.v6 => "EXCL",
         "__v6_Hint" | "__v6_CPWrite64" | "__v6_CPRead64" if g.cpu.v6 => "CP",
         "__v6_CPS" | "__v6_ReturnFrom" if g.cpu.v6 => "PSR",
+        "__v7_Barrier" if g.cpu.v6 => "CP",
+        "__v7_InIT" | "__v7_LastInIT" | "__v7_IT" if g.cpu.v7 => "IT",
         "__v6_SRead" | "__v6_SSet" | "__v6_DRead" | "__v6_DSet" | "__v6_FPSCR"
         | "__v6_SetFPSCR" | "__v6_FPEXC" | "__v6_SetFPEXC" | "__v6_VecLen" | "__v6_VecReg"
         | "__v6_VecRegM"
@@ -395,7 +405,17 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             if let Some(c) = g.cpu.cond {
                 g.effect(format!("st.cond_guard(b, {c});"));
             }
+            if g.cpu.v7 && g.cpu.thumb {
+                g.effect("st.it_guard(b);");
+            }
             V::Bool(true)
+        }
+        "__v7_InIT" => g.st(K::Bool, "st.in_it()", 0),
+        "__v7_LastInIT" => g.st(K::Bool, "st.last_in_it()", 0),
+        "__v7_IT" => {
+            let x = static_u32(g, &a[0])?;
+            g.effect(format!("st.it_set({x});"));
+            V::Unit
         }
         "BranchTo" => {
             let t = g.bitify(&a[0])?;
@@ -558,6 +578,10 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             };
             let gd = g.gd();
             g.effect(format!("st.hint(b, \"{k}\", {gd}); st.sync();"));
+            V::Unit
+        }
+        "__v7_Barrier" => {
+            g.effect("b.fence(Order::SeqCst);");
             V::Unit
         }
         "__v6_CPWrite64" => {

@@ -339,7 +339,13 @@ pub fn template<C: Stage>(m: &Model, enc: &dyn Form) -> Result<Template, String>
                 let at = match clause_for(enc, &pats, from, known, value) {
                     Ok(Some(at)) => at,
                     Ok(None) if from == 0 => return Err(format!("no clause of {group} matches")),
-                    Ok(None) => return Err("Error_See and no later clause takes the word".into()),
+                    Ok(None) if split == 0 => {
+                        return Err("Error_See and no later clause takes the word".into());
+                    }
+                    Ok(None) => {
+                        let g: Gen<'_, C> = Gen::new(m, known, value);
+                        break (g, Err(E::Throw("Undefined")));
+                    }
                     Err(more) => {
                         split |= more;
                         continue 'outer;

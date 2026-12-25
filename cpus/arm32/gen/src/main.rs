@@ -1,13 +1,14 @@
 //! `relift-cpu-arm32-gen`: generates the decode tables and lifting
-//! templates of the ARMv3, ARMv4T, ARMv5TE and ARMv6K profiles from sail-arm's
-//! AArch32 model plus one overlay per profile, with the shared Sail frontend
-//! (`relift-sail`).
+//! templates of the ARMv3, ARMv4T, ARMv5TE, ARMv6K and ARMv7 profiles from
+//! sail-arm's AArch32 model plus one overlay per profile, with the shared Sail
+//! frontend (`relift-sail`).
 //!
 //! Usage: `relift-cpu-arm32-gen gen SAIL_LIB MODEL_SRC OVERLAY a32|t16`,
 //! `gen SAIL_LIB MODEL_SRC OVERLAY,OVERLAY... decode` (one table for all
 //! profiles), or `try SAIL_LIB MODEL_SRC OVERLAY NAME...`.
 
 mod cut;
+mod t32;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -48,6 +49,7 @@ const GROUPS: &[(&str, &str, bool)] = &[
     ("__DecodeA32_BranchBlock", "A32_BRANCHBLOCK", false),
     ("__DecodeA32_SysASIMDFP", "A32_SYSASIMDFP", false),
     ("__DecodeT16", "T16", true),
+    (T32, "T32", true),
     // ARMv5 and later: the condition field 1111 selects this group.
     ("__DecodeA32_Unconditional", "A32_UNCONDITIONAL", false),
 ];
@@ -74,6 +76,9 @@ struct Enc {
 
 /// The A32 group whose words have the condition field 1111.
 const UNCONDITIONAL: &str = "__DecodeA32_Unconditional";
+
+/// The 32-bit Thumb group (ARMv7).
+const T32: &str = t32::GROUP;
 
 thread_local! {
     /// The overlay's `$relift profile` (`v4t` without one).
@@ -104,7 +109,7 @@ impl Form for Enc {
         u64::from(self.value)
     }
     fn word_bits(&self) -> u32 {
-        if self.thumb { 16 } else { 32 }
+        t32::word_bits(self.group, self.thumb)
     }
     fn group(&self) -> Option<&'static str> {
         Some(self.group)
@@ -112,7 +117,7 @@ impl Form for Enc {
     fn reachable(&self, known: u64, value: u64) -> bool {
         let (known, value) = (known as u32, value as u32);
         let mut x: u32 = 0x9e37_79b9 ^ value;
-        let all = if self.thumb { 0xffff } else { u32::MAX };
+        let all = rt_mask(t32::word_bits(self.group, self.thumb));
         for _ in 0..512 {
             x ^= x << 13;
             x ^= x >> 17;
@@ -137,6 +142,10 @@ impl Form for Enc {
             Err(format!("clause {name} is not in the overlay's profile"))
         }
     }
+}
+
+fn rt_mask(bits: u32) -> u32 {
+    if bits == 16 { 0xffff } else { u32::MAX }
 }
 
 fn clause_name(raw: &str) -> Option<String> {
@@ -174,17 +183,20 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
     }
     let v5 = !matches!(profile.as_str(), "v4t" | "v3");
     let a32_only = profile == "v3";
-    PROFILE.with(|p| *p.borrow_mut() = profile);
+    PROFILE.with(|p| *p.borrow_mut() = profile.clone());
     let mut encs = Vec::new();
     let mut seen = HashSet::new();
     let mut table = BTreeMap::new();
     for &(group, _, thumb) in GROUPS {
-        if (group == UNCONDITIONAL && !v5) || (thumb && a32_only) {
+        if (group == UNCONDITIONAL && !v5)
+            || (thumb && a32_only)
+            || (group == T32 && !t32::has_t32(&profile))
+        {
             table.insert(group, Vec::new());
             continue;
         }
         let raws = m.funcs.get(group).cloned().unwrap_or_default();
-        let pats = stage::clauses(&m, group, if thumb { 16 } else { 32 });
+        let pats = stage::clauses(&m, group, t32::word_bits(group, thumb));
         let mut cls = Vec::new();
         for (pos, p) in pats.iter().enumerate() {
             let name = clause_name(&raws[p.index]);
@@ -284,6 +296,8 @@ fn configure(e: &Enc) {
         Some("((w >> 28) & 0xf)")
     } else if e.name == "B_T1" {
         Some("((w >> 8) & 0xf)")
+    } else if e.group == T32 && e.name.starts_with("B_T3") {
+        Some("((w >> 22) & 0xf)")
     } else {
         None
     };
@@ -292,7 +306,8 @@ fn configure(e: &Enc) {
             thumb: e.thumb,
             cond,
             reg_shift: !e.thumb && e.name.contains("_rr_"),
-            v6: PROFILE.with(|p| p.borrow().as_str() == "v6k"),
+            v6: PROFILE.with(|p| matches!(p.borrow().as_str(), "v6k" | "v7")),
+            v7: PROFILE.with(|p| t32::has_t32(&p.borrow())),
         }
     });
 }
@@ -438,7 +453,7 @@ fn write_class(
     overlay: &str,
     m: &Model,
     encs: &[Enc],
-    thumb: bool,
+    class: &str,
     fails: &mut Vec<(String, String)>,
 ) -> String {
     let mut s = header(&[overlay]);
@@ -446,7 +461,10 @@ fn write_class(
     s.push_str("use relift_ir::{BinOp, Builder, CmpOp, Endian, Order, UnOp, Width};\n\n");
     s.push_str("use crate::decode::Encoding;\nuse crate::lift::rt::{self, Kind, St, Target};\nuse crate::lift::{GenFn, LiftError};\nuse crate::regs;\n\n");
     let mut ok = Vec::new();
-    for e in encs.iter().filter(|e| e.thumb == thumb) {
+    for e in encs
+        .iter()
+        .filter(|e| t32::class_of(e.group, e.thumb) == class)
+    {
         match template(m, e) {
             Ok(t) => {
                 s.push_str(&t.code);
@@ -468,7 +486,7 @@ fn real_main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.len() < 5 {
         eprintln!(
-            "usage: relift-cpu-arm32-gen gen|try SAIL_LIB MODEL_SRC OVERLAY[,OVERLAY] decode|a32|t16|NAME..."
+            "usage: relift-cpu-arm32-gen gen|try SAIL_LIB MODEL_SRC OVERLAY[,OVERLAY] decode|a32|t16|t32|NAME..."
         );
         return ExitCode::from(2);
     }
@@ -515,8 +533,7 @@ fn real_main() -> ExitCode {
             let mut fails = Vec::new();
             let text = match args[4].as_str() {
                 "decode" => write_table(&overlays, &loaded),
-                "a32" => write_class(overlays[0], &m, &encs, false, &mut fails),
-                "t16" => write_class(overlays[0], &m, &encs, true, &mut fails),
+                c @ ("a32" | "t16" | "t32") => write_class(overlays[0], &m, &encs, c, &mut fails),
                 _ => return ExitCode::from(2),
             };
             for (n, e) in &fails {
