@@ -178,6 +178,7 @@ guests/n64/stage	-		the relift command's import, build and run of the guest, no 
 guests/n64/tools	-		command line tool over the formats and analysis crates
 guests/nds/analyze	-		function discovery tool for lifting, no platform part
 guests/nds/formats	nds	Cartridge formats	
+guests/nds/formats	nds	Hardware: DSi features	
 guests/nds/guest	nds	ARMv4T instructions	
 guests/nds/guest	nds	ARMv5TE instructions	
 guests/nds/stage	-		the relift command's import, build and run of the guest, no platform part

@@ -78,6 +78,83 @@ pub struct OverlaySpec {
     pub static_init: (u32, u32),
 }
 
+/// The DSi extended header of a synthetic cartridge and its ARM9i and ARM7i
+/// binaries.
+#[derive(Clone, Debug)]
+pub struct DsiSpec {
+    /// The unit code: 2 for DSi-enhanced, 3 for DSi-exclusive.
+    pub unit_code: u8,
+    /// The ARM9i binary, empty for none.
+    pub arm9i: Vec<u8>,
+    /// The ARM9i load address.
+    pub arm9i_ram: u32,
+    /// The ARM7i binary, empty for none.
+    pub arm7i: Vec<u8>,
+    /// The ARM7i load address.
+    pub arm7i_ram: u32,
+    /// The flags at `0x1C`.
+    pub flags: u8,
+    /// The global MBK1 to MBK5 settings.
+    pub mbk_slots: [u32; 5],
+    /// The ARM9 MBK6 to MBK8 settings.
+    pub mbk_arm9: [u32; 3],
+    /// The ARM7 MBK6 to MBK8 settings.
+    pub mbk_arm7: [u32; 3],
+    /// The MBK9 setting, 24 bits.
+    pub mbk9: u32,
+    /// The WRAMCNT setting.
+    pub wramcnt: u8,
+    /// The region flags.
+    pub region: u32,
+    /// The access control bits.
+    pub access: u32,
+    /// The SCFG_EXT7 setting.
+    pub scfg_ext7: u32,
+    /// The flags at `0x1BF`.
+    pub flags2: u8,
+    /// The title ID.
+    pub title_id: u64,
+    /// The size of `public.sav`.
+    pub public_sav_size: u32,
+    /// The size of `private.sav`.
+    pub private_sav_size: u32,
+    /// The first modcrypt area as offset from the ARM9i start and size;
+    /// zero for none.
+    pub modcrypt1_size: u32,
+}
+
+impl Default for DsiSpec {
+    fn default() -> DsiSpec {
+        DsiSpec {
+            unit_code: 2,
+            arm9i: pattern(0x200, 11),
+            arm9i_ram: 0x0240_0000,
+            arm7i: pattern(0x100, 12),
+            arm7i_ram: 0x02E8_0000,
+            flags: 1,
+            mbk_slots: [
+                0x8D89_8581,
+                0x0C08_0400,
+                0x1814_1008,
+                0x8480_8C88,
+                0x9490_9C98,
+            ],
+            mbk_arm9: [0x0300_0000, 0x07C0_3000, 0x07C0_3000],
+            mbk_arm7: [0x0300_0000, 0x0780_0000, 0x0780_0000],
+            mbk9: 0x00FC_FF0F,
+            wramcnt: 3,
+            region: 0xFFFF_FFFF,
+            access: 0x0000_0010,
+            scfg_ext7: 0x0000_0007,
+            flags2: 1,
+            title_id: 0x0003_0004_4153_594E,
+            public_sav_size: 0x4000,
+            private_sav_size: 0,
+            modcrypt1_size: 0,
+        }
+    }
+}
+
 /// What a synthetic cartridge looks like.
 #[derive(Clone, Debug)]
 pub struct Spec {
@@ -101,6 +178,8 @@ pub struct Spec {
     pub overlays7: Vec<OverlaySpec>,
     /// Named files, with `/` between path parts.
     pub files: Vec<(String, Vec<u8>)>,
+    /// The DSi extended header and binaries; `None` for an NDS image.
+    pub dsi: Option<DsiSpec>,
 }
 
 /// A byte pattern of `len` bytes that compresses well, varied by `seed`.
@@ -173,6 +252,7 @@ impl Default for Spec {
             overlays9: Vec::new(),
             overlays7: Vec::new(),
             files: Vec::new(),
+            dsi: None,
         }
     }
 }
@@ -441,6 +521,11 @@ pub fn rom(spec: &Spec) -> Vec<u8> {
         rom.resize(0x8000, 0xFF);
     }
     let total = size32(rom.len());
+    let dsi_at = spec.dsi.as_ref().map(|d| {
+        let at9 = l_put(&mut rom, 0x1000, &d.arm9i);
+        let at7 = l_put(&mut rom, 0x200, &d.arm7i);
+        (at9, at7)
+    });
 
     let put = |rom: &mut [u8], at: usize, max: usize, bytes: &[u8]| {
         assert!(bytes.len() <= max, "field longer than its slot");
@@ -471,10 +556,67 @@ pub fn rom(spec: &Spec) -> Vec<u8> {
     put32(&mut rom, 0x80, total);
     put32(&mut rom, 0x84, 0x4000);
     rom[0xC0..0xC0 + 156].copy_from_slice(&spec.logo);
+    if let (Some(d), Some((at9, at7))) = (&spec.dsi, dsi_at) {
+        put_dsi(&mut rom, d, at9, at7, total);
+    }
     let secure = crc16(&rom[arm9_off as usize..0x8000]);
     rom[0x6C..0x6E].copy_from_slice(&secure.to_le_bytes());
     fix_crcs(&mut rom);
     rom
+}
+
+fn l_put(rom: &mut Vec<u8>, align: usize, bytes: &[u8]) -> u32 {
+    while !rom.len().is_multiple_of(align) {
+        rom.push(0xFF);
+    }
+    let at = size32(rom.len());
+    rom.extend_from_slice(bytes);
+    at
+}
+
+fn put_dsi(rom: &mut Vec<u8>, d: &DsiSpec, at9: u32, at7: u32, ntr_total: u32) {
+    if rom.len() < 0x1000 {
+        rom.resize(0x1000, 0xFF);
+    }
+    rom[0x12] = d.unit_code;
+    rom[0x1C] = d.flags;
+    let len = size32(rom.len());
+    put32(rom, 0x210, len);
+    for (i, v) in d.mbk_slots.iter().enumerate() {
+        put32(rom, 0x180 + 4 * i, *v);
+    }
+    for (i, v) in d.mbk_arm9.iter().enumerate() {
+        put32(rom, 0x194 + 4 * i, *v);
+    }
+    for (i, v) in d.mbk_arm7.iter().enumerate() {
+        put32(rom, 0x1A0 + 4 * i, *v);
+    }
+    rom[0x1AC..0x1AF].copy_from_slice(&d.mbk9.to_le_bytes()[..3]);
+    rom[0x1AF] = d.wramcnt;
+    put32(rom, 0x1B0, d.region);
+    put32(rom, 0x1B4, d.access);
+    put32(rom, 0x1B8, d.scfg_ext7);
+    rom[0x1BF] = d.flags2;
+    put32(rom, 0x1C0, if d.arm9i.is_empty() { 0 } else { at9 });
+    put32(rom, 0x1C8, d.arm9i_ram);
+    put32(rom, 0x1CC, size32(d.arm9i.len()));
+    put32(rom, 0x1D0, if d.arm7i.is_empty() { 0 } else { at7 });
+    put32(rom, 0x1D8, d.arm7i_ram);
+    put32(rom, 0x1DC, size32(d.arm7i.len()));
+    put32(rom, 0x1E0, 0x4000);
+    put32(rom, 0x1E4, ntr_total.saturating_sub(0x4000));
+    put32(rom, 0x1E8, at9);
+    put32(rom, 0x1EC, size32(d.arm9i.len()));
+    put32(rom, 0x200, 0x400);
+    put32(rom, 0x204, 0x20);
+    put32(rom, 0x208, 0x23C0);
+    if d.modcrypt1_size != 0 {
+        put32(rom, 0x220, at9);
+        put32(rom, 0x224, d.modcrypt1_size);
+    }
+    rom[0x230..0x238].copy_from_slice(&d.title_id.to_le_bytes());
+    put32(rom, 0x238, d.public_sav_size);
+    put32(rom, 0x23C, d.private_sav_size);
 }
 
 /// Recompute and store the logo and header CRCs of `rom`.

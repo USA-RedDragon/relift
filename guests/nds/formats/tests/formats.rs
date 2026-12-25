@@ -1,6 +1,6 @@
 use relift_nds_formats::checksum::{crc16, sha256};
 use relift_nds_formats::synth::{self, Layout, OverlaySpec, Spec, StaticSpec};
-use relift_nds_formats::{Cpu, Error, Header, Rom, blz};
+use relift_nds_formats::{Cpu, DsiHeader, Error, Header, Rom, blz};
 
 fn overlay(id: u32, compress: bool) -> OverlaySpec {
     OverlaySpec {
@@ -465,4 +465,102 @@ fn unit_hashes_are_stable_across_builds() {
     let a = synth::rom(&full());
     let b = synth::rom(&full());
     assert_eq!(sha256(&a), sha256(&b));
+}
+
+fn dsi_rom(spec: synth::DsiSpec) -> Vec<u8> {
+    synth::rom(&Spec {
+        dsi: Some(spec),
+        ..Spec::default()
+    })
+}
+
+#[test]
+fn an_nds_image_has_no_dsi_header() {
+    let rom = synth::rom(&Spec::default());
+    assert_eq!(DsiHeader::parse(&rom), Ok(None));
+}
+
+#[test]
+fn a_short_image_is_an_error_not_a_panic() {
+    assert_eq!(DsiHeader::parse(&[]), Err(Error::TooShort(0)));
+    let mut rom = vec![0u8; 0x200];
+    rom[0x12] = 2;
+    assert!(matches!(DsiHeader::parse(&rom), Err(Error::Range { .. })));
+}
+
+#[test]
+fn the_dsi_fields_are_decoded() {
+    let spec = synth::DsiSpec {
+        unit_code: 3,
+        flags: 0x03,
+        modcrypt1_size: 0x200,
+        private_sav_size: 0x8000,
+        ..synth::DsiSpec::default()
+    };
+    let rom = dsi_rom(spec.clone());
+    let h = Header::parse(&rom).expect("a valid header");
+    let d = DsiHeader::parse(&rom)
+        .expect("a DSi image")
+        .expect("a DSi header");
+    assert_eq!(h.unit_code, 3);
+    assert!(h.total_size as usize <= rom.len());
+    assert_eq!(d.unit_code, 3);
+    assert!(d.dsi_exclusive());
+    assert!(d.twl_exclusive() && d.modcrypted() && !d.modcrypt_debug_key());
+    assert_eq!(d.mbk_slots, spec.mbk_slots);
+    assert_eq!(d.mbk_arm9, spec.mbk_arm9);
+    assert_eq!(d.mbk_arm7, spec.mbk_arm7);
+    assert_eq!(d.mbk9, 0x00FC_FF0F);
+    assert_eq!(d.wramcnt, 3);
+    assert_eq!(d.region, 0xFFFF_FFFF);
+    assert_eq!(d.access, 0x10);
+    assert_eq!(d.scfg_ext7, 7);
+    assert!(d.tsc_dsi_mode() && !d.requires_eula() && !d.custom_icon());
+    assert_eq!(d.arm9i.ram, 0x0240_0000);
+    assert_eq!(d.arm9i.size, 0x200);
+    assert_eq!(d.arm9i.rom_offset % 0x1000, 0);
+    assert_eq!(d.arm7i.ram, 0x02E8_0000);
+    assert_eq!(d.arm7i.size, 0x100);
+    let a9 = d.arm9i.rom_offset as usize;
+    assert_eq!(&rom[a9..a9 + 0x200], synth::pattern(0x200, 11).as_slice());
+    let a7 = d.arm7i.rom_offset as usize;
+    assert_eq!(&rom[a7..a7 + 0x100], synth::pattern(0x100, 12).as_slice());
+    assert_eq!(d.digest_ntr.offset, 0x4000);
+    assert_eq!(d.digest_twl.offset, d.arm9i.rom_offset);
+    assert_eq!(d.digest_sector_size, 0x400);
+    assert_eq!(d.digest_block_sectors, 0x20);
+    assert_eq!(d.icon_size, 0x23C0);
+    assert_eq!(d.total_size as usize, rom.len());
+    assert_eq!(d.modcrypt1.offset, d.arm9i.rom_offset);
+    assert_eq!(d.modcrypt1.size, 0x200);
+    assert_eq!(d.modcrypt2.size, 0);
+    assert_eq!(d.title_id.0, 0x0003_0004_4153_594E);
+    assert_eq!(&d.title_id.emagcode(), b"NYSA");
+    assert_eq!(d.title_id.file_type(), 4);
+    assert_eq!(d.title_id.platform(), 3);
+    assert_eq!(d.public_sav_size, 0x4000);
+    assert_eq!(d.private_sav_size, 0x8000);
+}
+
+#[test]
+fn a_dsi_enhanced_image_without_the_exclusive_bit() {
+    let rom = dsi_rom(synth::DsiSpec::default());
+    let d = DsiHeader::parse(&rom).unwrap().unwrap();
+    assert_eq!(d.unit_code, 2);
+    assert!(!d.dsi_exclusive());
+    assert!(!d.modcrypted());
+}
+
+#[test]
+fn absent_dsi_binaries_have_a_zero_offset_and_the_image_still_parses() {
+    let rom = dsi_rom(synth::DsiSpec {
+        arm9i: Vec::new(),
+        arm7i: Vec::new(),
+        ..synth::DsiSpec::default()
+    });
+    let d = DsiHeader::parse(&rom).unwrap().unwrap();
+    assert_eq!(d.arm9i.rom_offset, 0);
+    assert_eq!(d.arm7i.rom_offset, 0);
+    assert_eq!(d.arm9i.size, 0);
+    assert!(Rom::parse(&rom).is_ok());
 }

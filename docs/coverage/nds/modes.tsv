@@ -1,6 +1,6 @@
-# title: Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls, DSi-only features
-# source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps and DSi I/O Map as retrieved 2026-12-07; BIOS Function Summary
-# scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features, every BIOS SWI number per CPU (HLE), and the DSi-only features as a group. Out: GBA-mode video and the CP15 coprocessor.
+# title: Nintendo DS video modes, VRAM mappings, capture, 3D commands and features, BIOS calls
+# source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DS I/O Maps as retrieved 2026-12-07; BIOS Function Summary
+# scope: In: 2D BG modes and types, extended palettes, OBJ modes, display and capture modes, every VRAM bank MST mapping, every GXFIFO command (0x00 and 0x10 to 0x72), the 3D rendering features and every BIOS SWI number per CPU (HLE). Out: GBA-mode video, the CP15 coprocessor and the DSi-only features (dsi.tsv).
 id	name	group
 bg.a.mode0	Engine A BG mode 0: BG0-3 text	2d bg modes
 bg.a.mode1	Engine A BG mode 1: BG0-2 text, BG3 affine	2d bg modes
@@ -252,22 +252,3 @@ swi.arm9.0x1F	SWI 0x1F CustomPost (ARM9)	bios swi arm9
 swi.arm7.0x1F	SWI 0x1F CustomHalt (ARM7)	bios swi arm7
 swi.other	SWI 0x20 to 0xFF on the NDS7 and NDS9 (jump to garbage or 0)	bios swi
 swi.bios.rom	BIOS ROM contents (reads)	bios swi
-dsi.cpu	DSi ARM9 at 133 MHz (SCFG_CLK) and ARM7 at 33 MHz	dsi features
-dsi.ram	16 MiB main RAM and the DSi memory map (ROM extension, 32-bit RAM mirrors)	dsi features
-dsi.wram	DSi WRAM A, B and C with MBK1 to MBK9	dsi features
-dsi.ndma	New DMA (NDMA) controller	dsi features
-dsi.sd	SD/MMC controller (SDHOST) and the internal NAND	dsi features
-dsi.aes	AES engine	dsi features
-dsi.sha	SHA-1 and RSA BIOS functions (SWI 0x20 to 0x29)	dsi features
-dsi.i2c	I2C bus (camera, power management, MCU)	dsi features
-dsi.cam	Camera interface	dsi features
-dsi.dsp	DSP	dsi features
-dsi.snd	DSi sound extension (SNDEXCNT, 32 kHz mode)	dsi features
-dsi.mic	DSi microphone interface (MIC_CNT and MIC_DATA)	dsi features
-dsi.gpio	GPIO registers	dsi features
-dsi.scfg	SCFG registers (feature disable, ROM mapping)	dsi features
-dsi.cart	DSi cartridge protocol (secure area on DSi, modcrypt)	dsi features
-dsi.hdr	DSi extended header and TWL area	dsi features
-dsi.bios	DSi BIOS (RSA, SHA-1, bootrom)	dsi features
-dsi.fw	DSi firmware and system settings in NAND	dsi features
-dsi.irq2	DSi extra interrupts (IE2, IF2)	dsi features

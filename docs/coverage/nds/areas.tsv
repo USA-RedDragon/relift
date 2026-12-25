@@ -6,10 +6,11 @@
 area	kind	table	groups
 Graphics: 2D and 3D engines	gpu	modes	3d|2d|display|vram|extended palettes
 BIOS calls	os	modes	bios
-Hardware: DSi features	hardware	modes	*
+Hardware: DSi features	hardware	dsi	*
 Graphics: 2D and 3D engines	gpu	registers	display|3d engine|vram
 Audio: sound	audio	registers	sound
 Input	input	registers	keypad|spi
+Hardware: DSi features	hardware	registers	dsi
 Registers: DMA, timers, card, IPC	registers	registers	*
 Cartridge formats	formats	formats	*
 ARMv5TE instructions	cpu	census:cpus/arm32/census.tsv	armv5te

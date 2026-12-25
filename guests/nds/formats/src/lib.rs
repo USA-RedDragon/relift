@@ -12,6 +12,7 @@ pub mod banner;
 pub mod blz;
 mod bytes;
 pub mod checksum;
+pub mod dsi;
 pub mod error;
 pub mod fs;
 pub mod header;
@@ -22,6 +23,7 @@ pub mod rom;
 pub mod synth;
 
 pub use banner::Banner;
+pub use dsi::DsiHeader;
 pub use error::{Error, Result};
 pub use header::{Checks, Header};
 pub use module::{Autoload, Cpu, StaticUnit};

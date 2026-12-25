@@ -1,0 +1,517 @@
+# title: Nintendo DSi features on top of the Nintendo DS: SCFG, memory, new shared WRAM, new DMA, interrupts, devices, AES, DSP, BIOS, extended cartridge header, DSiWare and modes
+# source: GBATEK (Martin Korth), https://problemkaputt.de/gbatek.htm, DSi Reference chapters (DSi I/O Map, SCFG, New Shared WRAM, New DMA, Microphone and SoundExt, AES, Cartridge Header, Touchscreen/Sound Controller, I2C Bus, Cameras, SD/MMC, Atheros Wifi SDIO, GPIO, Console IDs), DS Interrupts, BIOS Functions; retrieved 2026-12-25
+# scope: In: one row per feature a program can observe, per register or bit group: SCFG, the memory map, new shared WRAM and MBK1-9, NDMA, the new interrupt bits, the DSi-mode touchscreen controller, the I2C bus and its devices, the cameras, the SD/MMC and SDIO hosts with the Atheros Wi-Fi protocol, microphone and SNDEXCNT, GPIO, console ID, the AES engine, the DSP, the DSi BIOS, the extended cartridge header and DSiWare formats, and the DS and DSi modes. Out: the GBA-mode layer, registers of other DS blocks (registers.tsv holds every register address), and the Teak instruction-level encodings beyond one row for the CPU
+id	name	group
+scfg.a9rom.upper	SCFG_A9ROM / SCFG_ROM bit0: ARM9 BIOS upper 32 KiB of the DSi BIOS enabled or disabled	scfg
+scfg.a9rom.nds	SCFG_ROM bit1: ARM9 BIOS for NDS mode (DSi BIOS or NDS BIOS at FFFF0000h)	scfg
+scfg.a7rom.upper	SCFG_ROM bit8 and SCFG_A7ROM bit0: ARM7 BIOS upper 32 KiB of the DSi BIOS	scfg
+scfg.a7rom.nds	SCFG_ROM bit9 and SCFG_A7ROM bit1: ARM7 BIOS for NDS mode	scfg
+scfg.rom.consoleid	SCFG_ROM bit10: access to the console ID registers disabled	scfg
+scfg.rom.setonce	SCFG_ROM set-once bits: a bit set cannot be cleared again	scfg
+scfg.a9rom.detect	SCFG_A9ROM read value used to tell DSi mode from NDS mode (01h or 00h)	scfg
+scfg.clk.arm9	SCFG_CLK bit0: ARM9 CPU clock 67.03 MHz or 134.06 MHz	scfg
+scfg.clk.dsp	SCFG_CLK bit1: Teak DSP block clock	scfg
+scfg.clk.cam	SCFG_CLK bit2: camera interface clock	scfg
+scfg.clk.wram	SCFG_CLK bit7: new shared RAM clock (read-only on the ARM9)	scfg
+scfg.clk.camext	SCFG_CLK bit8: camera external clock (16.76 MHz)	scfg
+scfg.clk7.sd	SCFG_CLK7 bit0: SD/MMC clock	scfg
+scfg.clk7.misc	SCFG_CLK7 bits1-2: unknown clocks (backlight, unknown)	scfg
+scfg.clk7.wram	SCFG_CLK7 bit7: new shared RAM clock	scfg
+scfg.clk7.tsc	SCFG_CLK7 bit8: touchscreen clock	scfg
+scfg.rst.dsp	SCFG_RST bit0: Teak DSP block reset	scfg
+scfg.jtag	SCFG_JTAG: ARM7SEL, CPU JTAG enable, DSP JTAG enable	scfg
+scfg.ext9.dma	SCFG_EXT9 bit0: revised ARM9 DMA circuit	scfg
+scfg.ext9.geometry	SCFG_EXT9 bit1: revised geometry circuit	scfg
+scfg.ext9.render	SCFG_EXT9 bit2: revised renderer circuit	scfg
+scfg.ext9.2d	SCFG_EXT9 bit3: revised 2D engine circuit	scfg
+scfg.ext9.divider	SCFG_EXT9 bit4: revised divider circuit (divide by zero flag fixed)	scfg
+scfg.ext9.card	SCFG_EXT9 bit7: revised card interface circuit	scfg
+scfg.ext9.irq	SCFG_EXT9 bit8: extended ARM9 interrupts	scfg
+scfg.ext9.lcd	SCFG_EXT9 bit12: extended LCD circuit	scfg
+scfg.ext9.vram	SCFG_EXT9 bit13: extended VRAM access	scfg
+scfg.ext9.ramlimit	SCFG_EXT9 bits14-15: main memory RAM limit (4 MiB, 16 MiB)	scfg
+scfg.ext9.access.ndma	SCFG_EXT9 bit16: access to the new DMA controller	scfg
+scfg.ext9.access.cam	SCFG_EXT9 bit17: access to the camera interface	scfg
+scfg.ext9.access.dsp	SCFG_EXT9 bit18: access to the Teak DSP block	scfg
+scfg.ext9.slot2	SCFG_EXT9 bit24: access to the 2nd NDS cart slot (read-only mirror)	scfg
+scfg.ext9.wram	SCFG_EXT9 bit25: access to new shared WRAM (read-only mirror)	scfg
+scfg.ext9.access.scfg	SCFG_EXT9 bit31: access to the SCFG and MBK registers	scfg
+scfg.ext9.default	SCFG_EXT9 reset values for DSi mode and NDS mode	scfg
+scfg.ext7.dma	SCFG_EXT7 bit0: revised ARM7 DMA circuit	scfg
+scfg.ext7.sounddma	SCFG_EXT7 bit1: revised sound DMA	scfg
+scfg.ext7.sound	SCFG_EXT7 bit2: revised sound	scfg
+scfg.ext7.card	SCFG_EXT7 bit7: revised card interface circuit (read-only mirror)	scfg
+scfg.ext7.irq	SCFG_EXT7 bit8: extended ARM7 interrupts (IE2 and IF2)	scfg
+scfg.ext7.spi	SCFG_EXT7 bit9: extended SPI clock (8 MHz)	scfg
+scfg.ext7.sounddma2	SCFG_EXT7 bit10: extended sound DMA	scfg
+scfg.ext7.unknown	SCFG_EXT7 bits11 and 28: undocumented bits	scfg
+scfg.ext7.lcd	SCFG_EXT7 bit12: extended LCD circuit (read-only mirror)	scfg
+scfg.ext7.vram	SCFG_EXT7 bit13: extended VRAM access (read-only mirror)	scfg
+scfg.ext7.ramlimit	SCFG_EXT7 bits14-15: main memory RAM limit (read-only mirror)	scfg
+scfg.ext7.access.ndma	SCFG_EXT7 bit16: access to the new DMA controller	scfg
+scfg.ext7.access.aes	SCFG_EXT7 bit17: access to the AES unit	scfg
+scfg.ext7.access.sdmmc	SCFG_EXT7 bit18: access to the SD/MMC registers	scfg
+scfg.ext7.access.sdio	SCFG_EXT7 bit19: access to the SDIO Wi-Fi registers	scfg
+scfg.ext7.access.mic	SCFG_EXT7 bit20: access to the microphone registers	scfg
+scfg.ext7.access.sndex	SCFG_EXT7 bit21: access to SNDEXCNT	scfg
+scfg.ext7.access.i2c	SCFG_EXT7 bit22: access to the I2C registers	scfg
+scfg.ext7.access.gpio	SCFG_EXT7 bit23: access to the GPIO registers	scfg
+scfg.ext7.slot2	SCFG_EXT7 bit24: access to the 2nd NDS cart slot	scfg
+scfg.ext7.access.wram	SCFG_EXT7 bit25: access to new shared WRAM	scfg
+scfg.ext7.access.scfg	SCFG_EXT7 bit31: access to the SCFG and MBK registers	scfg
+scfg.ext7.default	SCFG_EXT7 reset values for firmware, DSiWare, DSi carts and NDS carts	scfg
+scfg.ext7.header	SCFG_EXT7 bits 0, 1, 2, 10, 18, 31 taken from the cart header at 1B8h	scfg
+scfg.mc.insert	SCFG_MC bit0: 1st slot cartridge inserted or ejected	scfg
+scfg.mc.power	SCFG_MC bits2-3: 1st slot power state (off, on+reset, on, request off)	scfg
+scfg.mc.slot2	SCFG_MC bits4-7: 2nd slot status and power (prototype relic)	scfg
+scfg.mc.swap	SCFG_MC bit15: swap NDS slots	scfg
+scfg.mc.reset	ROMCTRL bit29 reset pin writable on the ARM7	scfg
+scfg.mc.insertdelay	SCFG_CARD_INSERT_DELAY (4004012h)	scfg
+scfg.mc.pwroffdelay	SCFG_CARD_PWROFF_DELAY (4004014h)	scfg
+scfg.wl	SCFG_WL: wireless disable	scfg
+scfg.op	SCFG_OP: debugger type (retail or debug)	scfg
+scfg.access.unavailable	Registers behind a disabled access bit read as zero and ignore writes	scfg
+scfg.enablebits	Enable bits write-protect the matching registers (NDMA, CAM)	scfg
+memory.ram.16mib	16 MiB main RAM at 2000000h	memory
+memory.ram.mirror0c	Mirror of main RAM at C000000h	memory
+memory.ram.mirror0d	Mirror of main RAM at D000000h (open bus on retail)	memory
+memory.ram.limit4	4 MiB RAM mode with mirrors and zero-filled upper areas	memory
+memory.ram.limit16	16 MiB RAM mode	memory
+memory.ram.control	Main memory control halfword at 2FFFFFEh	memory
+memory.ram.probe	RAM size detection by reading and writing a byte at DFFFFFAh	memory
+memory.gba.fake	Fake GBA slot at 8000000h reading FFh, 32 MiB plus 64 KiB	memory
+memory.gba.irq	GBA slot IRQ removed from IE and IF bit13	memory
+memory.gba.exmemcnt	EXMEMCNT bits0-7 removed	memory
+memory.bios.arm7	64 KiB ARM7 BIOS region at 0	memory
+memory.bios.arm9	64 KiB ARM9 BIOS region at FFFF0000h	memory
+memory.bios.protect.arm7	ARM7 BIOS read protection: first 20h bytes locked in NDS mode, 1204h on NDS	memory
+memory.bios.protect.dsi	DSi BIOS 64 KiB read protection after boot	memory
+memory.bios.halves	BIOS upper and lower 32 KiB halves selected by SCFG_ROM	memory
+memory.boot.ram	Boot RAM area at 2FFxxxxh (SWI RAM, header copy, system variables)	memory
+memory.boot.header	Copy of the cartridge header at 2FFFE00h	memory
+memory.boot.userdata	User settings and console data in boot RAM (2FFFC80h and up)	memory
+memory.boot.irqcheck	IRQ check bits at 380FFC0h for IE2 and IF2	memory
+memory.area.dedicated	Dedicated ARM9, ARM7, ARM9i and ARM7i load areas	memory
+memory.area.general	General load areas for relocated binaries	memory
+memory.dispstat	DISPSTAT bit6: LCD initialization ready on both CPUs	memory
+memory.wram.7000000	ARM7 WRAM at 3800000h alongside the new shared WRAM	memory
+memory.2ndslot.regs	2nd cart slot registers at 40021A0h and 4102010h (prototype relic)	memory
+memory.sdio.junk	GBA area access at 8030200h next to SDIO port 4004A30h	memory
+nwram.a	WRAM-A: 4 x 64 KiB banks mappable to ARM7 or ARM9	nwram
+nwram.b	WRAM-B: 8 x 32 KiB banks mappable to ARM7, ARM9 or DSP program memory	nwram
+nwram.c	WRAM-C: 8 x 32 KiB banks mappable to ARM7, ARM9 or DSP data memory	nwram
+nwram.mbk1	MBK1: WRAM-A slot mapping (master, offset, enable)	nwram
+nwram.mbk2	MBK2: WRAM-B slot mapping for banks 0-3	nwram
+nwram.mbk3	MBK3: WRAM-B slot mapping for banks 4-7	nwram
+nwram.mbk4	MBK4: WRAM-C slot mapping for banks 0-3	nwram
+nwram.mbk5	MBK5: WRAM-C slot mapping for banks 4-7	nwram
+nwram.mbk6	MBK6: WRAM-A address range per CPU (start, image size, end)	nwram
+nwram.mbk7	MBK7: WRAM-B address range per CPU	nwram
+nwram.mbk8	MBK8: WRAM-C address range per CPU	nwram
+nwram.mbk9	MBK9: slot write protect of MBK1-5 (ARM7 writable, ARM9 read-only)	nwram
+nwram.master.arm9	Slot master ARM9: bank mapped on the ARM9 side	nwram
+nwram.master.arm7	Slot master ARM7: bank mapped on the ARM7 side	nwram
+nwram.master.dsp	WRAM-B and WRAM-C slots mapped to the DSP	nwram
+nwram.overlap.region	Overlapping WRAM address regions	nwram
+nwram.overlap.slot	Overlapping WRAM slots	nwram
+nwram.empty.slot	Unmapped or disabled slots read as zero	nwram
+nwram.header	Initial MBK values taken from the cart header	nwram
+nwram.wramcnt	WRAMCNT old 32 KiB WRAM setting from the header at 1AFh	nwram
+nwram.access.enable	SCFG_EXT access bit for new shared WRAM	nwram
+ndma.gcnt.arbitration	NDMAGCNT bit31: arbitration mode (NDMA0 highest, round robin)	ndma
+ndma.gcnt.cycles	NDMAGCNT bits16-19: cycle selection for round robin	ndma
+ndma.channels	Four channels on each CPU	ndma
+ndma.sad	NDMAxSAD source address, word aligned	ndma
+ndma.dad	NDMAxDAD destination address, word aligned	ndma
+ndma.tcnt	NDMAxTCNT total length for repeats	ndma
+ndma.wcnt	NDMAxWCNT logical block size	ndma
+ndma.bcnt.interval	NDMAxBCNT interval timer	ndma
+ndma.bcnt.prescaler	NDMAxBCNT prescaler (33 MHz, 8 MHz, 2 MHz, 0.5 MHz)	ndma
+ndma.fdata	NDMAxFDATA fill data	ndma
+ndma.cnt.dest	NDMAxCNT destination address update (increment, decrement, fixed)	ndma
+ndma.cnt.destreload	NDMAxCNT destination address reload	ndma
+ndma.cnt.src	NDMAxCNT source address update (increment, decrement, fixed)	ndma
+ndma.cnt.srcreload	NDMAxCNT source address reload	ndma
+ndma.cnt.physblock	NDMAxCNT physical block size 1 to 32768 words	ndma
+ndma.cnt.irq	NDMAxCNT interrupt enable	ndma
+ndma.cnt.enable	NDMAxCNT enable and busy	ndma
+ndma.mode.immediate	Start immediately without repeat (modes 10h-1Fh)	ndma
+ndma.mode.fill	Source update mode 3: fill data instead of a source address	ndma
+ndma.mode.repeat.total	Hardware start, repeat until NDMAxTCNT	ndma
+ndma.mode.repeat.infinite	Hardware start, repeat infinitely with an IRQ per logical block	ndma
+ndma.block.timing	Physical block transfers that monopolize the bus, interval between blocks	ndma
+ndma.start.timer	Start mode 00h-03h: timer 0 to 3	ndma
+ndma.start.card	Start mode 04h: DS cartridge slot	ndma
+ndma.start.slot2	Start mode 05h: reserved, 2nd cart slot	ndma
+ndma.start.vblank	Start mode 06h: V-Blank	ndma
+ndma.start.arm9.hblank	ARM9 start mode 07h: H-Blank	ndma
+ndma.start.arm9.dispsync	ARM9 start mode 08h: display sync	ndma
+ndma.start.arm9.mainmem	ARM9 start mode 09h: main memory display	ndma
+ndma.start.arm9.geometry	ARM9 start mode 0Ah: geometry command FIFO	ndma
+ndma.start.arm9.camera	ARM9 start mode 0Bh: camera	ndma
+ndma.start.arm7.wifi	ARM7 start mode 07h: NDS Wi-Fi	ndma
+ndma.start.arm7.sdmmc	ARM7 start mode 08h: SD/MMC (SD_DATA32_FIFO)	ndma
+ndma.start.arm7.sdio	ARM7 start mode 09h: SDIO Wi-Fi (SDIO_DATA32_FIFO)	ndma
+ndma.start.arm7.aesin	ARM7 start mode 0Ah: AES in (AES_WRFIFO)	ndma
+ndma.start.arm7.aesout	ARM7 start mode 0Bh: AES out (AES_RDFIFO)	ndma
+ndma.start.arm7.mic	ARM7 start mode 0Ch: microphone (MIC_DATA)	ndma
+ndma.irq	NDMA interrupt bits 28-31 in IF	ndma
+ndma.writeprotect	Registers read-only while a channel is enabled	ndma
+ndma.revised.dma	Old DMA channels revised by SCFG_EXT bit0	ndma
+ndma.fill.dma	Old DMA fill data registers as fixed source for ARM9 DMA	ndma
+irq.ie.cardchange9	IE and IF bit14 on the ARM9: NDS slot card change	irq
+irq.ie.cardchange2	IE and IF bit15: 2nd NDS slot card change	irq
+irq.ie.gba.removed	IE and IF bit13 GBA slot IRQ removed	irq
+irq.ie.dsp	ARM9 IE and IF bit24: Teak DSP	irq
+irq.ie.camera	ARM9 IE and IF bit25: camera	irq
+irq.ie.bit26	ARM9 IE and IF bit26: undocumented	irq
+irq.ie.slot2	IE and IF bit27: 2nd cart slot IREQ_MC (prototype relic)	irq
+irq.ie.ndma0	IE and IF bit28: NDMA0	irq
+irq.ie.ndma1	IE and IF bit29: NDMA1	irq
+irq.ie.ndma2	IE and IF bit30: NDMA2	irq
+irq.ie.ndma3	IE and IF bit31: NDMA3	irq
+irq.ie.extended.arm9	Extended ARM9 interrupts gated by SCFG_EXT9 bit8	irq
+irq.ie.extended.arm7	Extended ARM7 interrupts gated by SCFG_EXT7 bit8	irq
+irq.ie.settable	IE settable mask: FFFFFF7Fh on the ARM9, FFFFFFFFh on the ARM7	irq
+irq.ie2.gpio18	IE2 and IF2 bits0-2: GPIO18	irq
+irq.ie2.gpio330	IE2 and IF2 bit4: GPIO33[0] unknown	irq
+irq.ie2.headphone	IE2 and IF2 bit5: headphone connect	irq
+irq.ie2.powerbutton	IE2 and IF2 bit6: power button	irq
+irq.ie2.soundenable	IE2 and IF2 bit7: sound enable output	irq
+irq.ie2.sdmmc	IE2 and IF2 bit8: SD/MMC controller	irq
+irq.ie2.sddata1	IE2 and IF2 bit9: SD slot data1 pin	irq
+irq.ie2.sdio	IE2 and IF2 bit10: SDIO controller	irq
+irq.ie2.sdiodata1	IE2 and IF2 bit11: SDIO data1 pin	irq
+irq.ie2.aes	IE2 and IF2 bit12: AES	irq
+irq.ie2.i2c	IE2 and IF2 bit13: I2C	irq
+irq.ie2.mic	IE2 and IF2 bit14: microphone extended	irq
+irq.ie2.settable	IE2 settable mask 00007FF7h on the ARM7, zero on the ARM9	irq
+irq.ie2.ack	IF2 write acknowledge	irq
+irq.bios.intrwait	IntrWait and VBlankIntrWait use the IE2 check bits at 380FFC0h	irq
+tsc.mode.select	TSC mode: NDS compatibility or DSi (header 1BFh bit0)	tsc
+tsc.mode.nds	NDS compatibility mode: the old SPI touchscreen commands	tsc
+tsc.mode.nds.nopressure	NDS compatibility mode: no pressure and temperature	tsc
+tsc.mode.dsi	DSi mode: page and index registers over SPI	tsc
+tsc.spi.access	SPI access with page byte at index 0 and auto-incrementing index	tsc
+tsc.spi.clock	SPI clock 4 MHz for DSi mode touchscreen access	tsc
+tsc.spi.8mhz	SPICNT bit2: 8 MHz transfer clock	tsc
+tsc.page0.pll	Page 0 registers 00h-1Ah: PLL and timing control	tsc
+tsc.page0.codec	Page 0 registers 1Bh-23h: codec control	tsc
+tsc.page0.status	Page 0 registers 24h-32h: status and interrupt flags	tsc
+tsc.page0.pins	Page 0 registers 33h-3Bh: pin control	tsc
+tsc.page0.dacadc	Page 0 registers 3Ch-55h: DAC, ADC and beep	tsc
+tsc.page0.agc	Page 0 registers 56h-7Fh: AGC and ADC	tsc
+tsc.page1	Page 1: DAC and ADC routing, PGA, power controls	tsc
+tsc.page3.touch	Page 3: touchscreen and SAR control	tsc
+tsc.pagefc.buffer	Page FCh: touchscreen buffer	tsc
+tsc.page4.adccoef	Pages 04h-05h: ADC digital filter coefficients	tsc
+tsc.page8.daccoef	Pages 08h-0Fh: DAC digital filter coefficients	tsc
+tsc.page20.instr	Pages 20h-2Bh and 40h-5Fh: ADC and DAC instruction RAM	tsc
+tsc.touch.xy	Touch position X and Y reads	tsc
+tsc.touch.pen	Pen down detection and interrupt	tsc
+tsc.touch.pressure	Touch pressure reads (DSi mode)	tsc
+tsc.touch.temp	Temperature reads	tsc
+tsc.touch.aux	Auxiliary input and battery voltage reads	tsc
+tsc.dac	DAC audio output through the codec	tsc
+tsc.adc.mic	ADC microphone input through the codec	tsc
+tsc.headphone	Headphone detect and speaker routing	tsc
+tsc.beep	Beep generator	tsc
+tsc.init	Initialization flowcharts and mode switch sequence	tsc
+tsc.pm.spi	SPI power management device changed registers and the split chip selects	tsc
+tsc.flash.spi	SPI flash 128 KiB or 4 KiB with the extra access point settings	tsc
+i2c.bus.data	I2C_DATA register	i2c
+i2c.bus.cnt.stop	I2C_CNT bit0: stop	i2c
+i2c.bus.cnt.start	I2C_CNT bit1: start	i2c
+i2c.bus.cnt.error	I2C_CNT bit2: error flush	i2c
+i2c.bus.cnt.ack	I2C_CNT bit4: ack	i2c
+i2c.bus.cnt.dir	I2C_CNT bit5: direction	i2c
+i2c.bus.cnt.irq	I2C_CNT bit6: interrupt enable	i2c
+i2c.bus.cnt.busy	I2C_CNT bit7: enable and busy	i2c
+i2c.bus.devices	Device addressing: 4Ah, 78h, 7Ah, A0h, E0h and absent devices NAK	i2c
+i2c.bus.delay	Byte transfer delays the BPTWL needs	i2c
+i2c.bptwl.version	BPTWL 00h: version and speed	i2c
+i2c.bptwl.status	BPTWL 01h-02h: Powerman status	i2c
+i2c.bptwl.power	BPTWL 10h: power button status	i2c
+i2c.bptwl.reset	BPTWL 11h: system reset	i2c
+i2c.bptwl.irq	BPTWL 12h: power button tapping and IRQ enables	i2c
+i2c.bptwl.battery	BPTWL 20h: battery state	i2c
+i2c.bptwl.sleep	BPTWL 21h: sleep and NDS cartridge related	i2c
+i2c.bptwl.wifiled	BPTWL 30h: Wi-Fi LED and SDIO enable	i2c
+i2c.bptwl.camled	BPTWL 31h: camera LED	i2c
+i2c.bptwl.volume	BPTWL 40h: volume level	i2c
+i2c.bptwl.backlight	BPTWL 41h: backlight level	i2c
+i2c.bptwl.xl	BPTWL 50h-51h: DSi XL only registers	i2c
+i2c.bptwl.calibration	BPTWL 60h-62h: battery calibration	i2c
+i2c.bptwl.powerled	BPTWL 63h: forced power LED colour	i2c
+i2c.bptwl.bootflag	BPTWL 70h-76h: boot flags	i2c
+i2c.bptwl.fwupdate	BPTWL 77h: firmware updater	i2c
+i2c.bptwl.tapdelay	BPTWL 80h-81h: power button tap and hold delays	i2c
+i2c.bptwl.shutdown	Shutdown request through the power button and BPTWL	i2c
+i2c.bptwl.buttons	Volume up and down button events	i2c
+i2c.camera.inner	Aptina camera at device 78h	i2c
+i2c.camera.outer	Aptina camera at device 7Ah	i2c
+i2c.camera.alt	Alternate cameras at devices A0h and E0h	i2c
+i2c.camera.init	Aptina initialization and activation code lists	i2c
+i2c.camera.sysctl	Aptina SYSCTL registers 0000h-0051h	i2c
+i2c.camera.xdma	Aptina RX_SS, FUSE and XDMA registers 0100h-099Fh	i2c
+i2c.camera.core	Aptina CORE registers 3000h-31FFh and 38xxh	i2c
+i2c.camera.soc1	Aptina SOC1 registers 3210h-33FDh	i2c
+i2c.camera.soc2	Aptina SOC2 registers 3400h-3729h	i2c
+i2c.camera.mcu	Aptina MCU variables reached through the XDMA window	i2c
+i2c.camera.detect	Camera detection by chip ID reads and ACK	i2c
+i2c.camera.standby	Standby flag and external clock requirement	i2c
+camera.mcnt	CAM_MCNT camera module control and reset	camera
+camera.cnt.lines	CAM_CNT bits0-3: number of DMA scanlines minus one	camera
+camera.cnt.error	CAM_CNT bit4: overrun and underrun error	camera
+camera.cnt.flush	CAM_CNT bit5: clear error and flush the FIFO	camera
+camera.cnt.irq	CAM_CNT bit11: IRQ enable	camera
+camera.cnt.format	CAM_CNT bit13: YUV422 direct or YUV to RGB555	camera
+camera.cnt.trim	CAM_CNT bit14: trimming enable	camera
+camera.cnt.enable	CAM_CNT bit15: transfer enable	camera
+camera.dat.yuv	CAM_DAT in YUV422 format, two pixels per word	camera
+camera.dat.rgb	CAM_DAT in RGB555 format, two pixels per word	camera
+camera.trim.sofs	CAM_SOFS trimming start	camera
+camera.trim.eofs	CAM_EOFS trimming end	camera
+camera.ndma	Camera data through NDMA start mode 0Bh	camera
+camera.writeprotect	Camera bits read-only while the transfer is enabled	camera
+camera.clock	Camera interface clock and external clock through SCFG_CLK	camera
+camera.irq	Camera IRQ on the ARM9	camera
+camera.source.test	Test pattern picture source	camera
+camera.source.host	Host camera picture source	camera
+camera.mirror	Internal camera x-flip	camera
+camera.sensor.inner	Inner sensor frame timing and resolution	camera
+camera.sensor.outer	Outer sensor frame timing and resolution	camera
+sdmmc.reg.cmd	SD_CMD command and response type	sdmmc
+sdmmc.reg.portselect	SD_CARD_PORT_SELECT	sdmmc
+sdmmc.reg.param	SD_CMD_PARAM argument	sdmmc
+sdmmc.reg.stop	SD_STOP_INTERNAL_ACTION	sdmmc
+sdmmc.reg.blkcount16	SD_DATA16_BLK_COUNT	sdmmc
+sdmmc.reg.response	SD_RESPONSE0-7	sdmmc
+sdmmc.reg.irqstatus	SD_IRQ_STATUS	sdmmc
+sdmmc.reg.irqmask	SD_IRQ_MASK	sdmmc
+sdmmc.reg.clk	SD_CARD_CLK_CTL	sdmmc
+sdmmc.reg.blklen16	SD_DATA16_BLK_LEN	sdmmc
+sdmmc.reg.option	SD_CARD_OPTION	sdmmc
+sdmmc.reg.error	SD_ERROR_DETAIL_STATUS	sdmmc
+sdmmc.reg.fifo16	SD_DATA16_FIFO	sdmmc
+sdmmc.reg.cardirq	SD_CARD_IRQ_CTL, SD_CARD_IRQ_STAT and SD_CARD_IRQ_MASK	sdmmc
+sdmmc.reg.datactl	SD_DATA_CTL selecting 16-bit or 32-bit FIFO	sdmmc
+sdmmc.reg.reset	SD_SOFT_RESET	sdmmc
+sdmmc.reg.wrprotect	SD_WRPROTECT_2 eMMC write protect	sdmmc
+sdmmc.reg.extirq	SD_EXT_IRQ_STAT and SD_EXT_IRQ_MASK insert and eject	sdmmc
+sdmmc.reg.fifo32	SD_DATA32_FIFO	sdmmc
+sdmmc.reg.irq32	SD_DATA32_IRQ	sdmmc
+sdmmc.reg.blklen32	SD_DATA32_BLK_LEN	sdmmc
+sdmmc.reg.blkcount32	SD_DATA32_BLK_COUNT	sdmmc
+sdmmc.reg.fixed	Fixed and unused registers reading their constants	sdmmc
+sdmmc.cmd.general	General commands: GO_IDLE, SEND_IF_COND, SELECT, SEND_CSD, SEND_CID, STATUS	sdmmc
+sdmmc.cmd.read	Block read commands: single, multiple, stop transmission	sdmmc
+sdmmc.cmd.write	Block write commands: single and multiple	sdmmc
+sdmmc.cmd.app	Application commands: ACMD41, SET_BUS_WIDTH, SEND_SCR, SD_STATUS	sdmmc
+sdmmc.cmd.special	Special and extra commands	sdmmc
+sdmmc.card.sd	SD card on the external slot	sdmmc
+sdmmc.card.sdhc	SDHC addressing	sdmmc
+sdmmc.card.insert	Card insert and eject detection	sdmmc
+sdmmc.card.writeprotect	Card write protect switch	sdmmc
+sdmmc.card.regs	CID, CSD, OCR, RCA, SCR and CSR card registers	sdmmc
+sdmmc.card.fs	FAT filesystem on the SD card	sdmmc
+sdmmc.emmc	Internal eMMC through the same host	sdmmc
+sdmmc.emmc.extcsd	eMMC EXT_CSD register	sdmmc
+sdmmc.emmc.image	Decrypted eMMC image as the NAND backing store	sdmmc
+sdmmc.emmc.layout	NAND partition layout and FAT partitions	sdmmc
+sdmmc.ndma	SD/MMC data through NDMA start mode 08h	sdmmc
+sdmmc.irq	SD/MMC controller IRQ in IE2	sdmmc
+sdmmc.scfg	SD/MMC access and clock bits in SCFG_EXT7 and SCFG_CLK7	sdmmc
+sdmmc.bootloader	SD/MMC device list and boot structures	sdmmc
+wifi.sdio.host	SDIO host registers 4004A00h-4004BFFh as the SD/MMC register set	wifi
+wifi.sdio.portselect	SDIO_CARD_PORT_SELECT	wifi
+wifi.sdio.irq	SDIO controller IRQ and data1 pin IRQ in IE2	wifi
+wifi.sdio.ndma	SDIO data through NDMA start mode 09h	wifi
+wifi.sdio.cmd5	SDIO CMD5 IO_SEND_OP_COND and function enable	wifi
+wifi.sdio.cmd52	SDIO CMD52 single register access	wifi
+wifi.sdio.cmd53	SDIO CMD53 multi byte and block access	wifi
+wifi.sdio.cccr	SDIO common control registers	wifi
+wifi.sdio.fbr	SDIO function basic registers	wifi
+wifi.sdio.cis	SDIO card information structures	wifi
+wifi.sdio.enable	BPTWL 30h bit4 SDIO enable and SCFG_EXT7 bit19	wifi
+wifi.mbox	MBOX transfer headers	wifi
+wifi.htc	HTC handshake and endpoint setup	wifi
+wifi.bmi	BMI bootloader commands: done, read and write memory, execute, set application start, read register	wifi
+wifi.firmware	Firmware image upload and start through BMI	wifi
+wifi.board	Board data and calibration from the Wi-Fi flash	wifi
+wifi.wmi.ready	WMI ready event and set up	wifi
+wifi.wmi.scan	WMI start scan and bss info events	wifi
+wifi.wmi.connect	WMI connect, disconnect and the connect events	wifi
+wifi.wmi.security	WMI WEP, WPA and WPA2 keys and the handshake	wifi
+wifi.wmi.data	WMI data frames in both directions	wifi
+wifi.wmi.misc	Other WMI commands and events	wifi
+wifi.mac	MAC address of the SDIO Wi-Fi unit	wifi
+wifi.led	Wi-Fi LED on traffic	wifi
+wifi.net.host	Frames reach the host network	wifi
+wifi.nds.mode	GPIO_WIFI bit8: old NDS Wi-Fi mode or Atheros mode	wifi
+wifi.nds.disable	SCFG_WL: wireless disable for the NDS Wi-Fi unit	wifi
+wifi.nds.apsettings	Firmware access point settings with WPA and proxy	wifi
+sound.sndex.ratio	SNDEXCNT bits0-3: NITRO and DSP mix ratio	sound
+sound.sndex.i2s	SNDEXCNT bit13: I2S frequency 32.73 kHz or 47.61 kHz	sound
+sound.sndex.mute	SNDEXCNT bit14: mute status	sound
+sound.sndex.enable	SNDEXCNT bit15: enable microphone and sound output	sound
+sound.sndex.ds	SNDEXCNT readable in DS mode	sound
+sound.mic.format	MIC_CNT bits0-1: data format (stereo copy, normal, none)	sound
+sound.mic.rate	MIC_CNT bits2-3: sampling rate divider	sound
+sound.mic.fifo	MIC_CNT bits8-11: FIFO empty, half full, full, overrun	sound
+sound.mic.clear	MIC_CNT bit12: clear FIFO	sound
+sound.mic.irq	MIC_CNT bits13-14: IRQ enable	sound
+sound.mic.enable	MIC_CNT bit15: enable	sound
+sound.mic.data	MIC_DATA two samples per word from the 16 word FIFO	sound
+sound.mic.ndma	Microphone data through NDMA start mode 0Ch	sound
+sound.mic.source	Host microphone or silent source for the samples	sound
+sound.revised	SCFG_EXT7 revised sound and sound DMA behaviour	sound
+sound.dsp.mix	DSP sound mixed with the NITRO mixer	sound
+gpio.datain	GPIO data in (4004C00h read)	gpio
+gpio.dataout	GPIO data out (4004C00h write)	gpio
+gpio.direction	GPIO data direction (4004C01h)	gpio
+gpio.edge	GPIO interrupt edge select (4004C02h)	gpio
+gpio.enable	GPIO interrupt enable (4004C03h)	gpio
+gpio.wifi	GPIO_WIFI (4004C04h)	gpio
+gpio.headphone	Headphone connect input and IRQ	gpio
+gpio.powerbutton	Power button interrupt pulse	gpio
+gpio.soundenable	Sound enable output pin	gpio
+gpio.ds	GPIO data in readable in DS mode	gpio
+consoleid.code	Console ID code, 64 bits at 4004D00h	consoleid
+consoleid.flag	Console ID flag at 4004D08h	consoleid
+consoleid.disable	Console ID access disabled through SCFG_ROM bit10	consoleid
+consoleid.emmc	eMMC CID register and per-console values in RAM	consoleid
+consoleid.serial	Serial number and Wi-Fi MAC in the system data	consoleid
+aes.cnt.fifo	AES_CNT write and read FIFO counts, flushes and DMA sizes	aes
+aes.cnt.mac	AES_CNT CCM MAC size, pass associated data, verify source and result	aes
+aes.cnt.key	AES_CNT key select and key slot	aes
+aes.cnt.mode	AES_CNT mode: CCM decrypt, CCM encrypt, CTR	aes
+aes.cnt.irq	AES_CNT interrupt enable and start	aes
+aes.blkcnt	AES_BLKCNT associated and payload block counts	aes
+aes.wrfifo	AES_WRFIFO	aes
+aes.rdfifo	AES_RDFIFO	aes
+aes.iv	AES_IV	aes
+aes.mac	AES_MAC	aes
+aes.key.normal	AES key slots 0 to 3: normal key	aes
+aes.key.x	AES key slots 0 to 3: KEY_X	aes
+aes.key.y	AES key slots 0 to 3: KEY_Y	aes
+aes.key.schedule	Key scrambler and key schedule	aes
+aes.mode.ctr	AES-CTR mode	aes
+aes.mode.ccm	AES-CCM mode	aes
+aes.ndma	AES data through NDMA start modes 0Ah and 0Bh	aes
+aes.modcrypt	Modcrypt use of key slot 0	aes
+aes.emmc	eMMC sector encryption use of key slot 3	aes
+dsp.pdata	DSP_PDATA transfer data	dsp
+dsp.padr	DSP_PADR transfer address	dsp
+dsp.pcfg	DSP_PCFG configuration	dsp
+dsp.psts	DSP_PSTS status	dsp
+dsp.psem	DSP_PSEM ARM9 to DSP semaphore	dsp
+dsp.pmask	DSP_PMASK semaphore mask	dsp
+dsp.pclear	DSP_PCLEAR semaphore clear	dsp
+dsp.sem	DSP_SEM DSP to ARM9 semaphore data	dsp
+dsp.cmd	DSP_CMD0-2 command registers	dsp
+dsp.rep	DSP_REP0-2 reply registers	dsp
+dsp.mirror	DSP register mirrors at 4004340h	dsp
+dsp.memory.program	DSP program memory through WRAM-B	dsp
+dsp.memory.data	DSP data memory through WRAM-C	dsp
+dsp.cpu	TeakLite II CPU: registers, instruction set and operand encodings	dsp
+dsp.mmio.jam	Teak MMIO misc registers (JAM and GLUE)	dsp
+dsp.mmio.timer	Teak MMIO timers	dsp
+dsp.mmio.sio	Teak MMIO serial port	dsp
+dsp.mmio.ocem	Teak MMIO on-chip emulation module	dsp
+dsp.mmio.pmu	Teak MMIO PLL and power	dsp
+dsp.mmio.hpi	Teak MMIO host port interface (APBP)	dsp
+dsp.mmio.ahbm	Teak MMIO AHB bus master	dsp
+dsp.mmio.miu	Teak MMIO memory interface unit	dsp
+dsp.mmio.cru	Teak MMIO code replacement unit	dsp
+dsp.mmio.dma	Teak MMIO DMA	dsp
+dsp.mmio.icu	Teak MMIO interrupt control unit	dsp
+dsp.mmio.btdmp	Teak MMIO audio port (BTDMP)	dsp
+dsp.irq	DSP interrupt to the ARM9 in IE bit24	dsp
+dsp.reset	DSP reset and clock gating	dsp
+dsp.audio	DSP audio output to the mixer	dsp
+bios.swi.changed	Changed SWIs: IntrWait and VBlankIntrWait with the IE2 check bits, GetPitchTable	bios
+bios.swi.0x20	SWI 20h RSA_Init_crypto_heap	bios
+bios.swi.0x21	SWI 21h RSA_Decrypt	bios
+bios.swi.0x22	SWI 22h RSA_Decrypt_Unpad	bios
+bios.swi.0x23	SWI 23h RSA_Decrypt_Unpad_OpenPGP_SHA1	bios
+bios.swi.0x24	SWI 24h SHA1_Init	bios
+bios.swi.0x25	SWI 25h SHA1_Update	bios
+bios.swi.0x26	SWI 26h SHA1_Finish	bios
+bios.swi.0x27	SWI 27h SHA1_Init_Update_Finish	bios
+bios.swi.0x28	SWI 28h SHA1_Compare_20_Bytes	bios
+bios.swi.0x29	SWI 29h SHA1_Init_Update_Finish_Mess	bios
+bios.ram	BIOS RAM at 2FFxxxxh in place of 27FFxxxh	bios
+bios.rom.protect	64 KiB BIOS read protection	bios
+bios.ndsmode	Original NDS BIOS behaviour in NDS mode	bios
+bios.rom.dsi	DSi BIOS bytes readable by programs	bios
+bios.boot.error	Boot error register values	bios
+cartridge.hdr.extended	Extended header of 1000h bytes when the unit code has bit1 set	cartridge
+cartridge.hdr.unitcode	Unit code 012h: NDS, DSi-enhanced, DSi-exclusive	cartridge
+cartridge.hdr.flags	DSi flags at 01Ch: TWL-exclusive region, modcrypted, key select	cartridge
+cartridge.hdr.permitjump	Permit jump at 01Dh	cartridge
+cartridge.hdr.paramtable	ARM9 and ARM7 parameters table offsets at 088h and 08Ch	cartridge
+cartridge.hdr.ntrregion	NTR ROM region end and TWL ROM region start at 090h and 092h	cartridge
+cartridge.hdr.mbk15	Global MBK1 to MBK5 settings at 180h	cartridge
+cartridge.hdr.mbk68.arm9	Local MBK6 to MBK8 settings for the ARM9 at 194h	cartridge
+cartridge.hdr.mbk68.arm7	Local MBK6 to MBK8 settings for the ARM7 at 1A0h	cartridge
+cartridge.hdr.mbk9	Global MBK9 setting at 1ACh	cartridge
+cartridge.hdr.wramcnt	Global WRAMCNT setting at 1AFh	cartridge
+cartridge.hdr.region	Region flags at 1B0h	cartridge
+cartridge.hdr.access	Access control at 1B4h	cartridge
+cartridge.hdr.scfg	ARM7 SCFG_EXT7 setting at 1B8h	cartridge
+cartridge.hdr.flags2	Flags at 1BFh: TSC mode, EULA, custom icon, Wi-Fi icons, RSA	cartridge
+cartridge.hdr.arm9i	ARM9i ROM offset, RAM address and size at 1C0h-1CCh	cartridge
+cartridge.hdr.arm7i	ARM7i ROM offset, RAM address and size at 1D0h-1DCh	cartridge
+cartridge.hdr.sdlist	SD/MMC device list address at 1D4h	cartridge
+cartridge.hdr.digest	Digest NTR and TWL regions, sector and block hash tables at 1E0h-204h	cartridge
+cartridge.hdr.iconsize	Icon and title size at 208h	cartridge
+cartridge.hdr.shared2	Shared2 file sizes at 20Ch, 20Dh and 214h-217h	cartridge
+cartridge.hdr.eula	EULA version and use ratings at 20Eh and 20Fh	cartridge
+cartridge.hdr.totalsize	Total used ROM size including the DSi area at 210h	cartridge
+cartridge.hdr.arm9iparam	ARM9i and ARM7i parameters table offsets at 218h and 21Ch	cartridge
+cartridge.hdr.modcrypt	Modcrypt areas 1 and 2 at 220h-22Ch	cartridge
+cartridge.hdr.titleid	Title ID at 230h	cartridge
+cartridge.hdr.savesize	public.sav and private.sav sizes at 238h and 23Ch	cartridge
+cartridge.hdr.ratings	Parental control age ratings at 2F0h	cartridge
+cartridge.hdr.hmac	SHA1-HMAC hashes at 300h-3A0h	cartridge
+cartridge.hdr.rsa	RSA-SHA1 signature at F80h	cartridge
+cartridge.hdr.ntrarea	Changed ARM9 and ARM7 area limits in NDS mode	cartridge
+cartridge.twl.areas	ARM9i and ARM7i binaries loaded to their dedicated areas	cartridge
+cartridge.twl.relocate	Relocation to the general areas when the header differs	cartridge
+cartridge.twl.rom	TWL ROM area read through the cartridge	cartridge
+cartridge.modcrypt.decrypt	Modcrypt areas are AES-CTR encrypted in the ROM	cartridge
+cartridge.cmd.3d	Cartridge command 3Dh and the DSi secure area blocks	cartridge
+cartridge.cmd.3c	Cartridge command 3Ch NTR mode	cartridge
+cartridge.slot.power	Cart slot power and reset sequence	cartridge
+cartridge.slot.insert	Cart insert sensor and eject IRQ	cartridge
+cartridge.slot.second	Second cart slot from the prototype hardware	cartridge
+cartridge.icon.anim	DSi animated icon: bitmaps, palettes and sequence at 1240h	cartridge
+cartridge.icon.version	Icon and title version 0103h with its CRC at 0008h	cartridge
+cartridge.mbk.apply	MBK and SCFG settings applied from the header at boot	cartridge
+cartridge.access.apply	Access control bits applied to the title's permissions	cartridge
+cartridge.rsa.whitelist	NDS titles whitelist and RSA checks	cartridge
+dsiware.srl	SRL .app file: an NDS image with the DSi header	dsiware
+dsiware.tmd	Title metadata (TMD)	dsiware
+dsiware.ticket	Ticket	dsiware
+dsiware.tad	TAD container for SD card exports	dsiware
+dsiware.nand.layout	NAND title layout: title/<id>/content, data	dsiware
+dsiware.nand.titlelist	Installed title list and title ID types	dsiware
+dsiware.save.public	public.sav save file	dsiware
+dsiware.save.private	private.sav save file	dsiware
+dsiware.save.banner	banner.sav custom icon	dsiware
+dsiware.shared2	shared2 files on the SD card	dsiware
+dsiware.import	Importing a decrypted SRL as a launchable title	dsiware
+dsiware.system	System titles: launcher, settings, camera, sound	dsiware
+dsiware.firmware	Firmware files and system settings in NAND	dsiware
+dsiware.warmboot	Autoload on warmboot	dsiware
+modes.ds	DS mode: NDS BIOS, NDS memory map and the new hardware disabled	modes
+modes.dsi	DSi mode: the new hardware enabled	modes
+modes.enhanced	DSi-enhanced titles (unit code 2) run in either mode	modes
+modes.exclusive	DSi-exclusive titles (unit code 3) need DSi mode	modes
+modes.select	Mode chosen from the header and the user's choice	modes
+modes.switch	Mode switch through the BIOS and boot flow	modes
+modes.dsmode.visible	Registers visible in DS mode: SNDEXCNT, GPIO data in	modes
+modes.dsmode.powerbutton	Power button resets to the menu in DS mode	modes
+modes.ram.restrict	2.75 MiB area restrictions in DS mode	modes
+modes.gba.absent	GBA slot reads as no cartridge	modes
