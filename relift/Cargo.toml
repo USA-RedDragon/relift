@@ -103,6 +103,7 @@ relift-testguest = { workspace = true }
 relift-cpu-arm32-analyze = { workspace = true }
 relift-gpu-pica = { workspace = true }
 relift-cpu-ppc = { workspace = true }
+relift-cpu-s1c88 = { workspace = true }
 relift-cpu-f8 = { workspace = true }
 relift-cpu-m68k = { workspace = true }
 relift-cpu-mcs48 = { workspace = true }

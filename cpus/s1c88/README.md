@@ -118,3 +118,13 @@ accepts a difference from MAME only in the fields its entry names.
 
 MAME's interrupt entry charges a guessed 28 clocks; the model takes the 8
 bus cycles of the manual's exception sequence.
+
+## The runtime layer
+
+The per-CPU runtime layer is `runtime/cpus/s1c88`: the context of
+`relift/s1c88/abi.h` (one field per register slot, the flags in `sc`), the
+interrupt acceptance by priority level, `HALT` and `SLP`, and the bus
+device. `relift/tests/s1c88_emit.rs` runs every template as emitted C
+against the IR interpreter:
+
+    cargo test -p relift --test s1c88_emit -- --nocapture

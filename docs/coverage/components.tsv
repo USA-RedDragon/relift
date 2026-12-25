@@ -259,6 +259,7 @@ runtime/cpus/r3000a	ps1	R3000A and GTE instructions
 runtime/cpus/r5900	ps2	R5900 instructions	
 runtime/cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
 runtime/cpus/rsp	n64	RSP instructions	
+runtime/cpus/s1c88	-		the Epson S1C88 CPU layer, not yet used by a guest; it moves to the Pokemon Mini guest's CPU area when it lands
 runtime/cpus/sh	saturn	Master SH-2 instructions	
 runtime/cpus/sh	saturn	Slave SH-2 instructions	
 runtime/cpus/sm83	gb	SM83 opcodes	
