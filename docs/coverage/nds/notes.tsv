@@ -26,3 +26,5 @@ dsi	n/a	cartridge.slot.second	prototype relic: no 2nd slot
 dsi	n/a	i2c.bptwl.fwupdate	chip firmware updater for the factory, not a program feature
 dsi	n/a	cartridge.modcrypt.decrypt	relift reads decrypted images only: modcrypt is already removed
 dsi	n/a	cartridge.rsa.whitelist	licensing checks of the console: relift runs the image as given
+dsi	partial	ndma.gcnt.cycles	round robin cycle selection is modeled as a pause of 1<<(n-1) bus cycles after each block, a reading GBATEK does not state; not yet checked against a DSi or an oracle, difference unmeasured
+dsi	partial	ndma.block.timing	block and interval timing are charged to the NDMA but a running block does not stall the CPUs on the bus; not yet checked against a DSi or an oracle, difference unmeasured
