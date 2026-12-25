@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`28`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`31`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2494,6 +2494,11 @@ is not in.
   its banked registers, SPC, SSR, SGR, the FPU registers and FPSCR follow
   the SH-2 fields in `relift/sh/abi.h`, and a `variant` byte takes the
   reserved byte at offset 69. Every SH-2 offset is unchanged.
+- Version 31 lets one program link several CPU layers: each layer's hooks
+  (dispatch miss, exception and interrupt entry) are under that layer's own
+  symbols, and the core keeps a table per CPU descriptor (`rl_core_add_cpu`,
+  `rl_thread_alloc_cpu`, `rl_cpu_table_build`). No context field moves.
+  Versions 29 and 30 are held for the 68008 and the 68EC020/020/030.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.
