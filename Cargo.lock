@@ -3717,6 +3717,7 @@ version = "0.0.0"
 dependencies = [
  "relift-analyze",
  "relift-cache",
+ "relift-cpu-arm32",
  "relift-cpu-arm64",
  "relift-cpu-ppc",
  "relift-cpu-x86",

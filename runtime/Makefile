@@ -364,7 +364,7 @@ GBX_HDRS := $(SM83_HDRS) $(wildcard guests/gb/*.h guests/gb/exact/*.h guests/gb/
 GBAR_INC := $(ARM32_INC) -Iguests/gba -Iguests/gba/run -Iguests/gba/run/include
 GBAR_SRCS := $(wildcard guests/gba/run/*.c)
 GBAR_HDRS := $(ARM32_HDRS) $(GBA_HDRS) $(wildcard guests/gba/run/*.h guests/gba/run/include/relift/gba/*.h)
-LINUX_COMMON_SRCS := $(filter-out guests/linux/arch_arm64.c guests/linux/arch_i386.c guests/linux/vdso_i386.c guests/linux/arch_x64.c guests/linux/vdso_x64.c guests/linux/arch_ppc.c,$(wildcard guests/linux/*.c))
+LINUX_COMMON_SRCS := $(filter-out guests/linux/arch_arm64.c guests/linux/arch_i386.c guests/linux/vdso_i386.c guests/linux/arch_x64.c guests/linux/vdso_x64.c guests/linux/arch_ppc.c guests/linux/arch_arm.c,$(wildcard guests/linux/*.c))
 LINUX_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_arm64.c
 LINUX_HDRS := $(ARM64_HDRS) $(wildcard guests/linux/*.h)
 LINUX_I386_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_i386.c guests/linux/vdso_i386.c $(X86_SRCS)
@@ -378,6 +378,9 @@ LINUX_X64_TEST_SRCS := $(wildcard guests/linux/tests/x64/*.c)
 LINUX_PPC_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_ppc.c $(PPC_SRCS)
 LINUX_PPC_INC := $(PPC_INC) -Iguests/linux
 LINUX_PPC_TEST_SRCS := $(wildcard guests/linux/tests/ppc/*.c)
+LINUX_ARM_SRCS := $(LINUX_COMMON_SRCS) guests/linux/arch_arm.c $(ARM32_SRCS)
+LINUX_ARM_INC := $(ARM32_INC) -Iguests/linux
+LINUX_ARM_TEST_SRCS := $(wildcard guests/linux/tests/arm/*.c)
 LINUX_I386_TEST_SRCS := $(wildcard guests/linux/tests/i386/*.c) guests/linux/thunks/tg.c guests/linux/thunks/gen/z/tg_z.c
 SMS_SRCS := $(wildcard guests/sms/*.c) third_party/emu2149/emu2149.c
 NEOGEO_SRCS := $(wildcard guests/neogeo/*.c)
@@ -611,6 +614,9 @@ LINUX_X64_TEST_OBJS := $(call x64obj,$(LINUX_X64_TEST_SRCS))
 ppcobj = $(patsubst %.c,$(BUILD)/obj-ppc/%.o,$(1))
 LINUX_PPC_OBJS := $(call ppcobj,$(LINUX_PPC_SRCS))
 LINUX_PPC_TEST_OBJS := $(call ppcobj,$(LINUX_PPC_TEST_SRCS))
+armlxobj = $(patsubst %.c,$(BUILD)/obj-armlx/%.o,$(1))
+LINUX_ARM_OBJS := $(call armlxobj,$(LINUX_ARM_SRCS))
+LINUX_ARM_TEST_OBJS := $(call armlxobj,$(LINUX_ARM_TEST_SRCS))
 macx64obj = $(patsubst %.c,$(BUILD)/obj-macx64/%.o,$(1))
 MACOS_X64_OBJS := $(call macx64obj,$(MACOS_X64_SRCS))
 MACOS_X64_TEST_OBJS := $(call macx64obj,$(MACOS_X64_TEST_SRCS))
@@ -871,6 +877,7 @@ MACOS_TESTS := $(BUILD)/macos_tests
 LINUX_I386_TESTS := $(if $(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),$(BUILD)/linux_i386_tests)
 LINUX_X64_TESTS := $(BUILD)/linux_x64_tests
 LINUX_PPC_TESTS := $(BUILD)/linux_ppc_tests
+LINUX_ARM_TESTS := $(BUILD)/linux_arm_tests
 MACOS_X64_TESTS := $(BUILD)/macos_x64_tests
 SMS_TESTS := $(BUILD)/sms_tests
 GC_TESTS := $(BUILD)/gc_tests
@@ -895,7 +902,7 @@ NDS_TESTS := $(BUILD)/nds_tests
 CTR_TESTS := $(BUILD)/3ds_tests
 VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
-TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(SMS_AY_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NGP_TESTS) $(NGP_T6W28_SCRIPT) $(NGP_KGE_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(VK_PRESENT)
+TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(SMS_AY_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NGP_TESTS) $(NGP_T6W28_SCRIPT) $(NGP_KGE_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(VK_PRESENT)
 TESTS += $(TLCS900H_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
@@ -1490,6 +1497,10 @@ $(LINUX_PPC_OBJS) $(LINUX_PPC_TEST_OBJS): $(BUILD)/obj-ppc/%.o: %.c $(wildcard g
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_PPC_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 
+$(LINUX_ARM_OBJS) $(LINUX_ARM_TEST_OBJS): $(BUILD)/obj-armlx/%.o: %.c $(wildcard guests/linux/*.h) $(ARM32_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(LINUX_ARM_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(LINUX_X64_OBJS) $(LINUX_X64_TEST_OBJS): $(BUILD)/obj-x64/%.o: %.c $(wildcard guests/linux/*.h) $(X64_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(LINUX_X64_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -2027,6 +2038,7 @@ test-linux-i386-gpu: $(BUILD)/linux_i386_gpu_tests
 
 $(LINUX_X64_TESTS): $(LINUX_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_X64_OBJS)
 $(LINUX_PPC_TESTS): $(LINUX_PPC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_PPC_OBJS)
+$(LINUX_ARM_TESTS): $(LINUX_ARM_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(LINUX_ARM_OBJS)
 $(MACOS_X64_TESTS): $(MACOS_X64_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MACOS_X64_OBJS)
 $(SMS_TESTS): $(SMS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(Z80_OBJS) $(SMS_OBJS) $(SMSR_OBJS)
 $(SMS_PSG_SCRIPT): $(BUILD)/obj/guests/sms/tests/tool/psg_script.o $(SMS_OBJS)
@@ -2180,8 +2192,8 @@ ifeq ($(and $(findstring linux,$(MACHINE)),$(if $(ANDROID),,1)),1)
 test: test-media
 endif
 
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(NEOGEO_TESTS) $(NGP_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
-TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(NEOGEO_TESTS) $(NGP_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
+TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 TEST_RUN += $(TLCS900H_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
@@ -2671,7 +2683,7 @@ WASI_LINUX_OBJS := $(patsubst %.c,$(WASI_LINUX_BUILD)/%.o,$(WASI_LINUX_SRCS))
 WASI_LINUX_FLAGS := -target wasm32-wasi -mcpu=generic -mtail-call -std=c11 -O2 $(WARN) \
 	-D_GNU_SOURCE -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS \
 	-Icore/include -Icore -Icpus/arm64/include -Icpus/arm64 -Icpus/x64/include -Icpus/x64 -Icpus/x86/include -Icpus/x86 \
-	-Icpus/ppc/include -Icpus/ppc -Iguests/linux
+	-Icpus/ppc/include -Icpus/ppc -Icpus/arm32/include -Icpus/arm32 -Iguests/linux
 
 $(WASI_LINUX_OBJS): $(WASI_LINUX_BUILD)/%.o: %.c $(wildcard guests/linux/*.h)
 	@mkdir -p $(dir $@)

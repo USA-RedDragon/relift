@@ -303,6 +303,63 @@ fn fde_pads(img: &[u8], at: usize, data_base: usize, base: u64, fmt: Format) -> 
         .collect()
 }
 
+/// A prel31 word at image offset `at`: the image offset it points to.
+fn prel31(img: &[u8], at: usize) -> Option<usize> {
+    let w = u32::from_le_bytes(img.get(at..at + 4)?.try_into().ok()?);
+    let off = ((w << 1) as i32) >> 1;
+    at.checked_add_signed(off as isize)
+}
+
+/// The function starts and landing pads of a 32-bit Arm EHABI index table
+/// (`.ARM.exidx`) at image offset `start` and `size` bytes, in an image
+/// based at `base`. Each entry is a prel31 function start and either an
+/// inline unwind word (bit 31 set), `EXIDX_CANTUNWIND` (1), or a prel31
+/// reference to its `.ARM.extab` entry. An entry of the generic model
+/// (bit 31 clear: a prel31 personality routine) holds the unwind opcode
+/// words after it, their count in the top byte of the first, and then the
+/// routine's data: for `__gxx_personality_v0` the LSDA, in the
+/// `.gcc_except_table` format.
+pub fn arm_exidx(img: &[u8], start: usize, size: usize, base: u64) -> (Vec<u64>, Vec<LandingPad>) {
+    let mut fns = Vec::new();
+    let mut pads = Vec::new();
+    let le = Format {
+        image_base: base,
+        big_endian: false,
+        address_bytes: 4,
+    };
+    let word = |at: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(img.get(at..at + 4)?.try_into().ok()?))
+    };
+    for e in (start..start.saturating_add(size)).step_by(8) {
+        let (Some(f), Some(w)) = (prel31(img, e), word(e + 4)) else {
+            break;
+        };
+        fns.push(base.wrapping_add(f as u64));
+        if w == 1 || w & 0x8000_0000 != 0 {
+            continue;
+        }
+        let Some(tab) = prel31(img, e + 4) else {
+            continue;
+        };
+        let Some(first) = word(tab) else { continue };
+        if first & 0x8000_0000 != 0 {
+            continue;
+        }
+        let Some(ops) = word(tab + 4) else { continue };
+        let lsda = tab + 8 + 4 * (ops >> 24) as usize;
+        if let Some(sites) = call_sites(img, lsda, f as u64, 0, le) {
+            pads.extend(sites.into_iter().map(|(site, len, pad)| LandingPad {
+                site: base.wrapping_add(site),
+                len,
+                addr: base.wrapping_add(pad),
+            }));
+        }
+    }
+    pads.sort();
+    pads.dedup();
+    (fns, pads)
+}
+
 /// The call sites of the LSDA at image offset `lsda` of a function that
 /// starts at `start`, as `(site, length, pad)` with sites and pads from
 /// `start` (or the LSDA's own landing-pad base); `None` when the table is
@@ -588,6 +645,33 @@ mod tests {
         assert!(
             landing_pads(&t, 0, u64::from(base), BE32).is_empty(),
             "taken as an offset it misses"
+        );
+    }
+
+    #[test]
+    fn arm_exidx_gives_function_starts_and_the_extab_lsda_pads() {
+        let mut img = vec![0u8; 0x80];
+        let put = |img: &mut Vec<u8>, at: usize, w: u32| {
+            img[at..at + 4].copy_from_slice(&w.to_le_bytes())
+        };
+        let rel = |from: usize, to: usize| ((to as i64 - from as i64) as u32) & 0x7fff_ffff;
+        put(&mut img, 0x00, rel(0x00, 0x40));
+        put(&mut img, 0x04, 1);
+        put(&mut img, 0x08, rel(0x08, 0x50));
+        put(&mut img, 0x0c, rel(0x0c, 0x20));
+        put(&mut img, 0x20, rel(0x20, 0x60));
+        put(&mut img, 0x24, 0x0184_b0b0);
+        put(&mut img, 0x28, 0xb0b0_b0b0);
+        img[0x2c..0x34].copy_from_slice(&[0xff, 0xff, 0x01, 0x04, 0x04, 0x08, 0x10, 0x00]);
+        let (fns, pads) = arm_exidx(&img, 0, 16, 0x1_0000);
+        assert_eq!(fns, vec![0x1_0040, 0x1_0050]);
+        assert_eq!(
+            pads,
+            vec![LandingPad {
+                site: 0x1_0054,
+                len: 8,
+                addr: 0x1_0060
+            }]
         );
     }
 

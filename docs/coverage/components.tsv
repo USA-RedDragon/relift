@@ -5,6 +5,7 @@ path	guest	area	why
 cpus/arm32	gba	ARMv4T instructions	
 cpus/arm32	nds	ARMv5TE instructions	
 cpus/arm32	3ds	ARMv6K instructions	
+cpus/arm32	linux	ARMv6K instructions	
 cpus/arm32	3do	ARM60 (ARMv3) instructions	
 cpus/arm64	linux	A64 encodings (Cortex-A57)	
 cpus/arm64	macos	A64 encodings (Apple M2)	
@@ -178,6 +179,7 @@ guests/ios/guest	-		the closure resolver: it lifts and runs nothing yet, so no s
 guests/intv/formats	intv	Cartridge image	
 guests/intv/tools	-		command line tool over the formats crate
 guests/linux/guest	linux	A64 encodings (Cortex-A57)	
+guests/linux/guest	linux	ARMv6K instructions	
 guests/linux/guest	linux	PowerPC 750 instructions	
 guests/linux/guest	linux	x86 opcodes	
 guests/linux/guest	linux	x86-64 opcodes	
@@ -303,6 +305,7 @@ runtime/cpus/allegrex	psp	Allegrex instructions
 runtime/cpus/arm32	gba	ARMv4T instructions	
 runtime/cpus/arm32	nds	ARMv5TE instructions	
 runtime/cpus/arm32	3ds	ARMv6K instructions	
+runtime/cpus/arm32	linux	ARMv6K instructions	
 runtime/cpus/arm64	linux	A64 encodings (Cortex-A57)	
 runtime/cpus/arm64	macos	A64 encodings (Apple M2)	
 runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)	
@@ -389,6 +392,7 @@ runtime/guests/gc	gc	Input: SI controllers
 runtime/guests/gc	gc	Registers: Hollywood, MI, PI, EXI, DI	
 runtime/guests/gc	gc	Wii IOS and IPC	
 runtime/guests/linux	linux	arm64 syscalls	
+runtime/guests/linux	linux	Arm EABI syscalls	
 runtime/guests/linux	linux	i386 syscalls	
 runtime/guests/linux	linux	x86-64 syscalls	
 runtime/guests/macos	macos	BSD syscalls	

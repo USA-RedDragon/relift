@@ -82,6 +82,7 @@ const LINUX_LAYERS: Layers = Layers {
         "guests/linux/arch_x64.c",
         "guests/linux/vdso_x64.c",
         "guests/linux/arch_ppc.c",
+        "guests/linux/arch_arm.c",
     ],
     ..Layers::BASE
 };
@@ -118,6 +119,7 @@ const LINUX_LAYERS_I386: Layers = Layers {
         "guests/linux/arch_x64.c",
         "guests/linux/vdso_x64.c",
         "guests/linux/arch_ppc.c",
+        "guests/linux/arch_arm.c",
     ],
     ..Layers::BASE
 };
@@ -141,6 +143,7 @@ const LINUX_LAYERS_X64: Layers = Layers {
         "guests/linux/arch_i386.c",
         "guests/linux/vdso_i386.c",
         "guests/linux/arch_ppc.c",
+        "guests/linux/arch_arm.c",
     ],
     ..Layers::BASE
 };
@@ -165,6 +168,35 @@ const LINUX_LAYERS_PPC: Layers = Layers {
         "guests/linux/vdso_i386.c",
         "guests/linux/arch_x64.c",
         "guests/linux/vdso_x64.c",
+        "guests/linux/arch_arm.c",
+    ],
+    ..Layers::BASE
+};
+
+/// The runtime directories a 32-bit Arm EABI program compiles.
+const LAYERS_ARM: [&str; 3] = ["core", "cpus/arm32", "guests/linux"];
+
+const LINUX_LAYERS_ARM: Layers = Layers {
+    dirs: &LAYERS_ARM,
+    lifted_inc: &["core/include", "cpus/arm32/include", "guests/linux"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/arm32/include",
+        "cpus/arm32",
+        "guests/linux",
+    ],
+    lifted_opt: LIFTED_OPT,
+    cache: "linux-runtime-arm",
+    cx16: false,
+    share_lifted: true,
+    skip: &[
+        "guests/linux/arch_arm64.c",
+        "guests/linux/arch_i386.c",
+        "guests/linux/vdso_i386.c",
+        "guests/linux/arch_x64.c",
+        "guests/linux/vdso_x64.c",
+        "guests/linux/arch_ppc.c",
     ],
     ..Layers::BASE
 };
@@ -176,6 +208,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
         relift_linux::cpu::Arch::I386 => &LINUX_LAYERS_I386,
         relift_linux::cpu::Arch::X64 => &LINUX_LAYERS_X64,
         relift_linux::cpu::Arch::Ppc => &LINUX_LAYERS_PPC,
+        relift_linux::cpu::Arch::Arm => &LINUX_LAYERS_ARM,
     }
 }
 
@@ -187,7 +220,7 @@ fn layers_of(arch: relift_linux::cpu::Arch) -> &'static Layers {
 #[must_use]
 pub fn reservation(machine: Machine) -> u64 {
     match machine {
-        Machine::X86 | Machine::Ppc => 1 << 32,
+        Machine::X86 | Machine::Ppc | Machine::Arm => 1 << 32,
         Machine::Aarch64 | Machine::X86_64 | Machine::Ppc64 | Machine::Other(_) => 1 << 36,
     }
 }
@@ -204,7 +237,7 @@ pub fn is_executable(path: &Path) -> bool {
             && elf::parse(&b).is_ok_and(|o| {
                 matches!(
                     o.machine,
-                    Machine::Aarch64 | Machine::X86 | Machine::X86_64 | Machine::Ppc
+                    Machine::Aarch64 | Machine::X86 | Machine::X86_64 | Machine::Ppc | Machine::Arm
                 )
             })
     })
@@ -812,7 +845,7 @@ fn thunk_sources(
         relift_linux::cpu::Arch::I386 => None,
         relift_linux::cpu::Arch::X64 => Some(("x86_64", "arch_x64.c")),
         relift_linux::cpu::Arch::Aarch64 => Some(("aarch64", "arch_a64.c")),
-        relift_linux::cpu::Arch::Ppc => return Vec::new(),
+        relift_linux::cpu::Arch::Ppc | relift_linux::cpu::Arch::Arm => return Vec::new(),
     };
     if let Some((dir, arch_c)) = lp64 {
         let core = rt.join("gpuapi/lp64");
@@ -1350,6 +1383,13 @@ pub fn build(
                     (&cdir, &emit),
                     ui,
                 )?,
+                relift_linux::cpu::Arch::Arm => emit_cold(
+                    &relift_linux::arm::ArmLinux::for_object(&placed[0].object)?,
+                    &placed[i],
+                    (i, lifted),
+                    (&cdir, &emit),
+                    ui,
+                )?,
             };
             files.extend(made.files);
             units.push(made.unit);
@@ -1445,7 +1485,9 @@ pub fn build(
             relift_rtcode::glue::c_glue(&relift_cpu_x86::X86, &interpret),
             "x86",
         )),
-        relift_linux::cpu::Arch::X64 | relift_linux::cpu::Arch::Ppc => None,
+        relift_linux::cpu::Arch::X64
+        | relift_linux::cpu::Arch::Ppc
+        | relift_linux::cpu::Arch::Arm => None,
     };
     let mut libs = Vec::new();
     if let Some((text, feature)) = engine {

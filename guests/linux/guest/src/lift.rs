@@ -487,6 +487,61 @@ impl Target for relift_cpu_ppc::Ppc {
     }
 }
 
+/// `__NR_clone` on 32-bit Arm EABI.
+const ARM_NR_CLONE: u128 = 120;
+
+/// `__NR_mmap2` and `__NR_mprotect` on 32-bit Arm EABI.
+const ARM_NR_MAP: [u128; 2] = [192, 125];
+
+/// The `svc` traps of the Arm code of `f` with the constants r7 and `arg`
+/// hold before them.
+fn arm_syscalls_in(
+    f: &relift_analyze::Function,
+    arg: relift_ir::Reg,
+) -> Vec<(u64, Option<u128>, Option<u128>)> {
+    use relift_cpu_arm32::regs::r;
+    let mut out = Vec::new();
+    for (&pc, i) in &f.insts {
+        let Insn::Lifted(b) = i else { continue };
+        if let Flow::Trap(next) = b.exit.flow
+            && u64::from(next) == pc + 4
+        {
+            out.push((
+                pc,
+                constant_before(f, pc, r(7)),
+                constant_before(f, pc, arg),
+            ));
+        }
+    }
+    out
+}
+
+impl Target for crate::arm::ArmLinux {
+    fn clone_continuations_in(&self, f: &relift_analyze::Function) -> Vec<u64> {
+        arm_syscalls_in(f, relift_cpu_arm32::regs::r(7))
+            .into_iter()
+            .filter(|&(_, nr, _)| nr == Some(ARM_NR_CLONE))
+            .map(|(pc, _, _)| pc + 4)
+            .collect()
+    }
+
+    fn maps_executable_in(&self, f: &relift_analyze::Function) -> Option<u64> {
+        arm_syscalls_in(f, relift_cpu_arm32::regs::r(2))
+            .into_iter()
+            .find(|&(_, nr, prot)| {
+                nr.is_some_and(|n| ARM_NR_MAP.contains(&n))
+                    && prot.is_some_and(|p| p & PROT_EXEC != 0)
+            })
+            .map(|(pc, _, _)| pc)
+    }
+
+    fn raw(&self, module: &relift_guest::Module, pc: u64) -> u64 {
+        module.bytes_at(pc).and_then(|b| b.get(..4)).map_or(0, |w| {
+            u64::from(u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        })
+    }
+}
+
 /// What [`mode_reason`] needs of one function, read from its lifted code:
 /// its first trap that maps executable memory, and its stack pointer writes
 /// ([`relift_analyze::stack::function_writes`]).
@@ -772,6 +827,10 @@ fn lift_arch(
             lift_with_progress(&relift_cpu_x86::X64, placed, from, image_id, emit, sink, on)
         }
         Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
+        Arch::Arm => {
+            let fe = crate::arm::ArmLinux::for_object(&placed[0].object)?;
+            lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
+        }
     }
 }
 

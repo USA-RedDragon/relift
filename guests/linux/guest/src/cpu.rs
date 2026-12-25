@@ -90,6 +90,9 @@ pub enum Arch {
     /// 32-bit big-endian PowerPC, the kernel's `ppc` ABI (`sc`), lifted
     /// for the 750 (the CPU `qemu-ppc` models by default).
     Ppc,
+    /// 32-bit little-endian Arm, the kernel's EABI (`svc #0`), lifted for
+    /// the ARMv6K ARM11 MPCore in ARM state with VFPv2.
+    Arm,
 }
 
 impl Arch {
@@ -100,6 +103,7 @@ impl Arch {
             relift_objfile::Machine::X86 => Some(Arch::I386),
             relift_objfile::Machine::X86_64 => Some(Arch::X64),
             relift_objfile::Machine::Ppc => Some(Arch::Ppc),
+            relift_objfile::Machine::Arm => Some(Arch::Arm),
             _ => None,
         }
     }
@@ -111,6 +115,7 @@ impl Arch {
             Arch::I386 => relift_objfile::Machine::X86,
             Arch::X64 => relift_objfile::Machine::X86_64,
             Arch::Ppc => relift_objfile::Machine::Ppc,
+            Arch::Arm => relift_objfile::Machine::Arm,
         }
     }
 
@@ -121,6 +126,7 @@ impl Arch {
             Arch::I386 => "i386",
             Arch::X64 => "x86_64",
             Arch::Ppc => "ppc",
+            Arch::Arm => "arm",
         }
     }
 
@@ -133,6 +139,7 @@ impl Arch {
             Arch::I386 => 0x5655_5000,
             Arch::X64 => 0x4000_0000,
             Arch::Ppc => 0x0040_0000,
+            Arch::Arm => 0x0040_0000,
         }
     }
 
@@ -144,6 +151,7 @@ impl Arch {
             Arch::I386 => 0xc000_0000,
             Arch::X64 => 1 << 36,
             Arch::Ppc => 0xc000_0000,
+            Arch::Arm => 0xbf00_0000,
         }
     }
 
@@ -155,6 +163,7 @@ impl Arch {
             Arch::I386 => I386_CPUID_EDX,
             Arch::X64 => X64_CPUID_EDX,
             Arch::Ppc => PPC_HWCAP_750,
+            Arch::Arm => ARM_HWCAP_V6K,
         }
     }
 }
@@ -184,6 +193,11 @@ pub const I386_CPUID_EDX: u64 = (1 << 0)
 /// `AT_HWCAP` of a 750: `PPC_FEATURE_32`, `PPC_FEATURE_HAS_FPU` and
 /// `PPC_FEATURE_HAS_MMU` (the kernel's `cputable.c` entry for the 750).
 pub const PPC_HWCAP_750: u64 = 0x8C00_0000;
+
+/// `AT_HWCAP` of the ARMv6K MPCore: `HWCAP_SWP`, `HALF`, `THUMB`,
+/// `FAST_MULT`, `VFP`, `EDSP` and `TLS` (the TPIDRURO register, which musl
+/// and glibc read the thread pointer from).
+pub const ARM_HWCAP_V6K: u64 = 0x80d7;
 
 /// `CPUID.1:EDX` of the x86-64 CPU, which is what `AT_HWCAP` carries there:
 /// the same feature bits as the i386 CPU (x86-64 requires FPU, TSC, MSR,
@@ -301,7 +315,7 @@ mod tests {
     #[test]
     fn an_architecture_maps_to_its_machine_and_back() {
         use relift_objfile::Machine;
-        for a in [Arch::Aarch64, Arch::I386, Arch::X64, Arch::Ppc] {
+        for a in [Arch::Aarch64, Arch::I386, Arch::X64, Arch::Ppc, Arch::Arm] {
             assert_eq!(Arch::of(a.machine()), Some(a));
         }
         assert_eq!(Arch::of(Machine::Other(8)), None);

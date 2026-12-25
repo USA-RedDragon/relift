@@ -2337,6 +2337,7 @@ const CHARTERS: &[Charter] = &[
         why: "the Linux guest: a static aarch64 ELF program lifted and emitted as one unit, over the ELF reader, the ARM64 frontend, discovery and the C emitter",
         normal: &[
             "relift-analyze",
+            "relift-cpu-arm32",
             "relift-cpu-arm64",
             "relift-cpu-ppc",
             "relift-cpu-x86",
@@ -3983,7 +3984,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("library.rs", 13),
     ("library/generate.rs", 8),
     ("library/process.rs", 1),
-    ("linux.rs", 50),
+    ("linux.rs", 55),
     ("macapp.rs", 10),
     ("macos.rs", 7),
     ("main.rs", 8),

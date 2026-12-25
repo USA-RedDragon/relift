@@ -87,6 +87,16 @@ through the loader of `<root>`, a musl 1.2.6 built with zig, and writes
 where a `.dyn` prints something else. `check.sh` with the same `TARGET`
 compares against those and never runs qemu.
 
+`TARGET=arm-linux-musleabi sh build.sh <out-dir>` builds the C and C++
+programs for 32-bit Arm EABI soft-float (armel) with `-mcpu=mpcore -marm`,
+the ARMv6K ARM11 MPCore the lifter targets: a `.static` and the `pie`
+variants. `sh record_arm.sh <out-dir>` runs each build once under
+`qemu-arm -cpu arm11mpcore` and writes `expected.arm.stdout` and
+`expected.arm.exit`; `check.sh` with the same `TARGET` compares against those
+and never runs qemu. The recorded files came from qemu-arm 11.1.2 (the
+unmodified distribution binary) on the build host `downstairs`, over builds
+made with zig 0.17.1.
+
 A `ppc_no_dyn` file keeps a program out of the `.dyn` builds, with the
 reason in it:
 

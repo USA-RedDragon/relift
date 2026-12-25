@@ -57,6 +57,8 @@ pub enum Machine {
     Ppc,
     /// 64-bit PowerPC, big-endian.
     Ppc64,
+    /// 32-bit Arm (A32 and T32), little-endian.
+    Arm,
     /// Another machine, by its format's code.
     Other(u32),
 }
@@ -419,6 +421,12 @@ pub struct Object {
     /// Whether the file's `NT_GNU_PROPERTY_TYPE_0` note asks for branch target identification
     /// (`GNU_PROPERTY_AARCH64_FEATURE_1_BTI` in the `AND` property): every executable page of it is a guarded page.
     pub bti: bool,
+    /// The ELF header's `e_flags` (0 for Mach-O): on 32-bit Arm the EABI
+    /// version and the float ABI.
+    pub flags: u32,
+    /// 32-bit Arm: `Tag_CPU_arch` of the file's `.ARM.attributes` (the
+    /// architecture the code is built for), `None` without one.
+    pub arm_cpu_arch: Option<u8>,
 }
 
 /// The loaded bytes of an object in one block, from its lowest address.

@@ -19,6 +19,9 @@ static bool x64(void) { return strcmp(lx_arch_name, "x86_64") == 0; }
 /** @brief Whether the guest is 32-bit PowerPC, whose struct stat64 aligns its 64-bit fields (104 bytes). */
 static bool ppc32(void) { return strcmp(lx_arch_name, "ppc") == 0; }
 
+/** @brief Whether the guest is 32-bit Arm EABI, whose struct stat64 aligns st_size to 8 (104 bytes). */
+static bool arm32(void) { return strcmp(lx_arch_name, "arm") == 0; }
+
 /** @brief Whether the guest's struct epoll_event is packed (12 bytes): i386 and x86-64 only. */
 static bool packed_epoll(void) { return x64() || strcmp(lx_arch_name, "i386") == 0; }
 
@@ -262,6 +265,32 @@ static void pack_stat64(uint8_t *o, const l_stat *st)
 #define STAT64_I386 "q4b5wq4bqwq6wq"
 /** @brief The field layout of 32-bit PowerPC's struct stat64 (pack_stat64_ppc), 104 bytes. */
 #define STAT64_PPC "2q4wqh6bqw4bq6w2w"
+/** @brief The field layout of 32-bit Arm EABI's struct stat64 (pack_stat64_arm), 104 bytes. */
+#define STAT64_ARM "q4bw4wq8bqw4bq6wq"
+
+/** @brief struct stat64 of 32-bit Arm EABI (asm/stat.h), 104 bytes. */
+static void pack_stat64_arm(uint8_t *o, const l_stat *st)
+{
+    memset(o, 0, 104);
+    uint32_t u = (uint32_t)st->st_ino;
+    uint64_t q;
+    memcpy(o + 0, &st->st_dev, 8);
+    memcpy(o + 12, &u, 4);
+    memcpy(o + 16, &st->st_mode, 4);
+    memcpy(o + 20, &st->st_nlink, 4);
+    memcpy(o + 24, &st->st_uid, 4);
+    memcpy(o + 28, &st->st_gid, 4);
+    q = st->st_rdev;
+    memcpy(o + 32, &q, 8);
+    memcpy(o + 48, &st->st_size, 8);
+    u = (uint32_t)st->st_blksize;
+    memcpy(o + 56, &u, 4);
+    memcpy(o + 64, &st->st_blocks, 8);
+    int32_t t[6] = { (int32_t)st->st_atime_sec, (int32_t)st->st_atime_ns, (int32_t)st->st_mtime_sec,
+                     (int32_t)st->st_mtime_ns,  (int32_t)st->st_ctime_sec, (int32_t)st->st_ctime_ns };
+    memcpy(o + 72, t, 24);
+    memcpy(o + 96, &st->st_ino, 8);
+}
 
 /** @brief struct stat64 of 32-bit PowerPC (asm/stat.h), 104 bytes. */
 static void pack_stat64_ppc(uint8_t *o, const l_stat *st)
@@ -299,6 +328,11 @@ bool lx_put_stat(uint64_t addr, const l_stat *st)
         uint8_t p[104];
         pack_stat64_ppc(p, st);
         return lx_put_as(addr, p, STAT64_PPC);
+    }
+    if (arm32()) {
+        uint8_t p[104];
+        pack_stat64_arm(p, st);
+        return lx_put_as(addr, p, STAT64_ARM);
     }
     uint8_t o[96];
     pack_stat64(o, st);

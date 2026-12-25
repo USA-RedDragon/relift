@@ -30,6 +30,7 @@ fn main() {
             }
             relift_linux::cpu::Arch::I386 => discover(&lift::frontend_i386(), &m),
             relift_linux::cpu::Arch::Ppc => discover(&lift::frontend_ppc(), &m),
+            relift_linux::cpu::Arch::Arm => discover(&relift_linux::arm::ArmLinux::default(), &m),
         };
         let name = path.rsplit('/').next().unwrap_or(&path);
         for (e, f) in &a.functions {

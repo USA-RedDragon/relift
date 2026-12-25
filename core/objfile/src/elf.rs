@@ -23,6 +23,7 @@ const SHT_INIT_ARRAY: u32 = 14;
 const SHT_FINI_ARRAY: u32 = 15;
 const SHT_PREINIT_ARRAY: u32 = 16;
 const SHT_DYNSYM: u32 = 11;
+const SHT_ARM_ATTRIBUTES: u32 = 0x7000_0003;
 const SHF_WRITE: u64 = 1;
 const SHF_ALLOC: u64 = 2;
 const SHF_EXEC: u64 = 4;
@@ -87,6 +88,18 @@ const R_PPC_TPREL32: u32 = 73;
 const R_PPC_DTPREL32: u32 = 78;
 const EM_PPC: u16 = 20;
 const EM_PPC64: u16 = 21;
+const EM_ARM: u16 = 40;
+/// 32-bit Arm dynamic relocations (the AAELF's `R_ARM_*`).
+const R_ARM_ABS32: u32 = 2;
+const R_ARM_TLS_DESC: u32 = 13;
+const R_ARM_TLS_DTPMOD32: u32 = 17;
+const R_ARM_TLS_DTPOFF32: u32 = 18;
+const R_ARM_TLS_TPOFF32: u32 = 19;
+const R_ARM_COPY: u32 = 20;
+const R_ARM_GLOB_DAT: u32 = 21;
+const R_ARM_JUMP_SLOT: u32 = 22;
+const R_ARM_RELATIVE: u32 = 23;
+const R_ARM_IRELATIVE: u32 = 160;
 
 const R_AARCH64_COPY: u32 = 1024;
 const R_AARCH64_ABS64: u32 = 257;
@@ -284,6 +297,7 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         Some(EM_X86_64) => Machine::X86_64,
         Some(EM_PPC) => Machine::Ppc,
         Some(EM_PPC64) => Machine::Ppc64,
+        Some(EM_ARM) => Machine::Arm,
         Some(m) => Machine::Other(u32::from(m)),
         None => return err("truncated ELF header"),
     };
@@ -399,6 +413,8 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         exec_stack: false,
         gnu_stack: None,
         bti: false,
+        flags: lay.u32(file, if lay.wide { 48 } else { 36 }).unwrap_or(0),
+        arm_cpu_arch: None,
     };
     for p in &phdrs {
         match p.kind {
@@ -470,6 +486,12 @@ fn parse_inner(file: &[u8], seal: Option<&mut Vec<std::ops::Range<u64>>>) -> Res
         });
     }
     o.sections.sort_by_key(|s| s.addr);
+    if machine == Machine::Arm
+        && let Some((_, s)) = sections.iter().find(|(_, s)| s.kind == SHT_ARM_ATTRIBUTES)
+        && let Some(b) = slice(file, s.offset, s.size)
+    {
+        o.arm_cpu_arch = arm_cpu_arch(b);
+    }
     if o.unwind.is_none()
         && let Some(s) = o.sections.iter().find(|s| s.name == ".eh_frame")
     {
@@ -794,7 +816,7 @@ fn read_dynamic(
     if let Some(r) = get(DT_JMPREL) {
         let explicit = match get(DT_PLTREL) {
             Some(t) => t == DT_RELA,
-            None => !matches!(o.machine, Machine::X86),
+            None => !matches!(o.machine, Machine::X86 | Machine::Arm),
         };
         relocs.extend(read_rel(
             lay,
@@ -899,6 +921,59 @@ fn gnu_hash_count(lay: Layout, o: &Object, at: u64, word: u64) -> u64 {
     }
 }
 
+/// An unsigned LEB128 number at `b[*at..]`, moving `at` past it.
+fn uleb(b: &[u8], at: &mut usize) -> Option<u64> {
+    let mut v = 0u64;
+    for shift in (0..64).step_by(7) {
+        let x = *b.get(*at)?;
+        *at += 1;
+        v |= u64::from(x & 0x7f) << shift;
+        if x & 0x80 == 0 {
+            return Some(v);
+        }
+    }
+    None
+}
+
+/// `Tag_CPU_arch` (6) of the file attributes in the `aeabi` subsection of a
+/// `.ARM.attributes` section (the AAELF's build attributes).
+fn arm_cpu_arch(b: &[u8]) -> Option<u8> {
+    if b.first() != Some(&b'A') {
+        return None;
+    }
+    let mut sub = 1;
+    while sub + 4 <= b.len() {
+        let len = u32::from_le_bytes(b[sub..sub + 4].try_into().ok()?) as usize;
+        let end = sub.checked_add(len)?.min(b.len());
+        let name_end = sub + 4 + b.get(sub + 4..end)?.iter().position(|&c| c == 0)?;
+        if &b[sub + 4..name_end] == b"aeabi" {
+            let mut at = name_end + 1;
+            while at + 5 <= end {
+                let tag = b[at];
+                let size = u32::from_le_bytes(b[at + 1..at + 5].try_into().ok()?) as usize;
+                let stop = at.checked_add(size)?.min(end);
+                if tag == 1 {
+                    let mut p = at + 5;
+                    while p < stop {
+                        let t = uleb(b, &mut p)?;
+                        if t == 4 || t == 5 || t == 67 || (t > 32 && t % 2 == 1) {
+                            p += b.get(p..stop)?.iter().position(|&c| c == 0)? + 1;
+                        } else {
+                            let v = uleb(b, &mut p)?;
+                            if t == 6 {
+                                return u8::try_from(v).ok();
+                            }
+                        }
+                    }
+                }
+                at = stop.max(at + 5);
+            }
+        }
+        sub = end.max(sub + 4);
+    }
+    None
+}
+
 fn reloc_kind(machine: Machine, r#type: u32) -> RelocKind {
     if machine == Machine::X86 {
         return match r#type {
@@ -931,6 +1006,21 @@ fn reloc_kind(machine: Machine, r#type: u32) -> RelocKind {
             R_PPC_DTPREL32 => RelocKind::TlsOffset,
             R_PPC_TPREL32 => RelocKind::TlsThreadOffset,
             R_PPC_IRELATIVE => RelocKind::Indirect,
+            t => RelocKind::Other(t),
+        };
+    }
+    if machine == Machine::Arm {
+        return match r#type {
+            R_ARM_ABS32 => RelocKind::Absolute,
+            R_ARM_COPY => RelocKind::Copy,
+            R_ARM_GLOB_DAT => RelocKind::GlobalData,
+            R_ARM_JUMP_SLOT => RelocKind::JumpSlot,
+            R_ARM_RELATIVE => RelocKind::Relative,
+            R_ARM_TLS_DTPMOD32 => RelocKind::TlsModule,
+            R_ARM_TLS_DTPOFF32 => RelocKind::TlsOffset,
+            R_ARM_TLS_TPOFF32 => RelocKind::TlsThreadOffset,
+            R_ARM_TLS_DESC => RelocKind::TlsDescriptor,
+            R_ARM_IRELATIVE => RelocKind::Indirect,
             t => RelocKind::Other(t),
         };
     }

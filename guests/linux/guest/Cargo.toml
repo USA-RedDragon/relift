@@ -1,6 +1,6 @@
 [package]
 name = "relift-linux"
-description = "The Linux guest: static and dynamically linked aarch64, i386 and x86-64 ELF programs and static 32-bit PowerPC ones over `relift-objfile`, `relift-cpu-arm64`, `relift-cpu-x86` and `relift-cpu-ppc`"
+description = "The Linux guest: static and dynamically linked aarch64, i386 and x86-64 ELF programs and static 32-bit PowerPC and Arm EABI (armel) ones over `relift-objfile`, `relift-cpu-arm64`, `relift-cpu-x86`, `relift-cpu-ppc` and `relift-cpu-arm32`"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 relift-analyze = { workspace = true }
+relift-cpu-arm32 = { workspace = true }
 relift-cpu-arm64 = { workspace = true }
 relift-cpu-ppc = { workspace = true }
 relift-cpu-x86 = { workspace = true }

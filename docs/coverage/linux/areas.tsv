@@ -2,7 +2,7 @@
 # source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
 # scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
 # class: os
-# cpus: A64|ARMv7|PowerPC|x86|MIPS32|MIPS64|RV32|RV64
+# cpus: A64|ARMv6K|ARMv7|PowerPC|x86|MIPS32|MIPS64|RV32|RV64
 area	kind	table	groups
 arm64 syscalls	os	syscalls-arm64	*	Kernel calls
 i386 syscalls	os	syscalls-i386	*	Kernel calls
@@ -18,6 +18,7 @@ MIPS64 Release 2 instructions	cpu	isa-mips64r2	*
 RV32GC instructions	cpu	isa-rv32gc	*
 RV64GC instructions	cpu	isa-rv64gc	*
 A64 encodings (Cortex-A57)	cpu	census:cpus/arm64/census.tsv	cortex-a57
+ARMv6K instructions	cpu	census:cpus/arm32/census.tsv	armv6k
 ARMv7 and Thumb-2 instructions	cpu	-	-
 PowerPC 750 instructions	cpu	census:cpus/ppc/census.tsv	gekko
 x86 opcodes	cpu	x86:cpus/x86/gen/missing.txt	-

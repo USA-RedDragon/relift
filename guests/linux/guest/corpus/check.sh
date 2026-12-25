@@ -46,6 +46,9 @@ fi
 if [ "${TARGET:-}" != "" ] && [ "${TARGET#powerpc-linux}" != "$TARGET" ]; then
     sfx=.ppc
 fi
+if [ "${TARGET:-}" != "" ] && [ "${TARGET#arm-linux}" != "$TARGET" ]; then
+    sfx=.arm
+fi
 modes=${RELIFT_CHECK_MODES:-auto trampoline cold}
 failed=0
 for mode in $modes; do

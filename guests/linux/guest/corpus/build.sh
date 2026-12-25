@@ -8,11 +8,13 @@ case $target in
 x86-linux-*) arch=i386; goarch=386 ;;
 x86_64-linux-*) arch=x86_64; goarch=amd64 ;;
 powerpc-linux-*) arch=ppc; goarch= ;;
+arm-linux-*) arch=arm; goarch= ;;
 *) arch=aarch64; goarch=arm64 ;;
 esac
 extra=
 [ "$arch" = i386 ] && extra="-mcpu=i686 -mno-sse -mno-sse2 -mno-mmx"
 [ "$arch" = x86_64 ] && extra="-mcpu=x86_64"
+[ "$arch" = arm ] && extra="-mcpu=mpcore -marm"
 for dir in "$here"/*/; do
     [ -n "${ONLY_DYNAMIC:-}" ] && break
     name=$(basename "$dir")
@@ -21,6 +23,7 @@ for dir in "$here"/*/; do
     i386) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
     x86_64) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue ;;
     ppc) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue ;;
+    arm) [ -f "$dir/aarch64_only" ] && continue; [ -f "$dir/i386_only" ] && continue; [ -f "$dir/x86_64_only" ] && continue; [ -f "$dir/x86_only" ] && continue ;;
     esac
     if [ -f "$dir/main.go" ]; then
         [ -n "$goarch" ] || continue

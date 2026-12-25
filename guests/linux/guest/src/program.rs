@@ -457,6 +457,7 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
     if o.machine == relift_objfile::Machine::X86_64 {
         relative_cases(o, &mut roots);
     }
+    let arm_pads = arm_exidx(o, p.image.base, &image, &mut roots);
     let pads = o
         .unwind
         .and_then(|(hdr, _)| usize::try_from(hdr.checked_sub(p.image.base)?).ok())
@@ -470,6 +471,7 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
         })
         .unwrap_or_default()
         .into_iter()
+        .chain(arm_pads)
         .map(|l| Pad {
             site: l.site,
             len: l.len,
@@ -485,6 +487,38 @@ pub fn module_with(p: &Placed, image: Vec<u8>) -> Module {
         pads,
         entry_regs: Default::default(),
     }
+}
+
+/// The function starts of a 32-bit Arm file's EHABI index (`.ARM.exidx`)
+/// as roots, and the landing pads of its `.ARM.extab` entries: Arm C++
+/// unwinds through these, not `.eh_frame`.
+fn arm_exidx(
+    o: &Object,
+    base: u64,
+    image: &[u8],
+    roots: &mut Vec<Root>,
+) -> Vec<unwind::LandingPad> {
+    if o.machine != relift_objfile::Machine::Arm {
+        return Vec::new();
+    }
+    let Some(s) = o.sections.iter().find(|s| s.name == ".ARM.exidx") else {
+        return Vec::new();
+    };
+    let (Some(at), Ok(size)) = (
+        s.addr
+            .checked_sub(base)
+            .and_then(|a| usize::try_from(a).ok()),
+        usize::try_from(s.size),
+    ) else {
+        return Vec::new();
+    };
+    let (fns, pads) = unwind::arm_exidx(image, at, size, base);
+    roots.extend(fns.into_iter().filter(|&a| o.is_code(a)).map(|addr| Root {
+        addr,
+        kind: RootKind::Unwind,
+        name: None,
+    }));
+    pads
 }
 
 /// Seed GCC relative switch cases even when several paths feed the index.
@@ -714,6 +748,7 @@ pub fn program_c(
             Arch::I386 => "#include \"x86.h\"\n",
             Arch::X64 => "#include \"x64.h\"\n",
             Arch::Ppc => "#include \"ppc.h\"\n",
+            Arch::Arm => "#include \"abi_arm.h\"\n",
         });
     }
     if !program.wrapped.is_empty() {
@@ -906,13 +941,14 @@ pub fn program_c(
         u8::from(program.read_implies_exec),
         match (trampoline, program.arch) {
             (false, Arch::Aarch64) => "    rl_rtcode_program();\n",
-            (false, Arch::I386 | Arch::X64 | Arch::Ppc) => "",
+            (false, Arch::I386 | Arch::X64 | Arch::Ppc | Arch::Arm) => "",
             (true, Arch::Aarch64) => {
                 "    rl_arm64_set_trampoline(1);\n    rl_rtcode_program();\n"
             }
             (true, Arch::I386) => "    rl_x86_set_trampoline(1);\n",
             (true, Arch::X64) => "    rl_x64_set_trampoline(1);\n",
             (true, Arch::Ppc) => "    rl_ppc_set_trampoline(1);\n",
+            (true, Arch::Arm) => "    rl_lx_arm_set_trampoline(1);\n",
         },
         if program.bundled_mods {
             "    if (rl_mods_choose(&RL_MODS_BUNDLED, NULL) != 0) return 1;\n"

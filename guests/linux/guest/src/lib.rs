@@ -6,6 +6,7 @@
 //! process start needs (segments, entry, program headers, the stack the
 //! file asks for) go to `program.c`, which the runtime loads.
 
+pub mod arm;
 pub mod cpu;
 pub mod library;
 pub mod lift;
