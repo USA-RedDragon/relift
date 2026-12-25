@@ -2,7 +2,8 @@
  * @file ppi.h
  * @brief The system i8255 of the PC-98 (ports 31h port A, 33h port B, 35h
  * port C, 37h control) and the system configuration byte at 42h, ported
- * from neetan's i8255_system_ppi.rs (BSD-3-Clause, see NOTICE-neetan).
+ * on the shared rl_i8255 chip (chips/i8255, ported from neetan's
+ * i8255_system_ppi.rs, BSD-3-Clause, see NOTICE-neetan).
  *
  * Port A reads DIP switch 2. Port B at 33h reads the RS-232C status bits
  * and, in bit 0, CDAT from the calendar clock. Port C is the output port:
@@ -17,6 +18,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "i8255.h"
 
 /** @brief Port C bit masks. */
 enum {
@@ -39,7 +42,8 @@ typedef struct rl_pc98_ppi_bus {
 
 /** @brief The PPI; everything a save state holds except the bus. */
 typedef struct rl_pc98_ppi {
-    uint8_t port_b, port_c, dip2, modem;
+    rl_i8255 chip;
+    uint8_t port_b, dip2, modem;
     bool crtt;
     rl_pc98_ppi_bus bus;
 } rl_pc98_ppi;

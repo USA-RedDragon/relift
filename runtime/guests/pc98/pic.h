@@ -1,10 +1,9 @@
 /**
  * @file pic.h
  * @brief The two i8259A interrupt controllers of the PC-98 (master at ports
- * 00h/02h, slave at 08h/0Ah, the slave cascaded on master IR7), ported
- * from neetan's i8259a_pic.rs (BSD-3-Clause, see NOTICE-neetan) with
- * the OCW2 rotate commands, AEOI, poll mode and level-triggered inputs
- * of the i8259A data sheet added.
+ * 00h/02h, slave at 08h/0Ah, the slave cascaded on master IR7), two
+ * rl_i8259 chips (chips/i8259, ported from neetan's i8259a_pic.rs,
+ * BSD-3-Clause, see NOTICE-neetan) wired as a cascade pair.
  *
  * Interrupt lines are numbered 0-7 for the master and 8-15 for the slave
  * (slave IRn is line 8+n; line 7 is taken by the cascade). A CPU
@@ -16,20 +15,10 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/** @brief One i8259A. */
-typedef struct rl_pc98_pic_chip {
-    uint8_t icw[4];
-    uint8_t imr, isr, irr;
-    uint8_t ocw3;
-    /** @brief The line with the lowest priority is pry - 1; the highest is pry. */
-    uint8_t pry;
-    /** @brief Next ICW expected at the odd port (1-3), or 0 when initialised. */
-    uint8_t write_icw;
-    /** @brief Levels the outside drives on the request pins. */
-    uint8_t lines;
-    bool rotate_aeoi;
-    bool poll;
-} rl_pc98_pic_chip;
+#include "i8259.h"
+
+/** @brief One i8259A (the shared chip). */
+typedef rl_i8259 rl_pc98_pic_chip;
 
 /** @brief Master and slave; everything a save state holds. */
 typedef struct rl_pc98_pic {

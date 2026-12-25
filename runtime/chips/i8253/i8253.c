@@ -1,4 +1,4 @@
-#include "pit.h"
+#include "i8253.h"
 
 #include <string.h>
 
@@ -33,7 +33,7 @@ static uint16_t to_bcd(uint32_t v)
     return (uint16_t)(((v / 1000u % 10u) << 12) | ((v / 100u % 10u) << 8) | ((v / 10u % 10u) << 4) | (v % 10u));
 }
 
-static void settle(rl_pc98_pit_ch *c, uint64_t t)
+static void settle(rl_i8253_ch *c, uint64_t t)
 {
     if (c->pending && t >= c->pending_at) {
         c->load_tick = c->pending_at;
@@ -42,12 +42,12 @@ static void settle(rl_pc98_pit_ch *c, uint64_t t)
     }
 }
 
-static uint64_t effective_tick(const rl_pc98_pit_ch *c, uint64_t t)
+static uint64_t effective_tick(const rl_i8253_ch *c, uint64_t t)
 {
     return c->paused ? c->load_tick + c->paused_elapsed : t;
 }
 
-static bool out_at(const rl_pc98_pit_ch *c, uint64_t t)
+static bool out_at(const rl_i8253_ch *c, uint64_t t)
 {
     uint64_t te = effective_tick(c, t);
     uint64_t n = c->n;
@@ -69,14 +69,14 @@ static bool out_at(const rl_pc98_pit_ch *c, uint64_t t)
     }
 }
 
-static bool eval_out(const rl_pc98_pit_ch *c, uint64_t t)
+static bool eval_out(const rl_i8253_ch *c, uint64_t t)
 {
-    rl_pc98_pit_ch tmp = *c;
+    rl_i8253_ch tmp = *c;
     settle(&tmp, t);
     return out_at(&tmp, t);
 }
 
-static uint16_t count_at(const rl_pc98_pit_ch *c, uint64_t t)
+static uint16_t count_at(const rl_i8253_ch *c, uint64_t t)
 {
     if (!c->armed || effective_tick(c, t) < c->load_tick)
         return c->value;
@@ -119,7 +119,7 @@ static change pick(change a, change b)
     return b.tick < a.tick ? b : a;
 }
 
-static change raw_change(const rl_pc98_pit_ch *c, uint64_t after)
+static change raw_change(const rl_i8253_ch *c, uint64_t after)
 {
     change none = { 0, false, false };
     if (!c->armed || c->paused)
@@ -161,9 +161,9 @@ static change raw_change(const rl_pc98_pit_ch *c, uint64_t after)
     return pick(a, b);
 }
 
-static change next_change(const rl_pc98_pit_ch *c, uint64_t after)
+static change next_change(const rl_i8253_ch *c, uint64_t after)
 {
-    rl_pc98_pit_ch tmp = *c;
+    rl_i8253_ch tmp = *c;
     for (;;) {
         if (tmp.pending && after >= tmp.pending_at)
             settle(&tmp, after);
@@ -176,24 +176,25 @@ static change next_change(const rl_pc98_pit_ch *c, uint64_t after)
     }
 }
 
-static void emit(rl_pc98_pit *p, unsigned ch, bool level, uint64_t ns)
+static void emit(rl_i8253 *p, unsigned ch, bool level, uint64_t ns)
 {
     p->ch[ch].reported = level;
     if ((p->report_mask & (1u << ch)) && p->bus.out)
         p->bus.out(p->bus.user, ch, level, ns);
 }
 
-static void sync_out(rl_pc98_pit *p, unsigned ch, uint64_t ns)
+static void sync_out(rl_i8253 *p, unsigned ch, uint64_t ns)
 {
     bool lvl = eval_out(&p->ch[ch], ns_to_tick(p->hz, ns));
     if (lvl != p->ch[ch].reported)
         emit(p, ch, lvl, ns);
 }
 
-void rl_pc98_pit_reset(rl_pc98_pit *p, uint32_t hz, const rl_pc98_pit_bus *bus)
+void rl_i8253_reset(rl_i8253 *p, uint32_t hz, rl_i8253_variant variant, const rl_i8253_bus *bus)
 {
     memset(p, 0, sizeof *p);
     p->hz = hz;
+    p->readback = variant == RL_I8253_VARIANT_8254;
     p->report_mask = 1;
     if (bus)
         p->bus = *bus;
@@ -203,13 +204,13 @@ void rl_pc98_pit_reset(rl_pc98_pit *p, uint32_t hz, const rl_pc98_pit_bus *bus)
     }
 }
 
-void rl_pc98_pit_run(rl_pc98_pit *p, uint64_t ns)
+void rl_i8253_run(rl_i8253 *p, uint64_t ns)
 {
     uint64_t t = ns_to_tick(p->hz, ns);
     if (t <= p->run_tick)
         return;
     for (unsigned i = 0; i < 3; i++) {
-        rl_pc98_pit_ch *c = &p->ch[i];
+        rl_i8253_ch *c = &p->ch[i];
         uint64_t after = p->run_tick;
         for (;;) {
             change nc = next_change(c, after);
@@ -224,25 +225,25 @@ void rl_pc98_pit_run(rl_pc98_pit *p, uint64_t ns)
     p->run_tick = t;
 }
 
-static void latch_count(rl_pc98_pit *p, unsigned ch, uint64_t t)
+static void latch_count(rl_i8253 *p, unsigned ch, uint64_t t)
 {
-    rl_pc98_pit_ch *c = &p->ch[ch];
+    rl_i8253_ch *c = &p->ch[ch];
     if (c->latched)
         return;
-    rl_pc98_pit_ch tmp = *c;
+    rl_i8253_ch tmp = *c;
     settle(&tmp, t);
     c->latch = count_at(&tmp, t);
     c->latched = true;
 }
 
-static bool null_count(const rl_pc98_pit_ch *c, uint64_t t)
+static bool null_count(const rl_i8253_ch *c, uint64_t t)
 {
     return !c->armed || t < c->load_tick || c->pending;
 }
 
-void rl_pc98_pit_write_control(rl_pc98_pit *p, uint8_t v, uint64_t ns)
+void rl_i8253_write_control(rl_i8253 *p, uint8_t v, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     uint64_t t = ns_to_tick(p->hz, ns);
     unsigned sc = v >> 6;
     if (sc == 3) {
@@ -251,7 +252,7 @@ void rl_pc98_pit_write_control(rl_pc98_pit *p, uint8_t v, uint64_t ns)
         for (unsigned i = 0; i < 3; i++) {
             if (!(v & (2u << i)))
                 continue;
-            rl_pc98_pit_ch *c = &p->ch[i];
+            rl_i8253_ch *c = &p->ch[i];
             if (!(v & 0x20))
                 latch_count(p, i, t);
             if (!(v & 0x10) && !c->status_latched) {
@@ -262,7 +263,7 @@ void rl_pc98_pit_write_control(rl_pc98_pit *p, uint8_t v, uint64_t ns)
         }
         return;
     }
-    rl_pc98_pit_ch *c = &p->ch[sc];
+    rl_i8253_ch *c = &p->ch[sc];
     unsigned rw = (v >> 4) & 3;
     if (rw == 0) {
         latch_count(p, sc, t);
@@ -282,9 +283,9 @@ void rl_pc98_pit_write_control(rl_pc98_pit *p, uint8_t v, uint64_t ns)
     sync_out(p, sc, ns);
 }
 
-static void complete(rl_pc98_pit *p, unsigned ch, uint64_t t)
+static void complete(rl_i8253 *p, unsigned ch, uint64_t t)
 {
-    rl_pc98_pit_ch *c = &p->ch[ch];
+    rl_i8253_ch *c = &p->ch[ch];
     uint32_t nn = period_of(c->value, c->bcd);
     switch (c->mode) {
     case 0:
@@ -324,11 +325,11 @@ static void complete(rl_pc98_pit *p, unsigned ch, uint64_t t)
     }
 }
 
-void rl_pc98_pit_write_data(rl_pc98_pit *p, unsigned ch, uint8_t v, uint64_t ns)
+void rl_i8253_write_data(rl_i8253 *p, unsigned ch, uint8_t v, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     uint64_t t = ns_to_tick(p->hz, ns);
-    rl_pc98_pit_ch *c = &p->ch[ch];
+    rl_i8253_ch *c = &p->ch[ch];
     settle(c, t);
     if (c->rw == 1) {
         c->value = v;
@@ -351,11 +352,11 @@ void rl_pc98_pit_write_data(rl_pc98_pit *p, unsigned ch, uint8_t v, uint64_t ns)
     sync_out(p, ch, ns);
 }
 
-uint8_t rl_pc98_pit_read_data(rl_pc98_pit *p, unsigned ch, uint64_t ns)
+uint8_t rl_i8253_read_data(rl_i8253 *p, unsigned ch, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     uint64_t t = ns_to_tick(p->hz, ns);
-    rl_pc98_pit_ch *c = &p->ch[ch];
+    rl_i8253_ch *c = &p->ch[ch];
     if (c->status_latched) {
         c->status_latched = false;
         return c->status;
@@ -364,7 +365,7 @@ uint8_t rl_pc98_pit_read_data(rl_pc98_pit *p, unsigned ch, uint64_t ns)
     if (c->latched) {
         w = c->latch;
     } else {
-        rl_pc98_pit_ch tmp = *c;
+        rl_i8253_ch tmp = *c;
         settle(&tmp, t);
         w = count_at(&tmp, t);
     }
@@ -386,11 +387,11 @@ uint8_t rl_pc98_pit_read_data(rl_pc98_pit *p, unsigned ch, uint64_t ns)
     return r;
 }
 
-void rl_pc98_pit_set_gate(rl_pc98_pit *p, unsigned ch, bool level, uint64_t ns)
+void rl_i8253_set_gate(rl_i8253 *p, unsigned ch, bool level, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     uint64_t t = ns_to_tick(p->hz, ns);
-    rl_pc98_pit_ch *c = &p->ch[ch];
+    rl_i8253_ch *c = &p->ch[ch];
     if (c->gate == level)
         return;
     settle(c, t);
@@ -444,27 +445,27 @@ void rl_pc98_pit_set_gate(rl_pc98_pit *p, unsigned ch, bool level, uint64_t ns)
     sync_out(p, ch, ns);
 }
 
-bool rl_pc98_pit_output(rl_pc98_pit *p, unsigned ch, uint64_t ns)
+bool rl_i8253_output(rl_i8253 *p, unsigned ch, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     return eval_out(&p->ch[ch], ns_to_tick(p->hz, ns));
 }
 
-uint16_t rl_pc98_pit_count(rl_pc98_pit *p, unsigned ch, uint64_t ns)
+uint16_t rl_i8253_count(rl_i8253 *p, unsigned ch, uint64_t ns)
 {
-    rl_pc98_pit_run(p, ns);
+    rl_i8253_run(p, ns);
     uint64_t t = ns_to_tick(p->hz, ns);
-    rl_pc98_pit_ch tmp = p->ch[ch];
+    rl_i8253_ch tmp = p->ch[ch];
     settle(&tmp, t);
     return count_at(&tmp, t);
 }
 
-bool rl_pc98_pit_ch_output(const rl_pc98_pit_ch *c, uint32_t hz, uint64_t ns)
+bool rl_i8253_ch_output(const rl_i8253_ch *c, uint32_t hz, uint64_t ns)
 {
     return eval_out(c, ns_to_tick(hz, ns));
 }
 
-uint64_t rl_pc98_pit_next_event(const rl_pc98_pit *p)
+uint64_t rl_i8253_next_event(const rl_i8253 *p)
 {
     uint64_t best = UINT64_MAX;
     for (unsigned i = 0; i < 3; i++) {
@@ -478,4 +479,90 @@ uint64_t rl_pc98_pit_next_event(const rl_pc98_pit *p)
             best = ns;
     }
     return best;
+}
+
+enum { CH_BYTES = 50, STATE_BYTES = 3 * CH_BYTES + 16 };
+
+static uint8_t *put(uint8_t *o, const void *v, size_t n)
+{
+    memcpy(o, v, n);
+    return o + n;
+}
+
+static const uint8_t *get(const uint8_t *i, void *v, size_t n)
+{
+    memcpy(v, i, n);
+    return i + n;
+}
+
+size_t rl_i8253_state_size(void)
+{
+    return STATE_BYTES;
+}
+
+void rl_i8253_save(const rl_i8253 *p, uint8_t *out)
+{
+    uint8_t *o = out;
+    for (unsigned i = 0; i < 3; i++) {
+        const rl_i8253_ch *c = &p->ch[i];
+        uint8_t flags[12] = { c->write_high, c->read_high, c->latched, c->status_latched, c->armed, c->triggered,
+                              c->gate, c->paused, c->pending, c->reported, c->bcd, c->status };
+        uint8_t small[2] = { c->mode, c->rw };
+        o = put(o, small, 2);
+        o = put(o, flags, 12);
+        o = put(o, &c->value, 2);
+        o = put(o, &c->latch, 2);
+        o = put(o, &c->n, 4);
+        o = put(o, &c->pending_n, 4);
+        o = put(o, &c->load_tick, 8);
+        o = put(o, &c->pending_at, 8);
+        o = put(o, &c->paused_elapsed, 8);
+    }
+    uint8_t flags[2] = { p->readback, p->report_mask };
+    o = put(o, flags, 2);
+    o = put(o, &p->hz, 4);
+    o = put(o, &p->run_tick, 8);
+    memset(o, 0, 2);
+}
+
+bool rl_i8253_load(rl_i8253 *p, const uint8_t *in, size_t len)
+{
+    if (len != STATE_BYTES)
+        return false;
+    const uint8_t *i = in;
+    for (unsigned k = 0; k < 3; k++) {
+        rl_i8253_ch *c = &p->ch[k];
+        uint8_t flags[12];
+        uint8_t small[2];
+        i = get(i, small, 2);
+        i = get(i, flags, 12);
+        c->mode = small[0];
+        c->rw = small[1];
+        c->write_high = flags[0];
+        c->read_high = flags[1];
+        c->latched = flags[2];
+        c->status_latched = flags[3];
+        c->armed = flags[4];
+        c->triggered = flags[5];
+        c->gate = flags[6];
+        c->paused = flags[7];
+        c->pending = flags[8];
+        c->reported = flags[9];
+        c->bcd = flags[10];
+        c->status = flags[11];
+        i = get(i, &c->value, 2);
+        i = get(i, &c->latch, 2);
+        i = get(i, &c->n, 4);
+        i = get(i, &c->pending_n, 4);
+        i = get(i, &c->load_tick, 8);
+        i = get(i, &c->pending_at, 8);
+        i = get(i, &c->paused_elapsed, 8);
+    }
+    uint8_t flags[2];
+    i = get(i, flags, 2);
+    p->readback = flags[0];
+    p->report_mask = flags[1];
+    i = get(i, &p->hz, 4);
+    get(i, &p->run_tick, 8);
+    return true;
 }

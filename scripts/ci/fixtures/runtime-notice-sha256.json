@@ -225,8 +225,12 @@
       "guests/sms/formats/bios/cbios/NOTICE": "017c1ac3519631ce6304c999d40d8676a26adc365b742deac58a2726b4cef0ad",
       "guests/sms/formats/bios/cbios/cbios.txt": "b7c5b9fde2fd3b7bab292b8995581bc4f0f0315efe65ee49d934a1afd53099d8"
     },
-    "neetan · PC-98 core devices": {
-      "runtime/guests/pc98/NOTICE-neetan": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a"
+    "neetan · PC-98 core devices and Intel chips": {
+      "runtime/guests/pc98/NOTICE-neetan": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
+      "runtime/chips/i8259/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
+      "runtime/chips/i8253/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
+      "runtime/chips/i8237/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a",
+      "runtime/chips/i8255/NOTICE": "d284846117558ec361968a47c97d69387b1e18fbb234070c9619ce3d1d71f49a"
     }
   }
 }
