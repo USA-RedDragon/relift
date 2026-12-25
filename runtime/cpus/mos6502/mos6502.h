@@ -39,6 +39,21 @@ RL_RUNTIME_API const rl_cpu_desc *rl_mos6502_cpu(void);
 RL_RUNTIME_API int rl_mos6502_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_mos6502_ints *ints);
 
 /**
+ * @brief rl_mos6502_attach for the HuC6280: the inputs are RESET, NMI, then
+ * TIMER, IRQ1 (RL_MOS6502_PEND_IRQ) and IRQ2 in that priority while I is
+ * clear, entered through RL_MOS6502_ENTRY plus RL_MOS6502_ENTRY_TIMER, IRQ
+ * and IRQ2. The return hook reads the stack through MPR1 (logical 0x2100),
+ * in the 2 MiB physical mem the guest runs with.
+ */
+RL_RUNTIME_API int rl_huc6280_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_mos6502_ints *ints);
+
+/** @brief The HuC6280 interrupt entry hook rl_huc6280_attach installs (rl_sched_set_irq). */
+RL_RUNTIME_API uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next);
+
+/** @brief The HuC6280 interrupt return hook rl_huc6280_attach installs: the address RTI pops, through MPR1. */
+RL_RUNTIME_API uint64_t rl_huc6280_irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected);
+
+/**
  * @brief The guest thread entry: sets c->pc and runs the function at pc,
  * following redirects (rl_run_from). pc RL_MOS6502_ENTRY plus
  * RL_MOS6502_ENTRY_RESET boots through the RESET vector. Returns RL_OK or

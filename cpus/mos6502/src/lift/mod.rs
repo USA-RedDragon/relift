@@ -28,7 +28,7 @@ mod rt;
 
 use core::fmt;
 
-use relift_ir::{Block, Builder, Exit, Flow, IoMap, Next, Op, Width, classify_io};
+use relift_ir::{Block, Builder, Exit, Flow, IoMap, Next, Op, classify_io};
 
 use crate::decode::{DecodeError, Group, decode};
 use crate::regs;
@@ -100,8 +100,14 @@ pub enum Entry {
     /// NMI: the same through 0xFFFA.
     Nmi = 1,
     /// RESET: three stack reads in place of the pushes, sets I, jumps
-    /// through 0xFFFC.
+    /// through 0xFFFC. On the HuC6280: no stack cycles, MPR7 to bank 0, the
+    /// slow clock, through 0xFFFE.
     Reset = 2,
+    /// HuC6280 TIMER: as IRQ through 0xFFFA. (The HuC6280's IRQ is IRQ1,
+    /// through 0xFFF8, and its NMI goes through 0xFFFC.)
+    Timer = 3,
+    /// HuC6280 IRQ2: as IRQ through 0xFFF6, the vector BRK shares.
+    Irq2 = 4,
 }
 
 impl Entry {
@@ -206,7 +212,7 @@ fn run(
     let template = generated::template(variant.set(), group as u8, code)
         .ok_or(LiftError::Unsupported("an opcode without a template"))?;
     let attempt = |split: bool| {
-        let mut b = Builder::new(regs::regs(), Width::W16, u64::from(pc));
+        let mut b = Builder::new(regs::regs(), variant.bus_width(), u64::from(pc));
         let mut st = St::new(bytes, pc, path, split);
         let Ok(()) = template(u32::from(code), &mut b, &mut st);
         (b, st)
@@ -294,7 +300,7 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     if pc & !0xFFFF == ENTRY {
         let code = u8::try_from(pc & 0xFFFF)
             .ok()
-            .filter(|c| *c < 3)
+            .filter(|c| *c < v.entries())
             .ok_or(LiftError::Address(pc))?;
         let l = run(v, Group::Accept, code, [0; 8], 0, &[])?;
         let mut l = finish(l, opts, true);

@@ -592,3 +592,72 @@ TEST(mos6502_a_miss_reports_the_target)
     rl_sched_destroy(s);
     rl_thread_free(t);
 }
+
+TEST(huc6280_mprs_map_logical_to_physical)
+{
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    c.mpr1 = 0xF8;
+    c.mpr2 = 0x10;
+    c.mpr7 = 0x00;
+    CHECK_EQ(rl_huc6280_phys(&c, 0x2005), 0x1F0005u);
+    CHECK_EQ(rl_huc6280_phys(&c, 0x4000), 0x20000u);
+    CHECK_EQ(rl_huc6280_phys(&c, 0x5FFF), 0x21FFFu);
+    CHECK_EQ(rl_huc6280_phys(&c, 0xFFFE), 0x1FFEu);
+    c.mpr7 = 0xFF;
+    CHECK_EQ(rl_huc6280_phys(&c, 0xE003), 0x1FE003u);
+}
+
+TEST(huc6280_speed_scales_cycles_to_master_clocks)
+{
+    rl_ctx c;
+    memset(&c, 0, sizeof c);
+    CHECK_EQ(rl_huc6280_clocks(&c, 7), 84u);
+    c.spd = 1;
+    CHECK_EQ(rl_huc6280_clocks(&c, 7), 21u);
+}
+
+static uint8_t huc_pend;
+
+static uint8_t huc_pending(void *o)
+{
+    (void)o;
+    return huc_pend;
+}
+
+static void huc_ack(void *o, uint32_t bit)
+{
+    (void)o;
+    huc_pend = (uint8_t)(huc_pend & ~bit);
+}
+
+TEST(huc6280_takes_timer_then_irq1_then_irq2_and_returns_through_mpr1)
+{
+    static const rl_mos6502_ints hints = {.pending = huc_pending, .ack = huc_ack};
+    CHECK(rl_core_init(&test_guest, rl_mos6502_cpu()) == 0);
+    struct rl_thread *t = rl_thread_alloc();
+    rl_sched *s = rl_sched_create(NULL);
+    rl_sched_cpu *k = rl_sched_add_cpu(s, 1);
+    CHECK(t && s && k);
+    CHECK_EQ(rl_huc6280_attach(k, t, &hints), 0);
+    rl_ctx *c = t->ctx;
+    c->fi = 0;
+    huc_pend = RL_MOS6502_PEND_IRQ2 | RL_MOS6502_PEND_IRQ | RL_MOS6502_PEND_TIMER;
+    CHECK_EQ(rl_huc6280_irq_enter(c, ram, 0xE010), RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_TIMER);
+    CHECK_EQ(c->ret, 0xE010);
+    CHECK_EQ(rl_huc6280_irq_enter(c, ram, 0xE011), RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_IRQ);
+    CHECK_EQ(rl_huc6280_irq_enter(c, ram, 0xE012), RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_IRQ2);
+    CHECK_EQ(rl_huc6280_irq_enter(c, ram, 0xE013), RL_NO_IRQ);
+    huc_pend = RL_MOS6502_PEND_IRQ2;
+    c->fi = 1;
+    CHECK_EQ(rl_huc6280_irq_enter(c, ram, 0xE014), RL_NO_IRQ);
+    CHECK_EQ(huc_pend, RL_MOS6502_PEND_IRQ2);
+    static uint8_t phys[0x200000];
+    c->mpr1 = 0xF8;
+    c->s = 0xFE;
+    phys[0x1F01FD] = 0x34;
+    phys[0x1F01FE] = 0x12;
+    CHECK_EQ(rl_huc6280_irq_return(c, phys, 0), 0x1234u);
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}

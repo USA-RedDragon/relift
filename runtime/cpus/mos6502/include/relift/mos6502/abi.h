@@ -44,6 +44,10 @@
 #define RL_MOS6502_ENTRY_NMI 1u
 /** @brief RESET: three stack reads in place of the pushes, sets I, jumps through 0xFFFC. */
 #define RL_MOS6502_ENTRY_RESET 2u
+/** @brief HuC6280 TIMER: as IRQ through 0xFFFA. On the HuC6280 IRQ is IRQ1 (0xFFF8), NMI goes through 0xFFFC and RESET through 0xFFFE. */
+#define RL_MOS6502_ENTRY_TIMER 3u
+/** @brief HuC6280 IRQ2: as IRQ through 0xFFF6, the vector BRK shares. */
+#define RL_MOS6502_ENTRY_IRQ2 4u
 
 /** @brief The scheduler line of the IRQ input (level). */
 #define RL_MOS6502_LINE_IRQ 0u
@@ -51,12 +55,25 @@
 #define RL_MOS6502_LINE_NMI 1u
 /** @brief The scheduler line of the RESET input. */
 #define RL_MOS6502_LINE_RESET 2u
+/** @brief HuC6280: the scheduler line of the timer interrupt (level). */
+#define RL_MOS6502_LINE_TIMER 3u
+/** @brief HuC6280: the scheduler line of the IRQ2 input (level). */
+#define RL_MOS6502_LINE_IRQ2 4u
 /** @brief Bit of rl_mos6502_ints.pending for the IRQ input being asserted. */
 #define RL_MOS6502_PEND_IRQ 1u
 /** @brief Bit of rl_mos6502_ints.pending for a latched NMI edge. */
 #define RL_MOS6502_PEND_NMI 2u
 /** @brief Bit of rl_mos6502_ints.pending for the RESET input being asserted. */
 #define RL_MOS6502_PEND_RESET 4u
+/** @brief HuC6280: bit of rl_mos6502_ints.pending for the timer interrupt (after the guest's interrupt disable register). */
+#define RL_MOS6502_PEND_TIMER 8u
+/** @brief HuC6280: bit of rl_mos6502_ints.pending for IRQ2 (after the guest's interrupt disable register). */
+#define RL_MOS6502_PEND_IRQ2 16u
+
+/** @brief HuC6280: master clocks per CPU cycle after CSH (7.16 MHz). */
+#define RL_HUC6280_CLOCKS_FAST 3u
+/** @brief HuC6280: master clocks per CPU cycle after CSL (1.79 MHz). */
+#define RL_HUC6280_CLOCKS_SLOW 12u
 
 /** @brief rl_ctx.state: running. */
 #define RL_MOS6502_RUN 0u
@@ -203,6 +220,24 @@ static inline void rl_mos6502_set_p(rl_ctx *c, uint8_t p)
     c->fi = p >> 2 & 1u;
     c->fz = p >> 1 & 1u;
     c->fc = p & 1u;
+}
+
+/**
+ * @brief HuC6280: the 21-bit physical address of logical address a through
+ * the MPRs of c (bits 15 to 13 pick MPR0 to MPR7, which gives bits 20 to 13).
+ * Lifted HuC6280 code addresses its bus physically; a HuC6280 guest's mem is
+ * the 2 MiB physical space.
+ */
+static inline uint32_t rl_huc6280_phys(const rl_ctx *c, uint16_t a)
+{
+    const uint8_t *mpr = &c->mpr0;
+    return (uint32_t)mpr[a >> 13] << 13 | (uint32_t)(a & 0x1FFFu);
+}
+
+/** @brief HuC6280: the master clocks n CPU cycles take at the clock CSL or CSH selected (c->spd). */
+static inline uint64_t rl_huc6280_clocks(const rl_ctx *c, uint64_t n)
+{
+    return n * (c->spd ? RL_HUC6280_CLOCKS_FAST : RL_HUC6280_CLOCKS_SLOW);
 }
 
 /** @brief Dispatch miss handler. Reads the target from c->pc. Has the lifted signature so a miss is a call in place. */

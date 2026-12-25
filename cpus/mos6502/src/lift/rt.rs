@@ -65,6 +65,7 @@ pub struct St {
     /// The instruction bytes fetched: offset from PC and cycle.
     pub fetches: Vec<(u16, u32)>,
     len: u16,
+    looped: bool,
 }
 
 /// How an instruction left off.
@@ -120,6 +121,7 @@ impl St {
             bad: None,
             fetches: Vec::new(),
             len: 1,
+            looped: false,
         }
     }
 
@@ -330,6 +332,31 @@ impl St {
         b.konst(Width::W1, 0)
     }
 
+    /// A decision whose taken path is this block itself, from its start: a
+    /// loop (the HuC6280 block transfers). Otherwise as [`St::decide`].
+    pub fn decide_loop(&mut self, b: &mut Builder, c: Value) -> Value {
+        let fresh = self.seen >= self.path.len() && self.cond.is_none();
+        let v = self.decide(b, c);
+        if fresh {
+            self.looped = true;
+        }
+        v
+    }
+
+    /// The clock has reached cycle `k`: charges up to it here (before the
+    /// block's start, only counts it).
+    pub fn tick_to(&mut self, b: &mut Builder, k: u32, g: Option<Value>) {
+        if !self.entered() {
+            self.elapsed = self.elapsed.max(k);
+            return;
+        }
+        if let Active::Always = self.active(b, g)
+            && !self.after_decision()
+        {
+            self.charge_to(b, k);
+        }
+    }
+
     /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
     pub fn branch(&mut self, b: &mut Builder, t: Target, k: Kind, g: Option<Value>) {
         match self.active(b, g) {
@@ -402,7 +429,11 @@ impl St {
         if let Some((c, _)) = self.cond {
             let mut q = self.path.clone();
             q.push(true);
-            let taken = path_addr(self.pc, &q);
+            let taken = if self.looped {
+                path_addr(self.pc, &self.path)
+            } else {
+                path_addr(self.pc, &q)
+            };
             let not_taken = if self.split {
                 q.pop();
                 q.push(false);
@@ -417,7 +448,14 @@ impl St {
             };
             return Ok(fin(next, Flow::Jump, &self));
         }
-        let (next, kind) = match self.exit {
+        let exit = match self.exit {
+            Some((Target::Dynamic(v), g, k)) if b.width(v) != b.addr_width() => {
+                let w = b.addr_width();
+                Some((Target::Dynamic(b.zext(v, w)), g, k))
+            }
+            e => e,
+        };
+        let (next, kind) = match exit {
             None => (Next::Const(after), Kind::Jump),
             Some((Target::Const(c), None, k)) => (Next::Const(u64::from(c)), k),
             Some((Target::Dynamic(v), None, k)) => (Next::Dynamic(v), k),

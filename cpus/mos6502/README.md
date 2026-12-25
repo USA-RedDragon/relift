@@ -1,7 +1,8 @@
 # cpus/mos6502
 
 The MOS 6502 family frontend (`relift-cpu-mos6502`): the NMOS 6502 (and
-6507), the 65SC02, the Synertek, Rockwell and WDC 65C02, with the decoder
+6507), the 65SC02, the Synertek, Rockwell and WDC 65C02 and the Hudson
+HuC6280, with the decoder
 that picks an instruction's template and the lifter to `relift-ir`. Every template is
 generated from our own Sail model `sail/mos6502.sail` (`gen/README.md`); the
 generated file is committed.
@@ -36,6 +37,7 @@ at `ENTRY` plus the entry.
 
 ```sh
 cargo test -p relift-cpu-mos6502
+cargo test -p relift-cpu-mos6502 --test huc6280
 scripts/ci/mos6502-sst.sh
 ```
 
@@ -70,6 +72,41 @@ The 65C02 family is in the same model as the NMOS part, the way
   the frontend takes the variant from `Options`.
 - SST runs `synertek65c02`, `rockwell65c02` and `wdc65c02` from the same
   65x02 commit (`RELIFT_SST_65C02`); its data has no WDC WAI and STP.
-- The HuC6280 (set 4) has its registers (`regs::FT`, `regs::SPD`,
-  `regs::MPR`) but no template set yet (stage 3): lifting for it fails
-  with `Unsupported`.
+- The HuC6280 (set 4) decodes with `__DecodeHuC6280` and has five
+  interrupt entries (`__HuC6280_Accept`: IRQ1 0xFFF8, NMI 0xFFFC, RESET
+  0xFFFE, TIMER 0xFFFA, IRQ2 0xFFF6, which BRK shares).
+
+## HuC6280
+
+Written from the Hudson HuC6280 hardware and software manuals and the PC
+Engine CPU document's instruction tables; ares (ISC) was read for the
+order of bus cycles only. The 65C02 with the Rockwell bit instructions
+(no WAI or STP: those opcodes and the other undefined ones are two-cycle
+NOPs), and:
+
+- Its bus is the 21-bit physical address after the MMU (`Variant::bus_width`):
+  logical bits 15 to 13 pick MPR0 to MPR7 (`regs::MPR`), which give bits 20
+  to 13. Zero page is logical 0x2000, the stack 0x2100. The CPU makes no
+  dummy reads; its cycle counts are its own (every zero page access 4,
+  absolute 5, indirect 7, read-modify-write 6 or 7, JMP 4, JSR RTS RTI 7,
+  BRK and the entries 8, a taken branch 4, BBR BBS 6 or 8, RMB SMB 7, no
+  page-crossing cycles), and decimal ADC and SBC take one more.
+- TAM and TMA (A from the AND of the named MPRs; unchanged when none is
+  named), CSL and CSH (`regs::SPD`, which the runtime turns into master
+  clocks), SXY SAX SAY, CLA CLX CLY, BSR, the four TST forms, ST0 ST1 ST2
+  (stores to physical 0x1FE000, 0x1FE002 and 0x1FE003), TSB TRB and BIT
+  immediate with N and V from the operand.
+- SET sets T (`regs::FT`, bit 5 of P); every other instruction clears it.
+  ORA AND EOR ADC after SET operate on the zero page byte at X in place of
+  A, three cycles more (`Begin` moves T into DL; they decide on it).
+- TII TDD TIN TIA TAI push Y A X, move one byte per six cycles and pull
+  them again: 17 + 6 len cycles, a length of 0 being 65536. They lift as a
+  loop of three blocks: the setup, a block that moves one byte and repeats
+  itself (the `Loop` cut function) until EA, the count, reaches the length,
+  and the pulls. No sync point falls inside, so no interrupt is taken
+  during a transfer.
+
+No SingleStepTests suite exists for the HuC6280: `tests/huc6280.rs` has 76
+vectors (every HuC6280-only opcode and every opcode whose cycles differ
+from the WDC 65C02, each with its source) and a 65536-byte TII, run on the
+IR interpreter.

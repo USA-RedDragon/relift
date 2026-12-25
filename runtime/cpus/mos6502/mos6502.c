@@ -13,6 +13,8 @@
 #define LINE_BIT(l) (1u << (l))
 #define LINES_ALL (LINE_BIT(RL_MOS6502_LINE_IRQ) | LINE_BIT(RL_MOS6502_LINE_NMI) | LINE_BIT(RL_MOS6502_LINE_RESET))
 #define PEND_ALL (RL_MOS6502_PEND_IRQ | RL_MOS6502_PEND_NMI | RL_MOS6502_PEND_RESET)
+#define HUC_LINES_ALL (LINES_ALL | LINE_BIT(RL_MOS6502_LINE_TIMER) | LINE_BIT(RL_MOS6502_LINE_IRQ2))
+#define HUC_PEND_ALL (PEND_ALL | RL_MOS6502_PEND_TIMER | RL_MOS6502_PEND_IRQ2)
 
 static rl_sched_cpu *clock_of(const rl_ctx *c)
 {
@@ -138,6 +140,68 @@ static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
 }
 
 rl_irq_hook *rl_mos6502_irq_hook(void) { return irq_enter; }
+
+uint64_t rl_huc6280_irq_enter(rl_ctx *c, uint8_t *mem, uint64_t next)
+{
+    (void)mem;
+    rl_pending *p = &rl_common(c)->pend;
+    if (p->kind == RL_PEND_EXIT_PROCESS)
+        return RL_IRQ_REDIRECT;
+    uint8_t pend = c->ints ? (uint8_t)(c->ints->pending(c->ints->opaque) & HUC_PEND_ALL) : 0u;
+    if (pend & RL_MOS6502_PEND_RESET) {
+        ack(c, RL_MOS6502_PEND_RESET);
+        c->ret = (uint16_t)next;
+        p->kind = RL_PEND_REDIRECT;
+        p->pc = RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET;
+        p->sp = RL_SP_NONE;
+        p->code = 0;
+        return RL_IRQ_REDIRECT;
+    }
+    if (pend & RL_MOS6502_PEND_NMI) {
+        ack(c, RL_MOS6502_PEND_NMI);
+        c->ret = (uint16_t)next;
+        return RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_NMI;
+    }
+    static const struct {
+        uint8_t bit;
+        uint8_t entry;
+    } order[3] = {{RL_MOS6502_PEND_TIMER, RL_MOS6502_ENTRY_TIMER},
+                  {RL_MOS6502_PEND_IRQ, RL_MOS6502_ENTRY_IRQ},
+                  {RL_MOS6502_PEND_IRQ2, RL_MOS6502_ENTRY_IRQ2}};
+    for (unsigned i = 0; i < 3; i++) {
+        if (!(pend & order[i].bit))
+            continue;
+        if (c->fi) {
+            rl_sched_cpu *k = clock_of(c);
+            if (k)
+                rl_sched_break(k);
+            return RL_NO_IRQ;
+        }
+        ack(c, order[i].bit);
+        c->ret = (uint16_t)next;
+        return RL_MOS6502_ENTRY + order[i].entry;
+    }
+    return RL_NO_IRQ;
+}
+
+uint64_t rl_huc6280_irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
+{
+    (void)expected;
+    uint8_t lo = mem[rl_huc6280_phys(c, (uint16_t)(0x2100u | (uint8_t)(c->s - 1u)))];
+    uint8_t hi = mem[rl_huc6280_phys(c, (uint16_t)(0x2100u | c->s))];
+    return (uint64_t)lo | (uint64_t)hi << 8;
+}
+
+int rl_huc6280_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_mos6502_ints *ints)
+{
+    if (rl_sched_attach(k, t) != 0)
+        return -1;
+    t->ctx->ints = ints;
+    rl_sched_set_mask(k, HUC_LINES_ALL);
+    rl_sched_set_irq(k, rl_huc6280_irq_enter);
+    rl_sched_set_irq_return(k, rl_huc6280_irq_return);
+    return 0;
+}
 
 int rl_mos6502_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_mos6502_ints *ints)
 {

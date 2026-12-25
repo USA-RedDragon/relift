@@ -17,6 +17,10 @@
 //!   as a block of their own, which `St` handles from the condition).
 //! - JAM: `Jam`, `Stop` and `Wait`, the per-CPU layer's stops (JAM, WDC
 //!   STP and WAI).
+//! - PHYS: `PhysRead` and `PhysWrite`, the HuC6280's bus cycles at a 21-bit
+//!   physical address (after its MMU), as `MemRead` and `MemWrite`.
+//! - LOOP: `Loop`, a decision whose taken path is the block itself (the
+//!   HuC6280 block transfers), and `Tick`, the cycle the clock has reached.
 //! - VARIANT: the model's `Variant`, fixed per template set
 //!   (`Variant::set`).
 
@@ -80,6 +84,10 @@ pub const CUT: &[&str] = &[
     "Jam",
     "Stop",
     "Wait",
+    "PhysRead",
+    "PhysWrite",
+    "Loop",
+    "Tick",
 ];
 
 impl Cpu for Mos6502 {
@@ -150,7 +158,7 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.fetched({at}, {k}, {gd});"));
             g.st(K::Bits(8), format!("st.fetch({at})"), 0)
         }
-        "MemRead" => {
+        "MemRead" | "PhysRead" => {
             let at = g.dx(&a[0])?;
             let k = g.cint(&a[1])?;
             let gd = g.gd();
@@ -169,7 +177,7 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
                 format!("st.operand(b, {at}, {k}, {gd}, ({on}))"),
             )
         }
-        "MemWrite" => {
+        "MemWrite" | "PhysWrite" => {
             let at = g.dx(&a[0])?;
             let x = g.dx(&a[1])?;
             let k = g.cint(&a[2])?;
@@ -187,6 +195,17 @@ fn cut(g: &mut Gen<'_, Mos6502>, name: &str, a: &[V]) -> R<Option<V>> {
             let c = g.bitify(&a[0])?;
             let c = g.dx(&c)?;
             g.dy(K::Bool, format!("st.decide(b, {c})"))
+        }
+        "Loop" => {
+            let c = g.bitify(&a[0])?;
+            let c = g.dx(&c)?;
+            g.dy(K::Bool, format!("st.decide_loop(b, {c})"))
+        }
+        "Tick" => {
+            let n = g.cint(&a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.tick_to(b, {n}, {gd});"));
+            V::Unit
         }
         "BranchTo" => {
             let kind = match &a[1] {

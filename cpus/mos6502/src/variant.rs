@@ -69,4 +69,22 @@ impl Variant {
             _ => None,
         }
     }
+
+    /// The width of a bus address: 16 bits, or the HuC6280's 21-bit
+    /// physical address after its MMU.
+    pub fn bus_width(self) -> relift_ir::Width {
+        match self {
+            Variant::HuC6280 => relift_ir::Width::new(21),
+            _ => relift_ir::Width::W16,
+        }
+    }
+
+    /// How many interrupt entries the variant has ([`crate::Entry`]): IRQ,
+    /// NMI and RESET, and on the HuC6280 TIMER and IRQ2.
+    pub fn entries(self) -> u8 {
+        match self {
+            Variant::HuC6280 => 5,
+            _ => 3,
+        }
+    }
 }

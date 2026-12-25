@@ -7,8 +7,11 @@
 //! with I clear until a timer's NMI and IRQ have been taken (the IRQ
 //! handler sees B clear), adds in decimal mode and ends at a JAM opcode,
 //! which stops with a report. Registers, memory, the cycle count and the
-//! report are checked. Skipped with a note when neither clang nor zig is on
-//! `PATH`.
+//! report are checked. A second program runs the HuC6280 set the same way
+//! over its 2 MiB physical space: RESET, CSH, TAM and TMA banking, SET with
+//! ORA into zero page, a TII copy, BSR and RTS, CSL, and a JMP (abs) to an
+//! address with no lifted code, which stops with a report. Skipped with a
+//! note when neither clang nor zig is on `PATH`.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
@@ -425,6 +428,130 @@ fn reset_brk_irq_nmi_decimal_and_jam_in_emitted_c() {
     assert_eq!(
         text.trim_end(),
         "rc=1 pend=3 state=3 a=47 s=ff p=30 mem=37,01,01,47,01,01 acks=2 irqs=3 cycles=679",
+        "{text}\n{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The HuC6280 program at logical 0xE000 (physical 0 through MPR7 after
+/// RESET): CSH; MPR1 = 0xF8 and MPR2 = 0x10 by TAM; TMA of MPR2 into zero
+/// page 0; zero page 5 = 0xF0, then SET and ORA #$0F with X = 5 into it;
+/// TII of four bytes from logical 0x4000 to 0x4100; BSR to a subroutine
+/// that increments zero page 1; CSL; JMP ($3000) to 0x1234, where nothing
+/// is lifted.
+const HUC: &[(usize, &[u8])] = &[
+    (
+        0xE000,
+        &[
+            0xD4, 0xA9, 0xF8, 0x53, 0x02, 0xA9, 0x10, 0x53, 0x04, 0x43, 0x04, 0x85, 0x00, 0xA9,
+            0xF0, 0x85, 0x05, 0xA2, 0x05, 0xF4, 0x09, 0x0F, 0x73, 0x00, 0x40, 0x00, 0x41, 0x04,
+            0x00, 0x44, 0x11, 0x54, 0x6C, 0x00, 0x30,
+        ],
+    ),
+    (0xE030, &[0xE6, 0x01, 0x60]),
+];
+
+const HUC_MACHINE: &str = r#"
+#include <stdio.h>
+#include <string.h>
+#include <relift/mos6502/abi.h>
+#include <mos6502.h>
+
+extern const rl_unit mos6502_unit;
+
+static const rl_guest_desc guest = {.name = "synthetic-huc6280", .page_size = 0x1000, .address_bits = 26, .tick_hz = 7159090};
+static uint8_t mem[0x200000];
+
+static uint8_t pending(void *o)
+{
+    (void)o;
+    return 0;
+}
+
+int main(void)
+{
+    if (rl_core_init(&guest, rl_mos6502_cpu()) != 0) return 10;
+    rl_units_reset();
+    const rl_unit *list[] = {&mos6502_unit};
+    if (rl_units_register(list, 1) != 0) return 11;
+    static const rl_mos6502_ints ints = {.pending = pending};
+    struct rl_thread *t = rl_thread_alloc();
+    rl_sched *sched = rl_sched_create(NULL);
+    rl_sched_cpu *k = rl_sched_add_cpu(sched, 1);
+    if (!t || !sched || !k || rl_huc6280_attach(k, t, &ints) != 0) return 12;
+    memcpy(mem, CODE, sizeof CODE);
+    mem[0x1FFE] = 0x00;
+    mem[0x1FFF] = 0xE0;
+    mem[0x1F1000] = 0x34;
+    mem[0x1F1001] = 0x12;
+    for (int i = 0; i < 4; i++) mem[0x20000 + i] = (uint8_t)(0xA0 + i);
+    rl_sched_run(k);
+    rl_ctx *c = t->ctx;
+    c->mpr7 = 0x55;
+    int rc = rl_mos6502_run(c, mem, RL_MOS6502_ENTRY + RL_MOS6502_ENTRY_RESET);
+    printf("rc=%d a=%02x x=%02x s=%02x spd=%u mpr1=%02x mpr2=%02x mpr7=%02x zp=%02x,%02x,%02x copy=%02x,%02x,%02x,%02x cycles=%llu clocks=%llu\n",
+           rc, c->a, c->x, c->s, c->spd, c->mpr1, c->mpr2, c->mpr7, mem[0x1F0000], mem[0x1F0001], mem[0x1F0005],
+           mem[0x20100], mem[0x20101], mem[0x20102], mem[0x20103], (unsigned long long)rl_sched_cycles(k),
+           (unsigned long long)rl_huc6280_clocks(c, rl_sched_cycles(k)));
+    return 0;
+}
+"#;
+
+#[test]
+fn huc6280_banking_set_tii_bsr_and_speed_in_emitted_c() {
+    let mut mem = vec![0u8; 0x10000];
+    for (at, bytes) in HUC {
+        mem[*at..*at + bytes.len()].copy_from_slice(bytes);
+    }
+    let opts = Options {
+        map: IoMap::memory(),
+        sync: SyncPolicy::Every,
+        variant: Variant::HuC6280,
+    };
+    let roots = vec![Entry::Reset.addr(), 0xE000];
+    let found = discover(&mem, &roots, &opts);
+    let mut fe = Mos6502::with_variant(IoMap::memory(), Variant::HuC6280);
+    fe.sync = SyncPolicy::Every;
+    let fns = functions(&found);
+    let out = emit(
+        &fe,
+        &fns,
+        &[],
+        &EmitOptions {
+            io_map: IoMap::memory(),
+            unit_symbol: "mos6502_unit".into(),
+            ..EmitOptions::default()
+        },
+    );
+    assert_eq!(out.undefined, 0, "every instruction is expressed");
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("huc6280-emit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("the scratch dir is creatable");
+    let code = mem[0xE000..0xE040].to_vec();
+    let body: Vec<String> = code.iter().map(|b| format!("{b:#04x}")).collect();
+    let arr = format!(
+        "static const uint8_t CODE[{}] = {{{}}};\n",
+        code.len(),
+        body.join(",")
+    );
+    let machine = HUC_MACHINE.replacen(
+        "extern const rl_unit mos6502_unit;",
+        &format!("extern const rl_unit mos6502_unit;\n{arr}"),
+        1,
+    );
+    let Some(exe) = build(&dir, &out, &machine) else {
+        return;
+    };
+    let run = relift_proc::command(&exe).output().expect("runs");
+    let text = String::from_utf8_lossy(&run.stdout).to_string();
+    let err = String::from_utf8_lossy(&run.stderr).to_string();
+    eprintln!("{text}");
+    assert!(run.status.success(), "{text}\n{err}");
+    assert!(err.contains("1234"), "{text}\n{err}");
+    assert_eq!(
+        text.trim_end(),
+        "rc=1 a=f0 x=05 s=00 spd=0 mpr1=f8 mpr2=10 mpr7=00 zp=10,01,ff copy=a0,a1,a2,a3 cycles=120 clocks=1440",
         "{text}\n{err}"
     );
     let _ = std::fs::remove_dir_all(&dir);

@@ -13,8 +13,9 @@
 //! `SAIL_LIB` is the `lib` directory of the Sail compiler sources, as
 //! `cpus/arm64/gen/fetch-sail.sh` downloads it; `MODEL` is
 //! `cpus/mos6502/sail/mos6502.sail`. `SET` is a set name (`nmos`, `sc02`,
-//! `rockwell`, `wdc`); `OPCODE` is a hex byte (`7d`) or an entry
-//! (`irq0` IRQ, `irq1` NMI, `irq2` RESET).
+//! `rockwell`, `wdc`, `huc`); `OPCODE` is a hex byte (`7d`) or an entry
+//! (`irq0` IRQ, `irq1` NMI, `irq2` RESET; on `huc` also `irq3` TIMER and
+//! `irq4` IRQ2).
 
 mod cut;
 
@@ -30,12 +31,27 @@ use relift_sail::stage::{self, Form};
 use cut::{GROUP, Mos6502, VARIANT};
 
 /// The template sets: a variant of each and the prefix of its templates.
-const SETS: [(Variant, &str); 4] = [
+const SETS: [(Variant, &str); 5] = [
     (Variant::Nmos, "Nmos"),
     (Variant::Sc02, "Sc02"),
     (Variant::Rockwell, "Rockwell"),
     (Variant::Wdc, "Wdc"),
+    (Variant::HuC6280, "Huc"),
 ];
+
+/// The interrupt entries of a set: IRQ, NMI and RESET, and on the HuC6280
+/// TIMER and IRQ2.
+fn entries(set: usize) -> u8 {
+    if SETS[set].0 == Variant::HuC6280 {
+        5
+    } else {
+        3
+    }
+}
+
+fn huc(set: usize) -> bool {
+    SETS[set].0 == Variant::HuC6280
+}
 
 /// One template: its set, group and code.
 #[derive(Clone, Copy)]
@@ -52,7 +68,7 @@ impl Op {
             group: Group::Base,
             code,
         });
-        let accept = (0..3u8).map(|code| Op {
+        let accept = (0..entries(set)).map(|code| Op {
             set,
             group: Group::Accept,
             code,
@@ -63,7 +79,7 @@ impl Op {
     fn parse(set: usize, s: &str) -> Option<Op> {
         let s = s.to_ascii_lowercase();
         match s.strip_prefix("irq") {
-            Some(n) => n.parse().ok().filter(|c| *c < 3).map(|code| Op {
+            Some(n) => n.parse().ok().filter(|c| *c < entries(set)).map(|code| Op {
                 set,
                 group: Group::Accept,
                 code,
@@ -89,6 +105,7 @@ impl Form for Op {
     fn mask(&self) -> u64 {
         match self.group {
             Group::Base => 0xFF,
+            Group::Accept if huc(self.set) => 0x7,
             Group::Accept => 0x3,
         }
     }
@@ -100,6 +117,7 @@ impl Form for Op {
     fn word_bits(&self) -> u32 {
         match self.group {
             Group::Base => 8,
+            Group::Accept if huc(self.set) => 3,
             Group::Accept => 2,
         }
     }
@@ -107,7 +125,9 @@ impl Form for Op {
     fn group(&self) -> Option<&'static str> {
         Some(match (self.group, SETS[self.set].0) {
             (Group::Base, Variant::Nmos) => "__Decode6502",
+            (Group::Base, Variant::HuC6280) => "__DecodeHuC6280",
             (Group::Base, _) => "__Decode65C02",
+            (Group::Accept, Variant::HuC6280) => "__HuC6280_Accept",
             (Group::Accept, _) => "__6502_Accept",
         })
     }

@@ -54,6 +54,16 @@ register FC : bits(1)
 register EA : bits(16)
 register PC : bits(16)
 register DL : bits(8)
+register FT : bits(1)
+register SPD : bits(1)
+register MPR0 : bits(8)
+register MPR1 : bits(8)
+register MPR2 : bits(8)
+register MPR3 : bits(8)
+register MPR4 : bits(8)
+register MPR5 : bits(8)
+register MPR6 : bits(8)
+register MPR7 : bits(8)
 
 /** Lift-time value of the model: the CPU, fixed per template set. 0 NMOS
    6502, 1 65SC02 and Synertek 65C02, 2 Rockwell 65C02, 3 WDC 65C02, 4
@@ -79,6 +89,14 @@ val BranchTo : (bits(16), BranchType) -> unit
 
 val Decide : bool -> bool
 
+val PhysRead : (bits(21), int) -> bits(8)
+
+val PhysWrite : (bits(21), bits(8), int) -> unit
+
+val Loop : bool -> bool
+
+val Tick : int -> unit
+
 val Jam : unit -> unit
 
 val Stop : unit -> unit
@@ -101,7 +119,11 @@ val Begin : unit -> unit
 
 function Begin () = {
     let op = MemFetch(PC, 0);
-    FetchAddr = PC + 0x0001
+    FetchAddr = PC + 0x0001;
+    if Variant == 0x04 then {
+        DL = 0b0000000 @ FT;
+        FT = 0b0
+    }
 }
 
 val Fetch : int -> bits(8)
@@ -488,6 +510,13 @@ val execute_IMPLIED : bits(8) -> unit
 
 function execute_IMPLIED (op) = {
     let _ = Rd(FetchAddr, 1);
+    ImpOp(op);
+    Cycles(2)
+}
+
+val ImpOp : bits(8) -> unit
+
+function ImpOp (op) = {
     match op {
         0x00 => (),
         0x01 => { X = X + 0x01; SetNZ(X) },
@@ -507,8 +536,7 @@ function execute_IMPLIED (op) = {
         0x0F => FV = 0b0,
         0x10 => FD = 0b0,
         _ => FD = 0b1
-    };
-    Cycles(2)
+    }
 }
 
 val execute_PUSH : bits(1) -> unit
@@ -2190,6 +2218,1123 @@ function clause __Decode65C02 (0xFF) = execute_BBRS(0b1, 0b111)
 
 end __Decode65C02
 
+/** The HuC6280 (variant 4): the 65C02 with the Rockwell bit instructions,
+   its own cycle counts, an MMU and its own instructions, from the Hudson
+   HuC6280 hardware and software manuals and the PC Engine documents. The
+   CPU makes no dummy reads: the cycles where the 65C02 reads again are
+   idle. Every data access goes through the MMU: logical address bits 15
+   to 13 pick one of MPR0 to MPR7, which gives physical address bits 20 to
+   13 (`HMap`). Zero page is logical 0x2000 to 0x20FF and the stack 0x2100
+   to 0x21FF. Every instruction clears T; SET sets it, and when it is set
+   ORA AND EOR ADC operate on the zero page byte at X in place of A (three
+   more cycles). `Begin` moves T into DL before it clears it, so the
+   instructions T changes decide on DL. */
+
+val HMpr : bits(3) -> bits(8)
+
+function HMpr (s) =
+    if s == 0b000 then MPR0
+    else if s == 0b001 then MPR1
+    else if s == 0b010 then MPR2
+    else if s == 0b011 then MPR3
+    else if s == 0b100 then MPR4
+    else if s == 0b101 then MPR5
+    else if s == 0b110 then MPR6
+    else MPR7
+
+val HMap : bits(16) -> bits(21)
+
+function HMap (a) = HMpr(a[15 .. 13]) @ a[12 .. 0]
+
+val HRd : (bits(16), int) -> bits(8)
+
+function HRd (a, k) = PhysRead(HMap(a), k)
+
+val HWr : (bits(16), bits(8), int) -> unit
+
+function HWr (a, v, k) = PhysWrite(HMap(a), v, k)
+
+val HZp : bits(8) -> bits(16)
+
+function HZp (z) = 0x20 @ z
+
+val HStack : unit -> bits(16)
+
+function HStack () = 0x21 @ S
+
+val HPush : (bits(8), int) -> unit
+
+function HPush (v, k) = {
+    HWr(HStack(), v, k);
+    S = S - 0x01
+}
+
+val HPull : int -> bits(8)
+
+function HPull (k) = {
+    S = S + 0x01;
+    HRd(HStack(), k)
+}
+
+/** P with T in bit 5. */
+
+val HP_read : bits(1) -> bits(8)
+
+function HP_read (b) = FN @ FV @ FT @ b @ FD @ FI @ FZ @ FC
+
+val HP_write : bits(8) -> unit
+
+function HP_write (v) = {
+    P_write(v);
+    FT = [v[5]]
+}
+
+/** The address of a data access and its cycle, after the operand bytes
+   (the first in cycle 1 + d) and the idle cycles: 1 zp, 2 zp,X, 3 zp,Y, 4
+   abs, 5 abs,X, 6 abs,Y, 7 (zp,X), 8 (zp),Y, 9 (zp). The zero page pointer
+   wraps in zero page. */
+
+val HOperands : bits(8) -> (bits(8), bits(8))
+
+function HOperands (mode) = {
+    let lo = Fetch(1);
+    let hi = if mode == 0x04 | mode == 0x05 | mode == 0x06 then Fetch(2) else 0x00;
+    (lo, hi)
+}
+
+val HEA : (bits(8), int) -> (bits(16), int)
+
+function HEA (mode, d) = {
+    let (lo, hi) = HOperands(mode);
+    HEAB(mode, lo, hi, d)
+}
+
+/** `HEA` of the operand bytes `lo` and `hi`, fetched before. */
+
+val HEAB : (bits(8), bits(8), bits(8), int) -> (bits(16), int)
+
+function HEAB (mode, lo, hi, d) = match mode {
+    0x01 => (HZp(lo), 3 + d),
+    0x02 => (HZp(lo + X), 3 + d),
+    0x03 => (HZp(lo + Y), 3 + d),
+    0x04 => (hi @ lo, 4 + d),
+    0x05 => ((hi @ lo) + ZeroExtend(X, 16), 4 + d),
+    0x06 => ((hi @ lo) + ZeroExtend(Y, 16), 4 + d),
+    0x07 => {
+        let z = lo;
+        let p = z + X;
+        let lo = HRd(HZp(p), 3 + d);
+        let hi = HRd(HZp(p + 0x01), 4 + d);
+        (hi @ lo, 6 + d)
+    },
+    0x08 => {
+        let z = lo;
+        let l = HRd(HZp(z), 3 + d);
+        let h = HRd(HZp(z + 0x01), 4 + d);
+        ((h @ l) + ZeroExtend(Y, 16), 6 + d)
+    },
+    _ => {
+        let z = lo;
+        let l = HRd(HZp(z), 3 + d);
+        let h = HRd(HZp(z + 0x01), 4 + d);
+        (h @ l, 6 + d)
+    }
+}
+
+/** The HuC6280 read operations: those of `ReadOpC`, with BIT immediate
+   setting N and V as the other modes do. */
+
+val ReadOpH : (bits(8), bits(8)) -> unit
+
+function ReadOpH (op, v) = if op == 0x15 then ReadOp(0x0B, v) else ReadOpC(op, v)
+
+/** The total of a read that ends in cycle n - 1: decimal ADC and SBC take
+   one more (idle) cycle. */
+
+val HDone : (bits(8), int) -> unit
+
+function HDone (op, n) =
+    if op == 0x06 | op == 0x07 then {
+        if FD == 0b1 then Cycles(n + 1) else Cycles(n)
+    } else Cycles(n)
+
+/** Reads: 0 immediate, or an `HEA` mode. With T, ORA AND EOR ADC read the
+   zero page byte at X first (cycle 1), and write the result back to it
+   two cycles after their operand. */
+
+val execute_HREAD : (bits(8), bits(8)) -> unit
+
+function execute_HREAD (mode, op) = {
+    let (lo, hi) = HOperands(mode);
+    if op == 0x03 | op == 0x04 | op == 0x05 | op == 0x06 then {
+        if Decide(DL[0] == bitone) then HReadT(mode, op, lo, hi) else HReadN(mode, op, lo, hi)
+    } else HReadN(mode, op, lo, hi)
+}
+
+val HReadN : (bits(8), bits(8), bits(8), bits(8)) -> unit
+
+function HReadN (mode, op, lo, hi) = {
+    if mode == 0x00 then {
+        ReadOpH(op, lo);
+        HDone(op, 2)
+    } else {
+        let (a, k) = HEAB(mode, lo, hi, 0);
+        ReadOpH(op, HRd(a, k));
+        HDone(op, k + 1)
+    }
+}
+
+val HReadT : (bits(8), bits(8), bits(8), bits(8)) -> unit
+
+function HReadT (mode, op, lo, hi) = {
+    let m = HRd(HZp(X), 1);
+    let (v, k) : (bits(8), int) = if mode == 0x00 then (lo, 2) else {
+        let (a, j) = HEAB(mode, lo, hi, 1);
+        (HRd(a, j), j)
+    };
+    let a = A;
+    A = m;
+    ReadOpH(op, v);
+    let r = A;
+    A = a;
+    HWr(HZp(X), r, k + 2);
+    HDone(op, k + 3)
+}
+
+/** Stores: 0 STA 1 STX 2 STY 4 STZ. */
+
+val execute_HWRITE : (bits(8), bits(8)) -> unit
+
+function execute_HWRITE (mode, op) = {
+    let v : bits(8) = match op {
+        0x00 => A,
+        0x01 => X,
+        0x02 => Y,
+        _ => 0x00
+    };
+    let (a, k) = HEA(mode, 0);
+    HWr(a, v, k);
+    Cycles(k + 1)
+}
+
+/** The HuC6280 read-modify-write operations: those of `RmwOp` and 12 TSB
+   13 TRB, which set N and V from the operand as BIT does. */
+
+val RmwOpH : (bits(8), bits(8)) -> bits(8)
+
+function RmwOpH (op, v) = match op {
+    0x0C => { FN = [v[7]]; FV = [v[6]]; FZ = Bit((A & v) == 0x00); v | A },
+    0x0D => { FN = [v[7]]; FV = [v[6]]; FZ = Bit((A & v) == 0x00); v & not_vec(A) },
+    _ => RmwOp(op, v)
+}
+
+/** Read-modify-write: two idle cycles, the read and the write. */
+
+val execute_HRMW : (bits(8), bits(8)) -> unit
+
+function execute_HRMW (mode, op) = {
+    let (a, k) = HEA(mode, 0);
+    let v = HRd(a, k + 1);
+    HWr(a, RmwOpH(op, v), k + 2);
+    Cycles(k + 3)
+}
+
+val execute_HACC : bits(8) -> unit
+
+function execute_HACC (op) = {
+    A = RmwOp(op, A);
+    Cycles(2)
+}
+
+val execute_HIMPLIED : bits(8) -> unit
+
+function execute_HIMPLIED (op) = {
+    ImpOp(op);
+    Cycles(2)
+}
+
+/** Push and pull: 0 A 1 P 2 X 3 Y. */
+
+val execute_HPUSH : bits(2) -> unit
+
+function execute_HPUSH (r) = {
+    let v : bits(8) = match r {
+        0b00 => A,
+        0b01 => HP_read(0b1),
+        0b10 => X,
+        _ => Y
+    };
+    HPush(v, 2);
+    Cycles(3)
+}
+
+val execute_HPULL : bits(2) -> unit
+
+function execute_HPULL (r) = {
+    let v = HPull(3);
+    match r {
+        0b00 => { A = v; SetNZ(v) },
+        0b01 => HP_write(v),
+        0b10 => { X = v; SetNZ(v) },
+        _ => { Y = v; SetNZ(v) }
+    };
+    Cycles(4)
+}
+
+/** Branches: cc 0 to 7 as `CondValue`, 8 BRA. A taken branch takes two
+   idle cycles more; no page crossing costs a cycle. */
+
+val execute_HBRANCH : bits(4) -> unit
+
+function execute_HBRANCH (cc) = {
+    let off = Fetch(1);
+    let t = PC + 0x0002 + SignExtend(off, 16);
+    let c = if cc[3] == bitone then true else CondValue(cc[2 .. 0]);
+    if c then {
+        BranchTo(t, BranchType_JMP);
+        Cycles(4)
+    } else Cycles(2)
+}
+
+/** BBR (s 0) and BBS (s 1) of bit n. */
+
+val execute_HBBRS : (bits(1), bits(3)) -> unit
+
+function execute_HBBRS (s, n) = {
+    let z = Fetch(1);
+    let off = Fetch(2);
+    let v = HRd(HZp(z), 5);
+    let t = PC + 0x0003 + SignExtend(off, 16);
+    if [v[unsigned(n)]] == s then {
+        BranchTo(t, BranchType_JMP);
+        Cycles(8)
+    } else Cycles(6)
+}
+
+/** RMB (s 0) and SMB (s 1) of bit n. */
+
+val execute_HRSMB : (bits(1), bits(3)) -> unit
+
+function execute_HRSMB (s, n) = {
+    let a = HZp(Fetch(1));
+    let v = HRd(a, 5);
+    let m = sail_shiftleft(0x01, unsigned(n));
+    let r = if s == 0b1 then v | m else v & not_vec(m);
+    HWr(a, r, 6);
+    Cycles(7)
+}
+
+val execute_HJMP : unit -> unit
+
+function execute_HJMP () = {
+    let lo = Fetch(1);
+    let hi = Fetch(2);
+    BranchTo(hi @ lo, BranchType_JMP);
+    Cycles(4)
+}
+
+/** JMP (abs) (x 0) and JMP (abs,X) (x 1), without a page wrap. */
+
+val execute_HJMP_IND : bits(1) -> unit
+
+function execute_HJMP_IND (x) = {
+    let lo = Fetch(1);
+    let hi = Fetch(2);
+    let a = (hi @ lo) + (if x == 0b1 then ZeroExtend(X, 16) else 0x0000);
+    let tl = HRd(a, 5);
+    let th = HRd(a + 0x0001, 6);
+    BranchTo(th @ tl, BranchType_JMP);
+    Cycles(7)
+}
+
+val execute_HJSR : unit -> unit
+
+function execute_HJSR () = {
+    let lo = Fetch(1);
+    let hi = Fetch(2);
+    let ret = PC + 0x0002;
+    HPush(ret[15 .. 8], 5);
+    HPush(ret[7 .. 0], 6);
+    BranchTo(hi @ lo, BranchType_CALL);
+    Cycles(7)
+}
+
+/** BSR: pushes the address of its last byte, as JSR does. */
+
+val execute_HBSR : unit -> unit
+
+function execute_HBSR () = {
+    let off = Fetch(1);
+    let ret = PC + 0x0001;
+    HPush(ret[15 .. 8], 6);
+    HPush(ret[7 .. 0], 7);
+    BranchTo(PC + 0x0002 + SignExtend(off, 16), BranchType_CALL);
+    Cycles(8)
+}
+
+val execute_HRTS : unit -> unit
+
+function execute_HRTS () = {
+    let lo = HPull(4);
+    let hi = HPull(5);
+    BranchTo((hi @ lo) + 0x0001, BranchType_RET);
+    Cycles(7)
+}
+
+val execute_HRTI : unit -> unit
+
+function execute_HRTI () = {
+    HP_write(HPull(4));
+    let lo = HPull(5);
+    let hi = HPull(6);
+    BranchTo(hi @ lo, BranchType_RET);
+    Cycles(7)
+}
+
+/** The interrupt sequence: three idle cycles, the pushes (B as given; none
+   for RESET, which maps MPR7 to bank 0 and selects the slow clock), I set,
+   D and T clear, the vector read through the MMU. */
+
+val HInterrupt : (bits(16), bits(1), bits(16), bool) -> unit
+
+function HInterrupt (ret, b, vec, reset) = {
+    if reset then {
+        MPR7 = 0x00;
+        SPD = 0b0
+    } else {
+        HPush(ret[15 .. 8], 3);
+        HPush(ret[7 .. 0], 4);
+        HPush(HP_read(b), 5)
+    };
+    FI = 0b1;
+    FD = 0b0;
+    FT = 0b0;
+    let lo = HRd(vec, 6);
+    let hi = HRd(vec + 0x0001, 7);
+    BranchTo(hi @ lo, BranchType_CALL);
+    Cycles(8)
+}
+
+/** BRK goes through the IRQ2 vector 0xFFF6. */
+
+val execute_HBRK : unit -> unit
+
+function execute_HBRK () = {
+    let _ = Fetch(1);
+    HInterrupt(PC + 0x0002, 0b1, 0xFFF6, false)
+}
+
+/** SXY (0), SAX (1) and SAY (2). */
+
+val execute_HSWAP : bits(2) -> unit
+
+function execute_HSWAP (w) = {
+    match w {
+        0b00 => { let t = X; X = Y; Y = t },
+        0b01 => { let t = A; A = X; X = t },
+        _ => { let t = A; A = Y; Y = t }
+    };
+    Cycles(3)
+}
+
+/** CLA (0), CLX (1) and CLY (2): no flags. */
+
+val execute_HCLEAR : bits(2) -> unit
+
+function execute_HCLEAR (r) = {
+    match r {
+        0b00 => A = 0x00,
+        0b01 => X = 0x00,
+        _ => Y = 0x00
+    };
+    Cycles(2)
+}
+
+val execute_HSET : unit -> unit
+
+function execute_HSET () = {
+    FT = 0b1;
+    Cycles(2)
+}
+
+/** CSL (0) and CSH (1): the clock, which the runtime turns into its cycle
+   cost (`SPD`). */
+
+val execute_HSPEED : bits(1) -> unit
+
+function execute_HSPEED (h) = {
+    SPD = h;
+    Cycles(3)
+}
+
+/** TST #imm with 0 zp, 1 zp,X, 2 abs, 3 abs,X: N and V from the operand, Z
+   from it AND the immediate. */
+
+val execute_HTST : bits(2) -> unit
+
+function execute_HTST (m) = {
+    let mask = Fetch(1);
+    let (a, k) : (bits(16), int) = if m[1] == bitone then {
+        let lo = Fetch(2);
+        let hi = Fetch(3);
+        ((hi @ lo) + (if m[0] == bitone then ZeroExtend(X, 16) else 0x0000), 7)
+    } else {
+        let z = Fetch(2);
+        (HZp(z + (if m[0] == bitone then X else 0x00)), 6)
+    };
+    let v = HRd(a, k);
+    FN = [v[7]];
+    FV = [v[6]];
+    FZ = Bit((v & mask) == 0x00);
+    Cycles(k + 1)
+}
+
+/** TAM: A into every MPR whose bit of the immediate is set. */
+
+val execute_HTAM : unit -> unit
+
+function execute_HTAM () = {
+    let m = Fetch(1);
+    if m[0] == bitone then MPR0 = A;
+    if m[1] == bitone then MPR1 = A;
+    if m[2] == bitone then MPR2 = A;
+    if m[3] == bitone then MPR3 = A;
+    if m[4] == bitone then MPR4 = A;
+    if m[5] == bitone then MPR5 = A;
+    if m[6] == bitone then MPR6 = A;
+    if m[7] == bitone then MPR7 = A;
+    Cycles(5)
+}
+
+/** TMA: A from the MPR whose bit of the immediate is set (the AND of them
+   when more are; A unchanged when none is, as the CPU's latch is not
+   modelled). */
+
+val execute_HTMA : unit -> unit
+
+function execute_HTMA () = {
+    let m = Fetch(1);
+    let r0 : bits(8) = if m[0] == bitone then MPR0 else 0xFF;
+    let r1 = if m[1] == bitone then r0 & MPR1 else r0;
+    let r2 = if m[2] == bitone then r1 & MPR2 else r1;
+    let r3 = if m[3] == bitone then r2 & MPR3 else r2;
+    let r4 = if m[4] == bitone then r3 & MPR4 else r3;
+    let r5 = if m[5] == bitone then r4 & MPR5 else r4;
+    let r6 = if m[6] == bitone then r5 & MPR6 else r5;
+    let r7 = if m[7] == bitone then r6 & MPR7 else r6;
+    if m != 0x00 then A = r7;
+    Cycles(4)
+}
+
+/** ST0 ST1 ST2: the immediate to the VDC at physical 0x1FE000 plus n (0 the
+   address register, 2 and 3 the data registers), whatever the MPRs hold. */
+
+val execute_HST : bits(2) -> unit
+
+function execute_HST (n) = {
+    let v = Fetch(1);
+    PhysWrite(0b1 @ 0xFE00 @ 0b00 @ n, v, 3);
+    Cycles(4)
+}
+
+/** A one-byte, two-cycle NOP (the undefined opcodes). */
+
+val execute_HNOP : unit -> unit
+
+function execute_HNOP () = Cycles(2)
+
+/** The block transfers TII (0), TDD (1), TIN (2), TIA (3), TAI (4): push
+   Y A X, four idle cycles, then one byte per six cycles, the source and
+   destination of byte i from the operands and i (alternating ones add
+   bit 0 of i), then pull X A Y: 17 + 6 len cycles; a length of 0 moves
+   65536 bytes. EA counts the bytes moved. The bytes are a loop: the first
+   block ends at a decision that is always taken, the second moves one
+   byte and repeats itself (`Loop`) until the count reaches the length,
+   the third pulls. No sync point falls inside, so no interrupt is taken
+   during the transfer. */
+
+val execute_HBLOCK : bits(3) -> unit
+
+function execute_HBLOCK (form) = {
+    let sl = Fetch(1);
+    let sh = Fetch(2);
+    let dl = Fetch(3);
+    let dh = Fetch(4);
+    let ll = Fetch(5);
+    let lh = Fetch(6);
+    let src = sh @ sl;
+    let dst = dh @ dl;
+    let len = lh @ ll;
+    HPush(Y, 7);
+    HPush(A, 8);
+    HPush(X, 9);
+    EA = 0x0000;
+    Tick(14);
+    if Decide(true) then {
+        let i = EA;
+        let alt = ZeroExtend([i[0]], 16);
+        let s : bits(16) = match form {
+            0b000 => src + i,
+            0b001 => src - i,
+            0b100 => src + alt,
+            _ => src + i
+        };
+        let d : bits(16) = match form {
+            0b000 => dst + i,
+            0b001 => dst - i,
+            0b010 => dst,
+            0b011 => dst + alt,
+            _ => dst + i
+        };
+        HWr(d, HRd(s, 14), 15);
+        EA = i + 0x0001;
+        Tick(20);
+        if Loop(EA != len) then () else {
+            X = HPull(20);
+            A = HPull(21);
+            Y = HPull(22);
+            Cycles(23)
+        }
+    } else ()
+}
+
+val __DecodeHuC6280 : bits(8) -> unit
+
+scattered function __DecodeHuC6280
+
+function clause __DecodeHuC6280 (0x00) = execute_HBRK()
+
+function clause __DecodeHuC6280 (0x01) = execute_HREAD(0x07, 0x05)
+
+function clause __DecodeHuC6280 (0x02) = execute_HSWAP(0b00)
+
+function clause __DecodeHuC6280 (0x03) = execute_HST(0b00)
+
+function clause __DecodeHuC6280 (0x04) = execute_HRMW(0x01, 0x0C)
+
+function clause __DecodeHuC6280 (0x05) = execute_HREAD(0x01, 0x05)
+
+function clause __DecodeHuC6280 (0x06) = execute_HRMW(0x01, 0x00)
+
+function clause __DecodeHuC6280 (0x07) = execute_HRSMB(0b0, 0b000)
+
+function clause __DecodeHuC6280 (0x08) = execute_HPUSH(0b01)
+
+function clause __DecodeHuC6280 (0x09) = execute_HREAD(0x00, 0x05)
+
+function clause __DecodeHuC6280 (0x0A) = execute_HACC(0x00)
+
+function clause __DecodeHuC6280 (0x0B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x0C) = execute_HRMW(0x04, 0x0C)
+
+function clause __DecodeHuC6280 (0x0D) = execute_HREAD(0x04, 0x05)
+
+function clause __DecodeHuC6280 (0x0E) = execute_HRMW(0x04, 0x00)
+
+function clause __DecodeHuC6280 (0x0F) = execute_HBBRS(0b0, 0b000)
+
+function clause __DecodeHuC6280 (0x10) = execute_HBRANCH(0b0000)
+
+function clause __DecodeHuC6280 (0x11) = execute_HREAD(0x08, 0x05)
+
+function clause __DecodeHuC6280 (0x12) = execute_HREAD(0x09, 0x05)
+
+function clause __DecodeHuC6280 (0x13) = execute_HST(0b10)
+
+function clause __DecodeHuC6280 (0x14) = execute_HRMW(0x01, 0x0D)
+
+function clause __DecodeHuC6280 (0x15) = execute_HREAD(0x02, 0x05)
+
+function clause __DecodeHuC6280 (0x16) = execute_HRMW(0x02, 0x00)
+
+function clause __DecodeHuC6280 (0x17) = execute_HRSMB(0b0, 0b001)
+
+function clause __DecodeHuC6280 (0x18) = execute_HIMPLIED(0x0B)
+
+function clause __DecodeHuC6280 (0x19) = execute_HREAD(0x06, 0x05)
+
+function clause __DecodeHuC6280 (0x1A) = execute_HACC(0x04)
+
+function clause __DecodeHuC6280 (0x1B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x1C) = execute_HRMW(0x04, 0x0D)
+
+function clause __DecodeHuC6280 (0x1D) = execute_HREAD(0x05, 0x05)
+
+function clause __DecodeHuC6280 (0x1E) = execute_HRMW(0x05, 0x00)
+
+function clause __DecodeHuC6280 (0x1F) = execute_HBBRS(0b0, 0b001)
+
+function clause __DecodeHuC6280 (0x20) = execute_HJSR()
+
+function clause __DecodeHuC6280 (0x21) = execute_HREAD(0x07, 0x04)
+
+function clause __DecodeHuC6280 (0x22) = execute_HSWAP(0b01)
+
+function clause __DecodeHuC6280 (0x23) = execute_HST(0b11)
+
+function clause __DecodeHuC6280 (0x24) = execute_HREAD(0x01, 0x0B)
+
+function clause __DecodeHuC6280 (0x25) = execute_HREAD(0x01, 0x04)
+
+function clause __DecodeHuC6280 (0x26) = execute_HRMW(0x01, 0x02)
+
+function clause __DecodeHuC6280 (0x27) = execute_HRSMB(0b0, 0b010)
+
+function clause __DecodeHuC6280 (0x28) = execute_HPULL(0b01)
+
+function clause __DecodeHuC6280 (0x29) = execute_HREAD(0x00, 0x04)
+
+function clause __DecodeHuC6280 (0x2A) = execute_HACC(0x02)
+
+function clause __DecodeHuC6280 (0x2B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x2C) = execute_HREAD(0x04, 0x0B)
+
+function clause __DecodeHuC6280 (0x2D) = execute_HREAD(0x04, 0x04)
+
+function clause __DecodeHuC6280 (0x2E) = execute_HRMW(0x04, 0x02)
+
+function clause __DecodeHuC6280 (0x2F) = execute_HBBRS(0b0, 0b010)
+
+function clause __DecodeHuC6280 (0x30) = execute_HBRANCH(0b0001)
+
+function clause __DecodeHuC6280 (0x31) = execute_HREAD(0x08, 0x04)
+
+function clause __DecodeHuC6280 (0x32) = execute_HREAD(0x09, 0x04)
+
+function clause __DecodeHuC6280 (0x33) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x34) = execute_HREAD(0x02, 0x0B)
+
+function clause __DecodeHuC6280 (0x35) = execute_HREAD(0x02, 0x04)
+
+function clause __DecodeHuC6280 (0x36) = execute_HRMW(0x02, 0x02)
+
+function clause __DecodeHuC6280 (0x37) = execute_HRSMB(0b0, 0b011)
+
+function clause __DecodeHuC6280 (0x38) = execute_HIMPLIED(0x0C)
+
+function clause __DecodeHuC6280 (0x39) = execute_HREAD(0x06, 0x04)
+
+function clause __DecodeHuC6280 (0x3A) = execute_HACC(0x05)
+
+function clause __DecodeHuC6280 (0x3B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x3C) = execute_HREAD(0x05, 0x0B)
+
+function clause __DecodeHuC6280 (0x3D) = execute_HREAD(0x05, 0x04)
+
+function clause __DecodeHuC6280 (0x3E) = execute_HRMW(0x05, 0x02)
+
+function clause __DecodeHuC6280 (0x3F) = execute_HBBRS(0b0, 0b011)
+
+function clause __DecodeHuC6280 (0x40) = execute_HRTI()
+
+function clause __DecodeHuC6280 (0x41) = execute_HREAD(0x07, 0x03)
+
+function clause __DecodeHuC6280 (0x42) = execute_HSWAP(0b10)
+
+function clause __DecodeHuC6280 (0x43) = execute_HTMA()
+
+function clause __DecodeHuC6280 (0x44) = execute_HBSR()
+
+function clause __DecodeHuC6280 (0x45) = execute_HREAD(0x01, 0x03)
+
+function clause __DecodeHuC6280 (0x46) = execute_HRMW(0x01, 0x01)
+
+function clause __DecodeHuC6280 (0x47) = execute_HRSMB(0b0, 0b100)
+
+function clause __DecodeHuC6280 (0x48) = execute_HPUSH(0b00)
+
+function clause __DecodeHuC6280 (0x49) = execute_HREAD(0x00, 0x03)
+
+function clause __DecodeHuC6280 (0x4A) = execute_HACC(0x01)
+
+function clause __DecodeHuC6280 (0x4B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x4C) = execute_HJMP()
+
+function clause __DecodeHuC6280 (0x4D) = execute_HREAD(0x04, 0x03)
+
+function clause __DecodeHuC6280 (0x4E) = execute_HRMW(0x04, 0x01)
+
+function clause __DecodeHuC6280 (0x4F) = execute_HBBRS(0b0, 0b100)
+
+function clause __DecodeHuC6280 (0x50) = execute_HBRANCH(0b0010)
+
+function clause __DecodeHuC6280 (0x51) = execute_HREAD(0x08, 0x03)
+
+function clause __DecodeHuC6280 (0x52) = execute_HREAD(0x09, 0x03)
+
+function clause __DecodeHuC6280 (0x53) = execute_HTAM()
+
+function clause __DecodeHuC6280 (0x54) = execute_HSPEED(0b0)
+
+function clause __DecodeHuC6280 (0x55) = execute_HREAD(0x02, 0x03)
+
+function clause __DecodeHuC6280 (0x56) = execute_HRMW(0x02, 0x01)
+
+function clause __DecodeHuC6280 (0x57) = execute_HRSMB(0b0, 0b101)
+
+function clause __DecodeHuC6280 (0x58) = execute_HIMPLIED(0x0D)
+
+function clause __DecodeHuC6280 (0x59) = execute_HREAD(0x06, 0x03)
+
+function clause __DecodeHuC6280 (0x5A) = execute_HPUSH(0b11)
+
+function clause __DecodeHuC6280 (0x5B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x5C) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x5D) = execute_HREAD(0x05, 0x03)
+
+function clause __DecodeHuC6280 (0x5E) = execute_HRMW(0x05, 0x01)
+
+function clause __DecodeHuC6280 (0x5F) = execute_HBBRS(0b0, 0b101)
+
+function clause __DecodeHuC6280 (0x60) = execute_HRTS()
+
+function clause __DecodeHuC6280 (0x61) = execute_HREAD(0x07, 0x06)
+
+function clause __DecodeHuC6280 (0x62) = execute_HCLEAR(0b00)
+
+function clause __DecodeHuC6280 (0x63) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x64) = execute_HWRITE(0x01, 0x04)
+
+function clause __DecodeHuC6280 (0x65) = execute_HREAD(0x01, 0x06)
+
+function clause __DecodeHuC6280 (0x66) = execute_HRMW(0x01, 0x03)
+
+function clause __DecodeHuC6280 (0x67) = execute_HRSMB(0b0, 0b110)
+
+function clause __DecodeHuC6280 (0x68) = execute_HPULL(0b00)
+
+function clause __DecodeHuC6280 (0x69) = execute_HREAD(0x00, 0x06)
+
+function clause __DecodeHuC6280 (0x6A) = execute_HACC(0x03)
+
+function clause __DecodeHuC6280 (0x6B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x6C) = execute_HJMP_IND(0b0)
+
+function clause __DecodeHuC6280 (0x6D) = execute_HREAD(0x04, 0x06)
+
+function clause __DecodeHuC6280 (0x6E) = execute_HRMW(0x04, 0x03)
+
+function clause __DecodeHuC6280 (0x6F) = execute_HBBRS(0b0, 0b110)
+
+function clause __DecodeHuC6280 (0x70) = execute_HBRANCH(0b0011)
+
+function clause __DecodeHuC6280 (0x71) = execute_HREAD(0x08, 0x06)
+
+function clause __DecodeHuC6280 (0x72) = execute_HREAD(0x09, 0x06)
+
+function clause __DecodeHuC6280 (0x73) = execute_HBLOCK(0b000)
+
+function clause __DecodeHuC6280 (0x74) = execute_HWRITE(0x02, 0x04)
+
+function clause __DecodeHuC6280 (0x75) = execute_HREAD(0x02, 0x06)
+
+function clause __DecodeHuC6280 (0x76) = execute_HRMW(0x02, 0x03)
+
+function clause __DecodeHuC6280 (0x77) = execute_HRSMB(0b0, 0b111)
+
+function clause __DecodeHuC6280 (0x78) = execute_HIMPLIED(0x0E)
+
+function clause __DecodeHuC6280 (0x79) = execute_HREAD(0x06, 0x06)
+
+function clause __DecodeHuC6280 (0x7A) = execute_HPULL(0b11)
+
+function clause __DecodeHuC6280 (0x7B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x7C) = execute_HJMP_IND(0b1)
+
+function clause __DecodeHuC6280 (0x7D) = execute_HREAD(0x05, 0x06)
+
+function clause __DecodeHuC6280 (0x7E) = execute_HRMW(0x05, 0x03)
+
+function clause __DecodeHuC6280 (0x7F) = execute_HBBRS(0b0, 0b111)
+
+function clause __DecodeHuC6280 (0x80) = execute_HBRANCH(0b1000)
+
+function clause __DecodeHuC6280 (0x81) = execute_HWRITE(0x07, 0x00)
+
+function clause __DecodeHuC6280 (0x82) = execute_HCLEAR(0b01)
+
+function clause __DecodeHuC6280 (0x83) = execute_HTST(0b00)
+
+function clause __DecodeHuC6280 (0x84) = execute_HWRITE(0x01, 0x02)
+
+function clause __DecodeHuC6280 (0x85) = execute_HWRITE(0x01, 0x00)
+
+function clause __DecodeHuC6280 (0x86) = execute_HWRITE(0x01, 0x01)
+
+function clause __DecodeHuC6280 (0x87) = execute_HRSMB(0b1, 0b000)
+
+function clause __DecodeHuC6280 (0x88) = execute_HIMPLIED(0x04)
+
+function clause __DecodeHuC6280 (0x89) = execute_HREAD(0x00, 0x15)
+
+function clause __DecodeHuC6280 (0x8A) = execute_HIMPLIED(0x06)
+
+function clause __DecodeHuC6280 (0x8B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x8C) = execute_HWRITE(0x04, 0x02)
+
+function clause __DecodeHuC6280 (0x8D) = execute_HWRITE(0x04, 0x00)
+
+function clause __DecodeHuC6280 (0x8E) = execute_HWRITE(0x04, 0x01)
+
+function clause __DecodeHuC6280 (0x8F) = execute_HBBRS(0b1, 0b000)
+
+function clause __DecodeHuC6280 (0x90) = execute_HBRANCH(0b0100)
+
+function clause __DecodeHuC6280 (0x91) = execute_HWRITE(0x08, 0x00)
+
+function clause __DecodeHuC6280 (0x92) = execute_HWRITE(0x09, 0x00)
+
+function clause __DecodeHuC6280 (0x93) = execute_HTST(0b10)
+
+function clause __DecodeHuC6280 (0x94) = execute_HWRITE(0x02, 0x02)
+
+function clause __DecodeHuC6280 (0x95) = execute_HWRITE(0x02, 0x00)
+
+function clause __DecodeHuC6280 (0x96) = execute_HWRITE(0x03, 0x01)
+
+function clause __DecodeHuC6280 (0x97) = execute_HRSMB(0b1, 0b001)
+
+function clause __DecodeHuC6280 (0x98) = execute_HIMPLIED(0x08)
+
+function clause __DecodeHuC6280 (0x99) = execute_HWRITE(0x06, 0x00)
+
+function clause __DecodeHuC6280 (0x9A) = execute_HIMPLIED(0x0A)
+
+function clause __DecodeHuC6280 (0x9B) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0x9C) = execute_HWRITE(0x04, 0x04)
+
+function clause __DecodeHuC6280 (0x9D) = execute_HWRITE(0x05, 0x00)
+
+function clause __DecodeHuC6280 (0x9E) = execute_HWRITE(0x05, 0x04)
+
+function clause __DecodeHuC6280 (0x9F) = execute_HBBRS(0b1, 0b001)
+
+function clause __DecodeHuC6280 (0xA0) = execute_HREAD(0x00, 0x02)
+
+function clause __DecodeHuC6280 (0xA1) = execute_HREAD(0x07, 0x00)
+
+function clause __DecodeHuC6280 (0xA2) = execute_HREAD(0x00, 0x01)
+
+function clause __DecodeHuC6280 (0xA3) = execute_HTST(0b01)
+
+function clause __DecodeHuC6280 (0xA4) = execute_HREAD(0x01, 0x02)
+
+function clause __DecodeHuC6280 (0xA5) = execute_HREAD(0x01, 0x00)
+
+function clause __DecodeHuC6280 (0xA6) = execute_HREAD(0x01, 0x01)
+
+function clause __DecodeHuC6280 (0xA7) = execute_HRSMB(0b1, 0b010)
+
+function clause __DecodeHuC6280 (0xA8) = execute_HIMPLIED(0x07)
+
+function clause __DecodeHuC6280 (0xA9) = execute_HREAD(0x00, 0x00)
+
+function clause __DecodeHuC6280 (0xAA) = execute_HIMPLIED(0x05)
+
+function clause __DecodeHuC6280 (0xAB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xAC) = execute_HREAD(0x04, 0x02)
+
+function clause __DecodeHuC6280 (0xAD) = execute_HREAD(0x04, 0x00)
+
+function clause __DecodeHuC6280 (0xAE) = execute_HREAD(0x04, 0x01)
+
+function clause __DecodeHuC6280 (0xAF) = execute_HBBRS(0b1, 0b010)
+
+function clause __DecodeHuC6280 (0xB0) = execute_HBRANCH(0b0101)
+
+function clause __DecodeHuC6280 (0xB1) = execute_HREAD(0x08, 0x00)
+
+function clause __DecodeHuC6280 (0xB2) = execute_HREAD(0x09, 0x00)
+
+function clause __DecodeHuC6280 (0xB3) = execute_HTST(0b11)
+
+function clause __DecodeHuC6280 (0xB4) = execute_HREAD(0x02, 0x02)
+
+function clause __DecodeHuC6280 (0xB5) = execute_HREAD(0x02, 0x00)
+
+function clause __DecodeHuC6280 (0xB6) = execute_HREAD(0x03, 0x01)
+
+function clause __DecodeHuC6280 (0xB7) = execute_HRSMB(0b1, 0b011)
+
+function clause __DecodeHuC6280 (0xB8) = execute_HIMPLIED(0x0F)
+
+function clause __DecodeHuC6280 (0xB9) = execute_HREAD(0x06, 0x00)
+
+function clause __DecodeHuC6280 (0xBA) = execute_HIMPLIED(0x09)
+
+function clause __DecodeHuC6280 (0xBB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xBC) = execute_HREAD(0x05, 0x02)
+
+function clause __DecodeHuC6280 (0xBD) = execute_HREAD(0x05, 0x00)
+
+function clause __DecodeHuC6280 (0xBE) = execute_HREAD(0x06, 0x01)
+
+function clause __DecodeHuC6280 (0xBF) = execute_HBBRS(0b1, 0b011)
+
+function clause __DecodeHuC6280 (0xC0) = execute_HREAD(0x00, 0x0A)
+
+function clause __DecodeHuC6280 (0xC1) = execute_HREAD(0x07, 0x08)
+
+function clause __DecodeHuC6280 (0xC2) = execute_HCLEAR(0b10)
+
+function clause __DecodeHuC6280 (0xC3) = execute_HBLOCK(0b001)
+
+function clause __DecodeHuC6280 (0xC4) = execute_HREAD(0x01, 0x0A)
+
+function clause __DecodeHuC6280 (0xC5) = execute_HREAD(0x01, 0x08)
+
+function clause __DecodeHuC6280 (0xC6) = execute_HRMW(0x01, 0x05)
+
+function clause __DecodeHuC6280 (0xC7) = execute_HRSMB(0b1, 0b100)
+
+function clause __DecodeHuC6280 (0xC8) = execute_HIMPLIED(0x02)
+
+function clause __DecodeHuC6280 (0xC9) = execute_HREAD(0x00, 0x08)
+
+function clause __DecodeHuC6280 (0xCA) = execute_HIMPLIED(0x03)
+
+function clause __DecodeHuC6280 (0xCB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xCC) = execute_HREAD(0x04, 0x0A)
+
+function clause __DecodeHuC6280 (0xCD) = execute_HREAD(0x04, 0x08)
+
+function clause __DecodeHuC6280 (0xCE) = execute_HRMW(0x04, 0x05)
+
+function clause __DecodeHuC6280 (0xCF) = execute_HBBRS(0b1, 0b100)
+
+function clause __DecodeHuC6280 (0xD0) = execute_HBRANCH(0b0110)
+
+function clause __DecodeHuC6280 (0xD1) = execute_HREAD(0x08, 0x08)
+
+function clause __DecodeHuC6280 (0xD2) = execute_HREAD(0x09, 0x08)
+
+function clause __DecodeHuC6280 (0xD3) = execute_HBLOCK(0b010)
+
+function clause __DecodeHuC6280 (0xD4) = execute_HSPEED(0b1)
+
+function clause __DecodeHuC6280 (0xD5) = execute_HREAD(0x02, 0x08)
+
+function clause __DecodeHuC6280 (0xD6) = execute_HRMW(0x02, 0x05)
+
+function clause __DecodeHuC6280 (0xD7) = execute_HRSMB(0b1, 0b101)
+
+function clause __DecodeHuC6280 (0xD8) = execute_HIMPLIED(0x10)
+
+function clause __DecodeHuC6280 (0xD9) = execute_HREAD(0x06, 0x08)
+
+function clause __DecodeHuC6280 (0xDA) = execute_HPUSH(0b10)
+
+function clause __DecodeHuC6280 (0xDB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xDC) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xDD) = execute_HREAD(0x05, 0x08)
+
+function clause __DecodeHuC6280 (0xDE) = execute_HRMW(0x05, 0x05)
+
+function clause __DecodeHuC6280 (0xDF) = execute_HBBRS(0b1, 0b101)
+
+function clause __DecodeHuC6280 (0xE0) = execute_HREAD(0x00, 0x09)
+
+function clause __DecodeHuC6280 (0xE1) = execute_HREAD(0x07, 0x07)
+
+function clause __DecodeHuC6280 (0xE2) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xE3) = execute_HBLOCK(0b011)
+
+function clause __DecodeHuC6280 (0xE4) = execute_HREAD(0x01, 0x09)
+
+function clause __DecodeHuC6280 (0xE5) = execute_HREAD(0x01, 0x07)
+
+function clause __DecodeHuC6280 (0xE6) = execute_HRMW(0x01, 0x04)
+
+function clause __DecodeHuC6280 (0xE7) = execute_HRSMB(0b1, 0b110)
+
+function clause __DecodeHuC6280 (0xE8) = execute_HIMPLIED(0x01)
+
+function clause __DecodeHuC6280 (0xE9) = execute_HREAD(0x00, 0x07)
+
+function clause __DecodeHuC6280 (0xEA) = execute_HIMPLIED(0x00)
+
+function clause __DecodeHuC6280 (0xEB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xEC) = execute_HREAD(0x04, 0x09)
+
+function clause __DecodeHuC6280 (0xED) = execute_HREAD(0x04, 0x07)
+
+function clause __DecodeHuC6280 (0xEE) = execute_HRMW(0x04, 0x04)
+
+function clause __DecodeHuC6280 (0xEF) = execute_HBBRS(0b1, 0b110)
+
+function clause __DecodeHuC6280 (0xF0) = execute_HBRANCH(0b0111)
+
+function clause __DecodeHuC6280 (0xF1) = execute_HREAD(0x08, 0x07)
+
+function clause __DecodeHuC6280 (0xF2) = execute_HREAD(0x09, 0x07)
+
+function clause __DecodeHuC6280 (0xF3) = execute_HBLOCK(0b100)
+
+function clause __DecodeHuC6280 (0xF4) = execute_HSET()
+
+function clause __DecodeHuC6280 (0xF5) = execute_HREAD(0x02, 0x07)
+
+function clause __DecodeHuC6280 (0xF6) = execute_HRMW(0x02, 0x04)
+
+function clause __DecodeHuC6280 (0xF7) = execute_HRSMB(0b1, 0b111)
+
+function clause __DecodeHuC6280 (0xF8) = execute_HIMPLIED(0x11)
+
+function clause __DecodeHuC6280 (0xF9) = execute_HREAD(0x06, 0x07)
+
+function clause __DecodeHuC6280 (0xFA) = execute_HPULL(0b10)
+
+function clause __DecodeHuC6280 (0xFB) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xFC) = execute_HNOP()
+
+function clause __DecodeHuC6280 (0xFD) = execute_HREAD(0x05, 0x07)
+
+function clause __DecodeHuC6280 (0xFE) = execute_HRMW(0x05, 0x04)
+
+function clause __DecodeHuC6280 (0xFF) = execute_HBBRS(0b1, 0b111)
+
+end __DecodeHuC6280
+
+/** The HuC6280 interrupt entries: 0 IRQ1 (0xFFF8), 1 NMI (0xFFFC), 2 RESET
+   (0xFFFE), 3 TIMER (0xFFFA), 4 IRQ2 (0xFFF6, shared with BRK). */
+
+val __HuC6280_Accept : bits(3) -> unit
+
+scattered function __HuC6280_Accept
+
+function clause __HuC6280_Accept (0b000) = HInterrupt(PC, 0b0, 0xFFF8, false)
+
+function clause __HuC6280_Accept (0b001) = HInterrupt(PC, 0b0, 0xFFFC, false)
+
+function clause __HuC6280_Accept (0b010) = HInterrupt(PC, 0b0, 0xFFFE, true)
+
+function clause __HuC6280_Accept (0b011) = HInterrupt(PC, 0b0, 0xFFFA, false)
+
+function clause __HuC6280_Accept (0b100) = HInterrupt(PC, 0b0, 0xFFF6, false)
+
+end __HuC6280_Accept
+
 /** The interrupt entries the generator makes: 0 IRQ, 1 NMI, 2 RESET. PC is
    the address the interrupt returns to; the CPU reads it twice as it
    would fetch an opcode. */
@@ -2222,5 +3367,7 @@ val Step : unit -> unit
 function Step () = {
     Begin();
     let op = MemFetch(PC, 0);
-    if Variant == 0x00 then __Decode6502(op) else __Decode65C02(op)
+    if Variant == 0x00 then __Decode6502(op)
+    else if Variant == 0x04 then __DecodeHuC6280(op)
+    else __Decode65C02(op)
 }
