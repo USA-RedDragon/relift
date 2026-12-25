@@ -5,6 +5,7 @@
  */
 #include "hostfs2.h"
 #include "hostio.h"
+#include "sys_fs.h"
 #include "alsa.h"
 #include "arch.h"
 #include "compat.h"
@@ -1208,6 +1209,40 @@ static int64_t sys_writev(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return r;
 }
 
+/**
+ * @brief lseek(2) on a directory being read: positions count entries (the
+ * d_off values getdents gives), so rewinddir, telldir and seekdir work; a
+ * seek forward reads the entries it passes.
+ */
+static int64_t dir_seek(lx_fd *f, int64_t off, int whence)
+{
+    int64_t to = off;
+    if (whence == 1) {
+        if (__builtin_add_overflow((int64_t)f->virt_pos, off, &to))
+            return -L_EINVAL;
+    } else if (whence != 0) {
+        return -L_EINVAL;
+    }
+    if (to < 0)
+        return -L_EINVAL;
+    if ((uint64_t)to < f->virt_pos || (f->has_stash && (uint64_t)to != f->virt_pos)) {
+        hio_dir_rewind(f->dir);
+        f->has_stash = false;
+        f->virt_pos = 0;
+    }
+    while (f->virt_pos < (uint64_t)to) {
+        if (!f->has_stash) {
+            int64_t r = hio_dir_next(f->dir, f->stash_name, &f->stash_ino, &f->stash_type);
+            if (r <= 0)
+                break;
+        }
+        f->has_stash = false;
+        f->virt_pos++;
+    }
+    f->virt_pos = (uint64_t)to;
+    return to;
+}
+
 static int64_t sys_lseek(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
@@ -1228,6 +1263,14 @@ static int64_t sys_lseek(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int h = lx_host_fd((int)a[0]);
     if (h < 0)
         return -L_EBADF;
+    lx_mutex_lock(&lx_big);
+    lx_fd *slot = (int)a[0] >= 0 && (int)a[0] < LX_MAX_FDS ? &lx.fds[(int)a[0]] : NULL;
+    if (slot && slot->dir) {
+        int64_t r = dir_seek(slot, (int64_t)a[1], (int)a[2]);
+        lx_mutex_unlock(&lx_big);
+        return r;
+    }
+    lx_mutex_unlock(&lx_big);
     return hio_lseek(h, (int64_t)a[1], (int)a[2]);
 }
 
@@ -1644,19 +1687,33 @@ static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 /** @brief The field layout of l_statfs, 120 bytes. */
 #define STATFS_LAYOUT "7q2w7q"
 
-static int64_t sys_statfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+int64_t lx_statfs_path(uint64_t addr, l_statfs *st)
 {
-    (void)c;
-    (void)mem;
     char path[PATH_CAP], hp[PATH_CAP];
-    int64_t rc = path_arg(a[0], path);
+    int64_t rc = path_arg(addr, path);
     if (rc == 0 && (module_at(path) || vdir_exists(path)) && !root_real(path))
         strcpy(path, "/");
     if (rc == 0)
         rc = host_path(path, hp, sizeof hp, true);
+    return rc < 0 ? rc : hio_statfs(-1, hp, st);
+}
+
+int64_t lx_statfs_fd(int fd, l_statfs *st)
+{
+    int h = lx_host_fd(fd);
+    if (h >= 0)
+        return hio_statfs(h, NULL, st);
+    if (lx_virt_fd(fd) || lx_vdir_fd(fd))
+        return hio_statfs(-1, "/", st);
+    return -L_EBADF;
+}
+
+static int64_t sys_statfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
     l_statfs st;
-    if (rc == 0)
-        rc = hio_statfs(-1, hp, &st);
+    int64_t rc = lx_statfs_path(a[0], &st);
     return rc < 0 ? rc : lx_put_as(a[1], &st, STATFS_LAYOUT) ? 0 : -L_EFAULT;
 }
 
@@ -1665,14 +1722,7 @@ static int64_t sys_fstatfs(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     l_statfs st;
-    int64_t rc;
-    int h = lx_host_fd((int)a[0]);
-    if (h >= 0)
-        rc = hio_statfs(h, NULL, &st);
-    else if (lx_virt_fd((int)a[0]) || lx_vdir_fd((int)a[0]))
-        rc = hio_statfs(-1, "/", &st);
-    else
-        rc = -L_EBADF;
+    int64_t rc = lx_statfs_fd((int)a[0], &st);
     return rc < 0 ? rc : lx_put_as(a[1], &st, STATFS_LAYOUT) ? 0 : -L_EFAULT;
 }
 
@@ -1840,41 +1890,80 @@ static int64_t sys_umask(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return old;
 }
 
-static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+/**
+ * @brief Writes one directory entry as kind lays it out (LX_DIRENT64,
+ * LX_DIRENT_OLD with the guest's long, LX_DIRENT_READDIR) at out + at, if
+ * it fits in cap: its length, 0 when it does not fit, or -EOVERFLOW for an
+ * inode the record's word cannot hold.
+ */
+static int64_t put_dirent(uint8_t *out, uint64_t at, uint64_t cap, int kind, uint64_t ino, uint64_t off, uint8_t type, const char *name)
 {
-    (void)c;
-    (void)mem;
-    int fd = (int)a[0];
+    size_t len = strlen(name);
+    uint64_t w = lx_arch_word, reclen, head;
+    if (kind == LX_DIRENT64) {
+        head = 19;
+        reclen = (head + len + 1 + 7) & ~7ull;
+    } else {
+        if (w == 4 && ino > 0xffffffffull)
+            return -L_EOVERFLOW;
+        head = 2 * w + 2;
+        reclen = kind == LX_DIRENT_OLD ? (head + len + 2 + w - 1) & ~(w - 1) : head + len + 1;
+    }
+    if (at + reclen > cap)
+        return 0;
+    uint8_t *p = out + at;
+    memset(p, 0, reclen);
+    uint16_t rl = (uint16_t)(kind == LX_DIRENT_READDIR ? len : reclen);
+    if (w == 8 || kind == LX_DIRENT64) {
+        memcpy(p, &ino, 8);
+        memcpy(p + 8, &off, 8);
+        memcpy(p + 16, &rl, 2);
+        lx_order(p, "2qh");
+    } else {
+        uint32_t i32 = (uint32_t)ino, o32 = (uint32_t)off;
+        memcpy(p, &i32, 4);
+        memcpy(p + 4, &o32, 4);
+        memcpy(p + 8, &rl, 2);
+        lx_order(p, "2wh");
+    }
+    if (kind == LX_DIRENT64) {
+        p[18] = type;
+        memcpy(p + 19, name, len + 1);
+    } else {
+        memcpy(p + head, name, len + 1);
+        if (kind == LX_DIRENT_OLD)
+            p[reclen - 1] = type;
+    }
+    return (int64_t)reclen;
+}
+
+int64_t lx_getdents(int fd, uint64_t buf, uint64_t cap, int kind)
+{
+    uint8_t *mem = rl_mem_base();
+    bool one = kind == LX_DIRENT_READDIR;
     if (lx_vdir_fd(fd)) {
         lx_fd *v = &lx.fds[fd];
-        uint64_t cap = a[2];
-        if (!lx_ok(a[1], cap, RL_VM_W))
+        if (!lx_ok(buf, cap, RL_VM_W))
             return -L_EFAULT;
-        uint8_t *out = mem + a[1];
+        uint8_t *out = mem + buf;
         uint64_t at = 0;
         char name[NAME_CAP];
         uint8_t type;
         while (vdir_entry(v->vdir, v->virt_pos, name, &type)) {
-            size_t len = strlen(name);
-            uint64_t reclen = (19 + len + 1 + 7) & ~7ull;
-            if (at + reclen > cap) {
+            int64_t r = put_dirent(out, at, cap, kind, 0x901 + v->virt_pos, v->virt_pos + 1, type, name);
+            if (r < 0)
+                return at ? (int64_t)at : r;
+            if (r == 0) {
                 if (at == 0)
                     return -L_EINVAL;
                 break;
             }
-            uint64_t ino = 0x901 + v->virt_pos, off = at + reclen;
-            memcpy(out + at, &ino, 8);
-            memcpy(out + at + 8, &off, 8);
-            uint16_t rl = (uint16_t)reclen;
-            memcpy(out + at + 16, &rl, 2);
-            out[at + 18] = type;
-            memcpy(out + at + 19, name, len + 1);
-            memset(out + at + 19 + len + 1, 0, reclen - 19 - len - 1);
-            lx_order(out + at, "2qh");
-            at += reclen;
+            at += (uint64_t)r;
             v->virt_pos++;
+            if (one)
+                return 1;
         }
-        return (int64_t)at;
+        return one ? 0 : (int64_t)at;
     }
     int h = lx_host_fd(fd);
     if (h < 0)
@@ -1896,10 +1985,9 @@ static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_ENOMEM;
         }
     }
-    uint64_t cap = a[2];
-    if (!lx_ok(a[1], cap, RL_VM_W))
+    if (!lx_ok(buf, cap, RL_VM_W))
         return -L_EFAULT;
-    uint8_t *out = mem + a[1];
+    uint8_t *out = mem + buf;
     uint64_t at = 0;
     for (;;) {
         if (!f->has_stash) {
@@ -1910,26 +1998,45 @@ static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
                 break;
             f->has_stash = true;
         }
-        size_t len = strlen(f->stash_name);
-        uint64_t reclen = (19 + len + 1 + 7) & ~7ull;
-        if (at + reclen > cap) {
+        int64_t r = put_dirent(out, at, cap, kind, f->stash_ino, f->virt_pos + 1, f->stash_type, f->stash_name);
+        if (r < 0)
+            return at ? (int64_t)at : r;
+        if (r == 0) {
             if (at == 0)
                 return -L_EINVAL;
             break;
         }
-        uint64_t off = at + reclen;
-        memcpy(out + at, &f->stash_ino, 8);
-        memcpy(out + at + 8, &off, 8);
-        uint16_t rl = (uint16_t)reclen;
-        memcpy(out + at + 16, &rl, 2);
-        out[at + 18] = f->stash_type;
-        memcpy(out + at + 19, f->stash_name, len + 1);
-        memset(out + at + 19 + len + 1, 0, reclen - 19 - len - 1);
-        lx_order(out + at, "2qh");
-        at += reclen;
+        at += (uint64_t)r;
         f->has_stash = false;
+        f->virt_pos++;
+        if (one)
+            return 1;
     }
-    return (int64_t)at;
+    return one ? 0 : (int64_t)at;
+}
+
+static int64_t sys_getdents64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return lx_getdents((int)a[0], a[1], a[2], LX_DIRENT64);
+}
+
+int64_t lx_stat_at(int64_t dirfd, uint64_t path_addr, uint64_t flags, l_stat *st) { return stat_of(dirfd, path_addr, flags, st); }
+
+int64_t lx_stat_fd(int fd, l_stat *st)
+{
+    const rl_linux_module *vm = lx_virt_fd(fd);
+    if (vm) {
+        virt_stat(vm, st);
+        return 0;
+    }
+    if (lx_vdir_fd(fd)) {
+        vdir_stat(st);
+        return 0;
+    }
+    int h = lx_host_fd(fd);
+    return h < 0 ? -L_EBADF : hio_fstat(h, st);
 }
 
 /** @brief poll over the n pollfd entries at fds, with a timeout in nanoseconds (negative: none). */

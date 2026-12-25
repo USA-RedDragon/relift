@@ -22,6 +22,8 @@ enum rl_linux_nr_fs {
     NR_syncfs = 267,
     NR_renameat2 = 276,
     NR_faccessat2 = 439,
+    NR_setfsuid = 151,
+    NR_setfsgid = 152,
 };
 
 /** @brief x86-64 numbers of the file system calls (asm/unistd_64.h). */
@@ -35,6 +37,11 @@ enum rl_x64_nr_fs {
     X64_syncfs = 306,
     X64_renameat2 = 316,
     X64_faccessat2 = 439,
+    X64_select = 23,
+    X64_getdents = 78,
+    X64_setfsuid = 122,
+    X64_setfsgid = 123,
+    X64_ustat = 136,
     X64_sendfile = 40,
     X64_creat = 85,
     X64_link = 86,
@@ -83,6 +90,25 @@ enum rl_i386_nr_fs {
     I386_syncfs = 344,
     I386_renameat2 = 353,
     I386_faccessat2 = 439,
+    I386_oldstat = 18,
+    I386_oldfstat = 28,
+    I386_ustat = 62,
+    I386_select = 82,
+    I386_oldlstat = 84,
+    I386_uselib = 86,
+    I386_readdir = 89,
+    I386_stat = 106,
+    I386_lstat = 107,
+    I386_fstat = 108,
+    I386_setfsuid = 138,
+    I386_setfsgid = 139,
+    I386_getdents = 141,
+    I386__newselect = 142,
+    I386_sendfile = 187,
+    I386_setfsuid32 = 215,
+    I386_setfsgid32 = 216,
+    I386_statfs64 = 268,
+    I386_fstatfs64 = 269,
     I386_creat = 8,
     I386_link = 9,
     I386_mknod = 14,
@@ -120,6 +146,34 @@ enum rl_i386_nr_fs {
     I386_close_range = 436,
     I386_fchmodat2 = 452,
 };
+
+/** @brief Directory record layouts lx_getdents writes: struct linux_dirent64, struct linux_dirent with the guest's long, and one struct old_linux_dirent. */
+enum { LX_DIRENT64, LX_DIRENT_OLD, LX_DIRENT_READDIR };
+
+/** @brief Reads directory entries of guest descriptor fd into cap bytes at buf in layout kind: bytes written (for LX_DIRENT_READDIR 1 or 0 at the end) or -errno. */
+int64_t lx_getdents(int fd, uint64_t buf, uint64_t cap, int kind);
+
+/** @brief The status of the guest path at path_addr under dirfd with AT_ flags, as newfstatat finds it: 0 or -errno. */
+int64_t lx_stat_at(int64_t dirfd, uint64_t path_addr, uint64_t flags, l_stat *st);
+
+/** @brief The file system of the guest path at addr, as statfs finds it: 0 or -errno. */
+int64_t lx_statfs_path(uint64_t addr, l_statfs *st);
+
+/** @brief The file system of guest descriptor fd, as fstatfs finds it: 0 or -errno. */
+int64_t lx_statfs_fd(int fd, l_statfs *st);
+
+/** @brief The status of guest descriptor fd, as fstat finds it: 0 or -errno. */
+int64_t lx_stat_fd(int fd, l_stat *st);
+
+/** @brief select(2) over the guest's fd_sets at sets (0 for none), each an array of the guest's long read and written whole (4 bytes on i386), n clamped to the descriptor table with a timeout in nanoseconds (negative for none); left gets what remains of it: ready count or -errno. */
+int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout_ns, int64_t *left);
+
+/** @brief sendfile(2) from guest descriptor in_fd to out_fd, from *offp (updated) or the input's position when offp is NULL: bytes or -errno. */
+int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count);
+
+/** @brief Handlers of the file system calls only x86-64 and i386 have, with their arguments as those take them; arch_x64.c and arch_i386.c run them through lx_io_call, but lx_fs_getdents and lx_fs_readdir directly, since they take lx_big themselves. */
+lx_sys_fn lx_fs_select, lx_fs_old_select, lx_fs_getdents, lx_fs_readdir, lx_fs_ustat, lx_fs_oldstat, lx_fs_oldlstat, lx_fs_oldfstat;
+lx_sys_fn lx_fs_stat32, lx_fs_lstat32, lx_fs_fstat32, lx_fs_statfs64, lx_fs_fstatfs64, lx_fs_sendfile32, lx_fs_uselib;
 
 /** @brief The handler of a file system call of sys_fs.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fs_call(uint32_t nr);

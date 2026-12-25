@@ -228,4 +228,28 @@ int64_t hio_access_fd(int fd, uint32_t mode)
     return 0;
 }
 
+int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
+{
+    wchar_t drives[512];
+    DWORD n = GetLogicalDriveStringsW(512, drives);
+    for (wchar_t *d = drives; n && d < drives + n && *d; d += wcslen(d) + 1) {
+        DWORD serial = 0;
+        if (!GetVolumeInformationW(d, NULL, 0, &serial, NULL, NULL, NULL, 0) || serial != dev)
+            continue;
+        ULARGE_INTEGER avail, total, freeb;
+        if (!GetDiskFreeSpaceExW(d, &avail, &total, &freeb))
+            return win_error();
+        *bfree = freeb.QuadPart / 4096;
+        *ffree = 0;
+        return 0;
+    }
+    return -L_EINVAL;
+}
+
+int64_t hio_setfsid(bool group, uint32_t id)
+{
+    (void)id;
+    return group ? (int64_t)hio_gid() : (int64_t)hio_uid();
+}
+
 #endif

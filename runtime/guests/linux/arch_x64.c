@@ -768,6 +768,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_syncfs: id = NR_syncfs; break;
     case X64_renameat2: id = NR_renameat2; break;
     case X64_faccessat2: id = NR_faccessat2; break;
+    case X64_select: return lx_io_call(lx_fs_select, c, mem, a);
+    case X64_getdents: return lx_fs_getdents(c, mem, a);
+    case X64_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
+    case X64_setfsuid: id = NR_setfsuid; break;
+    case X64_setfsgid: id = NR_setfsgid; break;
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

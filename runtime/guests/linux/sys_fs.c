@@ -11,6 +11,9 @@
 #include "hostfs2.h"
 #include "linux_priv.h"
 
+#include "compat.h"
+#include "gorder.h"
+
 #include <string.h>
 
 enum {
@@ -286,9 +289,282 @@ static int64_t sys_faccessat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_dispatch(c, mem, NR_faccessat, (uint64_t[6]){ a[0], a[1], a[2], 0, 0, 0 });
 }
 
+/** @brief setfsuid(2) and setfsgid(2): the previous id; -1 changes nothing and only reads it. */
+static int64_t sys_setfsuid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return hio_setfsid(false, (uint32_t)a[0]);
+}
+
+static int64_t sys_setfsgid(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return hio_setfsid(true, (uint32_t)a[0]);
+}
+
+/** @brief select(2) with a struct timeval of the guest's longs at tvp (0 for none), which gets the time that remains. */
+static int64_t select_tv(int64_t n, const uint64_t sets[3], uint64_t tvp)
+{
+    if ((int32_t)n < 0)
+        return -L_EINVAL;
+    int64_t timeout = -1, left;
+    if (tvp) {
+        int64_t tv[2];
+        if (!lx_get_longs(tvp, tv, 2))
+            return -L_EFAULT;
+        int64_t sec = tv[0] + tv[1] / 1000000, nsec = tv[1] % 1000000 * 1000;
+        if (sec < 0 || nsec < 0)
+            return -L_EINVAL;
+        timeout = sec > INT64_MAX / 1000000000 - 1 ? INT64_MAX : sec * 1000000000 + nsec;
+    }
+    int64_t r = lx_select((int)n, sets, timeout, &left);
+    if (tvp && timeout > 0 && (r >= 0 || r == -L_ERESTARTNOHAND)) {
+        const int64_t back[2] = { left / 1000000000, left % 1000000000 / 1000 };
+        lx_put_longs(tvp, back, 2);
+    }
+    return r;
+}
+
+int64_t lx_fs_select(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    const uint64_t sets[3] = { a[1], a[2], a[3] };
+    return select_tv((int64_t)a[0], sets, a[4]);
+}
+
+int64_t lx_fs_old_select(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint64_t v[5];
+    for (int i = 0; i < 5; i++)
+        if (!lx_get_ptr(a[0] + (uint64_t)i * lx_arch_word, &v[i]))
+            return -L_EFAULT;
+    const uint64_t sets[3] = { v[1], v[2], v[3] };
+    return select_tv((int64_t)(int32_t)v[0], sets, v[4]);
+}
+
+int64_t lx_fs_getdents(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    lx_mutex_lock(&lx_big);
+    int64_t r = lx_getdents((int)a[0], a[1], (uint32_t)a[2], LX_DIRENT_OLD);
+    lx_mutex_unlock(&lx_big);
+    return r;
+}
+
+int64_t lx_fs_readdir(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    lx_mutex_lock(&lx_big);
+    int64_t r = lx_getdents((int)a[0], a[1], 2 * lx_arch_word + 2 + 256, LX_DIRENT_READDIR);
+    lx_mutex_unlock(&lx_big);
+    return r;
+}
+
+/** @brief ustat(2): struct ustat is an int of free blocks, the guest's ino_t of free inodes and two 6-byte names the kernel leaves empty. */
+int64_t lx_fs_ustat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    uint64_t bfree, ffree;
+    int64_t rc = hio_ustat((uint32_t)a[0], &bfree, &ffree);
+    if (rc < 0)
+        return rc;
+    uint8_t o[32];
+    memset(o, 0, sizeof o);
+    uint32_t t = (uint32_t)bfree;
+    memcpy(o, &t, 4);
+    if (lx_arch_word == 8) {
+        memcpy(o + 8, &ffree, 8);
+        return lx_put_as(a[1], o, "w4bq12b4b") ? 0 : -L_EFAULT;
+    }
+    uint32_t i = ffree > 0xffffffffu ? 0xffffffffu : (uint32_t)ffree;
+    memcpy(o + 4, &i, 4);
+    return lx_put_as(a[1], o, "2w12b") ? 0 : -L_EFAULT;
+}
+
+/** @brief An id that does not fit 16 bits, as the kernel's high2lowuid gives it: the overflow id 65534. */
+static uint16_t id16(uint32_t id) { return id > 0xffff ? 65534 : (uint16_t)id; }
+
+/** @brief The kernel's old_encode_dev: an 8-bit major and minor in 16 bits. */
+static uint16_t old_dev(uint64_t d) { return (uint16_t)((((d >> 8) & 0xfff) << 8) | (d & 0xff)); }
+
+/** @brief Writes st as i386's struct __old_kernel_stat (32 bytes), with the kernel's EOVERFLOW checks. */
+static int64_t put_old_stat(uint64_t addr, const l_stat *st)
+{
+    if (st->st_ino > 0xffff || st->st_nlink > 0xffff || (uint64_t)st->st_size > 0x7fffffff)
+        return -L_EOVERFLOW;
+    uint16_t h[7] = { old_dev(st->st_dev), (uint16_t)st->st_ino, (uint16_t)st->st_mode, (uint16_t)st->st_nlink, id16(st->st_uid), id16(st->st_gid), old_dev(st->st_rdev) };
+    uint32_t w[4] = { (uint32_t)st->st_size, (uint32_t)st->st_atime_sec, (uint32_t)st->st_mtime_sec, (uint32_t)st->st_ctime_sec };
+    uint8_t o[32];
+    memset(o, 0, sizeof o);
+    memcpy(o, h, 14);
+    memcpy(o + 16, w, 16);
+    return lx_put_as(addr, o, "7h2b4w") ? 0 : -L_EFAULT;
+}
+
+/** @brief Writes st as i386's struct stat (64 bytes, 32-bit fields and 16-bit ids), with the kernel's EOVERFLOW checks. */
+static int64_t put_stat32(uint64_t addr, const l_stat *st)
+{
+    if (st->st_ino > 0xffffffffull || st->st_nlink > 0xffff || (uint64_t)st->st_size > 0x7fffffff)
+        return -L_EOVERFLOW;
+    uint8_t o[64];
+    memset(o, 0, sizeof o);
+    uint32_t w0[2] = { (uint32_t)st->st_dev, (uint32_t)st->st_ino };
+    uint16_t h[4] = { (uint16_t)st->st_mode, (uint16_t)st->st_nlink, id16(st->st_uid), id16(st->st_gid) };
+    uint32_t w1[12] = { (uint32_t)st->st_rdev, (uint32_t)st->st_size, (uint32_t)st->st_blksize, (uint32_t)st->st_blocks,
+                        (uint32_t)st->st_atime_sec, (uint32_t)st->st_atime_ns, (uint32_t)st->st_mtime_sec, (uint32_t)st->st_mtime_ns,
+                        (uint32_t)st->st_ctime_sec, (uint32_t)st->st_ctime_ns, 0, 0 };
+    memcpy(o, w0, 8);
+    memcpy(o + 8, h, 8);
+    memcpy(o + 16, w1, 48);
+    return lx_put_as(addr, o, "2w4h12w") ? 0 : -L_EFAULT;
+}
+
+/** @brief The path stat calls of i386's old layouts: put writes the layout. */
+static int64_t stat_path_as(uint64_t path, uint64_t buf, bool nofollow, int64_t (*put)(uint64_t, const l_stat *))
+{
+    l_stat st;
+    int64_t rc = lx_stat_at((int64_t)L_AT_FDCWD, path, nofollow ? AT_NOFOLLOW : 0, &st);
+    return rc < 0 ? rc : put(buf, &st);
+}
+
+static int64_t stat_fd_as(int fd, uint64_t buf, int64_t (*put)(uint64_t, const l_stat *))
+{
+    l_stat st;
+    int64_t rc = lx_stat_fd(fd, &st);
+    return rc < 0 ? rc : put(buf, &st);
+}
+
+int64_t lx_fs_oldstat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_path_as(a[0], a[1], false, put_old_stat);
+}
+
+int64_t lx_fs_oldlstat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_path_as(a[0], a[1], true, put_old_stat);
+}
+
+int64_t lx_fs_oldfstat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_fd_as((int)a[0], a[1], put_old_stat);
+}
+
+int64_t lx_fs_stat32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_path_as(a[0], a[1], false, put_stat32);
+}
+
+int64_t lx_fs_lstat32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_path_as(a[0], a[1], true, put_stat32);
+}
+
+int64_t lx_fs_fstat32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    return stat_fd_as((int)a[0], a[1], put_stat32);
+}
+
+/** @brief Writes st as i386's packed struct statfs64 after checking the size argument against its 84 bytes. */
+static int64_t put_statfs64(uint64_t size, uint64_t addr, int64_t rc, const l_statfs *st)
+{
+    if (rc < 0)
+        return rc;
+    uint8_t o[84];
+    uint32_t w0[2] = { (uint32_t)st->f_type, (uint32_t)st->f_bsize };
+    uint64_t q[5] = { st->f_blocks, st->f_bfree, st->f_bavail, st->f_files, st->f_ffree };
+    uint32_t w1[9] = { (uint32_t)st->f_fsid[0], (uint32_t)st->f_fsid[1], (uint32_t)st->f_namelen, (uint32_t)st->f_frsize, (uint32_t)st->f_flags, 0, 0, 0, 0 };
+    (void)size;
+    memcpy(o, w0, 8);
+    memcpy(o + 8, q, 40);
+    memcpy(o + 48, w1, 36);
+    return lx_put_as(addr, o, "2w5q9w") ? 0 : -L_EFAULT;
+}
+
+int64_t lx_fs_statfs64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if ((uint32_t)a[1] != 84)
+        return -L_EINVAL;
+    l_statfs st;
+    return put_statfs64(a[1], a[2], lx_statfs_path(a[0], &st), &st);
+}
+
+int64_t lx_fs_fstatfs64(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if ((uint32_t)a[1] != 84)
+        return -L_EINVAL;
+    l_statfs st;
+    return put_statfs64(a[1], a[2], lx_statfs_fd((int)a[0], &st), &st);
+}
+
+/** @brief i386's sendfile(2) with a 32-bit offset: the shared sendfile on a 64-bit copy of it, written back; an offset past 2 GiB - 1 is EOVERFLOW as the kernel gives it. */
+int64_t lx_fs_sendfile32(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if (!a[2])
+        return lx_sendfile_run((int)a[0], (int)a[1], NULL, (uint32_t)a[3]);
+    uint32_t o32;
+    if (!lx_get_u32s(a[2], &o32, 1))
+        return -L_EFAULT;
+    int64_t off = (int32_t)o32;
+    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], &off, (uint32_t)a[3]);
+    if (r == -L_EBADF || off < 0)
+        return r;
+    if (off > 0x7fffffff)
+        return -L_EOVERFLOW;
+    o32 = (uint32_t)off;
+    return lx_put_u32s(a[2], &o32, 1) ? r : -L_EFAULT;
+}
+
+/** @brief uselib(2): the path must name a regular file the process may execute; then no binary format the kernel has (a.out alone had libraries) loads it, so ENOEXEC. */
+int64_t lx_fs_uselib(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    char path[PATH_CAP], hp[PATH_CAP];
+    int dir;
+    int64_t rc = at_path((uint64_t)(int64_t)L_AT_FDCWD, a[0], true, path, hp, &dir);
+    if (rc < 0)
+        return rc;
+    l_stat st;
+    rc = lx_stat_at((int64_t)L_AT_FDCWD, a[0], 0, &st);
+    if (rc < 0)
+        return rc;
+    if ((st.st_mode & L_S_IFMT) != L_S_IFREG)
+        return -L_EACCES;
+    rc = hio_access(dir, hp, 5);
+    return rc < 0 ? rc : -L_ENOEXEC;
+}
+
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
     switch (nr) {
+    case NR_setfsuid: return sys_setfsuid;
+    case NR_setfsgid: return sys_setfsgid;
     case NR_truncate: return sys_truncate;
     case NR_fchdir: return sys_fchdir;
     case NR_chroot: return sys_chroot;

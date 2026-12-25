@@ -311,4 +311,52 @@ TEST(faccessat2_takes_eaccess_nofollow_and_empty_path)
     CHECK_EQ(S4(c, NR_faccessat2, dd, str(M + 0xc0, "nofile"), 0, 0), -L_ENOENT);
     CHECK_EQ(S4(c, NR_faccessat2, wf, str(M + 0xc0, "x"), 0, 0), -L_ENOTDIR);
 }
+TEST(setfsuid_reads_the_file_system_ids_and_pselect6_writes_back_the_time_left)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(S1(c, NR_setfsuid, -1), (int64_t)getuid());
+    CHECK_EQ(S1(c, NR_setfsgid, -1), (int64_t)getgid());
+    CHECK_EQ(S1(c, NR_setfsuid, getuid()), (int64_t)getuid());
+    if (getuid() != 0) {
+        CHECK_EQ(S1(c, NR_setfsuid, 0), (int64_t)getuid());
+        CHECK_EQ(S1(c, NR_setfsuid, -1), (int64_t)getuid());
+    }
+    int64_t ts[2] = { 0, 20000000 };
+    memcpy(at(M), ts, 16);
+    CHECK_EQ(sys(c, NR_pselect6, 0, 0, 0, 0, M), 0);
+    memcpy(ts, at(M), 16);
+    CHECK_EQ(ts[0], 0);
+    CHECK_EQ(ts[1], 0);
+    ts[1] = -1;
+    memcpy(at(M), ts, 16);
+    CHECK_EQ(sys(c, NR_pselect6, 0, 0, 0, 0, M), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_pselect6, -1, 0, 0, 0, 0), -L_EINVAL);
+}
+
+TEST(lseek_rewinds_a_directory_and_getdents64_reads_it_again)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    CHECK(dd >= 3);
+    close(open("dd/a", O_CREAT | O_WRONLY, 0644));
+    close(open("dd/b", O_CREAT | O_WRONLY, 0644));
+    int64_t all = sys(c, NR_getdents64, dd, M, 1024, 0, 0);
+    CHECK_EQ(all, 96);
+    CHECK_EQ(sys(c, NR_getdents64, dd, M, 1024, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_lseek, dd, 0, 0, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_getdents64, dd, M + 0x400, 1024, 0, 0), 96);
+    CHECK(memcmp(at(M), at(M + 0x400), 96) == 0);
+    uint64_t second;
+    memcpy(&second, at(M + 8), 8);
+    CHECK_EQ(sys(c, NR_lseek, dd, second, 0, 0, 0), (int64_t)second);
+    CHECK_EQ(sys(c, NR_getdents64, dd, M + 0x800, 1024, 0, 0), 72);
+    CHECK(memcmp(at(M + 24), at(M + 0x800), 72) == 0);
+    CHECK_EQ(sys(c, NR_lseek, dd, 0, 1, 0, 0), 4);
+    CHECK_EQ(sys(c, NR_lseek, dd, -1, 0, 0, 0), -L_EINVAL);
+}
 #endif

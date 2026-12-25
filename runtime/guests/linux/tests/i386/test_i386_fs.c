@@ -15,6 +15,7 @@
 #include "runner.h"
 #include "x86.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -261,4 +262,112 @@ TEST(i386_truncate_sync_file_range_and_fallocate_take_split_64_bit_values)
     CHECK_EQ(sys(c, I386_renameat2, CWD, M, CWD, str(M + 0x40, "g"), 1), 0);
     CHECK_EQ(S4(c, I386_faccessat2, CWD, M + 0x40, 4, 0), 0);
     CHECK_EQ(S4(c, I386_faccessat2, (uint32_t)-5, M + 0x40, 4, 0), -L_EBADF);
+}
+
+TEST(i386_old_stat_layouts_statfs64_readdir_getdents_and_select)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(mkdir("dd", 0755), 0);
+    close(open("dd/a", O_CREAT | O_WRONLY, 0644));
+    int64_t f = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK(f >= 3);
+    CHECK_EQ(S3(c, I386_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    struct stat hs;
+    CHECK_EQ(stat("f", &hs), 0);
+    if (hs.st_ino > 0xffffffffull) {
+        CHECK_EQ(S2(c, I386_stat, M, M + 0x100), -L_EOVERFLOW);
+        t_note("the scratch file system's inodes do not fit 32 bits");
+        return;
+    }
+    memset(at(M + 0x100), 0xee, 64);
+    CHECK_EQ(S2(c, I386_stat, M, M + 0x100), 0);
+    uint32_t w;
+    uint16_t h;
+    memcpy(&w, at(M + 0x104), 4);
+    CHECK_EQ(w, (uint32_t)hs.st_ino);
+    memcpy(&h, at(M + 0x108), 2);
+    CHECK_EQ(h, (uint16_t)hs.st_mode);
+    memcpy(&h, at(M + 0x10a), 2);
+    CHECK_EQ(h, 1);
+    memcpy(&w, at(M + 0x114), 4);
+    CHECK_EQ(w, 10);
+    memcpy(&w, at(M + 0x13c), 4);
+    CHECK_EQ(w, 0);
+    CHECK_EQ(S2(c, I386_lstat, M, M + 0x100), 0);
+    CHECK_EQ(S2(c, I386_fstat, f, M + 0x100), 0);
+    CHECK_EQ(S2(c, I386_fstat, 99, M + 0x100), -L_EBADF);
+    int64_t os = S2(c, I386_oldstat, M, M + 0x200);
+    if (hs.st_ino > 0xffff) {
+        CHECK_EQ(os, -L_EOVERFLOW);
+        CHECK_EQ(S2(c, I386_oldfstat, f, M + 0x200), -L_EOVERFLOW);
+        CHECK_EQ(S2(c, I386_oldlstat, M, M + 0x200), -L_EOVERFLOW);
+    } else {
+        CHECK_EQ(os, 0);
+        memcpy(&w, at(M + 0x210), 4);
+        CHECK_EQ(w, 10);
+    }
+    CHECK_EQ(S2(c, I386_oldstat, str(M + 0x40, "nofile"), M + 0x200), -L_ENOENT);
+    CHECK_EQ(S3(c, I386_statfs64, str(M + 0x40, "."), 80, M + 0x300), -L_EINVAL);
+    CHECK_EQ(S3(c, I386_statfs64, M + 0x40, 84, M + 0x300), 0);
+    memcpy(&w, at(M + 0x304), 4);
+    CHECK(w > 0);
+    CHECK_EQ(S3(c, I386_fstatfs64, f, 88, M + 0x300), -L_EINVAL);
+    CHECK_EQ(S3(c, I386_fstatfs64, f, 84, M + 0x300), 0);
+    CHECK_EQ(S3(c, I386_fstatfs64, 99, 84, M + 0x300), -L_EBADF);
+    CHECK_EQ(S3(c, I386_statfs64, str(M + 0x40, "nofile"), 84, M + 0x300), -L_ENOENT);
+    int64_t dd = sys(c, I386_open, str(M + 0x40, "dd"), L_O_RDONLY | L_O_DIRECTORY, 0, 0, 0);
+    CHECK(dd >= 3);
+    int got = 0;
+    for (int k = 0; k < 3; k++) {
+        CHECK_EQ(S3(c, I386_readdir, dd, M + 0x400, 1), 1);
+        memcpy(&h, at(M + 0x408), 2);
+        CHECK_EQ(h, strlen((const char *)at(M + 0x40a)));
+        got += strcmp((const char *)at(M + 0x40a), "a") == 0;
+    }
+    CHECK_EQ(got, 1);
+    CHECK_EQ(S3(c, I386_readdir, dd, M + 0x400, 1), 0);
+    CHECK_EQ(S3(c, I386_readdir, f, M + 0x400, 1), -L_ENOTDIR);
+    CHECK_EQ(S3(c, I386_readdir, 99, M + 0x400, 1), -L_EBADF);
+    CHECK_EQ(S3(c, I386_lseek, dd, 0, 0), 0);
+    CHECK_EQ(S3(c, I386_getdents, dd, M + 0x400, 8), -L_EINVAL);
+    CHECK_EQ(S3(c, I386_getdents, dd, M + 0x400, 512), 48);
+    memcpy(&h, at(M + 0x408), 2);
+    CHECK_EQ(h, 16);
+    CHECK_EQ(S3(c, I386_getdents, f, M + 0x400, 512), -L_ENOTDIR);
+    CHECK_EQ(S1(c, I386_pipe, M + 0x500), 0);
+    uint32_t pp[2];
+    memcpy(pp, at(M + 0x500), 8);
+    uint32_t off32 = 2;
+    memcpy(at(M + 0x510), &off32, 4);
+    CHECK_EQ(S4(c, I386_sendfile, pp[1], f, M + 0x510, 4), 4);
+    memcpy(&off32, at(M + 0x510), 4);
+    CHECK_EQ(off32, 6);
+    off32 = (uint32_t)-1;
+    memcpy(at(M + 0x510), &off32, 4);
+    CHECK_EQ(S4(c, I386_sendfile, pp[1], f, M + 0x510, 4), -L_EINVAL);
+    uint32_t rs = 1u << pp[0], tv[2] = { 0, 0 };
+    memcpy(at(M + 0x520), &rs, 4);
+    memcpy(at(M + 0x528), tv, 8);
+    uint32_t sel[5] = { pp[0] + 1, M + 0x520, 0, 0, M + 0x528 };
+    memcpy(at(M + 0x540), sel, 20);
+    CHECK_EQ(S1(c, I386_select, M + 0x540), 1);
+    CHECK_EQ(S1(c, I386_select, 0), -L_EFAULT);
+    memcpy(at(M + 0x520), &rs, 4);
+    CHECK_EQ(S5(c, I386__newselect, pp[0] + 1, M + 0x520, 0, 0, M + 0x528), 1);
+    tv[1] = 2000000;
+    memcpy(at(M + 0x528), tv, 8);
+    CHECK_EQ(S5(c, I386__newselect, 0, 0, 0, 0, M + 0x528), 0);
+    CHECK_EQ(S1(c, I386_setfsuid, 0xffff), (int64_t)(getuid() > 0xffff ? 65534 : getuid()));
+    CHECK_EQ(S1(c, I386_setfsgid, 0xffff), (int64_t)(getgid() > 0xffff ? 65534 : getgid()));
+    CHECK_EQ(S1(c, I386_setfsuid32, 0xffffffffu), (int64_t)getuid());
+    CHECK_EQ(S1(c, I386_setfsgid32, 0xffffffffu), (int64_t)getgid());
+    CHECK_EQ(S2(c, I386_ustat, 0, M + 0x600), -L_EINVAL);
+    CHECK_EQ(S1(c, I386_uselib, str(M + 0x40, "nofile")), -L_ENOENT);
+    CHECK_EQ(S1(c, I386_uselib, str(M + 0x40, "dd")), -L_EACCES);
+    if (getuid() != 0)
+        CHECK_EQ(S1(c, I386_uselib, M), -L_EACCES);
+    CHECK_EQ(chmod("f", 0755), 0);
+    CHECK_EQ(S1(c, I386_uselib, M), -L_ENOEXEC);
 }

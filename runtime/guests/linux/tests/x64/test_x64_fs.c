@@ -14,6 +14,7 @@
 #include "runner.h"
 #include "x64.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -314,4 +315,74 @@ TEST(x64_truncate_sync_fallocate_renameat2_and_faccessat2_reach_the_shared_handl
     CHECK_EQ(S5(c, X64_renameat2, CWD, M, CWD, str(M + 0x40, "g"), 1), 0);
     CHECK_EQ(S4(c, X64_faccessat2, CWD, M + 0x40, 4, 0x200), 0);
     CHECK_EQ(S4(c, X64_faccessat2, CWD, M, 4, 0), -L_ENOENT);
+}
+
+TEST(x64_getdents_select_ustat_and_setfsuid)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(mkdir("dd", 0755), 0);
+    close(open("dd/a", O_CREAT | O_WRONLY, 0644));
+    int64_t f = S2(c, X64_creat, str(M, "f"), 0644);
+    int64_t dd = sys(c, X64_open, str(M, "dd"), L_O_RDONLY | L_O_DIRECTORY, 0, 0, 0, 0);
+    CHECK(f >= 3 && dd >= 3);
+    CHECK_EQ(S3(c, X64_getdents, f, M + 0x100, 512), -L_ENOTDIR);
+    CHECK_EQ(S3(c, X64_getdents, 999, M + 0x100, 512), -L_EBADF);
+    CHECK_EQ(S3(c, X64_getdents, dd, M + 0x100, 8), -L_EINVAL);
+    int64_t n = S3(c, X64_getdents, dd, M + 0x100, 512);
+    CHECK_EQ(n, 72);
+    int names = 0;
+    for (int64_t p = 0; p < n;) {
+        uint16_t rl;
+        memcpy(&rl, at(M + 0x100 + (uint64_t)p + 16), 2);
+        const char *name = (const char *)at(M + 0x100 + (uint64_t)p + 18);
+        uint8_t type = *at(M + 0x100 + (uint64_t)p + rl - 1);
+        CHECK_EQ(rl, 24);
+        if (rl == 0)
+            break;
+        if (strcmp(name, "a") == 0) {
+            CHECK_EQ(type, 8);
+            names++;
+        } else {
+            CHECK_EQ(type, 4);
+        }
+        p += rl;
+    }
+    CHECK_EQ(names, 1);
+    CHECK_EQ(S3(c, X64_getdents, dd, M + 0x100, 512), 0);
+    CHECK_EQ(S3(c, X64_lseek, dd, 0, 0), 0);
+    CHECK_EQ(S3(c, X64_getdents64, dd, M + 0x100, 512), 72);
+    CHECK_EQ(S1(c, X64_pipe, M + 0x400), 0);
+    int32_t pp[2];
+    memcpy(pp, at(M + 0x400), 8);
+    uint64_t rs = 1ull << pp[0];
+    int64_t tv[2] = { 0, 0 };
+    memcpy(at(M + 0x410), &rs, 8);
+    memcpy(at(M + 0x420), tv, 16);
+    CHECK_EQ(S5(c, X64_select, pp[0] + 1, M + 0x410, 0, 0, M + 0x420), 0);
+    CHECK_EQ(rd64(M + 0x410), 0);
+    CHECK_EQ(S3(c, X64_write, pp[1], str(M + 0x500, "x"), 1), 1);
+    memcpy(at(M + 0x410), &rs, 8);
+    CHECK_EQ(S5(c, X64_select, pp[0] + 1, M + 0x410, 0, 0, M + 0x420), 1);
+    CHECK_EQ(rd64(M + 0x410), rs);
+    CHECK_EQ(S5(c, X64_select, -1, 0, 0, 0, M + 0x420), -L_EINVAL);
+    tv[1] = 10000;
+    memcpy(at(M + 0x420), tv, 16);
+    CHECK_EQ(S5(c, X64_select, 0, 0, 0, 0, M + 0x420), 0);
+    CHECK_EQ(rd64(M + 0x420), 0);
+    CHECK_EQ(rd64(M + 0x428), 0);
+    tv[1] = -1;
+    memcpy(at(M + 0x420), tv, 16);
+    CHECK_EQ(S5(c, X64_select, 0, 0, 0, 0, M + 0x420), -L_EINVAL);
+    CHECK_EQ(S1(c, X64_setfsuid, -1), (int64_t)getuid());
+    CHECK_EQ(S1(c, X64_setfsgid, -1), (int64_t)getgid());
+    CHECK_EQ(S1(c, X64_setfsuid, getuid()), (int64_t)getuid());
+    CHECK_EQ(S2(c, X64_ustat, 0, M + 0x600), -L_EINVAL);
+#if defined(__linux__) || defined(__APPLE__)
+    CHECK_EQ(sys(c, X64_stat, str(M, "f"), M + 0x700, 0, 0, 0, 0), 0);
+    memset(at(M + 0x600), 0xee, 32);
+    CHECK_EQ(S2(c, X64_ustat, (uint32_t)rd64(M + 0x700), M + 0x600), 0);
+    CHECK_EQ(*at(M + 0x610), 0);
+#endif
 }

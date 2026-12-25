@@ -18,15 +18,22 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
+#include <sys/statvfs.h>
 #include <sys/types.h>
 #include <sys/un.h>
 #include <unistd.h>
 #if defined(__linux__)
+#include <sys/fsuid.h>
+#include <sys/syscall.h>
 #include <sys/sysmacros.h>
+#endif
+#if defined(__APPLE__)
+#include <sys/mount.h>
+#include <sys/param.h>
 #endif
 
 int lx_errno(int e);
@@ -36,6 +43,89 @@ static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
 static int dirfd_of(int dir) { return dir == HIO_CWD ? AT_FDCWD : dir; }
 
 enum { FL_KEEP = 1, FL_PUNCH = 2, FL_ZERO = 0x10, SFR_WAIT_BEFORE = 1, SFR_WRITE = 2, SFR_WAIT_AFTER = 4 };
+
+/** @brief The free blocks and inodes of the file system mounted at dir: 0 or -errno. */
+static int64_t free_at(const char *dir, uint64_t *bfree, uint64_t *ffree)
+{
+    struct statvfs v;
+    if (statvfs(dir, &v) < 0)
+        return fail();
+    *bfree = (uint64_t)v.f_bfree;
+    *ffree = (uint64_t)v.f_ffree;
+    return 0;
+}
+
+#if defined(__linux__)
+
+/** @brief Undoes the octal escapes (\040 for a space) of a mount point in /proc/self/mountinfo, in place. */
+static void unescape(char *s)
+{
+    char *o = s;
+    for (char *p = s; *p; p++) {
+        if (p[0] == '\\' && p[1] >= '0' && p[1] <= '3' && p[2] >= '0' && p[2] <= '7' && p[3] >= '0' && p[3] <= '7') {
+            *o++ = (char)((p[1] - '0') * 64 + (p[2] - '0') * 8 + (p[3] - '0'));
+            p += 3;
+        } else {
+            *o++ = *p;
+        }
+    }
+    *o = 0;
+}
+
+int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
+{
+    unsigned want_major = (dev & 0xfff00) >> 8, want_minor = (dev & 0xff) | ((dev >> 12) & 0xfff00);
+    FILE *f = fopen("/proc/self/mountinfo", "re");
+    if (!f)
+        return -L_EINVAL;
+    char line[4096], mnt[4096];
+    int64_t rc = -L_EINVAL;
+    while (fgets(line, sizeof line, f)) {
+        unsigned maj, min;
+        if (sscanf(line, "%*s %*s %u:%u %*s %4095s", &maj, &min, mnt) != 3 || maj != want_major || min != want_minor)
+            continue;
+        unescape(mnt);
+        rc = free_at(mnt, bfree, ffree);
+        break;
+    }
+    fclose(f);
+    return rc;
+}
+
+int64_t hio_setfsid(bool group, uint32_t id) { return group ? setfsgid((gid_t)id) : setfsuid((uid_t)id); }
+
+#else
+
+int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree)
+{
+#if defined(__APPLE__)
+    struct statfs *m;
+    int n = getmntinfo(&m, MNT_NOWAIT);
+    for (int i = 0; i < n; i++) {
+        struct stat st;
+        if (stat(m[i].f_mntonname, &st) < 0)
+            continue;
+        uint64_t major = (uint64_t)major(st.st_dev), minor = (uint64_t)minor(st.st_dev);
+        uint32_t ld = (uint32_t)((minor & 0xff) | ((major & 0xfff) << 8) | ((minor & ~0xffull) << 12));
+        if (ld == dev)
+            return free_at(m[i].f_mntonname, bfree, ffree);
+    }
+#else
+    (void)dev;
+    (void)bfree;
+    (void)ffree;
+#endif
+    return -L_EINVAL;
+}
+
+/** @brief The host keeps no separate file system ids, so they are the effective ids, which an unprivileged process may only set to themselves. */
+int64_t hio_setfsid(bool group, uint32_t id)
+{
+    (void)id;
+    return group ? (int64_t)getegid() : (int64_t)geteuid();
+}
+
+#endif
 
 int64_t hio_fchdir(int fd) { return fchdir(fd) < 0 ? fail() : 0; }
 

@@ -20,6 +20,7 @@ enum {
     XATTR_MAX = 65536,
     L_AT_SYMLINK_NOFOLLOW_ = 0x100,
     L_AT_EMPTY_PATH_ = 0x1000,
+    L_POLLPRI_ = 2,
 };
 
 /** @brief The host path and directory of a guest *at path: 0 or -errno. */
@@ -167,19 +168,15 @@ XATTR_CALL(sys_lremovexattr, 'r', 'l')
 XATTR_CALL(sys_fremovexattr, 'r', 'f')
 
 /** @brief sendfile(2): copies through a buffer, from the offset at a[2] (updated) or the input's position, with the output's write rules. */
-static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count)
 {
-    (void)c;
-    (void)mem;
-    int in = lx_host_fd((int)a[1]);
-    if (in < 0 || lx_host_fd((int)a[0]) < 0)
+    int in = lx_host_fd(in_fd);
+    if (in < 0 || lx_host_fd(out_fd) < 0)
         return -L_EBADF;
-    int64_t off = -1;
-    if (a[2] && !lx_get_u64(a[2], (uint64_t *)&off))
-        return -L_EFAULT;
-    if (a[2] && off < 0)
+    int64_t off = offp ? *offp : -1;
+    if (offp && off < 0)
         return -L_EINVAL;
-    uint64_t want = a[3] > 0x7ffff000u ? 0x7ffff000u : a[3];
+    uint64_t want = count > 0x7ffff000u ? 0x7ffff000u : count;
     enum { CHUNK = 1 << 16 };
     uint8_t *buf = malloc(CHUNK);
     if (!buf)
@@ -194,7 +191,7 @@ static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             rc = r;
             break;
         }
-        int64_t w = lx_fd_write((int)a[0], buf, (uint64_t)r);
+        int64_t w = lx_fd_write(out_fd, buf, (uint64_t)r);
         if (w <= 0) {
             rc = w;
             break;
@@ -209,22 +206,32 @@ static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         }
     }
     free(buf);
-    if (a[2] && !lx_put_u64(a[2], (uint64_t)off))
-        return -L_EFAULT;
+    if (offp)
+        *offp = off;
     return done ? (int64_t)done : rc;
 }
 
-/** @brief pselect6(2) over poll: the three sets become poll events and back. The signal mask argument is not applied during the wait. */
-static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+static int64_t sys_sendfile(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
-    int n = (int)a[0];
-    if (n < 0 || n > LX_MAX_FDS)
+    int64_t off = 0;
+    if (a[2] && !lx_get_u64(a[2], (uint64_t *)&off))
+        return -L_EFAULT;
+    int64_t r = lx_sendfile_run((int)a[0], (int)a[1], a[2] ? &off : NULL, a[3]);
+    if (a[2] && r != -L_EBADF && !(r == -L_EINVAL && off < 0) && !lx_put_u64(a[2], (uint64_t)off))
+        return -L_EFAULT;
+    return r;
+}
+
+int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout, int64_t *left_out)
+{
+    if (n < 0)
         return -L_EINVAL;
-    /* fd_set is an array of the guest's `long`: the kernel reads and writes
-     * whole longs, 4 bytes each on i386, so a 64-bit word count would touch
-     * 4 bytes past the guest's set. */
+    if (n > LX_MAX_FDS)
+        n = LX_MAX_FDS;
+    *left_out = timeout;
+    const uint64_t a[4] = { 0, sets[0], sets[1], sets[2] };
     size_t lw = lx_arch_word, bytes = ((size_t)n + 8 * lw - 1) / (8 * lw) * lw;
     uint64_t in[3][LX_MAX_FDS / 64], out[3][LX_MAX_FDS / 64];
     memset(in, 0, sizeof in);
@@ -232,16 +239,7 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     for (int s = 0; s < 3; s++)
         if (a[1 + s] && bytes && !lx_get_bitmap(a[1 + s], in[s], bytes))
             return -L_EFAULT;
-    int64_t timeout = -1;
-    if (a[4]) {
-        l_timespec ts;
-        if (!lx_get_timespec(a[4], &ts))
-            return -L_EFAULT;
-        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
-            return -L_EINVAL;
-        timeout = ts.sec * 1000000000ll + ts.nsec;
-    }
-    static const uint32_t ev[3] = { L_POLLIN, L_POLLOUT, 0x2 /* POLLPRI */ };
+    static const uint32_t ev[3] = { L_POLLIN, L_POLLOUT, L_POLLPRI_ };
     int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
     int64_t ready;
     for (;;) {
@@ -274,6 +272,8 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             }
         }
         int64_t left = timeout < 0 ? -1 : end - (int64_t)rl_clock_ns();
+        if (timeout > 0)
+            *left_out = left > 0 ? left : 0;
         if (ready || timeout == 0 || (timeout > 0 && left <= 0))
             break;
         int64_t w = valid == 1 ? lx_wait(only, only_ev, left) : lx_wait(-1, 0, left < 0 || left > 1000000 ? 1000000 : left);
@@ -284,6 +284,29 @@ static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (a[1 + s] && bytes && !lx_put_bitmap(a[1 + s], out[s], bytes))
             return -L_EFAULT;
     return ready;
+}
+
+/** @brief pselect6(2) over lx_select: the timespec, at a[4], gets the time that remains, as Linux updates it. The signal mask argument is not applied during the wait. */
+static int64_t sys_pselect6(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    (void)c;
+    (void)mem;
+    if ((int)a[0] < 0)
+        return -L_EINVAL;
+    int64_t timeout = -1, left;
+    if (a[4]) {
+        l_timespec ts;
+        if (!lx_get_timespec(a[4], &ts))
+            return -L_EFAULT;
+        if (ts.sec < 0 || ts.nsec < 0 || ts.nsec >= 1000000000)
+            return -L_EINVAL;
+        timeout = ts.sec * 1000000000ll + ts.nsec;
+    }
+    const uint64_t sets[3] = { a[1], a[2], a[3] };
+    int64_t r = lx_select((int)a[0], sets, timeout, &left);
+    if (a[4] && timeout > 0 && (r >= 0 || r == -L_ERESTARTNOHAND))
+        lx_put_timespec(a[4], left / 1000000000, left % 1000000000);
+    return r;
 }
 
 /** @brief How long a blocking lock waits between tries; a signal ends the wait at the next one. */
@@ -392,7 +415,9 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_sync_file_range:
     case NR_fallocate:
     case NR_renameat2:
-    case NR_faccessat2: return lx_sys_fs_call(nr);
+    case NR_faccessat2:
+    case NR_setfsuid:
+    case NR_setfsgid: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

@@ -1059,6 +1059,28 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_faccessat2;
         b[0] = sx(a[0]);
         break;
+    case I386_oldstat: return lx_io_call(lx_fs_oldstat, c, mem, a);
+    case I386_oldlstat: return lx_io_call(lx_fs_oldlstat, c, mem, a);
+    case I386_oldfstat: return lx_io_call(lx_fs_oldfstat, c, mem, a);
+    case I386_stat: return lx_io_call(lx_fs_stat32, c, mem, a);
+    case I386_lstat: return lx_io_call(lx_fs_lstat32, c, mem, a);
+    case I386_fstat: return lx_io_call(lx_fs_fstat32, c, mem, a);
+    case I386_statfs64: return lx_io_call(lx_fs_statfs64, c, mem, a);
+    case I386_fstatfs64: return lx_io_call(lx_fs_fstatfs64, c, mem, a);
+    case I386_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
+    case I386_uselib: return lx_io_call(lx_fs_uselib, c, mem, a);
+    case I386_readdir: return lx_fs_readdir(c, mem, a);
+    case I386_getdents: return lx_fs_getdents(c, mem, a);
+    case I386_select: return lx_io_call(lx_fs_old_select, c, mem, a);
+    case I386__newselect: return lx_io_call(lx_fs_select, c, mem, a);
+    case I386_sendfile: return lx_io_call(lx_fs_sendfile32, c, mem, a);
+    case I386_setfsuid:
+    case I386_setfsgid: {
+        int64_t r = lx_dispatch(c, mem, nr == I386_setfsuid ? NR_setfsuid : NR_setfsgid, (uint64_t[6]){ uid16(a[0]), 0, 0, 0, 0, 0 });
+        return r > 0xffff ? 65534 : r;
+    }
+    case I386_setfsuid32: id = NR_setfsuid; break;
+    case I386_setfsgid32: id = NR_setfsgid; break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;
