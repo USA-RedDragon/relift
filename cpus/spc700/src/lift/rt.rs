@@ -256,7 +256,8 @@ impl St {
             Active::Never => {}
             Active::If(_) => self.bad = Some("SLEEP or STOP under a run-time condition"),
             Active::Always => {
-                b.intrinsic(name, &[], None);
+                let at = b.konst(Width::W16, u128::from(self.pc));
+                b.intrinsic(name, &[at], None);
                 self.halts = true;
             }
         }

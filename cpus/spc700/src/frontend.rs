@@ -1,6 +1,8 @@
 //! The SPC700 [`Frontend`]: lifting through [`crate::lift`]. Each register
 //! slot is a field of the context with the slot's name; the context layout
-//! belongs to the per-CPU runtime (`runtime/cpus/spc700`, a later stage).
+//! is `runtime/cpus/spc700`'s `relift/spc700/abi.h`. SLEEP and STOP are
+//! calls into that layer with the instruction's address, which halt
+//! through the scheduler.
 
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
@@ -71,8 +73,8 @@ impl Frontend for Spc700 {
 
     fn intrinsic(&self, name: &str, args: &[String]) -> Option<String> {
         Some(match (name, args) {
-            (SLEEP, []) => "rl_spc700_sleep(c, mem)".to_string(),
-            (STOP, []) => "rl_spc700_stop(c, mem)".to_string(),
+            (SLEEP, [pc]) => format!("rl_spc700_sleep(c, mem, {pc})"),
+            (STOP, [pc]) => format!("rl_spc700_stop(c, mem, {pc})"),
             (IDLE, [on]) => format!("rl_spc700_idle(c, mem, {on})"),
             _ => return None,
         })

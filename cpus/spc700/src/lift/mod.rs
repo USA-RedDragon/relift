@@ -34,14 +34,15 @@ use rt::St;
 /// A generated template: emits the instruction's operations.
 type GenFn = fn(u32, &mut Builder, &mut St) -> Result<(), rt::LiftError>;
 
-/// The intrinsic SLEEP calls: `()`. The per-CPU layer repeats the halt
-/// round (a read of the byte after the opcode, an internal cycle) while
-/// the CPU sleeps; on the SNES nothing wakes it. The block then goes on to
-/// the next instruction.
+/// The intrinsic SLEEP calls: `(pc)`, the 16-bit address of the SLEEP. The
+/// per-CPU layer repeats the halt round (a read of the byte after the
+/// opcode, an internal cycle) while the CPU sleeps; on the SNES nothing
+/// wakes it. The block then goes on to the next instruction.
 pub const SLEEP: &str = "spc700_sleep";
 
-/// The intrinsic STOP calls: `()`. The per-CPU layer repeats the halt
-/// round until reset; the block then goes on to the next instruction.
+/// The intrinsic STOP calls: `(pc)`, the 16-bit address of the STOP. The
+/// per-CPU layer repeats the halt round until reset; the block then goes
+/// on to the next instruction.
 pub const STOP: &str = "spc700_stop";
 
 /// The intrinsic of an internal cycle under [`Options::trace`]: `(on)`,

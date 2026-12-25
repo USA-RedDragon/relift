@@ -2915,6 +2915,7 @@ const CHARTERS: &[Charter] = &[
             "relift-cpu-mos6502",
             "relift-cpu-ppc",
             "relift-cpu-s1c88",
+            "relift-cpu-spc700",
             "relift-cpu-tlcs900h",
             "relift-cpu-w65c816",
             "relift-cpu-x86",

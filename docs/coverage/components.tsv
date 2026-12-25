@@ -336,6 +336,7 @@ runtime/cpus/s1c88	-		the Epson S1C88 CPU layer, not yet used by a guest; it mov
 runtime/cpus/sh	saturn	Master SH-2 instructions	
 runtime/cpus/sh	saturn	Slave SH-2 instructions	
 runtime/cpus/sm83	gb	SM83 opcodes	
+runtime/cpus/spc700	-		the SPC700 per-CPU runtime layer (context, RESET entry, SLEEP and STOP halts, miss reports), not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 runtime/cpus/v810	vb	V810 instructions	
