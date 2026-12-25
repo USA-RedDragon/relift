@@ -159,6 +159,9 @@
     "MAME TRS-80 devices": {
       "runtime/guests/trs80/NOTICE": "7ff4bb454817789ddddfddb955bf44fb0a93830cbda5d1e2702a423c8d17fba2"
     },
+    "MAME MOS 6526 CIA": {
+      "runtime/chips/cia/NOTICE": "cae8e574ff0987028f2511b7b93858304adf5c11b2b0f8110abd50f474114af7"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
