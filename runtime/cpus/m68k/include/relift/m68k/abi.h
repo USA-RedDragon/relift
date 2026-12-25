@@ -21,6 +21,17 @@
  * code windows (rl_units_register_windows) and builds its lifted code with
  * RL_CODE_WINDOWS defined, so the dispatch table holds only the windows that
  * have code.
+ *
+ * Every m68k variant runs this ABI; they differ only in where those names
+ * sit, which is data: one row of RL_M68K_VARIANTS per variant (instruction
+ * address mask, entry base, site shift, xsite shift), matching the lifter's
+ * Variant. The context's variant byte, set by the one context init from the
+ * descriptor the core runs (rl_m68k_cpu_of), selects the row that
+ * rl_m68k_retake, rl_m68k_take, the interrupt entry, rl_m68k_exception and
+ * the halt check read. The SCC68070 (rl_m68070_cpu) has 32-bit instruction
+ * addresses, so its names sit 8 bits higher: RL_M68070_ENTRY,
+ * RL_M68070_SITE, RL_M68070_XSITE and RL_M68070_HALT. 68000 lifted code and
+ * its context are unchanged.
  */
 #ifndef RELIFT_M68K_ABI_H
 #define RELIFT_M68K_ABI_H
@@ -44,6 +55,70 @@
 #define RL_M68K_SITE(pc, k) (((uint64_t)(pc) & 0xFFFFFFu) | ((uint64_t)(k) + 2u) << 24)
 /** @brief The block that takes site x of the exception template entered from block at. */
 #define RL_M68K_XSITE(at, x) (((uint64_t)(at) & 0xFFFFFFFFu) | ((uint64_t)(x) + 1u) << 32)
+
+/** @brief The SCC68070's entry blocks: this plus the vector number. */
+#define RL_M68070_ENTRY (1ull << 32)
+/** @brief The SCC68070's block that takes exception site k of the instruction at pc. */
+#define RL_M68070_SITE(pc, k) (((uint64_t)(pc) & 0xFFFFFFFFull) | ((uint64_t)(k) + 2u) << 32)
+/** @brief The SCC68070's block that takes site x of the exception template entered from block at. */
+#define RL_M68070_XSITE(at, x) (((uint64_t)(at) & 0xFFFFFFFFFFull) | ((uint64_t)(x) + 1u) << 40)
+/** @brief The SCC68070's address a block goes to when it leaves the CPU halted; no code is there. */
+#define RL_M68070_HALT (RL_M68070_ENTRY + 0x100u)
+
+/** @brief rl_ctx.variant: the 68000 (24-bit instruction addresses) or the SCC68070 (32-bit). */
+#define RL_M68K_VARIANT_68000 0u
+#define RL_M68K_VARIANT_68070 1u
+
+/**
+ * @brief The variants, one row each: X(variant, descriptor name, instruction address mask, entry base, site shift,
+ * xsite shift). Exception site k of the instruction at pc is (pc & mask) | (k + 2) << site shift, site x of the
+ * template entered from block at is (at & (2^xsite shift - 1)) | (x + 1) << xsite shift, the entry block of vector v
+ * is entry base + v and the halt address entry base + 0x100. Adding a variant is one row.
+ */
+#define RL_M68K_VARIANTS(X)                                                                                            \
+    X(RL_M68K_VARIANT_68000, "m68k", 0xFFFFFFull, (uint64_t)RL_M68K_ENTRY, 24u, 32u)                                 \
+    X(RL_M68K_VARIANT_68070, "m68070", 0xFFFFFFFFull, RL_M68070_ENTRY, 32u, 40u)
+
+/** @brief One row of RL_M68K_VARIANTS as data. */
+typedef struct rl_m68k_naming {
+    /** @brief The instruction address bits. */
+    uint64_t addr_mask;
+    /** @brief The entry block of vector 0. */
+    uint64_t entry;
+    /** @brief Where an exception site's number starts. */
+    uint32_t site_shift;
+    /** @brief Where a template site's number starts. */
+    uint32_t xsite_shift;
+} rl_m68k_naming;
+
+#define RL_M68K_NAMING_ROW(variant, name, mask, entry, site, xsite) [variant] = {mask, entry, site, xsite},
+/** @brief The naming row of variant v (the 68000's for an unknown one). */
+static inline const rl_m68k_naming *rl_m68k_naming_of(uint32_t v)
+{
+    static const rl_m68k_naming rows[] = {RL_M68K_VARIANTS(RL_M68K_NAMING_ROW)};
+    return &rows[v < sizeof rows / sizeof rows[0] ? v : 0];
+}
+#undef RL_M68K_NAMING_ROW
+
+/** @brief The block that takes exception site k of the instruction at pc, on variant v. */
+static inline uint64_t rl_m68k_site(uint32_t v, uint64_t pc, uint32_t k)
+{
+    const rl_m68k_naming *n = rl_m68k_naming_of(v);
+    return (pc & n->addr_mask) | ((uint64_t)k + 2u) << n->site_shift;
+}
+
+/** @brief The block that takes site x of the exception template entered from block at, on variant v. */
+static inline uint64_t rl_m68k_xsite(uint32_t v, uint64_t at, uint32_t x)
+{
+    const rl_m68k_naming *n = rl_m68k_naming_of(v);
+    return (at & ((1ull << n->xsite_shift) - 1u)) | ((uint64_t)x + 1u) << n->xsite_shift;
+}
+
+/** @brief The entry block of vector on variant v. */
+static inline uint64_t rl_m68k_entry(uint32_t v, uint32_t vector) { return rl_m68k_naming_of(v)->entry + (vector & 0xFFu); }
+
+/** @brief The address a block goes to when it leaves variant v halted. */
+static inline uint64_t rl_m68k_halt_at(uint32_t v) { return rl_m68k_naming_of(v)->entry + 0x100u; }
 
 /** @brief The scheduler line of interrupt level n (1 to 7) is RL_M68K_LINE(n). */
 #define RL_M68K_LINE(n) ((uint32_t)(n) - 1u)
@@ -90,7 +165,8 @@ typedef struct rl_m68k_ints {
  * slot, unused by lifted code. pstate is 0 running, 1 stopped, 2 halted
  * (double bus fault). ret and level are the inputs of an entry block (the
  * address it stacks and the mask it sets), which the runtime stores
- * before it runs one.
+ * before it runs one. variant is RL_M68K_VARIANT_68000 or
+ * another RL_M68K_VARIANTS row, set by the context init from the descriptor.
  */
 struct rl_ctx {
     /** @brief D0-D7. */
@@ -117,8 +193,8 @@ struct rl_ctx {
     uint8_t irq_level;
     /** @brief A level 7 edge not yet taken. */
     uint8_t nmi_edge;
-    /** @brief Reserved, zero. */
-    uint8_t reserved0;
+    /** @brief The CPU: its row of RL_M68K_VARIANTS (RL_M68K_VARIANT_68000, RL_M68K_VARIANT_68070). */
+    uint8_t variant;
     /** @brief The vector rl_m68k_irq was given for irq_level. */
     uint32_t irq_vector;
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */
@@ -148,6 +224,7 @@ _Static_assert(offsetof(rl_ctx, sr) == 76, "sr");
 _Static_assert(offsetof(rl_ctx, ipl) == 78, "ipl");
 _Static_assert(offsetof(rl_ctx, level) == 79, "level");
 _Static_assert(offsetof(rl_ctx, pstate) == 80, "pstate");
+_Static_assert(offsetof(rl_ctx, variant) == 83, "variant");
 _Static_assert(offsetof(rl_ctx, irq_vector) == 84, "irq_vector");
 _Static_assert(offsetof(rl_ctx, pc) == 88, "pc");
 _Static_assert(offsetof(rl_ctx, pend) == 96, "pend");
@@ -235,13 +312,14 @@ RL_RUNTIME_API uint64_t rl_m68k_take(rl_ctx *c, uint8_t *mem);
 
 /**
  * @brief The guard of exception site code (RL_M68K_GUARD_SITE + k or RL_M68K_GUARD_XSITE + x) in the block at pc
- * left the block with the context stored: records the block that takes the exception (RL_M68K_SITE or
- * RL_M68K_XSITE) in c->pc and returns rl_m68k_take, which the lifted function tail-calls.
+ * left the block with the context stored: records the block that takes the exception (rl_m68k_site or
+ * rl_m68k_xsite of the context's variant: RL_M68K_SITE or RL_M68K_XSITE on the 68000) in c->pc and returns
+ * rl_m68k_take, which the lifted function tail-calls.
  */
 static inline rl_fn rl_m68k_retake(rl_ctx *c, uint64_t pc, uint32_t code)
 {
-    c->pc = code >= RL_M68K_GUARD_XSITE ? RL_M68K_XSITE(pc, code - RL_M68K_GUARD_XSITE)
-                                        : RL_M68K_SITE(pc, code - RL_M68K_GUARD_SITE);
+    c->pc = code >= RL_M68K_GUARD_XSITE ? rl_m68k_xsite(c->variant, pc, code - RL_M68K_GUARD_XSITE)
+                                        : rl_m68k_site(c->variant, pc, code - RL_M68K_GUARD_SITE);
     return rl_m68k_take;
 }
 
@@ -258,7 +336,7 @@ RL_RUNTIME_API int rl_trap(rl_ctx *c, uint8_t *mem, uint32_t code);
 RL_RUNTIME_API void rl_m68k_stop(rl_ctx *c, uint8_t *mem, uint8_t mask);
 /** @brief The address a block goes to when it leaves the CPU halted (a double bus fault); no code is there. */
 #define RL_M68K_HALT (RL_M68K_ENTRY + 0x100u)
-/** @brief The CPU halts (a fault while it stacked an address or bus error frame; a jump to RL_M68K_HALT): stops the guest with a report, since only a reset moves a halted 68000. Returns RL_PENDING. */
+/** @brief The CPU halts (a fault while it stacked an address or bus error frame; a jump to RL_M68K_HALT or RL_M68070_HALT): stops the guest with a report, since only a reset moves a halted 68000. Returns RL_PENDING. */
 RL_RUNTIME_API int rl_m68k_halt(rl_ctx *c, uint8_t *mem);
 /** @brief RESET's reset line: the machine's reset callback. */
 RL_RUNTIME_API void rl_m68k_reset(rl_ctx *c, uint8_t *mem);

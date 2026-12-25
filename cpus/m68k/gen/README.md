@@ -34,9 +34,12 @@ Regenerate from the repository root, with the Sail library that
     cpus/m68k/gen/fetch-sail.sh "$M68K"
     cpus/m68k/gen/regen.sh "$SAIL/lib" "$M68K/model"
 
-A variant overlay (a 68070 one, say) goes after `m68000.sail` in the
-comma-separated overlay list of the `gen`, `tables`, `try` and `stats`
-commands; each variant writes its own output directory.
+A variant overlay goes after `m68000.sail` in the comma-separated overlay
+list of the `gen`, `tables`, `try` and `stats` commands; each variant writes
+its own output directory. The SCC68070's, `cpus/m68k/sail/m68070.sail`,
+writes `src/lift/generated070/` (sources: the Philips PCB68070 datasheet,
+November 1985); `regen.sh` writes both, and the 68000 output does not depend
+on it.
 
 `try` prints the templates of named words (`4e75`, `4e40/fff0`, `x03` for
 the exception template of vector 3) or why one fails; `stats` counts the

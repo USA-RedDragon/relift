@@ -92,6 +92,12 @@ pub struct St {
     /// The first of the bus form's two passes: only the exception
     /// sites' guards, over plain loads (see [`Bus::Io`]).
     pub probe: bool,
+    /// The address bits of the instruction stream: 24 on the 68000, 32
+    /// on the SCC68070.
+    pub code_mask: u32,
+    /// The CPU whose exception frames an exception the template takes
+    /// stacks.
+    pub variant: super::Variant,
 }
 
 impl St {
@@ -123,6 +129,8 @@ impl St {
             stop: false,
             ext: std::cell::Cell::new(0),
             probe: false,
+            code_mask: 0xFF_FFFF,
+            variant: super::Variant::M68000,
         }
     }
 
@@ -341,11 +349,11 @@ impl St {
     /// The instruction-stream word at `addr`.
     #[must_use]
     pub fn iword(&self, addr: u128) -> u128 {
-        let off = (addr as u32).wrapping_sub(self.pc) & 0xFF_FFFF;
+        let off = (addr as u32).wrapping_sub(self.pc) & self.code_mask;
         if (2..0x20).contains(&off) {
             self.ext.set(self.ext.get().max(off));
         }
-        u128::from(*self.code.get(&(addr as u32 & 0xFF_FFFF)).unwrap_or(&0))
+        u128::from(*self.code.get(&(addr as u32 & self.code_mask)).unwrap_or(&0))
     }
 
     /// An exception site: in the first lift a guard that leaves the block
@@ -385,8 +393,8 @@ impl St {
             })
             .collect();
         self.took_vec = Some(vn);
-        let f =
-            super::exc_template(vn as u8).ok_or(LiftError::Unsupported(super::Encoding(0x8000)))?;
+        let f = super::exc_form_of(self.variant, vn as u16)
+            .ok_or(LiftError::Unsupported(super::Encoding(0x8000)))?;
         f(vn, b, self)
     }
 

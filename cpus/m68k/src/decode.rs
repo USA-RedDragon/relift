@@ -54,21 +54,24 @@ impl Group {
 /// The form of every operation word.
 fn table() -> &'static [u16] {
     static TABLE: OnceLock<Vec<u16>> = OnceLock::new();
-    TABLE.get_or_init(|| {
-        let mut t = vec![u16::MAX; 1 << 16];
-        for (i, (mask, value, ..)) in FORMS.iter().enumerate() {
-            let free = !*mask;
-            let mut sub = 0u16;
-            loop {
-                t[usize::from(value | sub)] = i as u16;
-                sub = sub.wrapping_sub(free) & free;
-                if sub == 0 {
-                    break;
-                }
+    TABLE.get_or_init(|| table_of(FORMS))
+}
+
+/// The form index of every operation word in `forms`.
+pub(crate) fn table_of(forms: &[(u16, u16, &str, u32, GenFn)]) -> Vec<u16> {
+    let mut t = vec![u16::MAX; 1 << 16];
+    for (i, (mask, value, ..)) in forms.iter().enumerate() {
+        let free = !*mask;
+        let mut sub = 0u16;
+        loop {
+            t[usize::from(value | sub)] = i as u16;
+            sub = sub.wrapping_sub(free) & free;
+            if sub == 0 {
+                break;
             }
         }
-        t
-    })
+    }
+    t
 }
 
 /// The form of operation word `word`; the forms partition all words.

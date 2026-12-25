@@ -17,6 +17,21 @@
 RL_RUNTIME_API const rl_cpu_desc *rl_m68k_cpu(void);
 
 /**
+ * @brief The SCC68070 descriptor for rl_core_init: the 68000 layer with 32-bit
+ * instruction and bus addresses. Its contexts start with variant
+ * RL_M68K_VARIANT_68070, so entry blocks are RL_M68070_ENTRY plus the vector,
+ * rl_m68k_retake records RL_M68070_SITE and RL_M68070_XSITE blocks, the halt
+ * address is RL_M68070_HALT and the PC an RTE pops keeps all 32 bits.
+ */
+RL_RUNTIME_API const rl_cpu_desc *rl_m68070_cpu(void);
+
+/**
+ * @brief The descriptor of variant (a row of RL_M68K_VARIANTS), NULL for none. Every variant's contexts come from
+ * one context init, which sets rl_ctx.variant to the row of the descriptor the core was started with.
+ */
+RL_RUNTIME_API const rl_cpu_desc *rl_m68k_cpu_of(uint32_t variant);
+
+/**
  * @brief Binds thread t to scheduler CPU k (rl_sched_attach) and installs the
  * 68000 interrupt entry and return hooks on k, with the machine ints (NULL
  * for none). The scheduler mask of k follows the interrupt mask: the lines
@@ -27,7 +42,8 @@ RL_RUNTIME_API const rl_cpu_desc *rl_m68k_cpu(void);
  * taken when it is above the mask, or is 7 with a new edge. The hook runs the
  * acknowledge cycle (rl_m68k_ints.ack, else the vector rl_m68k_irq was
  * given), stores next in ret and the level in level, and returns the entry
- * block (RL_M68K_ENTRY plus the vector, an autovector 24 plus the level). That
+ * block (RL_M68K_ENTRY, on the SCC68070 RL_M68070_ENTRY, plus the vector, an
+ * autovector 24 plus the level). That
  * lifted block stacks the frame, sets the mask, charges the clocks and reads
  * the vector through the bus, so a lifted program must contain the entry
  * blocks it can take. After the handler's RTE the return hook reads the PC it

@@ -203,8 +203,16 @@ mod tests {
     #[test]
     fn other_variants_name_their_overlay() {
         let mut f = M68k::new(IoMap::memory());
-        f.variant = Variant::M68070;
+        f.variant = Variant::M68EC000;
         let e = f.lift(&[0x4e, 0x71], 0x100).unwrap_err();
-        assert!(e.message.contains("m68070.sail"), "{}", e.message);
+        assert!(e.message.contains("m68ec000.sail"), "{}", e.message);
+    }
+
+    #[test]
+    fn the_scc68070_lifts_at_a_32_bit_address() {
+        let mut f = M68k::new(IoMap::memory());
+        f.variant = Variant::M68070;
+        let b = f.lift(&[0x4e, 0x71], 0x8000_0100).unwrap();
+        assert_eq!(b.pc, 0x8000_0100);
     }
 }

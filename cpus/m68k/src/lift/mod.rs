@@ -13,7 +13,10 @@
 //!
 //! The guest lifter names each lift by a block address:
 //!
-//! * an instruction at its 24-bit address;
+//! * an instruction at its 24-bit address (its 32-bit address on the
+//!   SCC68070, whose names are the ones below with the fields 8 bits
+//!   higher: [`Variant::site_addr`], [`Variant::xsite_addr`],
+//!   [`Variant::entry`]);
 //! * the lift that takes site `k` of the instruction at `pc` at
 //!   [`site_addr`]`(pc, k)`, and the lift of that one that takes site `x`
 //!   of its exception template at [`xsite_addr`];
@@ -36,6 +39,7 @@
 //! memory call the intrinsics [`STOP`], [`RESET`] and [`TAS`].
 
 mod generated;
+mod generated070;
 pub mod rt;
 mod tab;
 
@@ -91,9 +95,9 @@ pub const fn autovector(n: u8) -> u64 {
     ENTRY + 24 + n as u64
 }
 
-/// The member of the 68000 family the templates are for. Only the 68000's
-/// are generated; another needs its overlay after `m68000.sail`
-/// (`cpus/m68k/gen/README.md`).
+/// The member of the 68000 family the templates are for. The 68000's and
+/// the SCC68070's are generated; another needs its overlay after
+/// `m68000.sail` (`cpus/m68k/gen/README.md`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Variant {
     /// The MC68000.
@@ -101,9 +105,15 @@ pub enum Variant {
     M68000,
     /// The MC68EC000.
     M68EC000,
-    /// The Philips SCC68070.
+    /// The Philips SCC68070: the 68000 instruction set on a 32-bit
+    /// address that is never cut to 24 bits, 68010-style frames with a
+    /// format word (`sail/m68070.sail`) and its own clocks.
     M68070,
 }
+
+/// A form: mask, value, the model's constructor, exception sites and the
+/// template.
+type Form = (u16, u16, &'static str, u32, GenFn);
 
 impl Variant {
     /// The overlay its templates need, after `m68000.sail`.
@@ -113,6 +123,79 @@ impl Variant {
             Variant::M68000 => None,
             Variant::M68EC000 => Some("cpus/m68k/sail/m68ec000.sail"),
             Variant::M68070 => Some("cpus/m68k/sail/m68070.sail"),
+        }
+    }
+
+    /// Whether its templates are generated.
+    #[must_use]
+    pub fn generated(self) -> bool {
+        self != Variant::M68EC000
+    }
+
+    /// The bit where the kind of a block name starts: 24 on the 68000,
+    /// 32 on the SCC68070, whose instructions are at 32-bit addresses.
+    #[must_use]
+    pub const fn shift(self) -> u32 {
+        match self {
+            Variant::M68070 => 32,
+            _ => 24,
+        }
+    }
+
+    /// The instruction address bits.
+    #[must_use]
+    pub const fn addr_mask(self) -> u64 {
+        (1 << self.shift()) - 1
+    }
+
+    /// The entry block of vector `v`.
+    #[must_use]
+    pub const fn entry(self, v: u8) -> u64 {
+        (1 << self.shift()) + v as u64
+    }
+
+    /// The entry block of autovector interrupt level `n` (1 to 7).
+    #[must_use]
+    pub const fn autovector(self, n: u8) -> u64 {
+        self.entry(24 + n)
+    }
+
+    /// The block that takes exception site `k` of the instruction at `pc`.
+    #[must_use]
+    pub const fn site_addr(self, pc: u64, k: u32) -> u64 {
+        (pc & self.addr_mask()) | ((k as u64 + 2) << self.shift())
+    }
+
+    /// The block that takes site `x` of the exception template entered
+    /// from block `at`.
+    #[must_use]
+    pub const fn xsite_addr(self, at: u64, x: u32) -> u64 {
+        let s = self.shift() + 8;
+        (at & ((1 << s) - 1)) | ((x as u64 + 1) << s)
+    }
+
+    /// Where a block goes when it leaves the CPU halted ([`HALT`] on the
+    /// 68000).
+    #[must_use]
+    pub const fn halt(self) -> u64 {
+        self.entry(0) + 0x100
+    }
+
+    fn forms(self) -> (&'static [Form], &'static [(u16, u16, GenFn)]) {
+        match self {
+            Variant::M68070 => (generated070::FORMS, generated070::EXC_FORMS),
+            _ => (FORMS, EXC_FORMS),
+        }
+    }
+
+    fn form(self, word: u16) -> &'static Form {
+        match self {
+            Variant::M68070 => {
+                static TABLE: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
+                let t = TABLE.get_or_init(|| crate::decode::table_of(generated070::FORMS));
+                &generated070::FORMS[usize::from(t[usize::from(word)])]
+            }
+            _ => &FORMS[usize::from(crate::decode(word).0)],
         }
     }
 }
@@ -228,25 +311,26 @@ pub fn entry_template(vector: u8) -> Option<GenFn> {
 }
 
 fn exc_form(word: u16) -> Option<GenFn> {
-    EXC_FORMS
+    exc_form_of(Variant::M68000, word)
+}
+
+fn exc_form_of(v: Variant, word: u16) -> Option<GenFn> {
+    v.forms()
+        .1
         .iter()
         .find(|(m, v, _)| word & m == *v)
         .map(|x| x.2)
 }
 
-/// The instruction-stream words of `bytes` at `pc`, big endian.
-fn words(bytes: &[u8], pc: u32) -> HashMap<u32, u16> {
+/// The instruction-stream words of `bytes` at `pc`, big endian, on an
+/// address of `mask`.
+fn words(bytes: &[u8], pc: u32, mask: u32) -> HashMap<u32, u16> {
     bytes
         .as_chunks::<2>()
         .0
         .iter()
         .enumerate()
-        .map(|(i, w)| {
-            (
-                pc.wrapping_add(2 * i as u32) & 0xFF_FFFF,
-                u16::from_be_bytes(*w),
-            )
-        })
+        .map(|(i, w)| (pc.wrapping_add(2 * i as u32) & mask, u16::from_be_bytes(*w)))
         .collect()
 }
 
@@ -260,12 +344,13 @@ fn konst(b: &Block, v: Value) -> Option<u64> {
 
 /// The exit of a block whose next PC is `next` (none: the template ended
 /// in a fault that stays on the instruction), with the next PC on the
-/// 24-bit bus.
-fn exit(b: &mut Builder, next: Option<Value>, flow: Flow, pc: u64) -> Exit {
+/// variant's address (`mask`: 24 bits on the 68000, 32 on the SCC68070).
+fn exit(b: &mut Builder, next: Option<Value>, flow: Flow, pc: u64, mask: u64) -> Exit {
     let next = match next {
-        None => Next::Const(pc & 0xFF_FFFF),
+        None => Next::Const(pc & mask),
+        Some(v) if mask == 0xFFFF_FFFF => Next::Dynamic(v),
         Some(v) => {
-            let m = b.konst(Width::W32, 0xFF_FFFF);
+            let m = b.konst(Width::W32, mask as u128);
             Next::Dynamic(b.and(v, m))
         }
     };
@@ -310,16 +395,22 @@ fn run(
     code: HashMap<u32, u16>,
     take: Option<u32>,
     xtake: Option<u32>,
+    var: Variant,
 ) -> Result<(Builder, St), LiftError> {
+    let mask = var.addr_mask() as u32;
     let mut b = Builder::new(regs::file(), Width::W32, u64::from(pc));
     let mut probe = St::new(pc, code.clone(), take);
     probe.mode = Bus::Io;
     probe.probe = true;
     probe.xtake = xtake;
+    probe.code_mask = mask;
+    probe.variant = var;
     f(word, &mut b, &mut probe)?;
     let mut st = St::new(pc, code, take);
     st.mode = Bus::Io;
     st.xtake = xtake;
+    st.code_mask = mask;
+    st.variant = var;
     f(word, &mut b, &mut st)?;
     st.finish(&mut b);
     Ok((b, st))
@@ -342,7 +433,7 @@ pub const HALT: u64 = ENTRY + 0x100;
 /// Sends the exit of `block` to [`HALT`] when the block leaves PROC_STATE
 /// halted: always when it writes the constant, else when the value it
 /// writes is the halted state.
-fn halt_exit(mut block: Block) -> Block {
+fn halt_exit(mut block: Block, halt_at: u64) -> Block {
     let Some(v) = block.insts.iter().rev().find_map(|i| match i.op {
         Op::Set(r, v) if r == regs::PSTATE => Some(v),
         _ => None,
@@ -351,7 +442,7 @@ fn halt_exit(mut block: Block) -> Block {
     };
     match konst(&block, v) {
         Some(2) => {
-            block.exit.next = Next::Const(HALT);
+            block.exit.next = Next::Const(halt_at);
             block.exit.flow = Flow::Jump;
             return block;
         }
@@ -370,13 +461,13 @@ fn halt_exit(mut block: Block) -> Block {
     let halted = push(&mut block, Op::Cmp(relift_ir::CmpOp::Eq, v, two), Width::W1);
     let halt = push(
         &mut block,
-        Op::Const(relift_ir::Konst::new(u128::from(HALT))),
+        Op::Const(relift_ir::Konst::new(u128::from(halt_at))),
         Width::W32,
     );
     block.exit.next = match block.exit.next {
         Next::Const(n) => Next::Select {
             cond: halted,
-            taken: HALT,
+            taken: halt_at,
             not_taken: n,
         },
         Next::Select {
@@ -409,7 +500,7 @@ fn halt_exit(mut block: Block) -> Block {
 fn finish(block: Block, opts: &Options, control: bool) -> Block {
     let mut block =
         relift_ir::opt::dce_unused_loads(&relift_ir::simplify(&classify_io(&block, &opts.map)));
-    block = halt_exit(known_exit(block));
+    block = halt_exit(known_exit(block), opts.variant.halt());
     let calls = block
         .insts
         .iter()
@@ -436,32 +527,36 @@ fn finish(block: Block, opts: &Options, control: bool) -> Block {
     block
 }
 
-/// Lifts the block at `pc` (see the module docs for the addresses):
-/// `bytes` start at the instruction (any for an entry block); ten are
-/// enough for any 68000 instruction.
+/// Lifts the block at `pc` (see the module docs for the addresses, and
+/// [`Variant::site_addr`] for the SCC68070's): `bytes` start at the
+/// instruction (any for an entry block); ten are enough for any 68000
+/// instruction.
 ///
 /// # Errors
 ///
 /// The address names no block, the bytes end inside the instruction, or
 /// the variant's templates are not generated.
 pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftError> {
-    if opts.variant != Variant::M68000 {
-        return Err(LiftError::Variant(opts.variant));
+    let var = opts.variant;
+    if !var.generated() {
+        return Err(LiftError::Variant(var));
     }
-    if pc >> 40 != 0 {
+    let sh = var.shift();
+    let amask = var.addr_mask();
+    if pc >> (sh + 16) != 0 {
         return Err(LiftError::Address(pc));
     }
-    let xtake = match (pc >> 32) as u32 {
+    let xtake = match (pc >> (sh + 8)) as u32 {
         0 => None,
         x => Some(x - 1),
     };
-    let hi = (pc >> 24) as u32 & 0xFF;
-    let low = (pc & 0xFF_FFFF) as u32;
+    let hi = (pc >> sh) as u32 & 0xFF;
+    let low = (pc & amask) as u32;
     if hi == 1 {
         let v = u8::try_from(low).map_err(|_| LiftError::Address(pc))?;
-        let f = entry_template(v).ok_or(LiftError::Address(pc))?;
-        let (mut b, st) = run(f, 0x100 | u32::from(v), 0, HashMap::new(), None, xtake)?;
-        let e = exit(&mut b, st.next, Flow::Jump, pc);
+        let f = exc_form_of(var, 0x100 | u16::from(v)).ok_or(LiftError::Address(pc))?;
+        let (mut b, st) = run(f, 0x100 | u32::from(v), 0, HashMap::new(), None, xtake, var)?;
+        let e = exit(&mut b, st.next, Flow::Jump, pc, amask);
         let mut block = b.finish(0, e);
         block.pc = pc;
         let block = finish(block, opts, true);
@@ -483,17 +578,17 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
         return Err(LiftError::Truncated(pc));
     }
     let word = u16::from_be_bytes([bytes[0], bytes[1]]);
-    let g = crate::decode(word);
-    if take.is_some_and(|k| k >= g.sites()) {
+    let &(_, _, ast, sites, template) = var.form(word);
+    if take.is_some_and(|k| k >= sites) {
         return Err(LiftError::Address(pc));
     }
-    let code = words(bytes, low);
-    let (mut b, st) = run(g.template(), u32::from(word), low, code, take, xtake)?;
+    let code = words(bytes, low, amask as u32);
+    let (mut b, st) = run(template, u32::from(word), low, code, take, xtake, var)?;
     let len = 2 + st.ext_bytes();
     if usize::from(len) > bytes.len() & !1 {
         return Err(LiftError::Truncated(pc));
     }
-    let after = u64::from(low.wrapping_add(u32::from(len)) & 0xFF_FFFF);
+    let after = u64::from(low.wrapping_add(u32::from(len))) & amask;
     let flow = if let Some(v) = st.took_vec {
         if take.is_some() || xtake.is_some() {
             Flow::Jump
@@ -507,13 +602,13 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
             }
         }
     } else {
-        match g.ast() {
+        match ast {
             "JSR" | "BSR" => Flow::Call { ret: after },
             "RTS" | "RTR" | "RTE" => Flow::Return,
             _ => Flow::Jump,
         }
     };
-    let e = exit(&mut b, st.next, flow, pc);
+    let e = exit(&mut b, st.next, flow, pc, amask);
     let mut block = b.finish(u32::from(len), e);
     block.pc = pc;
     let control = st.took_vec.is_some() || !matches!(flow, Flow::Jump);

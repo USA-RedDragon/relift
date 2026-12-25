@@ -6,7 +6,8 @@
  * interrupt mask, interrupt entry through the entry blocks with autovectors
  * and device vectors, the level 7 edge, the redirect path, exceptions the
  * machine raises, the retake of an exception site, STOP, RESET, TAS and the
- * stop reports. This binary links the core and the 68000 layer only.
+ * stop reports, and the SCC68070's 32-bit names (entry blocks, exception
+ * sites, the popped PC, the halt address). This binary links the core and the 68000 layer only.
  */
 #define RL_CODE_WINDOWS 1
 #include "runner.h"
@@ -113,23 +114,78 @@ static const rl_fn_entry fns[] = {
     {RL_M68K_ENTRY + 64, 1, 0, entry_v64},
 };
 
-static int boot_with(const rl_m68k_ints *machine, struct rl_thread **out, rl_sched **sout, rl_sched_cpu **kout)
+#define HI 0x80000100u
+
+static uint64_t task_hi(rl_ctx *c, uint8_t *mem)
 {
-    if (rl_core_init(&test_guest, rl_m68k_cpu()) != 0)
-        return -1;
+    (void)mem;
+    hs.landed++;
+    c->d1 = 70;
+    return RL_OK;
+}
+
+static uint64_t site1_hi(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    hs.sites++;
+    c->d2 = 0x70;
+    put32(c->isp - 4u, HI);
+    return RL_OK;
+}
+
+static uint64_t xsite0_hi(rl_ctx *c, uint8_t *mem)
+{
+    (void)mem;
+    hs.sites += 10;
+    c->d3 = 0x71;
+    put32(c->isp - 4u, HI);
+    return RL_OK;
+}
+
+static const rl_fn_entry fns_070[] = {
+    {HI, 2, 0, task_hi},
+    {RL_M68070_SITE(HI, 1), 2, 0, site1_hi},
+    {RL_M68070_XSITE(RL_M68070_SITE(HI, 1), 0), 2, 0, xsite0_hi},
+    {RL_M68070_ENTRY + 6, 1, 0, entry_chk},
+    {RL_M68070_ENTRY + 28, 1, 0, entry_auto4},
+};
+
+static int register_units(const rl_fn_entry *list_fns, uint32_t n, const uint64_t *ranges, uint32_t windows)
+{
     rl_units_reset();
     static rl_unit u;
     memset(&u, 0, sizeof u);
     u.abi_version = RL_ABI_VERSION;
     u.ctx_size = sizeof(rl_ctx);
-    u.fn_count = (uint32_t)(sizeof fns / sizeof fns[0]);
-    u.fns = fns;
+    u.fn_count = n;
+    u.fns = list_fns;
     u.name = "m68k-test";
     const rl_unit *list[] = {&u};
-    static const uint64_t ranges[] = {0, 0x10000, RL_M68K_ENTRY, RL_M68K_ENTRY + 0x100, RL_M68K_SITE(0, 0), RL_M68K_SITE(0, 0) + 0x10000,
-                                      RL_M68K_SITE(0, 1), RL_M68K_SITE(0, 1) + 0x10000};
-    if (rl_units_register_windows(ranges, 4, list, 1, NULL) != 0)
+    return rl_units_register_windows(ranges, windows, list, 1, NULL);
+}
+
+static int boot_cpu(const rl_cpu_desc *cpu, const rl_m68k_ints *machine, struct rl_thread **out, rl_sched **sout,
+                    rl_sched_cpu **kout)
+{
+    if (rl_core_init(&test_guest, cpu) != 0)
         return -1;
+    if (cpu == rl_m68070_cpu()) {
+        static const uint64_t ranges[] = {HI & ~0xFFFFu,
+                                          (HI & ~0xFFFFu) + 0x10000,
+                                          RL_M68070_ENTRY,
+                                          RL_M68070_ENTRY + 0x100,
+                                          RL_M68070_SITE(HI & ~0xFFFFu, 1),
+                                          RL_M68070_SITE(HI & ~0xFFFFu, 1) + 0x10000,
+                                          RL_M68070_XSITE(RL_M68070_SITE(HI & ~0xFFFFu, 1), 0),
+                                          RL_M68070_XSITE(RL_M68070_SITE(HI & ~0xFFFFu, 1), 0) + 0x10000};
+        if (register_units(fns_070, (uint32_t)(sizeof fns_070 / sizeof fns_070[0]), ranges, 4) != 0)
+            return -1;
+    } else {
+        static const uint64_t ranges[] = {0, 0x10000, RL_M68K_ENTRY, RL_M68K_ENTRY + 0x100, RL_M68K_SITE(0, 0), RL_M68K_SITE(0, 0) + 0x10000,
+                                          RL_M68K_SITE(0, 1), RL_M68K_SITE(0, 1) + 0x10000};
+        if (register_units(fns, (uint32_t)(sizeof fns / sizeof fns[0]), ranges, 4) != 0)
+            return -1;
+    }
     memset(&mc, 0, sizeof mc);
     memset(&hs, 0, sizeof hs);
     if (!ram)
@@ -149,6 +205,11 @@ static int boot_with(const rl_m68k_ints *machine, struct rl_thread **out, rl_sch
     *sout = s;
     *kout = k;
     return 0;
+}
+
+static int boot_with(const rl_m68k_ints *machine, struct rl_thread **out, rl_sched **sout, rl_sched_cpu **kout)
+{
+    return boot_cpu(rl_m68k_cpu(), machine, out, sout, kout);
 }
 
 static int boot(struct rl_thread **out, rl_sched **sout, rl_sched_cpu **kout) { return boot_with(&ints, out, sout, kout); }
@@ -491,6 +552,98 @@ TEST(m68k_undefined_report_names_the_registers)
     CHECK_EQ(rc, RL_PENDING);
     CHECK(strstr(out, "the CPU halted") != NULL);
     CHECK(strstr(out, ", halted") != NULL);
+    c->pend.kind = RL_PEND_NONE;
+    rl_sched_destroy(s);
+    rl_thread_free(t);
+}
+
+TEST(m68070_names_are_the_lifters_32_bit_ones)
+{
+    CHECK_EQ(RL_M68070_ENTRY, 0x100000000ull);
+    CHECK_EQ(RL_M68070_HALT, 0x100000100ull);
+    CHECK_EQ(RL_M68070_SITE(HI, 0), 0x280000100ull);
+    CHECK_EQ(RL_M68070_SITE(0x1FFFFFFFFull, 3), 0x5FFFFFFFFull);
+    CHECK_EQ(RL_M68070_XSITE(RL_M68070_SITE(HI, 1), 0), 0x10380000100ull);
+    CHECK_EQ(RL_M68070_XSITE(0xFF00000000FFull, 2), 0x300000000FFull);
+    CHECK_EQ(RL_M68K_SITE(HI, 0), 0x2000100u);
+    CHECK_EQ(rl_m68k_site(RL_M68K_VARIANT_68000, 0x123456, 5), RL_M68K_SITE(0x123456, 5));
+    CHECK_EQ(rl_m68k_xsite(RL_M68K_VARIANT_68000, 0x3123456, 7), RL_M68K_XSITE(0x3123456, 7));
+    CHECK_EQ(rl_m68k_entry(RL_M68K_VARIANT_68000, 28), RL_M68K_ENTRY + 28);
+    CHECK_EQ(rl_m68k_halt_at(RL_M68K_VARIANT_68000), RL_M68K_HALT);
+    CHECK_EQ(rl_m68k_site(RL_M68K_VARIANT_68070, HI, 5), RL_M68070_SITE(HI, 5));
+    CHECK_EQ(rl_m68k_xsite(RL_M68K_VARIANT_68070, RL_M68070_SITE(HI, 1), 7), RL_M68070_XSITE(RL_M68070_SITE(HI, 1), 7));
+    CHECK_EQ(rl_m68k_entry(RL_M68K_VARIANT_68070, 28), RL_M68070_ENTRY + 28);
+    CHECK_EQ(rl_m68k_halt_at(RL_M68K_VARIANT_68070), RL_M68070_HALT);
+    CHECK(rl_m68k_cpu_of(RL_M68K_VARIANT_68000) == rl_m68k_cpu());
+    CHECK(rl_m68k_cpu_of(RL_M68K_VARIANT_68070) == rl_m68070_cpu());
+    CHECK(rl_m68k_cpu_of(2) == NULL);
+    const rl_cpu_desc *d = rl_m68070_cpu();
+    CHECK(!strcmp(d->name, "m68070"));
+    CHECK_EQ(d->ctx_size, sizeof(rl_ctx));
+    CHECK_EQ(d->code_shift, 0);
+    CHECK(d->big_endian);
+    CHECK(rl_core_init(&test_guest, d) == 0);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    CHECK_EQ(t->ctx->variant, RL_M68K_VARIANT_68070);
+    CHECK_EQ(rl_m68k_sr(t->ctx), 0x2700);
+    rl_thread_free(t);
+    CHECK(rl_core_init(&test_guest, rl_m68k_cpu()) == 0);
+    t = rl_thread_alloc();
+    CHECK(t != NULL);
+    CHECK_EQ(t->ctx->variant, RL_M68K_VARIANT_68000);
+    rl_thread_free(t);
+}
+
+TEST(m68070_lift_links_and_dispatches_above_16_mib)
+{
+    struct rl_thread *t;
+    rl_sched *s;
+    rl_sched_cpu *k;
+    CHECK_EQ(boot_cpu(rl_m68070_cpu(), &ints, &t, &s, &k), 0);
+    rl_ctx *c = t->ctx;
+    CHECK_EQ(rl_m68k_run(c, ram, HI), RL_OK);
+    CHECK_EQ(hs.landed, 1);
+    CHECK_EQ(c->d1, 70);
+    CHECK(rl_m68k_retake(c, HI, RL_M68K_GUARD_SITE + 1) == rl_m68k_take);
+    CHECK_EQ(c->pc, RL_M68070_SITE(HI, 1));
+    CHECK_EQ(rl_m68k_take(c, ram), RL_OK);
+    CHECK_EQ(hs.sites, 1);
+    CHECK_EQ(c->d2, 0x70);
+    CHECK_EQ(hs.landed, 2);
+    CHECK(rl_m68k_retake(c, RL_M68070_SITE(HI, 1), RL_M68K_GUARD_XSITE) == rl_m68k_take);
+    CHECK_EQ(c->pc, RL_M68070_XSITE(RL_M68070_SITE(HI, 1), 0));
+    CHECK_EQ(rl_m68k_take(c, ram), RL_OK);
+    CHECK_EQ(hs.sites, 11);
+    CHECK_EQ(c->d3, 0x71);
+    CHECK_EQ(hs.landed, 3);
+    rl_m68k_set_sr(c, 0x2000);
+    rl_m68k_irq(c, 4, RL_M68K_AUTOVECTOR);
+    CHECK_EQ(rl_sync(c, ram, HI + 0x50u), RL_OK);
+    CHECK_EQ(hs.runs, 1);
+    CHECK_EQ(hs.vector, 28);
+    CHECK_EQ(hs.ret, HI + 0x50u);
+    CHECK_EQ(hs.level, 4);
+    CHECK_EQ(rl_sched_get_stats(s)->redirects, 0);
+    rl_m68k_set_sr(c, 0x2500);
+    CHECK_EQ(rl_m68k_exception(c, ram, 6, HI + 0x300u), RL_OK);
+    CHECK_EQ(hs.runs, 2);
+    CHECK_EQ(hs.vector, 6);
+    CHECK_EQ(hs.ret, HI + 0x300u);
+    int fds[2];
+    char out[2048];
+    int saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    int rc = rl_m68k_retake(c, HI, RL_M68K_GUARD_SITE)(c, ram);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK(strstr(out, "0x280000100") != NULL);
+    c->pend.kind = RL_PEND_NONE;
+    saved = capture_begin(fds);
+    rc = (int)rl_indirect(c, RL_M68070_HALT)(c, ram);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK_EQ(rc, RL_PENDING);
+    CHECK(strstr(out, "the CPU halted") != NULL);
     c->pend.kind = RL_PEND_NONE;
     rl_sched_destroy(s);
     rl_thread_free(t);

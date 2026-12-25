@@ -60,7 +60,7 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/x86/src/lift/generated cpus/x86/gen/missing.txt \
   cpus/x86/src/lift/generated64 cpus/x86/gen/missing64.txt \
   cpus/x86/src/lift/generated_sys cpus/x86/gen/missing-sys.txt cpus/x86/rt/src/lift/encoding_sys.rs \
-  cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated \
+  cpus/x86/templates cpus/spu/src/lift/generated.rs cpus/m68k/src/lift/generated cpus/m68k/src/lift/generated070 \
   cpus/sh/src/decode/generated.rs cpus/sh/src/lift/generated.rs \
   cpus/v810/src/decode/generated.rs cpus/v810/src/lift/generated.rs \
   cpus/avm2/src/lift/generated.rs \

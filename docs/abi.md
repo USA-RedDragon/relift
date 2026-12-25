@@ -9,7 +9,7 @@ memory access, exclusives, barriers, dispatch lookup, system instructions,
 floating point), which includes the first. Lifted A64 code includes only the
 A64 header and builds with `-Iruntime/core/include
 -Iruntime/cpus/arm64/include`. This file gives the reason for each choice.
-Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`26`<!-- /docgen:const -->.
+Contract version: `RL_ABI_VERSION` <!-- docgen:const file=runtime/core/include/relift/abi_core.h name=RL_ABI_VERSION print=value -->`27`<!-- /docgen:const -->.
 
 ## 0. Runtime layers
 
@@ -2473,6 +2473,16 @@ is not in.
   unchanged.
 - Version 26 gave the PowerPC context `vrsave` (VMX's SPR 256) from the
   first half of its `reserved0`, which is now 32 bits. No offset moves.
+- Version 27 gave the 68000 context `variant` (from its reserved byte at
+  offset 83) and made the m68k code names per-variant data: one row of
+  `RL_M68K_VARIANTS` in `relift/m68k/abi.h` per variant (instruction
+  address mask, entry base, site shift, xsite shift), read by
+  `rl_m68k_retake`, `rl_m68k_take`, the interrupt entry,
+  `rl_m68k_exception` and the halt check. One context init sets `variant`
+  from the descriptor (`rl_m68k_cpu_of`, `rl_m68070_cpu`). The SCC68070 row
+  has 32-bit names (`RL_M68070_ENTRY`, `RL_M68070_SITE`, `RL_M68070_XSITE`,
+  `RL_M68070_HALT`). 68000 contexts keep 0 there and every 68000 name,
+  offset and emitted call is unchanged.
 - Version 20 added host calls in trampoline mode (section 5.5): `host_floor`
   in the x86 and x86-64 contexts, `rl_host_floor` and `RL_HOST_SP`; the
   x86-64 field the Windows reverse stub uses as scratch is `rev_target`.
