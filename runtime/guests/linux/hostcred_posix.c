@@ -23,7 +23,9 @@
 
 int lx_errno(int e);
 
+#if defined(__linux__)
 static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
+#endif
 
 void hcred_ids(uint32_t u[3], uint32_t g[3])
 {
