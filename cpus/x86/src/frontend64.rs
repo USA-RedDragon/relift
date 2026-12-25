@@ -14,6 +14,7 @@ use relift_ir::{BinOp, Block, Builder, CmpOp, FpOp, Op, Reg, RegFile, Value, Wid
 
 use crate::lift::{
     CPUID, DESC, EIP, FAULT_BASE, LOAD_IF, LOAD_SEG, RDTSC, STORE_IF, STR, STRV, lift_bytes64,
+    lift_bytes64_jaguar,
 };
 use crate::regs64 as regs;
 
@@ -107,14 +108,32 @@ impl Abi {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct X64 {
     abi: Abi,
+    jaguar: bool,
 }
 
 /// The x86-64 frontend for System V guests (Linux).
-pub const X64: X64 = X64 { abi: Abi::SysV };
+pub const X64: X64 = X64 {
+    abi: Abi::SysV,
+    jaguar: false,
+};
 
 impl X64 {
     /// The x86-64 frontend for Windows guests.
-    pub const WIN64: X64 = X64 { abi: Abi::Win64 };
+    pub const WIN64: X64 = X64 {
+        abi: Abi::Win64,
+        jaguar: false,
+    };
+
+    /// The x86-64 frontend for the PlayStation 4's AMD Jaguar: System V
+    /// calls, and instructions of extensions Jaguar does not have (AVX2,
+    /// FMA3, BMI2 and later) refused at lift time.
+    #[must_use]
+    pub const fn jaguar() -> X64 {
+        X64 {
+            abi: Abi::SysV,
+            jaguar: true,
+        }
+    }
 
     /// Its calling convention.
     #[must_use]
@@ -162,12 +181,15 @@ impl Frontend for X64 {
     }
 
     fn lift(&self, bytes: &[u8], pc: u64) -> Result<Block, LiftFailure> {
-        lift_bytes64(bytes, pc)
-            .map(|l| l.block)
-            .map_err(|e| LiftFailure {
-                insn: insn_word(bytes),
-                message: e.to_string(),
-            })
+        let lifted = if self.jaguar {
+            lift_bytes64_jaguar(bytes, pc)
+        } else {
+            lift_bytes64(bytes, pc)
+        };
+        lifted.map(|l| l.block).map_err(|e| LiftFailure {
+            insn: insn_word(bytes),
+            message: e.to_string(),
+        })
     }
 
     fn abi_headers(&self) -> &'static [&'static str] {

@@ -72,6 +72,19 @@ pub fn lift_in(bytes: &[u8], pc: u64, mode: Mode) -> Result<Lifted, LiftError> {
     lift_with(bytes, pc, mode, false)
 }
 
+/// Lifts the 64-bit instruction at `pc` for the AMD Jaguar: as
+/// [`lift_bytes64`], but an instruction of an extension Jaguar does not have
+/// is refused (see [`crate::features::jaguar_refuses`]).
+///
+/// # Errors
+///
+/// The bytes do not hold an instruction a template lifts, or one Jaguar
+/// does not have.
+pub fn lift_bytes64_jaguar(bytes: &[u8], pc: u64) -> Result<Lifted, LiftError> {
+    crate::features::jaguar_refuses(&head_in(bytes, Mode::Long)?)?;
+    lift_in(bytes, pc, Mode::Long)
+}
+
 /// Lifts the 32-bit instruction at `pc` as CPL 0 code of the system
 /// profile (a Pentium III): the system set's templates first, then the
 /// user set's; SSE2 and later extensions are refused.

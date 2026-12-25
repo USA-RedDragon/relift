@@ -188,6 +188,79 @@ pub fn pentium3_refuses(h: &crate::decode::Head) -> Result<(), LiftError> {
     if refused { no } else { Ok(()) }
 }
 
+/// Refuses, for the AMD Jaguar of the PlayStation 4 (x86-64 with SSE4.2,
+/// SSE4a, AVX, F16C, BMI1, MOVBE, AES, PCLMULQDQ, POPCNT and LZCNT), an
+/// instruction of an extension Jaguar does not have: AVX2 (the VEX.256
+/// integer forms, broadcasts from a register, permutes, variable shifts,
+/// masked integer moves, gathers, VINSERTI128, VEXTRACTI128, VPERM2I128,
+/// VPBLENDD), FMA3, BMI2, ADX, the VEX.256 forms of AES and PCLMULQDQ,
+/// SHA, GFNI, RDRAND, RDSEED, RDPID, CLFLUSHOPT and XSAVEC.
+///
+/// # Errors
+///
+/// [`LiftError::NotInProfile`] for such an instruction.
+pub fn jaguar_refuses(h: &crate::decode::Head) -> Result<(), LiftError> {
+    use crate::decode::{Map, word};
+    let (map, op) = (h.map(), h.opcode());
+    let no = Err(LiftError::NotInProfile(map, op));
+    let modrm = h.modrm();
+    let reg = (modrm >> 3) & 7;
+    let mem = modrm >> 6 != 3;
+    let p66 = h.word & word::OPSIZE != 0;
+    let f3 = h.word & word::REP != 0;
+    let f2 = h.word & word::REPNE != 0;
+    let refused = if h.vex() {
+        let wide = h.word & word::VEX_L != 0;
+        match map {
+            Map::M0f => {
+                wide && p66
+                    && matches!(
+                        op,
+                        0x60..=0x6D | 0x70..=0x76 | 0xD1..=0xD5 | 0xD7..=0xDF | 0xE0..=0xE5
+                            | 0xE8..=0xEF | 0xF1..=0xF6 | 0xF8..=0xFE
+                    )
+                    || wide && (f2 || f3) && op == 0x70
+            }
+            Map::M0f38 => {
+                matches!(op, 0x16 | 0x36 | 0x45..=0x47 | 0x58..=0x5A | 0x78 | 0x79 | 0x8C | 0x8E)
+                    || matches!(op, 0x90..=0x93 | 0x96..=0x9F | 0xA6..=0xAF | 0xB6..=0xBF)
+                    || (matches!(op, 0x18 | 0x19) && !mem)
+                    || (op == 0xF5 || op == 0xF6)
+                    || (op == 0xF7 && (p66 || f2 || f3))
+                    || (wide && matches!(op, 0xDB..=0xDF))
+                    || (wide
+                        && p66
+                        && matches!(
+                            op,
+                            0x00..=0x0B | 0x1C..=0x1E | 0x20..=0x25 | 0x28..=0x2B | 0x30..=0x35
+                                | 0x37..=0x40
+                        ))
+            }
+            Map::M0f3a => {
+                matches!(
+                    op,
+                    0x00 | 0x01 | 0x02 | 0x38 | 0x39 | 0x46 | 0xF0 | 0xCE | 0xCF
+                ) || (wide && matches!(op, 0x0E | 0x0F | 0x42 | 0x44 | 0x4C | 0xDF))
+            }
+            _ => false,
+        }
+    } else {
+        match map {
+            Map::M0f38 => {
+                (op == 0xF6 && (p66 || f3)) || matches!(op, 0xC8..=0xCD) || (op == 0xCF && p66)
+            }
+            Map::M0f3a => matches!(op, 0xCC | 0xCE | 0xCF),
+            Map::M0f => {
+                (op == 0xC7 && !mem && reg >= 6)
+                    || (op == 0xC7 && mem && reg == 4)
+                    || (op == 0xAE && p66 && mem && reg == 7)
+            }
+            _ => false,
+        }
+    };
+    if refused { no } else { Ok(()) }
+}
+
 /// Whether every form of `f` lifts.
 pub fn lifts(f: &Feature) -> bool {
     f.forms.iter().all(|b| lift_bytes(b, 0x1000).is_ok())
@@ -214,6 +287,95 @@ pub fn ecx() -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const JAGUAR_HAS: &[(&str, &[u8])] = &[
+        ("vaddps ymm", &[0xC5, 0xF4, 0x58, 0xC2]),
+        ("vmovdqa ymm load", &[0xC5, 0xFD, 0x6F, 0x00]),
+        ("vmovdqu ymm load", &[0xC5, 0xFE, 0x6F, 0x00]),
+        ("vpaddd xmm", &[0xC5, 0xF1, 0xFE, 0xC2]),
+        ("vpshufd xmm", &[0xC5, 0xF9, 0x70, 0xC1, 0x1B]),
+        (
+            "vbroadcastss ymm from memory",
+            &[0xC4, 0xE2, 0x7D, 0x18, 0x00],
+        ),
+        ("vpermilps ymm", &[0xC4, 0xE2, 0x75, 0x0C, 0xC2]),
+        ("vptest ymm", &[0xC4, 0xE2, 0x7D, 0x17, 0xC1]),
+        ("vperm2f128", &[0xC4, 0xE3, 0x75, 0x06, 0xC2, 0x01]),
+        ("vcvtph2ps ymm", &[0xC4, 0xE2, 0x7D, 0x13, 0xC1]),
+        ("andn", &[0xC4, 0xE2, 0x60, 0xF2, 0xC1]),
+        ("bextr", &[0xC4, 0xE2, 0x60, 0xF7, 0xC1]),
+        ("tzcnt", &[0xF3, 0x0F, 0xBC, 0xC1]),
+        ("popcnt", &[0xF3, 0x0F, 0xB8, 0xC1]),
+        ("movbe", &[0x0F, 0x38, 0xF0, 0x01]),
+        ("crc32", &[0xF2, 0x0F, 0x38, 0xF1, 0xC1]),
+        ("aesenc", &[0x66, 0x0F, 0x38, 0xDC, 0xC1]),
+        ("vaesenc xmm", &[0xC4, 0xE2, 0x71, 0xDC, 0xC2]),
+        ("vpclmulqdq xmm", &[0xC4, 0xE3, 0x71, 0x44, 0xC2, 0x00]),
+        ("extrq", &[0x66, 0x0F, 0x79, 0xC1]),
+        ("clflush", &[0x0F, 0xAE, 0x38]),
+        ("xsaveopt [rax]", &[0x0F, 0xAE, 0x30]),
+    ];
+
+    const JAGUAR_LACKS: &[(&str, &[u8])] = &[
+        ("vpaddd ymm", &[0xC5, 0xF5, 0xFE, 0xC2]),
+        ("vpshufd ymm", &[0xC5, 0xFD, 0x70, 0xC1, 0x1B]),
+        ("vpbroadcastd", &[0xC4, 0xE2, 0x7D, 0x58, 0xC1]),
+        (
+            "vbroadcastss ymm from a register",
+            &[0xC4, 0xE2, 0x7D, 0x18, 0xC1],
+        ),
+        ("vpsllvd", &[0xC4, 0xE2, 0x71, 0x47, 0xC2]),
+        ("vpgatherdd", &[0xC4, 0xE2, 0x71, 0x90, 0x04, 0x88]),
+        ("vfmadd231ps", &[0xC4, 0xE2, 0x71, 0xB8, 0xC2]),
+        ("vpermq", &[0xC4, 0xE3, 0xFD, 0x00, 0xC1, 0x1B]),
+        ("vinserti128", &[0xC4, 0xE3, 0x75, 0x38, 0xC2, 0x01]),
+        ("vperm2i128", &[0xC4, 0xE3, 0x75, 0x46, 0xC2, 0x01]),
+        ("bzhi", &[0xC4, 0xE2, 0x70, 0xF5, 0xC1]),
+        ("pdep", &[0xC4, 0xE2, 0x73, 0xF5, 0xC1]),
+        ("mulx", &[0xC4, 0xE2, 0x73, 0xF6, 0xC1]),
+        ("shlx", &[0xC4, 0xE2, 0x71, 0xF7, 0xC1]),
+        ("rorx", &[0xC4, 0xE3, 0x7B, 0xF0, 0xC1, 0x05]),
+        ("adcx", &[0x66, 0x0F, 0x38, 0xF6, 0xC1]),
+        ("adox", &[0xF3, 0x0F, 0x38, 0xF6, 0xC1]),
+        ("vaesenc ymm", &[0xC4, 0xE2, 0x75, 0xDC, 0xC2]),
+        ("sha1rnds4", &[0x0F, 0x3A, 0xCC, 0xC1, 0x00]),
+        ("sha256rnds2", &[0x0F, 0x38, 0xCB, 0xC1]),
+        ("rdrand", &[0x0F, 0xC7, 0xF0]),
+        ("rdseed", &[0x0F, 0xC7, 0xF8]),
+        ("clflushopt", &[0x66, 0x0F, 0xAE, 0x38]),
+        ("xsavec [rax]", &[0x0F, 0xC7, 0x20]),
+    ];
+
+    fn jaguar(bytes: &[u8]) -> Result<(), LiftError> {
+        let h = crate::decode::head_in(bytes, crate::decode::Mode::Long).expect("decodes");
+        jaguar_refuses(&h)
+    }
+
+    #[test]
+    fn jaguar_keeps_its_own_extensions() {
+        for (name, bytes) in JAGUAR_HAS {
+            assert!(jaguar(bytes).is_ok(), "{name} refused");
+        }
+    }
+
+    #[test]
+    fn jaguar_refuses_later_extensions() {
+        for (name, bytes) in JAGUAR_LACKS {
+            assert!(
+                matches!(jaguar(bytes), Err(LiftError::NotInProfile(..))),
+                "{name} accepted"
+            );
+        }
+    }
+
+    #[test]
+    fn the_jaguar_frontend_refuses_at_lift_time() {
+        use relift_guest::Frontend;
+        let f = crate::X64::jaguar();
+        assert!(f.lift(&[0xC5, 0xF4, 0x58, 0xC2], 0x1000).is_ok());
+        assert!(f.lift(&[0xC5, 0xF5, 0xFE, 0xC2], 0x1000).is_err());
+        assert!(crate::X64.lift(&[0xC5, 0xF5, 0xFE, 0xC2], 0x1000).is_ok());
+    }
 
     #[test]
     fn a_bit_is_set_exactly_when_all_its_forms_lift() {
