@@ -402,13 +402,10 @@ impl St {
 }
 
 /// Why a template refused its instruction. Every opcode the model leaves
-/// undefined has no template, so no template gives this today.
-#[allow(dead_code)]
+/// undefined has no template, so no template can refuse: the type has no
+/// values, and a template's `Result` is always `Ok`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LiftError {
-    /// The model leaves the instruction undefined.
-    Undefined(super::generated::Encoding),
-}
+pub enum LiftError {}
 
 /// The two's complement value of the low `w` bits of `x`.
 pub fn sint(x: u128, w: u32) -> i128 {

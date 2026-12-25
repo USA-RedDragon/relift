@@ -17,14 +17,14 @@ fn the_census_is_current() {
         rows.push((format!("{g:?}"), have, total));
     }
     let all = (
-        "S1C88".to_string(),
+        "s1c88".to_string(),
         rows.iter().map(|r| r.1).sum(),
         rows.iter().map(|r| r.2).sum(),
     );
     rows.insert(0, all);
     check(
         rows,
-        "S1C88 opcode bytes per page (the prefixes 0xCE and 0xCF are not opcodes), and how many are defined and lift; S1C88 is all three pages, the profile of a guest area",
+        "S1C88 opcode bytes per page (the prefixes 0xCE and 0xCF are not opcodes), and how many are defined and lift; s1c88 is all three pages, the profile the Pokémon Mini area counts",
     );
 }
 
