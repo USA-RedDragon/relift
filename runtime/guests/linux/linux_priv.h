@@ -61,6 +61,8 @@ typedef struct lx_fd {
 #define LX_RECORDS_U64 1
 /** @brief It is struct inotify_event records: four 32-bit words and a name. */
 #define LX_RECORDS_INOTIFY 2
+/** @brief It is a signalfd: reads give struct signalfd_siginfo records (sys_signalfd.c). */
+#define LX_RECORDS_SIGNALFD 3
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

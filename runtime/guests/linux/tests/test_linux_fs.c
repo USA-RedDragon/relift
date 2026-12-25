@@ -887,4 +887,73 @@ TEST(ioprio_get_and_set_follow_the_kernel)
     CHECK_EQ(S2(c, NR_ioprio_get, 1, 0), 0);
     CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 3, 0), -L_EINVAL);
 }
+static uint32_t ssi32(uint64_t where, unsigned i)
+{
+    uint32_t v;
+    memcpy(&v, at(where + 4 * i), 4);
+    return v;
+}
+
+TEST(signalfd_reads_pending_signals_as_signalfd_siginfo)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t usr1 = 1ull << 9, both = usr1 | (1ull << 11);
+    memcpy(at(M), &usr1, 8);
+    memcpy(at(M + 8), &both, 8);
+    CHECK_EQ(S4(c, NR_rt_sigprocmask, 0, M + 8, 0, 8), 0);
+    CHECK_EQ(S4(c, NR_signalfd4, (uint64_t)-1, M, 8, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_signalfd4, (uint64_t)-1, M, 4, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_signalfd4, (uint64_t)-1, M, 16, 0), -L_EINVAL);
+    int64_t f = gopen(c, "/dev/null", L_O_RDONLY);
+    CHECK_EQ(S4(c, NR_signalfd4, f, M, 8, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_signalfd4, 999, M, 8, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_signalfd4, (uint64_t)-1, 8, 8, 0), -L_EFAULT);
+    int64_t s = S4(c, NR_signalfd4, (uint64_t)-1, M, 8, L_O_NONBLOCK | L_O_CLOEXEC);
+    CHECK(s >= 3);
+    CHECK_EQ(S4(c, NR_fcntl, s, L_F_GETFD, 0, 0), 1);
+    CHECK(S4(c, NR_fcntl, s, L_F_GETFL, 0, 0) & L_O_NONBLOCK);
+    const uint64_t B = M + 0x400;
+    CHECK_EQ(sys(c, NR_read, s, B, 128, 0, 0), -L_EAGAIN);
+    CHECK_EQ(sys(c, NR_read, s, B, 64, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_write, s, B, 128, 0, 0), -L_EINVAL);
+    int32_t pfd[2] = { (int32_t)s, 1 };
+    memcpy(at(M + 0x40), pfd, 8);
+    CHECK_EQ(S4(c, NR_ppoll, M + 0x40, 1, M + 0x60, 0), 0);
+    lx_signal_raise(10, 0);
+    CHECK_EQ(S4(c, NR_ppoll, M + 0x40, 1, M + 0x60, 0), 1);
+    CHECK_EQ(sys(c, NR_read, s, B, 256, 0, 0), 128);
+    CHECK_EQ(ssi32(B, 0), 10);
+    CHECK_EQ(sys(c, NR_read, s, B, 128, 0, 0), -L_EAGAIN);
+    CHECK_EQ(S4(c, NR_ppoll, M + 0x40, 1, M + 0x60, 0), 0);
+    lx_signal_raise(12, 0);
+    CHECK_EQ(sys(c, NR_read, s, B, 128, 0, 0), -L_EAGAIN);
+    CHECK_EQ(S4(c, NR_signalfd4, s, M + 8, 8, 0), s);
+    CHECK_EQ(sys(c, NR_read, s, B, 128, 0, 0), 128);
+    CHECK_EQ(ssi32(B, 0), 12);
+    int64_t ep = S1(c, NR_epoll_create1, 0);
+    if (ep >= 0) {
+        uint32_t ev[4] = { 1, 0, 9, 0 };
+        memcpy(at(M + 0x80), ev, 16);
+        CHECK_EQ(S4(c, NR_epoll_ctl, ep, 1, s, M + 0x80), 0);
+        CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 2, 0, 0, 8), 0);
+        lx_signal_raise(10, 0);
+        CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 2, 0, 0, 8), 1);
+        lx_signal_raise(12, 0);
+        CHECK_EQ(sys(c, NR_read, s, B, 512, 0, 0), 256);
+    }
+    int64_t s2 = S1(c, NR_dup, s);
+    CHECK(s2 >= 0);
+    lx_signal_raise(10, 0);
+    CHECK_EQ(sys(c, NR_read, s2, B, 128, 0, 0), 128);
+    CHECK_EQ(S1(c, NR_close, s), 0);
+    CHECK_EQ(sys(c, NR_read, s2, B, 128, 0, 0), -L_EAGAIN);
+    CHECK_EQ(S1(c, NR_close, s2), 0);
+    uint64_t kill_stop = (1ull << 8) | (1ull << 18);
+    memcpy(at(M + 0x10), &kill_stop, 8);
+    int64_t k = S4(c, NR_signalfd4, (uint64_t)-1, M + 0x10, 8, L_O_NONBLOCK);
+    CHECK(k >= 0);
+    CHECK_EQ(sys(c, NR_read, k, B, 128, 0, 0), -L_EAGAIN);
+}
 #endif

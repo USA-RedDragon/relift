@@ -831,6 +831,13 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_io_pgetevents: id = NR_io_pgetevents; break;
     case X64_ioprio_set: id = NR_ioprio_set; break;
     case X64_ioprio_get: id = NR_ioprio_get; break;
+    case X64_signalfd:
+        id = NR_signalfd4;
+        b[3] = 0;
+        break;
+    case X64_signalfd4:
+        id = NR_signalfd4;
+        break;
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

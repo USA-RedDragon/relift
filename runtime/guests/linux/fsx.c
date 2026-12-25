@@ -243,6 +243,7 @@ int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout, int64_t *left_
     int64_t end = timeout < 0 ? 0 : (int64_t)rl_clock_ns() + timeout;
     int64_t ready;
     for (;;) {
+        lx_signalfd_sync();
         ready = 0;
         memset(out, 0, sizeof out);
         int only = -1, valid = 0;
@@ -276,7 +277,8 @@ int64_t lx_select(int n, const uint64_t sets[3], int64_t timeout, int64_t *left_
             *left_out = left > 0 ? left : 0;
         if (ready || timeout == 0 || (timeout > 0 && left <= 0))
             break;
-        int64_t w = valid == 1 ? lx_wait(only, only_ev, left) : lx_wait(-1, 0, left < 0 || left > 1000000 ? 1000000 : left);
+        bool sfd = lx_signalfd_active();
+        int64_t w = valid == 1 && !sfd ? lx_wait(only, only_ev, left) : lx_wait(-1, 0, left < 0 || left > 1000000 ? 1000000 : left);
         if (w == -L_EINTR)
             return -L_ERESTARTNOHAND;
     }
@@ -435,7 +437,8 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_io_getevents:
     case NR_io_pgetevents:
     case NR_ioprio_get:
-    case NR_ioprio_set: return lx_sys_fs_call(nr);
+    case NR_ioprio_set:
+    case NR_signalfd4: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

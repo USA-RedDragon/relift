@@ -1279,7 +1279,7 @@ static int64_t sys_copy_file_range(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc;
 }
 
-enum { EP_EVENTS_MAX = 1024, SIGSET_BYTES = 8 };
+enum { EP_EVENTS_MAX = 1024, SIGSET_BYTES = 8, SFD_TICK_NS = 1000000 };
 
 /** @brief SIGKILL and SIGSTOP, which no mask blocks. */
 static const uint64_t UNBLOCKABLE = (1ull << 8) | (1ull << 18);
@@ -1312,7 +1312,15 @@ int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64
         int64_t left = timeout < 0 ? -1 : end - (int64_t)rl_clock_ns();
         if (timeout >= 0 && left < 0)
             left = 0;
+        bool sfd = lx_signalfd_active();
+        if (sfd) {
+            lx_signalfd_sync();
+            if (left < 0 || left > SFD_TICK_NS)
+                left = SFD_TICK_NS;
+        }
         r = lx_epoll_wait(ep, ev, (int)max, left);
+        if (r == 0 && sfd && (timeout < 0 || (int64_t)rl_clock_ns() < end))
+            continue;
         if (r == -L_EINTR) {
             if (!masked) {
                 r = -L_ERESTARTNOHAND;
@@ -1353,6 +1361,8 @@ static int64_t sys_epoll_pwait2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
     lx_sys_fn *aio = lx_sys_aio_call(nr);
+    if (!aio)
+        aio = lx_sys_signalfd_call(nr);
     if (aio)
         return aio;
     switch (nr) {

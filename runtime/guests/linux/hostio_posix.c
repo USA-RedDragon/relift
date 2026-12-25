@@ -437,16 +437,16 @@ int64_t hio_wait(int fd, uint32_t events, int64_t timeout_ns, void *waker)
         p[0].events |= POLLOUT;
     struct timespec t0;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    for (;;) {
+    for (bool first = true;; first = false) {
         int ms = -1;
         if (timeout_ns >= 0) {
             struct timespec t1;
             clock_gettime(CLOCK_MONOTONIC, &t1);
             int64_t used = ((int64_t)t1.tv_sec - t0.tv_sec) * 1000000000ll + (t1.tv_nsec - t0.tv_nsec);
             int64_t left = timeout_ns - used;
-            if (left <= 0)
+            if (left <= 0 && !first)
                 return 0;
-            ms = (int)((left + 999999) / 1000000);
+            ms = left <= 0 ? 0 : (int)((left + 999999) / 1000000);
         }
         int r = poll(p, 2, ms);
         if (r < 0) {

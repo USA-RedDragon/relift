@@ -1243,6 +1243,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_io_pgetevents_time64: id = NR_io_pgetevents; break;
     case I386_ioprio_set: id = NR_ioprio_set; break;
     case I386_ioprio_get: id = NR_ioprio_get; break;
+    case I386_signalfd:
+        id = NR_signalfd4;
+        b[0] = sx(a[0]);
+        b[3] = 0;
+        break;
+    case I386_signalfd4:
+        id = NR_signalfd4;
+        b[0] = sx(a[0]);
+        break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

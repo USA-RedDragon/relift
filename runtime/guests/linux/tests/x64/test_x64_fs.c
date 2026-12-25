@@ -475,3 +475,23 @@ TEST(x64_aio_and_ioprio_reach_the_shared_handlers)
     CHECK_EQ(S3(c, X64_ioprio_set, 1, 0, (2 << 13) | 3), 0);
     CHECK_EQ(S2(c, X64_ioprio_get, 1, 0), (2 << 13) | 3);
 }
+
+TEST(x64_signalfd_and_signalfd4_make_a_signalfd)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint64_t usr1 = 1ull << 9;
+    memcpy(at(M), &usr1, 8);
+    CHECK_EQ(S4(c, X64_rt_sigprocmask, 0, M, 0, 8), 0);
+    int64_t s = S3(c, X64_signalfd, (uint64_t)-1, M, 8);
+    CHECK(s >= 3);
+    int64_t s4 = S4(c, X64_signalfd4, (uint64_t)-1, M, 8, L_O_NONBLOCK);
+    CHECK(s4 >= 3);
+    CHECK_EQ(S3(c, X64_read, s4, M + 0x100, 128), -L_EAGAIN);
+    lx_signal_raise(10, 0);
+    CHECK_EQ(S3(c, X64_read, s, M + 0x100, 128), 128);
+    uint32_t signo;
+    memcpy(&signo, at(M + 0x100), 4);
+    CHECK_EQ(signo, 10);
+}

@@ -462,3 +462,22 @@ TEST(i386_aio_takes_32_bit_iocb_pointers_and_a_32_bit_timespec)
     CHECK_EQ(S2(c, I386_ioprio_get, 9, 0), -L_EINVAL);
     CHECK_EQ(S1(c, I386_io_destroy, ctx), 0);
 }
+
+TEST(i386_signalfd_takes_a_32_bit_mask_layout_and_dirfd)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    uint32_t mask[2] = { 1u << 9, 0 };
+    memcpy(at(M), mask, 8);
+    CHECK_EQ(S4(c, I386_rt_sigprocmask, 0, M, 0, 8), 0);
+    int64_t s = S4(c, I386_signalfd4, 0xffffffffu, M, 8, L_O_NONBLOCK);
+    CHECK(s >= 3);
+    CHECK_EQ(S3(c, I386_signalfd, 0xffffffffu, M, 4), -L_EINVAL);
+    CHECK_EQ(S3(c, I386_read, s, M + 0x100, 128), -L_EAGAIN);
+    lx_signal_raise(10, 0);
+    CHECK_EQ(S3(c, I386_read, s, M + 0x100, 128), 128);
+    uint32_t signo;
+    memcpy(&signo, at(M + 0x100), 4);
+    CHECK_EQ(signo, 10);
+}
