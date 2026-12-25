@@ -525,3 +525,22 @@ TEST(x64_mount_family_and_sysfs_reach_the_shared_handlers)
     CHECK(S3(c, X64_sysfs, 3, 0, 0) >= 3);
     CHECK_EQ(S3(c, X64_sysfs, 9, 0, 0), -L_EINVAL);
 }
+
+TEST(x64_newer_at_calls_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(sys(c, X64_setxattrat, (uint64_t)-100, str(M, "f"), 2, str(M + 0x20, "user.a"), M + 0x100, 16), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_getxattrat, (uint64_t)-100, str(M, "f"), 0, str(M + 0x20, "user.a"), M + 0x100, 8), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_listxattrat, (uint64_t)-100, str(M, "f"), 2, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, X64_removexattrat, (uint64_t)-100, str(M, "f"), 2, str(M + 0x20, "user.a")), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_file_getattr, (uint64_t)-100, str(M, "f"), M + 0x100, 8, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, X64_file_setattr, (uint64_t)-100, str(M, "f"), M + 0x100, 8192, 0, 0), -L_E2BIG);
+    CHECK_EQ(sys(c, X64_name_to_handle_at, (uint64_t)-100, str(M, "f"), M + 0x100, M + 0x200, 4, 0), -L_EINVAL);
+    CHECK_EQ(S3(c, X64_open_by_handle_at, 999, M + 0x100, 0), -L_EBADF);
+    CHECK_EQ(S3(c, X64_open_tree, (uint64_t)-100, str(M, "nofile"), 0), -L_ENOENT);
+    CHECK_EQ(sys(c, X64_open_tree_attr, (uint64_t)-100, str(M, "f"), 4, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, X64_statmount, M + 0x300, M + 0x400, 0x1000, 1), -L_EINVAL);
+    CHECK_EQ(S4(c, X64_listmount, M + 0x300, M + 0x400, 8, 4), -L_EINVAL);
+}

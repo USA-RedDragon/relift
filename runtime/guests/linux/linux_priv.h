@@ -65,6 +65,8 @@ typedef struct lx_fd {
 #define LX_RECORDS_SIGNALFD 3
 /** @brief It is a pidfd (sys_pidfd.c): read and write are EINVAL. */
 #define LX_RECORDS_PIDFD 4
+/** @brief It is a path descriptor (O_PATH) of open_tree or open_by_handle_at (sys_fsat.c): read and write are EBADF. */
+#define LX_RECORDS_OPATH 5
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {

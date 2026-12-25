@@ -518,3 +518,21 @@ TEST(i386_statfs_umount_and_mount_use_the_32_bit_layouts)
     CHECK_EQ(S2(c, I386_swapon, str(M, "f"), 0x40000000), -L_EINVAL);
     CHECK(S3(c, I386_sysfs, 3, 0, 0) >= 3);
 }
+
+TEST(i386_newer_at_calls_sign_extend_the_dirfd)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    int64_t t = S3(c, I386_open_tree, 0xffffff9cu, str(M, "f"), 0);
+    CHECK(t >= 3);
+    CHECK_EQ(S3(c, I386_fcntl64, t, L_F_GETFL, 0), L_O_PATH);
+    CHECK_EQ(sys(c, I386_file_getattr, 0xffffff9cu, str(M, "nofile"), M + 0x100, 24, 0), -L_ENOENT);
+    uint32_t sz = 128;
+    memcpy(at(M + 0x200), &sz, 4);
+    CHECK_EQ(sys(c, I386_name_to_handle_at, 0xffffff9cu, str(M, "f"), M + 0x200, M + 0x300, 0), 0);
+    CHECK_EQ(S3(c, I386_open_by_handle_at, 999, M + 0x200, 0), -L_EBADF);
+    CHECK_EQ(S4(c, I386_removexattrat, 0xffffff9cu, str(M, "f"), 2, str(M + 0x20, "user.a")), -L_EINVAL);
+    CHECK_EQ(S4(c, I386_statmount, M + 0x400, M + 0x500, 0x1000, 1), -L_EINVAL);
+}

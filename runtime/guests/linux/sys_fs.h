@@ -24,6 +24,18 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_name_to_handle_at = 264,
+    NR_open_by_handle_at = 265,
+    NR_open_tree = 428,
+    NR_statmount = 457,
+    NR_listmount = 458,
+    NR_setxattrat = 463,
+    NR_getxattrat = 464,
+    NR_listxattrat = 465,
+    NR_removexattrat = 466,
+    NR_open_tree_attr = 467,
+    NR_file_getattr = 468,
+    NR_file_setattr = 469,
     NR_umount2 = 39,
     NR_mount = 40,
     NR_pivot_root = 41,
@@ -73,6 +85,18 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_name_to_handle_at = 303,
+    X64_open_by_handle_at = 304,
+    X64_open_tree = 428,
+    X64_statmount = 457,
+    X64_listmount = 458,
+    X64_setxattrat = 463,
+    X64_getxattrat = 464,
+    X64_listxattrat = 465,
+    X64_removexattrat = 466,
+    X64_open_tree_attr = 467,
+    X64_file_getattr = 468,
+    X64_file_setattr = 469,
     X64_sysfs = 139,
     X64_pivot_root = 155,
     X64_mount = 165,
@@ -162,6 +186,18 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_name_to_handle_at = 341,
+    I386_open_by_handle_at = 342,
+    I386_open_tree = 428,
+    I386_statmount = 457,
+    I386_listmount = 458,
+    I386_setxattrat = 463,
+    I386_getxattrat = 464,
+    I386_listxattrat = 465,
+    I386_removexattrat = 466,
+    I386_open_tree_attr = 467,
+    I386_file_getattr = 468,
+    I386_file_setattr = 469,
     I386_mount = 21,
     I386_umount = 22,
     I386_umount2 = 52,
@@ -301,6 +337,9 @@ void lx_pipe_made(int r, int w);
  * delivered before -EINTR returns, as rt_sigsuspend does it.
  */
 int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+
+/** @brief The handler of a newer *at file call of sys_fsat.c by its neutral id, or NULL. */
+lx_sys_fn *lx_sys_fsat_call(uint32_t nr);
 
 /** @brief The handler of a mount family call of sys_mount.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_mount_call(uint32_t nr);

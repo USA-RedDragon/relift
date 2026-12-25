@@ -453,7 +453,19 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_move_mount:
     case NR_mount_setattr:
     case NR_quotactl:
-    case NR_quotactl_fd: return lx_sys_fs_call(nr);
+    case NR_quotactl_fd:
+    case NR_name_to_handle_at:
+    case NR_open_by_handle_at:
+    case NR_open_tree:
+    case NR_statmount:
+    case NR_listmount:
+    case NR_setxattrat:
+    case NR_getxattrat:
+    case NR_listxattrat:
+    case NR_removexattrat:
+    case NR_open_tree_attr:
+    case NR_file_getattr:
+    case NR_file_setattr: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

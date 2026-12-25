@@ -1062,6 +1062,8 @@ static int64_t sys_read(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         return lx_signalfd_read((int)a[0], h, a[1], n);
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_PIDFD)
         return -L_EINVAL;
+    if (lx_io_fd((int)a[0])->records == LX_RECORDS_OPATH)
+        return -L_EBADF;
     int64_t w = wait_readable((int)a[0], h);
     if (w < 0)
         return w;
@@ -1125,6 +1127,8 @@ static int64_t sys_write(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         n = 0x7ffff000u;
     if (!lx_ok(a[1], n, RL_VM_R))
         return -L_EFAULT;
+    if (lx_io_fd((int)a[0])->records == LX_RECORDS_OPATH)
+        return -L_EBADF;
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_SIGNALFD || lx_io_fd((int)a[0])->records == LX_RECORDS_PIDFD)
         return -L_EINVAL;
     if (lx_io_fd((int)a[0])->records == LX_RECORDS_U64 && n >= 8) {
@@ -1519,6 +1523,8 @@ static int64_t sys_fcntl(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         lx.fds[fd].cloexec = (a[2] & L_FD_CLOEXEC) != 0;
         return 0;
     case L_F_GETFL: {
+        if (lx.fds[fd].records == LX_RECORDS_OPATH)
+            return L_O_PATH;
         int64_t f = hio_get_status_flags(h);
         return f < 0 ? f : (f | L_O_LARGEFILE);
     }
