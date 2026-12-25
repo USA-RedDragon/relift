@@ -123,6 +123,32 @@ void mac_timer_reset(rl_ctx *c)
     unlock();
 }
 
+static uint32_t g_kicks;
+
+uint32_t mac_timer_kicks(void)
+{
+    lock();
+    uint32_t n = g_kicks;
+    unlock();
+    return n;
+}
+
+void mac_timer_nap(uint64_t ns, uint32_t seen)
+{
+    lock();
+    if (!atomic_load_explicit(&expired, memory_order_acquire) && g_kicks == seen)
+        wait_for(ns);
+    unlock();
+}
+
+void mac_timer_kick(void)
+{
+    lock();
+    g_kicks++;
+    notify();
+    unlock();
+}
+
 bool mac_timer_take(void)
 {
     return atomic_load_explicit(&expired, memory_order_acquire) &&

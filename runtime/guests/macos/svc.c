@@ -289,6 +289,7 @@ static const mac_trap mach_traps[] = {
     [11] = { "_kernelrpc_mach_vm_purgable_control_trap", mac_t_vm_purgable_control },
     /* coverage: macos/mach-traps 12 */
     [12] = { "_kernelrpc_mach_vm_deallocate_trap", mac_t_vm_deallocate },
+    [13] = { "task_dyld_process_info_notify_get_trap", mac_t_dyld_notify_get },
     /* coverage: macos/mach-traps 14 */
     [14] = { "_kernelrpc_mach_vm_protect_trap", mac_t_vm_protect },
     /* coverage: macos/mach-traps 15 */
@@ -342,14 +343,29 @@ static const mac_trap mach_traps[] = {
     [41] = { "_kernelrpc_mach_port_guard_trap", mac_t_port_guard },
     /* coverage: macos/mach-traps 42 */
     [42] = { "_kernelrpc_mach_port_unguard_trap", mac_t_port_unguard },
+    [43] = { "mach_generate_activity_id", mac_t_activity_id },
+    [44] = { "task_name_for_pid", mac_t_task_name_for_pid },
+    [45] = { "task_for_pid", mac_t_task_for_pid },
+    [46] = { "pid_for_task", mac_t_pid_for_task },
     /* coverage: macos/mach-traps 47 */
     [47] = { "mach_msg2_trap", t_mach_msg2 },
+    [48] = { "macx_swapon", mac_t_macx },
+    [49] = { "macx_swapoff", mac_t_macx_swapoff },
     /* coverage: macos/mach-traps 50 */
     [50] = { "thread_get_special_reply_port", mac_t_special_reply_port },
+    [51] = { "macx_triggers", mac_t_macx },
+    [52] = { "macx_backing_store_suspend", mac_t_macx },
+    [53] = { "macx_backing_store_recovery", mac_t_macx },
+    [58] = { "pfz_exit", mac_t_pfz_exit },
     [59] = { "swtch_pri", mac_t_swtch_pri },
     [60] = { "swtch", mac_t_swtch },
     [61] = { "thread_switch", mac_t_thread_switch },
     [62] = { "clock_sleep_trap", mac_t_clock_sleep },
+    [63] = { "mach_vm_reclaim_update_kernel_accounting_trap", mac_t_reclaim_account },
+    /// coverage: macos/mach-traps 70
+    [70] = { "host_create_mach_voucher_trap", mac_t_voucher_create },
+    /// coverage: macos/mach-traps 72
+    [72] = { "mach_voucher_extract_attr_recipe_trap", mac_t_voucher_extract },
     /// coverage: macos/mach-traps 76
     [76] = { "_kernelrpc_mach_port_type_trap", mac_t_port_type },
     /// coverage: macos/mach-traps 77
@@ -362,6 +378,8 @@ static const mac_trap mach_traps[] = {
     [93] = { "mk_timer_arm_trap", mac_t_timer_arm },
     [94] = { "mk_timer_cancel_trap", mac_t_timer_cancel },
     [95] = { "mk_timer_arm_leeway_trap", mac_t_timer_arm_leeway },
+    [96] = { "debug_control_port_for_pid", mac_t_debug_port_for_pid },
+    [100] = { "iokit_user_client_trap", mac_t_iokit_user_client },
 };
 
 const mac_trap *mac_mach_trap(uint32_t nr)

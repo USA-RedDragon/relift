@@ -605,6 +605,20 @@ static uint32_t reclaim_query(vq *v)
     return reclaim_reply(v, 0, g_ring, g_ring_size);
 }
 
+static uint64_t g_ring_sample;
+
+int32_t mac_vm_reclaim_account(uint64_t *bytes, uint64_t *deadline)
+{
+    if (!g_ring)
+        return 56;
+    uint64_t now = mac_ticks(NULL), period = 10 * mac_tick_hz();
+    if (!g_ring_sample || now - g_ring_sample >= period)
+        g_ring_sample = now;
+    *bytes = 0;
+    *deadline = g_ring_sample + period;
+    return 0;
+}
+
 /** @brief mach_vm_range_create: KERN_NOT_SUPPORTED for an ordinary process, whatever it asks (oracle vm1.c). */
 /// coverage: macos/mig 4825
 static uint32_t range_create(vq *v)
@@ -695,4 +709,5 @@ void mac_mig_vm_reset(void)
 {
     g_ring = 0;
     g_ring_size = 0;
+    g_ring_sample = 0;
 }

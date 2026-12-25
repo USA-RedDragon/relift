@@ -446,6 +446,8 @@ static void msg_drop_rights(mac_msg *m)
 {
     right_destroy(m->reply.port, m->reply.type);
     m->reply.port = 0;
+    right_destroy(m->vright.port, m->vright.type);
+    m->vright.port = 0;
     for (uint32_t i = 0; m->desc && i < m->ndesc; i++) {
         mac_kdesc *d = &m->desc[i];
         if (d->type == MAC_DESC_PORT || d->type == MAC_DESC_GUARDED) {
@@ -516,6 +518,13 @@ static void srights_drop(uint32_t pi)
     port *p = &g_p[pi];
     if (p->srights == 1 && p->ko == MAC_KO_MEMENTRY && p->active) {
         mac_vm_entry_gone(p->kobj);
+        p->active = false;
+    }
+    if (p->srights == 1 && (p->ko == MAC_KO_VOUCHER || p->ko == MAC_KO_EVENTLINK) && p->active) {
+        if (p->ko == MAC_KO_VOUCHER)
+            mac_voucher_gone(p->kobj);
+        else
+            mac_eventlink_gone(p->kobj);
         p->active = false;
     }
     if (p->srights && --p->srights == 0 && p->nsrequest && p->active) {
@@ -978,6 +987,9 @@ void mac_ipc_reset(void)
     mac_mig_thread_forget();
     mac_vm_reset();
     mac_mig_vm_reset();
+    mac_voucher_forget();
+    mac_eventlink_forget();
+    mac_rr_forget();
     lock();
     clear_all();
     grow_entries(64);
@@ -1059,6 +1071,47 @@ void mac_ipc_kernel_destroy(uint32_t name)
                     g_p[pi].srights--;
                 free_entry(idx);
             } else if (UREFS(e->bits) < MAC_UREFS_MAX) {
+                e->bits--;
+            }
+            port_destroy(pi);
+            port_release(pi);
+        }
+    }
+    unlock();
+}
+
+mac_right mac_ipc_kernel_find(mac_ko ko, uint64_t id)
+{
+    lock();
+    mac_right r = { 0, 0 };
+    for (uint32_t pi = 1; ready() && pi < g_np; pi++) {
+        port *p = &g_p[pi];
+        if (p->used && p->active && p->ko == ko && p->kobj == id && p->srights) {
+            p->srights++;
+            p->refs++;
+            r = (mac_right){ pi, MSGT_PORT_SEND };
+            break;
+        }
+    }
+    unlock();
+    return r;
+}
+
+void mac_ipc_kernel_end(uint32_t name, bool take)
+{
+    lock();
+    uint32_t idx;
+    entry *e = ready() ? lookup(name, &idx) : NULL;
+    if (e && (e->bits & MAC_TYPE_SEND) && e->obj) {
+        uint32_t pi = e->obj - 1;
+        if (g_p[pi].ko != MAC_KO_NONE && g_p[pi].active) {
+            g_p[pi].refs++;
+            if (take && UREFS(e->bits) == 1) {
+                g_p[pi].sname = 0;
+                if (g_p[pi].srights)
+                    g_p[pi].srights--;
+                free_entry(idx);
+            } else if (take && UREFS(e->bits) < MAC_UREFS_MAX) {
                 e->bits--;
             }
             port_destroy(pi);
@@ -2710,6 +2763,16 @@ mac_ko mac_ipc_right_kobject(mac_right r, uint64_t *id)
         *id = g_p[r.port].kobj;
     unlock();
     return ko;
+}
+
+bool mac_ipc_right_live(mac_right r)
+{
+    if (r.port == 0 || r.port == PORT_DEAD)
+        return false;
+    lock();
+    bool live = g_p[r.port].active;
+    unlock();
+    return live;
 }
 
 uint32_t mac_ipc_right_tag(mac_right r)

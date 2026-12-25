@@ -76,6 +76,8 @@ typedef enum mac_ko {
     MAC_KO_PSET,
     MAC_KO_IOMAIN,
     MAC_KO_TIMER,
+    MAC_KO_VOUCHER,
+    MAC_KO_EVENTLINK,
 } mac_ko;
 
 /** @brief The names the layer gives its kernel ports at start: the task and thread names the Mac gives a new
@@ -191,11 +193,26 @@ typedef struct mac_msg {
     uint32_t voucher;
     int32_t id;
     mac_right reply;
+    mac_right vright;
     uint32_t ndesc;
     mac_kdesc *desc;
     uint8_t *body;
     uint32_t blen;
 } mac_msg;
+
+/** @brief A new send right to the live kernel port of kind ko standing for object id, as the kernel makes one from
+ * its own reference to an object it hands out again (a voucher, a task name port); port 0 when there is none. */
+mac_right mac_ipc_kernel_find(mac_ko ko, uint64_t id);
+
+/** @brief Ends the kernel port the send right name denotes, its rights becoming dead names, as a routine that takes
+ * its target with consume_ref ends it (mach_eventlink_destroy): with take, one user reference of name goes first, as
+ * a move-send destination is consumed. */
+void mac_ipc_kernel_end(uint32_t name, bool take);
+
+/** @brief The voucher and eventlink layers forget the object id whose port lost its last send right (the kernel's
+ * no-senders handling), called with the space's lock held. */
+void mac_voucher_gone(uint64_t id);
+void mac_eventlink_gone(uint64_t id);
 
 /** @brief Frees the memory of m (not the rights in it) and empties it. */
 void mac_msg_release(mac_msg *m);
@@ -308,6 +325,31 @@ mac_right mac_ipc_right_copy(mac_right r);
 
 /** @brief The kernel object kind and id of the port the right r is to, MAC_KO_NONE for a task's port or a dead one. */
 mac_ko mac_ipc_right_kobject(mac_right r, uint64_t *id);
+
+/** @brief Whether the port of r is still alive (its receiver has not gone). */
+bool mac_ipc_right_live(mac_right r);
+
+/** @brief Send rights to the dyld notification ports the task registered (3456) that are still alive, at most max of
+ * them (the dead ones are forgotten); the total. And a new send right to the task's special port which. */
+uint32_t mac_task_dyld_notify(mac_right *out, uint32_t max);
+mac_right mac_task_special(uint32_t which);
+
+/** @brief mach_vm_reclaim_update_kernel_accounting (trap 63) against the task's deferred reclamation ring
+ * (mig_vm.c): KERN_NOT_FOUND without one, else the bytes reclaimed and the next sampling deadline. */
+int32_t mac_vm_reclaim_account(uint64_t *bytes, uint64_t *deadline);
+
+/** @brief The Mach traps without a home of their own (mach_misc.c). */
+uint64_t mac_t_dyld_notify_get(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_activity_id(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_task_name_for_pid(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_task_for_pid(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_pid_for_task(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_macx(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_macx_swapoff(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_pfz_exit(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_reclaim_account(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_debug_port_for_pid(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_iokit_user_client(rl_ctx *c, const uint64_t a[8]);
 
 /** @brief An opaque nonzero tag for the port of r (0 for none or dead), as exception_handler_info_t gives a port. */
 uint32_t mac_ipc_right_tag(mac_right r);
@@ -448,6 +490,42 @@ uint64_t mac_t_timer_arm(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_timer_cancel(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_timer_arm_leeway(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_sem_signal_thread(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief The voucher layer (mach_voucher.c): host_create_mach_voucher of the n recipe bytes r into a send right
+ * (port 0 for an empty list, MACH_VOUCHER_NULL); the traps 70 and 72; the mach_voucher routines (5400 to 5404) sent to a
+ * port of kind ko; the voucher a message carries, taken from the sender's name as a copy-send (-1 for a name that is no
+ * voucher); forgetting
+ * every voucher when the space is emptied. */
+int32_t mac_voucher_create(const uint8_t *r, uint32_t n, mac_right *out);
+uint64_t mac_t_voucher_create(rl_ctx *c, const uint64_t a[8]);
+uint64_t mac_t_voucher_extract(rl_ctx *c, const uint64_t a[8]);
+uint32_t mac_mig_voucher(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko, uint64_t kid,
+                         uint32_t *mr);
+int32_t mac_voucher_take(uint32_t name, mac_right *out);
+void mac_voucher_forget(void);
+
+/** @brief The eventlink layer (mig_eventlink.c): the mach_eventlink routines (716200 to 716203) sent to a port of
+ * kind ko (bits: the request's header bits, for the destination's disposition), and forgetting every eventlink. */
+uint32_t mac_mig_eventlink(rl_ctx *c, uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t bits,
+                           uint32_t remote, mac_ko ko, uint64_t kid, uint32_t *mr);
+void mac_eventlink_forget(void);
+
+/** @brief The host_priv (400 to 425), host_security (600, 601) and task_access (27000 to 27002) routines, sent to any
+ * kernel port (mig_priv.c). */
+uint32_t mac_mig_priv(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, uint32_t *mr);
+
+/** @brief The recovery address of the restartable range the pc is strictly inside (0 for none), and forgetting the
+ * registered ranges with the space (mig.c). */
+uint64_t mac_rr_lookup(uint64_t pc);
+void mac_rr_forget(void);
+
+/** @brief task_restartable_ranges_synchronize's work (mig_thread.c): every other thread is held until its context is
+ * whole, reset to its range's recovery point when its pc is inside one, and let go; KERN_ALREADY_WAITING while another
+ * call is doing it. */
+int32_t mac_thread_restart_ranges(void);
+
+/** @brief How many threads the task has (task_threads' count). */
+uint32_t mac_thread_count(void);
 
 /** @brief The table index of the calling thread's entry (its thread port's kernel object), UINT64_MAX for none. */
 uint64_t mac_thread_self_kid(void);

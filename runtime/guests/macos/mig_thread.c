@@ -87,6 +87,7 @@ typedef struct thr {
     uint64_t new_pc;
     bool exit_req;
     mac_exc exc;
+    mac_right voucher;
     uint32_t timeshare;
     uint32_t precedence;
     uint32_t latency;
@@ -255,6 +256,8 @@ uint32_t mac_thread_ports(mac_right *out, uint32_t max)
     return n;
 }
 
+uint32_t mac_thread_count(void) { return mac_thread_ports(NULL, 0); }
+
 mac_right mac_thread_create(void)
 {
     struct rl_thread *t = rl_thread_alloc();
@@ -351,7 +354,10 @@ int mac_thread_point(rl_ctx *c, uint64_t *resume, bool *moved)
     mac_right p = e->port;
     e->port = (mac_right){ 0, 0 };
     bool first = e == &g_thr[0];
+    mac_right v = e->voucher;
+    e->voucher = (mac_right){ 0, 0 };
     unlock();
+    mac_ipc_right_drop(v);
     mac_exc_clear(&e->exc);
     if (first)
         mac_ipc_right_drop(p);
@@ -431,6 +437,39 @@ static void set_moved(thr *e, uint64_t pc)
         mac_thread_pending(1);
     e->moved = true;
     e->new_pc = pc;
+}
+
+/**
+ * @brief task_restartable_ranges_synchronize's work, as restartable.c's synchronize: each other thread that has run is
+ * held until its context is whole (inside a trap or parked at a safe point), and when the pc it resumes at is inside a
+ * registered range it is asked to resume at the range's recovery point instead; KERN_ALREADY_WAITING (30) while another
+ * thread is doing it.
+ */
+static bool g_rr_busy;
+
+int32_t mac_thread_restart_ranges(void)
+{
+    lock();
+    thr *me = self_locked();
+    if (g_rr_busy) {
+        unlock();
+        return 30;
+    }
+    g_rr_busy = true;
+    for (int i = 0; i < THREADS; i++) {
+        thr *e = &g_thr[i];
+        if (!e->used || e->dead || e->created || e == me)
+            continue;
+        stop_locked(e, false);
+        uint64_t pc = e->moved ? e->new_pc : e->resume;
+        uint64_t to = e->dead ? 0 : mac_rr_lookup(pc);
+        if (to)
+            set_moved(e, to);
+        unstop_locked(e, false);
+    }
+    g_rr_busy = false;
+    unlock();
+    return 0;
 }
 
 /** @brief Where the thread resumes: the caller's trap return, or the pc it parked at. */
@@ -804,7 +843,10 @@ static uint32_t thread_terminate(treq *r)
     mac_right p = e->port;
     e->own = NULL;
     e->port = (mac_right){ 0, 0 };
+    mac_right v = e->voucher;
+    e->voucher = (mac_right){ 0, 0 };
     unlock();
+    mac_ipc_right_drop(v);
     rl_thread_free(own);
     mac_exc_clear(&e->exc);
     mac_ipc_right_kill(p);
@@ -1048,14 +1090,39 @@ static uint32_t policy_get(treq *r)
 static uint32_t invalid(treq *r) { return fail(&r->q, KERN_INVALID_ARGUMENT); }
 
 /** @brief Routines the Mac's kernel no longer has: MIG_BAD_ID. */
-/// coverage: macos/mig 3619 3620 3621 3622 3623
 static uint32_t gone(treq *r) { return fail(&r->q, MIG_BAD_ID); }
 
+/** @brief thread_get_mach_voucher (3625): another send right to the voucher the thread adopted, none when it has none
+ * (oracle voucher1.c). */
 /// coverage: macos/mig 3625
-static uint32_t get_voucher(treq *r) { return port_reply(&r->q, (mac_right){ 0, 0 }); }
+static uint32_t get_voucher(treq *r)
+{
+    lock();
+    mac_right v = r->e->voucher;
+    unlock();
+    return port_reply(&r->q, mac_ipc_right_copy(v));
+}
 
+/** @brief thread_set_mach_voucher (3626; a port descriptor): the thread adopts the voucher the right is to, keeping a
+ * send right to it, in place of the one it had; a right that is no voucher clears it. */
 /// coverage: macos/mig 3626
-static uint32_t set_voucher(treq *r) { return fail(&r->q, 0); }
+static uint32_t set_voucher(treq *r)
+{
+    if (!complex_ok(&r->q, 40))
+        return fail(&r->q, MIG_BAD_ARGUMENTS);
+    mac_right v = r->q.nr ? r->q.r[0] : (mac_right){ 0, 0 };
+    r->q.nr = 0;
+    if (mac_ipc_right_kobject(v, NULL) != MAC_KO_VOUCHER) {
+        mac_ipc_right_drop(v);
+        v = (mac_right){ 0, 0 };
+    }
+    lock();
+    mac_right old = r->e->voucher;
+    r->e->voucher = v;
+    unlock();
+    mac_ipc_right_drop(old);
+    return ret_only(&r->q, 0);
+}
 
 /// coverage: macos/mig 3627
 static uint32_t swap_voucher(treq *r) { return fail(&r->q, KERN_NOT_SUPPORTED); }

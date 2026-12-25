@@ -444,17 +444,13 @@ uint64_t mac_t_thread_switch(rl_ctx *c, const uint64_t a[8])
 }
 
 /**
- * @brief mach_wait_until(deadline): sleeps until mach_absolute_time reaches deadline and answers KERN_SUCCESS. A
- * deadline of 0 sets no timeout on the Mac, so the thread sleeps until a signal ends the wait with KERN_ABORTED; relift
- * does not end a trap's sleep for a signal yet, so that thread sleeps for good.
+ * @brief mach_wait_until(deadline): sleeps until mach_absolute_time reaches deadline and answers KERN_SUCCESS; a
+ * deadline of 0 sets no timeout. A signal the thread takes (not blocked, not ignored) ends the sleep early with
+ * KERN_ABORTED, as the Mac's THREAD_ABORTSAFE wait does (oracle sleep1.c).
  */
 /// coverage: macos/mach-traps 90
 uint64_t mac_t_wait_until(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
-    if (a[0] == 0)
-        for (;;)
-            sleep_ns(1000000000ull);
-    mac_sleep_until(a[0]);
-    return KERN_SUCCESS;
+    return (uint64_t)(uint32_t)mac_signal_sleep_until(a[0]);
 }

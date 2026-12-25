@@ -126,6 +126,8 @@ static void task_ready(void)
 
 void mac_mig_task_forget(void) { memset(&T, 0, sizeof T); }
 
+mac_right mac_task_special(uint32_t which) { return which < SPECIAL_MAX ? mac_ipc_right_copy(T.special[which]) : (mac_right){ 0, 0 }; }
+
 uint32_t mac_task_suspended(void) { return T.suspend; }
 
 static void swap_right(mac_right *slot, mac_right r)
@@ -703,7 +705,6 @@ static uint32_t not_supported(req *q) { return fail(q, KERN_NOT_SUPPORTED); }
 static uint32_t invalid(req *q) { return fail(q, KERN_INVALID_ARGUMENT); }
 
 /** @brief Routines the Mac's kernel no longer has: MIG_BAD_ID. */
-/// coverage: macos/mig 3400 3416 3417 3422 3423 3424 3425 3426 3427 3428 3429 3430 3431 3432
 static uint32_t gone(req *q) { return fail(q, MIG_BAD_ID); }
 
 /**
@@ -757,6 +758,8 @@ static uint32_t is_self(req *q)
     return ret_words(q, 0, &one, 1);
 }
 
+static void notify_magic(void);
+
 /**
  * @brief task_dyld_process_info_notify_register (3456): a send right kept (at most 8) for dyld's image notifications;
  * a null port is KERN_INVALID_RIGHT. Nothing sends to them yet: the layer has no remote dyld inspection.
@@ -774,9 +777,42 @@ static uint32_t notify_register(req *q)
         if (!T.notify[i].port) {
             T.notify[i] = q->r[0];
             q->nr = 0;
+            notify_magic();
             return simple(q, 0);
         }
     return fail(q, KERN_RESOURCE_SHORTAGE);
+}
+
+/** @brief The notify field of dyld_all_image_infos (notifyPorts, at 200 in the 64-bit layout) gets the Mac's magic
+ * while a port is registered and 0 otherwise, as task_dyld_process_info_update_helper writes it. */
+static void notify_magic(void)
+{
+    uint64_t at = mac_dyld_images();
+    uint32_t v = 0;
+    for (uint32_t i = 0; i < NOTIFY_MAX; i++)
+        if (T.notify[i].port)
+            v = 0x49414e46u;
+    if (at)
+        mac_copyout(at + 200, &v, 4);
+}
+
+uint32_t mac_task_dyld_notify(mac_right *out, uint32_t max)
+{
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < NOTIFY_MAX; i++) {
+        if (!T.notify[i].port)
+            continue;
+        if (!mac_ipc_right_live(T.notify[i])) {
+            mac_ipc_right_drop(T.notify[i]);
+            T.notify[i] = (mac_right){ 0, 0 };
+            continue;
+        }
+        if (n < max)
+            out[n] = mac_ipc_right_copy(T.notify[i]);
+        n++;
+    }
+    notify_magic();
+    return n;
 }
 
 /** @brief task_dyld_process_info_notify_deregister (3459; a name at 32): the registered right to that port goes. */
@@ -791,6 +827,7 @@ static uint32_t notify_deregister(req *q)
             break;
         }
     mac_ipc_right_drop(r);
+    notify_magic();
     return simple(q, 0);
 }
 

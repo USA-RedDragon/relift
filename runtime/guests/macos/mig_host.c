@@ -10,10 +10,14 @@
 #include "mach_vm.h"
 #include "mhost.h"
 #include "mig_req.h"
+#include "mig_zones.h"
+
+#include <stdlib.h>
 
 enum {
     KERN_INVALID_ARGUMENT = 4,
     KERN_FAILURE = 5,
+    KERN_RESOURCE_SHORTAGE = 6,
     KERN_NO_ACCESS = 8,
     KERN_INVALID_CAPABILITY = 20,
     KERN_INVALID_HOST = 22,
@@ -368,22 +372,79 @@ static uint32_t processor_info(req *q, uint32_t flavor)
 /// coverage: macos/mig 205 213
 static uint32_t one_port(req *q, mac_right *slot, mac_ko ko) { return port_reply(q, held(slot, ko)); }
 
-/**
- * @brief The out-of-line lists a task may read: lock groups (218), zones (220) and memory info (227, 235). relift's
- * host has no kernel zones or lock groups to list, so each comes back empty, where the Mac lists its own.
- */
-/// coverage: macos/mig 218 220 227 235
-static uint32_t empty_lists(req *q, uint32_t n)
+/** @brief A reply of n out-of-line arrays (data[i], size[i] bytes, count[i] entries each) after the descriptors. */
+static uint32_t lists(req *q, uint32_t n, uint8_t *const *data, const uint32_t *size, const uint32_t *count)
 {
-    uint32_t size = 28 + 16 * n + 8 + 4 * n;
-    head(q, size, true);
+    uint32_t total = 28 + 16 * n + 8 + 4 * n;
+    bool fit = fits(q, total);
+    head(q, total, true);
     wr32(q, HDR, n);
     for (uint32_t i = 0; i < n; i++)
-        ool_desc(q, 28 + 16 * i, 0, 0);
+        ool_desc(q, 28 + 16 * i, fit ? map_out(data[i], size[i]) : 0, size[i]);
     put_ndr(q->b + 28 + 16 * n);
     for (uint32_t i = 0; i < n; i++)
-        wr32(q, 36 + 16 * n + 4 * i, 0);
-    return size;
+        wr32(q, 36 + 16 * n + 4 * i, count[i]);
+    return total;
+}
+
+/**
+ * @brief The out-of-line lists a task may read, laid out as the Mac's: lock groups (218: 264-byte lockgroup_info_t,
+ * the name then 25 counters), zones (220: 80-byte names and 64-byte mach_zone_info_t) and memory info (227, and the
+ * redacted 235 the same for a process: the zone lists, then 176-byte mach_memory_info_t rows). The names, element
+ * sizes, exhaustible flags and memory-info flags, sites, tags and names are the Mac's (mig_zones.c); relift's host has
+ * no kernel zones, lock groups or wired sites of its own, so every count, size and counter is 0.
+ */
+/// coverage: macos/mig 218 220 227 235
+static uint32_t kernel_lists(req *q, int32_t id)
+{
+    uint8_t *d[3] = { NULL, NULL, NULL };
+    uint32_t size[3] = { 0, 0, 0 }, count[3] = { 0, 0, 0 }, n = 0;
+    if (id == 218) {
+        size[0] = MAC_LOCKGROUPS * 264;
+        count[0] = MAC_LOCKGROUPS;
+        n = 1;
+    } else {
+        size[0] = MAC_ZONES * 80;
+        size[1] = MAC_ZONES * 64;
+        count[0] = count[1] = MAC_ZONES;
+        n = 2;
+        if (id != 220) {
+            size[2] = MAC_MEMROWS * 176;
+            count[2] = MAC_MEMROWS;
+            n = 3;
+        }
+    }
+    for (uint32_t i = 0; i < n; i++)
+        if (!(d[i] = calloc(1, size[i]))) {
+            for (uint32_t j = 0; j < i; j++)
+                free(d[j]);
+            return ret_only(q, KERN_RESOURCE_SHORTAGE);
+        }
+    if (id == 218) {
+        for (uint32_t i = 0; i < MAC_LOCKGROUPS; i++)
+            memcpy(d[0] + 264 * i, g_mac_lockgroups[i], strlen(g_mac_lockgroups[i]));
+    } else {
+        for (uint32_t i = 0; i < MAC_ZONES; i++) {
+            memcpy(d[0] + 80 * i, g_mac_zones[i].name, strlen(g_mac_zones[i].name));
+            uint64_t es = g_mac_zones[i].elem_size, ex = g_mac_zones[i].exhaustible;
+            memcpy(d[1] + 64 * i + 24, &es, 8);
+            memcpy(d[1] + 64 * i + 48, &ex, 8);
+        }
+        for (uint32_t i = 0; n == 3 && i < MAC_MEMSITES; i++) {
+            const mac_memsite *m = &g_mac_memsites[i];
+            uint8_t *r = d[2] + 176 * m->index;
+            uint64_t flags = m->flags, site = m->site;
+            memcpy(r, &flags, 8);
+            memcpy(r + 8, &site, 8);
+            memcpy(r + 64, &m->tag, 2);
+            memcpy(r + 66, &m->zone, 2);
+            memcpy(r + 96, m->name, strlen(m->name));
+        }
+    }
+    uint32_t total = lists(q, n, d, size, count);
+    for (uint32_t i = 0; i < n; i++)
+        free(d[i]);
+    return total;
 }
 
 /**
@@ -417,8 +478,8 @@ static uint32_t request_notification(req *q)
     return ret_only(q, 0);
 }
 
-/** @brief host_create_mach_voucher (222): an empty recipe list makes no voucher (MACH_VOUCHER_NULL), as on the Mac.
- * The vouchers themselves are not served yet: a recipe gets KERN_INVALID_ARGUMENT. */
+/** @brief host_create_mach_voucher (222): the recipes inline (count at 32, bytes from 36); a send right to the voucher
+ * they make (mach_voucher.c), none for an empty list, or the recipes' error. */
 /// coverage: macos/mig 222
 static uint32_t create_voucher(req *q)
 {
@@ -426,9 +487,11 @@ static uint32_t create_voucher(req *q)
     if (q->len < 36 || n > VOUCHER_RECIPES_MAX || q->len != 36 + ((n + 3) & ~3u) ||
         (rd32(q, 0) & (uint32_t)BITS_COMPLEX))
         return fail(q, MIG_BAD_ARGUMENTS);
-    if (n)
-        return ret_only(q, KERN_INVALID_ARGUMENT);
-    return port_reply(q, (mac_right){ 0, 0 });
+    mac_right v;
+    int32_t kr = mac_voucher_create(q->b + 36, n, &v);
+    if (kr)
+        return ret_only(q, kr);
+    return port_reply(q, v);
 }
 
 /** @brief The host routines an unprivileged task gets a plain answer from: kmod_get_info (207) and
@@ -499,7 +562,7 @@ static uint32_t host_routine(req *q, bool host)
     if (complex ? !complex_ok(q, size) : !simple_ok(q, size))
         return fail(q, MIG_BAD_ARGUMENTS);
     if (!host)
-        return fail(q, KERN_INVALID_ARGUMENT);
+        return fail(q, id == 218 || id == 220 || id == 227 || id == 235 ? KERN_INVALID_HOST : KERN_INVALID_ARGUMENT);
     uint32_t a = rd32(q, BODY), b = q->len >= 40 ? rd32(q, 36) : 0;
     switch (id) {
     case 200: return host_info(q, a, b > HOST_INFO_MAX ? HOST_INFO_MAX : b);
@@ -515,13 +578,13 @@ static uint32_t host_routine(req *q, bool host)
     case 213: return one_port(q, &g_pset, MAC_KO_PSET);
     case 216: return host_statistics(q, a, b > HOST_INFO_MAX ? HOST_INFO_MAX : b, false);
     case 217: return request_notification(q);
-    case 218: return empty_lists(q, 1);
+    case 218: return kernel_lists(q, id);
     case 219: return host_statistics(q, a, b > HOST_INFO64_MAX ? HOST_INFO64_MAX : b, true);
-    case 220: return empty_lists(q, 2);
+    case 220: return kernel_lists(q, id);
     case 221: return refused(q, 0);
     case 225: return refused(q, KERN_NO_ACCESS);
     case 227:
-    case 235: return empty_lists(q, 3);
+    case 235: return kernel_lists(q, id);
     case 228: return refused(q, KERN_NOT_SUPPORTED);
     case 231:
     case 232: return refused(q, KERN_INVALID_HOST);

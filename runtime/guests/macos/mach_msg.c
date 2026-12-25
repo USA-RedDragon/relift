@@ -25,6 +25,7 @@ enum {
     OPT_SEND_TIMEOUT = 0x10,
     OPT_SEND_NOTIFY = 0x80,
     OPT_RCV_TIMEOUT = 0x100,
+    OPT_RCV_VOUCHER = 0x800,
     BITS_USER = (int32_t)0x801f1f1f,
     BITS_COMPLEX = (int32_t)0x80000000,
     MSGT_MOVE_SEND = 17,
@@ -229,8 +230,6 @@ static uint32_t validate(const mac_msg *m)
         return SEND_INVALID_DEST;
     if (m->remote == m->local && (dt == MSGT_MOVE_SEND_ONCE || rt == MSGT_MOVE_SEND_ONCE))
         return SEND_INVALID_DEST;
-    if (vt && m->voucher)
-        return SEND_INVALID_VOUCHER;
     return 0;
 }
 
@@ -333,6 +332,11 @@ static uint32_t do_send(mac_msg *m, uint64_t buf, uint32_t size, uint64_t opt, u
     uint32_t mr = parse(m, buf, size, opt);
     if (!mr)
         mr = validate(m);
+    uint32_t vt = m->bits >> 16 & 0x1f, vname = m->voucher;
+    if (!mr && vt && vname && mac_voucher_take(vname, &m->vright))
+        mr = SEND_INVALID_VOUCHER;
+    if (!mr && vt && !vname)
+        m->vright = (mac_right){ 0, vt };
     if (mr) {
         mac_msg_release(m);
         return mr;
@@ -347,6 +351,11 @@ static uint32_t do_send(mac_msg *m, uint64_t buf, uint32_t size, uint64_t opt, u
     if ((mr == 0 || mr == SEND_TIMED_OUT) && keep)
         dealloc_sent(keep, nkeep);
     free(keep);
+    if (m->vright.port)
+        mac_ipc_right_drop(m->vright);
+    m->vright = (mac_right){ 0, 0 };
+    if (mr == 0 && vt == MSGT_MOVE_SEND && vname)
+        mac_ipc_deallocate(vname);
     if (mr == SEND_TIMED_OUT) {
         uint64_t n = user_size(m);
         uint8_t *out = malloc(n);
@@ -384,6 +393,32 @@ static void trailer(uint8_t t[TRAILER_MAX], const mac_rcv *r)
     wr64(t, 52, r->context);
 }
 
+/**
+ * @brief The voucher a received message carries, as ipc_kmsg_copyout_header puts it: with MACH_RCV_VOUCHER it is put
+ * into the space under the header's voucher name (the same voucher the sender named, oracle msgv.c), a move-send in
+ * the bits; without
+ * it, it is destroyed and the name and bits are 0. A sender's disposition with no voucher name stays in the bits only
+ * for a receiver that asked for vouchers.
+ */
+static void voucher_out(mac_msg *m, uint64_t opt)
+{
+    mac_right v = m->vright;
+    m->vright = (mac_right){ 0, 0 };
+    if (!v.type)
+        return;
+    m->voucher = 0;
+    if (!(opt & OPT_RCV_VOUCHER)) {
+        mac_ipc_right_drop(v);
+        return;
+    }
+    if (!v.port) {
+        m->bits |= v.type << 16;
+        return;
+    }
+    m->voucher = mac_ipc_copyout(v);
+    m->bits |= (uint32_t)MSGT_MOVE_SEND << 16;
+}
+
 static uint32_t do_receive(uint32_t name, uint64_t buf, uint32_t size, uint64_t opt, uint32_t timeout)
 {
     mac_rcv r = { .name = name, .opt = opt, .buf = buf, .size = size, .trailer = trailer_size(opt) };
@@ -399,6 +434,7 @@ static uint32_t do_receive(uint32_t name, uint64_t buf, uint32_t size, uint64_t 
     }
     if (mr && mr != RCV_TOO_LARGE)
         return mr;
+    voucher_out(&m, opt);
     uint64_t n = user_size(&m);
     if (n > size) {
         mac_msg_release(&m);

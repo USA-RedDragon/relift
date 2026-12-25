@@ -235,17 +235,17 @@ TEST(host_routines_an_unprivileged_task_is_refused_or_told_nothing)
     EMPTY(&m, MAC_NAME_HOST);
     CHECK_EQ(call(&m, 218), 0u);
     mt_complex(&m, 218, 56, 1);
-    CHECK_EQ(W(&m, 52), 0u);
+    CHECK_EQ(W(&m, 52), 378u);
     EMPTY(&m, MAC_NAME_HOST);
     CHECK_EQ(call(&m, 220), 0u);
     mt_complex(&m, 220, 76, 2);
-    CHECK_EQ(W(&m, 68), 0u);
-    CHECK_EQ(W(&m, 72), 0u);
+    CHECK_EQ(W(&m, 68), 291u);
+    CHECK_EQ(W(&m, 72), 291u);
     for (int32_t id = 227; id <= 235; id += 8) {
         EMPTY(&m, MAC_NAME_HOST);
         CHECK_EQ(call(&m, id), 0u);
         mt_complex(&m, id, 96, 3);
-        CHECK_EQ(W(&m, 84) | W(&m, 88) | W(&m, 92), 0u);
+        CHECK_EQ(W(&m, 92), 380u);
     }
 }
 

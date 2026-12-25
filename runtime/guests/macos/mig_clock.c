@@ -181,9 +181,10 @@ uint32_t mac_mig_clock(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, u
 /**
  * @brief clock_sleep_trap(clock, type, sec, nsec, wakeup): clock 0 is the system clock, another name must be a clock
  * (KERN_INVALID_ARGUMENT) and the system one (KERN_FAILURE for the calendar clock). A bad time is KERN_INVALID_VALUE.
- * The thread sleeps on the host until the time, then the system clock's time is written to wakeup (when the time had
- * passed already, the time now); a bad wakeup address is ignored, as xnu ignores its copyout. A signal does not end
- * the sleep early yet (the Mac answers KERN_ABORTED then).
+ * The thread sleeps until the time, then the system clock's time is written to wakeup (when the time had passed
+ * already, the time now); a bad wakeup address is ignored, as xnu ignores its copyout. A signal the thread takes ends
+ * the sleep early with KERN_ABORTED, and wakeup gets the time it was to wake at, as clock_sleep_internal leaves its
+ * alarm's time (oracle sleep1.c).
  */
 /// coverage: macos/mach-traps 62
 uint64_t mac_t_clock_sleep(rl_ctx *c, const uint64_t a[8])
@@ -199,11 +200,12 @@ uint64_t mac_t_clock_sleep(rl_ctx *c, const uint64_t a[8])
     }
     uint32_t t[2] = { (uint32_t)a[2], (uint32_t)a[3] };
     int chk = check_time((uint32_t)a[1], t, system_ns());
+    int32_t kr = chk < 0 ? KERN_INVALID_VALUE : 0;
     if (chk > 0)
-        mac_sleep_until(mac_ns_to_abs((uint64_t)t[0] * NSEC + t[1]));
-    if (chk >= 0)
+        kr = mac_signal_sleep_until(mac_ns_to_abs((uint64_t)t[0] * NSEC + t[1]));
+    if (chk >= 0 && !kr)
         split(system_ns(), t);
     if (a[4])
         mac_copyout(a[4], t, sizeof t);
-    return chk < 0 ? KERN_INVALID_VALUE : 0;
+    return (uint64_t)(uint32_t)kr;
 }

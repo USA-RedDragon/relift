@@ -26,6 +26,8 @@ enum {
     OTYPE_HOST = 3,
     OTYPE_PSET_NAME = 7,
     OTYPE_TIMER = 8,
+    OTYPE_VOUCHER = 37,
+    OTYPE_EVENTLINK = 43,
     OTYPE_IOMAIN = 19,
     OTYPE_SEMAPHORE = 23,
     OTYPE_CLOCK = 25,
@@ -412,6 +414,8 @@ static uint32_t otype(mac_ko ko)
     case MAC_KO_PSET: return OTYPE_PSET_NAME;
     case MAC_KO_IOMAIN: return OTYPE_IOMAIN;
     case MAC_KO_TIMER: return OTYPE_TIMER;
+    case MAC_KO_VOUCHER: return OTYPE_VOUCHER;
+    case MAC_KO_EVENTLINK: return OTYPE_EVENTLINK;
     default: return 0xffffffffu;
     }
 }

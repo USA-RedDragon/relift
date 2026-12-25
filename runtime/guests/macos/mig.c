@@ -6,7 +6,8 @@
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
  * then a format-0 trailer of 8 bytes. The mach_port (mig_port.c), task (mig_task.c), thread_act (mig_thread.c),
  * mach_vm and vm_map (mig_vm.c), mach_host, processor and processor_set (mig_host.c), clock and clock_priv
- * (mig_clock.c) and semaphore (sem.c) subsystems answer their own ranges. A routine the layer does not answer gets the
+ * (mig_clock.c), semaphore (sem.c), host_priv, host_security and task_access (mig_priv.c), mach_voucher
+ * (mach_voucher.c) and mach_eventlink (mig_eventlink.c) subsystems answer their own ranges. A routine the layer does not answer gets the
  * kernel's own MIG_BAD_ID reply and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
@@ -64,6 +65,8 @@ static const char *port_name(mac_ko ko)
     case MAC_KO_BOOTSTRAP: return "bootstrap";
     case MAC_KO_PSET: return "processor set";
     case MAC_KO_IOMAIN: return "IO main";
+    case MAC_KO_VOUCHER: return "voucher";
+    case MAC_KO_EVENTLINK: return "eventlink";
     default: return "kernel";
     }
 }
@@ -86,21 +89,21 @@ static int rr_cmp(const void *a, const void *b)
 }
 
 /**
+ * @brief task_restartable_ranges_synchronize (task routine 8001) as restartable.c does it: every other thread of the
+ * task that is inside a registered range (strictly after its location, before its end) is reset to its recovery point.
+ * Each thread is held until its context is whole (inside a trap or at a safe point, mig_thread.c), its pc looked up and
+ * moved, then let go, so on return no other thread is still inside a range. KERN_ALREADY_WAITING while another
+ * synchronize is in flight; KERN_SUCCESS with no ranges.
+ */
+/// coverage: macos/mig 8001
+static int32_t restartable_synchronize(void) { return g_rr_count ? mac_thread_restart_ranges() : 0; }
+
+/**
  * @brief task_restartable_ranges_register (task routine 8000) as xnu's release kernel answers it: the ranges (inline:
  * count at 32, 16-byte ranges from 36) are validated as _ranges_validate does, registered once (a second call, or a
- * call with more than one thread, is KERN_NOT_SUPPORTED), at most 64. The layer has one guest thread and delivers no
- * asynchronous signal, so a lifted thread is never interrupted inside a range and no restart is owed yet; the ranges
- * are kept for the layer that will.
+ * call with more than one thread, is KERN_NOT_SUPPORTED), at most 64.
  */
-/**
- * @brief task_restartable_ranges_synchronize (task routine 8001): xnu resets every other thread of the task that is
- * inside a registered range to its recovery point, then returns KERN_SUCCESS (restartable.c). The layer runs one guest
- * thread and interrupts none, so there is nothing to reset: KERN_SUCCESS, the same gap as the ranges (GAPS.md).
- */
-/* coverage: macos/mig 8001 */
-static int32_t restartable_synchronize(void) { return 0; }
-
-/* coverage: macos/mig 8000 */
+/// coverage: macos/mig 8000
 static int32_t restartable_register(const uint8_t *buf)
 {
     uint32_t n = 0;
@@ -113,15 +116,34 @@ static int32_t restartable_register(const uint8_t *buf)
     for (uint32_t i = 0; i < n; i++) {
         uint64_t end = r[i].location + r[i].length;
         if (r[i].length > RR_OFFSET_MAX || r[i].recovery_offs > RR_OFFSET_MAX || r[i].flags || end < r[i].location ||
-            (i + 1 < n && end > r[i + 1].location))
+            r[i].location + r[i].recovery_offs < r[i].location || (i + 1 < n && end > r[i + 1].location))
             return KERN_INVALID_ARGUMENT;
     }
-    if (g_rr_count)
+    if (g_rr_count || mac_thread_count() > 1)
         return KERN_NOT_SUPPORTED;
     memcpy(g_rr, r, n * sizeof *r);
     g_rr_count = n;
     return 0;
 }
+
+uint64_t mac_rr_lookup(uint64_t pc)
+{
+    uint32_t l = 0, r = g_rr_count;
+    if (!r || pc <= g_rr[0].location || pc >= g_rr[r - 1].location + g_rr[r - 1].length)
+        return 0;
+    while (l < r) {
+        uint32_t i = (l + r) / 2;
+        if (pc <= g_rr[i].location)
+            r = i;
+        else if (g_rr[i].location + g_rr[i].length <= pc)
+            l = i + 1;
+        else
+            return g_rr[i].location + g_rr[i].recovery_offs;
+    }
+    return 0;
+}
+
+void mac_rr_forget(void) { g_rr_count = 0; }
 
 uint32_t mac_rr_get(uint64_t *location, uint16_t *length, uint16_t *recovery, uint32_t max)
 {
@@ -188,7 +210,6 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
     uint64_t buf = a[0], opt = a[1];
     uint32_t bits = (uint32_t)a[2], remote = (uint32_t)a[3], local = (uint32_t)(a[3] >> 32);
     int32_t id = (int32_t)(a[4] >> 32);
-    (void)bits;
     if ((opt & 3) != 3 || (opt & 0x100000000ull)) {
         rl_report_unknown(0x4d53473200000000ull ^ opt, "macos", "mach_msg2 with options 0x%llx is not answered",
                           (unsigned long long)opt);
@@ -227,6 +248,12 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
         size = mac_mig_clock(msg, len, local, id, receive, ko, kid, &mr);
     else if (id >= 617200 && id <= 617206)
         size = mac_mig_semaphore(msg, len, local, id, receive, &mr);
+    else if ((id >= 400 && id <= 425) || id == 600 || id == 601 || (id >= 27000 && id <= 27002))
+        size = mac_mig_priv(msg, len, local, id, receive, &mr);
+    else if (id >= 5400 && id <= 5404)
+        size = mac_mig_voucher(msg, len, local, id, receive, ko, kid, &mr);
+    else if (id >= 716200 && id <= 716203)
+        size = mac_mig_eventlink(c, msg, len, local, id, receive, bits, remote, ko, kid, &mr);
     else
         size = answer(msg, ko, id, local);
     if (mr)

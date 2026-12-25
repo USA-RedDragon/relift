@@ -162,12 +162,29 @@ static void mac_signal_post(int sig, int32_t pid, uint32_t uid)
     if (sig <= 0 || sig >= NSIG_MAC)
         return;
     signal_post(sig, pid, uid);
+    if (g_ready)
+        mac_timer_kick();
 }
 
 static void drain_timer(void)
 {
     if (mac_timer_take())
         signal_post(D_S_ALRM, 0, 0);
+}
+
+int32_t mac_signal_sleep_until(uint64_t abs)
+{
+    for (;;) {
+        uint32_t seen = mac_timer_kicks();
+        drain_timer();
+        if (g_ready)
+            return 14;
+        uint64_t now = mac_abs_now();
+        if (abs && now >= abs)
+            return 0;
+        uint64_t ns = abs ? mac_abs_to_ns(abs - now) : UINT64_MAX;
+        mac_timer_nap(ns ? ns : 1, seen);
+    }
 }
 
 static uint32_t my_uid(void)

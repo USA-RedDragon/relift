@@ -222,6 +222,14 @@ int mac_timer_call(rl_ctx *c, bool set, const uint64_t a[8]);
 void mac_timer_reset(rl_ctx *c);
 bool mac_timer_take(void);
 void mac_timer_wait(void);
+/** @brief Waits up to ns (UINT64_MAX: no limit) for the interval timer to expire or a signal to be posted since the
+ * count of posts was seen (mac_timer_kicks), and counts a post, waking such waiters (sigtimer.c). */
+uint32_t mac_timer_kicks(void);
+void mac_timer_nap(uint64_t ns, uint32_t seen);
+void mac_timer_kick(void);
+/** @brief Sleeps until mach_absolute_time reaches abs (0: no deadline) unless a signal the thread takes is posted
+ * first: 0 when the time came, KERN_ABORTED (14) when a signal ended the sleep (signal.c). */
+int32_t mac_signal_sleep_until(uint64_t abs);
 bool mac_signal_span(uint64_t at, uint64_t size, unsigned perm);
 bool mac_sigframe_register(const rl_ctx *c, uint64_t uc, uint64_t token);
 void mac_sigframe_clear(void);
