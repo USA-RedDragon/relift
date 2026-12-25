@@ -1,0 +1,21 @@
+[package]
+name = "relift-pc98-formats"
+description = "PC-98 disk and file formats on top of relift-diskimg: boot sector and partition table, FAT12 and FAT16 read-only volumes with NEC 2HD geometry, MZ EXE and COM headers, and FONT.ROM and font.bmp layout validation; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-diskimg = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

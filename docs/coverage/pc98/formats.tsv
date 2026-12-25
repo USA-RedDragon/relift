@@ -1,0 +1,61 @@
+# title: PC-98 disk and file formats on top of the image containers: boot sector, BPB, partition table, FAT12 and FAT16, floppy geometries, MZ and COM headers and font ROM layouts
+# source: neetan crates/device/src/disk/format.rs and crates/software_renderer/src/pc98_font.rs (BSD-3-Clause, facts only, retrieved 2026-12-25); Microsoft MZ and FAT12/16 layouts; NP2kai font loaders (font/fontv98.c, font/fontpc98.c, facts only)
+# scope: Every field of the boot sector, BPB, partition entry, FAT directory entry, MZ header and the font layouts the reader looks at. Disk image containers (D88, FDI, HDM, NFD, HDI, NHD, THD) are relift-diskimg's and not listed here.
+id	name	group
+boot.jump	jump instruction, bytes 0 to 2	Boot sector
+boot.oem	OEM name, 8 bytes at offset 3	Boot sector
+boot.ipl1	IPL1 signature at offset 4	Boot sector
+boot.signature	55 AA at the end of the sector	Boot sector
+bpb.bytes-per-sector	BPB bytes per sector at 0x0B: 256, 512, 1024, 2048	BPB
+bpb.sectors-per-cluster	BPB sectors per cluster at 0x0D	BPB
+bpb.reserved	BPB reserved sectors at 0x0E	BPB
+bpb.fats	BPB number of FATs at 0x10	BPB
+bpb.root-entries	BPB root directory entries at 0x11	BPB
+bpb.total16	BPB total sectors, 16 bits at 0x13	BPB
+bpb.media	BPB media descriptor at 0x15	BPB
+bpb.sectors-per-fat	BPB sectors per FAT at 0x16	BPB
+bpb.sectors-per-track	BPB sectors per track at 0x18	BPB
+bpb.heads	BPB heads at 0x1A	BPB
+bpb.hidden	BPB hidden sectors at 0x1C	BPB
+bpb.total32	BPB total sectors, 32 bits at 0x20	BPB
+part.mid	partition entry mid byte: bootable bit 0x80	Partition table
+part.sid	partition entry sid byte: active bit 0x80, system id	Partition table
+part.ipl	partition entry IPL address (sector, head, cylinder)	Partition table
+part.start	partition entry start address	Partition table
+part.end	partition entry end address	Partition table
+part.name	partition entry name, 16 bytes	Partition table
+part.entries	16 entries of 32 bytes at sector 1	Partition table
+fat.fat12	FAT12 entries: 12 bits, under 4085 clusters	FAT
+fat.fat16	FAT16 entries: 16 bits	FAT
+fat.chain	cluster chains: loop, range, free and bad checks	FAT
+fat.dirent.name	directory entry 8.3 name and extension	FAT
+fat.dirent.attr	directory entry attributes	FAT
+fat.dirent.time	directory entry time and date	FAT
+fat.dirent.cluster	directory entry first cluster and size	FAT
+fat.root	fixed root directory	FAT
+fat.subdir	subdirectories as cluster chains	FAT
+fat.label	volume label entry	FAT
+fat.lfn-skip	long name entries skipped, 8.3 names only	FAT
+fat.path	file extraction by path	FAT
+fat.sector-sizes	logical sectors of 256, 512, 1024 and 2048 bytes	FAT
+geom.2hd-1024	NEC 2HD 77x2x8x1024 without a BPB, media FE	Floppy geometry
+geom.2dd-640	2DD 640K 80x2x8x512, media FB	Floppy geometry
+geom.2dd-720	2DD 720K 80x2x9x512, media F9	Floppy geometry
+geom.144	1.44M 80x2x18x512, media F0	Floppy geometry
+mz.signature	MZ and ZM signature	MZ and COM
+mz.sizes	last page bytes and page count	MZ and COM
+mz.relocation-count	relocation count	MZ and COM
+mz.header-paragraphs	header size in paragraphs	MZ and COM
+mz.alloc	minimum and maximum extra paragraphs	MZ and COM
+mz.stack	initial SS and SP	MZ and COM
+mz.checksum	checksum	MZ and COM
+mz.entry	initial CS and IP	MZ and COM
+mz.relocation-table	relocation table offset and entries	MZ and COM
+mz.overlay	overlay number	MZ and COM
+com.entry	COM entry at offset 0100h	MZ and COM
+font.v98	V98 FONT.ROM of 0x46800 bytes	Font ROM
+font.cgrom	expanded CG-ROM image of 0x84000 bytes	Font ROM
+font.bmp	font.bmp 2048x2048 1bpp header and orientation	Font ROM
+font.ank8x8	ANK 8x8 region	Font ROM
+font.ank8x16	ANK 8x16 region	Font ROM
+font.kanji16	kanji 16x16 region	Font ROM

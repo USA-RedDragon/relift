@@ -175,6 +175,8 @@ guests/palm/formats	palm	Database files
 guests/palm/formats	palm	App resources	
 guests/palm/formats	palm	Bitmaps and fonts	
 guests/palm/tools	-		command line tool over the formats crate
+guests/pc98/formats	pc98	Disk and file formats	
+guests/pc98/tools	-		command line tool over the formats crate
 guests/pce/formats	-		PC Engine cartridge format reader: the guest has no spec tables or runtime yet, so no area measures it
 guests/pce/tools	-		command line tool over the formats crate
 guests/pokemini/formats	pokemini	Cartridge image	

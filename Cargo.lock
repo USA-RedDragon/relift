@@ -3496,6 +3496,25 @@ name = "relift-patch"
 version = "0.0.0"
 
 [[package]]
+name = "relift-pc98-formats"
+version = "0.0.0"
+dependencies = [
+ "relift-diskimg",
+]
+
+[[package]]
+name = "relift-pc98-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-diskimg",
+ "relift-pc98-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-pce-formats"
 version = "0.0.0"
 

@@ -1,0 +1,4 @@
+# title: Public conformance suites for the PC-98 guest
+# source: relift, 2026-12-25
+# scope: No suite is wired: only the disk and file format readers exist, tested with synthetic fixtures
+suite	source	license	status	runs	results	note
