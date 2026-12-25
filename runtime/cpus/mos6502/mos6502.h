@@ -46,6 +46,13 @@ RL_RUNTIME_API int rl_mos6502_attach(rl_sched_cpu *k, struct rl_thread *t, const
  */
 RL_RUNTIME_API int rl_mos6502_run(rl_ctx *c, uint8_t *mem, uint64_t pc);
 
+/**
+ * @brief The interrupt entry hook rl_mos6502_attach installs, for a guest
+ * layer that sets its own hook (rl_sched_set_irq) to bring its inputs up to
+ * date first and then calls this one.
+ */
+RL_RUNTIME_API rl_irq_hook *rl_mos6502_irq_hook(void);
+
 /** @brief Flags of p as "NV1BDIZC" with '-' for a clear bit, into buf (at least 9 bytes). */
 RL_RUNTIME_API const char *rl_mos6502_flags_str(uint8_t p, char *buf);
 

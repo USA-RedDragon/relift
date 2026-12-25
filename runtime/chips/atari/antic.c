@@ -473,6 +473,17 @@ uint64_t rl_antic_cpu_free(rl_antic *a, uint64_t cycle)
     return c;
 }
 
+uint64_t rl_antic_cpu_count(rl_antic *a, uint64_t from, uint64_t to)
+{
+    rl_antic_catch_up(a, from);
+    rl_antic p = probe_of(a);
+    uint64_t n = 0;
+    for (uint64_t c = from; c < to; c++)
+        if (!halted_at(&p, c))
+            n++;
+    return n;
+}
+
 uint32_t rl_antic_write(rl_antic *a, uint64_t cycle, uint8_t addr, uint8_t data)
 {
     rl_antic_catch_up(a, cycle);

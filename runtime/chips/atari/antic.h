@@ -162,6 +162,11 @@ uint64_t rl_antic_cpu_after(rl_antic *a, uint64_t cycle, uint32_t n);
 /** @brief The first cycle at or after cycle on which ANTIC does not halt the CPU. */
 uint64_t rl_antic_cpu_free(rl_antic *a, uint64_t cycle);
 /**
+ * @brief The cycles in [from, to) on which ANTIC does not halt the CPU,
+ * predicted as rl_antic_cpu_after predicts them (catches up to from only).
+ */
+uint64_t rl_antic_cpu_count(rl_antic *a, uint64_t from, uint64_t to);
+/**
  * @brief A cycle at or after cycle before which ANTIC raises no NMI with the
  * present registers: the next VBI exactly, the next display line's cycle 8
  * while DLIs are enabled (the machine asks again there), or UINT64_MAX.

@@ -37,6 +37,14 @@
  * $D800, 16 KB for the XL/XE at $C000), BASIC (8 KB), XEGS game (8 KB).
  * A NULL OS selects OS high level emulation: the OS range reads $FF and
  * the os_hle hook is kept for the CPU runtime to call.
+ *
+ * CPU window (rl_a8_window): lifted code loads and stores memory straight
+ * in a 64 KiB buffer, so the machine can keep one that always shows the
+ * CPU's view, in 2 KiB pages. A page that shows RAM holds that RAM (the
+ * window is its only copy while shown); a mapping change writes such a
+ * page back to its store and copies the new source in (copy on switch).
+ * ROM pages hold the ROM bytes, pages nothing drives $FF, the I/O page
+ * $D000-$D7FF $FF. Writes to ROM must reach rl_a8_write, which drops them.
  */
 #ifndef RELIFT_A8_MACHINE_H
 #define RELIFT_A8_MACHINE_H
@@ -62,6 +70,24 @@ struct rl_a8_machine;
 
 /** @brief An OS call trap for OS high level emulation: true when it handled the call at pc. */
 typedef bool (*rl_a8_os_hle)(void *user, struct rl_a8_machine *m, uint16_t pc);
+
+/** @brief What a CPU address shows, for bank-aware dispatch (rl_a8_code_source). */
+typedef enum rl_a8_source {
+    RL_A8_SRC_NONE, RL_A8_SRC_IO, RL_A8_SRC_RAM, RL_A8_SRC_XRAM, RL_A8_SRC_OS, RL_A8_SRC_BASIC, RL_A8_SRC_GAME,
+    RL_A8_SRC_CART, RL_A8_SRC_FF
+} rl_a8_source;
+
+/** @brief A page of the CPU window: its source, the offset of its first byte there and the cartridge mirror mask. */
+typedef struct rl_a8_page {
+    uint8_t src;
+    uint16_t mask;
+    uint32_t off;
+} rl_a8_page;
+
+/** @brief Pages of the CPU window (2 KiB each). */
+#define RL_A8_PAGES 32u
+/** @brief log2 of the window page size. */
+#define RL_A8_PAGE_SHIFT 11u
 
 /** @brief What to build. */
 typedef struct rl_a8_config {
@@ -111,6 +137,14 @@ typedef struct rl_a8_machine {
     bool trigger[4];
     /** @brief Paddle buttons held (bit per paddle; they pull joystick direction lines low). */
     uint8_t paddle_buttons;
+    /** @brief The cycle the wired-or IRQ line last became asserted. */
+    uint64_t irq_cycle;
+    /** @brief The CPU window (rl_a8_window) or NULL, what each page shows, and the store each RAM page writes back to. */
+    uint8_t *win;
+    rl_a8_page page[RL_A8_PAGES];
+    uint8_t *shown[RL_A8_PAGES];
+    /** @brief Bumped whenever a window page changes source. */
+    uint32_t map_gen;
 } rl_a8_machine;
 
 /** @brief Whether model is an XL/XE (PORTB banking, the reset line, cartridge sense on TRIG3). */
@@ -147,6 +181,23 @@ bool rl_a8_take_nmi(rl_a8_machine *m, uint64_t cycle);
 uint64_t rl_a8_next_event(rl_a8_machine *m, uint64_t cycle);
 /** @brief Drives the held inputs (sticks, paddle buttons, triggers, cartridge sense) onto the PIA and GTIA pins at cycle. */
 void rl_a8_update_inputs(rl_a8_machine *m, uint64_t cycle);
+/**
+ * @brief Makes win (64 KiB, the caller's, outliving the machine) the CPU
+ * window and fills it from the present mapping; NULL turns it off after
+ * writing every RAM page back. Call after rl_a8_power_on, which turns it
+ * off.
+ */
+void rl_a8_window(rl_a8_machine *m, uint8_t *win);
+/** @brief Brings the window up to date with the mapping (the machine calls it after every change it makes). */
+void rl_a8_remap(rl_a8_machine *m);
+/** @brief Writes every RAM page of the window back to its store (ram, xram), for a reader of the stores. */
+void rl_a8_window_flush(rl_a8_machine *m);
+/**
+ * @brief What the CPU sees at addr now (an rl_a8_source) and, in *off, the
+ * offset there: the address for RAM, bank * 16 KiB + (addr - $4000) for
+ * the 130XE banks, the image offset for ROMs and the cartridge.
+ */
+rl_a8_source rl_a8_code_source(const rl_a8_machine *m, uint16_t addr, uint32_t *off);
 /** @brief Stereo frames of sound completed by cycle into out (up to max); see audio.h. */
 size_t rl_a8_audio(rl_a8_machine *m, rl_atari_audio *a, uint64_t cycle, int16_t *out, size_t max);
 

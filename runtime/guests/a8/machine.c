@@ -19,12 +19,27 @@ static uint8_t os_byte(const rl_a8_machine *m, uint16_t addr)
 
 static bool in_ram(const rl_a8_machine *m, uint16_t addr) { return addr < m->ram_size; }
 
+#define PAGE_SIZE (1u << RL_A8_PAGE_SHIFT)
+
+/** @brief Where the RAM byte whose store is at store (seen at CPU address addr) lives now: the window while its page is shown there. */
+static uint8_t *live(rl_a8_machine *m, uint8_t *store, uint16_t addr)
+{
+    if (m->win) {
+        uint8_t *s = m->shown[addr >> RL_A8_PAGE_SHIFT];
+        if (s && s + (addr & (PAGE_SIZE - 1u)) == store)
+            return &m->win[addr];
+    }
+    return store;
+}
+
 static uint8_t *bank_ptr(rl_a8_machine *m, uint16_t addr, int bank)
 {
     if (bank >= 0 && addr >= 0x4000u && addr < 0x8000u)
-        return &m->xram[(uint32_t)bank * 0x4000u + (addr - 0x4000u)];
-    return in_ram(m, addr) ? &m->ram[addr] : NULL;
+        return live(m, &m->xram[(uint32_t)bank * 0x4000u + (addr - 0x4000u)], addr);
+    return in_ram(m, addr) ? live(m, &m->ram[addr], addr) : NULL;
 }
+
+static uint8_t ram_byte(const rl_a8_machine *m, uint16_t addr) { return *live((rl_a8_machine *)m, (uint8_t *)&m->ram[addr], addr); }
 
 static bool memory_peek(const rl_a8_machine *m, uint16_t addr, bool antic, uint8_t *out)
 {
@@ -56,18 +71,18 @@ static bool memory_peek(const rl_a8_machine *m, uint16_t addr, bool antic, uint8
         }
         if (!in_ram(m, addr))
             return false;
-        *out = m->ram[addr];
+        *out = ram_byte(m, addr);
         return true;
     }
     if (addr < 0xD000u) {
         if (!is_xl(m))
             return false;
-        *out = m->os_on ? os_byte(m, addr) : m->ram[addr];
+        *out = m->os_on ? os_byte(m, addr) : ram_byte(m, addr);
         return true;
     }
     if (addr < 0xD800u)
         return false;
-    *out = (m->os_on || !is_xl(m)) ? os_byte(m, addr) : m->ram[addr];
+    *out = (m->os_on || !is_xl(m)) ? os_byte(m, addr) : ram_byte(m, addr);
     return true;
 }
 
@@ -102,10 +117,18 @@ static void on_nmi(void *user, uint64_t cycle)
     }
 }
 
+static void irq_edge(rl_a8_machine *m, bool was, uint64_t cycle)
+{
+    if (!was && (m->pokey_irq || m->pia_irq))
+        m->irq_cycle = cycle;
+}
+
 static void on_pokey_irq(void *user, bool asserted, uint64_t cycle)
 {
-    (void)cycle;
-    ((rl_a8_machine *)user)->pokey_irq = asserted;
+    rl_a8_machine *m = user;
+    bool was = m->pokey_irq || m->pia_irq;
+    m->pokey_irq = asserted;
+    irq_edge(m, was, cycle);
 }
 
 static bool on_key(void *user, uint8_t code, bool *kr2, uint64_t cycle)
@@ -133,8 +156,10 @@ static void on_serial(void *user, uint8_t byte, uint64_t done)
 
 static void on_pia_irq(void *user, bool asserted, uint64_t cycle)
 {
-    (void)cycle;
-    ((rl_a8_machine *)user)->pia_irq = asserted;
+    rl_a8_machine *m = user;
+    bool was = m->pokey_irq || m->pia_irq;
+    m->pia_irq = asserted;
+    irq_edge(m, was, cycle);
 }
 
 static void on_ca2(void *user, bool level, uint64_t cycle)
@@ -169,6 +194,7 @@ static void on_portb(void *user, uint8_t lines, uint64_t cycle)
         if (!(lines & 0x20u))
             m->antic_bank = bank;
     }
+    rl_a8_remap(m);
 }
 
 void rl_a8_update_inputs(rl_a8_machine *m, uint64_t cycle)
@@ -246,6 +272,7 @@ bool rl_a8_insert_cart(rl_a8_machine *m, uint32_t type, const uint8_t *rom, size
 {
     bool ok = rl_a8_cart_insert(&m->cart, type, rom, size);
     rl_a8_update_inputs(m, cycle);
+    rl_a8_remap(m);
     return ok;
 }
 
@@ -253,6 +280,7 @@ void rl_a8_eject_cart(rl_a8_machine *m, uint64_t cycle)
 {
     rl_a8_cart_eject(&m->cart);
     rl_a8_update_inputs(m, cycle);
+    rl_a8_remap(m);
 }
 
 bool rl_a8_reset_key(rl_a8_machine *m, uint64_t cycle)
@@ -264,6 +292,7 @@ bool rl_a8_reset_key(rl_a8_machine *m, uint64_t cycle)
     rl_antic_write(&m->antic, cycle, RL_ANTIC_NMIEN, 0);
     rl_a8_pia_reset(&m->pia, NULL, cycle);
     rl_a8_update_inputs(m, cycle);
+    rl_a8_remap(m);
     return true;
 }
 
@@ -299,6 +328,7 @@ uint8_t rl_a8_read(rl_a8_machine *m, uint16_t addr, uint64_t cycle)
         v = rl_a8_cart_cctl_read(&m->cart, (uint8_t)addr, open_bus(m));
         if (rd5 != rl_a8_cart_rd5(&m->cart))
             rl_a8_update_inputs(m, cycle);
+        rl_a8_remap(m);
         break;
     }
     case 0xD1:
@@ -312,6 +342,7 @@ uint8_t rl_a8_read(rl_a8_machine *m, uint16_t addr, uint64_t cycle)
             v = rl_a8_cart_read(&m->cart, addr, open_bus(m));
             if (rd5 != rl_a8_cart_rd5(&m->cart))
                 rl_a8_update_inputs(m, cycle);
+            rl_a8_remap(m);
         } else if (!memory_peek(m, addr, false, &v)) {
             v = open_bus(m);
         }
@@ -334,18 +365,19 @@ static void memory_write(rl_a8_machine *m, uint16_t addr, uint8_t v)
     if (addr < 0xC000u) {
         if (rl_a8_cart_drives(&m->cart, addr)) {
             rl_a8_cart_write(&m->cart, addr, v);
+            rl_a8_remap(m);
             return;
         }
         if (addr >= 0xA000u && (m->basic_on || m->game_on))
             return;
         if (in_ram(m, addr))
-            m->ram[addr] = v;
+            *live(m, &m->ram[addr], addr) = v;
         return;
     }
     if (!is_xl(m) || m->os_on)
         return;
     if (addr < 0xD000u || addr >= 0xD800u)
-        m->ram[addr] = v;
+        *live(m, &m->ram[addr], addr) = v;
 }
 
 uint32_t rl_a8_write(rl_a8_machine *m, uint16_t addr, uint8_t v, uint64_t cycle)
@@ -379,6 +411,7 @@ uint32_t rl_a8_write(rl_a8_machine *m, uint16_t addr, uint8_t v, uint64_t cycle)
         rl_a8_cart_cctl_write(&m->cart, (uint8_t)addr, v);
         if (rd5 != rl_a8_cart_rd5(&m->cart))
             rl_a8_update_inputs(m, cycle);
+        rl_a8_remap(m);
         break;
     }
     case 0xD1:
@@ -436,4 +469,137 @@ size_t rl_a8_audio(rl_a8_machine *m, rl_atari_audio *a, uint64_t cycle, int16_t 
     rl_pokey *chips[2] = { &m->pokey[0], &m->pokey[1] };
     rl_a8_sio_catch_up(&m->sio, cycle);
     return rl_atari_audio_take(a, chips, cycle, out, max);
+}
+
+static rl_a8_source rom_source(const rl_a8_machine *m, uint32_t at, uint32_t *off)
+{
+    *off = at;
+    return m->cfg.os ? RL_A8_SRC_OS : RL_A8_SRC_FF;
+}
+
+rl_a8_source rl_a8_code_source(const rl_a8_machine *m, uint16_t addr, uint32_t *off)
+{
+    *off = addr;
+    if (addr < 0x8000u) {
+        if (m->selftest_on && addr >= 0x5000u && addr < 0x5800u)
+            return rom_source(m, 0x1000u + (addr - 0x5000u), off);
+        if (m->cpu_bank >= 0 && addr >= 0x4000u) {
+            *off = (uint32_t)m->cpu_bank * 0x4000u + (addr - 0x4000u);
+            return RL_A8_SRC_XRAM;
+        }
+        return in_ram(m, addr) ? RL_A8_SRC_RAM : RL_A8_SRC_NONE;
+    }
+    if (addr < 0xC000u) {
+        if (rl_a8_cart_drives(&m->cart, addr)) {
+            unsigned i = (addr - 0x8000u) >> 12;
+            int32_t slot = m->cart.s.slot[i];
+            size_t at = slot < 0 ? 0 : (size_t)slot + (addr & m->cart.s.mask[i]);
+            if (slot < 0 || at >= m->cart.size)
+                return RL_A8_SRC_FF;
+            *off = (uint32_t)at;
+            return RL_A8_SRC_CART;
+        }
+        if (addr >= 0xA000u && (m->basic_on || m->game_on)) {
+            *off = addr - 0xA000u;
+            return m->basic_on ? RL_A8_SRC_BASIC : RL_A8_SRC_GAME;
+        }
+        return in_ram(m, addr) ? RL_A8_SRC_RAM : RL_A8_SRC_NONE;
+    }
+    if (addr >= 0xD000u && addr < 0xD800u)
+        return RL_A8_SRC_IO;
+    if (addr < 0xD000u && !is_xl(m))
+        return RL_A8_SRC_NONE;
+    if (m->os_on || !is_xl(m))
+        return rom_source(m, is_xl(m) ? addr - 0xC000u : addr - 0xD800u, off);
+    return RL_A8_SRC_RAM;
+}
+
+static rl_a8_page page_of(const rl_a8_machine *m, unsigned p)
+{
+    uint16_t addr = (uint16_t)(p << RL_A8_PAGE_SHIFT);
+    uint32_t off;
+    rl_a8_page pg = { (uint8_t)rl_a8_code_source(m, addr, &off), 0xFFFFu, off };
+    if (pg.src == RL_A8_SRC_CART)
+        pg.mask = m->cart.s.mask[(addr - 0x8000u) >> 12];
+    return pg;
+}
+
+static uint8_t *store_of(rl_a8_machine *m, const rl_a8_page *pg)
+{
+    if (pg->src == RL_A8_SRC_RAM)
+        return &m->ram[pg->off];
+    if (pg->src == RL_A8_SRC_XRAM)
+        return &m->xram[pg->off];
+    return NULL;
+}
+
+static void load_page(rl_a8_machine *m, unsigned p, const rl_a8_page *pg)
+{
+    uint8_t *w = &m->win[p << RL_A8_PAGE_SHIFT];
+    uint8_t *store = store_of(m, pg);
+    m->shown[p] = store;
+    if (store) {
+        memcpy(w, store, PAGE_SIZE);
+        return;
+    }
+    for (uint32_t i = 0; i < PAGE_SIZE; i++) {
+        uint16_t addr = (uint16_t)((p << RL_A8_PAGE_SHIFT) + i);
+        switch (pg->src) {
+        case RL_A8_SRC_OS:
+            w[i] = m->cfg.os[pg->off + i];
+            break;
+        case RL_A8_SRC_BASIC:
+            w[i] = m->cfg.basic[pg->off + i];
+            break;
+        case RL_A8_SRC_GAME:
+            w[i] = m->cfg.game[pg->off + i];
+            break;
+        case RL_A8_SRC_CART:
+            w[i] = rl_a8_cart_peek(&m->cart, addr, 0xFF);
+            break;
+        default:
+            w[i] = 0xFF;
+            break;
+        }
+    }
+}
+
+static bool same_page(const rl_a8_page *a, const rl_a8_page *b)
+{
+    return a->src == b->src && a->off == b->off && a->mask == b->mask;
+}
+
+void rl_a8_remap(rl_a8_machine *m)
+{
+    if (!m->win)
+        return;
+    for (unsigned p = 0; p < RL_A8_PAGES; p++) {
+        rl_a8_page pg = page_of(m, p);
+        if (same_page(&pg, &m->page[p]))
+            continue;
+        if (m->shown[p])
+            memcpy(m->shown[p], &m->win[p << RL_A8_PAGE_SHIFT], PAGE_SIZE);
+        load_page(m, p, &pg);
+        m->page[p] = pg;
+        m->map_gen++;
+    }
+}
+
+void rl_a8_window_flush(rl_a8_machine *m)
+{
+    if (!m->win)
+        return;
+    for (unsigned p = 0; p < RL_A8_PAGES; p++)
+        if (m->shown[p])
+            memcpy(m->shown[p], &m->win[p << RL_A8_PAGE_SHIFT], PAGE_SIZE);
+}
+
+void rl_a8_window(rl_a8_machine *m, uint8_t *win)
+{
+    rl_a8_window_flush(m);
+    memset(m->shown, 0, sizeof m->shown);
+    m->win = win;
+    for (unsigned p = 0; p < RL_A8_PAGES; p++)
+        m->page[p] = (rl_a8_page){ 0xFF, 0, 0 };
+    rl_a8_remap(m);
 }

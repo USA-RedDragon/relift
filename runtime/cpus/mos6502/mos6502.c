@@ -137,6 +137,8 @@ static uint64_t irq_return(rl_ctx *c, uint8_t *mem, uint64_t expected)
     return (uint64_t)lo | (uint64_t)hi << 8;
 }
 
+rl_irq_hook *rl_mos6502_irq_hook(void) { return irq_enter; }
+
 int rl_mos6502_attach(rl_sched_cpu *k, struct rl_thread *t, const rl_mos6502_ints *ints)
 {
     if (rl_sched_attach(k, t) != 0)

@@ -1,4 +1,3 @@
 # Atari 8-bit computers
 
-The disk (ATR, XFD, ATX), program (XEX), tape (CAS) and cartridge (CAR, raw ROM) image formats are read by a reader with an info tool, and the runtime machine without its CPU (memory map and PORTB banking of every model, PIA, cartridge banking, SIO disk and cassette, input) passes synthetic tests; there is no CPU frontend or runtime CPU yet, so nothing runs.
-
+The disk (ATR, XFD, ATX), program (XEX), tape (CAS) and cartridge (CAR, raw ROM) image formats are read by a reader with an info tool, and the runtime machine (memory map and PORTB banking of every model, PIA, cartridge banking, SIO disk and cassette, input) passes synthetic tests. The runtime binds the machine to the 6502 layer and the device scheduler (exact ANTIC halts, WSYNC, DLI, VBI and RESET-key NMIs, POKEY and PIA IRQs, bank-aware dispatch), tested with hand-written lifted-style blocks; there is no guest crate (discovery and lifting of programs) or OS high level emulation yet, so no program runs.
