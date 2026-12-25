@@ -33,4 +33,9 @@ from MAME's F8 core (`check/oracle/f8`) on the IR interpreter:
     "$DIR/bin/f8-step" 200 1 > vectors.jsonl
     RELIFT_F8_VECTORS=vectors.jsonl cargo test -p relift-cpu-f8 --test mame -- --nocapture
 
-The per-CPU runtime layer (`runtime/cpus/f8`) is not written yet.
+The per-CPU runtime layer is `runtime/cpus/f8`: the context of `relift/f8/abi.h`
+(one field per register slot), the interrupt acceptance and the bus device.
+`relift/tests/mcs48_f8_emit.rs` runs every template as emitted C against the
+IR interpreter:
+
+    cargo test -p relift --test mcs48_f8_emit -- --nocapture

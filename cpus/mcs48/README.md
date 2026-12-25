@@ -36,4 +36,9 @@ interpreter:
     "$DIR/bin/mcs48-step" 200 1 > vectors.jsonl
     RELIFT_MCS48_VECTORS=vectors.jsonl cargo test -p relift-cpu-mcs48 --test mame -- --nocapture
 
-The per-CPU runtime layer (`runtime/cpus/mcs48`) is not written yet.
+The per-CPU runtime layer is `runtime/cpus/mcs48`: the context of `relift/mcs48/abi.h`
+(one field per register slot), the interrupt acceptance and the bus device.
+`relift/tests/mcs48_f8_emit.rs` runs every template as emitted C against the
+IR interpreter:
+
+    cargo test -p relift --test mcs48_f8_emit -- --nocapture
