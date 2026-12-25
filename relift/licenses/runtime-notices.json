@@ -18,7 +18,7 @@
     {"name": "z80e · TI calculator Z80 machine", "notice": "runtime/guests/ticalc/NOTICE", "license": "MIT", "links": [["z80e source", "https://github.com/KnightOS/z80e"]]},
     {"name": "MAME · Channel F 3853 and cartridges", "notice": "runtime/guests/channelf/NOTICE", "license": "BSD 3-Clause", "links": [["MAME source", "https://github.com/mamedev/mame"]]},
     {"name": "MAME · Odyssey 2 8244 video and sound, cartridges", "notice": "runtime/guests/odyssey2/NOTICE", "license": "BSD 3-Clause", "links": [["MAME source", "https://github.com/mamedev/mame"]]},
-    {"name": "vectrexy · Vectrex beam model", "notice": "runtime/guests/vectrex/NOTICE", "license": "MIT", "links": [["vectrexy source", "https://github.com/amaiorano/vectrexy"]]},
+    {"name": "MAME and vectrexy · Vectrex beam model", "notice": "runtime/guests/vectrex/NOTICE", "license": "BSD 3-Clause, MIT", "links": [["MAME vectrex source", "https://github.com/mamedev/mame/tree/6065dea60b64442a9a64076c61c2093893e6d400/src/mame/miltonbradley"], ["vectrexy source", "https://github.com/amaiorano/vectrexy"]]},
     {"name": "ares · Mega-CD", "notice": "runtime/guests/segacd/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · TLCS-900/H interrupts and micro-DMA", "notice": "runtime/cpus/tlcs900h/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},
     {"name": "ares · Neo Geo Pocket video and sound", "notice": "runtime/guests/ngp/NOTICE", "license": "ISC", "links": [["ares source", "https://github.com/ares-emulator/ares"]]},

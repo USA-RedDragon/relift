@@ -1,23 +1,57 @@
 Provenance of the Vectrex machine layer (runtime/guests/vectrex)
 
-beam.c and beam.h are a C port of the beam model of vectrexy,
-https://github.com/amaiorano/vectrexy (MIT license, text below):
+beam.c and beam.h restate the analog display model of MAME's Vectrex driver
+in integer arithmetic:
+  src/mame/miltonbradley/vectrex_v.cpp
+  src/mame/miltonbradley/vectrex.h
+  src/mame/miltonbradley/vectrex.cpp (the visible area)
+from MAME (https://github.com/mamedev/mame) at commit
+6065dea60b64442a9a64076c61c2093893e6d400, copyright Mathis Rosenhauer, used
+under the BSD-3-Clause license below: the analog delay on every DAC,
+sample-and-hold, offset, Z, /RAMP and /ZERO change, the immediate /BLANK, the
+integrator step per clock and /ZERO as a one-time event. check/oracle/vectrex
+runs MAME's code unmodified and measures this model against it.
 
-beam.c      the integrator switch with its ramp-up and ramp-down delays, the
-            delayed X velocity, /ZERO, /BLANK, the visible brightness range
-            and the merging of same-direction steps into one line, with
-            integer positions in place of floats
-                                   libs/emulator/src/Screen.cpp,
-                                   libs/emulator/include/emulator/Screen.h,
-                                   libs/emulator/include/emulator/DelayedValueStore.h
-            how the VIA's port A, port B, CA2 and CB2 reach the integrators
-            (vectrex.c wires them from the shared 6522 hooks)
-                                   libs/emulator/src/Via.cpp
+An earlier version of beam.c was a port of the beam model of vectrexy
+(https://github.com/amaiorano/vectrexy, MIT license below); the recording of
+the beam's path as a list of lit segments, merged while the direction holds,
+comes from it (libs/emulator/src/Screen.cpp).
 
 ay.c is relift's own thin wrapper over emu2149 (third_party/emu2149, its own
 notice). vectrex.c is relift's own code from the public hardware facts. The
 6522 is the shared runtime/chips/via6522 (its own notice). The system ROM is
 supplied by the user and never carried.
+
+BSD-3-Clause (MAME vectrex driver)
+
+Copyright (c) Mathis Rosenhauer
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 The MIT License (MIT)
 

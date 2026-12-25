@@ -62,8 +62,8 @@
     "ares · Mega Drive": {
       "runtime/guests/genesis/NOTICE": "e1cf3546883d3c28b10d77d2e6c75fec6b93d6c0c427ceda586ea944df5225f0"
     },
-    "vectrexy · Vectrex beam model": {
-      "runtime/guests/vectrex/NOTICE": "115029541f4230d9e73b90b93d3869b27c376bd5c4e819160afe0e6a075a2204"
+    "MAME and vectrexy · Vectrex beam model": {
+      "runtime/guests/vectrex/NOTICE": "d6b5483c8999b89f9473a80a2455a78da9703331c571d6ebfd38110d036dae2e"
     },
     "ares · Mega-CD": {
       "runtime/guests/segacd/NOTICE": "7ded5d39f78c1eeac8cfe8a1e71b2d1b4807207fb645461c665bdf4bd73a9331"
