@@ -208,10 +208,10 @@ TEST(n64_dd_writes_the_ram_area_and_saves_what_it_wrote)
     CHECK(rl_n64_dd_block_dirty(t.m, block));
     CHECK_EQ(g_disk[off], 0xC0);
     CHECK_EQ(g_disk[off + 0x6F], 0x6C);
-    char dir[] = "dd-save-XXXXXX";
-    CHECK(mkdtemp(dir) != NULL);
-    char path[64];
-    snprintf(path, sizeof path, "%s/disk.ndr", dir);
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "dd-save-XXXXXX"));
+    char path[PATH_MAX + 16];
+    snprintf(path, sizeof path, "%s/disk.ndr", dir.path);
     CHECK_EQ(rl_n64_dd_save_write(t.m, path, 1000), 1);
     CHECK(!rl_n64_dd_dirty(t.m));
     mach_free(&t);
@@ -224,7 +224,6 @@ TEST(n64_dd_writes_the_ram_area_and_saves_what_it_wrote)
     CHECK_EQ(g_disk[off + 0x6F], 0x6C);
     mach_free(&u);
     remove(path);
-    rmdir(dir);
 }
 
 TEST(n64_dd_rtc_is_set_read_and_counts_seconds)
