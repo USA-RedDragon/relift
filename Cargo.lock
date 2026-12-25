@@ -2910,10 +2910,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "relift-host"
-version = "0.0.0"
-
-[[package]]
 name = "relift-http"
 version = "0.0.0"
 dependencies = [

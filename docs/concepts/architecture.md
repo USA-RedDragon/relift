@@ -367,7 +367,6 @@ each choice.
 | `relift-gpu-spvi` | `gpus/spvi` | lib |  | A small SPIR-V interpreter for the compute programs relift's GPU translator emits: the known-answer tests and GPU replay run translations on the CPU with it | 2 |
 | `relift-gpu-table` | `gpus/table` | lib | `relift-cache`, `relift-gpu-nv`, `relift-gpu-sm53`, `relift-gpu-sm86`, `relift-proc` | A Switch game's shader table: translates its recorded SM86 (Switch 2) or SM53 (Switch 1) programs for one device's capabilities into the tables the runtime reads, with the translator stamp; shared by relift and the on-device translator | 2 |
 | `relift-guest` | `core/guest` | lib | `relift-ir` | The guest contract and vocabulary, including the `Naming` trait a guest implements for its symbol scheme | 1 |
-| `relift-host` | `core/host` | lib |  | The host target list that emit and build share | 0 |
 | `relift-http` | `core/http` | lib |  | Native HTTP client for relift downloads | 0 |
 | `relift-info` | `core/info` | lib |  | The self-description of a built binary: the `--relift-info` JSON document in sections (identity, needs, settings, input, mods, save), its embedding in the binary and its reader; read by `relift info` and by launchers | 0 |
 | `relift-input` | `core/input` | lib | `relift-info` | The input model: ports, controls, `bind.<port>.<control>` bindings, extra ports from `relift.toml` or a mod, the self-description `input` section and the C port declarations | 2 |

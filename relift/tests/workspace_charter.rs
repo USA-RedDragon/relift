@@ -210,13 +210,6 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
-        member: "relift-host",
-        why: "the host target list, a leaf",
-        normal: NONE,
-        dev: NONE,
-        build: NONE,
-    },
-    Charter {
         member: "relift-proc",
         why: "the one subprocess runner and worker count; nix wraps Unix process resource limits",
         normal: &["nix"],
@@ -2406,12 +2399,7 @@ fn template_tables_stay_out_of_emitted_code() {
         .collect();
     assert_eq!(reached, ["core/ir"], "relift-rtables reaches only core/ir");
     let mut broken = Vec::new();
-    for name in [
-        "relift-emit",
-        "relift-emit-wasm",
-        "relift-rtcode",
-        "relift-host",
-    ] {
+    for name in ["relift-emit", "relift-emit-wasm", "relift-rtcode"] {
         let id = ws.id_of(name);
         if let Some(route) = ws.closure(id).get(tables) {
             broken.push(format!(
