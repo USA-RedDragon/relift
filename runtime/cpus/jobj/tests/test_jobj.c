@@ -2648,6 +2648,54 @@ TEST(jobj_det_interleave_repeats)
     CHECK_EQ(rl_j_thread_count(), 1);
 }
 
+static volatile int spin_flag;
+
+static bool spin_until_flag(rl_j_env *e, long limit)
+{
+    for (long i = 0; i < limit; i++) {
+        if (spin_flag)
+            return true;
+        if (e->poll)
+            rl_j_safepoint(e);
+    }
+    return spin_flag != 0;
+}
+
+static void body_set_flag(rl_j_env *e, rl_j_ref self)
+{
+    (void)e;
+    (void)self;
+    spin_flag = 1;
+}
+
+static void body_spin_then_set(rl_j_env *e, rl_j_ref self)
+{
+    (void)self;
+    if (spin_until_flag(e, 2000000))
+        spin_flag = 2;
+}
+
+TEST(jobj_det_spinning_thread_is_preempted)
+{
+    rl_j_env *e = boot_det("0");
+    CHECK(e != NULL);
+    spin_flag = 0;
+    rl_j_ref t = new_thread(e, body_set_flag);
+    rl_j_thread_start(e, t);
+    CHECK(spin_until_flag(e, 2000000));
+    rl_j_thread_join(e, t, 0);
+    spin_flag = 0;
+    rl_j_ref s = new_thread(e, body_spin_then_set);
+    rl_j_thread_start(e, s);
+    rl_j_thread_yield(e);
+    rl_j_ref u = new_thread(e, body_set_flag);
+    rl_j_thread_start(e, u);
+    rl_j_thread_join(e, s, 0);
+    rl_j_thread_join(e, u, 0);
+    CHECK_EQ(spin_flag, 2);
+    CHECK_EQ(rl_j_thread_count(), 1);
+}
+
 static uint64_t woke_a, woke_b;
 
 static void body_sleep30(rl_j_env *e, rl_j_ref self)

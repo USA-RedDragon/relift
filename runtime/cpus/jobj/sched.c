@@ -3,7 +3,9 @@
  * @brief The deterministic scheduler (jobj.sched=deterministic): every Java thread is a fiber (core/fiber.h) of the
  * host thread that called rl_j_init, whose own stack is the main thread's fiber. Exactly one runs. It gives the
  * processor up only at a safepoint (after JOBJ_DET_SLICE of them, or at once when a thread of higher priority is
- * runnable), when it blocks (a monitor, wait, sleep, join), yields, starts a thread or ends. The next is the runnable
+ * runnable), when it blocks (a monitor, wait, sleep, join), yields, starts a thread or ends. Whenever another thread
+ * is runnable the running thread's poll is set (when the other becomes runnable, and when a thread is switched in
+ * with others waiting), so lifted code that spins on a field reaches its safepoints and gives the processor up. The next is the runnable
  * thread of highest priority, oldest first; a thread rl_j_suspend_all holds is passed over.
  *
  * The clock is virtual (jobj_g.vnow, nanoseconds from jobj.epoch_ms): it moves only when no thread can run, to the
@@ -47,6 +49,9 @@ static void make_runnable(rl_j_env *e)
     p->runnable = true;
     p->deadline = 0;
     p->qseq = jobj_g.det_seq++;
+    rl_j_env *cur = jobj_g.det_cur;
+    if (cur && cur != e)
+        __atomic_store_n(&cur->poll, 1u, __ATOMIC_SEQ_CST);
 }
 
 static rl_j_env *pick(void)
@@ -130,6 +135,8 @@ static void run_next(rl_j_env *self)
         if (n) {
             n->priv->runnable = false;
             n->priv->slice = 0;
+            if (pick())
+                __atomic_store_n(&n->poll, 1u, __ATOMIC_SEQ_CST);
             if (n == self)
                 return;
             jobj_g.det_cur = n;
