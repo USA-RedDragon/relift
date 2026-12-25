@@ -2,6 +2,7 @@
 //! and profile.
 
 mod a32;
+mod a32_v3;
 mod a32_v5te;
 mod a32_v6k;
 mod t16;
@@ -17,5 +18,6 @@ pub(crate) fn template(enc: Encoding, profile: Profile) -> Option<GenFn> {
         Profile::V4t => a32::template(enc).or_else(|| t16::template(enc)),
         Profile::V5te => a32_v5te::template(enc).or_else(|| t16_v5te::template(enc)),
         Profile::V6k => a32_v6k::template(enc).or_else(|| t16_v6k::template(enc)),
+        Profile::V3 => a32_v3::template(enc),
     }
 }

@@ -1,6 +1,7 @@
 # cpus/arm32
 
-The 32-bit Arm frontend, ARM and Thumb states, in three profiles: ARMv4T
+The 32-bit Arm frontend, ARM and Thumb states, in four profiles: ARMv3 (the
+ARM60 of the 3DO, 32-bit configuration, ARM state only), ARMv4T
 (the ARM7TDMI of the Game Boy Advance and the NDS ARM7), ARMv5TE (the
 ARM946E-S of the NDS ARM9) and ARMv6K (the ARM11 MPCore of the Nintendo 3DS:
 ARM, Thumb-1 and the VFP11's VFPv2): a decoder and a lifter to `relift-ir`
@@ -24,7 +25,11 @@ State: the Game Boy Advance guest links the ARMv4T profile and the NDS
 guest both ARMv4T and ARMv5TE; the ARMv5TE profile is checked against
 qemu-arm (`-cpu arm946`). The ARMv6K profile is checked against qemu-arm
 (`-cpu arm11mpcore`) by `tests/qemu/v6k.py`, seeded per encoding, with a
-negative control (`--negative`); no guest links it yet. Its runtime hooks
+negative control (`--negative`); no guest links it yet. The ARMv3 profile
+is checked against the ARMv4T one (`tests/v3.rs`: the encodings it lacks
+are undefined, every shared form lifts to the same IR but for the
+multiply cycles and the CPSR restores) and on the IR interpreter; no guest
+links it yet and no ARM60 oracle checks it. Its runtime hooks
 are intrinsics: `arm.excl_load`, `arm.excl_store` and `arm.clrex` (the
 exclusive monitor), `arm.yield`, `arm.wfe`, `arm.wfi` and `arm.sev` (with a
 sync point), and `arm.cp_write64` and `arm.cp_read64` (MCRR and MRRC, with a

@@ -1,12 +1,14 @@
-# ARMv4T, ARMv5TE and ARMv6K lifting templates from Sail
+# ARMv3, ARMv4T, ARMv5TE and ARMv6K lifting templates from Sail
 
 `src/decode/generated.rs` (the decode tables of every profile, one
 `Encoding` for all) and `src/lift/generated/a32.rs` and `t16.rs` (ARMv4T),
-`a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE) and `a32_v6k.rs` and `t16_v6k.rs`
-(ARMv6K), one Rust function per
+`a32_v5te.rs` and `t16_v5te.rs` (ARMv5TE), `a32_v6k.rs` and `t16_v6k.rs`
+(ARMv6K) and `a32_v3.rs` (ARMv3, which has no Thumb state), one Rust
+function per
 encoding, are generated from the AArch32 part of the Sail model of the Arm
 architecture (sail-arm, BSD-3-Clause-Clear, see `NOTICE-sail-arm`) plus the
-profile's overlay, `armv4t.sail`, `armv5te.sail` or `armv6k.sail`, by the
+profile's overlay, `armv4t.sail`, `armv5te.sail`, `armv6k.sail` or
+`armv3.sail`, by the
 `relift-cpu-arm32-gen` crate in this folder. Neither the generator nor the
 Sail sources are needed to build; `generated/mod.rs` and `decode/mod.rs` are
 hand-written.
@@ -72,6 +74,22 @@ as the 3DS runs); LDM, STM, LDRD, STRD and SWP keep the low address bits
 ignored. The hints (NOP, YIELD, WFE, WFI, SEV) stay in the MSR immediate
 encoding, which tests the hint field at lift time: separate hint clauses
 ahead of it would make its template split on too many bits.
+
+`armv3.sail` is a delta overlay on `armv4t.sail` for the ARM60 in its
+32-bit configuration (the 26-bit modes are out of scope), its changes
+marked "v3:". `$relift profile v3` makes the generator read only the A32
+groups: there is no T16 table and no unconditional group (condition 1111
+is never, as on ARMv4T). The encodings are ARMv4T's without BX, the
+halfword and signed byte transfers and the long multiplies; the
+coprocessor encodings stay undefined. MUL and MLA take the ARM6 Booth
+cycles, 1S + mI with m from the multiplier (1 for 0 and 1, m for
+2^(2m-3) to 2^(2m-1)-1, 16 from 2^29), from the ARM6-family datasheets.
+There is no Thumb bit: a CPSR restore leaves the CPU in ARM state. There is
+no system mode; the datasheets call every unlisted mode value (11111 among
+them) an unrecoverable state, which lifted code does not model: it keeps
+the ARMv4T run-time mode rules. The other rules (R15 reads, the LDM and STM
+edge cases, unaligned loads, SWP) are the ARM7TDMI's of `armv4t.sail` and
+are not measured on an ARM60.
 
 The functions in `src/cut.rs` are written by hand: register access in the
 current mode and the user bank, the PSRs (the mode is a run-time value; a

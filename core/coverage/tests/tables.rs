@@ -82,7 +82,7 @@ fn each_section_fills_by_its_own_measured_share() {
             }
         }
     }
-    assert_eq!(census.len(), 21, "control: census rows were not all read");
+    assert_eq!(census.len(), 22, "control: census rows were not all read");
     let mut seen = std::collections::BTreeSet::new();
     for (id, list) in &areas {
         let svg = std::fs::read_to_string(root.join(format!("assets/coverage/{id}.svg"))).unwrap();

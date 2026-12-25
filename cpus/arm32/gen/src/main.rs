@@ -1,5 +1,5 @@
 //! `relift-cpu-arm32-gen`: generates the decode tables and lifting
-//! templates of the ARMv4T, ARMv5TE and ARMv6K profiles from sail-arm's
+//! templates of the ARMv3, ARMv4T, ARMv5TE and ARMv6K profiles from sail-arm's
 //! AArch32 model plus one overlay per profile, with the shared Sail frontend
 //! (`relift-sail`).
 //!
@@ -172,13 +172,14 @@ fn load(lib: &str, src: &str, overlay: &str) -> Result<(Model, Vec<Enc>), String
             profile = rest.trim().to_string();
         }
     }
-    let v5 = profile != "v4t";
+    let v5 = !matches!(profile.as_str(), "v4t" | "v3");
+    let a32_only = profile == "v3";
     PROFILE.with(|p| *p.borrow_mut() = profile);
     let mut encs = Vec::new();
     let mut seen = HashSet::new();
     let mut table = BTreeMap::new();
     for &(group, _, thumb) in GROUPS {
-        if group == UNCONDITIONAL && !v5 {
+        if (group == UNCONDITIONAL && !v5) || (thumb && a32_only) {
             table.insert(group, Vec::new());
             continue;
         }
@@ -387,7 +388,7 @@ fn write_table(overlays: &[&str], profiles: &[Loaded]) -> String {
         let pre = prefix(&p.profile);
         for &(group, rust, _) in GROUPS {
             let cls = &p.table[group];
-            if group == UNCONDITIONAL && cls.is_empty() {
+            if cls.is_empty() {
                 continue;
             }
             let _ = writeln!(

@@ -1,6 +1,6 @@
 //! Decoding: the A32 and Thumb clause tables of sail-arm and an overlay per
 //! profile (ARMv4T `armv4t.sail`, ARMv5TE `armv5te.sail`, ARMv6K
-//! `armv6k.sail`), in the Sail
+//! `armv6k.sail`, ARMv3 `armv3.sail`), in the Sail
 //! decoder's order, generated into `decode/generated.rs`.
 //! A word goes to the first clause whose fixed bits match; a clause outside
 //! the profile (or no clause) makes it undefined. The condition field of an
@@ -20,6 +20,9 @@ pub enum Profile {
     V5te,
     /// ARMv6K: the ARM11 MPCore of the Nintendo 3DS.
     V6k,
+    /// ARMv3: the ARM60 of the 3DO, in its 32-bit configuration (A32 only,
+    /// no Thumb state).
+    V3,
 }
 
 type Table = &'static [(u32, u32, Option<Encoding>, &'static str)];
@@ -74,11 +77,24 @@ static V6K: Groups = Groups {
     forms: generated::V6K_FORMS,
 };
 
+static V3: Groups = Groups {
+    data_pro_misc: generated::V3_A32_DATAPROMISC,
+    load_store_imm_lit: generated::V3_A32_LOADSTOREIMMLIT,
+    load_store_reg: generated::V3_A32_LOADSTOREREG,
+    media: generated::V3_A32_MEDIA,
+    branch_block: generated::V3_A32_BRANCHBLOCK,
+    sys_asimd_fp: generated::V3_A32_SYSASIMDFP,
+    unconditional: None,
+    t16: &[],
+    forms: generated::V3_FORMS,
+};
+
 fn groups(p: Profile) -> &'static Groups {
     match p {
         Profile::V4t => &V4T,
         Profile::V5te => &V5TE,
         Profile::V6k => &V6K,
+        Profile::V3 => &V3,
     }
 }
 

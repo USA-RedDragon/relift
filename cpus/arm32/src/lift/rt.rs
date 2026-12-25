@@ -133,6 +133,8 @@ pub struct St {
     v5: bool,
     /// The CPU has the ARMv6 rules (the GE and E bits).
     v6: bool,
+    /// The CPU has a Thumb state (not ARMv3, where PSR bit 5 is reserved).
+    t_bit: bool,
     /// The FPSCR vector mode the instruction is lifted for.
     vec: VecMode,
     /// The instruction depends on the vector mode.
@@ -158,6 +160,7 @@ impl St {
             sync: false,
             v5: matches!(profile, Profile::V5te | Profile::V6k),
             v6: profile == Profile::V6k,
+            t_bit: profile != Profile::V3,
             vec: VecMode::SCALAR,
             vec_used: false,
             vec_bad: false,
@@ -440,7 +443,7 @@ impl St {
     }
 
     /// CPSR := SPSR in a mode with an SPSR (keeping the Thumb bit set when
-    /// `keep_t`); nothing in user and system mode.
+    /// `keep_t`); nothing in user and system mode. ARMv3 stays in ARM state.
     pub fn restore_cpsr(&mut self, b: &mut Builder, keep_t: bool, g: Option<Value>) {
         let has = self.has_spsr(b);
         let gg = Self::and_guard(b, has, g);
@@ -448,10 +451,10 @@ impl St {
         self.set_flags_from(b, sp, Some(gg));
         self.set_psr_bit(b, regs::I, sp, 7, Some(gg));
         self.set_psr_bit(b, regs::F, sp, 6, Some(gg));
-        if keep_t {
+        if self.t_bit && keep_t {
             let one = b.konst(Width::W1, 1);
             self.set(b, regs::T, one, Some(gg));
-        } else {
+        } else if self.t_bit {
             self.set_psr_bit(b, regs::T, sp, 5, Some(gg));
         }
         let k = b.konst(Width::W32, 0x0fff_ff00);
