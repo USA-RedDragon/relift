@@ -1,0 +1,29 @@
+[package]
+name = "relift-cpu-f8-asm"
+description = "Our own MIT assembler for the Fairchild F8 (3850): every data sheet mnemonic, labels, constants, expressions and data directives, for test cartridges and firmware; its encodings are checked against the lifter's Sail-generated templates"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cache = { workspace = true }
+
+[dev-dependencies]
+relift-cpu-f8 = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "relift-f8asm"
+path = "src/bin/relift-f8asm.rs"
+test = false

@@ -82,6 +82,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-tlcs900h",
     "relift-cpu-mcs48",
     "relift-cpu-f8",
+    "relift-cpu-f8-asm",
     "relift-cpu-v810",
     "relift-cpu-s1c88",
     "relift-cpu-m68k",
@@ -2755,6 +2756,13 @@ const CHARTERS: &[Charter] = &[
         why: "the TLCS-900/H template generator over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
         normal: &["relift-cpu-tlcs900h", "relift-sail"],
         dev: NONE,
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-f8-asm",
+        why: "our own F8 assembler for test cartridges and firmware, run by hand or by tests; its encodings are checked against the lifter's templates",
+        normal: &["relift-cache"],
+        dev: &["relift-cpu-f8", "relift-ir"],
         build: NONE,
     },
     Charter {

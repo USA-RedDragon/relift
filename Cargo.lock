@@ -2487,6 +2487,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-f8-asm"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-f8",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-cpu-f8-gen"
 version = "0.0.0"
 dependencies = [
