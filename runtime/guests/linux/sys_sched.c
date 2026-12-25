@@ -110,6 +110,7 @@ static void reset_for_fork(lx_px *px)
 
 void lx_px_fork_child(void)
 {
+    lx_uts_fork_child();
     lx_px *px = lx_px_of(lx_cur());
     px->robust_head = 0;
     px->host = hsched_self();

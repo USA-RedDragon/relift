@@ -132,18 +132,22 @@ static int64_t sys_sched_yield(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return 0;
 }
 
+void lx_uname_fill(l_utsname *u)
+{
+    memset(u, 0, sizeof *u);
+    strcpy(u->sysname, "Linux");
+    strcpy(u->release, "6.1.0-relift");
+    strcpy(u->version, "#1 SMP relift");
+    strcpy(u->machine, lx_arch_platform);
+    lx_uts_names(u->nodename, u->domainname);
+}
+
 static int64_t sys_uname(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
     (void)c;
     (void)mem;
     l_utsname u;
-    memset(&u, 0, sizeof u);
-    strcpy(u.sysname, "Linux");
-    hio_nodename(u.nodename, sizeof u.nodename);
-    strcpy(u.release, "6.1.0-relift");
-    strcpy(u.version, "#1 SMP relift");
-    strcpy(u.machine, lx_arch_platform);
-    strcpy(u.domainname, "(none)");
+    lx_uname_fill(&u);
     return lx_put(a[0], &u, sizeof u) ? 0 : -L_EFAULT;
 }
 

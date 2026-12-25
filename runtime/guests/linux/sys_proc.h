@@ -39,6 +39,18 @@ enum rl_linux_nr_proc {
     NR_sched_getattr = 275,
     /** @brief nice(2) of i386: no asm-generic number, relift's own id. */
     NR_nice = 1001,
+    NR_iopl = 1002,
+    NR_ioperm = 1003,
+    NR_sethostname = 161,
+    NR_setdomainname = 162,
+    NR_vhangup = 58,
+    NR_acct = 89,
+    NR_reboot = 142,
+    NR_syslog = 116,
+    NR_init_module = 105,
+    NR_finit_module = 273,
+    NR_delete_module = 106,
+    NR_kexec_load = 104,
 };
 
 /** @brief x86-64 numbers (syscall_64.tbl) of the calls sys_*.c handle. */
@@ -60,6 +72,18 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_sethostname = 170,
+    X64_setdomainname = 171,
+    X64_vhangup = 153,
+    X64_acct = 163,
+    X64_reboot = 169,
+    X64_syslog = 103,
+    X64_init_module = 175,
+    X64_finit_module = 313,
+    X64_delete_module = 176,
+    X64_kexec_load = 246,
+    X64_iopl = 172,
+    X64_ioperm = 173,
     X64_rt_sigqueueinfo = 129,
     X64_rt_tgsigqueueinfo = 297,
     X64_pidfd_send_signal = 424,
@@ -109,6 +133,20 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_sethostname = 74,
+    I386_setdomainname = 121,
+    I386_vhangup = 111,
+    I386_acct = 51,
+    I386_reboot = 88,
+    I386_syslog = 103,
+    I386_init_module = 128,
+    I386_finit_module = 350,
+    I386_delete_module = 129,
+    I386_kexec_load = 283,
+    I386_iopl = 110,
+    I386_ioperm = 101,
+    I386_olduname = 109,
+    I386_oldolduname = 59,
     I386_signal = 48,
     I386_sigaction = 67,
     I386_sgetmask = 68,
@@ -208,6 +246,14 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_priv.c by id, or NULL. */
+lx_px_fn *lx_priv_call(uint32_t nr);
+/** @brief The i386 olduname (65-byte fields) or oldolduname (9-byte fields): the first five uname fields into buf. */
+int64_t lx_i386_olduname(uint64_t buf, bool oldold);
+/** @brief The node and domain names uname reports: the guest's own once it set them, else the host's node name and "(none)". */
+void lx_uts_names(char nodename[65], char domainname[65]);
+/** @brief In a forked child: the names' lock is free. */
+void lx_uts_fork_child(void);
 /** @brief The handlers of sys_sig.c by id, or NULL. */
 lx_px_fn *lx_sig_call(uint32_t nr);
 /** @brief The i386 calls on the old 32-bit signal set (signal, sigaction, sgetmask, ssetmask, sigsuspend, sigpending, sigprocmask), by i386 number. */

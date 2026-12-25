@@ -185,3 +185,20 @@ TEST(i386_queued_signal_numbers_take_the_32_bit_siginfo)
     CHECK_EQ(sg_sys(c, I386_pidfd_send_signal, 99, L_SIGUSR1, 0), -L_EBADF);
     lx_cur()->blocked = 0;
 }
+
+TEST(i386_olduname_and_oldolduname_fill_five_fields_of_65_and_9_bytes)
+{
+    rl_ctx *c = sg_boot();
+    CHECK(c != NULL);
+    memset(rl_mem_base() + GM, 0x55, 6 * 65);
+    CHECK_EQ(sg_sys(c, I386_olduname, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sg_sys(c, I386_olduname, GM, 0, 0), 0);
+    const char *b = (const char *)rl_mem_base() + GM;
+    CHECK(strcmp(b, "Linux") == 0 && strcmp(b + 130, "6.1.0-relift") == 0 && strcmp(b + 260, "i686") == 0);
+    CHECK_EQ((uint8_t)b[325], 0x55);
+    memset(rl_mem_base() + GM, 0x55, 6 * 65);
+    CHECK_EQ(sg_sys(c, I386_oldolduname, 0, 0, 0), -L_EFAULT);
+    CHECK_EQ(sg_sys(c, I386_oldolduname, GM, 0, 0), 0);
+    CHECK(strcmp(b, "Linux") == 0 && strcmp(b + 18, "6.1.0-re") == 0 && strcmp(b + 36, "i686") == 0);
+    CHECK_EQ((uint8_t)b[45], 0x55);
+}

@@ -976,6 +976,20 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_nice: id = NR_nice; break;
     case I386_waitid: id = NR_waitid; break;
     case I386_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case I386_sethostname: id = NR_sethostname; break;
+    case I386_setdomainname: id = NR_setdomainname; break;
+    case I386_vhangup: id = NR_vhangup; break;
+    case I386_acct: id = NR_acct; break;
+    case I386_reboot: id = NR_reboot; break;
+    case I386_syslog: id = NR_syslog; break;
+    case I386_init_module: id = NR_init_module; break;
+    case I386_finit_module: id = NR_finit_module; break;
+    case I386_delete_module: id = NR_delete_module; break;
+    case I386_kexec_load: id = NR_kexec_load; break;
+    case I386_iopl: id = NR_iopl; break;
+    case I386_ioperm: id = NR_ioperm; break;
+    case I386_olduname: return lx_i386_olduname((uint32_t)a[0], false);
+    case I386_oldolduname: return lx_i386_olduname((uint32_t)a[0], true);
     case I386_rt_tgsigqueueinfo: id = NR_rt_tgsigqueueinfo; break;
     case I386_pidfd_send_signal: id = NR_pidfd_send_signal; break;
     case I386_signal:

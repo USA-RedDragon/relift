@@ -448,6 +448,8 @@ uint64_t lx_signal_pending_set(void);
 void lx_signal_set_blocked(uint64_t set);
 /** @brief The guest thread with thread id tid, or NULL. */
 lx_thread *lx_signal_find_thread(int32_t tid);
+/** @brief The uname fields the program sees: Linux, relift's release and version, the guest's machine, and its node and domain names. */
+void lx_uname_fill(l_utsname *u);
 /** @brief In a forked child: the process's queued signals are not inherited. */
 void lx_signal_fork_child(void);
 /** @brief Sets the signals' initial state. */
