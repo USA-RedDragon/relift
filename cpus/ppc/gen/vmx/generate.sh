@@ -2,10 +2,10 @@
 # Rebuild from the pinned C ABI. Run at the repository root.
 set -euo pipefail
 if [[ $# != 1 || -z $1 ]]; then
-    echo "usage: bash $0 CALIBRATION_TREE (see tools/ppc-recip-proof/README.md)" >&2
+    echo "usage: bash $0 CALIBRATION_TREE (see cpus/ppc/gen/vmx/README.md)" >&2
     exit 2
 fi
-here=tools/ppc-recip-proof
+here=cpus/ppc/gen/vmx
 export RELIFT_AUDIO=null
 scratch=$(realpath -e -- "${PPC_PROOF_SCRATCH:-${TMPDIR:-$PWD}}")
 work=$(mktemp -d "$scratch/vmx.XXXXXXXX")

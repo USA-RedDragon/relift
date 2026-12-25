@@ -2,7 +2,7 @@
 # Exercise the real generator from an export with no Git metadata or tables.
 set -euo pipefail
 oracle=$(realpath -e -- "${1:?provide the calibration tree}")
-here=tools/ppc-recip-proof
+here=cpus/ppc/gen/vmx
 scratch=$(realpath -e -- "${PPC_PROOF_SCRATCH:-${TMPDIR:-$PWD}}")
 work=$(mktemp -d "$scratch/vmx-test.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT

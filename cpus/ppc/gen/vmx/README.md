@@ -4,7 +4,7 @@ Normal builds use the committed Rust and C tables. To check their exact bytes
 from the repository root, without any external input or Git history, run:
 
 ```sh
-sha256sum -c tools/ppc-recip-proof/vmx.sha256
+sha256sum -c cpus/ppc/gen/vmx/vmx.sha256
 ```
 
 Regeneration requires a **separate calibration tree**. Supply the three files
@@ -18,8 +18,8 @@ From the repository root on Linux with Bash, GNU coreutils, diff, Clang and
 Python 3 (standard library, including `ctypes`):
 
 ```sh
-bash tools/ppc-recip-proof/test-generate.sh /path/to/calibration-tree
-bash tools/ppc-recip-proof/generate.sh /path/to/calibration-tree
+bash cpus/ppc/gen/vmx/test-generate.sh /path/to/calibration-tree
+bash cpus/ppc/gen/vmx/generate.sh /path/to/calibration-tree
 ```
 
 The test regenerates in scratch without Git metadata or preexisting tables

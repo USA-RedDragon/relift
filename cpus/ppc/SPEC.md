@@ -99,7 +99,7 @@ between the 750 and Xenon square-root data.
 
 ### VMX sampled functions, not coefficients
 
-The [VMX reproduction guide](../../tools/ppc-recip-proof/README.md) identifies
+The [VMX reproduction guide](gen/vmx/README.md) identifies
 the generator's pinned inputs and the two generated tables. The generator
 samples the prior compiled relift gate's numeric interface, not RPCS3 or
 Xenon hardware directly. The gate modeled Cell PPE estimates using RPCS3
