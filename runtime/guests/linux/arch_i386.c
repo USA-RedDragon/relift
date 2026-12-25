@@ -1195,6 +1195,21 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_vmsplice: id = NR_vmsplice; break;
     case I386_copy_file_range: id = NR_copy_file_range; break;
     case I386_epoll_pwait2: id = NR_epoll_pwait2; break;
+    case I386_io_setup: id = NR_io_setup; break;
+    case I386_io_destroy: id = NR_io_destroy; break;
+    case I386_io_getevents:
+        lx_ts32 = true;
+        id = NR_io_getevents;
+        break;
+    case I386_io_submit: id = NR_io_submit; break;
+    case I386_io_cancel: id = NR_io_cancel; break;
+    case I386_io_pgetevents:
+        lx_ts32 = true;
+        id = NR_io_pgetevents;
+        break;
+    case I386_io_pgetevents_time64: id = NR_io_pgetevents; break;
+    case I386_ioprio_set: id = NR_ioprio_set; break;
+    case I386_ioprio_get: id = NR_ioprio_get; break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

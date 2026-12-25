@@ -811,6 +811,14 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_vmsplice: id = NR_vmsplice; break;
     case X64_copy_file_range: id = NR_copy_file_range; break;
     case X64_epoll_pwait2: id = NR_epoll_pwait2; break;
+    case X64_io_setup: id = NR_io_setup; break;
+    case X64_io_destroy: id = NR_io_destroy; break;
+    case X64_io_getevents: id = NR_io_getevents; break;
+    case X64_io_submit: id = NR_io_submit; break;
+    case X64_io_cancel: id = NR_io_cancel; break;
+    case X64_io_pgetevents: id = NR_io_pgetevents; break;
+    case X64_ioprio_set: id = NR_ioprio_set; break;
+    case X64_ioprio_get: id = NR_ioprio_get; break;
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

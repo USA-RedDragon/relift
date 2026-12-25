@@ -13,6 +13,8 @@ syscalls-arm64	partial	287	RWF_NOSIGNAL on a pipe or socket still raises SIGPIPE
 syscalls-arm64	partial	437	O_PATH opens give EINVAL (the layer has no path-only descriptors); the RESOLVE_ flags are walked one component at a time by the layer, so a rename during the walk can race
 syscalls-arm64	partial	77	on macOS the bytes are read out of the input and put back through the process's own write end of that pipe: with no such end it gives EINVAL, and another writer of the input in that moment can interleave
 syscalls-arm64	partial	76 285	a file the program carries in its build (served from memory, not the host disk) cannot be either end: EBADF
+syscalls-arm64	partial	0 1 2 3 4 292	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)
+syscalls-arm64	partial	30 31	Linux and Android hosts set the host's priority (the guest's threads as the calling thread); other hosts keep one priority for the process and cannot see other processes (ESRCH)
 syscalls-i386	n/a	17 31 32 35 44 53 56 58 98 112 127 130 134 137 149 167 169 188 189 253 273	the kernel returns ENOSYS for this number at all times
 syscalls-i386	partial	77	every field on Linux and Android; macOS has no RUSAGE_THREAD (a thread gets its own CPU times, the other counts are the process's), and Windows counts no block I/O, messages, signals or context switches, so those fields are zero there
 syscalls-i386	partial	14 297	a Windows host has no named pipe, device, socket or whiteout nodes, so those are refused with EPERM as on a Linux file system without them; plain files are made on every host
@@ -41,4 +43,8 @@ syscalls-mips-n64	n/a	5152 5167 5170 5171 5173 5174 5175 5176 5177 5193 5206 523
 syscalls-riscv32	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-riscv64	n/a	18 42	the kernel returns ENOSYS for this number at all times
 syscalls-x86_64	partial	203	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
+syscalls-x86_64	partial	206 207 208 209 210 333	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)
+syscalls-x86_64	partial	251 252	Linux and Android hosts set the host's priority (the guest's threads as the calling thread); other hosts keep one priority for the process and cannot see other processes (ESRCH)
 syscalls-i386	partial	241	places the thread on the host on Linux, Android and Windows; macOS has no thread placement, so there the mask is kept and read back but not enforced
+syscalls-i386	partial	245 246 247 248 249 385 416	reads, writes and flushes complete when they are submitted, so io_cancel finds only waiting POLL requests; IOCB_FLAG_RESFD needs a host eventfd, which only Linux and Android hosts have (EINVAL elsewhere)
+syscalls-i386	partial	289 290	Linux and Android hosts set the host's priority (the guest's threads as the calling thread); other hosts keep one priority for the process and cannot see other processes (ESRCH)

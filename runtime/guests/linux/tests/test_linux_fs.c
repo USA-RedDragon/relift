@@ -716,4 +716,175 @@ TEST(epoll_pwait2_takes_a_timespec_and_both_waits_apply_their_signal_mask)
     memcpy(&still, at(M + 0x70), 8);
     CHECK(still & usr1);
 }
+static void put_iocb(uint64_t where, uint64_t data, uint16_t op, uint32_t fd, uint64_t buf, uint64_t n, int64_t off, uint32_t flags, uint32_t resfd)
+{
+    uint8_t b[64];
+    memset(b, 0, sizeof b);
+    memcpy(b, &data, 8);
+    memcpy(b + 16, &op, 2);
+    memcpy(b + 20, &fd, 4);
+    memcpy(b + 24, &buf, 8);
+    memcpy(b + 32, &n, 8);
+    memcpy(b + 40, &off, 8);
+    memcpy(b + 56, &flags, 4);
+    memcpy(b + 60, &resfd, 4);
+    memcpy(at(where), b, 64);
+}
+
+TEST(aio_contexts_run_reads_writes_and_flushes_with_the_kernels_errors)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), wo = gopen(c, "f", L_O_WRONLY);
+    const uint64_t CTX = M, CB = M + 0x40, LIST = M + 0xc0, EV = M + 0x100, BUF = M + 0x300, TS = M + 0x380;
+    uint64_t zero = 0;
+    memcpy(at(CTX), &zero, 8);
+    CHECK_EQ(S2(c, NR_io_setup, 0, CTX), -L_EINVAL);
+    uint64_t five = 5;
+    memcpy(at(CTX), &five, 8);
+    CHECK_EQ(S2(c, NR_io_setup, 4, CTX), -L_EINVAL);
+    memcpy(at(CTX), &zero, 8);
+    CHECK_EQ(S2(c, NR_io_setup, 4, CTX), 0);
+    uint64_t ctx;
+    memcpy(&ctx, at(CTX), 8);
+    CHECK(ctx != 0);
+    uint32_t magic;
+    memcpy(&magic, at(ctx + 16), 4);
+    CHECK_EQ(magic, 0xa10a10a1u);
+    put_iocb(CB, 42, 0, (uint32_t)f, BUF, 4, 3, 0, 0);
+    memcpy(at(LIST), &(uint64_t){ CB }, 8);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    int64_t ts[2] = { 1, 0 };
+    memcpy(at(TS), ts, 16);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, TS), 1);
+    uint64_t ev[4];
+    memcpy(ev, at(EV), 32);
+    CHECK_EQ(ev[0], 42);
+    CHECK_EQ(ev[1], CB);
+    CHECK_EQ(ev[2], 4);
+    CHECK(memcmp(at(BUF), "3456", 4) == 0);
+    ts[0] = 0;
+    ts[1] = 1000000;
+    memcpy(at(TS), ts, 16);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, TS), 0);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 5, 4, EV, TS), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, (uint64_t)-1, 4, EV, TS), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_io_getevents, 12345, 1, 4, EV, TS), -L_EINVAL);
+    put_iocb(CB, 1, 99, (uint32_t)f, BUF, 4, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EINVAL);
+    put_iocb(CB, 1, 0, 999, BUF, 4, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EBADF);
+    put_iocb(CB, 1, 0, (uint32_t)f, BUF, 4, 0, 0, 0);
+    at(CB + 48)[0] = 1;
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 0, LIST, 0), 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, (uint64_t)-1, LIST, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_io_submit, 12345, 1, LIST, 0), -L_EINVAL);
+    put_iocb(CB, 3, 2, (uint32_t)f, 0, 0, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, 0), 1);
+    memcpy(ev, at(EV), 32);
+    CHECK_EQ(ev[2], 0);
+    put_iocb(CB, 4, 0, (uint32_t)f, BUF, 4, 100, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, 0), 1);
+    memcpy(ev, at(EV), 32);
+    CHECK_EQ(ev[2], 0);
+    put_iocb(CB, 5, 0, (uint32_t)wo, BUF, 4, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_io_cancel, ctx, CB, EV, 0), -L_EINVAL);
+    put_iov(M + 0x400, BUF, 2, BUF + 8, 2);
+    put_iocb(CB, 6, 7, (uint32_t)f, M + 0x400, 2, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, 0), 1);
+    memcpy(ev, at(EV), 32);
+    CHECK_EQ(ev[2], 4);
+    put_iocb(CB, 7, 6, (uint32_t)f, 0, 0, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EINVAL);
+    for (int i = 0; i < 5; i++) {
+        put_iocb(M + 0x500 + 64 * (uint64_t)i, 10 + (uint64_t)i, 0, (uint32_t)f, BUF, 1, 0, 0, 0);
+        uint64_t p = M + 0x500 + 64 * (uint64_t)i;
+        memcpy(at(LIST + 8 * (uint64_t)i), &p, 8);
+    }
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 5, LIST, 0), 5);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 0, 8, EV, 0), 5);
+    CHECK_EQ(S1(c, NR_io_destroy, ctx), 0);
+    CHECK_EQ(S1(c, NR_io_destroy, ctx), -L_EINVAL);
+    CHECK_EQ(sys6(c, NR_io_pgetevents, ctx, 1, 4, EV, TS, 0), -L_EINVAL);
+}
+
+TEST(aio_resfd_poll_requests_and_cancel)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR);
+    const uint64_t CTX = M, CB = M + 0x40, LIST = M + 0xc0, EV = M + 0x100, TS = M + 0x380;
+    memcpy(at(CTX), &(uint64_t){ 0 }, 8);
+    CHECK_EQ(S2(c, NR_io_setup, 4, CTX), 0);
+    uint64_t ctx;
+    memcpy(&ctx, at(CTX), 8);
+    memcpy(at(LIST), &(uint64_t){ CB }, 8);
+    int64_t efd = S2(c, NR_eventfd2, 0, 0);
+#if defined(__linux__)
+    CHECK(efd >= 3);
+    put_iocb(CB, 8, 1, (uint32_t)f, str(M + 0x600, "AB"), 2, 8, 1, (uint32_t)efd);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    CHECK_EQ(sys(c, NR_read, efd, M + 0x700, 8, 0, 0), 8);
+    CHECK_EQ(at(M + 0x700)[0], 1);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, 0), 1);
+    uint64_t ev[4];
+    memcpy(ev, at(EV), 32);
+    CHECK_EQ(ev[2], 2);
+#else
+    CHECK_EQ(efd, -L_ENOSYS);
+#endif
+    put_iocb(CB, 9, 1, (uint32_t)f, M + 0x600, 2, 0, 1, (uint32_t)f);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EINVAL);
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    put_iocb(CB, 7, 5, (uint32_t)p[0], 1, 0, 0, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    int64_t ts[2] = { 0, 1000000 };
+    memcpy(at(TS), ts, 16);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, TS), 0);
+    CHECK_EQ(sys(c, NR_write, p[1], str(M + 0x600, "z"), 1, 0, 0), 1);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, TS), 1);
+    uint64_t pe[4];
+    memcpy(pe, at(EV), 32);
+    CHECK_EQ(pe[0], 7);
+    CHECK_EQ(pe[2], 65);
+    CHECK_EQ(sys(c, NR_read, p[0], M + 0x700, 1, 0, 0), 1);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), 1);
+    CHECK_EQ(S4(c, NR_io_cancel, ctx, CB, EV, 0), -L_EINPROGRESS);
+    CHECK_EQ(sys(c, NR_io_getevents, ctx, 1, 4, EV, TS), 1);
+    memcpy(pe, at(EV), 32);
+    CHECK_EQ(pe[0], 7);
+    CHECK_EQ(pe[2], 0);
+    put_iocb(CB, 7, 5, (uint32_t)p[0], 1, 0, 1, 0, 0);
+    CHECK_EQ(S4(c, NR_io_submit, ctx, 1, LIST, 0), -L_EINVAL);
+    CHECK_EQ(S1(c, NR_io_destroy, ctx), 0);
+}
+
+TEST(ioprio_get_and_set_follow_the_kernel)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    CHECK_EQ(S2(c, NR_ioprio_get, 9, 0), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_ioprio_get, 1, 999999), -L_ESRCH);
+    CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, (2 << 13) | 4, 0), 0);
+    CHECK_EQ(S2(c, NR_ioprio_get, 1, 0), (2 << 13) | 4);
+    if (getuid() != 0)
+        CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 1 << 13, 0), -L_EPERM);
+    CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 5 << 13, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 3 << 13, 0), 0);
+    CHECK_EQ(S2(c, NR_ioprio_get, 1, 0), 3 << 13);
+    CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 0, 0), 0);
+    CHECK_EQ(S2(c, NR_ioprio_get, 1, 0), 0);
+    CHECK_EQ(S4(c, NR_ioprio_set, 1, 0, 3, 0), -L_EINVAL);
+}
 #endif

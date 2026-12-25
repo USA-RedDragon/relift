@@ -71,4 +71,14 @@ int64_t hio_fd_path(int fd, char *buf, size_t cap);
 /** @brief tee(2) between pipe host descriptors in and out after the caller's checks and waits: bytes copied, which stay in the input, or -errno. in_writer is a host descriptor of the input pipe's write end the process holds, or -1; a host that cannot read a pipe without taking the bytes needs it to put them back. */
 int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags);
 
+/** @brief Whether host descriptor fd is an eventfd the runtime made (a Linux or Android eventfd; other hosts have none, so false). */
+bool hio_is_eventfd(int fd);
+
+/**
+ * @brief ioprio_get (set false) or ioprio_set (set true) on the host for
+ * the Linux IOPRIO_WHO_ which and who, value v for a set: the priority, 0,
+ * or -errno; -ENOSYS on a host without I/O priorities.
+ */
+int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v);
+
 #endif

@@ -1352,6 +1352,9 @@ static int64_t sys_epoll_pwait2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
+    lx_sys_fn *aio = lx_sys_aio_call(nr);
+    if (aio)
+        return aio;
     switch (nr) {
     case NR_epoll_pwait2: return sys_epoll_pwait2;
     case NR_splice: return sys_splice;

@@ -169,6 +169,23 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
     return r < 0 ? fail() : r;
 }
 
+bool hio_is_eventfd(int fd)
+{
+    char link[64], target[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(link, target, sizeof target - 1);
+    if (n < 0)
+        return false;
+    target[n] = 0;
+    return strcmp(target, "anon_inode:[eventfd]") == 0;
+}
+
+int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
+{
+    long r = set ? syscall(SYS_ioprio_set, which, who, v) : syscall(SYS_ioprio_get, which, who);
+    return r < 0 ? fail() : r;
+}
+
 int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
 {
     (void)in_writer;
@@ -411,6 +428,21 @@ int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
         put += (size_t)r;
     }
     return rc;
+}
+
+bool hio_is_eventfd(int fd)
+{
+    (void)fd;
+    return false;
+}
+
+int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
+{
+    (void)set;
+    (void)which;
+    (void)who;
+    (void)v;
+    return -L_ENOSYS;
 }
 
 int64_t hio_fd_path(int fd, char *buf, size_t cap)

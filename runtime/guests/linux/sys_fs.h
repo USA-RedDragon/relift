@@ -24,6 +24,14 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_io_setup = 0,
+    NR_io_destroy = 1,
+    NR_io_submit = 2,
+    NR_io_cancel = 3,
+    NR_io_getevents = 4,
+    NR_ioprio_set = 30,
+    NR_ioprio_get = 31,
+    NR_io_pgetevents = 292,
     NR_epoll_pwait2 = 441,
     NR_vmsplice = 75,
     NR_splice = 76,
@@ -49,6 +57,14 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_io_setup = 206,
+    X64_io_destroy = 207,
+    X64_io_getevents = 208,
+    X64_io_submit = 209,
+    X64_io_cancel = 210,
+    X64_ioprio_set = 251,
+    X64_ioprio_get = 252,
+    X64_io_pgetevents = 333,
     X64_epoll_pwait2 = 441,
     X64_splice = 275,
     X64_tee = 276,
@@ -112,6 +128,15 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_io_setup = 245,
+    I386_io_destroy = 246,
+    I386_io_getevents = 247,
+    I386_io_submit = 248,
+    I386_io_cancel = 249,
+    I386_ioprio_set = 289,
+    I386_ioprio_get = 290,
+    I386_io_pgetevents = 385,
+    I386_io_pgetevents_time64 = 416,
     I386_epoll_pwait2 = 441,
     I386_splice = 313,
     I386_tee = 315,
@@ -221,6 +246,9 @@ void lx_pipe_made(int r, int w);
  * delivered before -EINTR returns, as rt_sigsuspend does it.
  */
 int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+
+/** @brief The handler of an AIO or I/O priority call of sys_aio.c by its neutral id, or NULL. */
+lx_sys_fn *lx_sys_aio_call(uint32_t nr);
 
 /** @brief The handler of a file system call of sys_fs.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fs_call(uint32_t nr);

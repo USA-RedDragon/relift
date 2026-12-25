@@ -318,4 +318,19 @@ int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
     return hio_write(out, buf, got);
 }
 
+bool hio_is_eventfd(int fd)
+{
+    (void)fd;
+    return false;
+}
+
+int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
+{
+    (void)set;
+    (void)which;
+    (void)who;
+    (void)v;
+    return -L_ENOSYS;
+}
+
 #endif

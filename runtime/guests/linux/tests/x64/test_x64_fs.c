@@ -457,3 +457,21 @@ TEST(x64_epoll_pwait2_reads_packed_events_with_a_timespec)
     CHECK_EQ(rd64(M + 0x104), 55);
 #endif
 }
+
+TEST(x64_aio_and_ioprio_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    memset(at(M), 0, 8);
+    CHECK_EQ(S2(c, X64_io_setup, 2, M), 0);
+    uint64_t ctx = rd64(M);
+    CHECK(ctx != 0);
+    CHECK_EQ(S3(c, X64_io_submit, ctx, 0, M + 0x40), 0);
+    CHECK_EQ(sys(c, X64_io_getevents, ctx, 0, 1, M + 0x80, 0, 0), 0);
+    CHECK_EQ(S3(c, X64_io_cancel, ctx, M + 0x40, M + 0x80), -L_EINVAL);
+    CHECK_EQ(S1(c, X64_io_destroy, ctx), 0);
+    CHECK_EQ(sys(c, X64_io_pgetevents, ctx, 0, 1, M + 0x80, 0, 0), -L_EINVAL);
+    CHECK_EQ(S3(c, X64_ioprio_set, 1, 0, (2 << 13) | 3), 0);
+    CHECK_EQ(S2(c, X64_ioprio_get, 1, 0), (2 << 13) | 3);
+}

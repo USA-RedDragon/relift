@@ -424,3 +424,41 @@ TEST(i386_splice_tee_vmsplice_and_copy_file_range_take_64_bit_offsets_by_pointer
     memcpy(&in, at(M + 0x310), 8);
     CHECK_EQ(in, 10);
 }
+
+TEST(i386_aio_takes_32_bit_iocb_pointers_and_a_32_bit_timespec)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t f = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK_EQ(S3(c, I386_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    memset(at(M + 0x80), 0, 4);
+    CHECK_EQ(S2(c, I386_io_setup, 4, M + 0x80), 0);
+    uint32_t ctx;
+    memcpy(&ctx, at(M + 0x80), 4);
+    CHECK(ctx != 0);
+    uint8_t cb[64];
+    memset(cb, 0, sizeof cb);
+    uint64_t data = 9, buf = M + 0x300, n = 4;
+    int64_t off = 2;
+    uint32_t fd = (uint32_t)f;
+    memcpy(cb, &data, 8);
+    memcpy(cb + 20, &fd, 4);
+    memcpy(cb + 24, &buf, 8);
+    memcpy(cb + 32, &n, 8);
+    memcpy(cb + 40, &off, 8);
+    memcpy(at(M + 0x100), cb, 64);
+    uint32_t list = M + 0x100;
+    memcpy(at(M + 0x180), &list, 4);
+    CHECK_EQ(S3(c, I386_io_submit, ctx, 1, M + 0x180), 1);
+    uint32_t ts[2] = { 1, 0 };
+    memcpy(at(M + 0x1c0), ts, 8);
+    CHECK_EQ(S5(c, I386_io_getevents, ctx, 1, 4, M + 0x200, M + 0x1c0), 1);
+    uint64_t ev[4];
+    memcpy(ev, at(M + 0x200), 32);
+    CHECK_EQ(ev[0], 9);
+    CHECK_EQ(ev[2], 4);
+    CHECK(memcmp(at(M + 0x300), "2345", 4) == 0);
+    CHECK_EQ(S2(c, I386_ioprio_get, 9, 0), -L_EINVAL);
+    CHECK_EQ(S1(c, I386_io_destroy, ctx), 0);
+}
