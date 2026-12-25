@@ -193,6 +193,7 @@ ATARI_CHIPS_INC := $(CORE_INC) -Ichips/atari
 A8_INC := $(CORE_INC) -Iguests/a8 -Ichips/atari -Icpus/mos6502/include -Icpus/mos6502
 PC98_INC := $(CORE_INC) -Iguests/pc98
 FLOPPY_CHIPS_INC := $(CORE_INC) -Ichips/floppy -Ichips/wd -Ichips/upd765
+ACIA_CHIPS_INC := $(CORE_INC) -Ichips/acia6850
 CIA_CHIPS_INC := $(CORE_INC) -Ichips/cia
 GCR1541_CHIPS_INC := $(CORE_INC) -Ichips/floppy -Ichips/gcr1541
 SID_CHIPS_INC := $(CORE_INC) -Ichips/sid
@@ -254,6 +255,7 @@ ATARI_CHIPS_SRCS := $(wildcard chips/atari/*.c)
 A8_SRCS := $(wildcard guests/a8/*.c)
 PC98_SRCS := $(wildcard guests/pc98/*.c)
 FLOPPY_CHIPS_SRCS := $(wildcard chips/floppy/*.c chips/wd/*.c chips/upd765/*.c)
+ACIA_CHIPS_SRCS := $(wildcard chips/acia6850/*.c)
 CIA_CHIPS_SRCS := $(wildcard chips/cia/*.c)
 GCR1541_CHIPS_SRCS := $(wildcard chips/gcr1541/*.c)
 SID_CHIPS_SRCS := $(wildcard chips/sid/*.c)
@@ -289,6 +291,7 @@ ATARI_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/atari/*.h)
 A8_HDRS := $(CORE_HDRS) $(wildcard guests/a8/*.h) $(wildcard chips/atari/*.h) $(MOS6502_HDRS)
 PC98_HDRS := $(CORE_HDRS) $(wildcard guests/pc98/*.h)
 FLOPPY_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/floppy/*.h chips/wd/*.h chips/upd765/*.h)
+ACIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/acia6850/*.h)
 CIA_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/cia/*.h)
 GCR1541_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/floppy/*.h chips/gcr1541/*.h)
 SID_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/sid/*.h)
@@ -426,6 +429,7 @@ ATARI_CHIPS_TEST_SRCS := $(wildcard chips/atari/tests/*.c)
 A8_TEST_SRCS := $(wildcard guests/a8/tests/*.c)
 PC98_TEST_SRCS := $(wildcard guests/pc98/tests/*.c)
 FLOPPY_CHIPS_TEST_SRCS := $(wildcard chips/floppy/tests/*.c chips/wd/tests/*.c chips/upd765/tests/*.c)
+ACIA_CHIPS_TEST_SRCS := $(wildcard chips/acia6850/tests/*.c)
 CIA_CHIPS_TEST_SRCS := $(wildcard chips/cia/tests/*.c)
 GCR1541_CHIPS_TEST_SRCS := $(wildcard chips/gcr1541/tests/*.c)
 SID_CHIPS_TEST_SRCS := $(wildcard chips/sid/tests/*.c)
@@ -515,6 +519,7 @@ ATARI_CHIPS_OBJS := $(call obj,$(ATARI_CHIPS_SRCS))
 A8_OBJS := $(call obj,$(A8_SRCS))
 PC98_OBJS := $(call obj,$(PC98_SRCS))
 FLOPPY_CHIPS_OBJS := $(call obj,$(FLOPPY_CHIPS_SRCS))
+ACIA_CHIPS_OBJS := $(call obj,$(ACIA_CHIPS_SRCS))
 CIA_CHIPS_OBJS := $(call obj,$(CIA_CHIPS_SRCS))
 GCR1541_CHIPS_OBJS := $(call obj,$(GCR1541_CHIPS_SRCS))
 SID_CHIPS_OBJS := $(call obj,$(SID_CHIPS_SRCS))
@@ -629,6 +634,7 @@ ATARI_CHIPS_TEST_OBJS := $(call obj,$(ATARI_CHIPS_TEST_SRCS))
 A8_TEST_OBJS := $(call obj,$(A8_TEST_SRCS))
 PC98_TEST_OBJS := $(call obj,$(PC98_TEST_SRCS))
 FLOPPY_CHIPS_TEST_OBJS := $(call obj,$(FLOPPY_CHIPS_TEST_SRCS))
+ACIA_CHIPS_TEST_OBJS := $(call obj,$(ACIA_CHIPS_TEST_SRCS))
 CIA_CHIPS_TEST_OBJS := $(call obj,$(CIA_CHIPS_TEST_SRCS))
 GCR1541_CHIPS_TEST_OBJS := $(call obj,$(GCR1541_CHIPS_TEST_SRCS))
 SID_CHIPS_TEST_OBJS := $(call obj,$(SID_CHIPS_TEST_SRCS))
@@ -680,6 +686,7 @@ ATARI_CHIPS_LIB := $(BUILD)/librelift_chips_atari.a
 A8_LIB := $(BUILD)/librelift_a8.a
 PC98_LIB := $(BUILD)/librelift_pc98.a
 FLOPPY_CHIPS_LIB := $(BUILD)/librelift_chips_floppy.a
+ACIA_CHIPS_LIB := $(BUILD)/librelift_chips_acia6850.a
 CIA_CHIPS_LIB := $(BUILD)/librelift_chips_cia.a
 GCR1541_CHIPS_LIB := $(BUILD)/librelift_chips_gcr1541.a
 SID_CHIPS_LIB := $(BUILD)/librelift_chips_sid.a
@@ -752,6 +759,7 @@ ATARI_CHIPS_TESTS := $(BUILD)/atari_chips_tests
 A8_TESTS := $(BUILD)/a8_tests
 PC98_TESTS := $(BUILD)/pc98_tests
 FLOPPY_CHIPS_TESTS := $(BUILD)/floppy_chips_tests
+ACIA_CHIPS_TESTS := $(BUILD)/acia6850_tests
 CIA_CHIPS_TESTS := $(BUILD)/cia_chips_tests
 GCR1541_CHIPS_TESTS := $(BUILD)/gcr1541_chips_tests
 SID_CHIPS_TESTS := $(BUILD)/sid_chips_tests
@@ -828,6 +836,7 @@ TESTS += $(ATARI_CHIPS_TESTS)
 TESTS += $(A8_TESTS)
 TESTS += $(PC98_TESTS)
 TESTS += $(FLOPPY_CHIPS_TESTS)
+TESTS += $(ACIA_CHIPS_TESTS)
 TESTS += $(CIA_CHIPS_TESTS)
 TESTS += $(GCR1541_CHIPS_TESTS)
 TESTS += $(SID_CHIPS_TESTS)
@@ -890,6 +899,7 @@ all: $(ATARI_CHIPS_LIB)
 all: $(A8_LIB)
 all: $(PC98_LIB)
 all: $(FLOPPY_CHIPS_LIB)
+all: $(ACIA_CHIPS_LIB)
 all: $(CIA_CHIPS_LIB)
 all: $(GCR1541_CHIPS_LIB)
 all: $(SID_CHIPS_LIB)
@@ -922,6 +932,7 @@ libs: $(ATARI_CHIPS_LIB)
 libs: $(A8_LIB)
 libs: $(PC98_LIB)
 libs: $(FLOPPY_CHIPS_LIB)
+libs: $(ACIA_CHIPS_LIB)
 libs: $(CIA_CHIPS_LIB)
 libs: $(GCR1541_CHIPS_LIB)
 libs: $(SID_CHIPS_LIB)
@@ -1041,6 +1052,9 @@ $(filter-out $(BUILD)/obj/third_party/%,$(VECTREX_OBJS)): $(BUILD)/obj/%.o: %.c 
 $(FLOPPY_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(CFLAGS) -c $< -o $@
+$(ACIA_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ACIA_CHIPS_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ACIA_CHIPS_INC) $(CFLAGS) -c $< -o $@
 $(CIA_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(CIA_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CIA_CHIPS_INC) $(CFLAGS) -c $< -o $@
@@ -1142,6 +1156,9 @@ $(VECTREX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(VECTREX_HDRS) $(RUNNER_HDRS)
 $(FLOPPY_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(FLOPPY_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(FLOPPY_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+$(ACIA_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(ACIA_CHIPS_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(ACIA_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
 $(CIA_CHIPS_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(CIA_CHIPS_HDRS) $(RUNNER_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(CIA_CHIPS_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
@@ -1562,6 +1579,9 @@ $(CHANNELF_LIB): $(CHANNELF_OBJS)
 $(FLOPPY_CHIPS_LIB): $(FLOPPY_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
+$(ACIA_CHIPS_LIB): $(ACIA_CHIPS_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
 $(CIA_CHIPS_LIB): $(CIA_CHIPS_OBJS)
 $(GCR1541_CHIPS_LIB): $(GCR1541_CHIPS_OBJS)
 	@rm -f $@
@@ -1693,6 +1713,7 @@ $(SAMCOUPE_TESTS): $(SAMCOUPE_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SAMCOUPE_
 $(CHANNELF_TESTS): $(CHANNELF_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(F8_OBJS) $(CHANNELF_OBJS)
 $(VECTREX_TESTS): $(VECTREX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VECTREX_OBJS) $(VIA_CHIPS_OBJS)
 $(FLOPPY_CHIPS_TESTS): $(FLOPPY_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(FLOPPY_CHIPS_OBJS)
+$(ACIA_CHIPS_TESTS): $(ACIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ACIA_CHIPS_OBJS)
 $(CIA_CHIPS_TESTS): $(CIA_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(CIA_CHIPS_OBJS)
 $(GCR1541_CHIPS_TESTS): $(GCR1541_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(GCR1541_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
 $(SID_CHIPS_TESTS): $(SID_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SID_CHIPS_OBJS)
@@ -1963,6 +1984,7 @@ TEST_RUN += $(ATARI_CHIPS_TESTS)
 TEST_RUN += $(A8_TESTS)
 TEST_RUN += $(PC98_TESTS)
 TEST_RUN += $(FLOPPY_CHIPS_TESTS)
+TEST_RUN += $(ACIA_CHIPS_TESTS)
 TEST_RUN += $(CIA_CHIPS_TESTS)
 TEST_RUN += $(GCR1541_CHIPS_TESTS)
 TEST_RUN += $(SID_CHIPS_TESTS)
@@ -2022,6 +2044,9 @@ test-vectrex: $(VECTREX_TESTS)
 .PHONY: test-floppy-chips
 test-floppy-chips: $(FLOPPY_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(FLOPPY_CHIPS_TESTS))"
+.PHONY: test-acia6850
+test-acia6850: $(ACIA_CHIPS_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(ACIA_CHIPS_TESTS))"
 .PHONY: test-cia
 test-cia: $(CIA_CHIPS_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(CIA_CHIPS_TESTS))"

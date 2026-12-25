@@ -180,6 +180,9 @@
     "MAME Commodore 64H156 gate array": {
       "runtime/chips/gcr1541/NOTICE": "4187df30d452972becd7748e2edce239bf12a8076e8b09ecb70c98f9cdaec8ed"
     },
+    "MAME MC6850 ACIA": {
+      "runtime/chips/acia6850/NOTICE": "7a5c1f5f960067cf7f2c9356ed6a2d14413eccdd970b8edeeae4ed28f7d6f349"
+    },
     "MAME MOS 6566 VIC-II": {
       "runtime/chips/vic2/NOTICE": "dd8d76f6b6a449a250f45f85721e54618c1e657ba358119b6840f2ac13b04576"
     },
