@@ -8,7 +8,7 @@ mkdir -p "$out"
 vkinc=$out/vkinc
 mkdir -p "$vkinc"
 for d in vulkan vk_video; do ln -sfn "${VULKAN_HEADERS:-/usr/include}/$d" "$vkinc/$d"; done
-for src in "$here"/*.c; do
+for src in $(sh "$here/programs.sh" "$target" | grep '\.c$'); do
     name=$(basename "$src" .c)
     case "$name" in
     vulkan) extra="-I$vkinc" ;;
@@ -17,7 +17,7 @@ for src in "$here"/*.c; do
     esac
     zig cc -target "$target" -O1 -fms-extensions "$src" -o "$out/$name.exe" -lgdi32 -luser32 $extra
 done
-for src in "$here"/*.cpp; do
+for src in $(sh "$here/programs.sh" "$target" | grep '\.cpp$'); do
     name=$(basename "$src" .cpp)
     zig c++ -target "$target" -O1 "$src" -o "$out/$name.exe"
 done

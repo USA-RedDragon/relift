@@ -19,7 +19,9 @@ work=$1
 mkdir -p "$work"
 work=$(cd "$work" && pwd)
 "$here/build.sh" "$work/native" || exit 1
+listed=" $(for s in $(sh "$here/programs.sh" "${TARGET:-x86_64-windows-gnu}"); do n=$(basename "$s"); printf '%s ' "${n%.*}"; done)"
 wanted() {
+    case "$listed" in *" $1 "*) ;; *) return 1 ;; esac
     [ -z "${PROGRAMS:-}" ] && return 0
     case " $PROGRAMS " in *" $1 "*) return 0 ;; esac
     return 1

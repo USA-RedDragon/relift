@@ -40,7 +40,7 @@ if [ -z "${XVFB_INNER:-}" ]; then
   done
   [ ${#missing[@]} -eq 0 ] || { echo "windows-corpus: missing tools: ${missing[*]}" >&2; exit 1; }
   # Every expected file has a program, every program an expected file.
-  for src in "$corpus"/*.c "$corpus"/*.cpp; do
+  for src in $(sh "$corpus/programs.sh" "${TARGET:-x86_64-windows-gnu}"); do
     n=$(basename "${src%.*}")
     [ -f "$corpus/expected/$n.out" ] || { echo "windows-corpus: $n has no expected/$n.out" >&2; exit 1; }
   done
@@ -72,7 +72,7 @@ fi
 export LIFT_FLAGS=${LIFT_FLAGS-}
 if [ -n "${1:-}" ]; then
   part=${1%/*} parts=${1#*/}
-  names=$(for s in "$corpus"/*.c "$corpus"/*.cpp; do basename "${s%.*}"; done | LC_ALL=C sort)
+  names=$(for s in $(sh "$corpus/programs.sh" "${TARGET:-x86_64-windows-gnu}"); do basename "${s%.*}"; done | LC_ALL=C sort)
   PROGRAMS=$(echo "$names" | awk -v p="$part" -v n="$parts" '(NR - 1) % n == p - 1' | tr '\n' ' ')
   [ -n "${PROGRAMS// /}" ] || { echo "windows-corpus: no program in part $1" >&2; exit 1; }
   export PROGRAMS
