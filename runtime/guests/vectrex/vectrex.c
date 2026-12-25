@@ -38,12 +38,8 @@ static uint8_t bus_value(const vectrex *m)
     return (uint8_t)((s->out_a & s->ddr_a) | (uint8_t)~s->ddr_a);
 }
 
-static void apply_dac(vectrex *m, uint64_t t)
+static void apply_mux(vectrex *m, uint64_t t, int8_t dac)
 {
-    int8_t dac = (int8_t)m->via.s.out_a;
-    vectrex_beam_set_x(&m->beam, t, dac);
-    if (!mux_enabled(m))
-        return;
     switch (mux_sel(m)) {
     case 0:
         vectrex_beam_set_y(&m->beam, t, dac);
@@ -63,10 +59,11 @@ static void apply_dac(vectrex *m, uint64_t t)
 static void hook_out_a(void *ctx, uint64_t t, uint8_t value, rl_via6522_cause cause)
 {
     vectrex *m = ctx;
-    (void)value;
     (void)cause;
-    if (m->writing_dac && m->via.s.ddr_a == 0xFFu)
-        apply_dac(m, t);
+    m->pa = value;
+    vectrex_beam_set_x(&m->beam, t, (int8_t)value);
+    if (mux_enabled(m))
+        apply_mux(m, t, (int8_t)value);
 }
 
 static void hook_out_b(void *ctx, uint64_t t, uint8_t value, rl_via6522_cause cause)
@@ -85,8 +82,8 @@ static void hook_out_b(void *ctx, uint64_t t, uint8_t value, rl_via6522_cause ca
             vectrex_ay_write(&m->ay, t, bus_value(m));
     }
     refresh_pot(m);
-    if (m->writing_dac)
-        apply_dac(m, t);
+    if ((prev & PB_MUX_OFF) && !(value & PB_MUX_OFF))
+        apply_mux(m, t, (int8_t)m->pa);
 }
 
 static void hook_out_ca2(void *ctx, uint64_t t, bool level)
@@ -134,6 +131,7 @@ int vectrex_init(vectrex *m, const uint8_t *sys, size_t sys_len, const uint8_t *
     m->cart = cart;
     m->cart_len = cart_len;
     m->pb = 0xFFu;
+    m->pa = 0xFFu;
     rl_via6522_reset(&m->via);
     m->via.ctx = m;
     m->via.out_a = hook_out_a;
@@ -191,9 +189,7 @@ static void via_write(vectrex *m, uint16_t addr, uint8_t value, uint64_t now)
 {
     uint8_t reg = (uint8_t)(addr & 0xFu);
     rl_via6522_catch_up(&m->via, now);
-    m->writing_dac = reg == RL_VIA6522_IRB || reg == RL_VIA6522_IRA || reg == RL_VIA6522_IRA_NH;
     rl_via6522_write(&m->via, now, reg, value);
-    m->writing_dac = false;
 }
 
 void vectrex_write(vectrex *m, uint16_t addr, uint8_t value, uint64_t now)

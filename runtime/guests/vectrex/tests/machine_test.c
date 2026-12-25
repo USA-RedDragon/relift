@@ -1,11 +1,12 @@
 /**
  * @file machine_test.c
  * @brief The Vectrex machine on synthetic data. Beam expectations follow
- * vectrexy's Screen model (MIT): the ramp starts 5 clocks after /RAMP goes
- * low and runs 10 clocks after it goes high, the X value reaches the integrator
- * 6 clocks after the DAC write, and one clock of velocity v moves the beam
- * v * 17 units (v / 128 * 0.85 position units, 2560 units to the unit). So a
- * ramp held low for n clocks moves the beam n + 5 steps. AY expectations
+ * MAME's Vectrex analog model (BSD-3-Clause, Mathis Rosenhauer), proven
+ * against MAME's own code by check/oracle/vectrex: every analog input and /RAMP
+ * and /ZERO act VECTREX_ANALOG_DELAY ticks (12.75 clocks, 8500 ns) after the
+ * VIA write, /BLANK acts at once, and one clock of velocity v moves the beam
+ * v * 17 units, so a ramp held low for n clocks moves it n steps. Segment times
+ * are in quarter clocks. AY expectations
  * follow the AY-3-8912 bus protocol (BDIR+BC1 latch, BDIR write, BC1 read);
  * the comparator, bank and map facts are the console's wiring.
  */
@@ -92,7 +93,7 @@ static size_t moving_count(void)
     return n;
 }
 
-TEST(horizontal_line_moves_n_plus_5_steps)
+TEST(horizontal_line_moves_while_the_delayed_ramp_runs)
 {
     boot();
     set_brightness(10, 0x40);
@@ -103,10 +104,11 @@ TEST(horizontal_line_moves_n_plus_5_steps)
     const vectrex_segment *s = &segs[moving(0)];
     CHECK_EQ(s->x0, 0);
     CHECK_EQ(s->y0, 0);
-    CHECK_EQ(s->x1, 16 * 17 * 25);
+    CHECK_EQ(s->x1, 16 * 17 * 20);
     CHECK_EQ(s->y1, 0);
     CHECK_EQ(s->brightness, 0x40u);
-    CHECK_EQ(m.beam.x, 16 * 17 * 25);
+    CHECK_EQ(s->start, 40u * 4 + VECTREX_ANALOG_DELAY);
+    CHECK_EQ(s->end, 60u * 4 + VECTREX_ANALOG_DELAY);
 }
 
 TEST(vertical_line_goes_down_for_negative_y)
@@ -119,7 +121,7 @@ TEST(vertical_line_goes_down_for_negative_y)
     CHECK_EQ(moving_count(), 1u);
     const vectrex_segment *s = &segs[moving(0)];
     CHECK_EQ(s->x1, 0);
-    CHECK_EQ(s->y1, -8 * 17 * 25);
+    CHECK_EQ(s->y1, -8 * 17 * 20);
 }
 
 TEST(diagonal_line_follows_both_velocities)
@@ -131,8 +133,8 @@ TEST(diagonal_line_follows_both_velocities)
     vectrex_catch_up(&m, 120);
     CHECK_EQ(moving_count(), 1u);
     const vectrex_segment *s = &segs[moving(0)];
-    CHECK_EQ(s->x1, 16 * 17 * 15);
-    CHECK_EQ(s->y1, 8 * 17 * 15);
+    CHECK_EQ(s->x1, 16 * 17 * 10);
+    CHECK_EQ(s->y1, 8 * 17 * 10);
 }
 
 TEST(dot_is_one_zero_length_segment_with_its_dwell)
@@ -143,8 +145,8 @@ TEST(dot_is_one_zero_length_segment_with_its_dwell)
     CHECK_EQ(m.beam.count, 1u);
     CHECK_EQ(segs[0].x0, segs[0].x1);
     CHECK_EQ(segs[0].y0, segs[0].y1);
-    CHECK_EQ(segs[0].start, 11u);
-    CHECK_EQ(segs[0].end, 100u);
+    CHECK_EQ(segs[0].start, 11u * 4 + VECTREX_ANALOG_DELAY);
+    CHECK_EQ(segs[0].end, 400u);
 }
 
 TEST(offset_moves_both_axes_while_the_ramp_runs)
@@ -159,28 +161,29 @@ TEST(offset_moves_both_axes_while_the_ramp_runs)
     vectrex_catch_up(&m, 120);
     CHECK_EQ(moving_count(), 1u);
     const vectrex_segment *s = &segs[moving(0)];
-    CHECK_EQ(s->x1, 4 * 17 * 25);
-    CHECK_EQ(s->y1, 4 * 17 * 25);
+    CHECK_EQ(s->x1, 4 * 17 * 20);
+    CHECK_EQ(s->y1, 4 * 17 * 20);
 }
 
-TEST(zero_recentres_the_beam)
+TEST(zero_puts_the_beam_at_the_offset_once_and_does_not_hold_it)
 {
     boot();
     set_brightness(10, 0x40);
     set_vel(20, 16, 8);
     ramp(40, 50);
-    vectrex_catch_up(&m, 90);
-    CHECK_EQ(m.beam.x, 16 * 17 * 15);
-    wr(PCR, 0xEC, 90);
-    vectrex_catch_up(&m, 100);
-    CHECK_EQ(m.beam.x, 0);
-    CHECK_EQ(m.beam.y, 0);
-    wr(PCR, 0xEE, 100);
-    vectrex_catch_up(&m, 110);
-    CHECK_EQ(m.beam.x, 0);
+    wr(PCR, 0xEC, 60);
+    wr(PCR, 0xEE, 65);
+    ramp(100, 110);
+    vectrex_catch_up(&m, 160);
+    CHECK_EQ(moving_count(), 2u);
+    const vectrex_segment *a = &segs[moving(0)], *b = &segs[moving(1)];
+    CHECK_EQ(a->x1, 16 * 17 * 10);
+    CHECK_EQ(b->x0, 0);
+    CHECK_EQ(b->y0, 0);
+    CHECK_EQ(b->x1, 16 * 17 * 10);
 }
 
-TEST(blank_hides_the_line_and_unblank_starts_a_segment_mid_line)
+TEST(blank_acts_at_once_and_unblank_starts_a_segment_mid_line)
 {
     boot();
     wr(PCR, 0xCE, 5);
@@ -189,17 +192,17 @@ TEST(blank_hides_the_line_and_unblank_starts_a_segment_mid_line)
     wr(ORB, 0x01, 40);
     vectrex_catch_up(&m, 49);
     CHECK_EQ(m.beam.count, 0u);
-    wr(PCR, 0xEE, 50);
+    wr(PCR, 0xEE, 60);
     wr(ORB, 0x81, 90);
     vectrex_catch_up(&m, 130);
     CHECK_EQ(moving_count(), 1u);
     const vectrex_segment *s = &segs[moving(0)];
-    CHECK_EQ(s->start, 50u);
-    CHECK_EQ(s->x0, 16 * 17 * 6);
-    CHECK_EQ(s->x1, 16 * 17 * 55);
+    CHECK_EQ(s->start, 60u * 4);
+    CHECK_EQ(s->x0, 16 * 17 * 29 / 4);
+    CHECK_EQ(s->x1, 16 * 17 * 50);
 }
 
-TEST(brightness_zero_and_above_128_hide_the_beam)
+TEST(brightness_zero_and_negative_levels_hide_the_beam)
 {
     boot();
     set_brightness(10, 0);
@@ -208,10 +211,10 @@ TEST(brightness_zero_and_above_128_hide_the_beam)
     set_brightness(30, 0x81);
     vectrex_catch_up(&m, 60);
     CHECK_EQ(m.beam.count, 0u);
-    set_brightness(60, 0x80);
+    set_brightness(60, 0x7F);
     vectrex_catch_up(&m, 90);
     CHECK_EQ(m.beam.count, 1u);
-    CHECK_EQ(segs[0].brightness, 0x80u);
+    CHECK_EQ(segs[0].brightness, 0x7Fu);
 }
 
 TEST(brightness_follows_the_z_level_per_segment)
@@ -248,7 +251,7 @@ TEST(shift_register_pattern_dashes_the_line)
         CHECK(b->x0 > a->x1);
     }
     const vectrex_segment *last = &segs[moving(lit - 1)];
-    CHECK(last->end <= 50 + 20);
+    CHECK(last->end <= (50 + 20) * 4u);
 }
 
 TEST(ay_register_write_and_read_through_bc1_bdir)

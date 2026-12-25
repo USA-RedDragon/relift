@@ -65,7 +65,7 @@ typedef struct vectrex {
     uint8_t pb;
     uint8_t ay_bus;
     int8_t pot;
-    bool writing_dac;
+    uint8_t pa;
     int8_t sound_dac;
     vectrex_input in;
 } vectrex;
