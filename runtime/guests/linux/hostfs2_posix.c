@@ -17,10 +17,12 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -44,6 +46,16 @@ int lx_errno(int e);
 static int64_t fail(void) { return -(int64_t)lx_errno(errno); }
 
 static int dirfd_of(int dir) { return dir == HIO_CWD ? AT_FDCWD : dir; }
+
+void *hio_shared_alloc(size_t n)
+{
+    void *p = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    return p == MAP_FAILED ? NULL : p;
+}
+
+void hio_yield(void) { sched_yield(); }
+
+bool hio_pid_alive(int32_t pid) { return kill((pid_t)pid, 0) == 0 || errno == EPERM; }
 
 enum { FL_KEEP = 1, FL_PUNCH = 2, FL_ZERO = 0x10, SFR_WAIT_BEFORE = 1, SFR_WRITE = 2, SFR_WAIT_AFTER = 4 };
 

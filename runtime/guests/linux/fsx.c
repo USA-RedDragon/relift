@@ -9,6 +9,7 @@
 #include "gorder.h"
 #include "hostio.h"
 #include "linux_priv.h"
+#include "mnt.h"
 #include "sys_fs.h"
 
 #include <stdlib.h>
@@ -90,6 +91,8 @@ static int64_t sys_fchownat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int dir;
     bool nofollow = (flags & L_AT_SYMLINK_NOFOLLOW_) != 0;
     int64_t rc = at_path((int64_t)(int32_t)a[0], a[1], !nofollow, hp, &dir);
+    if (rc == 0)
+        rc = lx_mnt_write_ok();
     return rc < 0 ? rc : hio_chown(dir, hp, uid, gid, nofollow);
 }
 
@@ -118,6 +121,8 @@ static int64_t xattr(char what, char on, const uint64_t a[6])
         int dir;
         int64_t rc = at_path(-100, a[0], on == 'p', hp, &dir);
         if (rc < 0)
+            return rc;
+        if ((what == 's' || what == 'r') && (rc = lx_mnt_write_ok()) < 0)
             return rc;
         path = hp;
     }

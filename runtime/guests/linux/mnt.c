@@ -1,0 +1,963 @@
+/**
+ * @file mnt.c
+ * @brief The guest's mount table (mnt.h). It lives in memory shared with
+ * every process the guest forks, so they see one mount namespace, as
+ * Linux processes do. Entries map a guest mount point to a host backing:
+ * the guest root (or host /), the host views (/proc, /dev, /sys, /tmp,
+ * /run and proc, sysfs and cgroup2 mounts, always read-only in the guest's
+ * view), a bind of another guest path, or a tmpfs, which is a private
+ * directory under relift's per-program data directory. A spin lock guards
+ * the table; it is held only for the table's own work, never across a host
+ * call that can block for long.
+ */
+#include "mnt.h"
+#include "abi.h"
+#include "hostfs2.h"
+#include "hostio.h"
+#include "linux_priv.h"
+
+#include "relift/settings.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+    MNT_MAX = 128,
+    MNT_PATH = 1024,
+    MNT_STR = 256,
+    FSTYPE_LEN = 32,
+    PATH_CAP = 4096,
+    MS_REC = 1 << 14,
+    MS_UNBINDABLE = 1 << 17,
+    MS_PRIVATE = 1 << 18,
+    MS_SLAVE = 1 << 19,
+    MS_SHARED = 1 << 20,
+    MS_PROPAGATION = MS_UNBINDABLE | MS_PRIVATE | MS_SLAVE | MS_SHARED,
+    MNT_FLAGS = LX_MS_RDONLY | LX_MS_NOSUID | LX_MS_NODEV | LX_MS_NOEXEC | LX_MS_NOATIME | LX_MS_NODIRATIME | LX_MS_RELATIME | LX_MS_STRICTATIME,
+    MNT_FORCE = 1,
+    MNT_DETACH = 2,
+    MNT_EXPIRE = 4,
+    FIRST_OLD_ID = 21,
+    TMPFS_DEFAULT_MODE = 01777,
+};
+
+/** @brief One mount. */
+typedef struct mnt_ent {
+    uint64_t id;
+    uint64_t parent;
+    uint32_t old, parent_old;
+    uint32_t sb;
+    uint32_t flags;
+    uint32_t prop;
+    uint32_t peer;
+    uint8_t used, kind, locked, expired, forced_ro;
+    char point[MNT_PATH];
+    char backing[MNT_PATH];
+    char root[MNT_PATH];
+    char fstype[FSTYPE_LEN];
+    char source[MNT_STR];
+} mnt_ent;
+
+/** @brief One file system (superblock): its flags and its options as mountinfo shows them. */
+typedef struct mnt_sb {
+    uint32_t id;
+    uint32_t flags;
+    uint8_t tmpfs;
+    char data[MNT_STR];
+    char dir[MNT_PATH];
+} mnt_sb;
+
+/** @brief The table, in memory shared across fork. */
+typedef struct mnt_table {
+    uint32_t on;
+    uint32_t lock;
+    uint32_t procs;
+    int32_t owner;
+    uint64_t next_id;
+    uint32_t next_old;
+    uint32_t next_sb;
+    uint32_t next_peer;
+    uint32_t count;
+    uint8_t live[MNT_MAX];
+    char tmpbase[MNT_PATH];
+    mnt_ent e[MNT_MAX];
+    mnt_sb s[MNT_MAX];
+} mnt_table;
+
+uint32_t *lx_mnt_on;
+
+static mnt_table *T;
+static char g_cwd[PATH_CAP];
+static bool g_cwd_set;
+static lx_mutex g_cwd_lock = LX_MUTEX_INIT;
+static _Thread_local lx_mnt_hit g_last;
+
+static void lock(void)
+{
+    while (__atomic_exchange_n(&T->lock, 1, __ATOMIC_ACQUIRE))
+        hio_yield();
+}
+
+static bool g_dirty;
+
+static void relist(void);
+
+static void unlock(void)
+{
+    if (g_dirty) {
+        relist();
+        g_dirty = false;
+    }
+    __atomic_store_n(&T->lock, 0, __ATOMIC_RELEASE);
+}
+
+/** @brief Whether path p lies at or below mount point m (component-wise). */
+static bool under(const char *m, const char *p)
+{
+    size_t n = strlen(m);
+    if (n == 1)
+        return p[0] == '/';
+    return strncmp(m, p, n) == 0 && (p[n] == 0 || p[n] == '/');
+}
+
+/** @brief Whether path p lies strictly below m. */
+static bool below(const char *m, const char *p) { return under(m, p) && strcmp(m, p) != 0; }
+
+static bool copy(char *dst, size_t cap, const char *src)
+{
+    size_t n = strlen(src);
+    if (n >= cap)
+        return false;
+    memcpy(dst, src, n + 1);
+    return true;
+}
+
+/** @brief Removes the host tree at path (symbolic links themselves, never what they name). */
+static void rm_tree(const char *path)
+{
+    int64_t fd = hio_open(HIO_CWD, path, L_O_RDONLY | L_O_DIRECTORY | L_O_NOFOLLOW, 0);
+    if (fd < 0) {
+        hio_unlink(HIO_CWD, path, false);
+        return;
+    }
+    void *d = hio_dir_open((int)fd);
+    if (!d) {
+        hio_close((int)fd);
+        return;
+    }
+    char name[256], child[PATH_CAP];
+    uint64_t ino;
+    uint8_t type;
+    while (hio_dir_next(d, name, &ino, &type) > 0) {
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        if ((size_t)snprintf(child, sizeof child, "%s/%s", path, name) >= sizeof child)
+            continue;
+        if (type == L_DT_DIR)
+            rm_tree(child);
+        else
+            hio_unlink(HIO_CWD, child, false);
+    }
+    hio_dir_close(d);
+    hio_unlink(HIO_CWD, path, true);
+}
+
+/** @brief mkdir -p of an absolute host path, mode 0700. */
+static int64_t mkdirs(const char *path)
+{
+    char p[PATH_CAP];
+    if (!copy(p, sizeof p, path))
+        return -L_ENAMETOOLONG;
+    for (char *s = p + 1;; s++) {
+        if (*s == '/' || *s == 0) {
+            char c = *s;
+            *s = 0;
+            int64_t rc = hio_mkdir(HIO_CWD, p, 0700);
+            if (rc < 0 && rc != -L_EEXIST)
+                return rc;
+            *s = c;
+            if (!c)
+                break;
+        }
+    }
+    return 0;
+}
+
+/** @brief The tmpfs backings a run of the program left when it died: directories "<pid>-<n>" whose process is gone. */
+static void sweep(void)
+{
+    int64_t fd = hio_open(HIO_CWD, T->tmpbase, L_O_RDONLY | L_O_DIRECTORY, 0);
+    if (fd < 0)
+        return;
+    void *d = hio_dir_open((int)fd);
+    if (!d) {
+        hio_close((int)fd);
+        return;
+    }
+    char name[256], child[PATH_CAP];
+    uint64_t ino;
+    uint8_t type;
+    while (hio_dir_next(d, name, &ino, &type) > 0) {
+        char *end;
+        long pid = strtol(name, &end, 10);
+        if (end == name || *end != '-' || pid <= 0)
+            continue;
+        if (pid != hio_pid() && !hio_pid_alive((int32_t)pid) && (size_t)snprintf(child, sizeof child, "%s/%s", T->tmpbase, name) < sizeof child)
+            rm_tree(child);
+    }
+    hio_dir_close(d);
+}
+
+void lx_mnt_init(const char *program)
+{
+    if (T)
+        return;
+    T = hio_shared_alloc(sizeof *T);
+    if (!T)
+        return;
+    T->procs = 1;
+    T->owner = hio_pid();
+    T->next_id = 0x80000001ull;
+    T->next_old = FIRST_OLD_ID;
+    T->next_sb = 1;
+    T->next_peer = 1;
+    char base[PATH_CAP], name[64];
+    size_t n = 0;
+    for (const char *p = program && *program ? program : "program"; *p && n < sizeof name - 1; p++)
+        name[n++] = (char)((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '-' || *p == '_' ? *p : '_');
+    name[n] = 0;
+    if (rl_settings_local_user_dir(base, sizeof base, "relift"))
+        snprintf(T->tmpbase, sizeof T->tmpbase, "%s/linux-mounts/%s", base, name);
+    lx_mnt_on = &T->on;
+    if (T->tmpbase[0])
+        sweep();
+}
+
+void lx_mnt_forked(void)
+{
+    if (T)
+        __atomic_add_fetch(&T->procs, 1, __ATOMIC_ACQ_REL);
+}
+
+void lx_mnt_exit(void)
+{
+    if (!T || __atomic_sub_fetch(&T->procs, 1, __ATOMIC_ACQ_REL) != 0)
+        return;
+    lock();
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->s[i].id && T->s[i].tmpfs && T->s[i].dir[0]) {
+            rm_tree(T->s[i].dir);
+            T->s[i].dir[0] = 0;
+        }
+    unlock();
+}
+
+/** @brief Rebuilds the list of used entries the lookups scan. Under the lock. */
+static void relist(void)
+{
+    uint32_t n = 0;
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used)
+            T->live[n++] = (uint8_t)i;
+    T->count = n;
+}
+
+/** @brief The entry index of the topmost mount whose point is exactly p, or -1. Under the lock. */
+static int top_at(const char *p)
+{
+    int best = -1;
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used && !strcmp(T->e[i].point, p) && (best < 0 || T->e[i].id > T->e[best].id))
+            best = i;
+    return best;
+}
+
+/** @brief The entry index of the deepest, then topmost, mount covering p, or -1. Under the lock. */
+static int covering(const char *p)
+{
+    int best = -1;
+    size_t blen = 0;
+    for (uint32_t k = 0; k < T->count; k++) {
+        int i = T->live[k];
+        mnt_ent *e = &T->e[i];
+        if (!e->used || !under(e->point, p))
+            continue;
+        size_t n = strlen(e->point);
+        if (best < 0 || n > blen || (n == blen && e->id > T->e[best].id)) {
+            best = i;
+            blen = n;
+        }
+    }
+    return best;
+}
+
+static mnt_sb *sb_of(uint32_t id)
+{
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->s[i].id == id)
+            return &T->s[i];
+    return NULL;
+}
+
+static uint32_t effective(const mnt_ent *e)
+{
+    const mnt_sb *s = sb_of(e->sb);
+    return e->flags | (s ? s->flags & LX_MS_RDONLY : 0) | (e->forced_ro ? LX_MS_RDONLY : 0);
+}
+
+static int free_slot(void)
+{
+    for (int i = 0; i < MNT_MAX; i++)
+        if (!T->e[i].used)
+            return i;
+    return -1;
+}
+
+static mnt_sb *new_sb(void)
+{
+    for (int i = 0; i < MNT_MAX; i++)
+        if (!T->s[i].id) {
+            memset(&T->s[i], 0, sizeof T->s[i]);
+            T->s[i].id = T->next_sb++;
+            return &T->s[i];
+        }
+    return NULL;
+}
+
+/** @brief Adds a mount: the entry with its id, old id and parent filled, or NULL when the table is full. Under the lock. */
+static mnt_ent *add(const char *point, uint8_t kind, const char *backing, uint32_t sb)
+{
+    int parent = covering(point);
+    int slot = free_slot();
+    if (slot < 0)
+        return NULL;
+    mnt_ent *e = &T->e[slot];
+    memset(e, 0, sizeof *e);
+    e->used = 1;
+    g_dirty = true;
+    T->live[T->count++] = (uint8_t)slot;
+    e->kind = kind;
+    e->id = T->next_id++;
+    e->old = T->next_old++;
+    e->parent = parent >= 0 ? T->e[parent].id : e->id;
+    e->parent_old = parent >= 0 ? T->e[parent].old : 1;
+    e->sb = sb;
+    e->prop = MS_PRIVATE;
+    copy(e->point, sizeof e->point, point);
+    copy(e->backing, sizeof e->backing, backing);
+    copy(e->root, sizeof e->root, "/");
+    return e;
+}
+
+/** @brief The Linux name of the host file system holding path, from its statfs magic. */
+static const char *host_fstype(const char *path)
+{
+    l_statfs sf;
+    if (hio_statfs(-1, path, &sf) < 0)
+        return "ext4";
+    switch (sf.f_type) {
+    case 0x9123683e: return "btrfs";
+    case 0x58465342: return "xfs";
+    case 0x01021994: return "tmpfs";
+    case 0x794c7630: return "overlay";
+    case 0x9fa0: return "proc";
+    case 0x62656572: return "sysfs";
+    case 0x5346544e: return "ntfs3";
+    default: return "ext4";
+    }
+}
+
+/** @brief Turns the table on: the guest root and, under a guest root, the host views, all locked as mounts a user namespace inherits. */
+/** @brief Fills an empty table with its first mounts (the guest root, and under a guest root the host views) without turning it on. Under the lock. */
+static void populate(void)
+{
+    bool empty = true;
+    for (int i = 0; i < MNT_MAX && empty; i++)
+        empty = !T->e[i].used;
+    if (!empty)
+        return;
+    {
+        const char *root = lx.root ? lx.root : "/";
+        mnt_sb *s = new_sb();
+        mnt_ent *e = s ? add("/", LX_MNT_ROOT, root, s->id) : NULL;
+        if (e) {
+            e->locked = 1;
+            copy(e->fstype, sizeof e->fstype, host_fstype(root));
+            copy(e->source, sizeof e->source, "relift");
+        }
+        static const char *const views[][2] = { { "/proc", "proc" }, { "/dev", "devtmpfs" }, { "/sys", "sysfs" }, { "/tmp", "tmpfs" }, { "/run", "tmpfs" } };
+        for (size_t i = 0; lx.root && i < sizeof views / sizeof *views; i++) {
+            mnt_sb *vs = new_sb();
+            mnt_ent *v = vs ? add(views[i][0], LX_MNT_HOST, views[i][0], vs->id) : NULL;
+            if (v) {
+                v->locked = 1;
+                copy(v->fstype, sizeof v->fstype, views[i][1]);
+                copy(v->source, sizeof v->source, views[i][1]);
+            }
+        }
+    }
+}
+
+int64_t lx_mnt_activate(void)
+{
+    if (!T)
+        return -L_ENOMEM;
+    if (__atomic_load_n(&T->on, __ATOMIC_ACQUIRE))
+        return 0;
+    char cwd[PATH_CAP];
+    int64_t n = hio_getcwd(cwd, sizeof cwd);
+    if (n > 0) {
+        lx_guest_name(cwd, (size_t)n - 1);
+        lx_mnt_set_cwd(cwd);
+    }
+    lock();
+    populate();
+    __atomic_store_n(&T->on, 1, __ATOMIC_RELEASE);
+    unlock();
+    return 0;
+}
+
+int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit)
+{
+    lock();
+    int i = covering(guest);
+    if (i < 0) {
+        unlock();
+        *hit = (lx_mnt_hit){ 0 };
+        return copy(out, cap, guest) ? 0 : -L_ENAMETOOLONG;
+    }
+    const mnt_ent *e = &T->e[i];
+    *hit = (lx_mnt_hit){ .id = e->id, .flags = effective(e), .kind = e->kind };
+    size_t plen = strlen(e->point);
+    const char *rest = plen == 1 ? guest : guest + plen;
+    bool host_root = e->backing[0] == '/' && !e->backing[1];
+    if (host_root || (plen == 1 && guest[1] == 0))
+        rest = host_root ? (rest[0] ? rest : "/") : "";
+    size_t blen = host_root ? 0 : strlen(e->backing), rlen = strlen(rest);
+    bool fits = blen + rlen < cap;
+    if (fits) {
+        memcpy(out, e->backing, blen);
+        memcpy(out + blen, rest, rlen + 1);
+    }
+    unlock();
+    return fits ? 0 : -L_ENAMETOOLONG;
+}
+
+bool lx_mnt_guest_name(const char *host, char *out, size_t cap)
+{
+    lock();
+    int best = -1;
+    size_t blen = 0;
+    for (int i = 0; i < MNT_MAX; i++) {
+        const mnt_ent *e = &T->e[i];
+        if (!e->used || !under(e->backing, host))
+            continue;
+        size_t n = strlen(e->backing);
+        if (best < 0 || n > blen || (n == blen && strlen(e->point) > strlen(T->e[best].point))) {
+            best = i;
+            blen = n;
+        }
+    }
+    bool ok = false;
+    if (best >= 0) {
+        const mnt_ent *e = &T->e[best];
+        const char *rest = blen == 1 ? host : host + blen;
+        int w = strcmp(e->point, "/") ? snprintf(out, cap, "%s%s", e->point, rest) : snprintf(out, cap, "%s", rest[0] ? rest : "/");
+        ok = w > 0 && (size_t)w < cap;
+    }
+    unlock();
+    return ok;
+}
+
+bool lx_mnt_cwd(char *out, size_t cap)
+{
+    lx_mutex_lock(&g_cwd_lock);
+    bool ok = g_cwd_set && copy(out, cap, g_cwd);
+    lx_mutex_unlock(&g_cwd_lock);
+    return ok;
+}
+
+void lx_mnt_set_cwd(const char *guest)
+{
+    lx_mutex_lock(&g_cwd_lock);
+    g_cwd_set = copy(g_cwd, sizeof g_cwd, guest);
+    lx_mutex_unlock(&g_cwd_lock);
+}
+
+lx_mnt_hit lx_mnt_last(void) { return g_last; }
+
+void lx_mnt_note(const lx_mnt_hit *hit) { g_last = *hit; }
+
+int64_t lx_mnt_write_ok(void)
+{
+    if (!lx_mnt_active())
+        return 0;
+    return (g_last.flags & LX_MS_RDONLY) ? -L_EROFS : 0;
+}
+
+/** @brief Whether a guest descriptor or the working directory is at or below the mount (the kernel's busy check): writers_only counts only descriptors open for writing. Under the lock. */
+static bool busy(const mnt_ent *e, bool writers_only)
+{
+    if (!writers_only && g_cwd_set && under(e->point, g_cwd))
+        return true;
+    char p[PATH_CAP];
+    for (int fd = 0; fd < LX_MAX_FDS; fd++) {
+        int h = lx.fds[fd].host;
+        if (h < 0)
+            continue;
+        if (writers_only) {
+            int64_t f = hio_get_status_flags(h);
+            if (f < 0 || (f & L_O_ACCMODE) == L_O_RDONLY)
+                continue;
+        }
+        if (hio_fd_path(h, p, sizeof p) >= 0 && under(e->backing, p))
+            return true;
+    }
+    return false;
+}
+
+/** @brief Releases a file system when no mount uses it: a tmpfs's backing goes. Under the lock. */
+static void sb_release(uint32_t sb)
+{
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used && T->e[i].sb == sb)
+            return;
+    mnt_sb *s = sb_of(sb);
+    if (!s)
+        return;
+    if (s->tmpfs && s->dir[0])
+        rm_tree(s->dir);
+    memset(s, 0, sizeof *s);
+}
+
+int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bool src_dir)
+{
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    if (dst_dir != src_dir)
+        return -L_ENOTDIR;
+    char backing[PATH_CAP];
+    lx_mnt_hit hit;
+    if ((rc = lx_mnt_map(src, backing, sizeof backing, &hit)) < 0)
+        return rc;
+    if (strlen(backing) >= MNT_PATH || strlen(dst) >= MNT_PATH)
+        return -L_ENAMETOOLONG;
+    lock();
+    int si = covering(src);
+    if (si < 0 || (T->e[si].prop & MS_UNBINDABLE)) {
+        unlock();
+        return -L_EINVAL;
+    }
+    mnt_ent from = T->e[si];
+    mnt_ent *e = add(dst, from.kind == LX_MNT_ROOT ? LX_MNT_BIND : from.kind, backing, from.sb);
+    if (!e) {
+        unlock();
+        return -L_ENOSPC;
+    }
+    e->flags = from.flags;
+    e->forced_ro = from.forced_ro;
+    copy(e->fstype, sizeof e->fstype, from.fstype);
+    copy(e->source, sizeof e->source, from.source);
+    size_t plen = strlen(from.point);
+    const char *sub = plen == 1 ? src : src + plen;
+    if (strcmp(from.root, "/"))
+        snprintf(e->root, sizeof e->root, "%s%s", from.root, sub);
+    else
+        snprintf(e->root, sizeof e->root, "%s", sub[0] ? sub : "/");
+    if (rec) {
+        uint64_t limit = e->id;
+        for (int i = 0; i < MNT_MAX; i++) {
+            mnt_ent c = T->e[i];
+            if (!c.used || c.id >= limit || !below(src, c.point) || (c.prop & MS_UNBINDABLE))
+                continue;
+            char point[MNT_PATH];
+            if ((size_t)snprintf(point, sizeof point, "%s%s", strcmp(dst, "/") ? dst : "", c.point + strlen(src)) >= sizeof point)
+                continue;
+            mnt_ent *n = add(point, c.kind, c.backing, c.sb);
+            if (!n)
+                break;
+            n->flags = c.flags;
+            n->forced_ro = c.forced_ro;
+            copy(n->fstype, sizeof n->fstype, c.fstype);
+            copy(n->source, sizeof n->source, c.source);
+            copy(n->root, sizeof n->root, c.root);
+        }
+    }
+    unlock();
+    return 0;
+}
+
+/** @brief Applies tmpfs options (size=, nr_inodes=, mode=, uid=, gid=) to s: -EINVAL for any other. */
+static int64_t tmpfs_options(mnt_sb *s, const char *data, bool ramfs, uint32_t *mode)
+{
+    char opts[MNT_STR] = "", buf[MNT_STR];
+    if (data && !copy(buf, sizeof buf, data))
+        return -L_EINVAL;
+    for (char *tok = data ? strtok(buf, ",") : NULL; tok; tok = strtok(NULL, ",")) {
+        bool known = !strncmp(tok, "mode=", 5) || (!ramfs && (!strncmp(tok, "size=", 5) || !strncmp(tok, "nr_inodes=", 10) || !strncmp(tok, "uid=", 4) || !strncmp(tok, "gid=", 4) || !strncmp(tok, "nr_blocks=", 10)));
+        if (!known) {
+            if (ramfs)
+                continue;
+            return -L_EINVAL;
+        }
+        if (!strncmp(tok, "mode=", 5)) {
+            char *end;
+            unsigned long m = strtoul(tok + 5, &end, 8);
+            if (*end || m > 07777)
+                return -L_EINVAL;
+            *mode = (uint32_t)m;
+        }
+        size_t used = strlen(opts);
+        snprintf(opts + used, sizeof opts - used, ",%s", tok);
+    }
+    copy(s->data, sizeof s->data, opts);
+    return 0;
+}
+
+/** @brief The file system types a user namespace's root may mount (FS_USERNS_MOUNT) that relift provides. */
+static bool userns_type(const char *t)
+{
+    static const char *const ok[] = { "tmpfs", "ramfs", "proc", "sysfs", "cgroup2", "devpts", "mqueue" };
+    for (size_t i = 0; i < sizeof ok / sizeof *ok; i++)
+        if (!strcmp(t, ok[i]))
+            return true;
+    return false;
+}
+
+/** @brief Whether the host kernel, or relift, knows file system type t (get_fs_type). */
+static bool known_type(const char *t)
+{
+    static const char *const ours[] = { "ext2", "ext3", "ext4", "xfs", "btrfs", "vfat", "exfat", "iso9660", "overlay", "fuse", "nfs", "squashfs", "binfmt_misc", "debugfs", "tracefs", "securityfs", "bpf", "cgroup", "hugetlbfs", "configfs", "pstore", "efivarfs", "autofs", "devtmpfs", "ntfs3", "f2fs", "erofs", "9p" };
+    for (size_t i = 0; i < sizeof ours / sizeof *ours; i++)
+        if (!strcmp(t, ours[i]))
+            return true;
+    return false;
+}
+
+int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data)
+{
+    if (!fstype || !*fstype)
+        return -L_EINVAL;
+    if (strlen(fstype) >= FSTYPE_LEN)
+        return -L_ENODEV;
+    if (!userns_type(fstype))
+        return known_type(fstype) ? -L_EPERM : -L_ENODEV;
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    if (strlen(dst) >= MNT_PATH)
+        return -L_ENAMETOOLONG;
+    bool tmp = !strcmp(fstype, "tmpfs") || !strcmp(fstype, "ramfs") || !strcmp(fstype, "devpts") || !strcmp(fstype, "mqueue");
+    const char *view = !strcmp(fstype, "proc") ? "/proc" : !strcmp(fstype, "sysfs") ? "/sys" : !strcmp(fstype, "cgroup2") ? "/sys/fs/cgroup" : NULL;
+    lock();
+    mnt_sb *s = new_sb();
+    if (!s) {
+        unlock();
+        return -L_ENOSPC;
+    }
+    uint32_t mode = TMPFS_DEFAULT_MODE;
+    if (!strcmp(fstype, "tmpfs") || !strcmp(fstype, "ramfs")) {
+        rc = tmpfs_options(s, data, !strcmp(fstype, "ramfs"), &mode);
+        if (rc < 0) {
+            memset(s, 0, sizeof *s);
+            unlock();
+            return rc;
+        }
+    } else if (!strcmp(fstype, "devpts") || !strcmp(fstype, "mqueue")) {
+        mode = 0755;
+    }
+    char backing[PATH_CAP];
+    if (tmp) {
+        if (!T->tmpbase[0]) {
+            memset(s, 0, sizeof *s);
+            unlock();
+            return -L_ENOMEM;
+        }
+        snprintf(backing, sizeof backing, "%s/%d-%u", T->tmpbase, (int)T->owner, s->id);
+        s->tmpfs = 1;
+        copy(s->dir, sizeof s->dir, backing);
+    } else {
+        copy(backing, sizeof backing, view);
+    }
+    s->flags = flags & LX_MS_RDONLY;
+    unlock();
+    if (tmp) {
+        if ((rc = mkdirs(backing)) < 0 || (rc = hio_chmod(HIO_CWD, backing, mode)) < 0) {
+            lock();
+            rm_tree(backing);
+            memset(s, 0, sizeof *s);
+            unlock();
+            return rc;
+        }
+    }
+    lock();
+    mnt_ent *e = add(dst, tmp ? LX_MNT_TMPFS : LX_MNT_HOST, backing, s->id);
+    if (!e) {
+        if (tmp)
+            rm_tree(backing);
+        memset(s, 0, sizeof *s);
+        unlock();
+        return -L_ENOSPC;
+    }
+    e->flags = flags & (MNT_FLAGS & ~(uint32_t)LX_MS_RDONLY);
+    e->forced_ro = view != NULL;
+    copy(e->fstype, sizeof e->fstype, fstype);
+    copy(e->source, sizeof e->source, source && *source ? source : "none");
+    unlock();
+    return 0;
+}
+
+int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data)
+{
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    lock();
+    int i = top_at(dst);
+    if (i < 0) {
+        unlock();
+        return -L_EINVAL;
+    }
+    mnt_ent *e = &T->e[i];
+    mnt_sb *s = sb_of(e->sb);
+    bool want_ro = (flags & LX_MS_RDONLY) != 0;
+    if (bind) {
+        if (e->forced_ro && !want_ro) {
+            unlock();
+            return -L_EPERM;
+        }
+        if (want_ro && !(effective(e) & LX_MS_RDONLY) && busy(e, true)) {
+            unlock();
+            return -L_EBUSY;
+        }
+        e->flags = flags & MNT_FLAGS;
+        unlock();
+        return 0;
+    }
+    if (e->locked || !s || (e->forced_ro && !want_ro)) {
+        unlock();
+        return -L_EPERM;
+    }
+    if (s->tmpfs && (!strcmp(e->fstype, "tmpfs") || !strcmp(e->fstype, "ramfs"))) {
+        uint32_t mode = 0;
+        char keep[MNT_STR];
+        copy(keep, sizeof keep, s->data);
+        if ((rc = tmpfs_options(s, data, !strcmp(e->fstype, "ramfs"), &mode)) < 0) {
+            copy(s->data, sizeof s->data, keep);
+            unlock();
+            return rc;
+        }
+        if (!data || !*data)
+            copy(s->data, sizeof s->data, keep);
+    }
+    if (want_ro && !(s->flags & LX_MS_RDONLY)) {
+        for (int k = 0; k < MNT_MAX; k++)
+            if (T->e[k].used && T->e[k].sb == s->id && busy(&T->e[k], true)) {
+                unlock();
+                return -L_EBUSY;
+            }
+    }
+    s->flags = (s->flags & ~(uint32_t)LX_MS_RDONLY) | (want_ro ? LX_MS_RDONLY : 0);
+    e->flags = flags & MNT_FLAGS & ~(uint32_t)LX_MS_RDONLY;
+    unlock();
+    return 0;
+}
+
+int64_t lx_mnt_move(const char *src, const char *dst)
+{
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    lock();
+    int i = top_at(src);
+    if (i < 0 || T->e[i].locked) {
+        unlock();
+        return -L_EINVAL;
+    }
+    if (under(src, dst)) {
+        unlock();
+        return -L_ELOOP;
+    }
+    size_t slen = strlen(src);
+    for (int k = 0; k < MNT_MAX; k++) {
+        mnt_ent *e = &T->e[k];
+        if (!e->used || (k != i && !below(src, e->point)))
+            continue;
+        char point[MNT_PATH];
+        if ((size_t)snprintf(point, sizeof point, "%s%s", strcmp(dst, "/") ? dst : "", e->point + slen) >= sizeof point) {
+            unlock();
+            return -L_ENAMETOOLONG;
+        }
+        copy(e->point, sizeof e->point, point[0] ? point : "/");
+    }
+    mnt_ent *m = &T->e[i];
+    m->used = 0;
+    int parent = covering(m->point);
+    m->used = 1;
+    m->parent = parent >= 0 ? T->e[parent].id : m->id;
+    m->parent_old = parent >= 0 ? T->e[parent].old : 1;
+    unlock();
+    return 0;
+}
+
+int64_t lx_mnt_propagation(const char *dst, uint32_t flags)
+{
+    uint32_t type = flags & MS_PROPAGATION;
+    if (!type || (type & (type - 1)))
+        return -L_EINVAL;
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    lock();
+    int i = top_at(dst);
+    if (i < 0) {
+        unlock();
+        return -L_EINVAL;
+    }
+    uint32_t peer = type == MS_SHARED ? T->next_peer++ : 0;
+    for (int k = 0; k < MNT_MAX; k++) {
+        mnt_ent *e = &T->e[k];
+        if (!e->used || !(k == i || ((flags & MS_REC) && below(dst, e->point))))
+            continue;
+        e->prop = type;
+        e->peer = type == MS_SHARED ? (e->peer ? e->peer : peer) : 0;
+    }
+    unlock();
+    return 0;
+}
+
+int64_t lx_mnt_umount(const char *dst, uint32_t flags)
+{
+    if ((flags & MNT_EXPIRE) && (flags & (MNT_FORCE | MNT_DETACH)))
+        return -L_EINVAL;
+    int64_t rc = lx_mnt_activate();
+    if (rc < 0)
+        return rc;
+    lock();
+    int i = top_at(dst);
+    if (i < 0 || T->e[i].locked) {
+        unlock();
+        return -L_EINVAL;
+    }
+    mnt_ent *e = &T->e[i];
+    bool children = false;
+    for (int k = 0; k < MNT_MAX; k++)
+        if (T->e[k].used && k != i && below(dst, T->e[k].point))
+            children = true;
+    if (flags & MNT_EXPIRE) {
+        if (children || busy(e, false)) {
+            unlock();
+            return -L_EBUSY;
+        }
+        if (!e->expired) {
+            e->expired = 1;
+            unlock();
+            return -L_EAGAIN;
+        }
+    }
+    if (!(flags & MNT_DETACH) && (children || busy(e, false))) {
+        unlock();
+        return -L_EBUSY;
+    }
+    uint32_t sbs[MNT_MAX];
+    int nsb = 0;
+    for (int k = 0; k < MNT_MAX; k++) {
+        mnt_ent *c = &T->e[k];
+        if (!c->used || (k != i && !below(dst, c->point)))
+            continue;
+        sbs[nsb++] = c->sb;
+        c->used = 0;
+        g_dirty = true;
+    }
+    for (int k = 0; k < nsb; k++)
+        sb_release(sbs[k]);
+    unlock();
+    return 0;
+}
+
+/** @brief Appends s to buf with mountinfo's octal escapes for space, tab, newline and backslash. */
+static size_t put_escaped(char *buf, size_t at, size_t cap, const char *s)
+{
+    for (; *s && at + 5 < cap; s++) {
+        if (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\\')
+            at += (size_t)snprintf(buf + at, cap - at, "\\%03o", (unsigned char)*s);
+        else
+            buf[at++] = *s;
+    }
+    buf[at < cap ? at : cap - 1] = 0;
+    return at;
+}
+
+static size_t put(char *buf, size_t at, size_t cap, const char *fmt, const char *s)
+{
+    if (at >= cap)
+        return at;
+    int w = snprintf(buf + at, cap - at, fmt, s);
+    return w < 0 ? at : at + (size_t)w;
+}
+
+/** @brief The per-mount options as mountinfo prints them. */
+static void mount_opts(uint32_t f, char *o, size_t cap)
+{
+    snprintf(o, cap, "%s%s%s%s%s%s", (f & LX_MS_RDONLY) ? "ro" : "rw", (f & LX_MS_NOSUID) ? ",nosuid" : "", (f & LX_MS_NODEV) ? ",nodev" : "", (f & LX_MS_NOEXEC) ? ",noexec" : "",
+             (f & LX_MS_NOATIME) ? ",noatime" : (f & LX_MS_STRICTATIME) ? "" : ",relatime", (f & LX_MS_NODIRATIME) ? ",nodiratime" : "");
+}
+
+size_t lx_mnt_render(char *buf, size_t cap, bool info)
+{
+    size_t at = 0;
+    buf[0] = 0;
+    if (!T)
+        return 0;
+    lock();
+    populate();
+    int order[MNT_MAX], n = 0;
+    for (int i = 0; i < MNT_MAX; i++)
+        if (T->e[i].used)
+            order[n++] = i;
+    for (int a = 1; a < n; a++)
+        for (int b = a; b > 0 && T->e[order[b]].id < T->e[order[b - 1]].id; b--) {
+            int t = order[b];
+            order[b] = order[b - 1];
+            order[b - 1] = t;
+        }
+    for (int k = 0; k < n && at < cap; k++) {
+        const mnt_ent *e = &T->e[order[k]];
+        const mnt_sb *s = sb_of(e->sb);
+        uint32_t f = effective(e);
+        char opts[128], sup[MNT_STR + 8], line[64];
+        mount_opts(f, opts, sizeof opts);
+        snprintf(sup, sizeof sup, "%s%s", ((s ? s->flags : 0) & LX_MS_RDONLY) || e->forced_ro ? "ro" : "rw", s ? s->data : "");
+        if (info) {
+            l_stat st;
+            uint64_t dev = hio_stat(HIO_CWD, e->backing, false, &st) == 0 ? st.st_dev : 0;
+            snprintf(line, sizeof line, "%u %u %u:%u ", e->old, e->parent_old, (unsigned)((dev >> 8) & 0xfff), (unsigned)((dev & 0xff) | ((dev >> 12) & 0xfff00)));
+            at = put(buf, at, cap, "%s", line);
+            at = put_escaped(buf, at, cap, e->root);
+            at = put(buf, at, cap, "%s", " ");
+            at = put_escaped(buf, at, cap, e->point);
+            at = put(buf, at, cap, " %s", opts);
+            if (e->prop == MS_SHARED) {
+                snprintf(line, sizeof line, " shared:%u", e->peer);
+                at = put(buf, at, cap, "%s", line);
+            } else if (e->prop == MS_UNBINDABLE) {
+                at = put(buf, at, cap, "%s", " unbindable");
+            }
+            at = put(buf, at, cap, " - %s ", e->fstype);
+            at = put_escaped(buf, at, cap, e->source);
+            at = put(buf, at, cap, " %s\n", sup);
+        } else {
+            at = put_escaped(buf, at, cap, e->source);
+            at = put(buf, at, cap, "%s", " ");
+            at = put_escaped(buf, at, cap, e->point);
+            at = put(buf, at, cap, " %s", e->fstype);
+            at = put(buf, at, cap, " %s", opts);
+            at = put(buf, at, cap, "%s", s && s->data[0] ? s->data : "");
+            at = put(buf, at, cap, "%s", " 0 0\n");
+        }
+    }
+    unlock();
+    return at < cap ? at : cap - 1;
+}

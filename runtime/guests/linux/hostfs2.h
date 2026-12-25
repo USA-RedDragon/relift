@@ -88,4 +88,13 @@ int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v);
  */
 int64_t hio_pidfd_open(int32_t pid);
 
+/** @brief Zeroed memory of n bytes that a forked child shares with its parent (anonymous MAP_SHARED; plain memory on Windows, which does not fork), or NULL. */
+void *hio_shared_alloc(size_t n);
+
+/** @brief Whether host process pid is still running (a process the caller may not signal counts as running). */
+bool hio_pid_alive(int32_t pid);
+
+/** @brief Gives the processor up to another thread for a moment (a spin lock's wait). */
+void hio_yield(void);
+
 #endif

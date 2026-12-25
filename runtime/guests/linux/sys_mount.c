@@ -3,11 +3,12 @@
  * @brief The mount family for every architecture: mount, umount2 (and
  * i386's umount), pivot_root, swapon, swapoff, the mount API (fsopen,
  * fspick, fsconfig, fsmount, move_mount, mount_setattr) and sysfs. Each
- * checks its arguments in the kernel's order, then answers EPERM, as the
- * kernel does for a process that may not mount. A guest with CAP_SYS_ADMIN
- * gets EPERM too: none of these calls ever reaches the host, whatever
- * relift's own privileges, so a guest cannot change the host's mounts,
- * swap or quotas. Quota reads (quotactl's queries) may read the host.
+ * checks its arguments in the kernel's order. mount and umount2 of a guest
+ * with CAP_SYS_ADMIN change the guest's own mount table (mnt.c), which only
+ * relift's view of the guest file system sees; others answer EPERM, as the
+ * kernel does for a process that may not mount. None of these calls ever
+ * reaches the host's mounts, swap or quotas, whatever relift's own
+ * privileges. Quota reads (quotactl's queries) may read the host.
  * Also i386's statfs and fstatfs on its 32-bit struct statfs.
  */
 #include "sys_fs.h"
@@ -16,6 +17,7 @@
 #include "hostmount.h"
 #include "linux_priv.h"
 #include "sys_proc.h"
+#include "mnt.h"
 
 #include "gorder.h"
 
@@ -25,6 +27,13 @@ enum {
     PATH_CAP = 4096,
     TYPE_CAP = 4096,
     CAP_SYS_ADMIN = 21,
+    MS_RDONLY_ = 1,
+    MS_REMOUNT = 32,
+    MS_BIND_ = 4096,
+    MS_MOVE_ = 8192,
+    MS_REC_ = 16384,
+    MS_PROPAGATION_ = (1 << 17) | (1 << 18) | (1 << 19) | (1 << 20),
+    MS_MNT_FLAGS = 1 | 2 | 4 | 8 | 1024 | 2048 | (1 << 21) | (1 << 24),
     MS_NOUSER = 1u << 31,
     UMOUNT_FLAGS = 0xf,
     UMOUNT_NOFOLLOW = 8,
@@ -130,10 +139,42 @@ static int64_t sys_mount(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         flags &= ~(uint64_t)0xffff0000u;
     if (flags & MS_NOUSER)
         return -L_EINVAL;
-    (void)type;
-    (void)dev;
-    (void)data;
-    return refused();
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    char target[PATH_CAP], host[PATH_CAP];
+    char guest[PATH_CAP];
+    if ((rc = lx_cstr(a[1], guest, sizeof guest)) < 0 || (rc = lx_mnt_activate()) < 0 || (rc = lx_mnt_resolve(guest, true, target, host, sizeof host)) < 0)
+        return rc;
+    uint32_t f = (uint32_t)flags;
+    if (f & MS_REMOUNT)
+        return lx_mnt_remount(target, f & MS_MNT_FLAGS, (f & MS_BIND_) != 0, (const char *)data);
+    if (f & MS_BIND_) {
+        if (!dev)
+            return -L_EFAULT;
+        char src[PATH_CAP], sh[PATH_CAP];
+        if ((rc = lx_mnt_resolve(dev, true, src, sh, sizeof sh)) < 0)
+            return rc;
+        l_stat ss, ds;
+        if ((rc = hio_stat(HIO_CWD, sh, false, &ss)) < 0 || (rc = hio_stat(HIO_CWD, host, false, &ds)) < 0)
+            return rc;
+        return lx_mnt_bind(src, target, (f & MS_REC_) != 0, (ds.st_mode & L_S_IFMT) == L_S_IFDIR, (ss.st_mode & L_S_IFMT) == L_S_IFDIR);
+    }
+    if (f & MS_PROPAGATION_)
+        return lx_mnt_propagation(target, f);
+    if (f & MS_MOVE_) {
+        if (!dev)
+            return -L_EFAULT;
+        char src[PATH_CAP], sh[PATH_CAP];
+        if ((rc = lx_mnt_resolve(dev, true, src, sh, sizeof sh)) < 0)
+            return rc;
+        return lx_mnt_move(src, target);
+    }
+    l_stat ds;
+    if ((rc = hio_stat(HIO_CWD, host, false, &ds)) < 0)
+        return rc;
+    if ((ds.st_mode & L_S_IFMT) != L_S_IFDIR)
+        return -L_ENOTDIR;
+    return lx_mnt_new(type, dev, target, f & MS_MNT_FLAGS, (const char *)data);
 }
 
 /** @brief umount2(2): flags, then the path (not followed with UMOUNT_NOFOLLOW), then the privilege. */
@@ -144,7 +185,14 @@ static int64_t umount_path(uint64_t addr, uint32_t flags)
     char hp[PATH_CAP];
     int dir;
     int64_t rc = lookup(L_AT_FDCWD, addr, !(flags & UMOUNT_NOFOLLOW), false, false, hp, &dir);
-    return rc < 0 ? rc : refused();
+    if (rc < 0)
+        return rc;
+    if (!lx_cred_capable(CAP_SYS_ADMIN))
+        return refused();
+    char guest[PATH_CAP], target[PATH_CAP], host[PATH_CAP];
+    if ((rc = lx_cstr(addr, guest, sizeof guest)) < 0 || (rc = lx_mnt_activate()) < 0 || (rc = lx_mnt_resolve(guest, !(flags & UMOUNT_NOFOLLOW), target, host, sizeof host)) < 0)
+        return rc;
+    return lx_mnt_umount(target, flags);
 }
 
 static int64_t sys_umount2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])

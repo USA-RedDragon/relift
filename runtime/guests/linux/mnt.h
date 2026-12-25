@@ -1,0 +1,98 @@
+/**
+ * @file mnt.h
+ * @brief The guest's mount table: mounts a guest makes live only in
+ * relift's view of the guest file system (mnt.c). Until the guest first
+ * mounts the table is inactive and path resolution is exactly as without
+ * it; afterwards host_path maps each guest path through the deepest mount
+ * that covers it. No call here mounts anything on the host.
+ */
+#ifndef RELIFT_LINUX_MNT_H
+#define RELIFT_LINUX_MNT_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief The kinds of mount. */
+enum {
+    LX_MNT_ROOT = 1,
+    LX_MNT_HOST = 2,
+    LX_MNT_BIND = 3,
+    LX_MNT_TMPFS = 4,
+};
+
+/** @brief The mount flags a mount keeps, as MS_ flags. */
+enum {
+    LX_MS_RDONLY = 1,
+    LX_MS_NOSUID = 2,
+    LX_MS_NODEV = 4,
+    LX_MS_NOEXEC = 8,
+    LX_MS_NOATIME = 1024,
+    LX_MS_NODIRATIME = 2048,
+    LX_MS_RELATIME = 1 << 21,
+    LX_MS_STRICTATIME = 1 << 24,
+};
+
+/** @brief What a lookup through the table found: the mount and its effective flags (the mount's and its file system's). */
+typedef struct lx_mnt_hit {
+    uint64_t id;
+    uint32_t flags;
+    uint8_t kind;
+} lx_mnt_hit;
+
+extern uint32_t *lx_mnt_on;
+
+/** @brief Whether the guest has mounted anything: one relaxed load, the whole cost of the table on a path lookup while it is off. */
+static inline bool lx_mnt_active(void) { return lx_mnt_on && __atomic_load_n(lx_mnt_on, __ATOMIC_RELAXED) != 0; }
+
+/** @brief Makes the table's shared memory (fork shares it) and removes tmpfs backings a crashed run of the program left. */
+void lx_mnt_init(const char *program);
+
+/** @brief In a forked child: one more process shares the table. */
+void lx_mnt_forked(void);
+
+/** @brief At process exit: the last process sharing the table removes the tmpfs backings. */
+void lx_mnt_exit(void);
+
+/** @brief The host path of absolute normalized guest path guest through the deepest mount covering it, and that mount in *hit: 0 or -ENAMETOOLONG. */
+int64_t lx_mnt_map(const char *guest, char *out, size_t cap, lx_mnt_hit *hit);
+
+/** @brief The guest path of host path host (the deepest backing that holds it), or false when no mount holds it. */
+bool lx_mnt_guest_name(const char *host, char *out, size_t cap);
+
+/** @brief The guest's working directory while the table is active (the guest path chdir gave), into out: false when none is kept. */
+bool lx_mnt_cwd(char *out, size_t cap);
+
+/** @brief Records the guest's working directory (an absolute normalized guest path). */
+void lx_mnt_set_cwd(const char *guest);
+
+/** @brief The mount the calling thread's last path lookup ended in. */
+lx_mnt_hit lx_mnt_last(void);
+
+/** @brief Records the mount a path lookup ended in, for lx_mnt_last. */
+void lx_mnt_note(const lx_mnt_hit *hit);
+
+/** @brief -EROFS when the last lookup ended in a read-only mount, else 0. */
+int64_t lx_mnt_write_ok(void);
+
+/** @brief The mount(2) operations on guest paths, after sys_mount.c's argument checks and privilege: 0 or the kernel's -errno. */
+int64_t lx_mnt_bind(const char *src, const char *dst, bool rec, bool dst_dir, bool src_dir);
+int64_t lx_mnt_new(const char *fstype, const char *source, const char *dst, uint32_t flags, const char *data);
+int64_t lx_mnt_remount(const char *dst, uint32_t flags, bool bind, const char *data);
+int64_t lx_mnt_move(const char *src, const char *dst);
+int64_t lx_mnt_propagation(const char *dst, uint32_t flags);
+int64_t lx_mnt_umount(const char *dst, uint32_t flags);
+
+/** @brief Turns the table on (the guest root and host views as its first mounts) before a mount operation or a mountinfo view: 0 or -ENOMEM. */
+int64_t lx_mnt_activate(void);
+
+/** @brief Resolves guest path guest through the table as host_path does, giving the resolved absolute guest path (symbolic links followed, the last only with follow) and its host path: 0 or -errno. */
+int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *host, size_t cap);
+
+/** @brief The guest path of the directory guest descriptor fd is open on: 0, -EBADF or -ENOENT. */
+int64_t lx_fd_guest_dir(int fd, char *out, size_t cap);
+
+/** @brief Renders /proc/self/mountinfo (info) or /proc/self/mounts into buf: the length. */
+size_t lx_mnt_render(char *buf, size_t cap, bool info);
+
+#endif

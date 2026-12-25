@@ -14,6 +14,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "mnt.h"
 #include "lxmisc.h"
 
 #include <stdlib.h>
@@ -337,6 +338,7 @@ int64_t lx_sys_clone(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 void lx_exit_process(uint32_t code)
 {
     lx_ipc_exit();
+    lx_mnt_exit();
     lx_robust_exit_all();
     if (lx.death_signal)
         hio_die_by_signal(lx.death_signal);

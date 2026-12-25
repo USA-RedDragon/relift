@@ -11,6 +11,7 @@
 #include "compat.h"
 #include "gorder.h"
 #include "linux_priv.h"
+#include "mnt.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -59,6 +60,7 @@ static bool passed(const char *list, int fd)
 void lx_fs_init(void)
 {
     root_init();
+    lx_mnt_init(lx.prog ? lx.prog->name : NULL);
     for (int i = 0; i < LX_MAX_FDS; i++)
         lx.fds[i].host = -1;
     const char *exec = getenv("RELIFT_LINUX_EXEC");
@@ -415,8 +417,15 @@ static bool in_root(const char *norm)
  * is. A relative path stays relative to the host's working directory,
  * which getcwd reports as a guest path. 0, or -ENAMETOOLONG or -ELOOP.
  */
+static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, char *resolved);
+static const char *base_of(const char *path);
+
+static int64_t mnt_path(const char *guest, char *out, size_t cap, bool follow) { return mnt_walk(guest, out, cap, follow, NULL); }
+
 static int64_t host_path(const char *guest, char *out, size_t cap, bool follow)
 {
+    if (lx_mnt_active())
+        return mnt_path(guest, out, cap, follow);
     char norm[PATH_CAP];
     if (!lx.root || guest[0] != '/' || !normalize(guest, norm, sizeof norm) || !in_root(norm)) {
         size_t n = strlen(guest);
@@ -522,6 +531,15 @@ static int64_t host_path(const char *guest, char *out, size_t cap, bool follow)
 /** @brief The guest's name for a host path: a path below the guest root loses the root's prefix, any other stays; in place, returns the new length. */
 static size_t guest_name(char *path, size_t len)
 {
+    if (lx_mnt_active()) {
+        char g[PATH_CAP];
+        if (lx_mnt_guest_name(path, g, sizeof g)) {
+            size_t n = strlen(g);
+            memcpy(path, g, n + 1);
+            return n;
+        }
+        return len;
+    }
     if (!lx.root || len < lx.root_len || memcmp(path, lx.root, lx.root_len) != 0)
         return len;
     if (len == lx.root_len) {
@@ -533,6 +551,155 @@ static size_t guest_name(char *path, size_t len)
         return len;
     memmove(path, path + lx.root_len, len - lx.root_len + 1);
     return len - lx.root_len;
+}
+
+/**
+ * @brief host_path while the guest's mount table is active: the path is
+ * made absolute against the guest's working directory, then walked in
+ * guest path space component by component, each prefix mapped through the
+ * deepest mount covering it, its symbolic links read and followed as the
+ * guest sees them (an absolute target starts again at /, at most 40), the
+ * last component's only when follow is set. The mount the walk ends in is
+ * recorded for lx_mnt_write_ok. 0, or -ENAMETOOLONG or -ELOOP.
+ */
+/** @brief A resolved guest path through the mount table; under the guest root's own mount, a first component the root does not hold stays the host's, as without the table (in_root). */
+typedef struct root_memo {
+    size_t len;
+    char first[NAME_CAP];
+    bool in;
+} root_memo;
+
+static int64_t map_guest(const char *done, char *out, size_t cap, lx_mnt_hit *hit, root_memo *memo)
+{
+    int64_t rc = lx_mnt_map(done, out, cap, hit);
+    if (rc < 0 || hit->kind != LX_MNT_ROOT || !lx.root)
+        return rc;
+    size_t len = strcspn(done + 1, "/");
+    if (memo->len != len || memcmp(memo->first, done + 1, len) != 0) {
+        if (len >= sizeof memo->first)
+            return rc;
+        memcpy(memo->first, done + 1, len);
+        memo->first[len] = 0;
+        memo->len = len;
+        memo->in = in_root(done);
+    }
+    if (memo->in)
+        return rc;
+    size_t n = strlen(done);
+    if (n >= cap)
+        return -L_ENAMETOOLONG;
+    memcpy(out, done, n + 1);
+    return 0;
+}
+
+static int64_t mnt_walk(const char *guest, char *out, size_t cap, bool follow, char *resolved)
+{
+    char abs[PATH_CAP], rest[PATH_CAP], done[PATH_CAP], host[PATH_CAP], target[PATH_CAP];
+    if (guest[0] == '/') {
+        if (strlen(guest) >= sizeof abs)
+            return -L_ENAMETOOLONG;
+        strcpy(abs, guest);
+    } else {
+        char cwd[PATH_CAP];
+        const char *base = base_of(guest);
+        if (base)
+            snprintf(cwd, sizeof cwd, "%s", base);
+        else if (!lx_mnt_cwd(cwd, sizeof cwd))
+            strcpy(cwd, "/");
+        if ((size_t)snprintf(abs, sizeof abs, "%s/%s", strcmp(cwd, "/") ? cwd : "", guest) >= sizeof abs)
+            return -L_ENAMETOOLONG;
+    }
+    size_t glen = strlen(guest);
+    bool slash = glen > 1 && guest[glen - 1] == '/';
+    strcpy(rest, abs);
+    size_t dlen = 0;
+    done[0] = 0;
+    int links = 0;
+    lx_mnt_hit hit;
+    root_memo memo = { .len = SIZE_MAX };
+    const char *p = rest;
+    for (;;) {
+        while (*p == '/')
+            p++;
+        if (!*p)
+            break;
+        size_t len = strcspn(p, "/");
+        if (len == 2 && p[0] == '.' && p[1] == '.') {
+            while (dlen > 0 && done[dlen - 1] != '/')
+                dlen--;
+            if (dlen > 0)
+                dlen--;
+            done[dlen] = 0;
+            p += len;
+            continue;
+        }
+        if (len == 1 && p[0] == '.') {
+            p += len;
+            continue;
+        }
+        if (dlen + 1 + len >= sizeof done)
+            return -L_ENAMETOOLONG;
+        size_t mark = dlen;
+        done[dlen++] = '/';
+        memcpy(done + dlen, p, len);
+        dlen += len;
+        done[dlen] = 0;
+        p += len;
+        bool last = strspn(p, "/") == strlen(p);
+        if (last && !follow)
+            continue;
+        int64_t rc = map_guest(done, host, sizeof host, &hit, &memo);
+        if (rc < 0)
+            return rc;
+        l_stat st;
+        if (hio_stat(HIO_CWD, host, true, &st) != 0 || (st.st_mode & L_S_IFMT) != L_S_IFLNK)
+            continue;
+        if (++links > 40)
+            return -L_ELOOP;
+        int64_t n = hio_readlink(HIO_CWD, host, target, sizeof target - 1);
+        if (n <= 0)
+            continue;
+        target[n] = 0;
+        char next[PATH_CAP];
+        size_t tail = strlen(p);
+        dlen = target[0] == '/' ? 0 : mark;
+        done[dlen] = 0;
+        if ((size_t)n + 1 + tail >= sizeof next)
+            return -L_ENAMETOOLONG;
+        memcpy(next, target, (size_t)n);
+        next[n] = '/';
+        memcpy(next + n + 1, p, tail + 1);
+        memcpy(rest, next, strlen(next) + 1);
+        p = rest;
+    }
+    if (dlen == 0) {
+        done[0] = '/';
+        done[1] = 0;
+    }
+    if (resolved)
+        strcpy(resolved, done);
+    int64_t rc = map_guest(done, out, cap, &hit, &memo);
+    if (rc < 0)
+        return rc;
+    lx_mnt_note(&hit);
+    size_t n = strlen(out);
+    if (slash && n > 1 && out[n - 1] != '/') {
+        if (n + 1 >= cap)
+            return -L_ENAMETOOLONG;
+        out[n] = '/';
+        out[n + 1] = 0;
+    }
+    return 0;
+}
+
+int64_t lx_mnt_resolve(const char *guest, bool follow, char *resolved, char *host, size_t cap) { return mnt_walk(guest, host, cap, follow, resolved); }
+
+/** @brief Records the guest working directory chdir reached, as a resolved guest path. */
+static void mnt_chdir(const char *path)
+{
+    char resolved[PATH_CAP], host[PATH_CAP];
+    if (mnt_walk(path, host, sizeof host, true, resolved) == 0)
+        lx_mnt_set_cwd(resolved);
 }
 
 /** @brief The module of the program that answers to the absolute path, NULL when none does. */
@@ -724,14 +891,70 @@ static void virt_stat(const rl_linux_module *m, l_stat *st)
     st->st_blocks = (int64_t)((m->file_size + 511) / 512);
 }
 
+enum { BASES = 4 };
+
+/** @brief The guest directories relative paths start from while the mount table is active, keyed by the path buffer dir_arg saw: a dirfd's guest path, so that mnt_path joins the path to it rather than to the working directory. */
+static _Thread_local struct {
+    const char *path;
+    char dir[PATH_CAP];
+} g_base[BASES];
+static _Thread_local unsigned g_base_next;
+
 static int dir_arg(int64_t dirfd, const char *path, int *host)
 {
     if (path[0] == '/' || (int)dirfd == L_AT_FDCWD) {
         *host = HIO_CWD;
+        if (lx_mnt_active())
+            base_of(path);
         return 0;
     }
     *host = lx_host_fd((int)dirfd);
-    return *host < 0 ? -L_EBADF : 0;
+    if (*host < 0)
+        return -L_EBADF;
+    if (lx_mnt_active()) {
+        unsigned i = g_base_next++ % BASES;
+        if (lx_fd_guest_dir((int)dirfd, g_base[i].dir, sizeof g_base[i].dir) == 0) {
+            g_base[i].path = path;
+            *host = HIO_CWD;
+        } else {
+            g_base[i].path = NULL;
+        }
+    }
+    return 0;
+}
+
+/** @brief The guest directory dir_arg recorded for path buffer path, taken once, or NULL. */
+static const char *base_of(const char *path)
+{
+    for (unsigned i = 0; i < BASES; i++)
+        if (g_base[i].path == path) {
+            g_base[i].path = NULL;
+            return g_base[i].dir;
+        }
+    return NULL;
+}
+
+/** @brief A path lookup's result for a call that changes the file system: -EROFS when it ended in a read-only mount, else rc. */
+static int64_t writable(int64_t rc) { return rc < 0 ? rc : lx_mnt_write_ok(); }
+
+/** @brief -EXDEV when two lookups ended in different mounts (rename and link do not cross mounts, even of one host file system). */
+static int64_t same_mount(int64_t rc, uint64_t first)
+{
+    if (rc < 0 || !lx_mnt_active())
+        return rc;
+    return lx_mnt_last().id != first ? -L_EXDEV : 0;
+}
+
+int64_t lx_fd_guest_dir(int fd, char *out, size_t cap)
+{
+    int h = lx_host_fd(fd);
+    if (h < 0)
+        return -L_EBADF;
+    char hp[PATH_CAP];
+    int64_t rc = hio_fd_path(h, hp, sizeof hp);
+    if (rc < 0)
+        return rc;
+    return lx_mnt_guest_name(hp, out, cap) ? 0 : -L_ENOENT;
 }
 
 static int64_t path_arg(uint64_t addr, char *buf)
@@ -834,10 +1057,36 @@ static size_t status_threads(char *buf, size_t n, size_t cap, int threads)
  * count the guest's own, served from a pipe that holds the whole text. Any
  * other path gives PROC_HOST.
  */
+/** @brief A read-only descriptor of the guest's own mount table as /proc/self/mountinfo (info) or /proc/self/mounts shows it: a fresh snapshot each open. */
+static int64_t mount_view(bool info, uint32_t flags)
+{
+    size_t cap = 1 << 18;
+    char *buf = malloc(cap);
+    if (!buf)
+        return -L_ENOMEM;
+    size_t n = lx_mnt_render(buf, cap, info);
+    int64_t h = hio_memfd("mountinfo", 0);
+    if (h < 0) {
+        free(buf);
+        return h;
+    }
+    int64_t w = n ? hio_write((int)h, buf, n) : 0;
+    free(buf);
+    if (w != (int64_t)n || hio_lseek((int)h, 0, 0) < 0) {
+        hio_close((int)h);
+        return w < 0 ? w : -L_EIO;
+    }
+    return alloc_fd((int)h, 0, (flags & L_O_CLOEXEC) != 0);
+}
+
 static int64_t proc_view(const char *path, uint32_t flags)
 {
     char norm[PATH_CAP], own[32];
-    if (!normalize(path, norm, sizeof norm) || strncmp(norm, "/proc/", 6) != 0 || (flags & L_O_ACCMODE) != L_O_RDONLY)
+    if (!normalize(path, norm, sizeof norm) || (flags & L_O_ACCMODE) != L_O_RDONLY)
+        return PROC_HOST;
+    if ((lx_mnt_active() || lx.root) && !strcmp(norm, "/proc/mounts"))
+        return mount_view(false, flags);
+    if (strncmp(norm, "/proc/", 6) != 0)
         return PROC_HOST;
     const char *rest = norm + 6;
     snprintf(own, sizeof own, "%d/", (int)lx.pid);
@@ -849,6 +1098,8 @@ static int64_t proc_view(const char *path, uint32_t flags)
         rest += strlen(own);
     else
         return PROC_HOST;
+    if ((lx_mnt_active() || lx.root) && (!strcmp(rest, "mountinfo") || !strcmp(rest, "mounts")))
+        return mount_view(!strcmp(rest, "mountinfo"), flags);
     bool stat = strcmp(rest, "stat") == 0;
     if (!stat && strcmp(rest, "status") != 0)
         return PROC_HOST;
@@ -943,6 +1194,12 @@ static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t fl
     rc = host_path(path, hp, sizeof hp, !(flags & L_O_NOFOLLOW) && (flags & (L_O_CREAT | L_O_EXCL)) != (L_O_CREAT | L_O_EXCL));
     if (rc < 0)
         return rc;
+    if (lx_mnt_write_ok() < 0) {
+        l_stat st;
+        bool exists = hio_stat(dir, hp, (flags & L_O_NOFOLLOW) != 0, &st) == 0;
+        if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & L_O_TRUNC) || ((flags & L_O_CREAT) && !exists))
+            return exists && (flags & L_O_CREAT) && (flags & L_O_EXCL) ? -L_EEXIST : -L_EROFS;
+    }
     int64_t h = hio_open(dir, hp, flags, (flags & L_O_CREAT) ? mode : 0);
     if (h < 0)
         return h;
@@ -1630,10 +1887,15 @@ static int64_t sys_getcwd(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     (void)c;
     (void)mem;
     char buf[PATH_CAP];
-    int64_t n = hio_getcwd(buf, sizeof buf);
-    if (n < 0)
-        return n;
-    n = (int64_t)guest_name(buf, (size_t)n - 1) + 1;
+    int64_t n;
+    if (lx_mnt_active() && lx_mnt_cwd(buf, sizeof buf)) {
+        n = (int64_t)strlen(buf) + 1;
+    } else {
+        n = hio_getcwd(buf, sizeof buf);
+        if (n < 0)
+            return n;
+        n = (int64_t)guest_name(buf, (size_t)n - 1) + 1;
+    }
     if ((uint64_t)n > a[1])
         return -L_ERANGE;
     return lx_put(a[0], buf, (uint64_t)n) ? n : -L_EFAULT;
@@ -1648,7 +1910,11 @@ static int64_t sys_chdir(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     char hp[PATH_CAP];
     if (rc == 0)
         rc = host_path(path, hp, sizeof hp, true);
-    return rc < 0 ? rc : hio_chdir(hp);
+    if (rc == 0)
+        rc = hio_chdir(hp);
+    if (rc == 0 && lx_mnt_active())
+        mnt_chdir(path);
+    return rc;
 }
 
 static int64_t sys_mkdirat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
@@ -1663,7 +1929,7 @@ static int64_t sys_mkdirat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     char hp[PATH_CAP];
     if (rc == 0)
-        rc = host_path(path, hp, sizeof hp, false);
+        rc = writable(host_path(path, hp, sizeof hp, false));
     return rc < 0 ? rc : hio_mkdir(dir, hp, (uint32_t)a[2] & ~lx.umask);
 }
 
@@ -1681,7 +1947,7 @@ static int64_t sys_unlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     char hp[PATH_CAP];
     if (rc == 0)
-        rc = host_path(path, hp, sizeof hp, false);
+        rc = writable(host_path(path, hp, sizeof hp, false));
     return rc < 0 ? rc : hio_unlink(dir, hp, (a[2] & L_AT_REMOVEDIR) != 0);
 }
 
@@ -1697,7 +1963,7 @@ static int64_t sys_symlinkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc == 0)
         rc = dir_arg((int64_t)(int32_t)a[1], path, &dir);
     if (rc == 0)
-        rc = host_path(path, hp, sizeof hp, false);
+        rc = writable(host_path(path, hp, sizeof hp, false));
     return rc < 0 ? rc : hio_symlink(target, dir, hp);
 }
 
@@ -1718,8 +1984,10 @@ static int64_t sys_linkat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         rc = dir_arg((int64_t)(int32_t)a[2], np, &nd);
     if (rc == 0)
         rc = host_path(op, ho, sizeof ho, (a[4] & 0x400) != 0);
+    uint64_t from = lx_mnt_last().id;
     if (rc == 0)
-        rc = host_path(np, hn, sizeof hn, false);
+        rc = writable(host_path(np, hn, sizeof hn, false));
+    rc = same_mount(rc, from);
     return rc < 0 ? rc : hio_link(od, ho, nd, hn, (a[4] & 0x400) != 0);
 }
 
@@ -1739,7 +2007,7 @@ static int64_t sys_mknodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc == 0)
         rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     if (rc == 0)
-        rc = host_path(path, hp, sizeof hp, false);
+        rc = writable(host_path(path, hp, sizeof hp, false));
     if (rc < 0)
         return rc;
     uint32_t mode = (uint32_t)a[2];
@@ -1820,9 +2088,11 @@ static int64_t sys_renameat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     if (rc < 0)
         return rc;
     char ho[PATH_CAP], hn[PATH_CAP];
-    rc = host_path(op, ho, sizeof ho, false);
+    rc = writable(host_path(op, ho, sizeof ho, false));
+    uint64_t from = lx_mnt_last().id;
     if (rc == 0)
-        rc = host_path(np, hn, sizeof hn, false);
+        rc = writable(host_path(np, hn, sizeof hn, false));
+    rc = same_mount(rc, from);
     return rc < 0 ? rc : hio_rename(od, ho, nd, hn);
 }
 
@@ -1916,7 +2186,7 @@ static int64_t sys_fchmodat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
     char hp[PATH_CAP];
     if (rc == 0)
-        rc = host_path(path, hp, sizeof hp, true);
+        rc = writable(host_path(path, hp, sizeof hp, true));
     return rc < 0 ? rc : hio_chmod(dir, hp, (uint32_t)a[2]);
 }
 
@@ -1944,7 +2214,7 @@ static int64_t sys_utimensat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
         if (rc < 0)
             return rc;
         char hp[PATH_CAP];
-        rc = host_path(path, hp, sizeof hp, !(a[3] & L_AT_SYMLINK_NOFOLLOW));
+        rc = writable(host_path(path, hp, sizeof hp, !(a[3] & L_AT_SYMLINK_NOFOLLOW)));
         if (rc < 0)
             return rc;
         return hio_utimens(dir, hp, t, (a[3] & L_AT_SYMLINK_NOFOLLOW) != 0);

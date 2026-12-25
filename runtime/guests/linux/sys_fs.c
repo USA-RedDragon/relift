@@ -10,6 +10,7 @@
 #include "arch.h"
 #include "hostfs2.h"
 #include "linux_priv.h"
+#include "mnt.h"
 
 #include "compat.h"
 #include "gorder.h"
@@ -62,12 +63,15 @@ static int64_t truncate_path(uint64_t addr, int64_t len)
     int64_t rc = at_path((uint64_t)(int64_t)L_AT_FDCWD, addr, true, path, hp, &dir);
     if (rc < 0)
         return rc;
+    int64_t ro = lx_mnt_write_ok();
     l_stat st;
     rc = hio_stat(dir, hp, false, &st);
     if (rc < 0)
         return rc;
     if ((st.st_mode & L_S_IFMT) == L_S_IFDIR)
         return -L_EISDIR;
+    if (ro < 0)
+        return ro;
     if ((st.st_mode & L_S_IFMT) != L_S_IFREG)
         return -L_EINVAL;
     int64_t h = hio_open(dir, hp, L_O_WRONLY, 0);
@@ -104,7 +108,13 @@ static int64_t sys_fchdir(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int64_t t = fd_type(h);
     if (t < 0)
         return t;
-    return t == L_S_IFDIR ? hio_fchdir(h) : -L_ENOTDIR;
+    if (t != L_S_IFDIR)
+        return -L_ENOTDIR;
+    int64_t rc = hio_fchdir(h);
+    char guest[PATH_CAP];
+    if (rc == 0 && lx_mnt_active() && lx_fd_guest_dir((int)a[0], guest, sizeof guest) == 0)
+        lx_mnt_set_cwd(guest);
+    return rc;
 }
 
 /** @brief chroot(2): the path must name a directory; then the guest lacks CAP_SYS_CHROOT, so EPERM. */
@@ -253,7 +263,14 @@ static int64_t sys_renameat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     int od, nd;
     int64_t rc = at_path(a[0], a[1], false, op, ho, &od);
     if (rc == 0)
+        rc = lx_mnt_write_ok();
+    uint64_t from = lx_mnt_last().id;
+    if (rc == 0)
         rc = at_path(a[2], a[3], false, np, hn, &nd);
+    if (rc == 0)
+        rc = lx_mnt_write_ok();
+    if (rc == 0 && lx_mnt_active() && lx_mnt_last().id != from)
+        rc = -L_EXDEV;
     return rc < 0 ? rc : hio_rename2(od, ho, nd, hn, flags);
 }
 

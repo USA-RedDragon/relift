@@ -11,6 +11,7 @@
 #include "runner.h"
 #include "sys_fs.h"
 #include "sys_proc.h"
+#include "mnt.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -1188,10 +1189,11 @@ static int privileged_child(t_scoped_dir *d)
     fixture();
     S4(c, NR_mkdirat, (uint64_t)-100, str(M, "dir"), 0755, 0);
     const uint64_t DIR = str(M, "dir"), ROOT = str(M + 0x20, "/"), TMPFS = str(M + 0x40, "tmpfs"), NONE = str(M + 0x60, "none"), F = str(M + 0x80, "f");
-    bad += sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != -L_EPERM;
-    bad += sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != -L_EPERM;
+    bad += sys(c, NR_mount, NONE, DIR, TMPFS, 0, 0) != 0;
+    bad += sys(c, NR_mount, DIR, DIR, 0, 0x1000, 0) != 0;
     bad += sys(c, NR_mount, 0, ROOT, 0, 0x21, 0) != -L_EPERM;
-    bad += S2(c, NR_umount2, ROOT, 2) != -L_EPERM;
+    bad += S2(c, NR_umount2, ROOT, 2) != -L_EINVAL;
+    bad += S2(c, NR_umount2, DIR, 2) != 0;
     bad += S2(c, NR_pivot_root, DIR, DIR) != -L_EPERM;
     bad += S2(c, NR_swapon, F, 0) != -L_EPERM;
     bad += S1(c, NR_swapoff, F) != -L_EPERM;
@@ -1239,7 +1241,8 @@ TEST(mount_swap_and_quota_sets_never_reach_the_host_even_when_relift_is_root)
     const uint32_t ids[3] = { 0, 0, 0 };
     lx_cred_seed(ids, ids, NULL, 0, true);
     fixture();
-    CHECK_EQ(sys(c, NR_mount, str(M + 0x60, "none"), str(M, "."), str(M + 0x40, "tmpfs"), 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_mount, str(M + 0x60, "none"), str(M, "."), str(M + 0x40, "tmpfs"), 0, 0), 0);
+    CHECK_EQ(S2(c, NR_umount2, str(M, "."), 2), 0);
     CHECK_EQ(S2(c, NR_swapon, str(M + 0x80, "f"), 0), -L_EPERM);
 #endif
 }
@@ -1681,5 +1684,161 @@ TEST(calls_relift_cannot_honor_get_the_kernels_own_refusal)
     CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_E2BIG);
     drop_caps(c);
     CHECK_EQ(sys(c, NR_perf_event_open, M + 0x100, 0, (uint64_t)-1, (uint64_t)-1, 0), -L_EACCES);
+}
+/** @brief Reads the whole guest file at path through the guest's own open and read into buf: the length or -errno. */
+static int64_t guest_slurp(rl_ctx *c, const char *path, char *buf, size_t cap)
+{
+    int64_t fd = gopen(c, path, L_O_RDONLY);
+    if (fd < 0)
+        return fd;
+    size_t n = 0;
+    for (int64_t r; n + 1 < cap && (r = sys(c, NR_read, fd, M + 0x800, cap - 1 - n > 0x700 ? 0x700 : cap - 1 - n, 0, 0)) > 0; n += (size_t)r)
+        memcpy(buf + n, at(M + 0x800), (size_t)r);
+    buf[n] = 0;
+    S1(c, NR_close, fd);
+    return (int64_t)n;
+}
+
+/** @brief The guest's mount calls in a child where the guest has CAP_SYS_ADMIN: bind, tmpfs, remount, move, propagation and umount work in relift's view and the host's mounts do not change. The exit status counts failed checks. */
+static int guest_mount_child(t_scoped_dir *d)
+{
+    int bad = 0;
+#define EXPECT(cond)                                                    \
+    do {                                                                \
+        if (!(cond)) {                                                  \
+            fprintf(stderr, "  guest mount check failed: %s (line %d)\n", #cond, __LINE__); \
+            bad++;                                                      \
+        }                                                               \
+    } while (0)
+    static char before[1 << 16], after[1 << 16], info[1 << 16];
+    int hm = open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
+    ssize_t bn = hm >= 0 ? read(hm, before, sizeof before - 1) : -1;
+    if (hm >= 0)
+        close(hm);
+    before[bn > 0 ? bn : 0] = 0;
+    rl_ctx *c = boot(d);
+    if (!c)
+        return 90;
+    const uint32_t ids[3] = { 0, 0, 0 };
+    lx_cred_seed(ids, ids, NULL, 0, true);
+    fixture();
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "a"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "b"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "t"), 0755, 0);
+    S4(c, NR_mkdirat, (uint64_t)-100, str(M, "m"), 0755, 0);
+    int64_t w = gopen(c, "a/x", L_O_CREAT | L_O_WRONLY);
+    EXPECT(sys(c, NR_write, w, str(M + 0x100, "AX"), 2, 0, 0) == 2);
+    S1(c, NR_close, w);
+    EXPECT(!lx_mnt_active());
+    EXPECT(sys(c, NR_mount, str(M, "a"), str(M + 0x40, "b"), 0, 0x1000, 0) == 0);
+    EXPECT(lx_mnt_active());
+    char buf[64];
+    EXPECT(guest_slurp(c, "b/x", buf, sizeof buf) == 2 && !memcmp(buf, "AX", 2));
+    EXPECT(sys(c, NR_mount, str(M, "none"), str(M + 0x40, "t"), str(M + 0x80, "tmpfs"), 0, str(M + 0xc0, "mode=0700,size=1m")) == 0);
+    w = gopen(c, "t/y", L_O_CREAT | L_O_WRONLY);
+    EXPECT(w >= 0);
+    EXPECT(sys(c, NR_write, w, str(M + 0x100, "TY"), 2, 0, 0) == 2);
+    S1(c, NR_close, w);
+    EXPECT(guest_slurp(c, "t/y", buf, sizeof buf) == 2);
+    struct stat st;
+    char host_t[4200];
+    snprintf(host_t, sizeof host_t, "%s/t/y", d->path);
+    EXPECT(stat(host_t, &st) != 0);
+    EXPECT(S4(c, NR_renameat, (uint64_t)-100, str(M, "t/y"), (uint64_t)-100, str(M + 0x40, "a/y")) == -L_EXDEV);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "b"), 0, 0x20 | 0x1000 | 1, 0) == 0);
+    EXPECT(gopen(c, "b/z", L_O_CREAT | L_O_WRONLY) == -L_EROFS);
+    EXPECT(gopen(c, "b/x", L_O_WRONLY) == -L_EROFS);
+    EXPECT(guest_slurp(c, "b/x", buf, sizeof buf) == 2);
+    EXPECT(S4(c, NR_mkdirat, (uint64_t)-100, str(M, "b/d"), 0755, 0) == -L_EROFS);
+    EXPECT(S4(c, NR_unlinkat, (uint64_t)-100, str(M, "b/x"), 0, 0) == -L_EROFS);
+    w = gopen(c, "a/z", L_O_CREAT | L_O_WRONLY);
+    EXPECT(w >= 0);
+    S1(c, NR_close, w);
+    EXPECT(sys(c, NR_mount, str(M, "b"), str(M + 0x40, "m"), 0, 0x2000, 0) == 0);
+    EXPECT(guest_slurp(c, "m/x", buf, sizeof buf) == 2);
+    EXPECT(gopen(c, "m/q", L_O_CREAT | L_O_WRONLY) == -L_EROFS);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "m"), 0, 1 << 20, 0) == 0);
+    EXPECT(sys(c, NR_mount, 0, str(M + 0x40, "m"), 0, (1 << 20) | (1 << 18), 0) == -L_EINVAL);
+    int64_t n = guest_slurp(c, "/proc/self/mountinfo", info, sizeof info);
+    EXPECT(n > 0);
+    EXPECT(strstr(info, " - tmpfs none rw,mode=0700,size=1m") != NULL);
+    EXPECT(strstr(info, " ro,relatime shared:") != NULL);
+    EXPECT(guest_slurp(c, "/proc/mounts", info, sizeof info) > 0 && strstr(info, "none ") != NULL);
+    EXPECT(S4(c, NR_mount, str(M, "none"), str(M + 0x40, "t"), str(M + 0x80, "ext4"), 0) == -L_EPERM);
+    EXPECT(S4(c, NR_mount, str(M, "none"), str(M + 0x40, "t"), str(M + 0x80, "nosuchfs"), 0) == -L_ENODEV);
+    EXPECT(sys(c, NR_mount, str(M, "none"), str(M + 0x40, "t"), str(M + 0x80, "tmpfs"), 0, str(M + 0xc0, "bogus=1")) == -L_EINVAL);
+    EXPECT(S2(c, NR_umount2, str(M, "a"), 0) == -L_EINVAL);
+    int64_t keep = gopen(c, "t/y", L_O_RDONLY);
+    EXPECT(S2(c, NR_umount2, str(M, "t"), 0) == -L_EBUSY);
+    S1(c, NR_close, keep);
+    EXPECT(S2(c, NR_umount2, str(M, "t"), 4) == -L_EAGAIN);
+    EXPECT(S2(c, NR_umount2, str(M, "t"), 4) == 0);
+    EXPECT(gopen(c, "t/y", L_O_RDONLY) == -L_ENOENT);
+    EXPECT(S2(c, NR_umount2, str(M, "m"), 2) == 0);
+    EXPECT(S2(c, NR_umount2, str(M, "b"), 0) == -L_EINVAL);
+    EXPECT(gopen(c, "b/x", L_O_RDONLY) == -L_ENOENT);
+    EXPECT(gopen(c, "m/x", L_O_RDONLY) == -L_ENOENT);
+    EXPECT(gopen(c, "a/x", L_O_RDONLY) >= 0);
+    hm = open("/proc/self/mountinfo", O_RDONLY | O_CLOEXEC);
+    ssize_t an = hm >= 0 ? read(hm, after, sizeof after - 1) : -1;
+    if (hm >= 0)
+        close(hm);
+    after[an > 0 ? an : 0] = 0;
+    EXPECT(strcmp(before, after) == 0);
+#undef EXPECT
+    return bad;
+}
+
+TEST(a_guests_mounts_live_in_relifts_view_and_never_reach_the_host)
+{
+    T_SCOPED_DIR(d);
+#if defined(_WIN32)
+    CHECK_EQ(guest_mount_child(&d), 0);
+#else
+    fflush(NULL);
+    pid_t p = fork();
+    if (p == 0)
+        _exit(guest_mount_child(&d));
+    CHECK(p > 0);
+    int st = 0;
+    CHECK_EQ(waitpid(p, &st, 0), p);
+    CHECK(WIFEXITED(st));
+    CHECK_EQ(WEXITSTATUS(st), 0);
+#endif
+}
+TEST(stat_of_a_deep_path_without_mounts_bench)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    const char *dirs[] = { "a1", "a1/b2", "a1/b2/c3", "a1/b2/c3/d4", "a1/b2/c3/d4/e5" };
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++)
+        mkdir(dirs[i], 0755);
+    close(open("a1/b2/c3/d4/e5/f6", O_CREAT | O_WRONLY, 0644));
+    char abs[4200];
+    snprintf(abs, sizeof abs, "%s/a1/b2/c3/d4/e5/f6", d.path);
+    int mounts = getenv("RELIFT_BENCH_MOUNTS") ? atoi(getenv("RELIFT_BENCH_MOUNTS")) : 0;
+    if (mounts > 0) {
+        const uint32_t ids[3] = { 0, 0, 0 };
+        lx_cred_seed(ids, ids, NULL, 0, true);
+        for (int i = 0; i < mounts; i++) {
+            char name[32];
+            snprintf(name, sizeof name, "m%d", i);
+            mkdir(name, 0755);
+            CHECK_EQ(sys(c, NR_mount, str(M + 0x100, "none"), str(M + 0x140, name), str(M + 0x180, "tmpfs"), 0, 0), 0);
+        }
+    }
+    const uint64_t P = str(M, getenv("RELIFT_BENCH_PATH") ? getenv("RELIFT_BENCH_PATH") : abs);
+    const int iters = getenv("RELIFT_BENCH_ITERS") ? atoi(getenv("RELIFT_BENCH_ITERS")) : 2000;
+    double best = 1e30;
+    for (int round = 0; round < 7; round++) {
+        uint64_t t0 = rl_clock_ns();
+        for (int i = 0; i < iters; i++)
+            CHECK_EQ(sys(c, NR_newfstatat, (uint64_t)-100, P, M + 0x200, 0, 0), 0);
+        double ns = (double)(rl_clock_ns() - t0) / iters;
+        if (ns < best)
+            best = ns;
+    }
+    fprintf(stderr, "  bench: newfstatat of an absolute 6-component path, guest root %s, %d guest mounts: %.0f ns per call (best of 7 x %d)\n", getenv("RELIFT_LINUX_ROOT") ? getenv("RELIFT_LINUX_ROOT") : "(none)", mounts, best, iters);
 }
 #endif

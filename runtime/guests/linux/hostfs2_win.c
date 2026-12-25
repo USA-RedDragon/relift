@@ -17,6 +17,7 @@
 #include "abi.h"
 
 #include <io.h>
+#include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
 #include <windows.h>
@@ -341,6 +342,20 @@ int64_t hio_pidfd_open(int32_t pid)
     int fds[2];
     int64_t rc = hio_pipe(fds);
     return rc < 0 ? rc : fds[0];
+}
+
+void *hio_shared_alloc(size_t n) { return calloc(1, n); }
+
+void hio_yield(void) { SwitchToThread(); }
+
+bool hio_pid_alive(int32_t pid)
+{
+    HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+    if (!p)
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    bool alive = WaitForSingleObject(p, 0) == WAIT_TIMEOUT;
+    CloseHandle(p);
+    return alive;
 }
 
 #endif
