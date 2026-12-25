@@ -1,6 +1,6 @@
 # title: AVM2 instructions
 # source: SWF File Format Specification 19 and ActionScript Virtual Machine 2 Overview (Adobe, public); codes as Ruffle's swf crate 0.5.0 names them (src/tag_code.rs, src/avm1/opcode.rs, src/avm2/opcode.rs), retrieved 2026-12-25
-# scope: Every AVM2 opcode the swf crate reads, lifted by cpus/avm2. Every entry is missing until the lifter lands.
+# scope: Every AVM2 opcode the swf crate reads. cpus/avm2 lifts each through templates generated from its Sail model. Opcodes whose template is pure Sail (stack, locals, branches, scope stack, domain memory) are implemented; opcodes whose template calls an rl_avm2_* runtime primitive (the object model, and the slow path of arithmetic and comparisons for operands that are not numbers) are partial in notes.tsv until the runtime that implements the primitive lands.
 id	name	group
 0xa0	Add	Arithmetic and comparison
 0xc5	AddI	Arithmetic and comparison
