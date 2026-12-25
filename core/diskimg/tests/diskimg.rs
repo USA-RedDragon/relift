@@ -580,3 +580,208 @@ fn malformed_dsk_is_an_error() {
         let _ = Edsk::from_bytes(&m).map(|d| d.to_bytes());
     }
 }
+
+#[test]
+fn dsk_joins_the_floppy_model() {
+    use relift_diskimg::tracks::{FLAG_DATA_CRC, FLAG_DELETED, Track};
+    use relift_diskimg::{Tracks, edsk};
+    let bytes = synth::edsk_protected();
+    assert_eq!(
+        detect_floppy_format(&bytes, None).unwrap(),
+        FloppyFormat::Dsk
+    );
+    assert_eq!(
+        detect_floppy_format(&synth::dsk(2, 0xC1), Some("img")).unwrap(),
+        FloppyFormat::Dsk
+    );
+    let image = load_floppy_image(&bytes, None).unwrap();
+    assert_eq!(image.format, FloppyFormat::Dsk);
+    assert_eq!(image.to_bytes(), bytes);
+    assert!(image.lossless_reemit_error().is_none());
+    let weak = image
+        .track_sectors(2)
+        .iter()
+        .find(|s| s.record == 0xC2)
+        .unwrap();
+    let extra = weak.extra.as_deref().unwrap();
+    assert_eq!(extra.weak_copies.len(), 2);
+    assert_eq!(extra.st1, Some(edsk::ST1_DE));
+    assert_eq!(weak.defect(), SectorDefect::DataCrcError);
+    assert_eq!(image.track_sectors(2).len(), 6);
+    assert!(image.track_extra(4).is_some());
+    assert_eq!(image.sector_count(6), 0);
+    let tracks = Tracks::from_floppy(&image).unwrap();
+    assert_eq!(tracks.tracks.len(), 4);
+    assert_eq!(tracks.tracks[3], Track::Unformatted);
+    let Track::Sectors(t) = &tracks.tracks[1] else {
+        panic!("sector track")
+    };
+    assert_eq!(t.sectors[3].copies.len(), 3);
+    assert_eq!(t.sectors[3].flags & FLAG_DATA_CRC, FLAG_DATA_CRC);
+    assert_eq!(t.sectors[4].flags & FLAG_DELETED, FLAG_DELETED);
+    assert_eq!(t.sectors[5].copies[0].len(), 6144);
+    assert_eq!(t.sectors[2].id, [39, 1, 0xC5, 2]);
+    let Track::Sectors(blank) = &tracks.tracks[2] else {
+        panic!("blank track")
+    };
+    assert!(blank.sectors.is_empty());
+}
+
+#[test]
+fn dsk_writes_model_changes_back() {
+    let bytes = synth::edsk_protected();
+    let mut image = load_floppy_image(&bytes, Some("dsk")).unwrap();
+    image
+        .find_sector_on_track_index_mut(0, 0, 0, 0xC1, 2)
+        .unwrap()
+        .data[0] ^= 0xFF;
+    let changed = image.to_bytes();
+    assert_ne!(changed, bytes);
+    let again = load_floppy_image(&changed, None).unwrap();
+    assert_eq!(
+        again.track_sectors(0)[0].data[0],
+        image.track_sectors(0)[0].data[0]
+    );
+    assert_eq!(again.to_bytes(), changed);
+}
+
+#[test]
+fn every_floppy_becomes_rlfloppy_and_back() {
+    use relift_diskimg::Tracks;
+    let mut all = floppy_samples();
+    all.push(("dsk", FloppyFormat::Dsk, synth::edsk_protected()));
+    all.push(("dsk", FloppyFormat::Dsk, synth::dsk(40, 0xC1)));
+    for (ext, _, bytes) in all {
+        let image = load_floppy_image(&bytes, Some(ext)).unwrap();
+        let tracks = Tracks::from_floppy(&image).unwrap();
+        let file = tracks.to_bytes().unwrap();
+        assert_eq!(&file[..8], b"RLFLOPPY");
+        let back = Tracks::from_bytes(&file).unwrap();
+        assert_eq!(back, tracks, "{ext}");
+        assert_eq!(back.to_bytes().unwrap(), file, "{ext}");
+        let disk = back.to_d88("").unwrap();
+        for i in 0..image.track_slot_count() {
+            let a = image.track_sectors(i);
+            let b = disk.track_sectors(i);
+            assert_eq!(a.len(), b.len(), "{ext} track {i}");
+            for (x, y) in a.iter().zip(b) {
+                assert_eq!(
+                    (x.cylinder, x.head, x.record, x.size_code),
+                    (y.cylinder, y.head, y.record, y.size_code),
+                    "{ext} track {i}"
+                );
+                assert_eq!(x.data, y.data, "{ext} track {i}");
+                assert_eq!(x.recorded_in_mfm(), y.recorded_in_mfm(), "{ext} track {i}");
+                assert_eq!(x.defect(), y.defect(), "{ext} track {i}");
+                assert_eq!(
+                    x.has_deleted_mark(),
+                    y.has_deleted_mark(),
+                    "{ext} track {i}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rlfloppy_media_speed_and_cells() {
+    use relift_diskimg::Tracks;
+    use relift_diskimg::tracks::{CELL_MFM_HD_360, FLAG_FM, Form, Sector, SectorTrack, Track};
+    let image = load_floppy_image(&synth::hdm(), Some("hdm")).unwrap();
+    let tracks = Tracks::from_floppy(&image).unwrap();
+    assert_eq!((tracks.cylinders, tracks.heads, tracks.rpm), (77, 2, 360));
+    assert_eq!(tracks.form, Form::Inch525);
+    let Track::Sectors(t) = &tracks.tracks[0] else {
+        panic!("sector track")
+    };
+    assert_eq!(t.cell, CELL_MFM_HD_360);
+    let fm = load_floppy_image(&synth::d88_small(), None).unwrap();
+    let ft = Tracks::from_floppy(&fm).unwrap();
+    assert_eq!((ft.heads, ft.rpm, ft.form), (2, 300, Form::Inch525));
+    let Track::Sectors(t1) = &ft.tracks[1] else {
+        panic!("sector track")
+    };
+    assert!(t1.mfm);
+    assert_eq!(t1.sectors[0].flags & FLAG_FM, FLAG_FM);
+    assert_eq!(t1.sectors[1].flags & FLAG_FM, 0);
+    let custom = Tracks {
+        cylinders: 1,
+        heads: 1,
+        form: Form::Inch35,
+        write_protected: true,
+        rpm: 300,
+        tracks: vec![Track::Sectors(SectorTrack {
+            mfm: true,
+            cell: 2000,
+            gaps: [80, 50, 22, 84],
+            filler: 0x4E,
+            sectors: vec![Sector {
+                id: [5, 0, 1, 2],
+                flags: FLAG_FM,
+                copies: vec![vec![1; 512], vec![2; 512]],
+                fuzzy: Some(vec![0x0F; 512]),
+                position: Some(1234),
+                read_time: 17000,
+                st1: 0x20,
+                st2: 0x20,
+            }],
+            raw: Some((vec![0x4E; 6250], 146)),
+        })],
+    };
+    let file = custom.to_bytes().unwrap();
+    let back = Tracks::from_bytes(&file).unwrap();
+    assert_eq!(back, custom);
+    let disk = back.to_d88("x").unwrap();
+    let again = Tracks::from_d88(&disk).unwrap();
+    let (Track::Sectors(a), Track::Sectors(b)) = (&custom.tracks[0], &again.tracks[0]) else {
+        panic!("sector tracks")
+    };
+    assert_eq!(a.sectors[0].copies, b.sectors[0].copies);
+    assert_eq!(a.sectors[0].fuzzy, b.sectors[0].fuzzy);
+    assert_eq!(a.sectors[0].position, b.sectors[0].position);
+    assert_eq!(a.sectors[0].read_time, b.sectors[0].read_time);
+    assert_eq!(
+        (a.sectors[0].st1, a.sectors[0].st2),
+        (b.sectors[0].st1, b.sectors[0].st2)
+    );
+    assert_eq!(a.raw, b.raw);
+    let cells = Tracks {
+        tracks: vec![Track::Cells {
+            cells: vec![10, 20, 0x1000_0030, 0x3000_0040],
+            splice: 5,
+        }],
+        ..custom.clone()
+    };
+    let file = cells.to_bytes().unwrap();
+    assert_eq!(Tracks::from_bytes(&file).unwrap(), cells);
+    assert!(cells.to_d88("").is_err());
+    let unsorted = Tracks {
+        tracks: vec![Track::Cells {
+            cells: vec![20, 10],
+            splice: 0,
+        }],
+        ..custom
+    };
+    assert!(unsorted.to_bytes().is_err());
+}
+
+#[test]
+fn rlfloppy_malformed_never_panics() {
+    use relift_diskimg::Tracks;
+    let image = load_floppy_image(&synth::edsk_protected(), None).unwrap();
+    let file = Tracks::from_floppy(&image).unwrap().to_bytes().unwrap();
+    for cut in truncation_points(file.len()) {
+        let _ = Tracks::from_bytes(&file[..cut]);
+    }
+    for at in (0..file.len().min(600)).step_by(2) {
+        for value in [0x00u8, 0x7F, 0xFF] {
+            let mut copy = file.clone();
+            copy[at] = value;
+            let _ = Tracks::from_bytes(&copy);
+        }
+    }
+    let mut bad = file.clone();
+    bad[8] = 2;
+    assert!(Tracks::from_bytes(&bad).is_err());
+    assert!(Tracks::from_bytes(b"RLFLOPP").is_err());
+}

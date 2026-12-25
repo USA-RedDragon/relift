@@ -1,6 +1,6 @@
 [package]
 name = "relift-diskimg"
-description = "Floppy and hard disk image formats of the Japanese home computers: D88, D77, FDI, HDM, NFD, 2D, DIM, XDF, raw IMG, HDI, NHD, THD and raw hard disks, as sector models with a lossless writer; reads bytes only"
+description = "Floppy and hard disk image formats as one track and sector model: D88, D77, FDI, HDM, NFD, 2D, DIM, XDF, raw IMG, DSK and Extended DSK floppies, HDI, NHD, THD and raw hard disks, each with a lossless writer, and the runtime's RLFLOPPY track file; reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

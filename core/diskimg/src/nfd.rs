@@ -529,6 +529,7 @@ fn parse_r0(data: &[u8]) -> Result<(D88Disk, Box<NfdExtra>), NfdError> {
                 reserved: [0u8; 5],
                 data: sector_data,
                 source_offset: Some(sector_data_offset as u64),
+                extra: None,
             });
             extras.push(NfdR0SectorExtra {
                 mfm_byte: fl_mfm,
@@ -709,6 +710,7 @@ fn parse_r1(data: &[u8]) -> Result<(D88Disk, Box<NfdExtra>), NfdError> {
                 reserved: [0u8; 5],
                 data: sector_data,
                 source_offset: Some(sector_data_offset as u64),
+                extra: None,
             });
             sector_extras.push(NfdR1SectorExtra {
                 mfm_byte: fl_mfm,
@@ -819,6 +821,7 @@ fn unlisted_sector(
         reserved: [0u8; 5],
         data: data.to_vec(),
         source_offset: None,
+        extra: None,
     })
 }
 

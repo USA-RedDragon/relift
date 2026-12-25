@@ -162,6 +162,45 @@ pub struct D88Sector {
     /// to seek-and-overwrite the sector in the file. `None` for sectors
     /// created by `D88Disk::format_track` until a re-emit + reparse runs.
     pub source_offset: Option<u64>,
+    /// What other formats record about the sector beyond the D88 fields,
+    /// `None` for the formats that record nothing more.
+    pub extra: Option<Box<SectorExtra>>,
+}
+
+/// What a sector carries beyond the D88 fields: the FDC status registers
+/// of an EDSK or STX dump, rotating weak copies, a fuzzy mask, the position
+/// of the ID mark and the read time. Each field mirrors the sector entry of
+/// the runtime's RLFLOPPY file (`runtime/chips/floppy/floppy_file.md`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SectorExtra {
+    /// FDC status register 1 as dumped.
+    pub st1: Option<u8>,
+    /// FDC status register 2 as dumped.
+    pub st2: Option<u8>,
+    /// The copies after the first (in `data`) of a weak sector, read one per
+    /// revolution in turn, each as long as `data`.
+    pub weak_copies: Vec<Vec<u8>>,
+    /// A mask as long as `data` whose set bits read random on every
+    /// revolution.
+    pub fuzzy: Option<Vec<u8>>,
+    /// Position of the ID mark from the index in data bits.
+    pub position: Option<u32>,
+    /// Read time in 1/16384 of the nominal byte time, 0 for nominal.
+    pub read_time: u16,
+}
+
+/// What a track carries beyond its sectors: the format gap and filler, and
+/// the raw bytes a Read Track returns with the offset of their first sync.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TrackExtra {
+    /// Gap 3 the track was formatted with.
+    pub gap3: Option<u8>,
+    /// Filler byte the track was formatted with.
+    pub filler: Option<u8>,
+    /// The raw bytes of a Read Track.
+    pub raw: Option<Vec<u8>>,
+    /// Offset in `raw` of the first sync after the index.
+    pub raw_sync: u32,
 }
 
 impl D88Sector {
@@ -213,6 +252,7 @@ impl D88Sector {
 #[derive(Debug, Clone)]
 struct D88Track {
     sectors: Vec<D88Sector>,
+    extra: Option<Box<TrackExtra>>,
 }
 
 /// A parsed D88 disk image.
@@ -241,7 +281,12 @@ impl D88Disk {
     ) -> Self {
         let tracks = track_sectors
             .into_iter()
-            .map(|opt| opt.map(|sectors| D88Track { sectors }))
+            .map(|opt| {
+                opt.map(|sectors| D88Track {
+                    sectors,
+                    extra: None,
+                })
+            })
             .collect();
 
         D88Disk {
@@ -326,7 +371,10 @@ impl D88Disk {
             };
 
             if !sectors.is_empty() {
-                tracks[track_idx] = Some(D88Track { sectors });
+                tracks[track_idx] = Some(D88Track {
+                    sectors,
+                    extra: None,
+                });
             }
         }
 
@@ -381,6 +429,7 @@ impl D88Disk {
                 reserved,
                 data: sector_data,
                 source_offset: Some(data_start as u64),
+                extra: None,
             });
 
             pos = data_end;
@@ -668,9 +717,13 @@ impl D88Disk {
                 reserved: [0u8; 5],
                 data: vec![fill_byte; sector_size],
                 source_offset: None,
+                extra: None,
             })
             .collect();
-        self.tracks[track_index] = Some(D88Track { sectors });
+        self.tracks[track_index] = Some(D88Track {
+            sectors,
+            extra: None,
+        });
     }
 
     /// Serializes the disk image back to the D88 binary format.
@@ -753,6 +806,26 @@ impl D88Disk {
             .get(track_index)
             .and_then(Option::as_ref)
             .map_or(&[][..], |track| track.sectors.as_slice())
+    }
+
+    /// Returns what a track carries beyond its sectors, if anything.
+    pub fn track_extra(&self, track_index: usize) -> Option<&TrackExtra> {
+        self.tracks
+            .get(track_index)
+            .and_then(Option::as_ref)
+            .and_then(|track| track.extra.as_deref())
+    }
+
+    /// Sets what a present track carries beyond its sectors; returns false
+    /// when the track is absent.
+    pub fn set_track_extra(&mut self, track_index: usize, extra: Option<TrackExtra>) -> bool {
+        match self.tracks.get_mut(track_index).and_then(Option::as_mut) {
+            Some(track) => {
+                track.extra = extra.map(Box::new);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Returns the total number of track slots (cylinder * 2 + head).

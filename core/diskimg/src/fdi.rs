@@ -376,6 +376,7 @@ pub fn from_bytes(data: &[u8]) -> Result<(D88Disk, Box<[u8]>), FdiError> {
                 reserved: [0u8; 5],
                 data: data[offset..end].to_vec(),
                 source_offset: Some(offset as u64),
+                extra: None,
             });
         offset = end;
     }

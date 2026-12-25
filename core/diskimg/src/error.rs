@@ -31,6 +31,10 @@ pub enum FloppyError {
     Img(ImgError),
     /// FDI format parsing error.
     Fdi(FdiError),
+    /// DSK or Extended DSK parsing error.
+    Edsk(crate::edsk::EdskError),
+    /// The image does not fit the runtime's track model.
+    Tracks(crate::tracks::TracksError),
     /// The bytes and the extension hint match no supported floppy format.
     UnrecognizedFormat,
 }
@@ -46,6 +50,8 @@ impl fmt::Display for FloppyError {
             FloppyError::Xdf(err) => write!(f, "{err}"),
             FloppyError::Img(err) => write!(f, "{err}"),
             FloppyError::Fdi(err) => write!(f, "{err}"),
+            FloppyError::Edsk(err) => write!(f, "{err}"),
+            FloppyError::Tracks(err) => write!(f, "{err}"),
             FloppyError::UnrecognizedFormat => write!(f, "unrecognized floppy image format"),
         }
     }

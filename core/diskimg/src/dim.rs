@@ -282,6 +282,7 @@ pub fn from_bytes(data: &[u8]) -> Result<(D88Disk, Box<[u8; DIM_HEADER_SIZE]>), 
                 reserved: [0u8; 5],
                 data: sector_data,
                 source_offset,
+                extra: None,
             });
         }
         track_sectors.push(Some(sectors));

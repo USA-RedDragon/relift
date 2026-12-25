@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use relift_diskimg::{Image, load_image};
+use relift_diskimg::{Image, Tracks, load_image};
 use serde_json::{Value, json};
 
 #[derive(Parser, Debug)]
@@ -41,6 +41,15 @@ enum Command {
     },
     /// Check that the image writes back to the bytes it was read from.
     Roundtrip {
+        /// The image file.
+        file: PathBuf,
+        /// Extension that decides between formats; defaults to the file's.
+        #[arg(long)]
+        ext: Option<String>,
+    },
+    /// Write a floppy image as the runtime's RLFLOPPY track file to
+    /// standard output.
+    Tracks {
         /// The image file.
         file: PathBuf,
         /// Extension that decides between formats; defaults to the file's.
@@ -176,8 +185,28 @@ fn run(cli: Cli) -> Result<ExitCode, BoxError> {
                 return Ok(ExitCode::FAILURE);
             }
         }
+        Command::Tracks { file, ext } => write_tracks(&file, ext.as_deref())?,
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn write_tracks(file: &Path, ext: Option<&str>) -> Result<(), BoxError> {
+    use std::io::Write;
+    let (_, image) = load(file, ext)?;
+    let Image::Floppy(image) = image else {
+        return Err("a hard disk image has no floppy tracks".into());
+    };
+    let tracks = Tracks::from_floppy(&image).map_err(|e| format!("{}: {e}", file.display()))?;
+    let bytes = tracks.to_bytes()?;
+    std::io::stdout().lock().write_all(&bytes)?;
+    eprintln!(
+        "{} cylinders x {} heads at {} rpm, {} bytes",
+        tracks.cylinders,
+        tracks.heads,
+        tracks.rpm,
+        bytes.len()
+    );
+    Ok(())
 }
 
 fn main() -> ExitCode {

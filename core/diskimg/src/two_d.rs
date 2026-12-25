@@ -66,6 +66,7 @@ pub fn from_bytes(data: &[u8]) -> Result<D88Disk, TwoDError> {
                     reserved: [0u8; 5],
                     data: sector_data,
                     source_offset: Some(data_offset as u64),
+                    extra: None,
                 });
             }
 

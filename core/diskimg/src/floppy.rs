@@ -4,7 +4,9 @@
 use std::ops::{Deref, DerefMut};
 
 use crate::d88::{self, D88Disk};
+use crate::edsk::{self, Edsk, EdskSector};
 use crate::error::FloppyError;
+use crate::tracks::Tracks;
 use crate::{dim, fdi, hdm, img, nfd, two_d, xdf};
 
 use crate::nfd::{NfdExtra, NfdRevision};
@@ -33,6 +35,9 @@ pub enum FloppyFormat {
     Img,
     /// Anex86 FDI format (.fdi) with a geometry header.
     Fdi,
+    /// CPCEMU DSK or Extended DSK (.dsk), the Amstrad CPC and ZX Spectrum +3
+    /// format.
+    Dsk,
 }
 
 impl FloppyFormat {
@@ -46,9 +51,11 @@ impl FloppyFormat {
             | FloppyFormat::Img
             | FloppyFormat::Dim
             | FloppyFormat::Fdi => true,
-            FloppyFormat::D88 | FloppyFormat::D77 | FloppyFormat::NfdR0 | FloppyFormat::NfdR1 => {
-                false
-            }
+            FloppyFormat::D88
+            | FloppyFormat::D77
+            | FloppyFormat::NfdR0
+            | FloppyFormat::NfdR1
+            | FloppyFormat::Dsk => false,
         }
     }
 
@@ -65,6 +72,7 @@ impl FloppyFormat {
             FloppyFormat::Xdf => "XDF",
             FloppyFormat::Img => "IMG",
             FloppyFormat::Fdi => "FDI",
+            FloppyFormat::Dsk => "DSK",
         }
     }
 }
@@ -79,6 +87,9 @@ pub enum FormatExtra {
     Nfd(Box<NfdExtra>),
     /// FDI (Anex86) header up to its declared size, preserved verbatim.
     Fdi(Box<[u8]>),
+    /// The DSK or Extended DSK container as read: its headers, padding and
+    /// unformatted slots, which the sector model does not hold.
+    Edsk(Box<Edsk>),
 }
 
 /// A parsed floppy disk image.
@@ -218,7 +229,75 @@ impl FloppyImage {
             FloppyFormat::Xdf => Self::from_xdf_bytes(data),
             FloppyFormat::Img => Self::from_img_bytes(data),
             FloppyFormat::Fdi => Self::from_fdi_bytes(data),
+            FloppyFormat::Dsk => Self::from_dsk_bytes(data),
         }
+    }
+
+    /// Parses a DSK or Extended DSK image into the sector model, keeping
+    /// the container for the write-back.
+    pub fn from_dsk_bytes(data: &[u8]) -> Result<Self, FloppyError> {
+        let container = Edsk::from_bytes(data).map_err(FloppyError::Edsk)?;
+        let disk = Tracks::from_edsk(&container)
+            .and_then(|t| t.to_d88(""))
+            .map_err(FloppyError::Tracks)?;
+        Ok(Self {
+            disk,
+            format: FloppyFormat::Dsk,
+            extra: Some(FormatExtra::Edsk(Box::new(container))),
+        })
+    }
+
+    /// The DSK or Extended DSK container as read, when this is a DSK image.
+    pub fn edsk(&self) -> Option<&Edsk> {
+        match &self.extra {
+            Some(FormatExtra::Edsk(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    fn dsk(&self) -> Option<Edsk> {
+        let mut out = self.edsk()?.clone();
+        let sides = usize::from(out.sides);
+        for (slot, track) in out.tracks.iter_mut().enumerate() {
+            let index = (slot / sides) * 2 + slot % sides;
+            let sectors = self.disk.track_sectors(index);
+            if track.header.is_none() {
+                if !sectors.is_empty() {
+                    return None;
+                }
+                continue;
+            }
+            let old = std::mem::take(&mut track.sectors);
+            track.sectors = sectors
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let extra = s.extra.as_deref();
+                    let mut data = s.data.clone();
+                    if let Some(e) = extra {
+                        for copy in &e.weak_copies {
+                            data.extend_from_slice(copy);
+                        }
+                    }
+                    EdskSector {
+                        c: s.cylinder,
+                        h: s.head,
+                        r: s.record,
+                        n: s.size_code,
+                        st1: extra.and_then(|e| e.st1).unwrap_or(0),
+                        st2: extra.and_then(|e| e.st2).unwrap_or(0),
+                        length_field: old
+                            .get(i)
+                            .filter(|o| o.data.len() == data.len())
+                            .map_or(u16::try_from(data.len()).unwrap_or(u16::MAX), |o| {
+                                o.length_field
+                            }),
+                        data,
+                    }
+                })
+                .collect();
+        }
+        Some(out)
     }
 
     /// Returns a human-readable format name.
@@ -251,6 +330,7 @@ impl FloppyImage {
             FloppyFormat::Xdf => xdf::to_bytes(&self.disk),
             FloppyFormat::Img => img::to_bytes(&self.disk),
             FloppyFormat::Fdi => fdi::to_bytes(&self.disk, self.fdi_header()),
+            FloppyFormat::Dsk => self.dsk().map_or_else(Vec::new, |e| e.to_bytes()),
         }
     }
 
@@ -286,6 +366,10 @@ impl FloppyImage {
                 fdi::is_representable(&self.disk, self.fdi_header()),
                 "FDI cannot represent the current track layout",
             ),
+            FloppyFormat::Dsk => match self.dsk() {
+                Some(e) => e.reemit_error(),
+                None => Some("a DSK image has a sector on a slot its container leaves unformatted"),
+            },
         }
     }
 
@@ -310,7 +394,7 @@ impl FloppyImage {
 /// The file extensions of the floppy disk images in lowercase without the dot.
 pub const FLOPPY_EXTENSIONS: &[&str] = &[
     "d88", "d98", "88d", "98d", "d77", "d68", "hdm", "tfd", "nfd", "fdi", "2d", "dim", "xdf",
-    "2hd", "img", "ima",
+    "2hd", "img", "ima", "dsk",
 ];
 
 fn format_of_extension(extension: &str) -> Option<FloppyFormat> {
@@ -324,6 +408,7 @@ fn format_of_extension(extension: &str) -> Option<FloppyFormat> {
         "dim" => Some(FloppyFormat::Dim),
         "xdf" | "2hd" => Some(FloppyFormat::Xdf),
         "img" | "ima" => Some(FloppyFormat::Img),
+        "dsk" => Some(FloppyFormat::Dsk),
         _ => None,
     }
 }
@@ -349,6 +434,9 @@ pub fn detect_floppy_format(
     }
     if dim::has_magic(data) && data.len() >= dim::DIM_HEADER_SIZE {
         return Ok(FloppyFormat::Dim);
+    }
+    if edsk::has_magic(data) {
+        return Ok(FloppyFormat::Dsk);
     }
     let hint = extension
         .map(str::to_ascii_lowercase)
