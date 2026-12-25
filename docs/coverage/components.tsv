@@ -483,3 +483,4 @@ runtime/guests/windows	windows	Runtime
 runtime/guests/windows	windows	ntdll syscalls	
 runtime/guests/ps2	ps2	Hardware: DMAC, SIF	
 runtime/guests/ps2	ps2	Registers: DMAC, timers, CDVD, IOP	
+runtime/guests/xbox	xbox	Kernel exports	

@@ -87,6 +87,7 @@ def compiler(unit):
         "ps1": "r3000a",
         "ps2": "r5900",
         "psp": "allegrex",
+        "xbox": "x86",
         "wiiu": "ppc",
     }.get(guest)
     if cpu:

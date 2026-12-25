@@ -226,6 +226,7 @@ R5900_INC := $(CORE_INC) -Icpus/r5900/include -Icpus/r5900
 PS2_INC = $(R5900_INC) -Iguests/ps2 -Iguests/ps2/include
 ALLEGREX_INC := $(CORE_INC) -Icpus/allegrex/include -Icpus/allegrex
 PSP_INC = $(ALLEGREX_INC) -Iguests/psp -Iguests/psp/include
+XBOX_INC = $(X86_INC) -Iguests/xbox
 PS3_INC := $(PPC_INC) -Iguests/ps3 -Igpuapi/vk/gen $(if $(NV40_LIB),-DRL_PS3_NV40 -I../gpus/nv40c/include)
 PS3_SPU_INC := $(SPU_INC) -Iguests/ps3
 RSP_INC := $(CORE_INC) -Icpus/rsp/include -Icpus/rsp
@@ -419,6 +420,9 @@ ALLEGREX_SRCS := $(wildcard cpus/allegrex/*.c)
 ALLEGREX_HDRS := $(CORE_HDRS) $(wildcard cpus/allegrex/include/relift/allegrex/*.h cpus/allegrex/*.h)
 PSP_SRCS := $(wildcard guests/psp/*.c)
 PSP_HDRS := $(ALLEGREX_HDRS) $(wildcard guests/psp/*.h guests/psp/include/relift/psp/*.h)
+XBOX_SRCS := $(wildcard guests/xbox/*.c)
+XBOX_HDRS := $(X86_HDRS) $(wildcard guests/xbox/*.h)
+XBOX_TEST_SRCS := $(wildcard guests/xbox/tests/*.c)
 PS1R_SRCS := $(wildcard guests/ps1/run/*.c)
 PS1R_HDRS := $(R3000A_HDRS) $(PS1_HDRS) $(wildcard guests/ps1/run/*.h guests/ps1/run/include/relift/ps1/*.h)
 N64R_INC := $(MIPS_INC) -Icpus/rsp -Icpus/rsp/include -Iguests/n64 -Iguests/n64/run -Iguests/n64/run/include
@@ -652,6 +656,8 @@ R5900_OBJS := $(call obj,$(R5900_SRCS))
 PS2_OBJS := $(call obj,$(PS2_SRCS))
 ALLEGREX_OBJS := $(call obj,$(ALLEGREX_SRCS))
 PSP_OBJS := $(call obj,$(PSP_SRCS))
+XBOX_OBJS := $(call obj,$(XBOX_SRCS))
+XBOX_TEST_OBJS := $(call obj,$(XBOX_TEST_SRCS))
 PS3_OBJS := $(call obj,$(PS3_SRCS))
 PS3_SPU_OBJS := $(call obj,guests/ps3/spu_thread.c)
 PS3_PPU_OBJS := $(filter-out $(PS3_SPU_OBJS),$(PS3_OBJS))
@@ -808,6 +814,7 @@ R5900_LIB := $(BUILD)/librelift_r5900.a
 PS2_LIB := $(BUILD)/librelift_ps2.a
 ALLEGREX_LIB := $(BUILD)/librelift_allegrex.a
 PSP_LIB := $(BUILD)/librelift_psp.a
+XBOX_LIB := $(BUILD)/librelift_xbox.a
 PS3_LIB := $(BUILD)/librelift_ps3.a
 PS1R_LIB := $(BUILD)/librelift_ps1_run.a
 N64R_LIB := $(BUILD)/librelift_n64_run.a
@@ -903,6 +910,7 @@ N64_TESTS := $(BUILD)/n64_tests
 WIIU_TESTS := $(BUILD)/wiiu_tests
 PS3_TESTS := $(BUILD)/ps3_tests
 PS1_TESTS := $(BUILD)/ps1_tests
+XBOX_TESTS := $(BUILD)/xbox_tests
 R3000A_TESTS := $(BUILD)/r3000a_tests
 N64R_TESTS := $(BUILD)/n64_run_tests
 NDSR_TESTS := $(BUILD)/nds_run_tests
@@ -912,6 +920,7 @@ VK_PRESENT := $(BUILD)/vk_present
 VK_CHECK := $(BUILD)/relift_compile_check
 TESTS := $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(VK_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(GC_TESTS) $(GCR_TESTS) $(SMS_PSG_SCRIPT) $(SMS_YM2413_SCRIPT) $(SMS_AY_SCRIPT) $(NEOGEO_TESTS) $(NEOGEO_YM2610_SCRIPT) $(NGP_TESTS) $(NGP_T6W28_SCRIPT) $(NGP_KGE_SCRIPT) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(VK_PRESENT)
 TESTS += $(TLCS900H_TESTS)
+TESTS += $(XBOX_TESTS)
 TESTS += $(NGPR_TESTS)
 TESTS += $(M68K_TESTS)
 TESTS += $(JOBJ_TESTS)
@@ -985,7 +994,7 @@ GBCMP := $(BUILD)/gb_devcmp$(EXE)
 
 .PHONY: host-check
 .PHONY: compile-check compile-check-test all libs test portable gbdev-lockstep gb-devcmp test-portable charter print-ldlibs gdb-test sched-bench vk-present clean
-all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
+all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(STATIC) $(SHARED) $(TESTS) $(PORTABLE) $(GC_LIB) $(GCR_LIB)
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
 all: $(JOBJ_LIB)
@@ -1075,6 +1084,7 @@ libs: $(VIC2_CHIPS_LIB)
 libs: $(MFP_CHIPS_LIB)
 libs: $(ATARIST_LIB)
 libs: $(SEGACD_LIB)
+libs: $(XBOX_LIB)
 portable: $(PORTABLE)
 
 .PHONY: jobj_tests
@@ -1640,6 +1650,14 @@ $(PS2_OBJS): $(BUILD)/obj/%.o: %.c $(PS2_HDRS)
 $(ALLEGREX_OBJS): $(BUILD)/obj/%.o: %.c $(ALLEGREX_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ALLEGREX_INC) $(CFLAGS) -c $< -o $@
+$(XBOX_OBJS): $(BUILD)/obj/%.o: %.c $(XBOX_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(XBOX_INC) $(CFLAGS) -c $< -o $@
+
+$(XBOX_TEST_OBJS): $(BUILD)/obj/%.o: %.c $(XBOX_HDRS) $(RUNNER_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(XBOX_INC) $(RUNNER_INC) $(CFLAGS) -c $< -o $@
+
 $(PSP_OBJS): $(BUILD)/obj/%.o: %.c $(PSP_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(PSP_INC) $(CFLAGS) -c $< -o $@
@@ -1876,6 +1894,7 @@ $(R5900_LIB): $(R5900_OBJS)
 $(PS2_LIB): $(PS2_OBJS)
 $(ALLEGREX_LIB): $(ALLEGREX_OBJS)
 $(PSP_LIB): $(PSP_OBJS)
+$(XBOX_LIB): $(XBOX_OBJS)
 $(PS3_LIB): $(PS3_OBJS)
 $(PS1R_LIB): $(PS1R_OBJS)
 $(GC_LIB): $(GC_OBJS)
@@ -1885,7 +1904,7 @@ $(NDS_LIB): $(NDS_OBJS)
 $(CTR_LIB): $(CTR_OBJS)
 $(NDSR_LIB): $(NDSR_OBJS)
 $(STATIC): $(RT_OBJS)
-$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
+$(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(ARM32_LIB) $(MIPS_LIB) $(PPC_LIB) $(SPU_LIB) $(WIIU_LIB) $(RSP_LIB) $(SWITCH_LIB) $(LINUX_LIB) $(VK_LIB) $(GB_LIB) $(GBA_LIB) $(GBX_LIB) $(GBAR_LIB) $(SMS_LIB) $(SMSR_LIB) $(N64_LIB) $(N64R_LIB) $(PS1_LIB) $(R3000A_LIB) $(PS1R_LIB) $(R5900_LIB) $(PS2_LIB) $(PS3_LIB) $(ALLEGREX_LIB) $(PSP_LIB) $(XBOX_LIB) $(NDS_LIB) $(NDSR_LIB) $(CTR_LIB) $(GC_LIB) $(GCR_LIB) $(STATIC):
 	@rm -f $@
 	$(AR) rcs $@ $^
 
@@ -2087,6 +2106,7 @@ $(GCR_TESTS): $(GCR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(PPC_OBJS) $(GC_OBJS
 $(N64R_TESTS): $(N64R_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MIPS_OBJS) $(RSP_OBJS) $(N64_OBJS) $(N64R_OBJS)
 $(NDS_TESTS): $(NDS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS)
 $(NDSR_TESTS): $(NDSR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(NDS_OBJS) $(NDSR_OBJS)
+$(XBOX_TESTS): $(XBOX_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(X86_OBJS) $(XBOX_OBJS)
 $(CTR_TESTS): $(CTR_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ARM32_OBJS) $(CTR_OBJS)
 $(GBDEV_LOCKSTEP): $(GBDEV_OBJS) $(CORE_OBJS) $(GB_OBJS)
 	$(if $(GBDEV_LIB),,$(error set GBDEV_LIB to librelift_gb_devices.a))
@@ -2216,6 +2236,7 @@ endif
 TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(NEOGEO_TESTS) $(NGP_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 TEST_RUN := $(CRASH_TEST) $(FIBER_TESTS) $(CORE_TESTS) $(ARM64_TESTS) $(SM83_TESTS) $(Z80_TESTS) $(X86_TESTS) $(X64_TESTS) $(ARM32_TESTS) $(MIPS_TESTS) $(PPC_TESTS) $(SPU_TESTS) $(RSP_TESTS) $(SWITCH_TESTS) $(BUILD)/warm_tests $(LINUX_TESTS) $(LINUX_I386_TESTS) $(LINUX_X64_TESTS) $(LINUX_PPC_TESTS) $(LINUX_ARM_TESTS) $(MACOS_TESTS) $(MACOS_X64_TESTS) $(GB_TESTS) $(GBA_TESTS) $(GBAR_TESTS) $(SMS_TESTS) $(N64_TESTS) $(N64R_TESTS) $(WIIU_TESTS) $(PS3_TESTS) $(PS1_TESTS) $(R3000A_TESTS) $(NDS_TESTS) $(NDSR_TESTS) $(CTR_TESTS) $(GC_TESTS) $(GCR_TESTS)
 TEST_RUN += $(TLCS900H_TESTS)
+TEST_RUN += $(XBOX_TESTS)
 TEST_RUN += $(NGPR_TESTS)
 TEST_RUN += $(M68K_TESTS)
 TEST_RUN += $(JOBJ_TESTS)
@@ -2267,6 +2288,10 @@ test-gc: export RELIFT_VIDEO := headless
 test-gc: $(GC_TESTS) $(GCR_TESTS)
 	$(TEST_READ_ONLY_CWD) "$(abspath $(GC_TESTS))"
 	$(TEST_READ_ONLY_CWD) "$(abspath $(GCR_TESTS))"
+
+.PHONY: test-xbox
+test-xbox: $(XBOX_TESTS)
+	$(TEST_READ_ONLY_CWD) "$(abspath $(XBOX_TESTS))"
 
 .PHONY: test-3ds
 test-3ds: $(CTR_TESTS)
