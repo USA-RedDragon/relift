@@ -64,6 +64,12 @@ int64_t hmx_thread_cpu_ns(const void *host, uint64_t handle, bool user, int64_t 
 int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns);
 /** @brief The host's clock tick (the resolution of its coarse clocks) in nanoseconds. */
 int64_t hmx_tick_ns(void);
+/**
+ * @brief How another host process looks to a memory call aimed at it
+ * (mm_access): 0 for a live process of the same user, -ESRCH for one that is
+ * gone or a zombie (it has no memory left), -EACCES for one of another user.
+ */
+int64_t hmx_proc_peer(int32_t pid);
 /** @brief Makes [off, off + len) of host descriptor fd read as zeros, freeing its blocks where the host can (MADV_REMOVE). */
 int64_t hmx_punch(int fd, uint64_t off, uint64_t len);
 /**

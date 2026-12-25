@@ -12,8 +12,12 @@
 #include "linux_priv.h"
 #include "lxmisc.h"
 #include "runner.h"
+#include "sys_fs.h"
 
 #include <string.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 static const rl_linux_segment segments[] = {
     { 0x400000, L_PAGE, 0, L_PAGE, RL_LINUX_RX },
@@ -401,3 +405,47 @@ TEST(file_advice_checks_the_descriptor_kind_and_cachestat_counts_cached_pages)
     CHECK_EQ(sys(c, NR_cachestat, (uint64_t)pp[0], m + 0x200, m + 0x300, 0, 0, 0), 0);
     CHECK_EQ(*(uint64_t *)at(m + 0x300), 0);
 }
+
+#ifndef _WIN32
+TEST(process_madvise_and_mrelease_follow_the_pidfd_to_this_process_a_child_or_none)
+{
+    rl_ctx *c = boot();
+    CHECK(c != NULL);
+    uint64_t a = fresh(c, 1, RW);
+    CHECK(a);
+    at(a)[0] = 7;
+    const uint64_t iov = 0x401000, fds = 0x401100;
+    uint64_t v[2] = { a, P };
+    memcpy(at(iov), v, sizeof v);
+    int64_t self = sys(c, NR_pidfd_open, (uint64_t)lx.pid, 0, 0, 0, 0, 0);
+    CHECK(self >= 3);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)self, iov, 1, 4, 0, 0), (int64_t)P);
+    CHECK_EQ(at(a)[0], 0);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)self, iov, 1, 20, 0, 0), (int64_t)P);
+    CHECK_EQ(sys(c, NR_process_mrelease, (uint64_t)self, 0, 0, 0, 0, 0), -L_EINVAL);
+    int64_t tfd = sys(c, NR_pidfd_open, (uint64_t)lx.pid, 0200, 0, 0, 0, 0);
+    CHECK(tfd >= 3);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)tfd, iov, 1, 20, 0, 0), (int64_t)P);
+    CHECK_EQ(sys(c, NR_pipe2, fds, 0, 0, 0, 0, 0), 0);
+    int32_t p[2];
+    memcpy(p, at(fds), 8);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)p[0], iov, 1, 20, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_process_mrelease, (uint64_t)p[0], 0, 0, 0, 0, 0), -L_EBADF);
+    int64_t pid = sys(c, NR_clone, L_SIGCHLD, 0, 0, 0, 0, 0);
+    if (pid == 0) {
+        char b;
+        _exit(read(lx_host_fd(p[0]), &b, 1) == 1 ? 0 : 1);
+    }
+    CHECK(pid > 0);
+    int64_t kfd = sys(c, NR_pidfd_open, (uint64_t)pid, 0, 0, 0, 0, 0);
+    CHECK(kfd >= 3);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)kfd, iov, 1, 20, 0, 0), -L_EPERM);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)kfd, iov, 1, 4, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)kfd, iov, 1, 999, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_process_mrelease, (uint64_t)kfd, 0, 0, 0, 0, 0), -L_EINVAL);
+    CHECK_EQ(write(lx_host_fd(p[1]), "x", 1), 1);
+    CHECK_EQ(sys(c, NR_wait4, (uint64_t)pid, 0, 0, 0, 0, 0), pid);
+    CHECK_EQ(sys(c, NR_process_madvise, (uint64_t)kfd, iov, 1, 20, 0, 0), -L_ESRCH);
+    CHECK_EQ(sys(c, NR_process_mrelease, (uint64_t)kfd, 0, 0, 0, 0, 0), -L_ESRCH);
+}
+#endif

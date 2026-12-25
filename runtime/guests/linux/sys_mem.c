@@ -816,13 +816,40 @@ static int64_t sys_map_shadow_stack(rl_ctx *c, uint8_t *mem, const uint64_t a[6]
 /** @brief PIDFD_SELF_THREAD and PIDFD_SELF_THREAD_GROUP. */
 static bool pidfd_self(int32_t fd) { return fd == -10000 || fd == -10001; }
 
-/** @brief pidfd_get_task for a descriptor that is not one of the PIDFD_SELF values: relift has no pidfds, so every descriptor is EBADF. */
-static int64_t pidfd_task(int32_t fd)
+/**
+ * @brief pidfd_get_task and mm_access for process_madvise and
+ * process_mrelease: 0 when pidfd names this process (PIDFD_SELF, a pidfd of
+ * it or of one of its threads), its host pid when it names another live
+ * process of the same user, -EBADF for a descriptor that is not a pidfd,
+ * -ESRCH for a process that has ended, -EACCES (only when access) for one of
+ * another user.
+ */
+static int64_t pidfd_task(int32_t fd, bool access)
 {
     if (pidfd_self(fd))
         return 0;
-    return -L_EBADF;
+    int32_t pid = lx_pidfd_pid(fd);
+    if (pid < 0)
+        return -L_EBADF;
+    if (lx_pidfd_is_thread(fd)) {
+        bool own = false;
+        lx_mutex_lock(&lx_big);
+        for (lx_thread *t = lx.threads; t && !own; t = t->next)
+            own = t->tid == pid;
+        lx_mutex_unlock(&lx_big);
+        if (own)
+            return 0;
+    }
+    if (pid == lx.pid)
+        return 0;
+    int64_t r = hmx_proc_peer(pid);
+    if (r == -L_EACCES && !access)
+        return pid;
+    return r < 0 ? r : pid;
 }
+
+/** @brief The advice process_madvise takes for another process (process_madvise_remote_valid). */
+static bool remote_valid(int b) { return b == 20 || b == 21 || b == 3 || b == 25; }
 
 bool lx_madvise_valid(int b)
 {
@@ -863,7 +890,9 @@ static int64_t sys_process_madvise(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
             return -L_EFAULT;
         }
     }
-    int64_t r = pidfd_task(pidfd);
+    int64_t r = pidfd_task(pidfd, true);
+    if (r > 0)
+        r = remote_valid(behavior) ? -L_EPERM : -L_EINVAL;
     if (r < 0) {
         free(iov);
         return r;
@@ -896,7 +925,7 @@ static int64_t sys_process_mrelease(rl_ctx *c, uint8_t *mem, const uint64_t a[6]
     (void)mem;
     if ((uint32_t)a[1])
         return -L_EINVAL;
-    int64_t r = pidfd_task((int32_t)a[0]);
+    int64_t r = pidfd_task((int32_t)a[0], false);
     return r < 0 ? r : -L_EINVAL;
 }
 

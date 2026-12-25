@@ -10,6 +10,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -28,6 +30,7 @@
 #endif
 #if defined(__APPLE__)
 #include <libproc.h>
+#include <sys/proc.h>
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_state.h>
@@ -366,6 +369,41 @@ int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
     (void)user;
     (void)ns;
     return -L_EINVAL;
+#endif
+}
+
+int64_t hmx_proc_peer(int32_t pid)
+{
+    if (pid <= 0 || (kill(pid, 0) != 0 && errno == ESRCH))
+        return -L_ESRCH;
+#if defined(__linux__)
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/status", (int)pid);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return -L_ESRCH;
+    char line[256];
+    char state = 0;
+    long uid = -1;
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "State:", 6))
+            sscanf(line + 6, " %c", &state);
+        else if (!strncmp(line, "Uid:", 4))
+            sscanf(line + 4, "%*ld %ld", &uid);
+    }
+    fclose(f);
+    if (state == 'Z' || state == 'X')
+        return -L_ESRCH;
+    return uid == (long)geteuid() ? 0 : -L_EACCES;
+#elif defined(__APPLE__)
+    struct proc_bsdinfo bi;
+    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &bi, sizeof bi) != (int)sizeof bi)
+        return kill(pid, 0) == 0 ? 0 : -L_EACCES;
+    if (bi.pbi_status == SZOMB)
+        return -L_ESRCH;
+    return bi.pbi_uid == geteuid() ? 0 : -L_EACCES;
+#else
+    return kill(pid, 0) == 0 ? 0 : -L_EACCES;
 #endif
 }
 

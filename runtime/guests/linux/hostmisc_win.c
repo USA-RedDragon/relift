@@ -210,6 +210,17 @@ int64_t hmx_proc_cpu_ns(int32_t pid, bool user, int64_t *ns)
 
 int64_t hmx_tick_ns(void) { return 15625000; }
 
+int64_t hmx_proc_peer(int32_t pid)
+{
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+    if (!h)
+        return GetLastError() == ERROR_ACCESS_DENIED ? -L_EACCES : -L_ESRCH;
+    DWORD code = 0;
+    BOOL ok = GetExitCodeProcess(h, &code);
+    CloseHandle(h);
+    return ok && code == STILL_ACTIVE ? 0 : -L_ESRCH;
+}
+
 int64_t hmx_punch(int fd, uint64_t off, uint64_t len)
 {
     HANDLE h = (HANDLE)_get_osfhandle(fd);
