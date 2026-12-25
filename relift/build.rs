@@ -113,7 +113,7 @@ fn main() {
     }
     let gc = lift_hash::gc_hash(root).expect("the GameCube lifting sources can be read");
     let gc_hex: String = gc.iter().map(|b| format!("{b:02x}")).collect();
-    println!("cargo:rustc-env=RELIFT_LIFT_HASH_GC={hex}{gc_hex}");
+    println!("cargo:rustc-env=RELIFT_GUEST_LIFT_HASHES=gc={hex}{gc_hex}");
     let out_dir = std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR");
     let out_dir = Path::new(&out_dir);
     let out = out_dir.join("runtime.pack");

@@ -486,6 +486,35 @@ pub trait Toolkit {
     /// The settings name no usable cache root.
     fn cache_root(&self) -> Result<PathBuf, BoxError>;
 
+    /// The hash of the lifting sources of the guest `key`, which keys its
+    /// lift cache, when this relift computed one for it.
+    fn lift_hash(&self, key: &str) -> Option<&'static str>;
+
+    /// The prebuilt static library the launcher handed over in the
+    /// environment variable `env` for the component `component` (its slug and
+    /// the library's file name) with exactly `features`, unpacked below
+    /// `root`; `None` when none was handed over.
+    ///
+    /// # Errors
+    ///
+    /// The handoff does not match this relift, its target or its features,
+    /// or the archive cannot be unpacked.
+    fn managed_library(
+        &self,
+        env: &'static str,
+        component: (&str, &'static str),
+        features: &[&str],
+        root: &Path,
+    ) -> Result<Option<PathBuf>, BoxError>;
+
+    /// Checks a dump's `id` (its title id and version) against the pin of
+    /// the project table `pin` for the guest `key`.
+    ///
+    /// # Errors
+    ///
+    /// The dump is another game or version than the project pins.
+    fn check_pin(&self, pin: &toml::Table, key: &str, id: (&str, u32)) -> Result<(), String>;
+
     /// The settings screen's fields of the runtime setting `key`.
     fn runtime_ui(&self, key: &str) -> relift_info::SettingUi;
 
@@ -686,7 +715,15 @@ pub struct Stage {
     /// The verified size of the cartridge `rom+` hook offsets must stay
     /// below, for a guest whose hooks name ROM offsets.
     pub rom_len: Option<RomLenFn>,
+    /// Imports `path` with system data from a folder (`--system-data`,
+    /// `--replace-system-data`), for a guest that takes it.
+    pub system_data: Option<SystemDataFn>,
 }
+
+/// Imports a guest's input with the system data of a folder: the input,
+/// the folder and whether a different copy may be replaced, and the
+/// progress display.
+pub type SystemDataFn = fn(&mut dyn Toolkit, &Path, (&Path, bool), &mut Ui) -> Result<(), BoxError>;
 
 /// The verified size of the project's cartridge.
 pub type RomLenFn = fn(&mut dyn Toolkit) -> Result<u64, BoxError>;

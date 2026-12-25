@@ -222,6 +222,35 @@ impl Guest {
         }
     }
 
+    /// Whether the guest's import takes `--system-data`.
+    #[must_use]
+    pub fn takes_system_data(&self) -> bool {
+        matches!(&self.ops, Ops::Stage(s) if s.system_data.is_some())
+    }
+
+    /// Imports `path` with the system data of `data`'s folder.
+    ///
+    /// # Errors
+    ///
+    /// The guest takes no system data, or as the guest's import.
+    pub fn import_system_data(
+        &self,
+        settings: &Settings,
+        path: &Path,
+        data: &crate::import::SystemData<'_>,
+        ui: &mut Ui,
+    ) -> Result<(), BoxError> {
+        match &self.ops {
+            Ops::Stage(s) if let Some(import) = s.system_data => import(
+                &mut crate::toolkit::Session::new(s.key, settings, None),
+                path,
+                (data.directory, data.replace),
+                ui,
+            ),
+            _ => Err(format!("no system data import for {}", self.label).into()),
+        }
+    }
+
     /// Checks an original bound with `--original`.
     ///
     /// # Errors

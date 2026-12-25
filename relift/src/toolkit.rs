@@ -174,6 +174,47 @@ impl Toolkit for Session<'_> {
         crate::import::cache_root(self.settings)
     }
 
+    fn lift_hash(&self, key: &str) -> Option<&'static str> {
+        env!("RELIFT_GUEST_LIFT_HASHES")
+            .split(';')
+            .filter_map(|entry| entry.split_once('='))
+            .find_map(|(guest, hash)| (guest == key).then_some(hash))
+    }
+
+    fn managed_library(
+        &self,
+        env: &'static str,
+        (slug, name): (&str, &'static str),
+        features: &[&str],
+        root: &Path,
+    ) -> Result<Option<PathBuf>, BoxError> {
+        crate::rustlib::Managed {
+            env,
+            alternate: None,
+            slug,
+            name,
+            features,
+        }
+        .library(root, None)
+    }
+
+    fn check_pin(
+        &self,
+        pin: &toml::Table,
+        key: &str,
+        (title_id, version): (&str, u32),
+    ) -> Result<(), String> {
+        crate::projectfile::check_pin(
+            pin,
+            key,
+            &crate::projectfile::DumpId {
+                title_id,
+                version,
+                modules: &[],
+            },
+        )
+    }
+
     fn runtime_ui(&self, key: &str) -> relift_info::SettingUi {
         crate::game_settings::runtime_ui(key)
     }

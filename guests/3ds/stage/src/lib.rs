@@ -36,6 +36,7 @@ pub const STAGE: Stage = Stage {
     runtime_settings: None,
     learned_file: None,
     rom_len: None,
+    system_data: None,
 };
 
 /// The 3DSX file name in the import directory.

@@ -3757,7 +3757,7 @@ const GUEST_WORD_CEILINGS: &[(&str, usize)] = &[
     ("game_settings.rs", 79),
     ("game_settings/schema_tests.rs", 27),
     ("gamedata.rs", 7),
-    ("gc.rs", 19),
+    ("gc.rs", 18),
     ("gc/import.rs", 4),
     ("gc/program.c", 23),
     ("guest_settings.rs", 19),

@@ -142,7 +142,12 @@ fn units(
     row: usize,
 ) -> Result<Vec<PathBuf>, BoxError> {
     let mut hash = Sha256::new();
-    let tool = relift_liftcache::sha256(env!("RELIFT_LIFT_HASH_GC").as_bytes());
+    let tool = relift_liftcache::sha256(
+        env!("RELIFT_GUEST_LIFT_HASHES")
+            .split_once('=')
+            .map_or("", |(_, hash)| hash)
+            .as_bytes(),
+    );
     hash.update(tool);
     let (header, _) =
         crate::guests::header::<32>(&import.join("disc.iso")).ok_or("missing disc header")?;
