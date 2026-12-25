@@ -19,12 +19,12 @@ export function normalize(path) {
 }
 
 export class Tree {
-  constructor() { this.files = new Map(); this.dirs = new Set(['/']); this.inodes = new Map(); this.watching = null; this.changed = new Set(); }
+  constructor() { this.files = new Map(); this.lazy = new Map(); this.dirs = new Set(['/']); this.inodes = new Map(); this.watching = null; this.changed = new Set(); }
   /** Notify fn(path, bytes) at flush. A returned write promise accompanies any
    * subsequent fn(oldPath, null, writePromise) for that rename. */
   watch(prefix, fn, { durable = false } = {}) {
     prefix = normalize(prefix) + '/';
-    const published = new Set([...this.files.keys()].filter((p) => p.startsWith(prefix)));
+    const published = new Set([...this.files.keys(), ...this.lazy.keys()].filter((p) => p.startsWith(prefix)));
     this.watching = { prefix, fn, published, retire: new Map(), durable };
   }
   persist(path, bytes = this.files.get(path) ?? null) {
@@ -72,14 +72,34 @@ export class Tree {
     path = normalize(path);
     for (let p = path; p !== '/'; p = p.slice(0, p.lastIndexOf('/')) || '/') this.dirs.add(p);
   }
-  write(path, bytes) { path = normalize(path); this.mkdir(path.slice(0, path.lastIndexOf('/')) || '/'); this.files.set(path, bytes); }
-  read(path) { return this.files.get(normalize(path)); }
+  write(path, bytes) { path = normalize(path); this.mkdir(path.slice(0, path.lastIndexOf('/')) || '/'); this.dropLazy(path); this.files.set(path, bytes); }
+  /** A file read on demand: entry is {size, read(offset, length) -> Uint8Array, close()}. */
+  writeLazy(path, entry) { path = normalize(path); this.mkdir(path.slice(0, path.lastIndexOf('/')) || '/'); this.dropLazy(path); this.files.delete(path); this.lazy.set(path, entry); }
+  dropLazy(path) { const entry = this.lazy.get(path); this.lazy.delete(path); entry?.close(); }
+  /** Read a lazy file whole into memory and make it an ordinary file; its source is closed. */
+  materialize(path) {
+    path = normalize(path);
+    const entry = this.lazy.get(path);
+    if (!entry) return this.files.get(path);
+    const bytes = new Uint8Array(entry.size);
+    for (let at = 0; at < bytes.length;) {
+      const got = entry.read(at, bytes.length - at);
+      if (!got.length) throw new Error('Short read of ' + path);
+      bytes.set(got, at);
+      at += got.length;
+    }
+    this.dropLazy(path);
+    this.files.set(path, bytes);
+    return bytes;
+  }
+  closeLazy() { for (const path of [...this.lazy.keys()]) this.dropLazy(path); }
+  read(path) { path = normalize(path); return this.lazy.has(path) ? this.materialize(path) : this.files.get(path); }
   isDir(path) { return this.dirs.has(normalize(path)); }
-  isFile(path) { return this.files.has(normalize(path)); }
+  isFile(path) { path = normalize(path); return this.files.has(path) || this.lazy.has(path); }
   list(path) {
     path = normalize(path);
     const prefix = path === '/' ? '/' : path + '/', names = new Set();
-    for (const p of [...this.files.keys(), ...this.dirs]) {
+    for (const p of [...this.files.keys(), ...this.lazy.keys(), ...this.dirs]) {
       if (p !== path && p.startsWith(prefix)) names.add(p.slice(prefix.length).split('/')[0]);
     }
     return [...names].sort();
@@ -89,6 +109,7 @@ export class Tree {
     const prefix = path + '/';
     this.files.delete(path);
     for (const p of [...this.files.keys()]) if (p.startsWith(prefix)) this.files.delete(p);
+    for (const p of [...this.lazy.keys()]) if (p === path || p.startsWith(prefix)) this.dropLazy(p);
     for (const p of [...this.dirs]) if (p === path || p.startsWith(prefix)) this.dirs.delete(p);
   }
 }
@@ -137,6 +158,26 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
   };
   const detach = (path) => {
     for (const f of fds.values()) if (f.kind === 'file' && f.path === path) f.path = undefined;
+  };
+  const settle = (f) => {
+    if (!f.lazy) return true;
+    const entry = f.lazy;
+    let bytes;
+    try { bytes = tree.materialize(f.path); } catch { return false; }
+    for (const other of fds.values()) {
+      if (other.kind === 'file' && other.lazy === entry) { other.lazy = undefined; other.buf = bytes; other.len = bytes.length; }
+    }
+    return true;
+  };
+  const settlePath = (path, keep) => {
+    const entry = tree.lazy.get(path);
+    if (!entry) return true;
+    const open = [...fds.values()].find((f) => f.kind === 'file' && f.lazy === entry);
+    if (open) return settle(open);
+    if (keep) {
+      try { tree.materialize(path); } catch { return false; }
+    } else tree.dropLazy(path);
+    return true;
   };
   // Publish at mutation time only. Close and exit must never replay stale file data.
   const commit = (f) => {
@@ -206,6 +247,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       if (!f || f.kind !== 'file') return EBADF;
       size = Number(size);
       if (size === f.len) return 0;
+      if (!settle(f)) return EIO;
       grow(f, size); if (size > f.len) f.buf.fill(0, f.len, size); f.len = size; f.write = true; commit(f);
       return 0;
     },
@@ -245,7 +287,10 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
           return 0;
         }
         if (!f || f.kind !== 'file') return f ? EISDIR : EBADF;
-        for (const [ptr, len] of iovs(iov, n)) { const k = Math.max(0, Math.min(len, f.len - f.pos)); mem().set(f.buf.subarray(f.pos, f.pos + k), ptr); f.pos += k; total += k; }
+        for (const [ptr, len] of iovs(iov, n)) {
+          const k = Math.max(0, Math.min(len, f.len - f.pos));
+          mem().set(f.lazy ? f.lazy.read(f.pos, k) : f.buf.subarray(f.pos, f.pos + k), ptr); f.pos += k; total += k;
+        }
       }
       view().setUint32(count, total, true);
       return 0;
@@ -254,7 +299,10 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       const f = fds.get(fd);
       if (!f || f.kind !== 'file') return EBADF;
       let at = Number(offset), total = 0;
-      for (const [ptr, len] of iovs(iov, n)) { const k = Math.max(0, Math.min(len, f.len - at)); mem().set(f.buf.subarray(at, at + k), ptr); at += k; total += k; }
+      for (const [ptr, len] of iovs(iov, n)) {
+        const k = Math.max(0, Math.min(len, f.len - at));
+        mem().set(f.lazy ? f.lazy.read(at, k) : f.buf.subarray(at, at + k), ptr); at += k; total += k;
+      }
       view().setUint32(count, total, true);
       return 0;
     },
@@ -278,6 +326,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
           return 0;
         }
         if (!f || f.kind !== 'file' || !f.write) return EBADF;
+        if (!settle(f)) return EIO;
         for (const [ptr, len] of iovs(iov, n)) {
           if (!len) continue;
           if (f.append) f.pos = f.len;
@@ -293,6 +342,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
     fd_pwrite(fd, iov, n, offset, count) {
       const f = fds.get(fd);
       if (!f || f.kind !== 'file' || !f.write) return EBADF;
+      if (!settle(f)) return EIO;
       let at = Number(offset), total = 0;
       for (const [ptr, len] of iovs(iov, n)) {
         if (!len) continue;
@@ -332,7 +382,21 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
         return 0;
       }
       if (directory) return tree.isFile(path) ? ENOTDIR : ENOENT;
-      const have = tree.read(path);
+      const entry = tree.lazy.get(path);
+      if (entry && !trunc) {
+        if (creat && excl) return EEXIST;
+        fds.set(next, { kind: 'file', path, buf: new Uint8Array(0), len: entry.size, pos: 0, write: true, append: !!(fdflags & 1), lazy: entry });
+        view().setUint32(outFd, next++, true);
+        return 0;
+      }
+      if (entry) {
+        const replaced = [...fds.values()].filter((f) => f.kind === 'file' && f.lazy === entry);
+        tree.dropLazy(path);
+        const empty = new Uint8Array(0);
+        for (const f of replaced) { f.lazy = undefined; f.buf = empty; f.len = 0; }
+        tree.files.set(path, empty);
+      }
+      const have = tree.files.get(path);
       if (have === undefined && !creat) return ENOENT;
       if (have !== undefined && creat && excl) return EEXIST;
       if (have === undefined && !tree.isDir(path.slice(0, path.lastIndexOf('/')) || '/')) return ENOENT;
@@ -347,9 +411,9 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       const path = resolve(dir, p, n);
       if (path === null) return EBADF;
       if (tree.isDir(path)) { filestat(buf, 0, DIR, path); return 0; }
-      const f = tree.read(path);
+      const f = tree.files.get(path) ?? tree.lazy.get(path);
       if (f === undefined) return ENOENT;
-      filestat(buf, f.length, FILE, path);
+      filestat(buf, f.length ?? f.size, FILE, path);
       return 0;
     },
     path_filestat_set_times() { return 0; },
@@ -365,6 +429,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       const path = resolve(dir, p, n);
       if (path === null) return EBADF;
       if (!tree.isFile(path)) return tree.isDir(path) ? EISDIR : ENOENT;
+      if (!settlePath(path)) return EIO;
       tree.files.delete(path);
       if (tree.watching?.durable && tree.watching.published.has(path)) markChanged(path);
       else if (tree.watching?.durable) tree.changed.delete(path);
@@ -383,6 +448,7 @@ export async function runWasi({ module, args, tree, preopens, env = {}, stdin = 
       const from = resolve(dir, p, n);
       const to = resolve(ndir, np, nn);
       if (from === null || to === null) return EBADF;
+      if (!settlePath(from, true) || !settlePath(to)) return EIO;
       const data = tree.read(from);
       if (data === undefined) return ENOENT;
       if (from === to) return 0;

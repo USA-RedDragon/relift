@@ -48,23 +48,72 @@ async function dir(root, parts, create) {
   return d;
 }
 
+/**
+ * Files at least this big are read on demand in a run instead of loaded whole: 4 MiB keeps
+ * settings, saves and small assets in memory, while a 64DD disk image of 68 MB, ROMs and disc
+ * images are not copied into memory on every run.
+ */
+export const LAZY_DATA_BYTES = 4 * 1024 * 1024;
+
 const disks = /^\/data\/relift\/disk\/[0-9a-f]{64}\.n64dd$/;
 
-async function walkData(root, d, prefix, scope, out, skip) {
+/** A file read through a sync access handle, which only a worker can open; close is idempotent. */
+async function lazyEntry(handle, size) {
+  if (typeof handle.createSyncAccessHandle !== 'function') {
+    throw new Error('This browser cannot read large game files on demand (no FileSystemSyncAccessHandle). Use a browser that supports it to play.');
+  }
+  const access = await handle.createSyncAccessHandle();
+  let open = true;
+  return {
+    size,
+    read(offset, length) {
+      const bytes = new Uint8Array(length);
+      let got = 0;
+      while (got < length) {
+        const n = access.read(bytes.subarray(got), { at: offset + got });
+        if (!n) break;
+        got += n;
+      }
+      return got === length ? bytes : bytes.subarray(0, got);
+    },
+    close() {
+      if (!open) return;
+      open = false;
+      access.close();
+    },
+  };
+}
+
+async function walkData(root, d, prefix, scope, out, skip, lazy) {
   for await (const [name, handle] of d.entries()) {
     const path = prefix + name;
-    if (handle.kind === 'directory') await walkData(root, handle, path + '/', scope, out, skip);
+    if (handle.kind === 'directory') await walkData(root, handle, path + '/', scope, out, skip, lazy);
     else if (rootFor(path, scope) === root && !skip?.test(path)) {
-      out.push([path, new Uint8Array(await (await handle.getFile()).arrayBuffer())]);
+      const file = await handle.getFile();
+      if (lazy && file.size >= LAZY_DATA_BYTES) out.push([path, await lazyEntry(handle, file.size)]);
+      else out.push([path, new Uint8Array(await file.arrayBuffer())]);
     }
   }
 }
 
-/** Files visible to this program as [path, bytes], e.g. /data/relift/settings.json. */
-export async function loadData(scope) {
+function closeEntries(out) {
+  for (const [, entry] of out) if (!(entry instanceof Uint8Array)) entry.close();
+}
+
+/**
+ * Files visible to this program as [path, bytes], e.g. /data/relift/settings.json. With
+ * `lazy` (run worker only), files of LAZY_DATA_BYTES or more come as {size, read(offset, length),
+ * close()} entries over sync access handles; the caller closes them when the run ends.
+ */
+export async function loadData(scope, { lazy = false } = {}) {
   const out = [];
-  for (const root of dataRoots(scope)) {
-    await walkData(root, await dir(root, [], true), '/data/', scope, out);
+  try {
+    for (const root of dataRoots(scope)) {
+      await walkData(root, await dir(root, [], true), '/data/', scope, out, undefined, lazy);
+    }
+  } catch (error) {
+    closeEntries(out);
+    throw error;
   }
   return out;
 }

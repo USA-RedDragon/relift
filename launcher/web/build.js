@@ -171,7 +171,10 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
   tree.mkdir('/data');
   tree.mkdir('/assets');
   for (const [path, bytes] of assets) tree.write(path, bytes);
-  for (const [path, bytes] of data) tree.write(path, bytes);
+  for (const [path, bytes] of data) {
+    if (bytes instanceof Uint8Array) tree.write(path, bytes);
+    else tree.writeLazy(path, bytes);
+  }
   tree.watch('/data', onData, { durable: durableData });
   for (const [name, bytes] of files) {
     // The launcher gives this file from beside the module, not from picked working files.
@@ -274,6 +277,7 @@ export async function runStream({ module, onExports, nextKeys, nextEvents = () =
     return { code: r.code };
   } finally {
     // Shutdown can write saves after the last input request, including after EOF.
-    if (tree.flush() === false) throw new Error('Could not save program data');
+    try { if (tree.flush() === false) throw new Error('Could not save program data'); }
+    finally { tree.closeLazy(); }
   }
 }

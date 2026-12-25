@@ -23,7 +23,7 @@ async function play({ module, scope, ctl, ring, files, events }) {
     const font = await fetch(new URL('assets/fonts/NotoSans-Bold.ttf', self.location.href))
       .then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
     const assets = font ? [['/assets/fonts/0.ttf', new Uint8Array(font)]] : [];
-    const data = await loadData(scope);
+    const data = await loadData(scope, { lazy: true });
     // Older programs without a frame period use Game Boy timing.
     let frame = 1000 * 70224 / 4194304;
     let due = performance.now();
