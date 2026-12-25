@@ -1,0 +1,18 @@
+[package]
+name = "relift-gpu-amdgpu"
+description = "AMD GCN and RDNA shader microcode: per-generation ISA tables generated from a neutral table (RDNA 2 from AMD's machine-readable ISA XML), decoder and a disassembler in LLVM's spelling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

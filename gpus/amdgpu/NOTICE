@@ -1,0 +1,26 @@
+The neutral table gen/gfx10_3.tsv, the generated table src/gfx10_3/table.rs
+and the operand value names in them are derived from AMD's Machine-Readable
+GPU ISA specification:
+
+  Archive: AMD_GPU_MR_ISA_XML_2026_08_06.zip
+           https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip
+           (linked from https://gpuopen.com/machine-readable-isa/)
+           SHA-256 82404f1126761b7877595b622afa7e1f311f2f41e89a3abe9aaf8ad045c082e2
+  File:    amdgpu_isa_rdna2.xml (AMD RDNA 2, schema 1.1.1, release 2026-02-20)
+           SHA-256 d671ecbc36543674ab59e9b2feffd56718fd2137e7ad913c314f2e2508b9f4f7
+
+The archive holds no separate license file. The XML's <Document> header reads:
+
+  <Copyright>Copyright (c) 2026 Advanced Micro Devices, Inc., or its affiliates.</Copyright>
+  <Sensitivity>AMD Public Use.</Sensitivity>
+  <License>MIT</License>
+
+The MIT License, as that header names it:
+
+Copyright (c) 2026 Advanced Micro Devices, Inc., or its affiliates.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

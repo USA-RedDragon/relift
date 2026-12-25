@@ -35,6 +35,12 @@ cpus/m68k/gen/regen.sh "$CI_WORK/sail/lib" "$CI_WORK/sail-m68k/model"
 cpus/sh/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/v810/gen/regen.sh "$CI_WORK/sail/lib"
 cpus/avm2/gen/regen.sh "$CI_WORK/sail/lib"
+amdisa=$(gpus/amdgpu/gen/fetch-xml.sh "$CI_WORK/amdgpu-isa")
+if command -v llvm-mc >/dev/null; then
+  gpus/amdgpu/gen/regen.sh "$amdisa" check-kat
+else
+  gpus/amdgpu/gen/regen.sh "$amdisa"
+fi
 guests/vita/nids/gen/fetch.sh "$CI_WORK/vita-nids" >/dev/null
 guests/vita/nids/gen/regen.sh "$CI_WORK/vita-nids/db"
 
@@ -54,7 +60,8 @@ for p in cpus/arm64/src/lift/sail/generated cpus/sm83/src/lift/sail/generated.rs
   cpus/sh/src/decode/generated.rs cpus/sh/src/lift/generated.rs \
   cpus/v810/src/decode/generated.rs cpus/v810/src/lift/generated.rs \
   cpus/avm2/src/lift/generated.rs \
-  guests/vita/nids/src/generated.rs; do
+  guests/vita/nids/src/generated.rs \
+  gpus/amdgpu/gen/gfx10_3.tsv gpus/amdgpu/src/gfx10_3/table.rs; do
   diff -r -u "$ROOT/$p" "$src/$p" || fail=1
 done
 exit "$fail"
