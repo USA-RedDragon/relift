@@ -253,6 +253,7 @@ guests/ws/formats	ws	Cartridge image
 guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel exports, devices and NV2A methods only
 guests/xbox/guest	xbox	x86 opcodes	
 runtime/chips/cia	-		MOS 6526, 6526A and 8520 CIA: no guest has a spec table that measures it yet
+runtime/chips/via6522	-		MOS 6522 VIA shared chip: no guest spec tables use it yet, so no area measures it
 runtime/cpus/allegrex	psp	Allegrex instructions	
 runtime/cpus/arm32	gba	ARMv4T instructions	
 runtime/cpus/arm32	nds	ARMv5TE instructions	
