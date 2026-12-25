@@ -2639,6 +2639,22 @@ check-hid-snapshot:
 charter:
 	$(PYTHON) charter/check.py
 
+WASI_ZIG ?= zig
+WASI_LINUX_BUILD := $(BUILD)/wasi-linux
+WASI_LINUX_SRCS := $(wildcard guests/linux/*.c)
+WASI_LINUX_OBJS := $(patsubst %.c,$(WASI_LINUX_BUILD)/%.o,$(WASI_LINUX_SRCS))
+WASI_LINUX_FLAGS := -target wasm32-wasi -mcpu=generic -mtail-call -std=c11 -O2 $(WARN) \
+	-D_GNU_SOURCE -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS \
+	-Icore/include -Icore -Icpus/arm64/include -Icpus/arm64 -Icpus/x64/include -Icpus/x64 -Icpus/x86/include -Icpus/x86 \
+	-Icpus/ppc/include -Icpus/ppc -Iguests/linux
+
+$(WASI_LINUX_OBJS): $(WASI_LINUX_BUILD)/%.o: %.c $(wildcard guests/linux/*.h)
+	@mkdir -p $(dir $@)
+	$(WASI_ZIG) cc $(WASI_LINUX_FLAGS) -c $< -o $@
+
+.PHONY: wasi-linux
+wasi-linux: $(WASI_LINUX_OBJS)
+
 # The host libraries a program linking the runtime's archives needs (SDL3,
 # MoltenVK on macOS, ...), one line, for test harnesses built outside make.
 print-ldlibs:
