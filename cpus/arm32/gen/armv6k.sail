@@ -25,6 +25,12 @@ $relift allow USAD8_A1 USADA8_A1 SMLAD_A1 SMLSD_A1 SMLALD_A1 SMLSLD_A1 SMUAD_A1 
 $relift allow CPS_A1 SRS_A1 RFE_A1 SETEND_A1 MCRR_A1 MRRC_A1 BXJ_A1
 $relift allow CPS_T1 SETEND_T1 REV_T1 REV16_T1 REVSH_T1 SXTB_T1 SXTH_T1 UXTB_T1 UXTH_T1
 
+/** v6: LDC and STC, sail-arm's CP14 DBGDTR forms (see `AArch32_SysRegWriteM`
+ * in armv5te.sail), after the VFP's cp10 and cp11 forms. LDC (literal)
+ * reads the PC as the other loads do. */
+$relift allow LDC_i_A1 LDC_l_A1 STC_A1
+$relift patch execute_aarch32_instrs_LDC_l_Op_A_txt Align(PC_read__1(), 4) ==> Align(R_read(15), 4)
+
 /** v6K: MSR with an empty field mask is the hint space (NOP, YIELD, WFE,
  * WFI, SEV; other values are NOPs). It stays one encoding, MSR_i_A1, whose
  * template tests the field at lift time: separate hint clauses ahead of it

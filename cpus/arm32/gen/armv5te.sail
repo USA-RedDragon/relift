@@ -735,6 +735,37 @@ function decode_aarch32_instrs_MRC_A1enc_A_txt (cond, opc1, CRn, Rt, coproc, opc
     ()
 }
 
+/** LDC and STC, for the profiles that allow them (ARMv6K and later; the
+ * ARM946E-S has no coprocessor for them): sail-arm models only the CP14
+ * DBGDTR forms (CRd 5, D 0), one word each, so the transfer is one word.
+ * The address, the P, U and W modes and the writeback are the model's; the
+ * memory access is one word at the address with the low two bits ignored,
+ * as LDM's, a load with one internal cycle. The coprocessor's side goes to
+ * the runtime's hooks with the key coproc @ CRd @ D, known at lift time:
+ * `__v5_CPLoad` takes the word an LDC loaded, `__v5_CPStore` gives the
+ * word an STC stores. */
+val __v5_CPLoad : (bits(9), bits(32), bits(32)) -> unit
+val __v5_CPStore : (bits(9), bits(32)) -> bits(32)
+
+function AArch32_SysRegWriteM (cp_num, instr, address) = {
+    let CRd : bits(4) = instr[15 .. 12];
+    if CRd == 0b0101 & cp_num == UInt(0xE) then {
+        let data : bits(32) = __v4t_read(address[31 .. 2] @ 0b00, 4);
+        __v4t_internal(1);
+        __v5_CPLoad((cp_num[3 .. 0] @ CRd) @ [instr[22]], address, data)
+    };
+    ()
+}
+
+function AArch32_SysRegRead (cp_num, instr, address) = {
+    let CRd : bits(4) = instr[15 .. 12];
+    if CRd == 0b0101 & cp_num == UInt(0xE) then {
+        let data : bits(32) = __v5_CPStore((cp_num[3 .. 0] @ CRd) @ [instr[22]], address);
+        __v4t_write(address[31 .. 2] @ 0b00, 4, data)
+    };
+    ()
+}
+
 /* LDRD and STRD: two word accesses at the address with the low two bits
  * ignored; the NDS needs no 8-byte alignment [GBATEK]. */
 val __v5_LDRD : forall 'n 't 't2, (0 <= 'n & 'n <= 15 & 0 <= 't & 't <= 15 & 0 <= 't2 & 't2 <= 15).

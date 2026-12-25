@@ -27,6 +27,10 @@
 //!   the floating-point functions `FPAdd`, `FPSub`, `FPMul`, `FPDiv`,
 //!   `FPSqrt`, `FPCompare`, `FPConvert__1`, `FPToFixed` and `FixedToFP`,
 //!   built by `rt::St::vfp` for the FPSCR value the instruction reads.
+//! - CP: the coprocessor hooks, MCR and MRC (`__v5_CPWrite`,
+//!   `__v5_CPRead`), MCRR and MRRC, and LDC and STC (`__v5_CPLoad` takes
+//!   the word an LDC loaded, `__v5_CPStore` gives the word an STC stores;
+//!   the template does the memory access). `ThisInstr` is the word.
 
 use std::rc::Rc;
 
@@ -317,7 +321,8 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
         "__v4t_read" | "__v4t_write" => "BUS",
         "__v4t_internal" | "__v4t_internal_if" | "__v4t_force_n" => "BUS",
         "__v4t_RegShiftForm" => "FORM",
-        "__v5_CPWrite" | "__v5_CPRead" => "CP",
+        "__v5_CPWrite" | "__v5_CPRead" | "__v5_CPLoad" | "__v5_CPStore" => "CP",
+        "ThisInstr" => "INSTR",
         "__v5_Exception" => "BRANCH",
         "__v6_ExclLoad" | "__v6_ExclStore" | "__v6_Clrex" if g.cpu.v6 => "EXCL",
         "__v6_Hint" | "__v6_CPWrite64" | "__v6_CPRead64" if g.cpu.v6 => "CP",
@@ -563,6 +568,24 @@ fn cut(g: &mut Gen<'_, Arm32>, name: &str, a: &[V]) -> R<Option<V>> {
             }
             g.dy(K::Bits(32), format!("st.cp_read(b, {key})"))
         }
+        "__v5_CPLoad" => {
+            let key = static_u32(g, &a[0])?;
+            let addr = g.bitify(&a[1])?;
+            let v = g.bitify(&a[2])?;
+            let x = g.dx(&addr)?;
+            let y = g.dx(&v)?;
+            let gd = g.gd();
+            g.effect(format!("st.cp_load(b, {key}, {x}, {y}, {gd});"));
+            V::Unit
+        }
+        "__v5_CPStore" => {
+            let key = static_u32(g, &a[0])?;
+            let addr = g.bitify(&a[1])?;
+            let x = g.dx(&addr)?;
+            let gd = g.gd();
+            g.dy(K::Bits(32), format!("st.cp_store(b, {key}, {x}, {gd})"))
+        }
+        "ThisInstr" => g.word_bits(0, 32),
         // An exception entry: mode bits, vector, and the return address
         // as an offset from the instruction.
         "__v5_Exception" => {

@@ -35,6 +35,22 @@ exclusive monitor), `arm.yield`, `arm.wfe`, `arm.wfi` and `arm.sev` (with a
 sync point), and `arm.cp_write64` and `arm.cp_read64` (MCRR and MRRC, with a
 9-bit key: coprocessor bit, opc1, CRm).
 
+LDC and STC (ARMv6K and ARMv7, A32 and Thumb-2; the VFP's VLDR, VSTR,
+VLDM and VSTM on cp10 and cp11 keep their own templates) come from
+sail-arm, which models only the CP14 DBGDTR forms (CRd 5, D 0), each one
+word: the other CRd and D values stay UNDEFINED as the model makes them.
+The address, the offset, pre-indexed and post-indexed modes, up and down,
+the literal form and the writeback are the model's; the template does the
+one-word memory access (the low two address bits ignored) and the
+coprocessor side goes to two intrinsics with a 9-bit key (coprocessor,
+CRd, D from bit 8 down): `arm.cp_load(key, addr, word, guard)` takes the
+word an LDC loaded (with a sync point after it) and
+`arm.cp_store(key, addr, guard)` gives the word an STC stores. `tests/ldc_stc.rs`
+checks every addressing mode against hand-computed addresses and
+writeback; qemu-arm user mode (`-cpu arm1176`, `arm11mpcore`,
+`cortex-a8`) cannot check them, since it raises SIGILL on CP14 DTR LDC,
+STC and MRC.
+
 VFP (ARMv6K): the templates compute floating point exactly in integer IR
 (`src/lift/vfp.rs`) for the FPSCR value at run time: every rounding mode,
 flush-to-zero and default NaN, NaN propagation and the cumulative flags, as

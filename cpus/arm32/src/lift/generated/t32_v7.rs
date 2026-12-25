@@ -112347,6 +112347,912 @@ pub(super) fn ISB_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Lift
     Ok(())
 }
 
+/// `LDC_i_T1`.
+///
+/// Split on the word bits `0x000f0000`.
+///
+/// Cut: BUS, CP, ConditionPassed, INSTR, IsFeatureImplemented, REG, _PC.
+pub(super) fn LDC_i_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LDC_i_T1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    match word & 0x000f0000 {
+        0x00000000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 0);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 0);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 0);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 0, v24, None);
+            }
+            Ok(())
+        }
+        0x00010000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 1);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 1);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 1);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 1, v24, None);
+            }
+            Ok(())
+        }
+        0x00020000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 2);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 2);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 2);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 2, v24, None);
+            }
+            Ok(())
+        }
+        0x00030000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 3);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 3);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 3);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 3, v24, None);
+            }
+            Ok(())
+        }
+        0x00040000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 4);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 4);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 4);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 4, v24, None);
+            }
+            Ok(())
+        }
+        0x00050000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 5);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 5);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 5);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 5, v24, None);
+            }
+            Ok(())
+        }
+        0x00060000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 6);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 6);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 6);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 6, v24, None);
+            }
+            Ok(())
+        }
+        0x00070000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 7);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 7);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 7);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 7, v24, None);
+            }
+            Ok(())
+        }
+        0x00080000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 8);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 8);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 8);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 8, v24, None);
+            }
+            Ok(())
+        }
+        0x00090000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 9);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 9);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 9);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 9, v24, None);
+            }
+            Ok(())
+        }
+        0x000a0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 10);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 10);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 10);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 10, v24, None);
+            }
+            Ok(())
+        }
+        0x000b0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 11);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 11);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 11);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 11, v24, None);
+            }
+            Ok(())
+        }
+        0x000c0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 12);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 12);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 12);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 12, v24, None);
+            }
+            Ok(())
+        }
+        0x000d0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 13);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 13);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 13);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 13, v24, None);
+            }
+            Ok(())
+        }
+        0x000e0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: u128 = (s4 << 2) | 0x0u128;
+            let s12: bool = s1 == 0x1u128;
+            let s13: bool = s2 == 0x1u128;
+            let s14: bool = s3 == 0x1u128;
+            let v16 = st.r_read(b, 14);
+            let v17 = b.konst(Width::new(32), s11);
+            let v18 = b.bin(BinOp::Add, v16, v17);
+            let v21 = st.r_read(b, 14);
+            let v22 = b.konst(Width::new(32), s11);
+            let v23 = b.bin(BinOp::Sub, v21, v22);
+            let v24 = if s13 { v18 } else { v23 };
+            let v28 = st.r_read(b, 14);
+            let v29 = if s12 { v24 } else { v28 };
+            let v31 = b.extract(v29, 2, Width::new(30));
+            let v32 = b.konst(Width::new(2), 0x0);
+            let v33 = b.concat(v31, v32);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v34 = if s10 {
+                b.load(v33, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            if s10 {
+                st.cp_load(b, 458u32, v29, v34, None);
+            }
+            let s35: bool = s10 && s14;
+            if s35 {
+                st.r_set(b, 14, v24, None);
+            }
+            Ok(())
+        }
+        0x000f0000 => {
+            let s1: u128 = (w >> 24) & 0x1;
+            let s2: u128 = (w >> 23) & 0x1;
+            let s3: u128 = (w >> 21) & 0x1;
+            let s4: u128 = (w >> 0) & 0xff;
+            st.it_guard(b);
+            let s5: bool = s1 == 0x0u128;
+            let s6: bool = s2 == 0x0u128;
+            let s7: bool = s5 && s6;
+            let s8: bool = s3 == 0x0u128;
+            let s9: bool = s7 && s8;
+            if s9 {
+                return Err(LiftError::Undefined(ENC));
+            }
+            let s10: bool = !s9;
+            let s11: bool = s1 == 0x1u128;
+            let s12: bool = s2 == 0x1u128;
+            let s13: u128 = (s4 << 2) | 0x0u128;
+            let s21: u128 = (pc >> 0) & 0xffffffff;
+            let s22: u128 = s21.wrapping_add(0x4u128) & 0xffffffff;
+            let s23: i128 = s22 as i128;
+            let s24: i128 = rt::fdiv(s23, (4i128));
+            let s25: i128 = s24.wrapping_mul((4i128));
+            let s26: u128 = ((s25 >> 0) as u128) & 0xffffffff;
+            let s27: u128 = s26.wrapping_add(s13) & 0xffffffff;
+            let s30: u128 = (pc >> 0) & 0xffffffff;
+            let s31: u128 = s30.wrapping_add(0x4u128) & 0xffffffff;
+            let s32: i128 = s31 as i128;
+            let s33: i128 = rt::fdiv(s32, (4i128));
+            let s34: i128 = s33.wrapping_mul((4i128));
+            let s35: u128 = ((s34 >> 0) as u128) & 0xffffffff;
+            let s36: u128 = s35.wrapping_sub(s13) & 0xffffffff;
+            let s37: u128 = if s12 { s27 } else { s36 };
+            let s41: u128 = (pc >> 0) & 0xffffffff;
+            let s42: u128 = s41.wrapping_add(0x4u128) & 0xffffffff;
+            let s43: i128 = s42 as i128;
+            let s44: i128 = rt::fdiv(s43, (4i128));
+            let s45: i128 = s44.wrapping_mul((4i128));
+            let s46: u128 = ((s45 >> 0) as u128) & 0xffffffff;
+            let s47: u128 = if s11 { s37 } else { s46 };
+            let s49: u128 = (s47 >> 2) & 0x3fffffff;
+            let s50: u128 = (s49 << 2) | 0x0u128;
+            let v51 = b.konst(Width::new(32), s50);
+            if s10 {
+                st.data(false, 4);
+            }
+            let v52 = if s10 {
+                b.load(v51, Width::new(32), Endian::Little, Order::Plain)
+            } else {
+                b.konst(Width::new(32), 0)
+            };
+            if s10 {
+                st.internal(1);
+            }
+            let v53 = b.konst(Width::new(32), s47);
+            if s10 {
+                st.cp_load(b, 458u32, v53, v52, None);
+            }
+            Ok(())
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// `LDC_l_T1`.
+///
+/// Cut: BUS, CP, ConditionPassed, INSTR, IsFeatureImplemented, _PC.
+pub(super) fn LDC_l_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::LDC_l_T1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 24) & 0x1;
+    let s2: u128 = (w >> 23) & 0x1;
+    let s3: u128 = (w >> 21) & 0x1;
+    let s4: u128 = (w >> 0) & 0xff;
+    st.it_guard(b);
+    let s5: bool = s1 == 0x0u128;
+    let s6: bool = s2 == 0x0u128;
+    let s7: bool = s5 && s6;
+    let s8: bool = s3 == 0x0u128;
+    let s9: bool = s7 && s8;
+    if s9 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s10: bool = !s9;
+    let s11: bool = s1 == 0x1u128;
+    let s12: bool = s2 == 0x1u128;
+    let s13: u128 = (s4 << 2) | 0x0u128;
+    let s21: u128 = (pc >> 0) & 0xffffffff;
+    let s22: u128 = s21.wrapping_add(0x4u128) & 0xffffffff;
+    let s23: i128 = s22 as i128;
+    let s24: i128 = rt::fdiv(s23, (4i128));
+    let s25: i128 = s24.wrapping_mul((4i128));
+    let s26: u128 = ((s25 >> 0) as u128) & 0xffffffff;
+    let s27: u128 = s26.wrapping_add(s13) & 0xffffffff;
+    let s30: u128 = (pc >> 0) & 0xffffffff;
+    let s31: u128 = s30.wrapping_add(0x4u128) & 0xffffffff;
+    let s32: i128 = s31 as i128;
+    let s33: i128 = rt::fdiv(s32, (4i128));
+    let s34: i128 = s33.wrapping_mul((4i128));
+    let s35: u128 = ((s34 >> 0) as u128) & 0xffffffff;
+    let s36: u128 = s35.wrapping_sub(s13) & 0xffffffff;
+    let s37: u128 = if s12 { s27 } else { s36 };
+    let s41: u128 = (pc >> 0) & 0xffffffff;
+    let s42: u128 = s41.wrapping_add(0x4u128) & 0xffffffff;
+    let s43: i128 = s42 as i128;
+    let s44: i128 = rt::fdiv(s43, (4i128));
+    let s45: i128 = s44.wrapping_mul((4i128));
+    let s46: u128 = ((s45 >> 0) as u128) & 0xffffffff;
+    let s47: u128 = if s11 { s37 } else { s46 };
+    let s49: u128 = (s47 >> 2) & 0x3fffffff;
+    let s50: u128 = (s49 << 2) | 0x0u128;
+    let v51 = b.konst(Width::new(32), s50);
+    if s10 {
+        st.data(false, 4);
+    }
+    let v52 = if s10 {
+        b.load(v51, Width::new(32), Endian::Little, Order::Plain)
+    } else {
+        b.konst(Width::new(32), 0)
+    };
+    if s10 {
+        st.internal(1);
+    }
+    let v53 = b.konst(Width::new(32), s47);
+    if s10 {
+        st.cp_load(b, 458u32, v53, v52, None);
+    }
+    Ok(())
+}
+
 /// `LDM_T2`.
 ///
 /// Cut: BRANCH, BUS, ConditionPassed, IT, REG, _PC, __v4t_SetT.
@@ -331025,6 +331931,82 @@ pub(super) fn SSUB8_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), Li
     let v171 = b.extract(v170, 0, Width::new(3));
     let v172 = b.concat(v169, v171);
     st.set_ge(b, v172, None);
+    Ok(())
+}
+
+/// `STC_T1`.
+///
+/// Cut: BUS, CP, ConditionPassed, INSTR, IsFeatureImplemented, REG, _PC.
+pub(super) fn STC_T1(word: u32, b: &mut Builder, st: &mut St) -> Result<(), LiftError> {
+    const ENC: Encoding = Encoding::STC_T1;
+    let w = u128::from(word);
+    let pc = u128::from(b.pc());
+    let s1: u128 = (w >> 24) & 0x1;
+    let s2: u128 = (w >> 23) & 0x1;
+    let s3: u128 = (w >> 21) & 0x1;
+    let s4: u128 = (w >> 16) & 0xf;
+    let s5: u128 = (w >> 0) & 0xff;
+    st.it_guard(b);
+    let s6: bool = s1 == 0x0u128;
+    let s7: bool = s2 == 0x0u128;
+    let s8: bool = s6 && s7;
+    let s9: bool = s3 == 0x0u128;
+    let s10: bool = s8 && s9;
+    if s10 {
+        return Err(LiftError::Undefined(ENC));
+    }
+    let s11: bool = !s10;
+    let s12: i128 = s4 as i128;
+    let s13: u128 = (s5 << 2) | 0x0u128;
+    let s14: bool = s1 == 0x1u128;
+    let s15: bool = s2 == 0x1u128;
+    let s16: bool = s3 == 0x1u128;
+    let s21: bool = s11 && s15;
+    let s22: bool = s12 == (15i128);
+    let s23: bool = s21 && s22;
+    let s24: u128 = (pc >> 0) & 0xffffffff;
+    let s25: u128 = s24.wrapping_add(0x4u128) & 0xffffffff;
+    let v28 = st.r_read(b, s12 as u32);
+    let v29 = b.konst(Width::new(32), s25);
+    let v30 = if s23 { v29 } else { v28 };
+    let v31 = b.konst(Width::new(32), s13);
+    let v32 = b.bin(BinOp::Add, v30, v31);
+    let s33: bool = !s15;
+    let s34: bool = s11 && s33;
+    let s35: bool = s12 == (15i128);
+    let s36: bool = s34 && s35;
+    let s37: u128 = (pc >> 0) & 0xffffffff;
+    let s38: u128 = s37.wrapping_add(0x4u128) & 0xffffffff;
+    let v41 = st.r_read(b, s12 as u32);
+    let v42 = b.konst(Width::new(32), s38);
+    let v43 = if s36 { v42 } else { v41 };
+    let v44 = b.konst(Width::new(32), s13);
+    let v45 = b.bin(BinOp::Sub, v43, v44);
+    let v46 = if s15 { v32 } else { v45 };
+    let s48: bool = !s14;
+    let s49: bool = s11 && s48;
+    let s50: bool = s12 == (15i128);
+    let s51: bool = s49 && s50;
+    let s52: u128 = (pc >> 0) & 0xffffffff;
+    let s53: u128 = s52.wrapping_add(0x4u128) & 0xffffffff;
+    let v56 = st.r_read(b, s12 as u32);
+    let v57 = b.konst(Width::new(32), s53);
+    let v58 = if s51 { v57 } else { v56 };
+    let v59 = if s14 { v46 } else { v58 };
+    let v61 = st.cp_store(b, 458u32, v59, None);
+    let v62 = b.extract(v59, 2, Width::new(30));
+    let v63 = b.konst(Width::new(2), 0x0);
+    let v64 = b.concat(v62, v63);
+    if s11 {
+        st.data(true, 4);
+    }
+    if s11 {
+        b.store(v64, v61, Endian::Little, Order::Plain);
+    }
+    let s65: bool = s11 && s16;
+    if s65 {
+        st.r_set(b, s12 as u32, v46, None);
+    }
     Ok(())
 }
 
@@ -686911,6 +687893,8 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::EOR_i_T1 => EOR_i_T1,
         Encoding::EOR_r_T2 => EOR_r_T2,
         Encoding::ISB_T1 => ISB_T1,
+        Encoding::LDC_i_T1 => LDC_i_T1,
+        Encoding::LDC_l_T1 => LDC_l_T1,
         Encoding::LDM_T2 => LDM_T2,
         Encoding::LDMDB_T1 => LDMDB_T1,
         Encoding::LDRB_i_T2 => LDRB_i_T2,
@@ -687020,6 +688004,7 @@ pub(crate) fn template(enc: Encoding) -> Option<GenFn> {
         Encoding::SSAX_T1 => SSAX_T1,
         Encoding::SSUB16_T1 => SSUB16_T1,
         Encoding::SSUB8_T1 => SSUB8_T1,
+        Encoding::STC_T1 => STC_T1,
         Encoding::STM_T2 => STM_T2,
         Encoding::STMDB_T1 => STMDB_T1,
         Encoding::STRB_i_T2 => STRB_i_T2,

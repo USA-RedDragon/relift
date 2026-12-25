@@ -128,7 +128,7 @@ fn every_v6k_class_lifts_and_runs() {
             Err(e) => panic!("{}: {e}", enc.name()),
         }
     }
-    assert_eq!(new, 120);
+    assert_eq!(new, 123);
 }
 
 #[test]

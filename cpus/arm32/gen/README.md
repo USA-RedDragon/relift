@@ -93,7 +93,10 @@ and s fields, and `Rmode_read` and `Rmode_set` take any mode (SRS). The v6
 encodings are the v5TE ones plus the exclusives, REV, the extends, PKH, the
 saturations, the parallel add and subtract family with GE, SEL, USAD8, the
 dual and most-significant-word multiplies, UMAAL, CPS, SRS, RFE, SETEND,
-MCRR and MRRC, BXJ (as BX), the Thumb CPS, SETEND, REV and extends, and the
+MCRR and MRRC, LDC and STC (sail-arm's CP14 DBGDTR forms, CRd 5 and D 0,
+one word each: `AArch32_SysRegWriteM` and `AArch32_SysRegRead` in
+`armv5te.sail` do the memory access and call the `__v5_CPLoad` and
+`__v5_CPStore` hooks, with the key coprocessor, CRd, D), BXJ (as BX), the Thumb CPS, SETEND, REV and extends, and the
 VFP11's VFPv2 (the cp10 and cp11 forms: VLDM, VSTM, VLDR, VSTR, the core and
 VFP register transfers, VMRS, VMSR, VCVT, VCMP, VCMPE, VABS, VNEG, VSQRT,
 VMOV, VADD, VSUB, VMUL, VNMUL, VDIV, VMLA, VMLS, VNMLA and VNMLS). The VFP

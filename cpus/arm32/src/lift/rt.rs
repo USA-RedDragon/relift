@@ -978,6 +978,29 @@ impl St {
         b.intrinsic("arm.cp_read", &[k], Some(Width::W32))
     }
 
+    /// LDC: the coprocessor `key` (coproc, CRd, D from bit 8 down) takes the
+    /// word `v` the template loaded from `addr`, by the runtime's
+    /// `arm.cp_load` hook. sail-arm models only CP14's DBGDTR forms (CRd 5,
+    /// D 0), one word each; other keys are UNDEFINED before they get here.
+    /// The block ends at a sync point after it.
+    pub fn cp_load(&mut self, b: &mut Builder, key: u32, addr: Value, v: Value, g: Option<Value>) {
+        let k = b.konst(Width::W32, u128::from(key));
+        let one = b.konst(Width::W1, 1);
+        let g = g.unwrap_or(one);
+        b.intrinsic("arm.cp_load", &[k, addr, v, g], None);
+        self.sync = true;
+    }
+
+    /// STC: the word the coprocessor `key` (as for `cp_load`) gives for a
+    /// store to `addr`, by the runtime's `arm.cp_store` hook; the template
+    /// writes it. The hook is not called when the guard `g` is false.
+    pub fn cp_store(&mut self, b: &mut Builder, key: u32, addr: Value, g: Option<Value>) -> Value {
+        let k = b.konst(Width::W32, u128::from(key));
+        let one = b.konst(Width::W1, 1);
+        let g = g.unwrap_or(one);
+        b.intrinsic("arm.cp_store", &[k, addr, g], Some(Width::W32))
+    }
+
     /// An exception entry: SPSR_mode := CPSR, mode `mode` in ARM state
     /// with IRQs masked, `r14_mode` the instruction address plus `off`,
     /// PC `vector` (the runtime adds the CP15 vector base).
