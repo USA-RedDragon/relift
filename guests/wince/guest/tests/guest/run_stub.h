@@ -8,5 +8,9 @@ RL_RUNTIME_API int rl_wince_import_tail(rl_ctx *c, uint8_t *mem, uint32_t id);
 RL_RUNTIME_API int rl_wince_cond_fail(rl_ctx *c, uint8_t *mem, uint64_t next);
 RL_RUNTIME_API uint64_t rl_wince_read(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size);
 RL_RUNTIME_API void rl_wince_write(rl_ctx *c, uint8_t *mem, uint64_t addr, uint32_t size, uint64_t value);
+RL_RUNTIME_API void rl_wince_cp_write(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crn, uint32_t crm, uint32_t opc2, uint32_t value);
+RL_RUNTIME_API uint32_t rl_wince_cp_read(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crn, uint32_t crm, uint32_t opc2);
+RL_RUNTIME_API void rl_wince_cp_write64(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crm, uint64_t value);
+RL_RUNTIME_API uint64_t rl_wince_cp_read64(rl_ctx *c, uint32_t cp, uint32_t opc1, uint32_t crm);
 
 #endif

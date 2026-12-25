@@ -20,6 +20,8 @@ use relift_cpu_arm32::decode::Profile;
 use relift_cpu_arm32_analyze::Loc;
 use relift_wince_formats::pe::{self, Cpu, Image, ImportRef, RelocKind};
 
+use crate::reloc::{self, RelocFault};
+
 /// The first address of the import window: the address bound into import
 /// slot `id` is `IMPORT_BASE + 4 * id`. Code that calls it leaves guest
 /// code for the runtime's coredll layer.
@@ -72,6 +74,22 @@ pub enum ProgramError {
     Entry(u32),
     /// More imports than the import window holds.
     Imports(usize),
+    /// The image has no base relocations and cannot move.
+    Stripped {
+        /// The base the image is built for.
+        preferred: u32,
+        /// The base asked for.
+        base: u32,
+    },
+    /// The image does not fit between the base and the import window.
+    Base(u32),
+    /// A base relocation is malformed.
+    Relocation {
+        /// The RVA of the fixup.
+        rva: u32,
+        /// What is wrong.
+        fault: RelocFault,
+    },
 }
 
 impl std::fmt::Display for ProgramError {
@@ -85,6 +103,16 @@ impl std::fmt::Display for ProgramError {
             ProgramError::Empty => f.write_str("the image is empty"),
             ProgramError::Entry(a) => write!(f, "the entry point {a:#x} is not in code"),
             ProgramError::Imports(n) => write!(f, "{n} imports do not fit the import window"),
+            ProgramError::Stripped { preferred, base } => write!(
+                f,
+                "relocations are stripped: the image loads only at {preferred:#x}, not {base:#x}"
+            ),
+            ProgramError::Base(base) => {
+                write!(f, "the image does not fit at the base {base:#x}")
+            }
+            ProgramError::Relocation { rva, fault } => {
+                write!(f, "relocation at rva {rva:#x}: {fault}")
+            }
         }
     }
 }
@@ -131,8 +159,10 @@ pub struct Program {
     pub profile: Profile,
     /// Whether the file is a DLL.
     pub is_dll: bool,
-    /// The preferred base, where the image is mapped.
+    /// The base the image is mapped at.
     pub base: u32,
+    /// The base the file is built for.
+    pub preferred_base: u32,
     /// The mapped image from `base`, zero filled to its size, with every
     /// import slot holding its address in the import window.
     pub image: Vec<u8>,
@@ -176,6 +206,19 @@ impl Program {
     /// The CPU is not ARM or Thumb, the image cannot be mapped or has too
     /// many imports, or the entry is not in code.
     pub fn from_image(image: &Image<'_>) -> Result<Program, ProgramError> {
+        Program::from_image_at(image, image.image_base)
+    }
+
+    /// The program of a parsed `image`, mapped at `base` with every base
+    /// relocation applied; every address the program keeps is `base` plus
+    /// its offset in the image.
+    ///
+    /// # Errors
+    ///
+    /// As [`Program::from_image`]; the image is built without relocations
+    /// and `base` is not its preferred base, the image does not fit between
+    /// `base` and the import window, or a relocation is malformed.
+    pub fn from_image_at(image: &Image<'_>, base: u32) -> Result<Program, ProgramError> {
         if !matches!(image.cpu, Cpu::Arm | Cpu::Thumb) {
             return Err(ProgramError::Cpu {
                 name: image.cpu.name(),
@@ -186,7 +229,22 @@ impl Program {
         if bytes.is_empty() {
             return Err(ProgramError::Empty);
         }
-        let base = image.image_base;
+        let delta = base.wrapping_sub(image.image_base);
+        if delta != 0 && image.relocs_stripped {
+            return Err(ProgramError::Stripped {
+                preferred: image.image_base,
+                base,
+            });
+        }
+        let fits = u32::try_from(bytes.len())
+            .ok()
+            .and_then(|n| base.checked_add(n))
+            .is_some_and(|end| end <= IMPORT_BASE);
+        if !fits {
+            return Err(ProgramError::Base(base));
+        }
+        reloc::apply(image, &mut bytes, delta)
+            .map_err(|(rva, fault)| ProgramError::Relocation { rva, fault })?;
         let regions: Vec<Region> = image
             .sections
             .iter()
@@ -229,6 +287,7 @@ impl Program {
             profile: Profile::V5te,
             is_dll: image.is_dll,
             base,
+            preferred_base: image.image_base,
             image: bytes,
             regions,
             entry: None,
@@ -260,14 +319,15 @@ impl Program {
             }
         }
         for d in &image.pdata {
-            let thumb = !d.is_32bit || d.begin & 1 != 0;
-            let addr = d.begin & !1;
+            let begin = d.begin.wrapping_add(delta);
+            let thumb = !d.is_32bit || begin & 1 != 0;
+            let addr = begin & !1;
             if p.is_code(addr) {
                 p.pdata.push(Loc::rom(addr, thumb));
             }
         }
         if let Some(tls) = &image.tls {
-            let mut at = tls.callbacks_addr;
+            let mut at = tls.callbacks_addr.wrapping_add(delta);
             for _ in 0..TLS_CALLBACK_LIMIT {
                 let Some(v) = p.word(at).filter(|&v| v != 0) else {
                     break;

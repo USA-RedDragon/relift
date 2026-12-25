@@ -32,6 +32,7 @@ const SCN_MEM_EXECUTE: u32 = 0x2000_0000;
 const SCN_MEM_READ: u32 = 0x4000_0000;
 const SCN_MEM_WRITE: u32 = 0x8000_0000;
 const FILE_DLL: u16 = 0x2000;
+const FILE_RELOCS_STRIPPED: u16 = 0x0001;
 
 pub const MAX_IMAGE_BYTES: u32 = 64 << 20;
 const MAX_IMPORT_DLLS: usize = 4096;
@@ -397,6 +398,7 @@ pub struct Image<'a> {
     pub subsystem: u16,
     pub subsystem_version: (u16, u16),
     pub is_dll: bool,
+    pub relocs_stripped: bool,
     pub image_base: u32,
     pub entry: u32,
     pub size_of_image: u32,
@@ -480,6 +482,7 @@ impl<'a> Image<'a> {
             subsystem,
             subsystem_version: (oh.major_subsystem_version(), oh.minor_subsystem_version()),
             is_dll: fh.characteristics.get(LE).0 & FILE_DLL != 0,
+            relocs_stripped: fh.characteristics.get(LE).0 & FILE_RELOCS_STRIPPED != 0,
             image_base,
             entry: oh.address_of_entry_point(),
             size_of_image,

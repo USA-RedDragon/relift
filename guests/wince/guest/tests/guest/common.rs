@@ -41,6 +41,9 @@ pub struct Spec {
     pub with_exports: bool,
     pub bad_pointer: bool,
     pub subsystem: u16,
+    pub rebase: bool,
+    pub stripped: bool,
+    pub extra: Vec<(u32, u8, Option<u16>)>,
 }
 
 impl Spec {
@@ -55,6 +58,29 @@ impl Spec {
             with_exports: true,
             bad_pointer: true,
             subsystem: 9,
+            rebase: false,
+            stripped: false,
+            extra: Vec::new(),
+        }
+    }
+
+    pub fn rebasable() -> Spec {
+        Spec {
+            rebase: true,
+            ..Spec::v4()
+        }
+    }
+
+    pub fn flat(text: &[u32], extra: &[(u32, u8, Option<u16>)]) -> Spec {
+        Spec {
+            text: words(text),
+            with_vtable: false,
+            with_pdata: false,
+            with_tls: false,
+            with_exports: false,
+            bad_pointer: false,
+            extra: extra.to_vec(),
+            ..Spec::v4()
         }
     }
 
@@ -97,6 +123,54 @@ fn align(n: usize, to: usize) -> usize {
 }
 
 type Dll<'a> = (&'a str, usize, usize, &'a [(Option<u16>, &'a str)]);
+
+fn entries(spec: &Spec) -> Vec<(u32, u8, Option<u16>)> {
+    let mut v = Vec::new();
+    if spec.with_vtable {
+        for off in [0x200u32, 0x204, 0x208, 0x20C] {
+            v.push((RDATA + off, 3, None));
+        }
+    }
+    if spec.rebase {
+        for (i, w) in spec.text.as_chunks::<4>().0.iter().enumerate() {
+            let w = u32::from_le_bytes(*w);
+            if w != 0 && w >> 17 == 0 && w >> 16 == 1 {
+                v.push((TEXT + 4 * i as u32, 3, None));
+            }
+        }
+        if spec.with_tls {
+            v.push((RDATA + 0x22C, 3, None));
+            v.push((RDATA + 0x240, 3, None));
+        }
+    }
+    v.extend(spec.extra.iter().copied());
+    v.sort_by_key(|e| e.0);
+    v
+}
+
+pub fn reloc_table(list: &[(u32, u8, Option<u16>)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < list.len() {
+        let page = list[i].0 & !0xFFF;
+        let mut body = Vec::new();
+        while i < list.len() && list[i].0 & !0xFFF == page {
+            let (rva, kind, param) = list[i];
+            p16(&mut body, u16::from(kind) << 12 | (rva & 0xFFF) as u16);
+            if let Some(p) = param {
+                p16(&mut body, p);
+            }
+            i += 1;
+        }
+        if body.len() % 4 != 0 {
+            p16(&mut body, 0);
+        }
+        p32(&mut out, page);
+        p32(&mut out, 8 + body.len() as u32);
+        out.extend(body);
+    }
+    out
+}
 
 fn rdata(spec: &Spec) -> (Vec<u8>, [(u32, u32); 3]) {
     let mut d = vec![0u8; 0x400];
@@ -192,16 +266,7 @@ pub fn pe(spec: &Spec) -> Vec<u8> {
         p32(&mut pdata, PDATA_THUMB);
         p32(&mut pdata, 3 << 8 | 1);
     }
-    let mut reloc = Vec::new();
-    if spec.with_vtable {
-        let mut body = Vec::new();
-        for off in [0x200u16, 0x204, 0x208, 0x20C] {
-            p16(&mut body, 3 << 12 | off);
-        }
-        p32(&mut reloc, RDATA);
-        p32(&mut reloc, 8 + body.len() as u32);
-        reloc.extend(body);
-    }
+    let reloc = reloc_table(&entries(spec));
     let mut parts: Vec<(&str, u32, Vec<u8>, u32)> = vec![
         (".text", TEXT, spec.text.clone(), 0x6000_0020),
         (".rdata", RDATA, rdata, 0x4000_0040),
@@ -223,7 +288,7 @@ pub fn pe(spec: &Spec) -> Vec<u8> {
     p32(&mut out, 0);
     p32(&mut out, 0);
     p16(&mut out, 224);
-    p16(&mut out, 0x0102);
+    p16(&mut out, if spec.stripped { 0x0103 } else { 0x0102 });
     p16(&mut out, 0x10B);
     out.push(6);
     out.push(0);

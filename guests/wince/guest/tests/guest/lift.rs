@@ -117,10 +117,8 @@ fn the_v5_fixture_needs_armv5te_and_lifts_there() {
     );
 }
 
-#[test]
-fn the_emitted_c_passes_a_syntax_check_against_the_runtime_headers() {
-    let l = lift(&program());
-    let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("wincec");
+pub fn syntax_check(l: &relift_wince::Lifted, name: &str) {
+    let dir: PathBuf = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(dir.join("relift/wince")).expect("makes the output dir");
     relift_cache::write_if_changed(
         &dir.join("relift/wince/run.h"),
@@ -153,4 +151,9 @@ fn the_emitted_c_passes_a_syntax_check_against_the_runtime_headers() {
             String::from_utf8_lossy(&out.stderr)
         );
     }
+}
+
+#[test]
+fn the_emitted_c_passes_a_syntax_check_against_the_runtime_headers() {
+    syntax_check(&lift(&program()), "wincec");
 }

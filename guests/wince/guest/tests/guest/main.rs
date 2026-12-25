@@ -2,6 +2,8 @@
 //! once.
 
 mod common;
+mod coproc;
 mod fixtures;
 mod lift;
 mod program;
+mod reloc;

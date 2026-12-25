@@ -15,8 +15,16 @@
 //!   the instruction is a call, and the same call without a resume point
 //!   followed by a return through LR ([`IMPORT`], `rl_wince_import_tail`)
 //!   when it is a thunk's jump;
-//! - SWI, the coprocessor transfers and the exclusives do not lift, with
-//!   the reason: CE user code uses none of them;
+//! - MCR and MRC (and MCRR and MRRC where the profile decodes them) on
+//!   p14 and p15, the system coprocessors that CE kernel-mode code and
+//!   drivers use for cache maintenance and ID reads, are calls of the
+//!   runtime with the coprocessor fields as constants of the call
+//!   ([`CP_WRITE`], `rl_wince_cp_write`, [`CP_READ`], `rl_wince_cp_read`
+//!   and the 64-bit pair forms); CDP, LDC and STC on them do not exist;
+//!   p0 and p1 (XScale DSP, iWMMXt) and p10 and p11 (VFP) do not lift and
+//!   say which profile they need;
+//! - SWI and the exclusives do not lift, with the reason: CE user code
+//!   uses none of them;
 //! - the second half of a Thumb `BL` or `BLX` pair calls the constant its
 //!   first half puts in LR;
 //! - a call opens a host frame for its return address (`rl_arm32_call`);
@@ -30,8 +38,8 @@ use relift_cpu_arm32::lift::{self, COND_FAIL, LiftError};
 use relift_cpu_arm32::regs;
 use relift_guest::{Frontend, Home, IntrinsicSig, LiftFailure};
 use relift_ir::{
-    BinOp, Block, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Konst, Next, Op, Reg, RegFile, Value,
-    Width,
+    BinOp, Block, Call, CryptoOp, Exit, Flow, FpOp, Inst, IoMap, Konst, Next, Op, Reg, RegFile,
+    Value, Width,
 };
 
 /// Set in the raw instruction unit of a Thumb instruction, above its
@@ -45,6 +53,38 @@ pub const CALL: &str = "arm32.call";
 /// The intrinsic of a jump through an import slot: the import's id. The
 /// block goes on by returning through LR.
 pub const IMPORT: &str = "wince.import";
+
+/// The intrinsic of a write to a system coprocessor register: the
+/// coprocessor, `opc1`, `CRn`, `CRm`, `opc2` and the value.
+pub const CP_WRITE: &str = "wince.cp_write";
+
+/// The intrinsic of a read of a system coprocessor register: the
+/// coprocessor, `opc1`, `CRn`, `CRm` and `opc2`.
+pub const CP_READ: &str = "wince.cp_read";
+
+/// The intrinsic of a 64-bit write to a system coprocessor register pair:
+/// the coprocessor, `opc1`, `CRm` and the value.
+pub const CP_WRITE64: &str = "wince.cp_write64";
+
+/// The intrinsic of a 64-bit read of a system coprocessor register pair:
+/// the coprocessor, `opc1` and `CRm`.
+pub const CP_READ64: &str = "wince.cp_read64";
+
+/// Why a transfer to p0 or p1 does not lift.
+pub const DSP_REASON: &str = "iWMMXt/XScale DSP: needs the xscale profile";
+
+/// Why a transfer to p10 or p11 does not lift.
+pub const VFP_REASON: &str = "VFP: needs the v6k profile";
+
+/// Why a data operation on p14 or p15 does not lift.
+pub const CDP_REASON: &str = "CDP on p14 and p15: the system coprocessors have no data operations";
+
+/// Why a load or store on p14 or p15 does not lift.
+pub const LDC_REASON: &str =
+    "LDC and STC on p14 and p15: the system coprocessors have no memory transfers";
+
+/// Why an operation on any other coprocessor does not lift.
+pub const OTHER_COPROC_REASON: &str = "coprocessor: CE has only p14 and p15 for system code";
 
 /// The C function a device read calls.
 pub const IO_READ: &str = "rl_wince_read";
@@ -62,6 +102,26 @@ static INTRINSICS: &[IntrinsicSig] = &[
         name: IMPORT,
         args: 1,
         result: false,
+    },
+    IntrinsicSig {
+        name: CP_WRITE,
+        args: 6,
+        result: false,
+    },
+    IntrinsicSig {
+        name: CP_READ,
+        args: 5,
+        result: true,
+    },
+    IntrinsicSig {
+        name: CP_WRITE64,
+        args: 4,
+        result: false,
+    },
+    IntrinsicSig {
+        name: CP_READ64,
+        args: 3,
+        result: true,
     },
 ];
 
@@ -168,14 +228,115 @@ fn untimed(b: &mut Block) {
     });
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CoprocForm {
+    Data,
+    Memory,
+    Register,
+    Pair,
+}
+
+fn coproc(word: u32) -> Option<(u32, CoprocForm)> {
+    if word >> 28 == 0xF {
+        return None;
+    }
+    let cp = word >> 8 & 0xF;
+    match word >> 24 & 0xF {
+        0xE if word & 0x10 == 0 => Some((cp, CoprocForm::Data)),
+        0xE => Some((cp, CoprocForm::Register)),
+        0xC if word & 0x0FE0_0000 == 0x0C40_0000 => Some((cp, CoprocForm::Pair)),
+        0xC | 0xD => Some((cp, CoprocForm::Memory)),
+        _ => None,
+    }
+}
+
+fn coproc_refusal(word: u32) -> Option<&'static str> {
+    let (cp, form) = coproc(word)?;
+    match (cp, form) {
+        (0 | 1, _) => Some(DSP_REASON),
+        (10 | 11, _) => Some(VFP_REASON),
+        (14 | 15, CoprocForm::Data) => Some(CDP_REASON),
+        (14 | 15, CoprocForm::Memory) => Some(LDC_REASON),
+        (14 | 15, _) => None,
+        _ => Some(OTHER_COPROC_REASON),
+    }
+}
+
+fn konst_of(b: &Block, v: Value) -> Option<u32> {
+    match &b.insts.get(v.index())?.op {
+        Op::Const(k) => u32::try_from(k.get()).ok(),
+        _ => None,
+    }
+}
+
+fn system_call(b: &Block, c: &Call) -> Option<(&'static str, Vec<u32>, Option<Value>)> {
+    let key = konst_of(b, *c.args.first()?)?;
+    let cp = 14 + (key >> if c.name.ends_with("64") { 8 } else { 14 } & 1);
+    Some(match c.name {
+        "arm.cp_write" => (
+            CP_WRITE,
+            vec![cp, key >> 11 & 7, key >> 7 & 0xF, key >> 3 & 0xF, key & 7],
+            c.args.get(1).copied(),
+        ),
+        "arm.cp_read" => (
+            CP_READ,
+            vec![cp, key >> 11 & 7, key >> 7 & 0xF, key >> 3 & 0xF, key & 7],
+            None,
+        ),
+        "arm.cp_write64" => (
+            CP_WRITE64,
+            vec![cp, key >> 4 & 0xF, key & 0xF],
+            c.args.get(1).copied(),
+        ),
+        "arm.cp_read64" => (CP_READ64, vec![cp, key >> 4 & 0xF, key & 0xF], None),
+        _ => return None,
+    })
+}
+
+fn system_calls(b: &mut Block) {
+    let old = std::mem::take(&mut b.insts);
+    let src = Block {
+        insts: old.clone(),
+        ..b.clone()
+    };
+    let mut map: Vec<Value> = Vec::with_capacity(old.len());
+    for inst in old {
+        let renamed = match &inst.op {
+            Op::Intrinsic(c) => system_call(&src, c),
+            _ => None,
+        };
+        let remap = |v: &Value| map[v.index()];
+        let op = match renamed {
+            Some((name, fields, value)) => {
+                let mut args: Vec<Value> = fields
+                    .iter()
+                    .map(|&f| konst(b, Width::W32, u64::from(f)))
+                    .collect();
+                args.extend(value.as_ref().map(remap));
+                Op::intrinsic(name, args)
+            }
+            None => inst.op.map_values(&remap),
+        };
+        map.push(push(b, op, inst.width));
+    }
+    let m = |v: Value| map[v.index()];
+    b.exit.next = match b.exit.next {
+        Next::Dynamic(v) => Next::Dynamic(m(v)),
+        Next::Select {
+            cond,
+            taken,
+            not_taken,
+        } => Next::Select {
+            cond: m(cond),
+            taken,
+            not_taken,
+        },
+        next => next,
+    };
+}
+
 fn reason(b: &Block) -> Option<&'static str> {
     b.insts.iter().find_map(|i| match &i.op {
-        Op::Intrinsic(c) if c.name == "arm.cp_read" || c.name == "arm.cp_write" => {
-            Some("coprocessor register transfer: CE user code has no coprocessor")
-        }
-        Op::Intrinsic(c) if c.name == "arm.cp_read64" || c.name == "arm.cp_write64" => {
-            Some("coprocessor register pair transfer: CE user code has no coprocessor")
-        }
         Op::Intrinsic(c) if c.name.starts_with("arm.") => {
             Some("not available to CE user code on this profile")
         }
@@ -282,8 +443,15 @@ impl Wince {
             insn: 0,
             message: format!("{pc:#010x} is outside the image"),
         })?;
+        if !thumb && let Some(why) = coproc_refusal(word) {
+            return Err(LiftFailure {
+                insn: u64::from(word),
+                message: why.into(),
+            });
+        }
         let l = lift::lift_for(word, pc, thumb, self.profile).map_err(|e| failure(word, &e))?;
         let mut b = l.block;
+        system_calls(&mut b);
         let len = if thumb { 2u64 } else { 4 };
         let fall = u64::from(pc) + len;
         if thumb
@@ -390,6 +558,18 @@ impl Frontend for Wince {
         Some(match (name, args) {
             (IMPORT, [id]) => format!("rl_wince_import_tail(c, mem, (uint32_t)({id}))"),
             (CALL, [r]) => format!("rl_arm32_call(c, (uint32_t)({r}))"),
+            (CP_WRITE, [cp, o1, n, m, o2, v]) => format!(
+                "rl_wince_cp_write(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({n}), (uint32_t)({m}), (uint32_t)({o2}), (uint32_t)({v}))"
+            ),
+            (CP_READ, [cp, o1, n, m, o2]) => format!(
+                "rl_wince_cp_read(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({n}), (uint32_t)({m}), (uint32_t)({o2}))"
+            ),
+            (CP_WRITE64, [cp, o1, m, v]) => format!(
+                "rl_wince_cp_write64(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({m}), (uint64_t)({v}))"
+            ),
+            (CP_READ64, [cp, o1, m]) => format!(
+                "rl_wince_cp_read64(c, (uint32_t)({cp}), (uint32_t)({o1}), (uint32_t)({m}))"
+            ),
             _ => return None,
         })
     }
