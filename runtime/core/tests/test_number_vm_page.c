@@ -21,7 +21,7 @@ static void check_page_promotion(bool identity)
     fflush(stderr);
     int saved = dup(STDERR_FILENO);
     CHECK(saved >= 0);
-    CHECK_EQ(dup2(fds[1], STDERR_FILENO), STDERR_FILENO);
+    CHECK(dup2(fds[1], STDERR_FILENO) >= 0);
     close(fds[1]);
     rl_vm vm;
     uint64_t lo = UINT64_C(0x8000000000);
@@ -35,7 +35,7 @@ static void check_page_promotion(bool identity)
     if (second == 0)
         rl_vm_destroy(&vm);
     fflush(stderr);
-    CHECK_EQ(dup2(saved, STDERR_FILENO), STDERR_FILENO);
+    CHECK(dup2(saved, STDERR_FILENO) >= 0);
     close(saved);
     char error[512] = { 0 };
     ssize_t n = read(fds[0], error, sizeof error - 1);
