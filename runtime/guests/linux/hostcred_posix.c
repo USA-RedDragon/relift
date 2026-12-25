@@ -6,7 +6,7 @@
  */
 #include "hostcred.h"
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
 
 #include <errno.h>
 #include <grp.h>

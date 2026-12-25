@@ -10,7 +10,7 @@
  */
 #include "hostfs2.h"
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
 
 #include "abi.h"
 

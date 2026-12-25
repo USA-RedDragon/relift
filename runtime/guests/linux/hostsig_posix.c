@@ -7,7 +7,7 @@
  */
 #include "hostsig.h"
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
 
 #include <errno.h>
 #include <signal.h>

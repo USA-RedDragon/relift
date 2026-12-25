@@ -2,7 +2,7 @@
  * @file hostio_posix.c
  * @brief hostio.h over POSIX file calls: Linux, Android, macOS and iOS.
  */
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
 
 #include "hostio.h"
 

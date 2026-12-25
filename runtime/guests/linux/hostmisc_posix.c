@@ -4,7 +4,7 @@
  * msync, mincore, the process barrier (Linux's membarrier, else a register
  * read of every thread on Apple hosts) and posix_fadvise.
  */
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(__wasi__)
 #include "hostmisc.h"
 #include "linux_priv.h"
 
