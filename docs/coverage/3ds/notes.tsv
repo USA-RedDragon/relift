@@ -6,5 +6,6 @@ svc	partial	0x29 0x2A 0x2B 0x2C	answers the info types libctru asks for; any oth
 svc	partial	0x2D	connects to the srv: port only; any other port stops with a report
 ipc	partial	cfg:u:0x0001	the configuration blocks libctru reads; any other block stops with a report
 ipc	partial	APT:U:0x000D APT:U:0x000E APT:U:0x0035 APT:U:0x004B	parameters and deliver arguments with a receive buffer that holds them, and the applet utilities libctru's start and close sequence calls; anything else stops with a report
+ipc	partial	APT:U:0x0044	the shared font is relift's own (printable ASCII, Latin-1 and a few punctuation marks); other characters map to its replacement glyph
 ipc	partial	fs:USER:0x0803 fs:USER:0x080C	the RomFS, SD card, save data and extra data archives; any other archive stops with a report
 ipc	partial	fs:USER:0x080D	the save data commit action; any other action stops with a report

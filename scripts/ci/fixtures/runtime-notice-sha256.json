@@ -98,6 +98,9 @@
     "relift runtime": {
       "LICENSE": "7d021527f15700486403180024f959d313177613a7759db5f5c757fc31557b24"
     },
+    "relift · 3DS system font": {
+      "guests/3ds/formats/sysfont/NOTICE": "bfd2dd453b13d6fd7f5ad957db833efc111f15069b2425479f47573a5a741f46"
+    },
     "NVIDIA FXAA": {
       "runtime/third_party/fxaa/LICENSE": "f1bb3c337cb46fe7dfb6b887ce6cac57b66d6d75b8adc1afdc85b5a53813bf03"
     },

@@ -36,6 +36,7 @@
     {"name": "MAME · S1C88", "notice": "cpus/s1c88/NOTICE-mame", "license": "BSD-3-Clause", "links": [["MAME source", "https://github.com/mamedev/mame"]]},
     {"name": "RetroMul · Allegrex VFPU function-unit coefficients", "notice": "cpus/mips/NOTICE-retromul", "license": "MIT", "links": [["RetroMul source", "https://github.com/HemulGM/RetroMul/tree/78c486ae50199291d2df7fd4b4749828791996c0"]]},
     {"name": "relift runtime", "notice": "LICENSE", "license": "MIT and third-party terms", "links": [["relift runtime source", "https://github.com/USA-RedDragon/relift/tree/main/runtime"]]},
+    {"name": "relift · 3DS system font", "notice": "guests/3ds/formats/sysfont/NOTICE", "license": "MIT", "links": [["relift 3DS system font source", "https://github.com/USA-RedDragon/relift/tree/main/guests/3ds/formats/sysfont"]]},
     {"name": "NVIDIA FXAA", "notice": "runtime/third_party/fxaa/LICENSE", "group": "Other game notices", "license": "BSD 3-Clause"},
     {"name": "Intel CMAA2", "notice": "runtime/third_party/cmaa2/LICENSE", "group": "Other game notices", "license": "Apache 2.0; Microsoft MiniEngine pixel packing: MIT", "also": ["runtime/third_party/cmaa2/Microsoft-PixelPacking-NOTICE"]},
     {"name": "SMAA", "notice": "runtime/third_party/smaa/LICENSE", "group": "Other game notices", "license": "MIT"},
