@@ -1,0 +1,9 @@
+MIDlet-Name: Fixture Game
+MIDlet-Version: 1.0.2
+MIDlet-Vendor: relift
+MIDlet-1: Fixture Game, /icon.png, fx.midlet.Game
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+Nokia-MIDlet-Original-Display-Size: 176,208
+MIDlet-Description: A fixture for relift's Java guest with a description lo
+ ng enough to wrap onto a continuation line

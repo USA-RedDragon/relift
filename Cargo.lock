@@ -3162,6 +3162,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-java-formats"
+version = "0.0.0"
+dependencies = [
+ "relift-proc",
+ "zip",
+]
+
+[[package]]
 name = "relift-keyguard"
 version = "0.0.0"
 dependencies = [

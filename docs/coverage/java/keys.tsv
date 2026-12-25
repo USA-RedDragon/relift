@@ -1,0 +1,28 @@
+# title: MIDlet input: the keypad codes, the game actions of javax.microedition.lcdui.Canvas, the soft keys and the pointer
+# source: Mobile Information Device Profile 2.0 (JSR 118), javax.microedition.lcdui.Canvas (key codes and game actions), https://jcp.org/en/jsr/detail?id=118; retrieved 2026-12-25
+# scope: The standard key codes and game actions, the two soft keys (their codes differ per vendor: the vendor profiles map them) and pointer events.
+id	name	group
+KEY_NUM0	48	keypad
+KEY_NUM1	49	keypad
+KEY_NUM2	50	keypad
+KEY_NUM3	51	keypad
+KEY_NUM4	52	keypad
+KEY_NUM5	53	keypad
+KEY_NUM6	54	keypad
+KEY_NUM7	55	keypad
+KEY_NUM8	56	keypad
+KEY_NUM9	57	keypad
+KEY_STAR	42	keypad
+KEY_POUND	35	keypad
+UP	game action 1	game actions
+DOWN	game action 6	game actions
+LEFT	game action 2	game actions
+RIGHT	game action 5	game actions
+FIRE	game action 8	game actions
+GAME_A	game action 9	game actions
+GAME_B	game action 10	game actions
+GAME_C	game action 11	game actions
+GAME_D	game action 12	game actions
+soft.left	left soft key	soft keys
+soft.right	right soft key	soft keys
+pointer	pointer press, drag and release	pointer

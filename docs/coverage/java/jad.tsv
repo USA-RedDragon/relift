@@ -1,0 +1,26 @@
+# title: MIDlet suite attributes of the JAR manifest and the application descriptor (JAD)
+# source: Mobile Information Device Profile 2.0 (JSR 118), section MIDlet Suites, Java Application Descriptor attributes, https://jcp.org/en/jsr/detail?id=118 (final release 2002-11); Nokia Developer, MIDlet JAD and manifest attributes (Nokia-MIDlet-*), retrieved 2026-12-25
+# scope: Every attribute MIDP 2.0 defines and the vendor attributes that set a screen size; MIDlet-n, MIDlet-Push-n and MIDlet-Certificate-n-m stand for their numbered families. Other vendor attributes join with the vendor API stage.
+id	name	group
+MIDlet-Name	suite name	required
+MIDlet-Version	suite version	required
+MIDlet-Vendor	suite vendor	required
+MIDlet-n	MIDlet name, icon and class	required
+MicroEdition-Profile	required profiles	required
+MicroEdition-Configuration	required configuration	required
+MIDlet-Jar-URL	JAR location	descriptor
+MIDlet-Jar-Size	JAR size in bytes	descriptor
+MIDlet-Icon	suite icon	optional
+MIDlet-Description	suite description	optional
+MIDlet-Info-URL	information URL	optional
+MIDlet-Data-Size	minimum persistent data size	optional
+MIDlet-Permissions	critical permissions	optional
+MIDlet-Permissions-Opt	optional permissions	optional
+MIDlet-Push-n	push registration	optional
+MIDlet-Install-Notify	install status URL	provisioning
+MIDlet-Delete-Notify	delete status URL	provisioning
+MIDlet-Delete-Confirm	delete confirmation text	provisioning
+MIDlet-Jar-RSA-SHA1	JAR signature	signing
+MIDlet-Certificate-n-m	signer certificate	signing
+Nokia-MIDlet-Original-Display-Size	screen size the suite was written for	vendor
+Nokia-MIDlet-Target-Display-Size	screen size the suite wants	vendor

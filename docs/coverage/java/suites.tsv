@@ -1,0 +1,5 @@
+# title: Java conformance suites
+# source: relift lane v000-java569 (retrieved 2026-12-25)
+# scope: The oracles stage 1 uses for the formats crate. The Java ME TCKs are not public; FreeJ2ME and phoneME run later as oracle binaries only.
+suite	source	license	status	runs	results	note
+javap agreement	OpenJDK 21 javap (an oracle binary, not shipped)	GPL-2.0-only WITH Classpath-exception-2.0	partial	guests/java/formats/tests/javap.rs with RELIFT_JAVAP set; not in CI		every method of the fixture JARs (versions 45, 48 and 49) agrees on version, descriptor, flags, stack and locals, exception table and line count; fixtures are our own Java

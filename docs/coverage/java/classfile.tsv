@@ -1,0 +1,39 @@
+# title: class file structures of Java ME programs: the format versions, the constant pool tags and the attributes
+# source: The Java Virtual Machine Specification, Java SE 25 Edition, chapter 4 (tables 4.1-A, 4.4-B and 4.7-A), https://docs.oracle.com/javase/specs/jvms/se25/html/jvms-4.html (retrieved 2026-12-25); CLDC 1.1 (JSR 139) appendix 1 for the StackMap attribute of preverified classes
+# scope: The class file versions CLDC toolchains wrote (45 to 49) and the constant pool tags and predefined attributes those versions can hold, plus the CLDC StackMap attribute. Versions 50 and later and their tags and attributes (StackMapTable, invokedynamic, modules, records) are outside Java ME. An attribute counts once its contents are decoded; one kept as raw bytes reads missing.
+id	name	group
+45	class file version 45 (JDK 1.0.2 and 1.1)	versions
+46	class file version 46 (J2SE 1.2)	versions
+47	class file version 47 (J2SE 1.3)	versions
+48	class file version 48 (J2SE 1.4)	versions
+49	class file version 49 (J2SE 5.0)	versions
+CONSTANT_Utf8	tag 1	constant pool
+CONSTANT_Integer	tag 3	constant pool
+CONSTANT_Float	tag 4	constant pool
+CONSTANT_Long	tag 5	constant pool
+CONSTANT_Double	tag 6	constant pool
+CONSTANT_Class	tag 7	constant pool
+CONSTANT_String	tag 8	constant pool
+CONSTANT_Fieldref	tag 9	constant pool
+CONSTANT_Methodref	tag 10	constant pool
+CONSTANT_InterfaceMethodref	tag 11	constant pool
+CONSTANT_NameAndType	tag 12	constant pool
+ConstantValue	ConstantValue attribute	attributes
+Code	Code attribute	attributes
+Exceptions	Exceptions attribute	attributes
+InnerClasses	InnerClasses attribute	attributes
+EnclosingMethod	EnclosingMethod attribute	attributes
+Synthetic	Synthetic attribute	attributes
+Signature	Signature attribute	attributes
+SourceFile	SourceFile attribute	attributes
+LineNumberTable	LineNumberTable attribute	attributes
+LocalVariableTable	LocalVariableTable attribute	attributes
+LocalVariableTypeTable	LocalVariableTypeTable attribute	attributes
+SourceDebugExtension	SourceDebugExtension attribute	attributes
+Deprecated	Deprecated attribute	attributes
+RuntimeVisibleAnnotations	RuntimeVisibleAnnotations attribute	attributes
+RuntimeInvisibleAnnotations	RuntimeInvisibleAnnotations attribute	attributes
+RuntimeVisibleParameterAnnotations	RuntimeVisibleParameterAnnotations attribute	attributes
+RuntimeInvisibleParameterAnnotations	RuntimeInvisibleParameterAnnotations attribute	attributes
+AnnotationDefault	AnnotationDefault attribute	attributes
+StackMap	CLDC StackMap attribute	attributes

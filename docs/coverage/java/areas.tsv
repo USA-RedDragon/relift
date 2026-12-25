@@ -1,0 +1,16 @@
+# title: which area of the meter each group of each table of java feeds
+# source: relift: the groups are the specs' own (the group column of each table); the first rule that takes a group wins
+# scope: every group of every table has an area; relift-coverage check fails on a group no rule takes and on a rule that matches nothing
+# class: os
+# cpus: JVM
+area	kind	table	groups	fills
+Program formats: JAR, JAD and class files	formats	classfile	*
+Program formats: JAR, JAD and class files	formats	jad	*
+JVM bytecode	cpu	opcodes	*
+Kernel calls	os	n/a	a MIDlet reaches the phone only through the CLDC and MIDP classes; Java ME has no system call interface	Kernel calls
+CLDC library	os	api	java.|javax.microedition.io	OS libraries and frameworks
+MIDP lifecycle, storage and security	os	api	javax.microedition.midlet|javax.microedition.rms|javax.microedition.pki	OS libraries and frameworks
+Graphics: LCDUI and game	gpu	api	javax.microedition.lcdui
+Audio: media	audio	api	javax.microedition.media|com.nokia.mid.sound
+Vendor APIs	os	api	com.	OS libraries and frameworks
+Input: keypad, soft keys and pointer	input	keys	*

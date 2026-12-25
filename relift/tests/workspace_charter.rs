@@ -89,6 +89,7 @@ const STANDALONE: &[&str] = &[
     "relift-wasm-formats",
     "relift-flash-formats",
     "relift-android-formats",
+    "relift-java-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
     "relift-gba-tools",
@@ -806,6 +807,13 @@ const CHARTERS: &[Charter] = &[
         why: "the WebAssembly module format: binary parsing and validation over wasmparser, and the module relift lifts; reads bytes only",
         normal: &["wasmparser"],
         dev: &["serde_json"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-java-formats",
+        why: "the Java ME guest formats: the JAR zip container, JAR manifests and MIDP application descriptors, MIDlet suite attributes, class files with Code and the CLDC stack map, and the inventory of a MIDlet suite; reads bytes only; not wired into relift yet",
+        normal: &["zip"],
+        dev: &["relift-proc"],
         build: NONE,
     },
     Charter {
@@ -3123,11 +3131,12 @@ fn no_ios_build_links_the_code_generator() {
 }
 
 /// Guest folders whose names are also ordinary words in the command: host
-/// targets it packages for, and `flash` (flash memory: save chips, a
-/// debugging setting). For them only crate names (`relift_<name>`,
-/// `relift_<name>_*`) are needles.
+/// targets it packages for, `flash` (flash memory: save chips, a
+/// debugging setting) and `java` (the language of the Android launcher's
+/// sources). For them only crate names (`relift_<name>`, `relift_<name>_*`)
+/// are needles.
 const HOST_WORDS: &[&str] = &[
-    "android", "flash", "ios", "linux", "macos", "wasm", "windows",
+    "android", "flash", "ios", "java", "linux", "macos", "wasm", "windows",
 ];
 
 /// The guest words each file under `relift/src` spells today, path
