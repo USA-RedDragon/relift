@@ -258,6 +258,7 @@ guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel 
 guests/xbox/guest	xbox	x86 opcodes	
 runtime/chips/cia	-		MOS 6526, 6526A and 8520 CIA: no guest has a spec table that measures it yet
 runtime/chips/gcr1541	-		Commodore 64H156 (1541 GCR gate array): no guest has a spec table that measures it yet
+runtime/chips/mfp68901	-		MC68901 MFP shared chip: no guest spec table measures it yet
 runtime/chips/via6522	-		MOS 6522 VIA shared chip: no guest spec tables use it yet, so no area measures it
 runtime/chips/vic2	-		MOS 6567 and 6569 VIC-II: no guest has a spec table that measures it yet
 runtime/chips/saa1099	samcoupe	Audio: SAA1099 and beeper	
