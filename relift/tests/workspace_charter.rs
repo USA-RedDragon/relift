@@ -64,6 +64,10 @@ struct Charter {
 
 const NONE: &[&str] = &[];
 
+/// Members in a folder under `cpus/<cpu>/` that are frontends of their own
+/// (a variant with a separate build), not parts of the folder's frontend.
+const OWN_FRONTEND: &[&str] = &["cpus/x86/v30mz"];
+
 /// Members that ship their own binaries or are not wired into `relift` yet
 /// (`relift-emit-wasm` until a browser build uses it), so the reachability controls skip them; the
 /// absence walks still cover them.
@@ -80,6 +84,7 @@ const STANDALONE: &[&str] = &[
     "relift-cpu-jvm",
     "relift-cpu-jvm-testkit",
     "relift-cpu-tlcs900h",
+    "relift-cpu-x86-v30mz",
     "relift-cpu-mcs48",
     "relift-cpu-f8",
     "relift-cpu-f8-asm",
@@ -759,6 +764,13 @@ const CHARTERS: &[Charter] = &[
     Charter {
         member: "relift-cpu-v810",
         why: "the NEC V810 decoder, lifter and frontend over the decode table and templates generated from our Sail model; no guest uses it yet",
+        normal: &["relift-guest", "relift-ir"],
+        dev: &["relift-cache"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-cpu-x86-v30mz",
+        why: "the NEC V30MZ decoder, lifter and frontend over the templates generated from our 16-bit x86 Sail base and V30MZ overlay; no guest uses it yet",
         normal: &["relift-guest", "relift-ir"],
         dev: &["relift-cache"],
         build: NONE,
@@ -2813,6 +2825,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-cpu-x86-v30mz-gen",
+        why: "the 16-bit x86 template generator (V30MZ variant) over the lifter's template groups and the Sail frontend, run by hand; nothing links it",
+        normal: &["relift-cpu-x86-v30mz", "relift-sail"],
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-cpu-f8-asm",
         why: "our own F8 assembler for test cartridges and firmware, run by hand or by tests; its encodings are checked against the lifter's templates",
         normal: &["relift-cache"],
@@ -3000,6 +3019,7 @@ impl Folder {
             ["testguest"] => Folder::TestGuest,
             ["relift"] | ["relift", "keyguard"] => Folder::Tool,
             ["cpus", _, "gen"] => Folder::Generator,
+            ["cpus", "x86", "v30mz", "gen"] => Folder::Generator,
             ["guests", _, _, "gen"] => Folder::Generator,
             ["cpus", _, "templates", _] => Folder::Cpus,
             ["cpus", _, _] => Folder::Cpus,
@@ -3589,7 +3609,12 @@ fn cpus_reach_only_ir_and_guest() {
     let optional = ["core/rtables", "core/native", "core/cache"];
     let cpus = ws.in_folder(|f| *f == Folder::Cpus);
     assert!(!cpus.is_empty(), "control: no member under cpus/");
-    let frontend = |rel: &str| rel.split('/').take(2).collect::<Vec<_>>().join("/");
+    let frontend = |rel: &str| {
+        if OWN_FRONTEND.contains(&rel) {
+            return rel.to_string();
+        }
+        rel.split('/').take(2).collect::<Vec<_>>().join("/")
+    };
     let parts: Vec<_> = cpus
         .iter()
         .filter(|(_, m)| m.rel != frontend(&m.rel))

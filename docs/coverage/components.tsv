@@ -74,6 +74,8 @@ cpus/x86	macos	x86-64 opcodes
 cpus/x86	windows	x86-64 opcodes	
 cpus/x86	xbox	x86 opcodes	
 cpus/x86	ps4	x86-64 opcodes (Jaguar)	
+cpus/x86/v30mz	ws	V30MZ instructions	
+cpus/x86/v30mz/gen	-		generator for the V30MZ templates, no platform part
 cpus/z80	sms	Hardware: CPU, memory, system	
 cpus/z80	sms	Z80 opcodes	
 cpus/z80	genesis	Z80 opcodes	

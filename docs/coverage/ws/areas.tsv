@@ -5,7 +5,7 @@
 # cpus: V30MZ
 area	kind	table	groups
 Cartridge image	formats	formats	*
-V30MZ instructions	cpu	-	-
+V30MZ instructions	cpu	census:cpus/x86/v30mz/census.tsv	v30mz
 Graphics: display controller	gpu	-	-
 Audio: sound channels	audio	-	-
 Input: keypad	input	-	-

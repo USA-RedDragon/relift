@@ -45,6 +45,8 @@ $cxx $flags "$here/ym2413-step.cpp" "$src/ares/component/audio/ym2413/ym2413.cpp
     "$cache/build/nall.o" -o "$cache/bin/ym2413-step" -lpthread
 $cxx $flags "$here/tlcs900h-step.cpp" "$src/ares/component/processor/tlcs900h/tlcs900h.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/tlcs900h-step" -lpthread
+$cxx $flags "$here/v30mz-step.cpp" "$src/ares/component/processor/v30mz/v30mz.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/v30mz-step" -lpthread
 $cxx $flags "$here/t6w28-step.cpp" "$src/ares/component/audio/t6w28/t6w28.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/t6w28-step" -lpthread
 $cxx $flags "$here/kge-step.cpp" "$here/ares.gen.cpp" \
@@ -61,6 +63,7 @@ echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
 echo "$cache/bin/tlcs900h-step"
+echo "$cache/bin/v30mz-step"
 echo "$cache/bin/m68k-step"
 echo "$cache/bin/t6w28-step"
 echo "$cache/bin/kge-step"

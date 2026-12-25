@@ -2,7 +2,7 @@
 
 Separate builds from the same pinned ares commit: `build.sh` builds the
 Nintendo 64 oracle for the VR4300 lifter, `build-step.sh` builds the
-steppers for the Z80, MC68000 and TLCS-900H templates and the SN76489 and
+steppers for the Z80, MC68000, TLCS-900H and V30MZ templates and the SN76489 and
 YM2413 devices, and `sega/build.sh` builds the Master System, Game Gear,
 SG-1000, ColecoVision, MSX1, Mega Drive and 32X oracle the Sega guests'
 frame-by-frame runs compare against (see `sega/README.md`).
@@ -279,6 +279,76 @@ equal.
 
 1,000 states (`tlcs900h-gen.py -n 1 --seed 7`, every 11th line) run in about
 0.3 s.
+
+## V30MZ oracle (v30mz-step)
+
+`v30mz-step` runs one instruction of the V30MZ core of ares (with its
+prefixes; one round of a repeated string instruction), or takes one
+interrupt, per input line, over a flat 1 MiB memory and a port space that
+log every byte access, so the templates of `relift-cpu-x86-v30mz` can be
+compared with an independent implementation on random states.
+`build-step.sh` builds it next to the others into `<cache>/bin/v30mz-step`;
+`v30mz-step.cpp` and `v30mz-gen.py` are MIT. Before each step the harness
+fills ares' 16-byte prefetch queue from the code bytes, so no prefetch
+stalls the step and code reads are left out of the log.
+
+    python3 -I check/oracle/ares/v30mz-gen.py [-n N] [--seed S] \
+        [--ops OP[,OP...]] [--prefix] [--irq] [--list] > in.jsonl
+    v30mz-step < in.jsonl > out.jsonl
+
+### Input
+
+One JSON object per line: `name`; `regs` with `AX` `CX` `DX` `BX` `SP`
+`BP` `SI` `DI` `ES` `CS` `SS` `DS` `IP` `PSW` and `HALT` (missing ones are
+0); `mem` as `[[address, byte], ...]`, other bytes and every port read as
+the hash of `fill_seed`; and the bus as `mem_width` and `io_width` (1 or
+2 bytes) and `mem_speed` and `io_speed` (clocks per access), default a
+16-bit bus at 1 clock. A line with `"irq": N` takes maskable interrupt N
+instead of running an instruction.
+
+### Output
+
+One JSON object per input line: `name`, `cs0` and `ip0`, `final` (the
+registers as in `regs`), `cycles` (every clock ares' `step` was given),
+`steps`, `repeat` (1 when a repeated string instruction goes on), `bus`
+(every data access in order as `[address, 1, value, kind, clock]`, kind
+`r` `w` for memory and `i` `o` for ports, clock the cycles counted when it
+happened) and `mem` (every byte written).
+
+### Comparing with the lifter
+
+    relift-check --oracle ares-v30mz run [N [SEED]] [--bin FILE] [--all] [--mutate [flip-const|drop-set]]
+    relift-check --oracle ares-v30mz rand N SEED [--irq] > in.jsonl
+    v30mz-step < in.jsonl > out.jsonl
+    relift-check --oracle ares-v30mz compare in.jsonl out.jsonl
+
+`run` writes N random states (default 20, seed 31) per form: every opcode
+byte alone, and under a segment override, LOCK and repeat prefixes the
+opcodes they change (the repeat prefixes only with string instructions,
+which then start with CX from 0 to 4). A third of the states run on an
+8-bit or two-clock memory or port bus. Then N states per interrupt
+vector. The binary is `--bin`, `RELIFT_ARES_V30MZ` or
+`~/.cache/relift/ares-oracle/bin/v30mz-step`.
+
+Each state is lifted with the V30MZ templates (the `x86-16.sail` base with
+the `v30mz.sail` overlay) and run on the IR interpreter, its taken half
+too where it has one. The comparison takes every register, the PSW, the
+next CS:IP, whether the repeat goes on, HALT, every memory and port access
+in order with address, value, kind and clock, the bytes written and the
+clock total.
+
+### Results
+
+With `run 20 31`: 10,400 instruction states, 10,400 equal, 0 known
+departures, 0 others; the clock totals agree in all of them. All 5,120
+interrupt-entry states are equal. There is no known departure: the model
+follows ares wherever ares departs from the 8086 and 80186 manuals (the
+V30MZ quirks listed in `cpus/x86/v30mz/README.md`), so the table of
+departures is empty.
+
+| Opcodes | States | Difference |
+|---|---|---|
+| none | 0 | |
 
 ## YM2612
 

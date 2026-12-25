@@ -1,0 +1,5 @@
+# title: V30MZ opcode bytes (prefix bytes are not opcodes) and interrupt entries, and how many lift
+# profile	lifting	defined
+v30mz	505	505
+Base	249	249
+Accept	256	256

@@ -1,0 +1,18 @@
+[package]
+name = "relift-cpu-x86-v30mz-gen"
+description = "Generates the lifting templates of a 16-bit x86 variant (`cpus/x86/v30mz/src/lift/generated/v30mz.rs` for the V30MZ) from our Sail base `cpus/x86/v30mz/sail/x86-16.sail` and the variant's overlays: the cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-x86-v30mz = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true

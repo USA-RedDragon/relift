@@ -3159,6 +3159,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-x86-v30mz"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-ir",
+]
+
+[[package]]
+name = "relift-cpu-x86-v30mz-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-x86-v30mz",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-z80"
 version = "0.0.0"
 dependencies = [
