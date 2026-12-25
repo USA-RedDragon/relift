@@ -199,15 +199,52 @@ typedef bool rl_j_resource_fn(void *user, const char *name, const uint8_t **data
 typedef void rl_j_uncaught_fn(rl_j_env *e, rl_j_ref thread, rl_j_ref exc);
 
 /**
+ * @brief Describes one lifted method for stack traces, emitted by the build as constant data next to the class table.
+ * Positions are in the method's own code units (DEX code units for Dalvik, bytecode byte offsets for class files); the
+ * build sorts the line table by position and removes duplicate positions.
+ */
+typedef struct rl_j_method_info {
+    const rl_j_class *cls;
+    /** @brief Method name and descriptor ("run", "()V"), modified UTF-8. */
+    const char *name;
+    const char *descriptor;
+    /** @brief Source file name from the class's debug data, NULL when absent. */
+    const char *file;
+    /** @brief Line table: pairs (position, line) sorted by position; a position maps to the last pair at or before it. */
+    const uint32_t *lines;
+    uint32_t line_count;
+} rl_j_method_info;
+
+/**
+ * @brief A place in lifted code that can throw or that calls something that can: emitted as constant data, one per
+ * site. Positions are the method's own code units: DEX code units for Dalvik, bytecode byte offsets for class files.
+ * Lifted code passes it to rl_j_throw_at at a throw and to rl_j_unwind_site on the branch where a call it made
+ * returned with an exception pending, so a trace costs nothing until something throws.
+ */
+typedef struct rl_j_site {
+    const rl_j_method_info *method;
+    /** @brief Position of the site in the method's code units. */
+    uint32_t pos;
+} rl_j_site;
+
+/**
  * @brief Walks the CPU layer's frames of e for a stack trace: calls each(user, class, method name, source file,
- * line) from the innermost frame out. Installed by the CPU layer (its lifted frames carry the method and dex/bytecode
- * position).
+ * line) from the innermost frame out. Line -1 means unknown: portable C has no return
+ * addresses, so a CPU layer that records which method each of its frames runs (for example one method_info store per
+ * call into a reserved frame slot) can name every frame but not its line. Exact lines come only from the sites of
+ * rl_j_throw_at, rl_j_unwind_site and rl_j_catch_site. jobj calls it for Throwable.fillInStackTrace, for
+ * Thread.getStackTrace and to complete a trace at rl_j_catch_site; it may be slow. Optional: without one, a trace holds
+ * only the frames its sites recorded.
  */
 typedef void rl_j_stack_walker(rl_j_env *e, void (*each)(void *user, const rl_j_class *cls, const char *method,
                                                           const char *file, int32_t line),
                                void *user);
 
-/** @brief Conservative root scan of e's lifted frames: calls mark for every word that may be a reference. */
+/**
+ * @brief Conservative root scan of e's lifted frames: calls mark for every word that may be a reference. Optional:
+ * the frame range of rl_j_frame_range covers the common case of a CPU layer that keeps its frames' references in one
+ * array per thread; both run when both are set.
+ */
 typedef void rl_j_root_scanner(rl_j_env *e, void (*mark)(rl_j_ref r));
 
 /** @brief Startup configuration. */
@@ -279,7 +316,10 @@ RL_RUNTIME_API void rl_j_throw_arith(rl_j_env *e);
 RL_RUNTIME_API void rl_j_throw_index(rl_j_env *e, int32_t index, int32_t length);
 /** @brief The linkage error of kind for the unresolved name the build recorded ("pkg/Cls.name:desc"). */
 RL_RUNTIME_API void rl_j_throw_linkage(rl_j_env *e, enum rl_j_linkage kind, const char *name);
-/** @brief Whether the pending exception is an instance of cls (a catch clause). */
+/**
+ * @brief Whether the pending exception is an instance of cls (a catch clause). Without side effects; it is
+ * rl_j_instanceof(e->exc, cls), which a CPU layer may call directly on any reference.
+ */
 RL_RUNTIME_API bool rl_j_exception_is(rl_j_env *e, const rl_j_class *cls);
 /** @brief Takes the pending exception for a handler (move-exception, astore of a caught exception). */
 static inline rl_j_ref rl_j_exception_take(rl_j_env *e)
@@ -288,8 +328,37 @@ static inline rl_j_ref rl_j_exception_take(rl_j_env *e)
     e->exc = 0;
     return r;
 }
-/** @brief Fills a new Throwable's stack trace from the walker (Throwable.fillInStackTrace). */
+/**
+ * @brief Throwable.fillInStackTrace (the constructor's native): fills throwable's trace from the stack walker and
+ * closes it, so an exception made in one method and thrown in another keeps the frames of where it was made. Without a
+ * walker it leaves the trace open and empty, and the throw site starts it.
+ */
 RL_RUNTIME_API void rl_j_fill_stack_trace(rl_j_env *e, rl_j_ref throwable);
+/**
+ * @brief Throws exc (NullPointerException when exc is null) from site: athrow and throw, and the inline null, bounds
+ * and divide checks lifted code makes itself. A trace is open from the time the exception is created until a handler
+ * takes it, and closed after: on an open trace site is appended, on a closed one (a rethrown exception, a finally
+ * block's catch-all followed by athrow, an exception filled at construction) nothing changes, so a trace is the one
+ * Java fixes.
+ */
+RL_RUNTIME_API void rl_j_throw_at(rl_j_env *e, rl_j_ref exc, const rl_j_site *site);
+/**
+ * @brief Adds site to the pending exception's trace when it is open: lifted code calls it on the branch where a call
+ * it made returned with an exception pending, before it looks for a handler or returns RL_PENDING; never on the normal
+ * path. When the trace is still empty (an exception jobj raised inside the call: a failed checkcast, an
+ * ArrayStoreException, OutOfMemoryError from rl_j_new or rl_j_array_new, a class initializer's error) site becomes its
+ * first frame, so no throwing function needs a site of its own.
+ */
+RL_RUNTIME_API void rl_j_unwind_site(rl_j_env *e, const rl_j_site *site);
+/**
+ * @brief Takes the pending exception for the handler at site (move-exception, a handler's astore). On an open trace
+ * it appends site only when the trace is empty or its newest frame is another method: the catching activation has
+ * normally recorded itself already, at its throw or call line, through rl_j_throw_at or rl_j_unwind_site, and Java
+ * keeps one frame per activation. It then completes the trace from the stack walker with the frames that called
+ * site's method (the walker's innermost frame is site's own), closes it, and returns the exception. Use it instead of
+ * rl_j_exception_take at every handler entry.
+ */
+RL_RUNTIME_API rl_j_ref rl_j_catch_site(rl_j_env *e, const rl_j_site *site);
 /** @} */
 
 /** @name Classes and objects */
@@ -303,7 +372,7 @@ static inline bool rl_j_class_ready(const rl_j_class *cls)
 RL_RUNTIME_API void rl_j_class_init(rl_j_env *e, const rl_j_class *cls);
 /** @brief A new zeroed instance of cls, initializing cls first (new, new-instance). */
 RL_RUNTIME_API rl_j_ref rl_j_new(rl_j_env *e, const rl_j_class *cls);
-/** @brief Whether r is a non-null instance of cls. */
+/** @brief Whether r is a non-null instance of cls. Without side effects: it allocates nothing and never throws. */
 RL_RUNTIME_API bool rl_j_instanceof(rl_j_ref r, const rl_j_class *cls);
 /** @brief ClassCastException unless r is null or an instance of cls. */
 RL_RUNTIME_API void rl_j_checkcast(rl_j_env *e, rl_j_ref r, const rl_j_class *cls);
@@ -474,6 +543,14 @@ RL_RUNTIME_API uint64_t rl_j_heap_total(void);
 RL_RUNTIME_API bool rl_j_heap_reserve(rl_j_env *e, uint64_t bytes);
 /** @brief Returns bytes counted by rl_j_heap_reserve (when the host memory is freed). */
 RL_RUNTIME_API void rl_j_heap_release(uint64_t bytes);
+/**
+ * @brief Sets e's frame storage: the live words [lo, *top), where top points at the CPU layer's own pointer to the end
+ * of its live frames (its stack top), so slots above the live top (dead frames) are never scanned. The collector scans
+ * every aligned 32-bit word in that range conservatively, counting only words that point at the start of an object, as
+ * it does for rl_j_root_scanner. A CPU layer calls it when a thread starts and again when the storage moves; lo NULL
+ * clears it. *top is read only while e is stopped at a safepoint or outside Java code, and must lie at or above lo.
+ */
+RL_RUNTIME_API void rl_j_frame_range(rl_j_env *e, const void *lo, const void *const *top);
 /** @brief A global root (a JNI global reference, a host cache); returns a handle for rl_j_root_remove. */
 RL_RUNTIME_API uint32_t rl_j_root_add(rl_j_ref r);
 RL_RUNTIME_API void rl_j_root_remove(uint32_t handle);
