@@ -1816,9 +1816,7 @@ dependencies = [
  "relift-nds",
  "relift-nds-analyze",
  "relift-nds-formats",
- "relift-ngp",
- "relift-ngp-analyze",
- "relift-ngp-formats",
+ "relift-ngp-stage",
  "relift-objfile",
  "relift-patch",
  "relift-proc",
@@ -3223,6 +3221,22 @@ dependencies = [
 [[package]]
 name = "relift-ngp-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-ngp-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-ngp",
+ "relift-ngp-analyze",
+ "relift-ngp-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-ngp-tools"

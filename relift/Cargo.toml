@@ -79,9 +79,7 @@ relift-prompts = { workspace = true }
 relift-ps1 = { path = "../guests/ps1/guest" }
 relift-ps3 = { workspace = true }
 relift-ps3-formats = { workspace = true }
-relift-ngp = { workspace = true }
-relift-ngp-analyze = { workspace = true }
-relift-ngp-formats = { workspace = true }
+relift-ngp-stage = { workspace = true }
 relift-sms = { workspace = true }
 relift-sms-analyze = { workspace = true }
 relift-sms-formats = { workspace = true }

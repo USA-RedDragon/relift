@@ -323,27 +323,7 @@ pub const GUESTS: &[Guest] = &[
             check_original: Some(|_| crate::sms::check_original()),
         },
     },
-    Guest {
-        key: "ngp",
-        label: "Neo Geo Pocket",
-        input: "a cartridge image",
-        dev_build: true,
-        package: Package::Always,
-        sysroot: false,
-        report_root: None,
-        ops: Ops::Cli {
-            is_input: crate::ngp::is_rom,
-            import: |s, p, _, ui| crate::ngp::import(s, p, ui),
-            build: |s, mods, release, target, ui| {
-                if !mods.is_empty() {
-                    return Err("mods are not supported for Neo Geo Pocket cartridges yet".into());
-                }
-                crate::ngp::build(s, release, target, ui)
-            },
-            run: |s, _, ui| crate::ngp::run(s, ui),
-            check_original: Some(|_| crate::ngp::check_original()),
-        },
-    },
+    Guest::stage(&relift_ngp_stage::STAGE),
     Guest {
         key: "linux",
         label: "Linux",

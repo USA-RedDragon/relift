@@ -129,6 +129,7 @@ guests/neogeo/tools	-		command line tool over the formats crate
 guests/ngp/analyze	-		function discovery tool for lifting, no platform part
 guests/ngp/formats	ngp	Cartridge image	
 guests/ngp/guest	ngp	TLCS-900/H opcodes	
+guests/ngp/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/ngp/tools	-		command line tool over the formats crate
 guests/palm/formats	palm	Database files	
 guests/palm/formats	palm	App resources	
