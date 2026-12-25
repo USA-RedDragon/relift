@@ -28,6 +28,7 @@ cpus/mips	ps1	R3000A and GTE instructions
 cpus/mips	ps2	CPU: COP0, COP1, COP2, MMI, VU	
 cpus/mips	ps2	R5900 instructions	
 cpus/mips	psp	Allegrex instructions	
+cpus/m6809	-		the 6809 frontend, not yet used by a guest; it moves to the Vectrex guest's CPU area when it lands
 cpus/mos6502	a2600	6507 instructions	
 cpus/mos6502	a5200	6502C instructions	
 cpus/mos6502	a7800	6502C instructions	

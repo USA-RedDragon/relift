@@ -2424,6 +2424,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-m6809"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-m6809-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-m6809",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-m68k"
 version = "0.0.0"
 dependencies = [

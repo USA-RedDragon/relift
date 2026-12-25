@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-m6809-gen"
+description = "Generates the 6809 lifting templates (`cpus/m6809/src/lift/generated.rs`) from our Sail model `cpus/m6809/sail/m6809.sail`: the 6809 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-m6809 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-m6809-gen"
+path = "src/main.rs"
+test = false

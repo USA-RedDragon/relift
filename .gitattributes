@@ -14,6 +14,7 @@ cpus/arm64/src/lift/sail/generated/mod.rs -linguist-generated
 cpus/sm83/src/lift/sail/generated.rs linguist-generated=true
 cpus/z80/src/lift/generated.rs linguist-generated=true
 cpus/mos6502/src/lift/generated.rs linguist-generated=true
+cpus/m6809/src/lift/generated.rs linguist-generated=true
 cpus/w65c816/src/lift/generated.rs linguist-generated=true
 cpus/tlcs900h/src/lift/generated.rs linguist-generated=true
 cpus/mcs48/src/lift/generated.rs linguist-generated=true

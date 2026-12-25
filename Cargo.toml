@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/tlcs900h/gen", "cpus/mcs48/gen", "cpus/f8/gen", "cpus/s1c88/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/avm2/gen", "cpus/w65c816/gen", "cpus/sh/gen", "cpus/v810/gen", "guests/vita/nids/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "relift", "relift/keyguard", "testguest", "cpus/ppc/gen"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/tlcs900h/gen", "cpus/mcs48/gen", "cpus/f8/gen", "cpus/s1c88/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/m6809/gen", "cpus/avm2/gen", "cpus/w65c816/gen", "cpus/sh/gen", "cpus/v810/gen", "guests/vita/nids/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "relift", "relift/keyguard", "testguest", "cpus/ppc/gen"]
 exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/nv40c", "gpus/picac", "gpus/r700c", "gpus/screenfx", "gpus/xlate"]
 
 [workspace.package]
@@ -47,6 +47,7 @@ relift-cpu-sh = { path = "cpus/sh" }
 relift-cpu-z80 = { path = "cpus/z80" }
 relift-cpu-avm2 = { path = "cpus/avm2" }
 relift-cpu-mos6502 = { path = "cpus/mos6502" }
+relift-cpu-m6809 = { path = "cpus/m6809" }
 relift-cpu-w65c816 = { path = "cpus/w65c816" }
 relift-cpu-tlcs900h = { path = "cpus/tlcs900h" }
 relift-cpu-mcs48 = { path = "cpus/mcs48" }
