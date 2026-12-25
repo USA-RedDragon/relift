@@ -125,6 +125,8 @@ guests/supervision/formats	supervision	Cartridge image
 guests/supervision/tools	-		command line tool over the formats crate
 guests/enterprise/formats	enterprise	File and disk formats	
 guests/enterprise/tools	-		command line tool over the formats crate
+guests/nes/formats	-		iNES, NES 2.0, UNIF, FDS and QD readers and the mapper table: the nes reference lists mappers, registers and behaviors, not file formats
+guests/nes/tools	-		command line tool over the formats crate
 guests/gb/analyze	-		function discovery tool for lifting, no platform part
 guests/gb/devices	-		rustyboi device library behind the gb runtime
 guests/gb/formats	gb	Cartridge: mappers and header	

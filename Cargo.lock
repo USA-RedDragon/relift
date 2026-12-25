@@ -3683,6 +3683,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-nes-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-nes-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-nes-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-ngp"
 version = "0.0.0"
 dependencies = [
