@@ -2420,6 +2420,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-cp1610"
+version = "0.0.0"
+dependencies = [
+ "relift-guest",
+ "relift-ir",
+ "serde_json",
+]
+
+[[package]]
+name = "relift-cpu-cp1610-gen"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-cp1610",
+ "relift-sail",
+]
+
+[[package]]
 name = "relift-cpu-dalvik"
 version = "0.0.0"
 dependencies = [

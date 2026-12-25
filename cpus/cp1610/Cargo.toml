@@ -1,0 +1,24 @@
+[package]
+name = "relift-cpu-cp1610"
+description = "General Instrument CP1610 decoder, lifter to `relift-ir` over the templates generated from our CP1610 Sail model (every decle, the SDBD double-byte forms, the jumps, the interrupt and reset entries and every bus cycle) and the `Frontend` for the C emitter; no guest uses it yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

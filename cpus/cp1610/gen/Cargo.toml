@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-cp1610-gen"
+description = "Generates the CP1610 lifting templates (`cpus/cp1610/src/lift/generated.rs`) from our Sail model `cpus/cp1610/sail/cp1610.sail`: the CP1610 cut and `Form` over `relift-sail`; run by hand, linked by nothing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "3"
+
+[dependencies]
+relift-cpu-cp1610 = { workspace = true }
+relift-sail = { workspace = true }
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "relift-cpu-cp1610-gen"
+path = "src/main.rs"
+test = false
