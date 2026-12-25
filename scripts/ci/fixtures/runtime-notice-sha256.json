@@ -198,6 +198,12 @@
     "MAME MOS 6566 VIC-II": {
       "runtime/chips/vic2/NOTICE": "dd8d76f6b6a449a250f45f85721e54618c1e657ba358119b6840f2ac13b04576"
     },
+    "AOSP libcore android-5.1.1_r38": {
+      "vendor/aosp-libcore/NOTICE": "85f1ebd07e095d9572a59007ed29b9642f1d7cfc4ddd4269e7d603e466dfc744",
+      "vendor/aosp-libcore/LICENSE-APACHE-2.0": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "vendor/aosp-libcore/LICENSE-W3C-2002": "b45b678dc4ad57c954154d79762a80580880bdbce73470ef94ae4c95cff60206",
+      "vendor/aosp-libcore/xml/src/main/java/org/xmlpull/v1/LICENSE.txt": "4eeafa29d1d9a0cdbdad0f5178cd553527329b57b5808ffe912cb9c698343612"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
