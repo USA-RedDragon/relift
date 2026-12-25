@@ -9,5 +9,5 @@ Media images	formats	formats	*
 Graphics: VIC-II	gpu	-	-
 Audio: SID	audio	sid	*
 Input: keyboard, joysticks, paddles	input	-	-
-Hardware: CIAs, PLA banking, 1541 drive	registers	-	-
+Hardware: CIAs, PLA banking, 1541 drive	registers	hardware	*
 KERNAL and BASIC calls (HLE)	os	-	-

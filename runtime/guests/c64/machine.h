@@ -22,18 +22,30 @@
  *   $E000-$FFFF  KERNAL.
  * Writes to a ROM range land in the RAM beneath it. ROMs are the caller's
  * buffers (KERNAL 8 KB, BASIC 8 KB, character generator 4 KB) and may be
- * NULL: a NULL KERNAL selects KERNAL high level emulation (the range reads
- * $FF and the os_hle hook is kept for the CPU runtime, see rl_c64_os_call);
- * a NULL BASIC or character generator also reads $FF. No ROM is shipped.
+ * NULL. relift lifts the user's KERNAL and BASIC through the normal path and
+ * has no KERNAL high level emulation: a NULL KERNAL means none is installed,
+ * so the range reads the last value on the CPU data bus (the same open bus
+ * as the unmapped ranges) and the CPU layer stops at the first fetch there
+ * (no lifted code); a NULL BASIC or character generator reads $FF. No ROM is
+ * shipped.
  *
- * Colour RAM is 1 KB by 4 bits: reads return the nibble with the upper four
- * bits as $F, since the vic2 chip does not expose its last fetched byte.
- * A read from the I/O1/I/O2 range with no cartridge and from an unmapped
- * Ultimax range returns the last value on the CPU data bus.
+ * Colour RAM is 1 KB by 4 bits. Only its four data lines drive the bus, so
+ * the upper nibble of a read is whatever the bus holds: the byte the VIC-II
+ * fetched last (rl_vic2_bus, the phi1 fetch of the same cycle), which the
+ * machine runs the chip up to before it answers. The CPU drives the bus in
+ * phi2 only on a write, and a read cycle has no CPU drive, so the VIC-II's
+ * byte is the one left; a previous write's byte is overwritten by that
+ * fetch. A read from the I/O1/I/O2 range with no cartridge and from an
+ * unmapped Ultimax range returns the last value on the CPU data bus.
  *
  * The 6510 port bits 6 and 7 are not connected: a bit written while an output
- * keeps its value for RL_C64_PORT_FADE_CYCLES after it becomes an input, then
- * reads 0.
+ * keeps its value for the fade time of the CPU variant (rl_c64_config.cpu,
+ * RL_C64_PORT_FADE_6510 and RL_C64_PORT_FADE_8500) after it becomes an
+ * input, then reads 0.
+ *
+ * Interrupt lines: IRQ is the wired-or of the VIC-II, CIA1 and the cartridge
+ * port's IRQ pin (rl_c64_cart_irq_w); NMI is CIA2, RESTORE and the cartridge
+ * port's NMI pin (rl_c64_cart_nmi_w).
  */
 #ifndef RELIFT_C64_MACHINE_H
 #define RELIFT_C64_MACHINE_H
@@ -47,11 +59,38 @@
 #include "vic2.h"
 
 /**
- * @brief Phi2 cycles after which an unconnected 6510 port bit (6 or 7) that
- * became an input has decayed to 0: the commonly documented figure of about
- * 350000 cycles (community measurements; the real value varies by chip).
+ * @brief Phi2 cycles after which an unconnected port bit (6 or 7) of the
+ * 6510 that became an input has decayed to 0: 350000, the value VICE's
+ * emulation uses and the figure of about 350 ms the 6510 write-ups give.
+ * VICE models 350000 to 420000 cycles and the real value varies by chip
+ * and temperature, so this is the typical value of a range. Facts only from:
+ * the VICE test programs' CPU/cpuport readme (https://sourceforge.net/p/vice-emu/code/HEAD/tree/testprogs/CPU/cpuport/),
+ * which calls the unused bits a capacitor that fades "some hundred
+ * microseconds" and gives the delaytime.s measurement of the next constant;
+ * Nicolas Welte's 2000-07-27 cbm-hackers post "6510 and 8500 differences"
+ * (http://www.softwolves.com/arkiv/cbm-hackers/3/3050.html), which finds the
+ * 6510 keeps the value for a shorter time than the 8500.
  */
-#define RL_C64_PORT_FADE_CYCLES 350000u
+#define RL_C64_PORT_FADE_6510 350000u
+
+/**
+ * @brief The same for the 8500 of the C64C: 200000 cycles, the only
+ * measurement with a number, the "$30000...$24000 == ~200000us (gpz, new
+ * C64)" line of the VICE cpuport readme (a late C64, which has the 8500;
+ * the readme does not name the unit of its counter). Welte's 2000 post
+ * (cited at RL_C64_PORT_FADE_6510) says the 8500 holds the value longer
+ * than the 6510, "several seconds" against "micro to milliseconds", from
+ * peeks and pokes and as a guess; the figures disagree, so the one
+ * measured number is used and docs/coverage/c64/notes.tsv records the
+ * disagreement.
+ */
+#define RL_C64_PORT_FADE_8500 200000u
+
+/** @brief The CPU of the machine: the 6510 of the C64 or the 8500 of the C64C. */
+typedef enum rl_c64_cpu_model {
+    RL_C64_CPU_6510,
+    RL_C64_CPU_8500
+} rl_c64_cpu_model;
 
 /** @brief PLA input bits (the 16 inputs of the 906114-01): each is a pin level. */
 enum {
@@ -106,9 +145,6 @@ typedef enum rl_c64_model {
 
 struct rl_c64_machine;
 
-/** @brief A KERNAL call trap for KERNAL high level emulation: true when it handled the call at pc. */
-typedef bool (*rl_c64_os_hle)(void *user, struct rl_c64_machine *m, uint16_t pc);
-
 /** @brief What a CPU address shows, for bank-aware dispatch (rl_c64_source). */
 typedef enum rl_c64_source {
     RL_C64_SRC_RAM,
@@ -131,8 +167,8 @@ typedef struct rl_c64_config {
     const uint8_t *kernal;
     const uint8_t *basic;
     const uint8_t *chargen;
-    rl_c64_os_hle os_hle;
-    void *os_hle_user;
+    /** @brief The CPU variant: sets the port fade time (RL_C64_CPU_6510 when zeroed). */
+    rl_c64_cpu_model cpu;
 } rl_c64_config;
 
 /** @brief A cartridge chip packet as a CRT file lists them. */
@@ -174,6 +210,8 @@ typedef struct rl_c64_machine {
     uint8_t ddr, port, port_ext;
     uint8_t fade_val;
     uint64_t fade_start[2];
+    /** @brief Phi2 cycles an unconnected port bit keeps its value as an input (from the CPU variant). */
+    uint32_t fade_cycles;
     /** @brief The last value on the CPU data bus. */
     uint8_t bus;
     /** @brief Cartridge: pin levels (true = high, inactive), the type and the ROML and ROMH images. */
@@ -188,7 +226,7 @@ typedef struct rl_c64_machine {
     uint8_t vic_n_va14;
     uint8_t vic_bank;
     /** @brief Interrupt lines: VIC-II, CIA1, a cartridge pulling IRQ, CIA2 and RESTORE into NMI, and the NMI edge. */
-    bool vic_irq, cia1_irq, exp_irq, cia2_irq, restore, nmi_line, nmi;
+    bool vic_irq, cia1_irq, exp_irq, cia2_irq, exp_nmi, restore, nmi_line, nmi;
     uint64_t nmi_cycle;
     uint64_t irq_cycle;
     bool irq_prev;
@@ -255,8 +293,12 @@ void rl_c64_iec_lines(const rl_c64_machine *m, bool *atn, bool *clk, bool *data)
 rl_c64_cart_result rl_c64_insert_cart(rl_c64_machine *m, uint16_t type, bool exrom, bool game, const rl_c64_crt_chip *chips, size_t count);
 /** @brief Removes the cartridge. */
 void rl_c64_eject_cart(rl_c64_machine *m);
-/** @brief Calls the KERNAL high level hook for pc when the machine has no KERNAL ROM: true when it handled the call. */
-bool rl_c64_os_call(rl_c64_machine *m, uint16_t pc);
+/** @brief The cartridge port's IRQ pin: asserted (true) or released at cycle; part of the IRQ line. */
+void rl_c64_cart_irq_w(rl_c64_machine *m, bool asserted, uint64_t cycle);
+/** @brief The cartridge port's NMI pin: asserted (true) or released at cycle; its falling edge is an NMI like CIA2's. */
+void rl_c64_cart_nmi_w(rl_c64_machine *m, bool asserted, uint64_t cycle);
+/** @brief The 6510's reset: DDR and port to 0 (the pull-ups give the default banking) and the unconnected bits' charge gone. */
+void rl_c64_port_reset(rl_c64_machine *m);
 /** @brief The VIC-II framebuffer (bytes of colour 0-15, RL_VIC2_FB_WIDTH wide) with its height in *height. */
 const uint8_t *rl_c64_framebuffer(const rl_c64_machine *m, unsigned *width, unsigned *height);
 /** @brief The 16 colours of the machine's VIC-II as 0xRRGGBB. */

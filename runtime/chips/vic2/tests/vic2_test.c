@@ -979,3 +979,18 @@ TEST(vic2_palettes_are_mames)
     CHECK_EQ(rl_vic2_fb_height(RL_VIC2_6569), 272);
     CHECK_EQ(rl_vic2_fb_height(RL_VIC2_6567), 247);
 }
+
+TEST(vic2_bus_is_the_last_byte_fetched_from_memory)
+{
+    rig *r = &RIG[0];
+    rig_init(r, RL_VIC2_6569);
+    CHECK_EQ(rl_vic2_bus(&r->v), 0);
+    memset(r->ram, 0x5c, sizeof r->ram);
+    rl_vic2_run(&r->v, 200);
+    CHECK_EQ(rl_vic2_bus(&r->v), 0x5c);
+    memset(r->ram, 0xa3, sizeof r->ram);
+    rl_vic2_run(&r->v, 400);
+    CHECK_EQ(rl_vic2_bus(&r->v), 0xa3);
+    CHECK(rl_vic2_cpu_after(&r->v, 400, 100) >= 500);
+    CHECK_EQ(rl_vic2_bus(&r->v), 0xa3);
+}

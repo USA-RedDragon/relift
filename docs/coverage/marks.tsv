@@ -326,3 +326,4 @@ runtime/guests/pce/psg.c	coverage	pce/modes	psg.wave psg.dda psg.volume psg.nois
 runtime/guests/pce/vdc.c	coverage	pce/modes	vdc.regs vdc.bg vdc.sprites vdc.timing vdc.irq vdc.dma
 runtime/guests/pce/vce.c	coverage	pce/modes	vce.cram vce.clock vce.gray vce.rgb
 runtime/guests/pce/vpc.c	coverage	pce/modes	sgx.vdc2 sgx.select sgx.mix
+runtime/guests/c64/machine.c	coverage	c64/hardware	cpu.port pla.banking color.ram cia1.wiring cia2.wiring vic.bank restore.nmi cart.lines cart.irqnmi cart.crt-types tape drive.1541

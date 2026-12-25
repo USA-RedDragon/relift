@@ -377,7 +377,7 @@ runtime/guests/pce	pce	Graphics: HuC6270 VDC and HuC6260 VCE
 runtime/guests/pce	pce	Hardware and registers	
 runtime/guests/pce	pce	Input	
 runtime/guests/a8	a8	Input: keyboard, joysticks, paddles	
-runtime/guests/c64	-		C64 memory, PLA banking, 6510 port and chip wiring: the c64 spec has no register or banking table yet, so no area measures them
+runtime/guests/c64	c64	Hardware: CIAs, PLA banking, 1541 drive	
 runtime/guests/channelf	-		Channel F VRAM, tone, ports, 3853 and cartridge devices: the guest has no spec tables yet, so no area measures them
 runtime/guests/channelf/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
 runtime/guests/gb	gb	Audio: APU	

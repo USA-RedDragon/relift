@@ -90,7 +90,7 @@ static uint8_t port_value(const rl_c64_machine *m, uint64_t cycle)
         if (m->ddr & bit)
             high = (m->port & bit) != 0;
         else
-            high = (m->fade_val & bit) && cycle >= m->fade_start[i] && cycle - m->fade_start[i] < RL_C64_PORT_FADE_CYCLES;
+            high = (m->fade_val & bit) && cycle >= m->fade_start[i] && cycle - m->fade_start[i] < m->fade_cycles;
         if (high)
             v |= bit;
     }
@@ -195,7 +195,7 @@ static void irq_update(rl_c64_machine *m, uint64_t cycle)
 
 static void nmi_update(rl_c64_machine *m, uint64_t cycle)
 {
-    bool cur = m->cia2_irq || m->restore;
+    bool cur = m->cia2_irq || m->exp_nmi || m->restore;
     if (cur && !m->nmi_line) {
         m->nmi = true;
         m->nmi_cycle = cycle;
@@ -342,6 +342,7 @@ bool rl_c64_power_on(rl_c64_machine *m, const rl_c64_config *cfg)
     m->tod_period = m->clock_hz / (pal ? 50u : 60u);
     m->tod_next = m->tod_period;
     m->port_ext = 0x3Fu;
+    m->fade_cycles = cfg->cpu == RL_C64_CPU_8500 ? RL_C64_PORT_FADE_8500 : RL_C64_PORT_FADE_6510;
     m->bus = 0xFFu;
     m->exrom = m->game = true;
     memset(m->roml, 0xFF, sizeof m->roml);
@@ -398,7 +399,7 @@ void rl_c64_run_to(rl_c64_machine *m, uint64_t cycle)
     iec_sync(m);
 }
 
-static uint8_t color_read(const rl_c64_machine *m, uint16_t addr) { return (uint8_t)(0xF0u | (m->color[addr & 0x3FFu] & 0x0Fu)); }
+static uint8_t color_read(const rl_c64_machine *m, uint16_t addr) { return (uint8_t)((rl_vic2_bus(&m->vic) & 0xF0u) | (m->color[addr & 0x3FFu] & 0x0Fu)); }
 
 static uint8_t io_read(rl_c64_machine *m, uint16_t addr, uint64_t cycle)
 {
@@ -421,6 +422,7 @@ static uint8_t io_read(rl_c64_machine *m, uint16_t addr, uint64_t cycle)
     case 0x9:
     case 0xA:
     case 0xB:
+        rl_vic2_run(&m->vic, cycle);
         return color_read(m, addr);
     case 0xC:
         run_cia(m, &m->cia1, cycle);
@@ -481,7 +483,7 @@ static uint8_t rom_byte(const rl_c64_machine *m, rl_c64_source src, uint16_t add
     case RL_C64_SRC_BASIC:
         return m->cfg.basic ? m->cfg.basic[addr - 0xA000u] : 0xFFu;
     case RL_C64_SRC_KERNAL:
-        return m->cfg.kernal ? m->cfg.kernal[addr - 0xE000u] : 0xFFu;
+        return m->cfg.kernal ? m->cfg.kernal[addr - 0xE000u] : m->bus;
     case RL_C64_SRC_CHAR:
         return m->cfg.chargen ? m->cfg.chargen[addr & 0xFFFu] : 0xFFu;
     case RL_C64_SRC_ROML:
@@ -688,11 +690,27 @@ rl_c64_cart_result rl_c64_insert_cart(rl_c64_machine *m, uint16_t type, bool exr
     return RL_C64_CART_OK;
 }
 
-bool rl_c64_os_call(rl_c64_machine *m, uint16_t pc)
+void rl_c64_cart_irq_w(rl_c64_machine *m, bool asserted, uint64_t cycle)
 {
-    if (m->cfg.kernal || !m->cfg.os_hle)
-        return false;
-    return m->cfg.os_hle(m->cfg.os_hle_user, m, pc);
+    rl_c64_run_to(m, cycle);
+    m->exp_irq = asserted;
+    irq_update(m, cycle);
+}
+
+void rl_c64_cart_nmi_w(rl_c64_machine *m, bool asserted, uint64_t cycle)
+{
+    rl_c64_run_to(m, cycle);
+    m->exp_nmi = asserted;
+    nmi_update(m, cycle);
+}
+
+void rl_c64_port_reset(rl_c64_machine *m)
+{
+    m->ddr = 0;
+    m->port = 0;
+    m->fade_val = 0;
+    m->fade_start[0] = m->fade_start[1] = 0;
+    remap(m);
 }
 
 const uint8_t *rl_c64_framebuffer(const rl_c64_machine *m, unsigned *width, unsigned *height)

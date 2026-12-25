@@ -1396,6 +1396,8 @@ void rl_vic2_lp_w(rl_vic2 *v, bool level)
 
 uint64_t rl_vic2_cycle(const rl_vic2 *v) { return v->cycle; }
 
+uint8_t rl_vic2_bus(const rl_vic2 *v) { return v->last_data; }
+
 unsigned rl_vic2_raster(const rl_vic2 *v) { return (unsigned)v->rasterline; }
 
 unsigned rl_vic2_line_cycle(const rl_vic2 *v) { return (unsigned)v->lc; }

@@ -11,3 +11,7 @@ sid	partial	dac.8580	8580 ladder ratios from the SID_schematics facts; other 858
 sid	partial	read.bus	the data bus fade times are the measured 6581 values, used for both models; the 8580 fade is not modelled
 sid	partial	env.gate	ENV3 matches reSIDfp per cycle on all 80 ADSR scripts, 16 short-gate-pulse scripts and random seeds 1-8 (3M cycles each) on both models; a sweep that steps a gate edge across rate counter phases still differs when the edge lands exactly on a rate counter match or a divider-1 breakpoint (462 to 6282 mismatching cycles per sweep)
 sid	partial	filter.routing	the external audio input is not modelled
+hardware	partial	cpu.port	bits 6 and 7 fade after 350000 cycles (6510) or 200000 (8500); VICE models 350000 to 420000 and the real value varies by chip; the only measured 8500 figure is 200000 (VICE cpuport readme, gpz, new C64) while a 2000 cbm-hackers post says the 8500 holds longer (several seconds), so the 8500 value is uncertain
+hardware	partial	cart.crt-types	only type 0 banking; others stop with an unsupported message
+hardware	partial	tape	only the cassette read and sense lines exist; no tape motor or datasette
+hardware	partial	drive.1541	the IEC bus levels exist; the 1541 CPU is not bound yet

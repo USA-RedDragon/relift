@@ -17,7 +17,7 @@ static uint8_t basic[0x2000];
 static uint8_t chargen[0x1000];
 static uint8_t cart[0x4000];
 
-static void boot_with(rl_c64_model model, bool roms)
+static void boot_cpu(rl_c64_model model, bool roms, rl_c64_cpu_model cpu)
 {
     for (size_t i = 0; i < sizeof kernal; i++)
         kernal[i] = (uint8_t)(0xE0u + (i >> 12));
@@ -27,9 +27,11 @@ static void boot_with(rl_c64_model model, bool roms)
         chargen[i] = (uint8_t)(0xC0u + (i >> 8));
     for (size_t i = 0; i < sizeof cart; i++)
         cart[i] = (uint8_t)(i < 0x2000u ? 0xA1u : 0xA2u);
-    rl_c64_config cfg = { model, RL_CIA_6526, 0, roms ? kernal : NULL, roms ? basic : NULL, roms ? chargen : NULL, NULL, NULL };
+    rl_c64_config cfg = { model, RL_CIA_6526, 0, roms ? kernal : NULL, roms ? basic : NULL, roms ? chargen : NULL, cpu };
     CHECK(rl_c64_power_on(&m, &cfg));
 }
+
+static void boot_with(rl_c64_model model, bool roms) { boot_cpu(model, roms, RL_C64_CPU_6510); }
 
 static void boot(void) { boot_with(RL_C64_PAL, true); }
 
@@ -189,9 +191,10 @@ TEST(c64_writes_to_rom_areas_land_in_the_ram_beneath)
     CHECK_EQ(rl_c64_read(&m, 0xD000, 11), 0x44);
 }
 
-TEST(c64_6510_port_masks_by_ddr_with_pull_ups_and_unconnected_bits_that_fade)
+static void check_port_masks_and_fade(rl_c64_cpu_model cpu, uint32_t fade)
 {
-    boot();
+    boot_cpu(RL_C64_PAL, true, cpu);
+    CHECK_EQ(m.fade_cycles, fade);
     CHECK_EQ(rl_c64_read(&m, 0, 1), 0x00);
     CHECK_EQ(rl_c64_read(&m, 1, 1), 0x3F);
     CHECK_EQ(rl_c64_read(&m, 0xA000, 1), 0xBA);
@@ -210,12 +213,40 @@ TEST(c64_6510_port_masks_by_ddr_with_pull_ups_and_unconnected_bits_that_fade)
     CHECK_EQ(rl_c64_read(&m, 1, 102), 0xF7);
     rl_c64_write(&m, 0, 0x3F, 1000);
     CHECK_EQ(rl_c64_read(&m, 1, 1001) & 0xC0u, 0xC0);
-    CHECK_EQ(rl_c64_read(&m, 1, 1000u + RL_C64_PORT_FADE_CYCLES - 1u) & 0xC0u, 0xC0);
-    CHECK_EQ(rl_c64_read(&m, 1, 1000u + RL_C64_PORT_FADE_CYCLES) & 0xC0u, 0x00);
+    CHECK_EQ(rl_c64_read(&m, 1, 1000u + fade - 1u) & 0xC0u, 0xC0);
+    CHECK_EQ(rl_c64_read(&m, 1, 1000u + fade) & 0xC0u, 0x00);
     rl_c64_write(&m, 0, 0x7F, 2000000);
     rl_c64_write(&m, 0, 0x3F, 2000010);
     CHECK_EQ(rl_c64_read(&m, 1, 2000011) & 0xC0u, 0x40);
-    CHECK_EQ(rl_c64_read(&m, 1, 2000010u + RL_C64_PORT_FADE_CYCLES) & 0xC0u, 0x00);
+    CHECK_EQ(rl_c64_read(&m, 1, 2000010u + fade - 1u) & 0xC0u, 0x40);
+    CHECK_EQ(rl_c64_read(&m, 1, 2000010u + fade) & 0xC0u, 0x00);
+}
+
+TEST(c64_6510_port_masks_by_ddr_with_pull_ups_and_unconnected_bits_that_fade)
+{
+    check_port_masks_and_fade(RL_C64_CPU_6510, RL_C64_PORT_FADE_6510);
+    CHECK_EQ(RL_C64_PORT_FADE_6510, 350000u);
+}
+
+TEST(c64_8500_port_bits_6_and_7_fade_on_the_8500_time)
+{
+    check_port_masks_and_fade(RL_C64_CPU_8500, RL_C64_PORT_FADE_8500);
+    CHECK_EQ(RL_C64_PORT_FADE_8500, 200000u);
+    CHECK(RL_C64_PORT_FADE_8500 != RL_C64_PORT_FADE_6510);
+}
+
+TEST(c64_a_zeroed_config_is_the_6510_and_the_port_reset_clears_the_charge)
+{
+    boot();
+    CHECK_EQ(m.cfg.cpu, RL_C64_CPU_6510);
+    rl_c64_write(&m, 0, 0xFF, 10);
+    rl_c64_write(&m, 1, 0xC0, 11);
+    rl_c64_write(&m, 0, 0x3F, 12);
+    CHECK_EQ(rl_c64_read(&m, 1, 13) & 0xC0u, 0xC0);
+    rl_c64_port_reset(&m);
+    CHECK_EQ(rl_c64_read(&m, 0, 14), 0x00);
+    CHECK_EQ(rl_c64_read(&m, 1, 14), 0x3F);
+    CHECK_EQ(rl_c64_source_of(&m, 0xE000, false), RL_C64_SRC_KERNAL);
 }
 
 TEST(c64_io_registers_mirror_in_the_documented_strides)
@@ -252,16 +283,33 @@ TEST(c64_io1_and_io2_read_the_open_bus_with_no_cartridge)
 TEST(c64_color_ram_is_four_bits_and_writes_only_when_io_is_selected)
 {
     boot();
+    memset(m.ram + 0x2000, 0x96, 0x2000);
     rl_c64_write(&m, 0xD800, 0xAB, 1);
-    CHECK_EQ(rl_c64_read(&m, 0xD800, 2), 0xFB);
-    rl_c64_write(&m, 0xDBFF, 0x3C, 3);
-    CHECK_EQ(rl_c64_read(&m, 0xDBFF, 4), 0xFC);
+    CHECK_EQ(rl_c64_read(&m, 0xD800, 20), 0x9B);
+    CHECK_EQ(rl_c64_peek(&m, 0xD800), 0x9B);
+    rl_c64_write(&m, 0xDBFF, 0x3C, 21);
+    CHECK_EQ(rl_c64_read(&m, 0xDBFF, 22), 0x9C);
     CHECK_EQ(m.color[0x3FF], 0x0C);
-    CHECK_EQ(rl_c64_peek(&m, 0xD800), 0xFB);
-    port(0x2F, 0x33, 5);
-    rl_c64_write(&m, 0xD800, 0x01, 6);
+    port(0x2F, 0x33, 25);
+    rl_c64_write(&m, 0xD800, 0x01, 26);
     CHECK_EQ(m.color[0], 0x0B);
     CHECK_EQ(m.ram[0xD800], 0x01);
+}
+
+TEST(c64_color_ram_upper_nibble_is_the_vic_ii_last_fetch_not_the_cpu_bus)
+{
+    boot();
+    memset(m.ram + 0x2000, 0x5C, 0x2000);
+    rl_c64_write(&m, 0xD800, 0x0E, 1);
+    rl_c64_write(&m, 0xC000, 0xA7, 2);
+    uint8_t v = rl_c64_read(&m, 0xD800, 40);
+    CHECK_EQ(v & 0x0Fu, 0x0E);
+    CHECK_EQ(v & 0xF0u, rl_vic2_bus(&m.vic) & 0xF0u);
+    CHECK_EQ(v & 0xF0u, 0x50);
+    memset(m.ram + 0x2000, 0xE3, 0x2000);
+    v = rl_c64_read(&m, 0xD800, 120);
+    CHECK_EQ(v, (uint8_t)((rl_vic2_bus(&m.vic) & 0xF0u) | 0x0Eu));
+    CHECK_EQ(rl_c64_read(&m, 0xDE00, 121), v);
 }
 
 TEST(c64_vic_bank_follows_cia2_port_a_inverted)
@@ -559,36 +607,50 @@ TEST(c64_cartridge_types_other_than_0_stop_with_a_clear_message)
     CHECK(m.exrom && m.game);
 }
 
-TEST(c64_without_a_kernal_the_range_reads_ff_and_the_hle_hook_is_called)
+TEST(c64_without_a_kernal_the_range_is_open_bus_and_no_hle_exists)
 {
     boot_with(RL_C64_PAL, false);
+    CHECK(m.cfg.kernal == NULL);
     CHECK_EQ(rl_c64_read(&m, 0xE000, 1), 0xFF);
     CHECK_EQ(rl_c64_read(&m, 0xA000, 1), 0xFF);
-    CHECK(!rl_c64_os_call(&m, 0xFFD2));
-}
-
-static bool hle_seen;
-
-static bool hle_hook(void *user, rl_c64_machine *mach, uint16_t pc)
-{
-    (void)user;
-    (void)mach;
-    hle_seen = pc == 0xFFD2u;
-    return hle_seen;
-}
-
-TEST(c64_os_call_reaches_the_hook_only_in_hle_mode)
-{
-    rl_c64_config cfg = { RL_C64_NTSC, RL_CIA_6526A, 0, NULL, NULL, NULL, hle_hook, NULL };
-    CHECK(rl_c64_power_on(&m, &cfg));
-    CHECK(rl_c64_os_call(&m, 0xFFD2));
-    CHECK(hle_seen);
-    CHECK(!rl_c64_os_call(&m, 0xFFD3));
+    rl_c64_write(&m, 0xC000, 0x5A, 2);
+    CHECK_EQ(rl_c64_read(&m, 0xFFFC, 3), 0x5A);
+    CHECK_EQ(rl_c64_peek(&m, 0xE123), 0x5A);
+    CHECK_EQ(rl_c64_source_of(&m, 0xE000, false), RL_C64_SRC_KERNAL);
+    CHECK_EQ(rl_c64_read(&m, 0xA000, 4), 0xFF);
+    rl_c64_write(&m, 0xE000, 0x77, 5);
+    CHECK_EQ(m.ram[0xE000], 0x77);
     boot();
-    m.cfg.os_hle = hle_hook;
-    hle_seen = false;
-    CHECK(!rl_c64_os_call(&m, 0xFFD2));
-    CHECK(!hle_seen);
+    CHECK_EQ(rl_c64_read(&m, 0xE000, 1), 0xE0);
+}
+
+TEST(c64_cartridge_irq_and_nmi_pins_join_the_lines)
+{
+    boot();
+    CHECK(!rl_c64_irq(&m, 50));
+    rl_c64_cart_irq_w(&m, true, 100);
+    CHECK(m.exp_irq);
+    CHECK_EQ(m.irq_cycle, 100);
+    CHECK(rl_c64_irq(&m, 101));
+    CHECK(!m.vic_irq && !m.cia1_irq);
+    start_cia_timer(0xDC00, 110);
+    CHECK(irq_after(300));
+    rl_c64_cart_irq_w(&m, false, 400);
+    CHECK(rl_c64_irq(&m, 401));
+    CHECK_EQ(rl_c64_read(&m, 0xDC0D, 402) & 0x81u, 0x81);
+    CHECK(!rl_c64_irq(&m, 410));
+    CHECK(!rl_c64_take_nmi(&m, 404));
+    rl_c64_cart_nmi_w(&m, true, 500);
+    CHECK(!rl_c64_take_nmi(&m, 499));
+    CHECK(rl_c64_take_nmi(&m, 501));
+    CHECK_EQ(m.nmi_cycle, 500);
+    CHECK(!rl_c64_take_nmi(&m, 502));
+    rl_c64_cart_nmi_w(&m, true, 510);
+    CHECK(!rl_c64_take_nmi(&m, 511));
+    rl_c64_cart_nmi_w(&m, false, 520);
+    rl_c64_cart_nmi_w(&m, true, 530);
+    CHECK(rl_c64_take_nmi(&m, 531));
+    CHECK(!rl_c64_irq(&m, 532));
 }
 
 TEST(c64_models_set_the_clock_and_the_video_chip)
@@ -606,7 +668,7 @@ TEST(c64_models_set_the_clock_and_the_video_chip)
     CHECK_EQ(w, RL_VIC2_FB_WIDTH);
     CHECK_EQ(h, RL_VIC2_FB_HEIGHT_NTSC);
     CHECK(rl_c64_palette(&m) == rl_vic2_palette_ntsc_old);
-    rl_c64_config bad = { (rl_c64_model)9, RL_CIA_6526, 0, NULL, NULL, NULL, NULL, NULL };
+    rl_c64_config bad = { (rl_c64_model)9, RL_CIA_6526, 0, NULL, NULL, NULL, RL_C64_CPU_6510 };
     CHECK(!rl_c64_power_on(&m, &bad));
 }
 

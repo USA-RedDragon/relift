@@ -273,6 +273,12 @@ uint64_t rl_vic2_cpu_wait(rl_vic2 *v, uint64_t cycle, bool write);
 
 /** The number of cycles the chip has done. */
 uint64_t rl_vic2_cycle(const rl_vic2 *v);
+/**
+ * The last byte the chip fetched from memory (its phi1 or phi2 access of the
+ * latest cycle run), which is what the data bus holds for the lines that
+ * nothing else drives: the upper nibble of a colour RAM read. 0 after reset.
+ */
+uint8_t rl_vic2_bus(const rl_vic2 *v);
 /** The raster line register value (0-311) as a CPU would read it now. */
 unsigned rl_vic2_raster(const rl_vic2 *v);
 /** The cycle of the line (1-based) that the chip does next. */

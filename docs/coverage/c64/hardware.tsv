@@ -1,0 +1,16 @@
+# title: Commodore 64 hardware wiring: the 6510 port, PLA banking, colour RAM, CIA wiring, VIC bank, RESTORE and the cartridge port
+# source: Commodore 64 Programmer's Reference Guide (memory map, I/O), Thomas Giesel, The C64 PLA Dissected, and the VICE testprogs CPU/cpuport readme; facts only; written 2026-12-25
+# scope: the board-level behaviours the machine core models, one row each; chip registers are left out (the chips' own tables measure them)
+id	name	group
+cpu.port	6510/8500 on-chip port at $00 and $01 with fading unconnected bits	CPU port
+pla.banking	PLA banking of RAM, BASIC, KERNAL, character ROM, I/O and cartridge ROML/ROMH	PLA
+color.ram	Colour RAM 4-bit with open bus upper nibble	Memory
+cia1.wiring	CIA1: keyboard matrix, joysticks, paddles, IRQ	CIAs
+cia2.wiring	CIA2: VIC bank, IEC bus, NMI	CIAs
+vic.bank	VIC-II 16 KB bank from CIA2 port A	VIC-II
+restore.nmi	RESTORE key NMI edge	Interrupts
+cart.lines	Cartridge port EXROM and GAME lines, generic type 0	Cartridge port
+cart.irqnmi	Cartridge port IRQ and NMI lines	Cartridge port
+cart.crt-types	Cartridge hardware types above 0	Cartridge port
+tape	Cassette port	Media
+drive.1541	1541 drive on the IEC bus	Drives
