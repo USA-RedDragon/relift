@@ -162,6 +162,9 @@
     "MAME Philips SAA1099": {
       "runtime/chips/saa1099/NOTICE": "55f040963518dcbe38bf91f1c16ed86df4921b5916d78f4951485f58e7d9bd59"
     },
+    "MAME MC68901 multi-function peripheral": {
+      "runtime/chips/mfp68901/NOTICE": "af2a118681be32491bc99c9c62bf3b232261001993a6d395fcea4430cfd1e89c"
+    },
     "MAME TRS-80 devices": {
       "runtime/guests/trs80/NOTICE": "7ff4bb454817789ddddfddb955bf44fb0a93830cbda5d1e2702a423c8d17fba2"
     },

@@ -3319,6 +3319,55 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+===== MAME MC68901 multi-function peripheral =====
+Group: Other game notices
+License: BSD 3-Clause
+Link: MAME mc68901 source | https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/devices/machine
+Source in relift: runtime/chips/mfp68901/NOTICE
+
+Provenance of the Motorola MC68901 multi-function peripheral (runtime/chips/mfp68901)
+
+mfp68901.c is a C port of MAME's MC68901 device:
+  src/devices/machine/mc68901.cpp
+  src/devices/machine/mc68901.h
+from MAME (https://github.com/mamedev/mame) at commit
+a8572262e93dbc7125d34ba01ce05440044c5beb, copyright Curt Coder, AJR, used
+under the BSD-3-Clause license below (MAME's docs/legal/BSD-3-Clause text at
+that commit, with the copyright holders filled in).
+
+Files as fetched from that commit (sha256):
+  mc68901.cpp 4ea231ff5640881b61bae91cffe5dd487ef2a2640bb7474e0c32ddb8ae290aea
+  mc68901.h   42df45ef016daa01a1c59cd85519ca2ce6289dc47440072cbf8a5ce4114ebbac
+
+Copyright (c) Curt Coder, AJR
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+   notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+   notice, this list of conditions and the following disclaimer in the
+   documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from
+   this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 ===== MAME TRS-80 devices =====
 Group: Other game notices
 License: BSD 3-Clause
