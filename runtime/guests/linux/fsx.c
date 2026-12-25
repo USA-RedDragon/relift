@@ -417,7 +417,12 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_renameat2:
     case NR_faccessat2:
     case NR_setfsuid:
-    case NR_setfsgid: return lx_sys_fs_call(nr);
+    case NR_setfsgid:
+    case NR_preadv:
+    case NR_pwritev:
+    case NR_preadv2:
+    case NR_pwritev2:
+    case NR_openat2: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

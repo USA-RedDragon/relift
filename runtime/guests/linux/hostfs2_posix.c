@@ -24,6 +24,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 #include <sys/un.h>
 #include <unistd.h>
 #if defined(__linux__)
@@ -156,6 +157,28 @@ int64_t hio_rename2(int od, const char *op, int nd, const char *np, uint32_t fla
 }
 
 int64_t hio_access_fd(int fd, uint32_t mode) { return syscall(439, fd, "", (int)mode, 0x1000) < 0 ? fail() : 0; }
+
+int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32_t flags)
+{
+    struct iovec iv[1024];
+    for (int i = 0; i < n; i++) {
+        iv[i].iov_base = v[i].base;
+        iv[i].iov_len = v[i].len;
+    }
+    ssize_t r = write ? pwritev2(fd, iv, n, (off_t)off, (int)flags) : preadv2(fd, iv, n, (off_t)off, (int)flags);
+    return r < 0 ? fail() : r;
+}
+
+int64_t hio_fd_path(int fd, char *buf, size_t cap)
+{
+    char link[64];
+    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    ssize_t r = readlink(link, buf, cap - 1);
+    if (r < 0)
+        return fail();
+    buf[r] = 0;
+    return r;
+}
 
 #else
 
@@ -292,6 +315,74 @@ int64_t hio_rename2(int od, const char *op, int nd, const char *np, uint32_t fla
     if (fstatat(dirfd_of(nd), np, &st, AT_SYMLINK_NOFOLLOW) == 0)
         return -L_EEXIST;
     return renameat(dirfd_of(od), op, dirfd_of(nd), np) < 0 ? fail() : 0;
+#endif
+}
+
+enum { RWF_DSYNC_ = 2, RWF_SYNC_ = 4, RWF_APPEND_ = 0x10, RWF_NOAPPEND_ = 0x20, RWF_ATOMIC_ = 0x40, RWF_DONTCACHE_ = 0x80 };
+
+/** @brief The host has neither atomic nor uncached writes, as a Linux file system without them: EOPNOTSUPP. Appends go at the end without moving the position; a no-append transfer on an appending descriptor clears O_APPEND for its length. */
+int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32_t flags)
+{
+    if (flags & (RWF_ATOMIC_ | RWF_DONTCACHE_))
+        return -L_ENOTSUP;
+    int fl = fcntl(fd, F_GETFL);
+    if (fl < 0)
+        return fail();
+    bool cleared = false;
+    if (write && (flags & RWF_APPEND_) && !(fl & O_APPEND)) {
+        struct stat st;
+        if (fstat(fd, &st) < 0)
+            return fail();
+        if (off != -1)
+            off = (int64_t)st.st_size;
+        else if (lseek(fd, 0, SEEK_END) < 0)
+            return fail();
+    }
+    if (write && (flags & RWF_NOAPPEND_) && (fl & O_APPEND) && off != -1) {
+        if (fcntl(fd, F_SETFL, fl & ~O_APPEND) < 0)
+            return fail();
+        cleared = true;
+    }
+    int64_t done = 0, rc = 0;
+    for (int i = 0; i < n; i++) {
+        if (!v[i].len)
+            continue;
+        ssize_t r;
+        if (off == -1)
+            r = write ? writev(fd, &(struct iovec){ v[i].base, v[i].len }, 1) : readv(fd, &(struct iovec){ v[i].base, v[i].len }, 1);
+        else
+            r = write ? pwrite(fd, v[i].base, v[i].len, (off_t)(off + done)) : pread(fd, v[i].base, v[i].len, (off_t)(off + done));
+        if (r < 0) {
+            rc = fail();
+            break;
+        }
+        done += r;
+        if ((size_t)r < v[i].len)
+            break;
+    }
+    if (cleared)
+        fcntl(fd, F_SETFL, fl);
+    if (write && done > 0 && (flags & (RWF_DSYNC_ | RWF_SYNC_)))
+        fsync(fd);
+    return done ? done : rc;
+}
+
+int64_t hio_fd_path(int fd, char *buf, size_t cap)
+{
+#if defined(F_GETPATH)
+    char p[PATH_MAX];
+    if (fcntl(fd, F_GETPATH, p) < 0)
+        return fail();
+    size_t n = strlen(p);
+    if (n >= cap)
+        return -L_ENAMETOOLONG;
+    memcpy(buf, p, n + 1);
+    return (int64_t)n;
+#else
+    (void)fd;
+    (void)buf;
+    (void)cap;
+    return -L_ENOTSUP;
 #endif
 }
 

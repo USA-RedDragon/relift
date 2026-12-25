@@ -52,4 +52,20 @@ int64_t hio_ustat(uint32_t dev, uint64_t *bfree, uint64_t *ffree);
 /** @brief setfsuid(2) (group false) or setfsgid(2) (group true) of the calling thread: the previous id; a change the process may not make leaves the id as it is. */
 int64_t hio_setfsid(bool group, uint32_t id);
 
+/** @brief One buffer of a vectored transfer, in host memory. */
+typedef struct hio_iov {
+    void *base;
+    size_t len;
+} hio_iov;
+
+/**
+ * @brief preadv2(2) (write false) or pwritev2(2) of regular file host
+ * descriptor fd at offset off (-1 for the file position) with the Linux
+ * RWF_ flags, already checked against the known ones: bytes or -errno.
+ */
+int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32_t flags);
+
+/** @brief The host path of host descriptor fd, for walking a path from it: its length, or -errno. */
+int64_t hio_fd_path(int fd, char *buf, size_t cap);
+
 #endif

@@ -854,20 +854,34 @@ static int64_t proc_view(const char *path, uint32_t flags)
     return alloc_fd(p[0], 0, (flags & L_O_CLOEXEC) != 0);
 }
 
+static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode);
+
 static int64_t sys_openat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
 {
-    (void)c;
     (void)mem;
     char path[PATH_CAP];
     int64_t rc = path_arg(a[1], path);
-    if (rc < 0)
-        return rc;
+    return rc < 0 ? rc : open_path(c, (int64_t)(int32_t)a[0], path, (uint32_t)a[2], (uint32_t)a[3]);
+}
+
+int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode)
+{
+    io_scope *outer = current_io;
+    current_io = NULL;
+    lx_mutex_lock(&lx_big);
+    int64_t r = open_path(c, dirfd, path, flags, mode);
+    lx_mutex_unlock(&lx_big);
+    current_io = outer;
+    return r;
+}
+
+static int64_t open_path(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode_arg)
+{
     int dir;
-    rc = dir_arg((int64_t)(int32_t)a[0], path, &dir);
+    int64_t rc = dir_arg(dirfd, path, &dir);
     if (rc < 0)
         return rc;
-    uint32_t flags = (uint32_t)a[2];
-    uint32_t mode = (uint32_t)a[3] & ~lx.umask;
+    uint32_t mode = mode_arg & ~lx.umask;
     const rl_linux_module *vm = module_at(path);
     if (vm) {
         if ((flags & L_O_ACCMODE) != L_O_RDONLY || (flags & (L_O_CREAT | L_O_TRUNC)))
@@ -1299,12 +1313,18 @@ static int64_t sys_fstat(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return lx_put_stat(a[1], &st) ? 0 : -L_EFAULT;
 }
 
+static int64_t stat_path(int64_t dirfd, const char *path, uint64_t flags, l_stat *st);
+
 static int64_t stat_of(int64_t dirfd, uint64_t path_addr, uint64_t flags, l_stat *st)
 {
     char path[PATH_CAP];
     int64_t rc = path_arg(path_addr, path);
-    if (rc < 0)
-        return rc;
+    return rc < 0 ? rc : stat_path(dirfd, path, flags, st);
+}
+
+static int64_t stat_path(int64_t dirfd, const char *path, uint64_t flags, l_stat *st)
+{
+    int64_t rc;
     if (path[0] == 0 && (flags & L_AT_EMPTY_PATH)) {
         if ((int)dirfd == L_AT_FDCWD)
             return hio_stat(HIO_CWD, ".", false, st);

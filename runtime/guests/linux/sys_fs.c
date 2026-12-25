@@ -560,9 +560,327 @@ int64_t lx_fs_uselib(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
     return rc < 0 ? rc : -L_ENOEXEC;
 }
 
+enum {
+    RWF_ALL = 0x1ff,
+    RWF_NOWAIT_ = 8,
+    RWF_ATOMIC_ = 0x40,
+    O_ACCESS = 3,
+};
+
+/** @brief The vectored transfers: preadv, pwritev, preadv2 and pwritev2 (v2, with pos -1 for the file position and RWF_ flags). */
+static int64_t rw_vec(rl_ctx *c, uint8_t *mem, int fd, uint64_t iov, uint64_t cnt, int64_t pos, uint32_t flags, bool write, bool v2)
+{
+    if (pos < (v2 ? -1 : 0))
+        return -L_EINVAL;
+    bool virt = lx_virt_fd(fd) != NULL;
+    int h = lx_host_fd(fd);
+    if (h < 0 && !virt)
+        return -L_EBADF;
+    if (lx_vdir_fd(fd))
+        return write ? -L_EBADF : -L_EISDIR;
+    int64_t t = virt ? L_S_IFREG : fd_type(h);
+    if (t < 0)
+        return t;
+    bool stream = t == L_S_IFIFO || t == L_S_IFSOCK;
+    if (pos >= 0 && stream)
+        return -L_ESPIPE;
+    if (virt && write)
+        return -L_EBADF;
+    if (!virt) {
+        int64_t fl = hio_get_status_flags(h);
+        if (fl < 0)
+            return fl;
+        if ((fl & O_ACCESS) == (write ? L_O_RDONLY : L_O_WRONLY))
+            return -L_EBADF;
+    }
+    uint64_t v[1024][2], total;
+    int64_t rc = lx_iov_get(iov, cnt, v, &total, write ? RL_VM_R : RL_VM_W);
+    if (rc < 0)
+        return rc;
+    if (flags & ~(uint32_t)RWF_ALL)
+        return -L_ENOTSUP;
+    if ((flags & RWF_ATOMIC_) && !write)
+        return -L_ENOTSUP;
+    if (virt || stream || (t != L_S_IFREG && t != L_S_IFDIR && t != L_S_IFBLK && pos == -1)) {
+        if ((flags & RWF_NOWAIT_) && stream) {
+            int64_t r = hio_poll(h, write ? L_POLLOUT : L_POLLIN, 0);
+            if (r < 0)
+                return r;
+            if (!(r & (write ? L_POLLOUT | L_POLLERR : L_POLLIN | L_POLLHUP | L_POLLERR)))
+                return -L_EAGAIN;
+        }
+        if (pos == -1)
+            return lx_dispatch(c, mem, write ? NR_writev : NR_readv, (uint64_t[6]){ (uint64_t)fd, iov, cnt, 0, 0, 0 });
+        int64_t done = 0;
+        for (uint64_t i = 0; i < cnt; i++) {
+            if (!v[i][1])
+                continue;
+            int64_t r = lx_dispatch(c, mem, write ? NR_pwrite64 : NR_pread64, (uint64_t[6]){ (uint64_t)fd, v[i][0], v[i][1], (uint64_t)(pos + done), 0, 0 });
+            if (r < 0)
+                return done ? done : r;
+            done += r;
+            if ((uint64_t)r < v[i][1])
+                break;
+        }
+        return done;
+    }
+    hio_iov hv[1024];
+    for (uint64_t i = 0; i < cnt; i++)
+        hv[i] = (hio_iov){ mem + v[i][0], (size_t)v[i][1] };
+    return hio_rw2(h, write, hv, (int)cnt, pos, flags);
+}
+
+static int64_t sys_preadv(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return rw_vec(c, mem, (int)a[0], a[1], a[2], (int64_t)a[3], 0, false, false); }
+
+static int64_t sys_pwritev(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return rw_vec(c, mem, (int)a[0], a[1], a[2], (int64_t)a[3], 0, true, false); }
+
+static int64_t sys_preadv2(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return rw_vec(c, mem, (int)a[0], a[1], a[2], (int64_t)a[3], (uint32_t)a[5], false, true); }
+
+static int64_t sys_pwritev2(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return rw_vec(c, mem, (int)a[0], a[1], a[2], (int64_t)a[3], (uint32_t)a[5], true, true); }
+
+enum {
+    RES_NO_XDEV = 1,
+    RES_NO_MAGICLINKS = 2,
+    RES_NO_SYMLINKS = 4,
+    RES_BENEATH = 8,
+    RES_IN_ROOT = 0x10,
+    RES_CACHED = 0x20,
+    OPEN_VALID = 0xffffc3,
+};
+
+/** @brief Whether host path p is one of procfs's magic links: a process's exe, cwd or root, or an entry of its fd, ns or map_files directory. */
+static bool magic_link(const char *p)
+{
+    if (strncmp(p, "/proc/", 6) != 0)
+        return false;
+    const char *slash = strrchr(p, '/');
+    const char *name = slash + 1;
+    if (!strcmp(name, "exe") || !strcmp(name, "cwd") || !strcmp(name, "root"))
+        return true;
+    size_t dir = (size_t)(slash - p);
+    return (dir >= 3 && !strncmp(slash - 3, "/fd", 3)) || (dir >= 3 && !strncmp(slash - 3, "/ns", 3)) || (dir >= 10 && !strncmp(slash - 10, "/map_files", 10));
+}
+
+/** @brief Drops the last component of host path p, never shortening it below floor bytes. */
+static void pop(char *p, size_t floor)
+{
+    size_t n = strlen(p);
+    while (n > floor && p[n - 1] != '/')
+        n--;
+    if (n > floor)
+        n--;
+    if (n < floor)
+        n = floor;
+    if (!n) {
+        strcpy(p, "/");
+        return;
+    }
+    p[n] = 0;
+}
+
+/** @brief Whether host path p is root or lies below it. */
+static bool under(const char *p, const char *root, size_t rl)
+{
+    return rl == 1 || (strncmp(p, root, rl) == 0 && (p[rl] == 0 || p[rl] == '/'));
+}
+
+/**
+ * @brief openat2's walk with RESOLVE_ flags: resolves path from host
+ * directory base under scope root (both host paths) as the kernel's
+ * path walk does, one component at a time, into out. 0 or -errno.
+ */
+static int64_t resolve_walk(const char *base, const char *root, const char *path, uint64_t res, bool follow_last, bool may_create, char *out)
+{
+    char rest[PATH_CAP], next[PATH_CAP], target[PATH_CAP];
+    size_t rl = strlen(root);
+    bool scoped = (res & (RES_BENEATH | RES_IN_ROOT)) != 0;
+    if (strlen(path) >= sizeof rest || strlen(base) >= PATH_CAP)
+        return -L_ENAMETOOLONG;
+    if (path[0] == '/') {
+        if (res & RES_BENEATH)
+            return -L_EXDEV;
+        strcpy(out, root);
+    } else {
+        strcpy(out, base);
+    }
+    if (!out[0])
+        strcpy(out, "/");
+    strcpy(rest, path);
+    l_stat st;
+    int64_t rc = hio_stat(HIO_CWD, out, false, &st);
+    if (rc < 0)
+        return rc;
+    uint64_t dev = st.st_dev;
+    int links = 0;
+    const char *p = rest;
+    for (;;) {
+        while (*p == '/')
+            p++;
+        if (!*p)
+            return 0;
+        size_t len = strcspn(p, "/");
+        bool last = p[len] == 0 || strspn(p + len, "/") == strlen(p + len);
+        if (len == 1 && p[0] == '.') {
+            p += len;
+            continue;
+        }
+        if (len == 2 && p[0] == '.' && p[1] == '.') {
+            bool inside = under(out, root, rl);
+            if (inside && strlen(out) <= rl) {
+                if (res & RES_BENEATH)
+                    return -L_EXDEV;
+            } else {
+                pop(out, inside || scoped ? rl : 1);
+            }
+            if ((res & RES_NO_XDEV) && hio_stat(HIO_CWD, out, false, &st) == 0 && st.st_dev != dev)
+                return -L_EXDEV;
+            p += len;
+            continue;
+        }
+        size_t ol = strlen(out);
+        if (ol + 1 + len >= sizeof next)
+            return -L_ENAMETOOLONG;
+        memcpy(next, out, ol);
+        size_t at = ol;
+        if (!ol || next[ol - 1] != '/')
+            next[at++] = '/';
+        memcpy(next + at, p, len);
+        next[at + len] = 0;
+        p += len;
+        rc = hio_stat(HIO_CWD, next, true, &st);
+        if (rc == -L_ENOENT && last && may_create) {
+            strcpy(out, next);
+            return 0;
+        }
+        if (rc < 0)
+            return rc;
+        if ((st.st_mode & L_S_IFMT) == L_S_IFLNK && (!last || follow_last)) {
+            if (res & RES_NO_SYMLINKS)
+                return -L_ELOOP;
+            if ((res & RES_NO_MAGICLINKS) && magic_link(next))
+                return -L_ELOOP;
+            if (++links > 40)
+                return -L_ELOOP;
+            int64_t n = hio_readlink(HIO_CWD, next, target, sizeof target - 1);
+            if (n < 0)
+                return n;
+            target[n] = 0;
+            if (magic_link(next) && target[0] != '/') {
+                strcpy(out, next);
+                if (last)
+                    return 0;
+                continue;
+            }
+            if (target[0] == '/') {
+                if (res & RES_BENEATH)
+                    return -L_EXDEV;
+                strcpy(out, root);
+            }
+            size_t tail = strlen(p);
+            if ((size_t)n + 1 + tail >= sizeof rest)
+                return -L_ENAMETOOLONG;
+            memmove(rest + n + 1, p, tail + 1);
+            memcpy(rest, target, (size_t)n);
+            rest[n] = '/';
+            p = rest;
+            continue;
+        }
+        if (!last && (st.st_mode & L_S_IFMT) != L_S_IFDIR)
+            return -L_ENOTDIR;
+        if ((res & RES_NO_XDEV) && st.st_dev != dev)
+            return -L_EXDEV;
+        strcpy(out, next);
+    }
+}
+
+int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flags_in)(uint32_t))
+{
+    (void)mem;
+    uint64_t size = a[3];
+    if (size < 24)
+        return -L_EINVAL;
+    if (size > L_PAGE)
+        return -L_E2BIG;
+    uint64_t how[3];
+    if (!lx_get_u64s(a[2], how, 3))
+        return -L_EFAULT;
+    for (uint64_t at = 24; at < size; at++) {
+        uint8_t b;
+        if (!lx_get(&b, a[2] + at, 1))
+            return -L_EFAULT;
+        if (b)
+            return -L_E2BIG;
+    }
+    if (how[0] >> 32)
+        return -L_EINVAL;
+    uint32_t flags = flags_in ? flags_in((uint32_t)how[0]) : (uint32_t)how[0];
+    if (flags & ~(uint32_t)OPEN_VALID)
+        return -L_EINVAL;
+    if (how[1] & ~(uint64_t)07777)
+        return -L_EINVAL;
+    bool creating = (flags & L_O_CREAT) || (flags & L_O_TMPFILE) == L_O_TMPFILE;
+    if (how[1] && !creating)
+        return -L_EINVAL;
+    if ((flags & L_O_PATH) && (flags & ~(uint32_t)(L_O_PATH | L_O_DIRECTORY | L_O_NOFOLLOW | L_O_CLOEXEC)))
+        return -L_EINVAL;
+    if ((flags & L_O_TMPFILE) == L_O_TMPFILE && ((flags & L_O_CREAT) || (flags & O_ACCESS) == L_O_RDONLY))
+        return -L_EINVAL;
+    uint64_t res = how[2];
+    if (res & ~(uint64_t)0x3f)
+        return -L_EINVAL;
+    if ((res & RES_BENEATH) && (res & RES_IN_ROOT))
+        return -L_EINVAL;
+    if ((res & RES_CACHED) && (flags & (L_O_CREAT | L_O_TRUNC | L_O_TMPFILE)))
+        return -L_EAGAIN;
+    char path[PATH_CAP];
+    int64_t rc = lx_cstr(a[1], path, sizeof path);
+    if (rc < 0)
+        return rc;
+    res &= ~(uint64_t)RES_CACHED;
+    if (!res)
+        return lx_open_str(c, (int64_t)(int32_t)a[0], path, flags, (uint32_t)how[1]);
+    int dir = HIO_CWD;
+    if ((int32_t)a[0] != L_AT_FDCWD && (path[0] != '/' || (res & RES_IN_ROOT))) {
+        dir = lx_host_fd((int)a[0]);
+        if (dir < 0)
+            return -L_EBADF;
+    }
+    char base[PATH_CAP], root[PATH_CAP], hp[PATH_CAP];
+    if (dir == HIO_CWD) {
+        rc = hio_getcwd(base, sizeof base);
+        if (rc < 0)
+            return rc;
+    } else {
+        rc = hio_fd_path(dir, base, sizeof base);
+        if (rc < 0)
+            return rc;
+    }
+    if (res & (RES_BENEATH | RES_IN_ROOT))
+        strcpy(root, base);
+    else if (lx.root)
+        snprintf(root, sizeof root, "%s", lx.root);
+    else
+        strcpy(root, "/");
+    bool excl = (flags & (L_O_CREAT | L_O_EXCL)) == (L_O_CREAT | L_O_EXCL);
+    rc = resolve_walk(base, root, path, res, !(flags & L_O_NOFOLLOW) && !excl, (flags & L_O_CREAT) != 0, hp);
+    if (rc < 0)
+        return rc;
+    int64_t h = hio_open(HIO_CWD, hp, flags, (flags & L_O_CREAT) ? (uint32_t)how[1] & ~lx.umask : 0);
+    if (h < 0)
+        return h;
+    return lx_fd_install((int)h, (flags & L_O_CLOEXEC) != 0);
+}
+
+static int64_t sys_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return lx_openat2(c, mem, a, NULL); }
+
 lx_sys_fn *lx_sys_fs_call(uint32_t nr)
 {
     switch (nr) {
+    case NR_preadv: return sys_preadv;
+    case NR_pwritev: return sys_pwritev;
+    case NR_preadv2: return sys_preadv2;
+    case NR_pwritev2: return sys_pwritev2;
+    case NR_openat2: return sys_openat2;
     case NR_setfsuid: return sys_setfsuid;
     case NR_setfsgid: return sys_setfsgid;
     case NR_truncate: return sys_truncate;

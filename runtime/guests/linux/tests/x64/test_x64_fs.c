@@ -386,3 +386,26 @@ TEST(x64_getdents_select_ustat_and_setfsuid)
     CHECK_EQ(*at(M + 0x610), 0);
 #endif
 }
+
+TEST(x64_preadv_family_and_openat2_take_the_x86_open_flags)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t f = S2(c, X64_creat, str(M, "f"), 0644);
+    CHECK_EQ(S3(c, X64_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    uint64_t v[4] = { M + 0x100, 3, M + 0x200, 4 };
+    memcpy(at(M + 0x80), v, sizeof v);
+    int64_t r = sys(c, X64_open, M, L_O_RDONLY, 0, 0, 0, 0);
+    CHECK_EQ(sys(c, X64_preadv, r, M + 0x80, 2, 2, 0, 0), 7);
+    CHECK(memcmp(at(M + 0x200), "5678", 4) == 0);
+    CHECK_EQ(sys(c, X64_preadv2, r, M + 0x80, 2, (uint64_t)-1, (uint64_t)-1, 0), 7);
+    CHECK_EQ(sys(c, X64_preadv2, r, M + 0x80, 2, 0, 0, 0x200), -L_ENOTSUP);
+    CHECK_EQ(sys(c, X64_pwritev, r, M + 0x80, 1, 0, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, X64_pwritev2, f, M + 0x80, 1, 0, 0, 0), 3);
+    CHECK_EQ(mkdir("dd", 0755), 0);
+    uint64_t how[3] = { X64_O_DIRECTORY, 0, 0 };
+    memcpy(at(M + 0x300), how, sizeof how);
+    CHECK(S4(c, X64_openat2, CWD, str(M + 0x400, "dd"), M + 0x300, 24) >= 3);
+    CHECK_EQ(S4(c, X64_openat2, CWD, str(M + 0x400, "f"), M + 0x300, 24), -L_ENOTDIR);
+}

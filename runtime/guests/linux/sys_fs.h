@@ -23,6 +23,11 @@ enum rl_linux_nr_fs {
     NR_renameat2 = 276,
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
+    NR_preadv = 69,
+    NR_pwritev = 70,
+    NR_preadv2 = 286,
+    NR_pwritev2 = 287,
+    NR_openat2 = 437,
     NR_setfsgid = 152,
 };
 
@@ -38,6 +43,11 @@ enum rl_x64_nr_fs {
     X64_renameat2 = 316,
     X64_faccessat2 = 439,
     X64_select = 23,
+    X64_preadv = 295,
+    X64_pwritev = 296,
+    X64_preadv2 = 327,
+    X64_pwritev2 = 328,
+    X64_openat2 = 437,
     X64_getdents = 78,
     X64_setfsuid = 122,
     X64_setfsgid = 123,
@@ -91,6 +101,11 @@ enum rl_i386_nr_fs {
     I386_renameat2 = 353,
     I386_faccessat2 = 439,
     I386_oldstat = 18,
+    I386_preadv = 333,
+    I386_pwritev = 334,
+    I386_preadv2 = 378,
+    I386_pwritev2 = 379,
+    I386_openat2 = 437,
     I386_oldfstat = 28,
     I386_ustat = 62,
     I386_select = 82,
@@ -174,6 +189,12 @@ int64_t lx_sendfile_run(int out_fd, int in_fd, int64_t *offp, uint64_t count);
 /** @brief Handlers of the file system calls only x86-64 and i386 have, with their arguments as those take them; arch_x64.c and arch_i386.c run them through lx_io_call, but lx_fs_getdents and lx_fs_readdir directly, since they take lx_big themselves. */
 lx_sys_fn lx_fs_select, lx_fs_old_select, lx_fs_getdents, lx_fs_readdir, lx_fs_ustat, lx_fs_oldstat, lx_fs_oldlstat, lx_fs_oldfstat;
 lx_sys_fn lx_fs_stat32, lx_fs_lstat32, lx_fs_fstat32, lx_fs_statfs64, lx_fs_fstatfs64, lx_fs_sendfile32, lx_fs_uselib;
+
+/** @brief openat2(2); flags_in turns the architecture's O_ values in open_how into the generic ones (NULL for none). */
+int64_t lx_openat2(rl_ctx *c, uint8_t *mem, const uint64_t a[6], uint32_t (*flags_in)(uint32_t));
+
+/** @brief openat(2) of a path already in host memory, run as openat runs (under lx_big, outside any I/O scope), so it may be called from a handler lx_io_call runs: the descriptor or -errno. */
+int64_t lx_open_str(rl_ctx *c, int64_t dirfd, const char *path, uint32_t flags, uint32_t mode);
 
 /** @brief The handler of a file system call of sys_fs.c by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_fs_call(uint32_t nr);

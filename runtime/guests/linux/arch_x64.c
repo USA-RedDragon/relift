@@ -458,6 +458,9 @@ static uint32_t open_flags_back(uint32_t f)
     return o;
 }
 
+/** @brief openat2 with open_how's flags in the x86 values. */
+static int64_t openat2_x86(rl_ctx *c, uint8_t *mem, const uint64_t a[6]) { return lx_openat2(c, mem, a, open_flags); }
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];
@@ -773,6 +776,11 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_ustat: return lx_io_call(lx_fs_ustat, c, mem, a);
     case X64_setfsuid: id = NR_setfsuid; break;
     case X64_setfsgid: id = NR_setfsgid; break;
+    case X64_preadv: id = NR_preadv; break;
+    case X64_pwritev: id = NR_pwritev; break;
+    case X64_preadv2: id = NR_preadv2; break;
+    case X64_pwritev2: id = NR_pwritev2; break;
+    case X64_openat2: return lx_io_call(openat2_x86, c, mem, a);
     case X64_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

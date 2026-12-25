@@ -371,3 +371,27 @@ TEST(i386_old_stat_layouts_statfs64_readdir_getdents_and_select)
     CHECK_EQ(chmod("f", 0755), 0);
     CHECK_EQ(S1(c, I386_uselib, M), -L_ENOEXEC);
 }
+
+TEST(i386_preadv_takes_a_split_offset_and_openat2_a_32_bit_dirfd)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t f = sys(c, I386_open, str(M, "f"), L_O_CREAT | L_O_RDWR, 0644, 0, 0);
+    CHECK_EQ(S3(c, I386_write, f, str(M + 0x40, "0123456789"), 10), 10);
+    uint32_t v[4] = { M + 0x100, 3, M + 0x200, 4 };
+    memcpy(at(M + 0x80), v, sizeof v);
+    CHECK_EQ(S5(c, I386_preadv, f, M + 0x80, 2, 2, 0), 7);
+    CHECK(memcmp(at(M + 0x200), "5678", 4) == 0);
+    CHECK_EQ(S5(c, I386_preadv, f, M + 0x80, 2, 0, 1), 0);
+    CHECK_EQ(S5(c, I386_preadv, f, M + 0x80, 2, 0, 0x80000000u), -L_EINVAL);
+    CHECK_EQ(S5(c, I386_pwritev, f, M + 0x80, 1, 20, 0), 3);
+    struct stat hs;
+    CHECK_EQ(stat("f", &hs), 0);
+    CHECK_EQ(hs.st_size, 23);
+    CHECK_EQ(sys(c, I386_preadv2, f, M + 0x80, 2, 0xffffffffu, 0xffffffffu), 7);
+    uint64_t how[3] = { L_O_RDONLY, 0, 0 };
+    memcpy(at(M + 0x300), how, sizeof how);
+    CHECK(S4(c, I386_openat2, CWD, M, M + 0x300, 24) >= 3);
+    CHECK_EQ(S4(c, I386_openat2, (uint32_t)-5, str(M + 0x400, "f"), M + 0x300, 24), -L_EBADF);
+}

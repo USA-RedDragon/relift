@@ -359,4 +359,166 @@ TEST(lseek_rewinds_a_directory_and_getdents64_reads_it_again)
     CHECK_EQ(sys(c, NR_lseek, dd, 0, 1, 0, 0), 4);
     CHECK_EQ(sys(c, NR_lseek, dd, -1, 0, 0, 0), -L_EINVAL);
 }
+static void put_iov(uint64_t where, uint64_t base0, uint64_t len0, uint64_t base1, uint64_t len1)
+{
+    uint64_t v[4] = { base0, len0, base1, len1 };
+    memcpy(at(where), v, sizeof v);
+}
+
+TEST(preadv_pwritev_and_their_v2_forms_with_flags)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR), ro = gopen(c, "f", L_O_RDONLY);
+    CHECK(f >= 3 && ro >= 3);
+    put_iov(M, M + 0x100, 3, M + 0x200, 4);
+    CHECK_EQ(sys(c, NR_preadv, f, M, 2, 2, 0), 7);
+    CHECK(memcmp(at(M + 0x100), "234", 3) == 0);
+    CHECK(memcmp(at(M + 0x200), "5678", 4) == 0);
+    CHECK_EQ(sys(c, NR_lseek, f, 0, 1, 0, 0), 0);
+    CHECK_EQ(sys(c, NR_preadv, f, M, 2, -1, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_preadv, 999, M, 2, 0, 0), -L_EBADF);
+    CHECK_EQ(sys(c, NR_preadv, f, M, 1025, 0, 0), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_pipe2, M + 0x300, 0), 0);
+    int32_t pp[2];
+    memcpy(pp, at(M + 0x300), 8);
+    CHECK_EQ(sys(c, NR_preadv, pp[0], M, 2, 0, 0), -L_ESPIPE);
+    c->x[5] = 0;
+    CHECK_EQ(sys(c, NR_preadv2, f, M, 2, -1, 0), 7);
+    CHECK_EQ(sys(c, NR_lseek, f, 0, 1, 0, 0), 7);
+    CHECK_EQ(sys(c, NR_preadv2, f, M, 2, -2, 0), -L_EINVAL);
+    put_iov(M, M + 0x100, 1, 0, 0);
+    CHECK_EQ(S4(c, NR_write, pp[1], str(M + 0x600, "z"), 1, 0), 1);
+    CHECK_EQ(sys(c, NR_preadv2, pp[0], M, 1, -1, 0), 1);
+    CHECK_EQ(*at(M + 0x100), 'z');
+    put_iov(M, M + 0x100, 3, M + 0x200, 4);
+    put_iov(M + 0x40, M + 0x400, 2, M + 0x410, 2);
+    str(M + 0x400, "AB");
+    str(M + 0x410, "CD");
+    CHECK_EQ(sys(c, NR_pwritev, f, M + 0x40, 2, 4, 0), 4);
+    CHECK_EQ(sys(c, NR_pread64, f, M + 0x500, 8, 2, 0), 8);
+    CHECK(memcmp(at(M + 0x500), "23ABCD89", 8) == 0);
+    CHECK_EQ(sys(c, NR_pwritev, ro, M + 0x40, 1, 0, 0), -L_EBADF);
+    CHECK_EQ(fsize("f"), 10);
+}
+
+static int64_t sys6(rl_ctx *c, uint32_t nr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5)
+{
+    c->x[0] = a0;
+    c->x[1] = a1;
+    c->x[2] = a2;
+    c->x[3] = a3;
+    c->x[4] = a4;
+    c->x[5] = a5;
+    c->x[8] = nr;
+    int rc = rl_svc(c, rl_mem_base(), 0);
+    return rc == RL_PENDING ? INT64_MIN : (int64_t)c->x[0];
+}
+
+TEST(rwf_flags_follow_the_kernel)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    int64_t f = gopen(c, "f", L_O_RDWR);
+    CHECK(f >= 3);
+    put_iov(M, M + 0x100, 3, M + 0x200, 4);
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x200), -L_ENOTSUP);
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x40), -L_ENOTSUP);
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 1), 7);
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 8), 7);
+    CHECK_EQ(sys6(c, NR_preadv2, f, M, 2, 0, 0, 0x10), 7);
+    CHECK_EQ(S2(c, NR_pipe2, M + 0x300, 0), 0);
+    int32_t pp[2];
+    memcpy(pp, at(M + 0x300), 8);
+    put_iov(M, M + 0x100, 1, 0, 0);
+    CHECK_EQ(sys6(c, NR_preadv2, pp[0], M, 1, -1, 0, 8), -L_EAGAIN);
+    put_iov(M + 0x40, M + 0x400, 2, 0, 0);
+    str(M + 0x400, "AB");
+    CHECK_EQ(sys6(c, NR_pwritev2, f, M + 0x40, 1, 0, 0, 0x10), 2);
+    CHECK_EQ(fsize("f"), 12);
+    CHECK_EQ(sys6(c, NR_pwritev2, f, M + 0x40, 1, 0, 0, 0x200), -L_ENOTSUP);
+    CHECK_EQ(sys6(c, NR_pwritev2, f, M + 0x40, 1, 0, 0, 2), 2);
+    CHECK_EQ(sys6(c, NR_pwritev2, pp[1], M + 0x40, 1, -1, 0, 8), 2);
+    int64_t ap = gopen(c, "f", L_O_WRONLY | L_O_APPEND);
+    CHECK_EQ(sys6(c, NR_pwritev2, ap, M + 0x40, 1, 0, 0, 0x20), 2);
+    CHECK_EQ(fsize("f"), 12);
+    CHECK_EQ(sys(c, NR_pread64, f, M + 0x500, 2, 0, 0), 2);
+    CHECK(memcmp(at(M + 0x500), "AB", 2) == 0);
+}
+
+static void put_how(uint64_t where, uint64_t flags, uint64_t mode, uint64_t resolve)
+{
+    uint64_t h[3] = { flags, mode, resolve };
+    memcpy(at(where), h, sizeof h);
+}
+
+TEST(openat2_checks_open_how_and_resolves_with_its_flags)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    fixture();
+    close(open("dd/x", O_CREAT | O_WRONLY, 0644));
+    CHECK_EQ(symlink("dd/x", "ln"), 0);
+    CHECK_EQ(symlink("../escape", "dd/up"), 0);
+    const uint64_t H = M + 0x800, P = M + 0x900;
+    put_how(H, L_O_RDONLY, 0, 0);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "f"), H, 24) >= 3);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 8), -L_EINVAL);
+    memset(at(H + 24), 0, 8);
+    CHECK(S4(c, NR_openat2, CWD, P, H, 32) >= 3);
+    at(H + 24)[0] = 1;
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 32), -L_E2BIG);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 8192), -L_E2BIG);
+    put_how(H, 1ull << 40, 0, 0);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 24), -L_EINVAL);
+    put_how(H, L_O_RDONLY, 0644, 0);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 24), -L_EINVAL);
+    put_how(H, L_O_CREAT | L_O_WRONLY, 010000, 0);
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "n"), H, 24), -L_EINVAL);
+    put_how(H, L_O_CREAT | L_O_WRONLY, 0600, 0);
+    CHECK(S4(c, NR_openat2, CWD, P, H, 24) >= 3);
+    put_how(H, L_O_PATH | L_O_RDWR, 0, 0);
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "f"), H, 24), -L_EINVAL);
+    put_how(H, L_O_RDONLY, 0, 0x40);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 24), -L_EINVAL);
+    put_how(H, L_O_RDONLY, 0, 4);
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "ln"), H, 24), -L_ELOOP);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "f"), H, 24) >= 3);
+    put_how(H, L_O_RDONLY, 0, 2);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "ln"), H, 24) >= 3);
+#if defined(__linux__)
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "/proc/self/exe"), H, 24), -L_ELOOP);
+#endif
+    int64_t dd = gopen(c, "dd", L_O_RDONLY | L_O_DIRECTORY);
+    put_how(H, L_O_RDONLY, 0, 8);
+    CHECK(S4(c, NR_openat2, dd, str(P, "x"), H, 24) >= 3);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "../f"), H, 24), -L_EXDEV);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "/etc/passwd"), H, 24), -L_EXDEV);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "up"), H, 24), -L_EXDEV);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "x/../x"), H, 24), -L_ENOTDIR);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "dd/../f"), H, 24) >= 3);
+    put_how(H, L_O_RDONLY, 0, 0x10);
+    CHECK(S4(c, NR_openat2, dd, str(P, "/x"), H, 24) >= 3);
+    CHECK(S4(c, NR_openat2, dd, str(P, "../../x"), H, 24) >= 3);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "up"), H, 24), -L_ENOENT);
+    put_how(H, L_O_RDONLY, 0, 0x18);
+    CHECK_EQ(S4(c, NR_openat2, dd, str(P, "x"), H, 24), -L_EINVAL);
+    put_how(H, L_O_RDONLY, 0, 1);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "f"), H, 24) >= 3);
+#if defined(__linux__)
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "/proc/self/status"), H, 24), -L_EXDEV);
+#endif
+    put_how(H, L_O_RDONLY, 0, 0x20);
+    CHECK(S4(c, NR_openat2, CWD, str(P, "f"), H, 24) >= 3);
+    put_how(H, L_O_CREAT | L_O_WRONLY, 0600, 0x20);
+    CHECK_EQ(S4(c, NR_openat2, CWD, P, H, 24), -L_EAGAIN);
+    put_how(H, L_O_RDONLY, 0, 0);
+    CHECK_EQ(S4(c, NR_openat2, CWD, str(P, "nofile"), H, 24), -L_ENOENT);
+    CHECK_EQ(S4(c, NR_openat2, 999, str(P, "f"), H, 24), -L_EBADF);
+}
 #endif

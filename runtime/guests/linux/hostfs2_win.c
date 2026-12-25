@@ -252,4 +252,56 @@ int64_t hio_setfsid(bool group, uint32_t id)
     return group ? (int64_t)hio_gid() : (int64_t)hio_uid();
 }
 
+int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32_t flags)
+{
+    if (flags & 0xc0)
+        return -L_ENOTSUP;
+    HANDLE h = handle_of(fd);
+    if ((flags & 0x10) && write) {
+        LARGE_INTEGER size;
+        if (!GetFileSizeEx(h, &size))
+            return win_error();
+        if (off != -1)
+            off = size.QuadPart;
+        else if (hio_lseek(fd, 0, 2) < 0)
+            return win_error();
+    }
+    int64_t done = 0, rc = 0;
+    for (int i = 0; i < n; i++) {
+        if (!v[i].len)
+            continue;
+        int64_t r;
+        if (off == -1)
+            r = write ? hio_write(fd, v[i].base, v[i].len) : hio_read(fd, v[i].base, v[i].len);
+        else
+            r = write ? hio_pwrite(fd, v[i].base, v[i].len, (uint64_t)(off + done)) : hio_pread(fd, v[i].base, v[i].len, (uint64_t)(off + done));
+        if (r < 0) {
+            rc = r;
+            break;
+        }
+        done += r;
+        if ((size_t)r < v[i].len)
+            break;
+    }
+    if (write && done > 0 && (flags & 6))
+        FlushFileBuffers(h);
+    return done ? done : rc;
+}
+
+int64_t hio_fd_path(int fd, char *buf, size_t cap)
+{
+    wchar_t w[PATH_MAX_W];
+    DWORD n = GetFinalPathNameByHandleW(handle_of(fd), w, PATH_MAX_W, FILE_NAME_NORMALIZED);
+    if (n == 0 || n >= PATH_MAX_W)
+        return -L_EBADF;
+    const wchar_t *s = wcsncmp(w, L"\\\\?\\", 4) == 0 ? w + 4 : w;
+    int len = WideCharToMultiByte(CP_UTF8, 0, s, -1, buf, (int)cap, NULL, NULL);
+    if (len <= 0)
+        return -L_ENAMETOOLONG;
+    for (char *p = buf; *p; p++)
+        if (*p == '\\')
+            *p = '/';
+    return len - 1;
+}
+
 #endif

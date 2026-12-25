@@ -595,6 +595,13 @@ static int64_t sys_socketcall(rl_ctx *c, uint8_t *mem, uint64_t call, uint64_t a
     return lx_dispatch(c, mem, id, b);
 }
 
+/** @brief openat2 with open_how's flags in the x86 values and a 32-bit directory descriptor. */
+static int64_t openat2_x86(rl_ctx *c, uint8_t *mem, const uint64_t a[6])
+{
+    uint64_t b[6] = { sx(a[0]), a[1], a[2], a[3], 0, 0 };
+    return lx_openat2(c, mem, b, open_flags);
+}
+
 int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
 {
     uint64_t b[6];
@@ -1081,6 +1088,15 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     }
     case I386_setfsuid32: id = NR_setfsuid; break;
     case I386_setfsgid32: id = NR_setfsgid; break;
+    case I386_preadv:
+    case I386_pwritev:
+    case I386_preadv2:
+    case I386_pwritev2:
+        id = nr == I386_preadv ? NR_preadv : nr == I386_pwritev ? NR_pwritev : nr == I386_preadv2 ? NR_preadv2 : NR_pwritev2;
+        b[3] = (a[4] << 32) | (a[3] & 0xffffffffu);
+        b[4] = 0;
+        break;
+    case I386_openat2: return lx_io_call(openat2_x86, c, mem, a);
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;
