@@ -2831,6 +2831,7 @@ const CHARTERS: &[Charter] = &[
             "relift-3ds-formats",
             "relift-cpu-arm32-analyze",
             "relift-cpu-f8",
+            "relift-cpu-m6809",
             "relift-cpu-m68k",
             "relift-cpu-mcs48",
             "relift-cpu-mos6502",
