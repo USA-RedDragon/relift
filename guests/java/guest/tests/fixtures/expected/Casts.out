@@ -1,0 +1,10 @@
+0 IJP--O-- P ok false
+1 IJPQ-O-- P ok false
+2 ----RO-- CCE java.lang.ClassCastException
+3 -------- P ok true
+4 -----O-- CCE java.lang.ClassCastException
+5 -----OAAi CCE java.lang.ClassCastException
+6 -----OA- CCE java.lang.ClassCastException
+7 -----O-- CCE java.lang.ClassCastException
+ASE
+6442450941 2147483645 -3 65533 -3 6.442451E9 2.147483645E9

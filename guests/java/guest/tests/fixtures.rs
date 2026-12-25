@@ -1,0 +1,243 @@
+//! The fixture programs (`tests/fixtures/java`, our own Java) linked with
+//! the bootstrap library, every method lifted, the C built with the
+//! runtime's JVM layer and run: stdout must equal what the host JVM
+//! printed for the same classes (`tests/fixtures/expected`, written by
+//! `tests/fixtures/build.sh`), byte for byte.
+
+use std::path::{Path, PathBuf};
+
+fn manifest() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn runtime() -> PathBuf {
+    manifest().join("../../../runtime")
+}
+
+fn cc() -> String {
+    std::env::var("RELIFT_JAVA_CC").unwrap_or_else(|_| "clang".into())
+}
+
+/// The runtime libraries the programs link, built once per test process.
+fn runtime_libs() -> &'static [PathBuf] {
+    static LIBS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
+    LIBS.get_or_init(|| {
+        let build = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("java-rtb");
+        let libs: Vec<PathBuf> = ["librelift_jvm.a", "librelift_jobj.a", "librelift_core.a"]
+            .iter()
+            .map(|n| build.join(n))
+            .collect();
+        let mk = relift_proc::command("make")
+            .arg("-C")
+            .arg(runtime())
+            .arg("-j4")
+            .arg(format!("BUILD={}", build.display()))
+            .args(&libs)
+            .output()
+            .expect("runs make");
+        assert!(
+            mk.status.success(),
+            "{}",
+            String::from_utf8_lossy(&mk.stderr)
+        );
+        libs
+    })
+}
+
+fn host_ldlibs() -> Vec<String> {
+    let out = relift_proc::command("make")
+        .arg("-s")
+        .arg("-C")
+        .arg(runtime())
+        .arg("print-ldlibs")
+        .output()
+        .expect("runs make");
+    String::from_utf8_lossy(&out.stdout)
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect()
+}
+
+const MAIN: &str = "#include <relift/jvm/abi.h>\nextern const rl_jvm_image rl_jvm_program;\nint main(int argc, char **argv) { return rl_jvm_main(&rl_jvm_program, 4u << 20, argc, argv); }\n";
+
+/// One fixture's outcome.
+struct Outcome {
+    lifted: usize,
+    methods: usize,
+    instructions: usize,
+    same: bool,
+}
+
+fn run(name: &str) -> Outcome {
+    let fx = manifest().join("tests/fixtures");
+    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+        .expect("reads the library");
+    classes.extend(
+        relift_java::read_classes(&fx.join("classes").join(name)).expect("reads the fixture"),
+    );
+    let built = relift_java::build(classes, name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    if built.undefined != 0 {
+        for f in &built.files {
+            let lines: Vec<&str> = f.text.lines().collect();
+            for (i, _) in lines
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l.contains("rl_undefined("))
+            {
+                eprintln!("{}: {}", f.name, lines[i.saturating_sub(3)..=i].join("\n"));
+            }
+        }
+    }
+    assert_eq!(built.undefined, 0, "{name}: undefined instructions");
+    let tmp = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("java-{name}"));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).expect("makes the dir");
+    let mut sources = Vec::new();
+    for f in &built.files {
+        let p = tmp.join(&f.name);
+        relift_cache::write_if_changed(&p, f.text.as_bytes()).expect("writes");
+        if f.name.ends_with(".c") {
+            sources.push(p);
+        }
+    }
+    let main = tmp.join("main.c");
+    relift_cache::write_if_changed(&main, MAIN.as_bytes()).expect("writes");
+    sources.push(main);
+    let rt = runtime();
+    let bin = tmp.join("prog");
+    let mut c = relift_proc::command(cc());
+    c.args([
+        "-std=gnu11",
+        "-O1",
+        "-w",
+        "-ffp-contract=off",
+        "-fno-fast-math",
+        "-D_GNU_SOURCE",
+    ]);
+    for d in ["core/include", "cpus/jobj/include", "cpus/jvm/include"] {
+        c.arg(format!("-I{}", rt.join(d).display()));
+    }
+    c.arg(format!("-I{}", tmp.display())).args(&sources);
+    let libs = runtime_libs();
+    c.args(libs)
+        .args(libs)
+        .args(host_ldlibs())
+        .args(["-lpthread", "-lm", "-ldl", "-o"])
+        .arg(&bin);
+    let out = c.output().expect("runs the compiler");
+    assert!(
+        out.status.success(),
+        "{name}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut child = relift_proc::command("prlimit")
+        .arg("--as=1073741824")
+        .arg(&bin)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("runs");
+    let start = std::time::Instant::now();
+    while child.try_wait().expect("waits").is_none() {
+        if start.elapsed() > std::time::Duration::from_secs(60) {
+            child.kill().expect("stops the program after 60 s");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let out = child.wait_with_output().expect("reads its output");
+    let mut got = out.stdout.clone();
+    if !out.status.success() {
+        got.extend_from_slice(format!("exit {}\n", out.status.code().unwrap_or(-1)).as_bytes());
+    }
+    let want =
+        std::fs::read(fx.join("expected").join(format!("{name}.out"))).expect("reads expected");
+    relift_cache::write_if_changed(&tmp.join("got.out"), &got).expect("writes");
+    let same = got == want;
+    if !same {
+        let g = String::from_utf8_lossy(&got);
+        let w = String::from_utf8_lossy(&want);
+        for (n, (a, b)) in g.lines().zip(w.lines()).enumerate() {
+            if a != b {
+                eprintln!("{name} line {}:\n  got  {a}\n  want {b}", n + 1);
+                break;
+            }
+        }
+        eprintln!(
+            "{name}: {} lines, the JVM {}",
+            g.lines().count(),
+            w.lines().count()
+        );
+        eprintln!(
+            "{name}: stdout differs from the JVM's (see {}); stderr:\n{}",
+            tmp.join("got.out").display(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    Outcome {
+        lifted: built.lifted,
+        methods: built.lifted + built.natives + built.abstracts,
+        instructions: built.instructions,
+        same,
+    }
+}
+
+const FIXTURES: &[&str] = &[
+    "Arith",
+    "Wide",
+    "Strings",
+    "Arrays",
+    "Objects",
+    "Statics",
+    "Exceptions",
+    "Switches",
+    "Casts",
+    "Reflect",
+    "Collect",
+];
+
+#[test]
+fn every_fixture_prints_what_the_jvm_printed() {
+    let only = std::env::var("RELIFT_JAVA_FIXTURE").ok();
+    let mut failed = Vec::new();
+    println!("fixture\tlifted\tmethods\tinstructions\tinterpreted\tidentical");
+    for name in FIXTURES {
+        if only.as_deref().is_some_and(|o| o != *name) {
+            continue;
+        }
+        let o = run(name);
+        println!(
+            "{name}\t{}\t{}\t{}\t0\t{}",
+            o.lifted,
+            o.methods,
+            o.instructions,
+            if o.same { "yes" } else { "no" }
+        );
+        if !o.same {
+            failed.push(*name);
+        }
+    }
+    assert!(failed.is_empty(), "differ: {failed:?}");
+}
+
+#[test]
+fn a_method_that_does_not_lift_names_itself() {
+    let mut classes = relift_java::read_classes(Path::new(relift_java::LIBRARY_CLASSES))
+        .expect("reads the library");
+    let fx = manifest().join("tests/fixtures/classes/Arith");
+    let mut c = relift_java::read_classes(&fx).expect("reads");
+    let main = c[0]
+        .methods
+        .iter_mut()
+        .find(|m| m.name == "main")
+        .expect("main");
+    if let Some(code) = main.code.as_mut() {
+        code.code[0] = 0xa8;
+    }
+    classes.extend(c);
+    let e = relift_java::build(classes, "Arith").expect_err("jsr does not lift");
+    assert!(
+        e.to_string()
+            .starts_with("Arith.main([Ljava/lang/String;)V"),
+        "{e}"
+    );
+}

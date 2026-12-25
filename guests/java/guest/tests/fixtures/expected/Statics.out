@@ -1,0 +1,10 @@
+start 
+99 constant
+after const 
+after touch A.a=1 A.static=0 A.touch=0 
+2
+after B A.a=1 A.static=0 A.touch=0 B.b=2 
+20
+after C A.a=1 A.static=0 A.touch=0 B.b=2 C.static=20 
+3 4
+9223372036854775807 -2147483648 3.141592653589793

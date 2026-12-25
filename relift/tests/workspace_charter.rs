@@ -99,6 +99,7 @@ const STANDALONE: &[&str] = &[
     "relift-flash-formats",
     "relift-dreamcast-formats",
     "relift-android-formats",
+    "relift-java",
     "relift-java-formats",
     "relift-gb-analyze",
     "relift-gb-tools",
@@ -929,6 +930,19 @@ const CHARTERS: &[Charter] = &[
         why: "the Java ME guest formats: the JAR zip container, JAR manifests and MIDP application descriptors, MIDlet suite attributes, class files with Code and the CLDC stack map, and the inventory of a MIDlet suite; reads bytes only; not wired into relift yet",
         normal: &["zip"],
         dev: &["relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-java",
+        why: "the Java ME guest's build-time linker: the closed class table, layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter, emitted as C with the program's tables; not wired into relift yet",
+        normal: &[
+            "relift-cpu-jvm",
+            "relift-emit",
+            "relift-guest",
+            "relift-ir",
+            "relift-java-formats",
+        ],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {

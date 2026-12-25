@@ -3619,6 +3619,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-java"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-cpu-jvm",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-java-formats",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-java-formats"
 version = "0.0.0"
 dependencies = [

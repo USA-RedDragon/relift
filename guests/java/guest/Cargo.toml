@@ -1,0 +1,28 @@
+[package]
+name = "relift-java"
+description = "The Java ME guest's build-time linker: the closed class table, instance and static layouts, vtables, itables and string table of the shared Java object model, every method lifted by cpus/jvm with no interpreter fallback, emitted as C with the program's tables for runtime/cpus/jvm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-jvm = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-java-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

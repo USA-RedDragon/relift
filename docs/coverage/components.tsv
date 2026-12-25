@@ -165,6 +165,7 @@ guests/jaguar/formats	-		Atari Jaguar cartridge format reader: the guest has no 
 guests/jaguar/tools	-		command line tool over the formats crate
 guests/ios/formats	ios	App platforms	
 guests/java/formats	java	Program formats: JAR, JAD and class files	
+guests/java/guest	java	JVM bytecode	wraps cpus/jvm
 guests/ios/guest	-		the closure resolver: it lifts and runs nothing yet, so no spec table measures it
 guests/intv/formats	intv	Cartridge image	
 guests/intv/tools	-		command line tool over the formats crate
@@ -295,6 +296,7 @@ runtime/cpus/arm64	macos	A64 encodings (Apple M2)
 runtime/cpus/arm64	switch	A64 encodings (Cortex-A57)	
 runtime/cpus/f8	-		the Fairchild F8 (3850) CPU layer, not yet used by a guest; it moves to the Channel F guest's CPU area when it lands
 runtime/cpus/jobj	-		the Java object model shared by the Dalvik and JVM CPU layers, not yet used by a guest; it moves to android's Dalvik bytecode and java's JVM bytecode areas when they count lifted code
+runtime/cpus/jvm	java	JVM bytecode	wraps cpus/jvm
 runtime/cpus/m6809	-		the 6809 runtime layer, not yet used by a guest
 runtime/cpus/m68k	neogeo	M68000 instructions	
 runtime/cpus/mcs48	-		the Intel 8048 (MCS-48) CPU layer, not yet used by a guest; it moves to the Odyssey 2 guest's CPU area when it lands

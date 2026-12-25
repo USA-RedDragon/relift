@@ -1,0 +1,23 @@
+0: none | t0ok
+1: My one 1 | t1
+2: RT Exceptions$Other | t2
+3: RT java.lang.ArrayIndexOutOfBoundsException | t3
+4: RT java.lang.NullPointerException | t4
+5: Arith / by zero | t5
+6: RT java.lang.ClassCastException | t6
+7: RT java.lang.NegativeArraySizeException | t7
+8: RT java.lang.ArrayStoreException | t8
+9: Arith / by zero | t9
+finally -3 -> -1 | t0ok{finally -3}
+finally -2 -> -2 | t1{finally -2}
+finally -1 -> -3 | t2[rt Exceptions$Other]{finally -1}
+finally 0 -> -3 | t3[rt java.lang.ArrayIndexOutOfBoundsException]{finally 0}
+finally 1 -> 10 | {finally 1}
+finally 2 -> 20 | {finally 2}
+nested 0 -> none | t0okinnerfinally;
+nested 1 -> outer one 1 | t1innerfinally;
+nested 2 -> outer rethrown two 9 | t2inner two;innerfinally;
+caught deep true
+plain null Exceptions$Other: x
+Throwable java.lang.Error: an error
+count 1334

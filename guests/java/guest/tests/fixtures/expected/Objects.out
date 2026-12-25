@@ -1,0 +1,10 @@
+rect1 rect1 6.0 rect1 area 6.0
+square(rect2) square(rect2) 16.0 [square(rect2) area 16.0]
+shape3 shape3 6.75 shape3 area 6.75
+rect4 rect4 1.0 rect4 area 1.0
+made 4
+(1,2) (1,2) false true 33 false
+16;9;4;1;0; total 30
+42 true 42
+-5 z true false
+java.lang.Integer Objects$Point [I [[Ljava.lang.String;

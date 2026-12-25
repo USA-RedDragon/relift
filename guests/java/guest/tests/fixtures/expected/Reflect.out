@@ -1,0 +1,15 @@
+found Reflect$Plugin false
+Plugin constructed
+made I am the plugin true
+Second initialized
+found Reflect$Second false
+Plugin constructed
+made second I am the plugin true
+found java.lang.StringBuffer false
+made  true
+CNFE NoSuchClass
+found Reflect$Abs false
+IE java.lang.InstantiationException
+java.lang.Runnable true interface java.lang.Runnable
+Plugin constructed
+true

@@ -172,6 +172,7 @@ Z80_INC := $(CORE_INC) -Icpus/z80/include -Icpus/z80
 TLCS900H_INC := $(CORE_INC) -Icpus/tlcs900h/include -Icpus/tlcs900h
 M68K_INC := $(CORE_INC) -Icpus/m68k/include -Icpus/m68k
 JOBJ_INC := $(CORE_INC) -Icpus/jobj/include -Icpus/jobj
+JVM_INC := $(JOBJ_INC) -Icpus/jvm/include -Icpus/jvm
 MCS48_INC := $(CORE_INC) -Icpus/mcs48/include -Icpus/mcs48
 F8_INC := $(CORE_INC) -Icpus/f8/include -Icpus/f8
 M6809_INC := $(CORE_INC) -Icpus/m6809/include -Icpus/m6809
@@ -240,6 +241,7 @@ Z80_SRCS := $(wildcard cpus/z80/*.c)
 TLCS900H_SRCS := $(wildcard cpus/tlcs900h/*.c)
 M68K_SRCS := $(wildcard cpus/m68k/*.c)
 JOBJ_SRCS := $(wildcard cpus/jobj/*.c)
+JVM_SRCS := $(wildcard cpus/jvm/*.c)
 MCS48_SRCS := $(wildcard cpus/mcs48/*.c)
 F8_SRCS := $(wildcard cpus/f8/*.c)
 M6809_SRCS := $(wildcard cpus/m6809/*.c)
@@ -282,6 +284,7 @@ Z80_HDRS := $(CORE_HDRS) $(wildcard cpus/z80/include/relift/z80/*.h cpus/z80/*.h
 TLCS900H_HDRS := $(CORE_HDRS) $(wildcard cpus/tlcs900h/include/relift/tlcs900h/*.h cpus/tlcs900h/*.h)
 M68K_HDRS := $(CORE_HDRS) $(wildcard cpus/m68k/include/relift/m68k/*.h cpus/m68k/*.h)
 JOBJ_HDRS := $(CORE_HDRS) $(wildcard cpus/jobj/include/relift/*.h cpus/jobj/*.h)
+JVM_HDRS := $(JOBJ_HDRS) $(wildcard cpus/jvm/include/relift/jvm/*.h cpus/jvm/*.h)
 MCS48_HDRS := $(CORE_HDRS) $(wildcard cpus/mcs48/include/relift/mcs48/*.h cpus/mcs48/*.h)
 F8_HDRS := $(CORE_HDRS) $(wildcard cpus/f8/include/relift/f8/*.h cpus/f8/*.h)
 M6809_HDRS := $(CORE_HDRS) $(wildcard cpus/m6809/include/relift/m6809/*.h cpus/m6809/*.h)
@@ -521,6 +524,7 @@ Z80_OBJS := $(call obj,$(Z80_SRCS))
 TLCS900H_OBJS := $(call obj,$(TLCS900H_SRCS))
 M68K_OBJS := $(call obj,$(M68K_SRCS))
 JOBJ_OBJS := $(call obj,$(JOBJ_SRCS))
+JVM_OBJS := $(call obj,$(JVM_SRCS))
 MCS48_OBJS := $(call obj,$(MCS48_SRCS))
 F8_OBJS := $(call obj,$(F8_SRCS))
 M6809_OBJS := $(call obj,$(M6809_SRCS))
@@ -700,6 +704,7 @@ Z80_LIB := $(BUILD)/librelift_z80.a
 TLCS900H_LIB := $(BUILD)/librelift_tlcs900h.a
 M68K_LIB := $(BUILD)/librelift_m68k.a
 JOBJ_LIB := $(BUILD)/librelift_jobj.a
+JVM_LIB := $(BUILD)/librelift_jvm.a
 MCS48_LIB := $(BUILD)/librelift_mcs48.a
 F8_LIB := $(BUILD)/librelift_f8.a
 M6809_LIB := $(BUILD)/librelift_m6809.a
@@ -932,6 +937,7 @@ all: $(MIPS_FPU_CASES) $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB
 all: $(TLCS900H_LIB)
 all: $(M68K_LIB)
 all: $(JOBJ_LIB)
+all: $(JVM_LIB)
 all: $(MCS48_LIB)
 all: $(F8_LIB)
 all: $(M6809_LIB)
@@ -971,6 +977,7 @@ libs: $(CORE_LIB) $(ARM64_LIB) $(SM83_LIB) $(Z80_LIB) $(X86_LIB) $(X64_LIB) $(AR
 libs: $(TLCS900H_LIB)
 libs: $(M68K_LIB)
 libs: $(JOBJ_LIB)
+libs: $(JVM_LIB)
 libs: $(MCS48_LIB)
 libs: $(F8_LIB)
 libs: $(M6809_LIB)
@@ -1060,6 +1067,10 @@ $(M68K_OBJS): $(BUILD)/obj/%.o: %.c $(M68K_HDRS)
 $(JOBJ_OBJS): $(BUILD)/obj/%.o: %.c $(JOBJ_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(JOBJ_INC) $(CFLAGS) -c $< -o $@
+
+$(JVM_OBJS): $(BUILD)/obj/%.o: %.c $(JVM_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS_BASE) $(JVM_INC) $(CFLAGS) -c $< -o $@
 $(MCS48_OBJS): $(BUILD)/obj/%.o: %.c $(MCS48_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MCS48_INC) $(CFLAGS) -c $< -o $@
@@ -1634,6 +1645,10 @@ $(M68K_LIB): $(M68K_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(JOBJ_LIB): $(JOBJ_OBJS)
+	@rm -f $@
+	$(AR) rcs $@ $^
+
+$(JVM_LIB): $(JVM_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(MCS48_LIB): $(MCS48_OBJS)
