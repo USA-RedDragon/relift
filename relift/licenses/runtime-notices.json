@@ -56,6 +56,7 @@
     {"name": "MAME NEC uPD765 floppy controllers", "notice": "runtime/chips/upd765/NOTICE", "group": "Other game notices", "license": "BSD 3-Clause", "links": [["MAME upd765 source", "https://github.com/mamedev/mame/tree/ccc8b7dcbe95d5ee34cf2a45fa625e6edc1601eb/src/devices/machine"]]},
     {"name": "MAME TRS-80 devices", "notice": "runtime/guests/trs80/NOTICE", "group": "Other game notices", "license": "BSD 3-Clause", "links": [["MAME TRS-80 driver source", "https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/mame/trs"]]},
     {"name": "MAME MOS 6526 CIA", "notice": "runtime/chips/cia/NOTICE", "group": "Other game notices", "license": "BSD 3-Clause", "links": [["MAME mos6526 source", "https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/devices/machine"]]},
+    {"name": "MAME MOS 6566 VIC-II", "notice": "runtime/chips/vic2/NOTICE", "group": "Other game notices", "license": "BSD 3-Clause", "links": [["MAME mos6566 source", "https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/devices/video"]]},
     {"name": "dav1d", "notice": "runtime/host/dav1d/NOTICE", "group": "Other game notices", "license": "BSD 2-Clause"},
     {"name": "AppImage type 2 runtime", "notice": "relift/licenses/type2-runtime-LICENSE", "group": "Other game notices", "license": "MIT and third-party terms"},
     {"name": "libvpx-1.17.0", "notice": "relift/licenses/upstream/libvpx-LICENSE", "license": "See libvpx-LICENSE and libvpx-PATENTS", "also": ["relift/licenses/upstream/libvpx-PATENTS"]},

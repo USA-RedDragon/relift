@@ -165,6 +165,9 @@
     "MAME MOS 6526 CIA": {
       "runtime/chips/cia/NOTICE": "cae8e574ff0987028f2511b7b93858304adf5c11b2b0f8110abd50f474114af7"
     },
+    "MAME MOS 6566 VIC-II": {
+      "runtime/chips/vic2/NOTICE": "dd8d76f6b6a449a250f45f85721e54618c1e657ba358119b6840f2ac13b04576"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
