@@ -11,6 +11,7 @@
  */
 #include "mac_priv.h"
 #include "mach_ipc.h"
+#include "mach_vm.h"
 #include "mhost.h"
 
 #include <stdlib.h>
@@ -94,7 +95,7 @@ static void unmap(uint64_t at, uint64_t size)
         return;
     uint64_t lo = at & ~(uint64_t)(MAC_PAGE - 1), hi = (at + size + MAC_PAGE - 1) & ~(uint64_t)(MAC_PAGE - 1);
     if (hi > lo)
-        rl_vm_set(&mac.vm, lo, hi - lo, RL_VM_NONE, 0, RL_VM_DISCARD);
+        mac_vm_deallocate(lo, hi - lo);
 }
 
 /** @brief Maps n bytes fresh into the task as the kernel copies out-of-line data out; 0 for none. */

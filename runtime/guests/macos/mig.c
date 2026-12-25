@@ -5,8 +5,8 @@
  * into it in the layout the Mac's kernel delivers (runtime/tools/macos/migcap.c on Mac14,3, macOS 26.4.1): bits
  * 0x1200, no remote port, the reply port as the local port, id request + 100, the NDR record and the return code,
  * then a format-0 trailer of 8 bytes. host_get_clock_service hands out a system and a calendar clock port, which answer
- * clock_get_time and clock_get_attributes. The mach_port (mig_port.c), task (mig_task.c) and thread_act (mig_thread.c)
- * subsystems answer their own ranges. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
+ * clock_get_time and clock_get_attributes. The mach_port (mig_port.c), task (mig_task.c), thread_act (mig_thread.c),
+ * mach_vm and vm_map (mig_vm.c) subsystems answer their own ranges. A routine the layer does not answer gets the kernel's own MIG_BAD_ID reply
  * and is reported by name, so the next stop names itself.
  */
 #include "mac_priv.h"
@@ -30,8 +30,6 @@ enum {
     HOST_GET_CLOCK_SERVICE = 206,
     HOST_BASIC_INFO = 1,
     HOST_PRIORITY_INFO = 5,
-    MACH_VM_MAP = 4811,
-    RECLAIM_ALLOCATE = 4822,
     RESTARTABLE_REGISTER = 8000,
     RESTARTABLE_SYNCHRONIZE = 8001,
     KERN_FAILURE = 5,
@@ -39,9 +37,6 @@ enum {
     KERN_RESOURCE_SHORTAGE = 6,
     RR_RANGES_MAX = 64,
     RR_OFFSET_MAX = 4096,
-    RECLAIM_HEADER = 112,
-    RECLAIM_ENTRY = 16,
-    KERN_NO_SPACE = 3,
     CLOCK_GET_TIME = 1000,
     /* coverage: macos/mig 1001 */
     CLOCK_GET_ATTRIBUTES = 1001,
@@ -136,39 +131,6 @@ static uint32_t clock_time(uint8_t *buf, uint64_t clock, uint32_t local, int32_t
     return 44;
 }
 
-/**
- * @brief mach_vm_map on the task port (routine 4811) with no memory object: anonymous memory as the trap form maps it.
- * The request (100 bytes): one port descriptor (the object) at 28, then the address at 48, size 56, mask 64, flags 72,
- * offset 76, copy 84, protections 88 and 92, inheritance 96. The reply as the Mac sends it (migcap.c): 44 bytes, NDR,
- * the return code and the address at 36. A request with a memory object is not answered (MIG_BAD_ID) and is named.
- */
-/* coverage: macos/mig 4811 */
-static uint32_t vm_map(uint8_t *buf, uint32_t local, int32_t id)
-{
-    uint32_t object = 0;
-    uint64_t at = 0, size = 0, mask = 0;
-    int32_t flags = 0, cur = 0;
-    memcpy(&object, buf + 28, 4);
-    memcpy(&at, buf + 48, 8);
-    memcpy(&size, buf + 56, 8);
-    memcpy(&mask, buf + 64, 8);
-    memcpy(&flags, buf + 72, 4);
-    memcpy(&cur, buf + 88, 4);
-    if (object != 0) {
-        rl_report_unknown(0x564d4d4150000000ull ^ object, "macos", "mach_vm_map of memory object 0x%x is not answered (MIG_BAD_ID)",
-                          object);
-        reply_head(buf, 36, local, id, MIG_BAD_ID);
-        return 36;
-    }
-    uint64_t got = mac_map_anon(at, size, mask, flags & 1, (uint32_t)cur);
-    reply_head(buf, 44, local, id, got ? 0 : KERN_NO_SPACE);
-    memcpy(buf + 36, &got, 8);
-    return 44;
-}
-
-/** @brief VM_RECLAIM_RESOURCE_SHORTAGE (err_vm | err_sub(1) | 6): the task already has a ring. */
-#define VM_RECLAIM_RESOURCE_SHORTAGE 0x20004006
-
 /** @brief The restartable ranges the task registered (osfmk/kern/restartable.c), sorted by location. */
 typedef struct mac_rr {
     uint64_t location;
@@ -179,7 +141,6 @@ typedef struct mac_rr {
 
 static mac_rr g_rr[RR_RANGES_MAX];
 static uint32_t g_rr_count;
-static uint64_t g_reclaim_ring;
 
 static int rr_cmp(const void *a, const void *b)
 {
@@ -248,46 +209,10 @@ int32_t mac_rr_register_at(uint64_t buf)
     return restartable_register(msg);
 }
 
-/**
- * @brief mach_vm_deferred_reclamation_buffer_allocate (task routine 4822) as vm_reclaim.c answers it on macOS: len at
- * 32, max_len at 36; a zero-filled read-write ring of the 112-byte header and max_len 16-byte entries, rounded to a
- * page, anywhere; the sampling period is xnu's default 10 s in mach_absolute_time units. A second ring is
- * VM_RECLAIM_RESOURCE_SHORTAGE, as the Mac answered a second call (reclaimcap.c). The kernel reclaims ring entries
- * only under memory pressure or when asked; this layer never is under pressure, so it reclaims only on a flush.
- */
-/* coverage: macos/mig 4822 */
-static uint32_t reclaim_allocate(uint8_t *buf, uint32_t local, int32_t id)
-{
-    uint32_t len = 0, max_len = 0;
-    memcpy(&len, buf + 32, 4);
-    memcpy(&max_len, buf + 36, 4);
-    int32_t kr = 0;
-    uint64_t at = 0, period = 0;
-    if (len == 0 || max_len == 0 || max_len < len) {
-        kr = KERN_INVALID_ARGUMENT;
-    } else if (g_reclaim_ring) {
-        kr = VM_RECLAIM_RESOURCE_SHORTAGE;
-    } else {
-        at = mac_map_anon(0, RECLAIM_HEADER + (uint64_t)max_len * RECLAIM_ENTRY, 0, 1, 3);
-        if (!at)
-            kr = KERN_NO_SPACE;
-        g_reclaim_ring = at;
-        period = 10 * mac_tick_hz();
-    }
-    reply_head(buf, 52, local, id, kr);
-    memcpy(buf + 36, &at, 8);
-    memcpy(buf + 44, &period, 8);
-    return 52;
-}
-
 /** @brief Answers MIG request id sent to the kernel port of kind ko (object kid); returns the reply's size. */
 static uint32_t answer(uint8_t *buf, mac_ko ko, uint64_t kid, int32_t id, uint32_t local)
 {
     bool task = ko == MAC_KO_TASK, host = ko == MAC_KO_HOST, clock = ko == MAC_KO_CLOCK;
-    if (task && id == MACH_VM_MAP)
-        return vm_map(buf, local, id);
-    if (task && id == RECLAIM_ALLOCATE)
-        return reclaim_allocate(buf, local, id);
     if (task && id == RESTARTABLE_SYNCHRONIZE) {
         reply_head(buf, 36, local, id, restartable_synchronize());
         return 36;
@@ -407,6 +332,8 @@ uint64_t mac_mig_msg2(rl_ctx *c, const uint64_t a[8])
         size = mac_mig_thread(c, msg, len, local, id, receive, ko, kid, &mr);
     else if (id >= 3400 && id <= 3465)
         size = mac_mig_task(msg, len, local, id, receive, ko, kid, &mr);
+    else if ((id >= 4800 && id <= 4829) || (id >= 3800 && id <= 3833))
+        size = mac_mig_vm(msg, len, local, id, receive, ko, &mr);
     else
         size = answer(msg, ko, kid, id, local);
     if (mr)

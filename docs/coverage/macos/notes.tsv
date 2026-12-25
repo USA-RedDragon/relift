@@ -24,13 +24,11 @@ bsd-syscalls	partial	527	Reading (no modes) is the host's own clock discipline; 
 bsd-syscalls	partial	310 311 528	On Windows hosts: no Unix sessions, no other process's Unix ids and no clock discipline (ENOSYS, named). Linux, Android and macOS hosts answer as the Mac.
 bsd-syscalls	partial	515 516 544	The shared forms (UL_COMPARE_AND_WAIT_SHARED, UL_COMPARE_AND_WAIT64_SHARED) key on the address, not the memory object, so they wake only within this process; no priority inheritance or handoff to the lock owner; a blocked wait is not interrupted by a signal (EINTR).
 bsd-syscalls	partial	301 302 303 304 305 306 307 308 312	Process-shared locks (PTHREAD_PROCESS_SHARED) key on the address, not the memory object, so they synchronise only within this process; no priority inheritance to a mutex owner (turnstiles); a blocked wait is not interrupted by a signal (EINTR); at most 1024 locks in use and 4096 waiters and preposts at once (ENOMEM past that).
-mach-traps	partial	12	Answers success and leaves the pages mapped.
 mach-traps	partial	35	Answers success and wakes no thread.
 mach-traps	partial	31 32 47	Messages between ports work in full except: on arm64 a legacy-trap send is killed, as the Mac kills a binary built with a current SDK (it allows SDK 12 and older; the layer cannot tell the SDK); vector mach_msg2 answers MACH_SEND_INVALID_OPTIONS; a voucher with a disposition answers MACH_SEND_INVALID_VOUCHER; out-of-line memory is copied, not shared copy-on-write; sender and audit trailers carry this process's own identity.
 mach-traps	partial	59	Returns at once without yielding.
 mach-traps	partial	61	Returns at once; the option and the timeout are ignored.
 mach-traps	n/a	88	Exclaves control: only on hardware with exclaves, and a user program on an M2 cannot reach it.
-mig	partial	4811	Anonymous memory only; a request with a memory object gets MIG_BAD_ID and is named.
 mig	partial	200	Only the HOST_PRIORITY_INFO flavor; any other flavor gets MIG_BAD_ID and is named.
 mig	partial	1001	Only the resolution flavor (CLOCK_GET_TIME_RES, 10 ms as the Mac reports).
 mig	partial	8000	Ranges are validated and kept; no thread is ever restarted at a recovery address (GAPS.md).
@@ -54,3 +52,9 @@ mig	partial	3601 3602 3603 3604	Another thread is read or written only once it i
 mig	partial	3605 3606 3632 3633	Suspension is a count the thread honors at its next trap return or safe point, not an immediate stop.
 mig	partial	3612	CPU times are filled only for the calling thread; a thread inside a trap reports the waiting run state.
 mig	partial	3617 3618	Timeshare, precedence and latency QoS settings are stored and reported but change no host scheduling.
+mig	partial	4814 4815 4816 4819 4820 3800 3817 3821 3822 3824	Every mapped page counts as resident, referenced and dirty; private memory reports SM_PRIVATE with one reference where the Mac says SM_EMPTY for untouched pages; the shared cache shows as one submap only as far as relift's map holds it; object ids are hashes.
+mig	partial	4811 4813 4817 4821 3812 3814 3816 3825 3826	Sharing falls back to a copy when the object offset is not 0, when the host page is larger than the range's alignment, or when the host has no shared memory.
+mig	partial	4818 3830	Purgeable state is kept and reported; pages are emptied only when the program sets EMPTY or purges all, never under pressure.
+mach-traps	partial	11	Purgeable state is kept and reported; pages are emptied only when the program sets EMPTY or purges all, never under pressure.
+mig	partial	4810 3811	Access hints are kept and reported; FREE, REUSABLE and the other action behaviors change nothing.
+mig	partial	4823 4826	Nothing is reclaimed and 0 bytes are reported.

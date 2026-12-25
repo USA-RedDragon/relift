@@ -8,6 +8,7 @@
  */
 #include "mac_priv.h"
 #include "mach_ipc.h"
+#include "mach_vm.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -506,10 +507,14 @@ static void release_send_once(uint32_t pi)
 }
 
 /** @brief One send right to pi fewer: when it was the last, an armed no-senders request fires with the make-send
- * count. */
+ * count, and a memory entry's port goes with its entry, as the kernel's no-senders handling ends a named entry. */
 static void srights_drop(uint32_t pi)
 {
     port *p = &g_p[pi];
+    if (p->srights == 1 && p->ko == MAC_KO_MEMENTRY && p->active) {
+        mac_vm_entry_gone(p->kobj);
+        p->active = false;
+    }
     if (p->srights && --p->srights == 0 && p->nsrequest && p->active) {
         uint32_t n = p->nsrequest;
         p->nsrequest = 0;
@@ -961,6 +966,8 @@ void mac_ipc_reset(void)
 {
     mac_mig_task_forget();
     mac_mig_thread_forget();
+    mac_vm_reset();
+    mac_mig_vm_reset();
     lock();
     clear_all();
     grow_entries(64);

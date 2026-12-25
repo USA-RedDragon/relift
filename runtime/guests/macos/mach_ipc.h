@@ -72,6 +72,7 @@ typedef enum mac_ko {
     MAC_KO_SEMAPHORE,
     MAC_KO_BOOTSTRAP,
     MAC_KO_OPAQUE,
+    MAC_KO_MEMENTRY,
 } mac_ko;
 
 /** @brief The names the layer gives its kernel ports at start: the task and thread names the Mac gives a new
@@ -354,6 +355,13 @@ uint64_t mac_t_host_self(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_mach_msg(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_mach_msg_overwrite(rl_ctx *c, const uint64_t a[8]);
 uint64_t mac_t_port_request_notification(rl_ctx *c, const uint64_t a[8]);
+
+/** @brief Answers mach_vm routine id (4800 to 4829) or vm_map routine id (3800 to 3833) sent to a port of kind ko
+ * (mig_vm.c); a port that is no task gets KERN_INVALID_ARGUMENT; *mr as mac_mig_port's. */
+uint32_t mac_mig_vm(uint8_t *buf, uint32_t len, uint32_t local, int32_t id, uint32_t rcv, mac_ko ko, uint32_t *mr);
+
+/** @brief Empties mig_vm.c's state (the deferred reclamation ring), as a new process has none. */
+void mac_mig_vm_reset(void);
 
 /** @brief Answers task routine id (3400 to 3465) sent to a port of kind ko (object kid) in the request buf of len
  * bytes, written in place (a port that is no task gets KERN_INVALID_ARGUMENT, as its conversion fails); *mr as

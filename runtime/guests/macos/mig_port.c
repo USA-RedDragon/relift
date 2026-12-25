@@ -26,6 +26,7 @@ enum {
     OTYPE_HOST = 3,
     OTYPE_SEMAPHORE = 23,
     OTYPE_CLOCK = 25,
+    OTYPE_NAMED_ENTRY = 28,
     MPO_QLIMIT = 0x02,
     NAME_INFO = 28,
 };
@@ -404,6 +405,7 @@ static uint32_t otype(mac_ko ko)
     case MAC_KO_HOST: return OTYPE_HOST;
     case MAC_KO_CLOCK: return OTYPE_CLOCK;
     case MAC_KO_SEMAPHORE: return OTYPE_SEMAPHORE;
+    case MAC_KO_MEMENTRY: return OTYPE_NAMED_ENTRY;
     default: return 0xffffffffu;
     }
 }

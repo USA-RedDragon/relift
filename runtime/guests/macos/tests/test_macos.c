@@ -345,7 +345,7 @@ TEST(every_mach_trap_reaches_its_own_handler)
         CHECK(mac_mach_name(nr) != NULL);
         CHECK(strcmp(t->name, mac_mach_name(nr)) == 0);
     }
-    CHECK_EQ(answered, 36u);
+    CHECK_EQ(answered, 37u);
 }
 
 #ifndef _WIN32
@@ -780,7 +780,7 @@ TEST(mach_vm_protect_reports_host_failure)
 {
     uint64_t at = fs_mem();
     CHECK(at != 0);
-    uint64_t a[8] = { 0, at, MAC_PAGE, 0, 1 };
+    uint64_t a[8] = { MAC_NAME_TASK, at, MAC_PAGE, 0, 1 };
     fault_page = mac_host(at);
     fault_prot = PROT_READ;
     fault_count = 1;
@@ -866,7 +866,7 @@ TEST(fixed_mappings_above_the_window_are_refused_not_moved)
     CHECK(!mac_beyond_window(0x240000000ull, MAC_PAGE));
     CHECK_EQ(mac_map_anon(high, MAC_PAGE, 0, 0, 3), 0u);
     rl_vm_kernel_write(&mac.vm, 0x230000000ull, &high, 8);
-    const uint64_t va[8] = { 0x103, 0x230000000ull, MAC_PAGE, 0, 0, 0, 0, 0 };
+    const uint64_t va[8] = { MAC_NAME_TASK, 0x230000000ull, MAC_PAGE, 0, 0, 0, 0, 0 };
     CHECK_EQ(mac_mach(NULL, NULL, 10, va), 3u);
     uint64_t back = 0;
     rl_vm_kernel_read(&mac.vm, &back, 0x230000000ull, 8);

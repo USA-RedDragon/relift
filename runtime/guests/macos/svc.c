@@ -8,6 +8,7 @@
  */
 #include "mac_priv.h"
 #include "mach_ipc.h"
+#include "mach_vm.h"
 
 #include <errno.h>
 #include <string.h>
@@ -219,45 +220,7 @@ void mac_commpage(void)
 
 #endif
 
-static uint64_t t_vm_allocate(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    uint64_t at = 0;
-    if (!mac_user_span(a[1], 8, RL_VM_RW) || !mac_copyin(&at, a[1], 8))
-        return 1;
-    if (!(a[3] & 1) && at) {
-        uint64_t size = (a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-        if (mac_beyond_window(at, size) || rl_vm_set(&mac.vm, at, size, RL_VM_RW, 1, RL_VM_FRESH) != 0)
-            return 3;
-    } else {
-        at = mac_alloc(a[2], 3);
-        if (!at)
-            return 3;
-    }
-    return mac_copyout(a[1], &at, 8) ? 0 : 1;
-}
-
-static uint64_t t_vm_map(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    uint64_t at = 0;
-    if (!mac_user_span(a[1], 8, RL_VM_RW) || !mac_copyin(&at, a[1], 8))
-        return 1;
-    at = mac_map_anon(at, a[2], a[3], (int)(a[4] & 1), (uint32_t)a[5]);
-    if (!at)
-        return 3;
-    return mac_copyout(a[1], &at, 8) ? 0 : 1;
-}
-
-static uint64_t t_vm_protect(rl_ctx *c, const uint64_t a[8])
-{
-    (void)c;
-    uint64_t lo = a[1] & ~(MAC_PAGE - 1), hi = (a[1] + a[2] + MAC_PAGE - 1) & ~(MAC_PAGE - 1);
-    return rl_vm_set(&mac.vm, lo, hi - lo, mac_vm_perm((uint32_t)a[4]), 1, RL_VM_KEEP) ? 3 : 0;
-}
-
-/** @brief A trap the layer answers with success and nothing else: vm_deallocate (pages stay mapped) and the
- * scheduling hints. */
+/** @brief A trap the layer answers with success and nothing else: the scheduling hints. */
 static uint64_t t_success(rl_ctx *c, const uint64_t a[8])
 {
     (void)c;
@@ -327,13 +290,15 @@ static uint64_t t_timebase_info(rl_ctx *c, const uint64_t a[8])
  * answers (tests/test_macos.c checks every name against names.c, from xnu's mach_trap_table). */
 static const mac_trap mach_traps[] = {
     /* coverage: macos/mach-traps 10 */
-    [10] = { "_kernelrpc_mach_vm_allocate_trap", t_vm_allocate },
+    [10] = { "_kernelrpc_mach_vm_allocate_trap", mac_t_vm_allocate },
+    /// coverage: macos/mach-traps 11
+    [11] = { "_kernelrpc_mach_vm_purgable_control_trap", mac_t_vm_purgable_control },
     /* coverage: macos/mach-traps 12 */
-    [12] = { "_kernelrpc_mach_vm_deallocate_trap", t_success },
+    [12] = { "_kernelrpc_mach_vm_deallocate_trap", mac_t_vm_deallocate },
     /* coverage: macos/mach-traps 14 */
-    [14] = { "_kernelrpc_mach_vm_protect_trap", t_vm_protect },
+    [14] = { "_kernelrpc_mach_vm_protect_trap", mac_t_vm_protect },
     /* coverage: macos/mach-traps 15 */
-    [15] = { "_kernelrpc_mach_vm_map_trap", t_vm_map },
+    [15] = { "_kernelrpc_mach_vm_map_trap", mac_t_vm_map },
     /* coverage: macos/mach-traps 16 */
     [16] = { "_kernelrpc_mach_port_allocate_trap", mac_t_port_allocate },
     /* coverage: macos/mach-traps 18 */
