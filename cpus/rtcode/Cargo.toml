@@ -39,9 +39,6 @@ relift-proc = { path = "../../core/proc" }
 [target.'cfg(all(target_arch = "x86_64", unix))'.dev-dependencies]
 relift-rtjit = { path = "../../core/rtjit" }
 
-[target.'cfg(all(target_arch = "x86_64", any(unix, windows)))'.dev-dependencies]
-cranelift-codegen = { version = "=0.138.1", default-features = false, features = ["std", "host-arch", "timing"] }
-
 [[test]]
 name = "x86"
 required-features = ["x86"]

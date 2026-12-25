@@ -687,7 +687,6 @@ dependencies = [
 name = "relift-rtcode-ffi"
 version = "0.0.0"
 dependencies = [
- "cranelift-codegen",
  "relift-cache",
  "relift-cpu-arm64",
  "relift-cpu-x86",
