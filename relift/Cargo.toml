@@ -78,9 +78,7 @@ relift-ps1-stage = { workspace = true }
 relift-ps3 = { workspace = true }
 relift-ps3-formats = { workspace = true }
 relift-ngp-stage = { workspace = true }
-relift-sms = { workspace = true }
-relift-sms-analyze = { workspace = true }
-relift-sms-formats = { workspace = true }
+relift-sms-stage = { workspace = true }
 relift-switch = { workspace = true }
 relift-switch-fonts = { workspace = true }
 relift-switch-formats = { workspace = true }
@@ -95,6 +93,8 @@ toml = { workspace = true }
 zstd = { workspace = true }
 
 [dev-dependencies]
+relift-sms = { workspace = true }
+relift-sms-formats = { workspace = true }
 relift-gba-formats = { workspace = true }
 lzma-rust2 = { workspace = true, features = ["encoder"] }
 sha1 = { workspace = true }

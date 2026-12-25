@@ -82,6 +82,7 @@ relift-ngp = { path = "guests/ngp/guest" }
 relift-gba-stage = { path = "guests/gba/stage" }
 relift-ngp-stage = { path = "guests/ngp/stage" }
 relift-ps1 = { path = "guests/ps1/guest" }
+relift-sms-stage = { path = "guests/sms/stage" }
 relift-ps1-stage = { path = "guests/ps1/stage" }
 relift-a2600-formats = { path = "guests/a2600/formats" }
 relift-intv-formats = { path = "guests/intv/formats" }

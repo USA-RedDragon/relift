@@ -29,12 +29,30 @@ use relift_sms::frontend::UnitTag;
 use relift_sms::program::{self, Console, Region};
 use relift_sms_formats::{Cartridge, System, banks};
 
-use crate::cross;
-use crate::gb::Built;
-use crate::import::BoxError;
-use crate::layers::{Layers, compile_layers};
-use crate::settings::Settings;
-use crate::ui::Ui;
+use relift_stage::{BoxError, Built, HookCpu, Layers, Package, Stage, Toolkit, Ui};
+
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "sms",
+    label: "Master System",
+    input: "a cartridge ROM",
+    dev_build: true,
+    package: Package::Always,
+    sysroot: false,
+    is_input: is_rom,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build: |tk, mods, release, ui| {
+        if !mods.is_empty() {
+            return Err("mods are not supported for Sega 8-bit ROMs yet".into());
+        }
+        build(tk, release, ui)
+    },
+    run: |tk, _, ui| run(tk, ui),
+    check_original: Some(|tk| project(tk).map(drop)),
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+};
 
 /// The ROM's file name in the import directory.
 const ROM_FILE: &str = "rom.bin";
@@ -65,9 +83,6 @@ const SMS_LAYERS: Layers = Layers {
     ],
     lifted_opt: LIFTED_OPT,
     cache: "sms-runtime",
-    cx16: false,
-    share_lifted: false,
-    ..Layers::BASE
 };
 
 /// The extensions of the cartridge images the import takes.
@@ -127,19 +142,16 @@ fn console_of(c: &Cartridge) -> &'static str {
 ///
 /// The ROM cannot be read or its layout is not a cartridge's, or the
 /// import directory or `relift.toml` cannot be written.
-pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
     let image = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let ext = path.extension().and_then(|e| e.to_str());
     let cart = Cartridge::parse(&image, ext).map_err(|e| format!("{}: {e}", path.display()))?;
     let rom = &image[cart.layout.rom_start()..];
-    let out = crate::import::import_dir(settings, Path::new("."))?;
+    let out = tk.import_dir(Path::new("."))?;
     std::fs::create_dir_all(&out)?;
     relift_cache::write_if_changed(&out.join(ROM_FILE), rom)?;
-    let source = crate::paths::canonical(path)?;
-    let sha: String = relift_switch_formats::sha256(rom)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let source = relift_stage::canonical(path)?;
+    let sha = relift_stage::hex(&relift_stage::sha256(rom));
     let title = path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -155,8 +167,8 @@ pub fn import(settings: &Settings, path: &Path, ui: &mut Ui) -> Result<(), BoxEr
         quote(&source.display().to_string()),
     );
     let manifest = Path::new("relift.toml");
-    let wrote = crate::projectfile::write_stub(manifest, &text)?;
-    stage_named_bios(manifest, &out)?;
+    let wrote = tk.write_stub(manifest, &text)?;
+    stage_named_bios(tk, manifest, &out)?;
     ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
         " {title} ({} bytes, {}, {} mapper), into {}{}, {}",
         rom.len(),
@@ -221,7 +233,7 @@ impl Bios {
 
     /// The `bios` section of the program's `--relift-info` document.
     fn info(&self) -> serde_json::Value {
-        let sha256 = relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(&self.bytes));
+        let sha256 = relift_stage::hex(&relift_stage::sha256(&self.bytes));
         match &self.origin {
             BiosOrigin::Default(image) => serde_json::json!({
                 "origin": "default",
@@ -240,7 +252,7 @@ impl Bios {
 
 /// The SHA-256 of `bytes` in hex.
 fn sha_hex(bytes: &[u8]) -> String {
-    relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(bytes))
+    relift_stage::hex(&relift_stage::sha256(bytes))
 }
 
 /// The import directory the project's `relift.toml` names.
@@ -352,8 +364,8 @@ fn record_bios_sha(manifest: &Path, sha: &str) -> Result<(), BoxError> {
 /// At import: a ColecoVision project whose `relift.toml` already names a
 /// `game.bios` has the image copied into the import directory and its
 /// SHA-256 pinned, as the build would.
-fn stage_named_bios(manifest: &Path, dir: &Path) -> Result<(), BoxError> {
-    let Ok(table) = crate::projectfile::merged(manifest) else {
+fn stage_named_bios(tk: &dyn Toolkit, manifest: &Path, dir: &Path) -> Result<(), BoxError> {
+    let Ok(table) = tk.merged(manifest) else {
         return Ok(());
     };
     let Some(g) = table.get("game") else {
@@ -374,21 +386,17 @@ fn stage_named_bios(manifest: &Path, dir: &Path) -> Result<(), BoxError> {
     Ok(())
 }
 
-pub(crate) fn check_original() -> Result<(), BoxError> {
-    project().map(drop)
-}
-
-fn project() -> Result<Project, BoxError> {
-    let t = crate::cartridge::manifest()?;
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
     let g = t.get("game").ok_or("relift.toml has no [game]")?;
     let s = |k: &str| g.get(k).and_then(|v| v.as_str()).map(String::from);
-    let mut input = crate::cartridge::Input::read(g, ROM_FILE, None)?;
+    let mut input = tk.cartridge(g, ROM_FILE, None)?;
     if input.selected {
         let ext = input.source.extension().and_then(|e| e.to_str());
         let cart = Cartridge::parse(&input.bytes, ext).map_err(|e| format!("game.rom: {e}"))?;
         input.bytes.drain(..cart.layout.rom_start());
     }
-    input.verify(&input.bytes)?;
+    tk.verify(&input, &input.bytes)?;
     let rom = input.bytes;
     let console = match s("console").as_deref() {
         Some("gg") => Console::Gg,
@@ -529,29 +537,23 @@ fn code(p: &Project) -> Result<relift_sms::code::Code, BoxError> {
 }
 
 /// `relift build` of the project in the working directory, for this host
-/// or for `target`; a `release` build for this host takes the release
-/// compiler.
+/// or the toolkit's cross target; a `release` build for this host takes the
+/// release compiler.
 ///
 /// # Errors
 ///
 /// No import, no code, a target whose tools are missing, or a failed
 /// compile or link.
-pub fn build(
-    settings: &Settings,
-    release: bool,
-    target: Option<cross::Target>,
-    ui: &mut Ui,
-) -> Result<Built, BoxError> {
-    let p = project()?;
+pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
+    let p = project(tk)?;
     if let Some(sha) = p.bios.as_ref().and_then(|b| b.record.as_deref()) {
-        record_bios_sha(Path::new(crate::projectfile::FILE), sha)?;
+        record_bios_sha(Path::new("relift.toml"), sha)?;
     }
-    let (name, host_out) = crate::build::project_out(settings)?;
-    let cross = target
-        .map(|t| cross::Build::prepare(settings, t, &name, 0))
-        .transpose()?;
-    let out = match &cross {
-        Some(c) => host_out.with_file_name(c.name()),
+    let (name, host_out) = tk.project_out()?;
+    tk.prepare_cross(&name, 0)?;
+    let cross = tk.cross_name();
+    let out = match cross {
+        Some(c) => host_out.with_file_name(c),
         None => host_out,
     };
     let cdir = out.join("c");
@@ -560,15 +562,15 @@ pub fn build(
         "relift build: {name} ({}, {} KiB, {})",
         p.title,
         p.rom.len() / 1024,
-        cross.as_ref().map_or_else(
+        cross.map_or_else(
             || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-            |c| c.name().to_string()
+            str::to_string
         )
     ));
     let row = ui.row("rom");
     ui.begin(row, "lift");
     let code = code(&p)?;
-    let mods = crate::mods::guest::read_project(crate::mods::cpus::Z80, &["rom"])?;
+    let mods = tk.hook_mods(HookCpu::Z80, &["rom"])?;
     let hook_src = |unit, entry, insts: &[(u64, bool)]| {
         mods.hooks_of(entry, insts, &|module, off| {
             let relift_sms::frontend::UnitTag::Rom { bank, slot } = unit else {
@@ -589,7 +591,7 @@ pub fn build(
             },
         },
         &code,
-        relift_switch_formats::sha256(&p.rom),
+        relift_stage::sha256(&p.rom),
         (!mods.is_empty()).then_some(&hook_src as program::Hooks<'_>),
     );
     mods.check_placed()?;
@@ -627,9 +629,7 @@ pub fn build(
             lifted.unlifted.len()
         )),
     );
-    let entry = cross
-        .as_ref()
-        .map_or(program::Entry::Main, cross::Build::entry);
+    let entry = tk.entry();
     let prog_desc = program::Program {
         title: &p.title,
         console: p.console,
@@ -668,49 +668,28 @@ pub fn build(
         Console::Ms | Console::GgMs => "sms",
     };
     let ports = relift_input::native_ports(platform)?;
-    let mut game_settings = crate::game_settings::read(Path::new("relift.toml"))?;
+    let mut game_settings = tk.game_settings()?;
     game_settings.extend(mods.settings());
     mods.check_settings(&game_settings)?;
     prog.extend(mods.write_program_units(&cdir, &[("rom".into(), 0)], false)?);
-    let mut doc = crate::info::sms_document(&p.title, platform, game_settings.clone(), &ports);
+    let mut doc = tk.document(&p.title, platform, game_settings.clone(), &ports);
     doc.mods.bundled = mods.bundled_keys();
     if let Some(bios) = &p.bios {
         doc.other.insert("bios".into(), bios.info());
     }
-    let defaults =
-        crate::game_settings::take_defaults(Path::new("relift.toml"), &mut doc.settings.runtime)?;
-    crate::kind::stamp(&mut doc)?;
-    crate::cpu::stamp(&mut doc, settings, cross.is_none())?;
-    let info_c = cdir.join(crate::info::C_FILE);
-    relift_cache::write_if_changed(&info_c, crate::info::c_file(&doc).as_bytes())?;
-    prog.push(info_c);
+    let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
     let label = doc.identity.title(&[]).unwrap_or(&p.title).to_string();
-    prog.extend(crate::winres::write(
-        &cdir,
-        &label,
-        doc.identity.icon.as_ref(),
-    )?);
+    prog.extend(tk.winres(&cdir, &label, doc.identity.icon.as_ref())?);
     let settings_c = cdir.join("game_settings.c");
     relift_cache::write_if_changed(
         &settings_c,
-        (crate::game_settings::generate_c(&game_settings)
-            + &crate::game_settings::defaults_c(&defaults))
-            .as_bytes(),
+        tk.settings_c(&game_settings, &defaults).as_bytes(),
     )?;
     prog.push(settings_c);
-    let screenfx_llvm = compile_layers(
-        settings,
-        &out,
-        &cdir,
-        (&files, &prog),
-        (&SMS_LAYERS, &[]),
-        (release, cross.as_ref()),
-        ui,
-    )?;
-    let exe = match &cross {
-        Some(c) => out.join(c.program(&crate::progname::stem())),
-        None => out.join(crate::progname::program()),
-    };
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &SMS_LAYERS, release, ui)?;
+    let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} units, {} instructions not lifted, {} in all",
         lifted.units.len(),
@@ -725,7 +704,6 @@ pub fn build(
         exe,
         source: PathBuf::new(),
         title: label,
-        cross,
         screenfx_llvm,
     })
 }
@@ -735,8 +713,8 @@ pub fn build(
 /// # Errors
 ///
 /// As [`build`], or the program cannot start.
-pub fn run(settings: &Settings, ui: &mut Ui) -> Result<i32, BoxError> {
-    let built = build(settings, false, None, ui)?;
+pub fn run(tk: &mut dyn Toolkit, ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, false, ui)?;
     let status = relift_proc::command(&built.exe).status()?;
     Ok(status.code().unwrap_or(128))
 }
@@ -748,7 +726,7 @@ mod tests {
     use relift_sms_formats::bios::{CBIOS_MSX1, COLECOJAM};
 
     fn hex(bytes: &[u8]) -> String {
-        relift_nds_formats::checksum::hex(&relift_switch_formats::sha256(bytes))
+        relift_stage::hex(&relift_stage::sha256(bytes))
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {

@@ -193,6 +193,7 @@ guests/saturn/tools	-		command line tool over the disc formats crate
 guests/sms/analyze	-		function discovery tool for lifting, no platform part
 guests/sms/formats	sms	Cartridge and mappers	
 guests/sms/guest	sms	Z80 opcodes	
+guests/sms/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/sms/tools	-		command line tool over the formats and analysis crates
 guests/switch/fonts	-		open fallback fonts: data, not a platform part with a spec list
 guests/switch/formats	-		Switch formats reader: the Switch reference lists services, calls, shader forms and input only

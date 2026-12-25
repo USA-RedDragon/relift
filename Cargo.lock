@@ -1884,8 +1884,8 @@ dependencies = [
  "relift-ps3-formats",
  "relift-rtcode",
  "relift-sms",
- "relift-sms-analyze",
  "relift-sms-formats",
+ "relift-sms-stage",
  "relift-stage",
  "relift-switch",
  "relift-switch-fonts",
@@ -3708,6 +3708,23 @@ dependencies = [
 [[package]]
 name = "relift-sms-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-sms-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-proc",
+ "relift-progress",
+ "relift-sms",
+ "relift-sms-analyze",
+ "relift-sms-formats",
+ "relift-stage",
+ "serde_json",
+ "toml",
+]
 
 [[package]]
 name = "relift-sms-tools"

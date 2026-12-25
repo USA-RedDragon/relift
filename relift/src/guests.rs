@@ -351,30 +351,7 @@ pub const GUESTS: &[Guest] = &[
         },
     },
     Guest::stage(&relift_gba_stage::STAGE),
-    Guest {
-        key: "sms",
-        label: "Master System",
-        input: "a cartridge ROM",
-        dev_build: true,
-        package: Package::Always,
-        sysroot: false,
-        report_root: None,
-        root_module: None,
-        rom_patches: None,
-        ops: Ops::Cli {
-            is_input: crate::sms::is_rom,
-            import: |s, p, _, ui| crate::sms::import(s, p, ui),
-            build: |s, mods, release, target, ui| {
-                if !mods.is_empty() {
-                    return Err("mods are not supported for Sega 8-bit ROMs yet".into());
-                }
-                crate::sms::build(s, release, target, ui)
-            },
-            run: |s, _, ui| crate::sms::run(s, ui),
-            check_original: Some(|_| crate::sms::check_original()),
-            build_wasi: None,
-        },
-    },
+    Guest::stage(&relift_sms_stage::STAGE),
     Guest::stage(&relift_ngp_stage::STAGE),
     Guest {
         key: "linux",
