@@ -1002,6 +1002,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case I386_nice: id = NR_nice; break;
     case I386_waitid: id = NR_waitid; break;
     case I386_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case I386_unshare: id = NR_unshare; break;
+    case I386_setns: id = NR_setns; break;
+    case I386_kcmp: id = NR_kcmp; break;
+    case I386_bpf: id = NR_bpf; break;
     case I386_sethostname: id = NR_sethostname; break;
     case I386_setdomainname: id = NR_setdomainname; break;
     case I386_vhangup: id = NR_vhangup; break;

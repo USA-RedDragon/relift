@@ -40,6 +40,10 @@ enum rl_linux_nr_proc {
     /** @brief nice(2) of i386: no asm-generic number, relift's own id. */
     NR_nice = 1001,
     NR_iopl = 1002,
+    NR_unshare = 97,
+    NR_setns = 268,
+    NR_kcmp = 272,
+    NR_bpf = 280,
     NR_ioperm = 1003,
     NR_sethostname = 161,
     NR_setdomainname = 162,
@@ -72,6 +76,10 @@ enum rl_x64_nr_proc {
     X64_capset = 126,
     X64_getpriority = 140,
     X64_setpriority = 141,
+    X64_unshare = 272,
+    X64_setns = 308,
+    X64_kcmp = 312,
+    X64_bpf = 321,
     X64_sethostname = 170,
     X64_setdomainname = 171,
     X64_vhangup = 153,
@@ -133,6 +141,10 @@ enum rl_i386_nr_proc {
     I386_getresgid32 = 211,
     I386_setuid32 = 213,
     I386_setgid32 = 214,
+    I386_unshare = 310,
+    I386_setns = 346,
+    I386_kcmp = 349,
+    I386_bpf = 357,
     I386_sethostname = 74,
     I386_setdomainname = 121,
     I386_vhangup = 111,
@@ -246,6 +258,8 @@ void lx_sched_start(struct lx_thread *t, lx_px *px);
 struct rl_ctx;
 typedef int64_t lx_px_fn(struct rl_ctx *c, uint8_t *mem, const uint64_t a[6]);
 lx_px_fn *lx_sched_call(uint32_t nr);
+/** @brief The handlers of sys_ns.c by id (unshare, setns, kcmp, bpf), or NULL. */
+lx_px_fn *lx_ns_call(uint32_t nr);
 /** @brief The handlers of sys_clone.c by id (clone3), or NULL. */
 lx_px_fn *lx_clone_px_call(uint32_t nr);
 /** @brief clone(2): the thread or fork lx_sys_clone makes, and with CLONE_PIDFD the child's pidfd written where the parent's tid would go. */

@@ -900,6 +900,10 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
     case X64_setpriority: id = NR_setpriority; break;
     case X64_waitid: id = NR_waitid; break;
     case X64_rt_sigqueueinfo: id = NR_rt_sigqueueinfo; break;
+    case X64_unshare: id = NR_unshare; break;
+    case X64_setns: id = NR_setns; break;
+    case X64_kcmp: id = NR_kcmp; break;
+    case X64_bpf: id = NR_bpf; break;
     case X64_sethostname: id = NR_sethostname; break;
     case X64_setdomainname: id = NR_setdomainname; break;
     case X64_vhangup: id = NR_vhangup; break;

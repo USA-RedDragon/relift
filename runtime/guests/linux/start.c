@@ -326,6 +326,8 @@ int64_t lx_dispatch(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6])
     if (!f)
         f = lx_clone_px_call(nr);
     if (!f)
+        f = lx_ns_call(nr);
+    if (!f)
         f = lx_proc_call(nr);
     if (!f)
         f = lx_signal_call(nr);
