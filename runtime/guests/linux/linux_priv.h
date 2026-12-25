@@ -63,6 +63,8 @@ typedef struct lx_fd {
 #define LX_RECORDS_INOTIFY 2
 /** @brief It is a signalfd: reads give struct signalfd_siginfo records (sys_signalfd.c). */
 #define LX_RECORDS_SIGNALFD 3
+/** @brief It is a pidfd (sys_pidfd.c): read and write are EINVAL. */
+#define LX_RECORDS_PIDFD 4
 
 /** @brief One signal's disposition. */
 typedef struct lx_sigaction {
@@ -450,6 +452,11 @@ lx_thread *lx_signal_find_thread(int32_t tid);
 void lx_signal_fork_child(void);
 /** @brief Sets the signals' initial state. */
 void lx_signal_init(void);
+
+/** @brief The pid (or, for a PIDFD_THREAD one, the tid) that pidfd guest_fd refers to, or -EBADF when guest_fd is not open or is not a pidfd. */
+int32_t lx_pidfd_pid(int guest_fd);
+/** @brief Whether pidfd guest_fd was opened with PIDFD_THREAD; false for any other descriptor. */
+bool lx_pidfd_is_thread(int guest_fd);
 
 /** @brief Logs how many instructions ran in the cold copy when RELIFT_STATS=1. */
 void lx_report_cold(void);

@@ -438,7 +438,9 @@ lx_sys_fn *lx_fsx_call(uint32_t nr)
     case NR_io_pgetevents:
     case NR_ioprio_get:
     case NR_ioprio_set:
-    case NR_signalfd4: return lx_sys_fs_call(nr);
+    case NR_signalfd4:
+    case NR_pidfd_open:
+    case NR_pidfd_getfd: return lx_sys_fs_call(nr);
     default: return NULL;
     }
     /* coverage:end */

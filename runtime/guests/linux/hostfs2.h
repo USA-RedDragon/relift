@@ -81,4 +81,11 @@ bool hio_is_eventfd(int fd);
  */
 int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v);
 
+/**
+ * @brief A host descriptor that becomes readable when host process pid
+ * ends, or with pid -1 one that never does: the descriptor, or -ESRCH when
+ * no such process exists (a reaped one included).
+ */
+int64_t hio_pidfd_open(int32_t pid);
+
 #endif

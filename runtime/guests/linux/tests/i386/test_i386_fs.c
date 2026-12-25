@@ -481,3 +481,16 @@ TEST(i386_signalfd_takes_a_32_bit_mask_layout_and_dirfd)
     memcpy(&signo, at(M + 0x100), 4);
     CHECK_EQ(signo, 10);
 }
+
+TEST(i386_pidfd_open_and_getfd_reach_the_shared_handlers)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t me = S0(c, I386_getpid);
+    int64_t pf = S2(c, I386_pidfd_open, me, 0);
+    CHECK(pf >= 3);
+    CHECK_EQ(lx_pidfd_pid((int)pf), me);
+    CHECK_EQ(S2(c, I386_pidfd_open, 0xffffffffu, 0), -L_EINVAL);
+    CHECK(S3(c, I386_pidfd_getfd, pf, 1, 0) >= 3);
+}

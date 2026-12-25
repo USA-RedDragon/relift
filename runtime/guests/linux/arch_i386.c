@@ -1262,6 +1262,8 @@ int64_t lx_arch_syscall(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[6
         id = NR_signalfd4;
         b[0] = sx(a[0]);
         break;
+    case I386_pidfd_open: id = NR_pidfd_open; break;
+    case I386_pidfd_getfd: id = NR_pidfd_getfd; break;
     case I386_eventfd:
         id = NR_eventfd2;
         b[1] = 0;

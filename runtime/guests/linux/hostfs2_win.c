@@ -333,4 +333,14 @@ int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
     return -L_ENOSYS;
 }
 
+/** @brief A Windows host runs only the guest's own process (no fork), so any other pid is ESRCH; the process's own pidfd is a pipe's read end, which stays unreadable while the process lives. */
+int64_t hio_pidfd_open(int32_t pid)
+{
+    if (pid >= 0 && pid != (int32_t)hio_pid())
+        return -L_ESRCH;
+    int fds[2];
+    int64_t rc = hio_pipe(fds);
+    return rc < 0 ? rc : fds[0];
+}
+
 #endif

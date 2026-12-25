@@ -17,6 +17,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,6 +34,7 @@
 #include <sys/sysmacros.h>
 #endif
 #if defined(__APPLE__)
+#include <sys/event.h>
 #include <sys/mount.h>
 #include <sys/param.h>
 #endif
@@ -165,7 +167,7 @@ int64_t hio_rw2(int fd, bool write, const hio_iov *v, int n, int64_t off, uint32
         iv[i].iov_base = v[i].base;
         iv[i].iov_len = v[i].len;
     }
-    ssize_t r = write ? pwritev2(fd, iv, n, (off_t)off, (int)flags) : preadv2(fd, iv, n, (off_t)off, (int)flags);
+    long r = syscall(write ? SYS_pwritev2 : SYS_preadv2, fd, iv, n, (long)off, 0L, (int)flags);
     return r < 0 ? fail() : r;
 }
 
@@ -184,6 +186,25 @@ int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
 {
     long r = set ? syscall(SYS_ioprio_set, which, who, v) : syscall(SYS_ioprio_get, which, who);
     return r < 0 ? fail() : r;
+}
+
+int64_t hio_pidfd_open(int32_t pid)
+{
+    if (pid >= 0) {
+        long r = syscall(SYS_pidfd_open, pid, 0);
+        if (r >= 0) {
+            fcntl((int)r, F_SETFD, FD_CLOEXEC);
+            return r;
+        }
+        if (errno != ENOSYS)
+            return fail();
+        if (kill((pid_t)pid, 0) < 0 && errno == ESRCH)
+            return -L_ESRCH;
+    }
+    int fds[2];
+    if (pipe2(fds, O_CLOEXEC) < 0)
+        return fail();
+    return fds[0];
 }
 
 int64_t hio_tee(int in, int out, int in_writer, uint64_t len, uint32_t flags)
@@ -443,6 +464,45 @@ int64_t hio_ioprio(bool set, int which, int32_t who, uint32_t v)
     (void)who;
     (void)v;
     return -L_ENOSYS;
+}
+
+/**
+ * @brief Without host pidfds: a kqueue that reports the process's exit on
+ * Apple hosts. A process that has ended but is not reaped yet (a zombie:
+ * kill still finds it, kqueue does not) gets a pipe whose write end is
+ * closed, which reads as ready at once, as its pidfd would.
+ */
+int64_t hio_pidfd_open(int32_t pid)
+{
+    if (pid >= 0 && kill((pid_t)pid, 0) < 0 && errno == ESRCH)
+        return -L_ESRCH;
+    bool ended = false;
+#if defined(__APPLE__)
+    if (pid >= 0) {
+        int kq = kqueue();
+        if (kq < 0)
+            return fail();
+        struct kevent ev;
+        EV_SET(&ev, (uintptr_t)pid, EVFILT_PROC, EV_ADD | EV_ONESHOT, NOTE_EXIT, 0, NULL);
+        if (kevent(kq, &ev, 1, NULL, 0, NULL) == 0) {
+            fcntl(kq, F_SETFD, FD_CLOEXEC);
+            return kq;
+        }
+        int64_t rc = fail();
+        close(kq);
+        if (rc != -L_ESRCH)
+            return rc;
+        ended = true;
+    }
+#endif
+    int fds[2];
+    if (pipe(fds) < 0)
+        return fail();
+    fcntl(fds[0], F_SETFD, FD_CLOEXEC);
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC);
+    if (ended)
+        close(fds[1]);
+    return fds[0];
 }
 
 int64_t hio_fd_path(int fd, char *buf, size_t cap)

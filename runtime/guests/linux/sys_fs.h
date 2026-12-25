@@ -24,6 +24,8 @@ enum rl_linux_nr_fs {
     NR_faccessat2 = 439,
     NR_setfsuid = 151,
     NR_preadv = 69,
+    NR_pidfd_open = 434,
+    NR_pidfd_getfd = 438,
     NR_signalfd4 = 74,
     NR_io_setup = 0,
     NR_io_destroy = 1,
@@ -58,6 +60,8 @@ enum rl_x64_nr_fs {
     X64_faccessat2 = 439,
     X64_select = 23,
     X64_preadv = 295,
+    X64_pidfd_open = 434,
+    X64_pidfd_getfd = 438,
     X64_signalfd = 282,
     X64_signalfd4 = 289,
     X64_io_setup = 206,
@@ -131,6 +135,8 @@ enum rl_i386_nr_fs {
     I386_faccessat2 = 439,
     I386_oldstat = 18,
     I386_preadv = 333,
+    I386_pidfd_open = 434,
+    I386_pidfd_getfd = 438,
     I386_signalfd = 321,
     I386_signalfd4 = 327,
     I386_io_setup = 245,
@@ -251,6 +257,18 @@ void lx_pipe_made(int r, int w);
  * delivered before -EINTR returns, as rt_sigsuspend does it.
  */
 int64_t lx_epoll_wait_masked(rl_ctx *c, uint8_t *mem, const uint64_t a[6], int64_t timeout);
+
+/** @brief The handler of pidfd_open or pidfd_getfd (sys_pidfd.c) by its neutral id, or NULL. */
+lx_sys_fn *lx_sys_pidfd_call(uint32_t nr);
+
+/** @brief Host descriptor to of a guest descriptor duplicated from pidfd host descriptor from refers to the same process. */
+void lx_pidfd_dup(int from, int to);
+
+/** @brief Duplicates guest descriptor fd to the lowest free one with close-on-exec set, keeping its kind, as pidfd_getfd installs it; callable from a handler lx_io_call runs: the new descriptor or -errno. */
+int64_t lx_dup_cloexec(int fd);
+
+/** @brief Forgets pidfd host descriptor h before it closes. */
+void lx_pidfd_drop(int h);
 
 /** @brief The handler of signalfd4 (sys_signalfd.c) by its neutral id, or NULL. */
 lx_sys_fn *lx_sys_signalfd_call(uint32_t nr);

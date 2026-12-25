@@ -10,6 +10,7 @@
 #include "linux_priv.h"
 #include "runner.h"
 #include "sys_fs.h"
+#include "sys_proc.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -955,5 +956,73 @@ TEST(signalfd_reads_pending_signals_as_signalfd_siginfo)
     int64_t k = S4(c, NR_signalfd4, (uint64_t)-1, M + 0x10, 8, L_O_NONBLOCK);
     CHECK(k >= 0);
     CHECK_EQ(sys(c, NR_read, k, B, 128, 0, 0), -L_EAGAIN);
+}
+TEST(pidfd_open_and_pidfd_getfd_follow_the_kernel)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t me = S0(c, NR_getpid);
+    int64_t pf = S2(c, NR_pidfd_open, me, 0);
+    CHECK(pf >= 3);
+    CHECK_EQ(lx_pidfd_pid((int)pf), me);
+    CHECK(!lx_pidfd_is_thread((int)pf));
+    CHECK_EQ(S4(c, NR_fcntl, pf, L_F_GETFD, 0, 0), 1);
+    CHECK_EQ(S2(c, NR_pidfd_open, me, 1), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_pidfd_open, (uint64_t)-1, 0), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_pidfd_open, 0, 0), -L_EINVAL);
+    CHECK_EQ(S2(c, NR_pidfd_open, 999999, 0), -L_ESRCH);
+    int64_t nb = S2(c, NR_pidfd_open, me, L_O_NONBLOCK);
+    CHECK(nb >= 3);
+    CHECK(S4(c, NR_fcntl, nb, L_F_GETFL, 0, 0) & L_O_NONBLOCK);
+    CHECK_EQ(sys(c, NR_read, pf, M, 4, 0, 0), -L_EINVAL);
+    CHECK_EQ(sys(c, NR_write, pf, M, 4, 0, 0), -L_EINVAL);
+    int32_t pfd[2] = { (int32_t)pf, 1 };
+    memcpy(at(M + 0x40), pfd, 8);
+    int64_t zero[2] = { 0, 0 };
+    memcpy(at(M + 0x60), zero, 16);
+    CHECK_EQ(S4(c, NR_ppoll, M + 0x40, 1, M + 0x60, 0), 0);
+    int64_t dn = gopen(c, "/dev/null", L_O_RDONLY);
+    int64_t g = S4(c, NR_pidfd_getfd, pf, dn, 0, 0);
+    CHECK(g >= 3);
+    CHECK_EQ(S4(c, NR_fcntl, g, L_F_GETFD, 0, 0), 1);
+    CHECK_EQ(S4(c, NR_pidfd_getfd, pf, dn, 1, 0), -L_EINVAL);
+    CHECK_EQ(S4(c, NR_pidfd_getfd, pf, 999, 0, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_pidfd_getfd, dn, dn, 0, 0), -L_EBADF);
+    CHECK_EQ(S4(c, NR_pidfd_getfd, 998, dn, 0, 0), -L_EBADF);
+    CHECK_EQ(lx_pidfd_pid((int)dn), -L_EBADF);
+    CHECK_EQ(lx_pidfd_pid(998), -L_EBADF);
+    uint32_t fl = 7;
+    CHECK(lx_pidfd_lookup != NULL);
+    CHECK_EQ(lx_pidfd_lookup((int)pf, &fl), me);
+    CHECK_EQ(fl, 0);
+    CHECK_EQ(lx_pidfd_lookup((int)dn, &fl), -L_EBADF);
+    CHECK_EQ(S4(c, NR_pidfd_send_signal, pf, 0, 0, 0), 0);
+    CHECK_EQ(S4(c, NR_pidfd_send_signal, dn, 0, 0, 0), -L_EBADF);
+    int64_t pd = S1(c, NR_dup, pf);
+    CHECK(pd >= 3);
+    CHECK_EQ(lx_pidfd_pid((int)pd), me);
+    CHECK_EQ(S1(c, NR_close, pf), 0);
+    CHECK_EQ(lx_pidfd_pid((int)pd), me);
+    CHECK_EQ(S4(c, NR_dup3, pd, 50, 0, 0), 50);
+    CHECK_EQ(lx_pidfd_pid(50), me);
+#if !defined(_WIN32)
+    int64_t child = sys(c, NR_clone, 17, 0, 0, 0, 0);
+    if (child == 0)
+        _exit(3);
+    CHECK(child > 0);
+    int64_t cf = S2(c, NR_pidfd_open, child, 0);
+    CHECK(cf >= 3);
+    CHECK_EQ(lx_pidfd_pid((int)cf), child);
+    pfd[0] = (int32_t)cf;
+    memcpy(at(M + 0x40), pfd, 8);
+    int64_t two[2] = { 2, 0 };
+    memcpy(at(M + 0x60), two, 16);
+    CHECK_EQ(S4(c, NR_ppoll, M + 0x40, 1, M + 0x60, 0), 1);
+    CHECK_EQ(S4(c, NR_pidfd_getfd, cf, 0, 0, 0), -L_ESRCH);
+    CHECK(S2(c, NR_pidfd_open, child, 0) >= 3);
+    CHECK_EQ(sys(c, NR_wait4, child, 0, 0, 0, 0), child);
+    CHECK_EQ(S2(c, NR_pidfd_open, child, 0), -L_ESRCH);
+#endif
 }
 #endif
