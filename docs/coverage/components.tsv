@@ -73,6 +73,7 @@ cpus/spu	ps3	CPU: SPU and PPU
 cpus/spu	ps3	Cell SPU instructions	
 cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 cpus/v810	vb	V810 instructions	
+cpus/v810	vb	CPU: V810 timing	
 cpus/x86	linux	x86 opcodes	
 cpus/x86	macos	x86-64 opcodes	
 cpus/x86	windows	x86-64 opcodes	
@@ -389,6 +390,7 @@ runtime/cpus/spc700	-		the SPC700 per-CPU runtime layer (context, RESET entry, S
 runtime/cpus/spu	ps3	Cell SPU instructions	
 runtime/cpus/tlcs900h	ngp	TLCS-900/H opcodes	
 runtime/cpus/v810	vb	V810 instructions	
+runtime/cpus/v810	vb	CPU: V810 timing	
 runtime/cpus/w65c816	-		the 65C816 per-CPU runtime layer (context, interrupt entries per mode, WAI and STP, miss reports), not yet used by a guest; it moves to the SNES guest's CPU areas when it lands
 runtime/cpus/wasm	wasm	WASI calls	
 runtime/cpus/wasm	wasm	WebAssembly operators	
