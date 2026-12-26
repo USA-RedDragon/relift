@@ -1,4 +1,4 @@
-# Opcodes without a template: 1689 of 1762 generate.
+# Opcodes without a template: 1690 of 1762 generate.
 Op6C: signature mismatch zeros []
 Op6D: signature mismatch zeros []
 Op6E: signature mismatch zeros []
@@ -67,7 +67,6 @@ OpV0f38DC: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to som
 OpV0f38DD: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
 OpV0f38DE: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
 OpV0f38DF: AES rounds: the model's bit-by-bit S-box and MixColumns unroll to some 60,000 lines (a runtime intrinsic's work)
-OpV0f3a1D: signature mismatch zeros []
 OpV0f3a44: signature mismatch zero_extend [Bits]
 OpV0f3aCE: VGF2P8AFFINEQB: the affine transform unrolls past LLVM's scope depth (a runtime intrinsic's work)
 OpV0f3aCF: GF2P8AFFINEINVQB: the field inverse unrolls past any useful template size

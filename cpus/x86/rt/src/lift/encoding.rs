@@ -2963,6 +2963,8 @@ pub enum Encoding {
     OpV0f3a1B,
     /// `OpV0f3a1C`.
     OpV0f3a1C,
+    /// `OpV0f3a1D`.
+    OpV0f3a1D,
     /// `OpV0f3a1E`.
     OpV0f3a1E,
     /// `OpV0f3a1F`.

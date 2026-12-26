@@ -1137,6 +1137,11 @@ fn cut(g: &mut Gen<'_, X86>, name: &str, a: &[V]) -> R<Option<V>> {
             g.effect(format!("st.load_seg(b, {s}, {x}, {gd});"));
             V::Unit
         }
+        "relift_sse_guard" => {
+            g.used_cut.insert("STATE");
+            g.effect("st.fp_units |= 1;");
+            V::Unit
+        }
         "__stmxcsr" => {
             g.used_cut.insert("STATE");
             g.dy(K::Bits(32), "st.get(b, regs::MXCSR)")

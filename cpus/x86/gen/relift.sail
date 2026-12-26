@@ -429,6 +429,46 @@ val relift_unmeasured_approx : unit -> unit
 function __f32_rcp(a) = { relift_unmeasured_approx(); a }
 function __f32_rsqrt(a) = { relift_unmeasured_approx(); a }
 
+val relift_sse_guard : unit -> unit
+
+val relift_cvtps2ph_lane : (dword, bits(2), bit) -> bits(22)
+function relift_cvtps2ph_lane(input, rc, daz) = {
+  let sign = input[31];
+  let denormal = is_zero(input[30..23]) & is_nonzero(input[22..0]);
+  let src : dword = blend(input, input[31..31] @ zeros(31), denormal & daz);
+  let magnitude = src[30..0];
+  let finite = ~(is_eq(src[30..23], 0xFF));
+  let nan = ~(finite) & is_nonzero(src[22..0]);
+  let invalid = nan & ~(src[22]);
+  let half = fp32_to_fp16(src, rc) | (zeros(6) @ nan @ zeros(9));
+  let inexact = finite & ~(is_eq(src, fp16_to_fp32(half)));
+  let away = (is_eq(rc, 0b10) & ~(sign)) | (is_eq(rc, 0b01) & sign);
+  let nearest = is_eq(rc, 0b00);
+  let min_normal = 0x38800000[30..0];
+  let below_tie = 0x387FF000[30..0];
+  let below_ulp = 0x387FE000[30..0];
+  let tiny = is_lt_u(magnitude, min_normal)
+             & ~((nearest & ~(is_lt_u(magnitude, below_tie))) | (away & is_gt_u(magnitude, below_ulp)));
+  let underflow = tiny & inexact;
+  let overflow = finite & (is_gt_u(src[30..23], 0x8E) | is_eq(half[14..0], 0b111110000000000));
+  inexact @ underflow @ overflow @ bitzero @ (denormal & ~(daz)) @ invalid @ half
+}
+
+val relift_cvtps2ph4 : (xmmword, bits(2), bit) -> bits(70)
+function relift_cvtps2ph4(src, rc, daz) = {
+  var out : qword = zeros();
+  var flags : bits(6) = zeros();
+  foreach (i from 0 to 3) {
+    let lane = relift_cvtps2ph_lane(velem(32, src, i), rc, daz);
+    let lo = 16 * i;
+    out[(lo + 15)..lo] = lane[15..0];
+    flags = flags | lane[21..16];
+  };
+  flags @ out
+}
+
+$relift patch dispatch_vex_0f3a let rc : bits(2) = if imm[2] == 0b0 then imm[1..0] else __stmxcsr()[14..13];\n    let vl = vex_vl(pfx);\n    let res = avx_vcvtps2ph(read_simd(vl, src), rc);\n    match dest {\n      XRM_reg(xi) => write_simd(128, xi, zero_extend(res)),\n      XRM_mem(m)  => write_mem(m, res),\n    } ==> relift_sse_guard();\n    let mxcsr = __stmxcsr();\n    let rc : bits(2) = if imm[2] == bitzero then imm[1..0] else mxcsr[14..13];\n    if pfx.vex_l then {\n      let data : ymmword = read_simd(256, src);\n      let low = relift_cvtps2ph4(data[127..0], rc, mxcsr[6]);\n      let high = relift_cvtps2ph4(data[255..128], rc, mxcsr[6]);\n      let res : xmmword = high[63..0] @ low[63..0];\n      match dest { XRM_reg(xi) => write_simd(128, xi, res), XRM_mem(m) => write_mem(128, m, res) };\n      __ldmxcsr(mxcsr | zero_extend(low[69..64] | high[69..64]))\n    } else {\n      let data : xmmword = read_simd(128, src);\n      let low = relift_cvtps2ph4(data, rc, mxcsr[6]);\n      let res : qword = low[63..0];\n      match dest { XRM_reg(xi) => write_simd(128, xi, 0x0000000000000000 @ res), XRM_mem(m) => write_mem(64, m, res) };\n      __ldmxcsr(mxcsr | zero_extend(low[69..64]))\n    }
+
 // DPPS and DPPD multiply only the lanes imm8 bits 7:4 select (the others
 // are +0.0, SDM Vol.2A DPPS Operation), so a lane left out raises no
 // exception flag; the model multiplies every lane and masks after.

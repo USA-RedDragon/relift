@@ -1483,6 +1483,7 @@ pub(super) fn template(map: u8, code: u8) -> Option<super::GenFn> {
         (7, 0x1a) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1A,
         (7, 0x1b) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1B,
         (7, 0x1c) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1C,
+        (7, 0x1d) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1D,
         (7, 0x1e) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1E,
         (7, 0x1f) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a1F,
         (7, 0x20) => relift_cpu_x86_t32_v0f3a_0::OpV0f3a20,

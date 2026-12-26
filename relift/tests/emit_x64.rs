@@ -409,3 +409,207 @@ int main(void)
     return 0;
 }
 "#;
+
+#[test]
+fn zen2_f16c_c_matches_the_interpreter_and_hardware() {
+    use relift_cpu_x86::lift::EIP;
+    use relift_cpu_x86::regs64 as regs;
+    use relift_ir::interp::{Error, FlatMemory, Intrinsics, State, run};
+    use std::process::Stdio;
+
+    struct Eip;
+    impl Intrinsics for Eip {
+        fn call(&mut self, name: &'static str, _: &[u128]) -> Result<u128, Error> {
+            if name == EIP {
+                Ok(0)
+            } else {
+                Err(Error::UnknownIntrinsic(name))
+            }
+        }
+    }
+
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let imms = [0, 1, 2, 3, 4, 0xfd];
+    let mut cases = Vec::new();
+    let mut input = String::new();
+    let mut expected = String::new();
+    let values = [
+        [
+            0,
+            0x8000_0000,
+            0x3f80_0000,
+            0x3f80_1000,
+            0x3f80_3000,
+            0xbf80_1000,
+            0x7f80_0000,
+            0xff80_0000,
+        ],
+        [
+            1,
+            0x8000_0001,
+            0x007f_ffff,
+            0x0080_0000,
+            0x32ff_ffff,
+            0x3300_0000,
+            0x3300_0001,
+            0x3380_0000,
+        ],
+        [
+            0x387f_dfff,
+            0x387f_e000,
+            0x387f_e001,
+            0x387f_efff,
+            0x387f_f000,
+            0x387f_ffff,
+            0xb87f_e001,
+            0xb87f_f000,
+        ],
+        [
+            0x477f_e000,
+            0x477f_e001,
+            0x477f_efff,
+            0x477f_f000,
+            0x4780_0000,
+            0xc77f_e001,
+            0xc77f_f000,
+            0xc780_0000,
+        ],
+        [
+            0x7f80_0001,
+            0x7fbf_ffff,
+            0x7fc0_0000,
+            0x7fff_ffff,
+            0xff80_0001,
+            0xffbf_ffff,
+            0xffc0_0001,
+            0xffff_ffff,
+        ],
+    ];
+    let mut rows = values.to_vec();
+    for (i, value) in values.into_iter().flatten().enumerate() {
+        let mut row = [0; 8];
+        row[i % 4] = value;
+        rows.push(row);
+        let mut row = [0; 8];
+        row[4 + i % 4] = value;
+        rows.push(row);
+    }
+    for mode in 0..4u8 {
+        for imm in imms {
+            let code = vec![
+                0xc4,
+                0xe3,
+                0x79 | (mode & 1) << 2,
+                0x1d,
+                if mode & 2 == 0 { 0xc1 } else { 0 },
+                imm,
+            ];
+            let id = cases.len();
+            let pc = CODE + id as u64 * 0x1000;
+            let block = fe.lift(&code, pc).expect("Zen 2 VCVTPS2PH");
+            if mode & 2 != 0 {
+                let mut st = State::new(regs::regs().len());
+                st.regs[regs::gpr(0).index()] = 3;
+                st.regs[regs::MXCSR.index()] = 0x1f84;
+                st.regs[regs::xmm(0).index()] = 0x7f80_0001;
+                let initial = vec![0xa5; if mode & 1 == 0 { 10 } else { 18 }];
+                let mut mem = FlatMemory {
+                    base: 0,
+                    bytes: initial.clone(),
+                };
+                assert!(matches!(
+                    run(&block, &mut st, &mut mem, &mut Eip),
+                    Err(Error::Fault(_))
+                ));
+                assert_eq!(st.regs[regs::MXCSR.index()], 0x1f84);
+                assert_eq!(mem.bytes, initial);
+            }
+            for rc in 0..4u32 {
+                for daz_ftz in [0, 0x40, 0x8000, 0x8040] {
+                    for (row_idx, &row) in rows.iter().enumerate() {
+                        let sticky = if row_idx < values.len() { 4 } else { 0 };
+                        let mx = 0x1f80 | (rc << 13) | daz_ftz | sticky;
+                        let mut st = State::new(regs::regs().len());
+                        st.regs[regs::gpr(0).index()] = 3;
+                        st.regs[regs::MXCSR.index()] = u128::from(mx);
+                        let pack = |lanes: &[u32]| {
+                            lanes
+                                .iter()
+                                .enumerate()
+                                .fold(0u128, |a, (i, &v)| a | (u128::from(v) << (32 * i)))
+                        };
+                        st.regs[regs::xmm(0).index()] = pack(&row[..4]);
+                        st.regs[regs::ymmh(0).index()] = pack(&row[4..]);
+                        st.regs[regs::xmm(1).index()] = u128::MAX;
+                        st.regs[regs::ymmh(1).index()] = u128::MAX;
+                        let mut mem = FlatMemory {
+                            base: 0,
+                            bytes: vec![0xa5; 32],
+                        };
+                        let out =
+                            run(&block, &mut st, &mut mem, &mut Eip).expect("interpret VCVTPS2PH");
+                        assert_eq!(out.next, pc + code.len() as u64);
+                        assert_eq!(out.flow, Flow::Jump);
+                        write!(input, "{id} {mode} {imm:x} {mx:x}").unwrap();
+                        for lane in row {
+                            write!(input, " {lane:x}").unwrap();
+                        }
+                        input.push('\n');
+                        write!(expected, "{:x} ", st.regs[regs::MXCSR.index()]).unwrap();
+                        for n in [regs::xmm(1), regs::ymmh(1)] {
+                            for byte in st.regs[n.index()].to_le_bytes() {
+                                write!(expected, "{byte:02x}").unwrap();
+                            }
+                        }
+                        expected.push(' ');
+                        for byte in mem.bytes {
+                            write!(expected, "{byte:02x}").unwrap();
+                        }
+                        expected.push('\n');
+                    }
+                }
+            }
+            cases.push((pc, code, block));
+        }
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-f16c");
+    let exe = compile(
+        &cc,
+        &fe,
+        &cases,
+        &dir,
+        include_str!("emit_x64_f16c.c"),
+        false,
+    );
+    let mut child = relift_proc::command(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("F16C harness runs");
+    let mut stdin = child.stdin.take().unwrap();
+    let writer = std::thread::spawn(move || {
+        use std::io::Write as _;
+        stdin.write_all(input.as_bytes())
+    });
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    writer.join().unwrap().unwrap();
+    let out = String::from_utf8(out.stdout).unwrap();
+    let (header, records) = out.split_once('\n').unwrap();
+    assert!(matches!(header, "native-f16c=0" | "native-f16c=1"));
+    let count = expected.lines().count();
+    assert_eq!(records.lines().count(), count);
+    for (i, (got, want)) in records.lines().zip(expected.lines()).enumerate() {
+        assert_eq!(got, want, "emitted C versus IR: vector {i}");
+    }
+    eprintln!("{header}; {count} vectors");
+}
