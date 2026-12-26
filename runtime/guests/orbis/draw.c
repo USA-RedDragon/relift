@@ -441,10 +441,11 @@ bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, con
     bool ngg = pair.vertex->stage == 2;
     if (ngg && d->instances != 1)
         return rl_orbis_pm4_fail(p, k, "NGG layer export requires exactly one instance at base zero");
-    if (pair.pixel->color_format != 9 || rl_orbis_pm4_reg(p, 0xA08F) != 15)
-        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT or CB_SHADER_MASK");
-    if (pair.pixel->ps_input_addr)
-        return rl_orbis_pm4_fail(p, k, "unsupported pixel input ABI");
+    if ((pair.pixel->requirements & ~4u) || (pair.pixel->ps_input_addr && pair.pixel->requirements != 4))
+        return rl_orbis_pm4_fail(p, k, "unsupported live pixel inputs or resources: SPI_PS_INPUT_ADDR %#x, requirements %#x",
+                                 pair.pixel->ps_input_addr, pair.pixel->requirements);
+    if ((pair.pixel->color_format != 9 && pair.pixel->color_format != 4) || rl_orbis_pm4_reg(p, 0xA08F) != 15)
+        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT or CB_SHADER_MASK for RGBA8");
     uint32_t abi[2][36] = { 0 };
     for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
         abi[0][i] = rl_orbis_pm4_reg(p, (ngg ? 0x2C8C : 0x2C4C) + i);

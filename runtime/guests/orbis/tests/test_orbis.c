@@ -1204,6 +1204,25 @@ TEST(orbis_gfx10_submit_graphics)
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "NGG layer"));
     g_data[WORDS - DATA + 4] = 1;
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    static const uint32_t unused[] = { 0xC0026900, 0x1B3, 2, 2, 0xC0016900, 0x1C5, 4 };
+    const uint32_t final = extended + sizeof unused / 4;
+    memcpy(g_data + (DCB - DATA) + 8, &final, 4);
+    uint8_t *tail = g_data + (WORDS - DATA) + 4 * prefix + sizeof launch;
+    memcpy(tail, unused, sizeof unused);
+    memcpy(tail + sizeof unused, commands + prefix, 44);
+    stages[1].ps_input_addr = 2;
+    stages[1].color_format = 4;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
+    stages[1].requirements = 5;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "live pixel inputs"));
+    stages[1].requirements = 4;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    tail[4 * 6] = 9;
+    stages[1].color_format = 9;
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    tail[4 * 6] = 1;
+    stages[1].color_format = 1;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "CB_SHADER_MASK"));
 }
 
 TEST(orbis_a_program_starts_writes_through_imports_and_exits)
