@@ -500,6 +500,7 @@ fn build(
                     image,
                     &lift::Emit {
                         redirects: redirects.keys().copied().collect(),
+                        x86_ordered: crate::cross::weakly_ordered(None),
                         force_trampoline: true,
                         cold: false,
                         shard_bytes: SHARD_BYTES,

@@ -71,6 +71,9 @@ pub struct Emit<'a> {
     pub cache: Option<relift_liftcache::Dir>,
     /// Exclude redirected functions from named callees; dispatch through their gates.
     pub redirects: BTreeSet<u64>,
+    /// x86 guest memory accesses x86-TSO ordered, for a weakly ordered host
+    /// ([`relift_cpu_x86::lift::tso`]).
+    pub x86_ordered: bool,
 }
 
 impl Emit<'_> {
@@ -821,10 +824,12 @@ fn lift_arch(
     match arch {
         Arch::Aarch64 => lift_with_progress(&frontend(cpu), placed, from, image_id, emit, sink, on),
         Arch::I386 => {
-            lift_with_progress(&relift_cpu_x86::X86, placed, from, image_id, emit, sink, on)
+            let fe = relift_cpu_x86::X86.ordered(emit.x86_ordered);
+            lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
         }
         Arch::X64 => {
-            lift_with_progress(&relift_cpu_x86::X64, placed, from, image_id, emit, sink, on)
+            let fe = relift_cpu_x86::X64.ordered(emit.x86_ordered);
+            lift_with_progress(&fe, placed, from, image_id, emit, sink, on)
         }
         Arch::Ppc => lift_with_progress(&frontend_ppc(), placed, from, image_id, emit, sink, on),
         Arch::Arm => {

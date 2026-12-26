@@ -506,6 +506,10 @@ pub trait Toolkit {
     /// The name of the prepared cross target, `None` for this host.
     fn cross_name(&self) -> Option<&'static str>;
 
+    /// Whether the build's host, the prepared cross target or this machine,
+    /// is weakly ordered (not x86), so x86 guest code lifts x86-TSO ordered.
+    fn weakly_ordered(&self) -> bool;
+
     /// How the program enters.
     fn entry(&self) -> Entry;
 

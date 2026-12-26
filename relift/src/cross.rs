@@ -194,6 +194,19 @@ impl Build {
     }
 }
 
+/// Whether the host of a build is weakly ordered (not x86), so x86 guest
+/// code is lifted with x86-TSO ordered memory accesses: the cross target's
+/// Rust triple `triple`, or this machine when there is none.
+#[must_use]
+pub fn weakly_ordered(triple: Option<&str>) -> bool {
+    match triple {
+        Some(t) => !["x86_64", "i386", "i586", "i686"]
+            .iter()
+            .any(|a| t.starts_with(a)),
+        None => !cfg!(any(target_arch = "x86_64", target_arch = "x86")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,5 +238,17 @@ mod tests {
         assert!(matches!(target("ios-arm64").unwrap(), Some(Target::Ios(_))));
         let e = target("wasm").unwrap_err().to_string();
         assert!(e.contains("ios-sim-arm64"), "{e}");
+    }
+
+    #[test]
+    fn x86_guests_are_ordered_only_on_weakly_ordered_hosts() {
+        assert!(super::weakly_ordered(Some("aarch64-linux-android")));
+        assert!(super::weakly_ordered(Some("aarch64-apple-ios")));
+        assert!(!super::weakly_ordered(Some("x86_64-linux-android")));
+        assert!(!super::weakly_ordered(Some("i686-linux-android")));
+        assert_eq!(
+            super::weakly_ordered(None),
+            !cfg!(any(target_arch = "x86_64", target_arch = "x86"))
+        );
     }
 }

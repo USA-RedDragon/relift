@@ -119,6 +119,10 @@ impl Toolkit for Session<'_> {
         self.cross.as_ref().map(cross::Build::name)
     }
 
+    fn weakly_ordered(&self) -> bool {
+        cross::weakly_ordered(self.cross.as_ref().map(cross::Build::triple))
+    }
+
     fn entry(&self) -> Entry {
         self.cross.as_ref().map_or(Entry::Main, cross::Build::entry)
     }
