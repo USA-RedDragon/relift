@@ -345,6 +345,17 @@ static const char *flex_name_find(uint64_t tag)
     return NULL;
 }
 
+void rl_orbis_flex_names_reset(void)
+{
+    pthread_mutex_lock(&g_lock);
+    while (g_flex_names) {
+        flex_name *n = g_flex_names;
+        g_flex_names = n->next;
+        free(n);
+    }
+    pthread_mutex_unlock(&g_lock);
+}
+
 static void flex_names_prune(uint64_t addr, uint64_t end)
 {
     for (flex_name **p = &g_flex_names; *p;) {

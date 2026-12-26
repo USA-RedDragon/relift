@@ -9,12 +9,10 @@
  * separate guest scheduler and namespace support; they are not emulated as FIFO.
  */
 #include "hle_handlers.h"
+#include "orbis_int.h"
 #include <relift/mutex.h>
 
 #include <stdlib.h>
-
-/** Unlike the POSIX libkernel imports, these return encoded errors directly. */
-static uint64_t kerror(unsigned e) { return e ? UINT32_C(0x80020000) | e : 0; }
 
 enum sync_type { EVENT_FLAG, SEMAPHORE };
 enum {
@@ -29,6 +27,7 @@ typedef struct sync_waiter {
     uint64_t need, snapshot;
     uint32_t mode;
     int error;
+    bool retired;
 } sync_waiter;
 
 typedef struct sync_object {
@@ -43,22 +42,9 @@ static rl_mutex g_lock = RL_MUTEX_INIT;
 static sync_object *g_objects;
 static uint64_t g_next_id = 8;
 
-static bool accessible(uint64_t addr, size_t n, uint32_t perm)
-{
-    if (!addr || !rl_orbis_mapped(addr, n))
-        return false;
-    for (uint64_t p = addr; p < addr + n;) {
-        rl_vm_block b = rl_vm_query(rl_orbis_vm(), p);
-        if (b.tag == 0 || (b.perm & perm) != perm)
-            return false;
-        p = b.addr + b.size;
-    }
-    return true;
-}
-
 static bool write_user(uint64_t addr, const void *src, size_t n)
 {
-    return accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
+    return addr && rl_orbis_guest_accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
 static int validate_name(uint64_t name)
@@ -67,7 +53,7 @@ static int validate_name(uint64_t name)
         return RL_ORBIS_EINVAL;
     for (unsigned i = 0; i < 32; ++i) {
         uint8_t c;
-        if (!accessible(name + i, 1, RL_VM_R) || !rl_orbis_read(name + i, &c, 1))
+        if (!rl_orbis_guest_accessible(name + i, 1, RL_VM_R) || !rl_orbis_read(name + i, &c, 1))
             return RL_ORBIS_EFAULT;
         if (!c)
             return 0;
@@ -85,17 +71,17 @@ static uint64_t create(rl_orbis_call *k, enum sync_type type, uint64_t initial, 
     if (type == EVENT_FLAG)
         allowed |= ATTR_SINGLE | ATTR_MULTI;
     if ((attr & ~allowed) || policy == (ATTR_FIFO | ATTR_PRIORITY) || sharing == (ATTR_SINGLE | ATTR_MULTI))
-        return kerror(RL_ORBIS_EINVAL);
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     if (policy == ATTR_PRIORITY || (attr & ATTR_SHARED))
         rl_orbis_stop("orbis-sync", "%s: unsupported attribute %#x (priority or shared)", api, attr);
     if (k->a[type == EVENT_FLAG ? 4 : 5])
         rl_orbis_stop("orbis-sync", "%s: unsupported non-null option record", api);
     int error = validate_name(k->a[1]);
     if (error)
-        return kerror(error);
+        return rl_orbis_sce_error(error);
     sync_object *o = calloc(1, sizeof *o);
     if (!o)
-        return kerror(RL_ORBIS_ENOMEM);
+        return rl_orbis_sce_error(RL_ORBIS_ENOMEM);
     o->type = type;
     o->value = initial;
     o->max = max;
@@ -115,7 +101,7 @@ static uint64_t create(rl_orbis_call *k, enum sync_type type, uint64_t initial, 
     rl_mutex_unlock(&g_lock);
     if (error)
         free(o);
-    return kerror(error);
+    return rl_orbis_sce_error(error);
 }
 
 /** All object and waiter list operations hold g_lock. An opaque guest ID is
@@ -173,6 +159,29 @@ static void ready_waiters(sync_object *o)
     }
 }
 
+static void destroy(sync_object *o, bool retired)
+{
+    while (o->head) {
+        sync_waiter *w = o->head;
+        unlink_waiter(o, &o->head);
+        w->retired = retired;
+        w->error = RL_ORBIS_EACCES;
+        rl_cond_signal(&w->ready);
+    }
+    free(o);
+}
+
+void rl_orbis_kernel_sync_reset(void)
+{
+    rl_mutex_lock(&g_lock);
+    while (g_objects) {
+        sync_object *o = g_objects;
+        g_objects = o->next;
+        destroy(o, true);
+    }
+    rl_mutex_unlock(&g_lock);
+}
+
 static uint64_t delete(enum sync_type type, uint64_t id)
 {
     rl_mutex_lock(&g_lock);
@@ -180,16 +189,10 @@ static uint64_t delete(enum sync_type type, uint64_t id)
     sync_object *o = *p;
     if (!o) {
         rl_mutex_unlock(&g_lock);
-        return kerror(RL_ORBIS_ESRCH);
+        return rl_orbis_sce_error(RL_ORBIS_ESRCH);
     }
     *p = o->next;
-    while (o->head) {
-        sync_waiter *w = o->head;
-        unlink_waiter(o, &o->head);
-        w->error = RL_ORBIS_EACCES;
-        rl_cond_signal(&w->ready);
-    }
-    free(o);
+    destroy(o, false);
     rl_mutex_unlock(&g_lock);
     return 0;
 }
@@ -238,8 +241,8 @@ static uint64_t wait(enum sync_type type, uint64_t id, sync_waiter w, uint64_t o
                                     (w.mode & (WAIT_AND | WAIT_OR)) == (WAIT_AND | WAIT_OR) ||
                                     (w.mode & (CLEAR_ALL | CLEAR_PATTERN)) == (CLEAR_ALL | CLEAR_PATTERN))))
         error = RL_ORBIS_EINVAL;
-    else if ((out && !accessible(out, sizeof w.snapshot, RL_VM_W)) ||
-             (timeout && (!accessible(timeout, sizeof us, RL_VM_R | RL_VM_W) || !rl_orbis_read(timeout, &us, sizeof us))))
+    else if ((out && !rl_orbis_guest_accessible(out, sizeof w.snapshot, RL_VM_W)) ||
+             (timeout && (!rl_orbis_guest_accessible(timeout, sizeof us, RL_VM_R | RL_VM_W) || !rl_orbis_read(timeout, &us, sizeof us))))
         error = RL_ORBIS_EFAULT;
     else if (o->head && type == EVENT_FLAG && !o->multi)
         error = RL_ORBIS_EPERM;
@@ -254,14 +257,14 @@ static uint64_t wait(enum sync_type type, uint64_t id, sync_waiter w, uint64_t o
         error = w.error;
         update_time = timeout != 0;
     }
-    if (out && (error == 0 || error == RL_ORBIS_EBUSY || error == RL_ORBIS_EPERM ||
+    if (!w.retired && out && (error == 0 || error == RL_ORBIS_EBUSY || error == RL_ORBIS_EPERM ||
                 error == RL_ORBIS_ETIMEDOUT || error == RL_ORBIS_EACCES) &&
         !write_user(out, &w.snapshot, sizeof w.snapshot))
         error = RL_ORBIS_EFAULT;
-    if (update_time && !write_user(timeout, &us, sizeof us))
+    if (!w.retired && update_time && !write_user(timeout, &us, sizeof us))
         error = RL_ORBIS_EFAULT;
     rl_mutex_unlock(&g_lock);
-    return kerror(error);
+    return rl_orbis_sce_error(error);
 }
 
 uint64_t h_sceKernelCreateEventFlag(rl_orbis_call *k) { return create(k, EVENT_FLAG, k->a[3], 0); }
@@ -272,7 +275,7 @@ uint64_t h_sceKernelSetEventFlag(rl_orbis_call *k)
     sync_object *o = *find(EVENT_FLAG, k->a[0]);
     if (!o) {
         rl_mutex_unlock(&g_lock);
-        return kerror(RL_ORBIS_ESRCH);
+        return rl_orbis_sce_error(RL_ORBIS_ESRCH);
     }
     o->value |= k->a[1];
     ready_waiters(o);
@@ -296,7 +299,7 @@ uint64_t h_sceKernelCreateSema(rl_orbis_call *k)
 {
     int32_t initial = (int32_t)k->a[3], max = (int32_t)k->a[4];
     if (max <= 0 || initial < 0 || initial > max)
-        return kerror(RL_ORBIS_EINVAL);
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     return create(k, SEMAPHORE, (uint64_t)initial, (uint64_t)max);
 }
 
@@ -316,7 +319,7 @@ uint64_t h_sceKernelSignalSema(rl_orbis_call *k)
         ready_waiters(o);
     }
     rl_mutex_unlock(&g_lock);
-    return kerror(error);
+    return rl_orbis_sce_error(error);
 }
 
 uint64_t h_sceKernelWaitSema(rl_orbis_call *k)

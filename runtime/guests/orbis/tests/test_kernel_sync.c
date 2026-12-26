@@ -169,6 +169,38 @@ TEST(orbis_kernel_sema_fifo_reserves_counts_for_a_parked_waiter)
     CHECK_EQ(w.result, 0);
     CHECK_EQ(call("sceKernelDeleteSema", w.handle, 0, 0, 0, 0, 0), 0);
 }
+TEST(orbis_kernel_sync_run_cleanup_retires_parked_waiters)
+{
+    uint64_t s = scratch();
+    CHECK(s != 0);
+    uint32_t us = 30000000;
+    uint64_t unchanged = UINT64_C(0xfeedface);
+    CHECK_EQ(call("sceKernelCreateEventFlag", s, s + 16, 0x10, 0, 0, 0), 0);
+    flag_wait w = { .handle = rl_orbis_ld64(s), .out = s + 32 };
+    CHECK(rl_orbis_write(w.out + 16, &us, sizeof us));
+    CHECK(rl_orbis_write(w.out, &unchanged, sizeof unchanged));
+    CHECK_EQ(call("sceKernelCreateSema", s, s + 16, 1, 1, 1, 0), 0);
+    uint64_t sem = rl_orbis_ld64(s);
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, wait_on_flag, &w), 0);
+    uint64_t start = rl_clock_ns();
+    uint32_t probe;
+    do {
+        probe = call("sceKernelPollEventFlag", w.handle, 1, 1, 0, 0, 0);
+        sched_yield();
+    } while (probe == KERR(RL_ORBIS_EBUSY) && rl_clock_ns() - start < UINT64_C(10000000000));
+
+    const rl_orbis_segment invalid = { .addr = UINT64_MAX, .size = RL_ORBIS_PAGE };
+    const rl_orbis_program program = { .segments = &invalid, .segment_count = 1 };
+    int result = rl_orbis_run(&program);
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK_EQ(result, 64 + 2);
+    CHECK_EQ(probe, KERR(RL_ORBIS_EPERM));
+    CHECK_EQ(w.result, KERR(RL_ORBIS_EACCES));
+    CHECK_EQ(rl_orbis_ld64(w.out), unchanged);
+    CHECK_EQ(call("sceKernelPollEventFlag", w.handle, 1, 1, 0, 0, 0), KERR(RL_ORBIS_ESRCH));
+    CHECK_EQ(call("sceKernelPollSema", sem, 1, 0, 0, 0, 0), KERR(RL_ORBIS_ESRCH));
+}
 #endif
 
 static jmp_buf stopped;

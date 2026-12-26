@@ -451,6 +451,8 @@ static int run_program(void *arg)
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
     rl_orbis_equeue_reset();
+    rl_orbis_kernel_sync_reset();
+    rl_orbis_flex_names_reset();
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();
     rl_orbis_audio_out_reset();

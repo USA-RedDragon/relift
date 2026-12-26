@@ -125,6 +125,11 @@ void rl_orbis_dialogs_reset(void);
 /** @brief Closes the process's legacy audio output streams. */
 void rl_orbis_audio_out_reset(void);
 
+/** @brief Retires private kernel synchronization objects and wakes parked waiters. */
+void rl_orbis_kernel_sync_reset(void);
+/** @brief Frees the current guest's virtual mapping names. */
+void rl_orbis_flex_names_reset(void);
+
 enum { RL_ORBIS_VQUERY_SIZE = 72, RL_ORBIS_FLEX_NAME_SIZE = 32 };
 int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite, const char *name);
 int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);

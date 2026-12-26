@@ -4,6 +4,7 @@
  */
 #include "equeue.h"
 #include "hle_handlers.h"
+#include "orbis_int.h"
 #include "relift/mutex.h"
 
 #include <stdlib.h>
@@ -31,25 +32,6 @@ static rl_mutex g_lock = RL_MUTEX_INIT;
 static rl_cond g_changed = RL_COND_INIT;
 static equeue *g_queues;
 static uint64_t g_next_handle = 1;
-
-static uint64_t result(int error)
-{
-    return error ? UINT32_C(0x80020000) | (uint32_t)error : 0;
-}
-
-static bool guest_access(uint64_t addr, uint64_t size, unsigned perm)
-{
-    rl_vm *vm = rl_orbis_vm();
-    if (!addr || addr >= vm->size || size > vm->size - addr)
-        return false;
-    for (uint64_t p = addr; p < addr + size;) {
-        rl_vm_block b = rl_vm_query(vm, p);
-        if (!b.tag || (b.perm & perm) != perm)
-            return false;
-        p = b.addr + b.size;
-    }
-    return true;
-}
 
 static equeue **queue_link(uint64_t handle)
 {
@@ -170,20 +152,20 @@ bool rl_orbis_equeue_trigger(uint64_t queue, int16_t filter, uint64_t ident, uin
 
 uint64_t h_sceKernelCreateEqueue(rl_orbis_call *k)
 {
-    if (!guest_access(k->a[0], 8, RL_VM_W))
-        return result(RL_ORBIS_EFAULT);
+    if (!k->a[0] || !rl_orbis_guest_accessible(k->a[0], 8, RL_VM_W))
+        return rl_orbis_sce_error(RL_ORBIS_EFAULT);
     equeue *q = calloc(1, sizeof *q);
     if (!q)
-        return result(RL_ORBIS_ENOMEM);
+        return rl_orbis_sce_error(RL_ORBIS_ENOMEM);
     for (size_t i = 0; ; ++i) {
         if (i == sizeof q->name) {
             free(q);
-            return result(RL_ORBIS_ENAMETOOLONG);
+            return rl_orbis_sce_error(RL_ORBIS_ENAMETOOLONG);
         }
         uint64_t addr = k->a[1] + i;
-        if (addr < k->a[1] || !guest_access(addr, 1, RL_VM_R) || !rl_orbis_read(addr, &q->name[i], 1)) {
+        if (!k->a[1] || addr < k->a[1] || !rl_orbis_guest_accessible(addr, 1, RL_VM_R) || !rl_orbis_read(addr, &q->name[i], 1)) {
             free(q);
-            return result(RL_ORBIS_EFAULT);
+            return rl_orbis_sce_error(RL_ORBIS_EFAULT);
         }
         if (!q->name[i])
             break;
@@ -206,7 +188,7 @@ uint64_t h_sceKernelCreateEqueue(rl_orbis_call *k)
     rl_mutex_unlock(&g_lock);
     if (error)
         free(q);
-    return result(error);
+    return rl_orbis_sce_error(error);
 }
 
 uint64_t h_sceKernelDeleteEqueue(rl_orbis_call *k)
@@ -220,7 +202,7 @@ uint64_t h_sceKernelDeleteEqueue(rl_orbis_call *k)
         rl_cond_broadcast(&g_changed);
     }
     rl_mutex_unlock(&g_lock);
-    return result(found ? 0 : RL_ORBIS_EBADF);
+    return rl_orbis_sce_error(found ? 0 : RL_ORBIS_EBADF);
 }
 
 static int copy_ready(equeue *q, uint64_t addr, unsigned limit, uint64_t out)
@@ -260,15 +242,15 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k)
     uint64_t queue = k->a[0], events = k->a[1], out = k->a[3], timeout = k->a[4];
     uint32_t count = (uint32_t)k->a[2];
     if (!count || count > INT32_MAX)
-        return result(RL_ORBIS_EINVAL);
+        return rl_orbis_sce_error(RL_ORBIS_EINVAL);
     uint64_t bytes = (uint64_t)count * EQUEUE_EVENT_SIZE;
-    if (!guest_access(events, bytes, RL_VM_W) || !guest_access(out, 4, RL_VM_W))
-        return result(RL_ORBIS_EFAULT);
+    if (!events || !out || !rl_orbis_guest_accessible(events, bytes, RL_VM_W) || !rl_orbis_guest_accessible(out, 4, RL_VM_W))
+        return rl_orbis_sce_error(RL_ORBIS_EFAULT);
     uint64_t deadline = 0;
     if (timeout) {
         uint8_t n[4];
-        if (!guest_access(timeout, sizeof n, RL_VM_R) || !rl_orbis_read(timeout, n, sizeof n))
-            return result(RL_ORBIS_EFAULT);
+        if (!rl_orbis_guest_accessible(timeout, sizeof n, RL_VM_R) || !rl_orbis_read(timeout, n, sizeof n))
+            return rl_orbis_sce_error(RL_ORBIS_EFAULT);
         deadline = rl_clock_ns() + (uint64_t)rl_ld32(n, 0) * 1000;
     }
 
@@ -282,12 +264,12 @@ uint64_t h_sceKernelWaitEqueue(rl_orbis_call *k)
         }
         uint64_t now = timeout ? rl_clock_ns() : 0;
         if (q->ready_head || (timeout && now >= deadline)) {
-            error = guest_access(events, bytes, RL_VM_W) && guest_access(out, 4, RL_VM_W)
+            error = rl_orbis_guest_accessible(events, bytes, RL_VM_W) && rl_orbis_guest_accessible(out, 4, RL_VM_W)
                 ? copy_ready(q, events, count, out) : RL_ORBIS_EFAULT;
             break;
         }
         rl_cond_wait(&g_changed, &g_lock, timeout ? (int64_t)(deadline - now) : -1);
     }
     rl_mutex_unlock(&g_lock);
-    return result(error);
+    return rl_orbis_sce_error(error);
 }
