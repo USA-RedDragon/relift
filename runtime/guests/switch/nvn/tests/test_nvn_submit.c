@@ -43,11 +43,10 @@ TEST(nvn_rejected_threaded_submit_has_no_fence_to_wait_for)
         rl_sleep_ns(1000000);
         waited_ms++;
     }
-    if (!nvn_vk_test_probe_done()) {
+    bool done = nvn_vk_test_probe_done();
+    if (!done)
         t_note("the timeline probe still ran 10 s after bring-up");
-        CHECK(nvn_vk_test_probe_done());
-        return;
-    }
+    CHECK(done);
     CHECK(nvn_vk_test_submit_batch());
     nvn_lock();
     CHECK(nvn_vk_settle());
