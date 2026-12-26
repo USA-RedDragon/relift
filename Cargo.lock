@@ -2276,6 +2276,7 @@ dependencies = [
  "relift-orbis-stage",
  "relift-patch",
  "relift-pce-stage",
+ "relift-pokemini-stage",
  "relift-proc",
  "relift-progress",
  "relift-prompts",
@@ -4758,6 +4759,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-pokemini"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-s1c88",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-pokemini-analyze",
+ "relift-pokemini-formats",
+]
+
+[[package]]
 name = "relift-pokemini-analyze"
 version = "0.0.0"
 dependencies = [
@@ -4770,6 +4783,22 @@ dependencies = [
 [[package]]
 name = "relift-pokemini-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-pokemini-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-input",
+ "relift-pokemini",
+ "relift-pokemini-analyze",
+ "relift-pokemini-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
+]
 
 [[package]]
 name = "relift-pokemini-tools"

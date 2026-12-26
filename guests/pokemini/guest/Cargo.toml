@@ -1,0 +1,27 @@
+[package]
+name = "relift-pokemini"
+description = "Pokémon Mini guest: the S1C88 frontend under the console's map, the lifted units of a cartridge (its code in every bank discovery reached, the exception entries and each form of the code in RAM), their dispatch entries and the program file that runs them on the runtime's Pokémon Mini layer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-cpu-s1c88 = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-pokemini-analyze = { workspace = true }
+
+[dev-dependencies]
+relift-pokemini-formats = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

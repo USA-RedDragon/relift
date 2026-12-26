@@ -506,6 +506,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_c64_stage::STAGE),
     Guest::stage(&relift_pce_stage::STAGE),
     Guest::stage(&relift_vb_stage::STAGE),
+    Guest::stage(&relift_pokemini_stage::STAGE),
     Guest::stage(&relift_java_stage::STAGE),
     Guest::stage(&relift_vita_stage::STAGE),
     Guest::stage(&relift_linux_stage::STAGE),

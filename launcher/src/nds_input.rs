@@ -436,6 +436,7 @@ fn cartridge_inputs(
         "gb" => ("rom", &["rom.gb"]),
         "gba" => ("rom", &["rom.gba"]),
         "n64" => ("rom", &["rom.z64"]),
+        "pokemini" => ("rom", &["rom.min"]),
         "sms" | "ngp" | "vb" | "odyssey2" | "channelf" | "supervision" | "c64" | "pce"
         | "vectrex" => ("rom", &["rom.bin"]),
         "orbis" | "vita" => ("rom", &["eboot.bin"]),
@@ -485,6 +486,7 @@ fn cartridge_inputs(
             | "orbis"
             | "supervision"
             | "c64"
+            | "pokemini"
             | "pce"
             | "vectrex"
             | "java"
@@ -1441,6 +1443,7 @@ mod tests {
             ("orbis", "eboot.bin"),
             ("supervision", "rom.bin"),
             ("c64", "rom.bin"),
+            ("pokemini", "rom.min"),
             ("pce", "rom.bin"),
             ("vectrex", "rom.bin"),
             ("java", "suite.jar"),

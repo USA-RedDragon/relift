@@ -185,6 +185,9 @@ relift-vectrex-analyze = { path = "guests/vectrex/analyze" }
 relift-vectrex = { path = "guests/vectrex/guest" }
 relift-vectrex-stage = { path = "guests/vectrex/stage" }
 relift-pokemini-formats = { path = "guests/pokemini/formats" }
+relift-pokemini-analyze = { path = "guests/pokemini/analyze" }
+relift-pokemini = { path = "guests/pokemini/guest" }
+relift-pokemini-stage = { path = "guests/pokemini/stage" }
 relift-snes-formats = { path = "guests/snes/formats" }
 relift-snes-analyze = { path = "guests/snes/analyze" }
 relift-emit = { path = "core/emit" }

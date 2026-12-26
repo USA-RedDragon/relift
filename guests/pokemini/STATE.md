@@ -1,3 +1,3 @@
 # Pokémon Mini
 
-The cartridge reader, S1C88 lifter and discovery code are present. Machine devices include timers, interrupts, LCD, sound, input and EEPROM. There is no guest build stage yet.
+The native stage imports and lifts cartridges and runs reset-slot code with LCD output. BIOS services and accepted interrupts stop by name. Execution from RAM, host audio and input, and EEPROM persistence are not wired into the runner.

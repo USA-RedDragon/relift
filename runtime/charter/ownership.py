@@ -76,6 +76,7 @@ def compiler(unit):
         "vectrex": "m6809",
         "ngp": "tlcs900h",
         "odyssey2": "mcs48",
+        "pokemini": "s1c88",
         "channelf": "f8",
         "supervision": "mos6502",
         "c64": "mos6502",

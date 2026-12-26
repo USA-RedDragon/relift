@@ -29,3 +29,12 @@ mod rewrite;
 pub use analysis::{Config, analyze, analyze_from, io_map, options};
 pub use image::{BIOS_END, BOOT_SP, Byte, IO_END, Image, RAM, RAM_END, SLOTS, slot};
 pub use report::{CodeSrc, Loc, Report, Stats, Truncation, UnresolvedKind};
+
+/// Returns the BIOS vector number if the block transfers through a BIOS vector word.
+#[must_use]
+pub fn bios_vector(block: &relift_ir::Block) -> Option<u64> {
+    match rewrite::bios(block)? {
+        rewrite::Bios::Vector(address) => Some(address / 2),
+        rewrite::Bios::Direct(_) => None,
+    }
+}
