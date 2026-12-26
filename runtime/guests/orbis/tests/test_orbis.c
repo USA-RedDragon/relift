@@ -49,7 +49,7 @@ static const char *const g_imports[] = {
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceVideoOutGetFlipStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
-    "scePadInit", "scePadOpen", "scePadClose", "scePadReadState", "scePadGetControllerInformation",
+    "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "__tls_get_addr",
@@ -78,6 +78,9 @@ static const char *const g_imports[] = {
     "scePthreadAttrGetaffinity", "scePthreadAttrGetinheritsched", "scePthreadAttrGetschedpolicy",
     "scePthreadAttrSetaffinity", "scePthreadAttrSetschedpolicy", "scePthreadGetaffinity",
     "scePthreadGetprio", "scePthreadSetaffinity", "scePthreadSetprio",
+    "sceKernelClockGettime", "sceKernelGetProcessTime", "sceKernelGetProcessTimeCounter",
+    "sceKernelGetProcessTimeCounterFrequency", "sceKernelGetTscFrequency", "sceKernelGettimeofday",
+    "sceKernelNanosleep", "sceKernelReadTsc",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)
@@ -1686,6 +1689,82 @@ TEST(orbis_sce_pthread_explicit_and_inherited_policy_reaches_the_worker)
     CHECK_EQ(rl_ld32(rl_orbis_mem(), worker), 612);
     CHECK_EQ(rl_orbis_ld64(worker + 8), 9);
     CHECK_EQ(H1("scePthreadAttrDestroy", a), 0);
+}
+
+static uint64_t g_test_time = UINT64_C(70123456789);
+static uint64_t test_orbis_time(void) { return g_test_time; }
+
+TEST(orbis_sce_elapsed_clocks_share_the_paused_guest_clock)
+{
+    rl_set_guest_clock(test_orbis_time);
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t out = scratch();
+    uint64_t tsc = H0("sceKernelReadTsc");
+    uint64_t counter = H0("sceKernelGetProcessTimeCounter");
+    uint64_t first = H2("sceKernelClockGettime", 4, out);
+    uint64_t before = rl_orbis_ld64(out) * UINT64_C(1000000000) + rl_orbis_ld64(out + 8);
+    uint64_t slept = H1("sceKernelUsleep", 2000);
+    uint64_t still_tsc = H0("sceKernelReadTsc");
+    uint64_t still_counter = H0("sceKernelGetProcessTimeCounter");
+    uint64_t second = H2("sceKernelClockGettime", 4, out);
+    uint64_t after = rl_orbis_ld64(out) * UINT64_C(1000000000) + rl_orbis_ld64(out + 8);
+    g_test_time += UINT64_C(3000000);
+    uint64_t resumed_tsc = H0("sceKernelReadTsc");
+    uint64_t resumed_counter = H0("sceKernelGetProcessTimeCounter");
+    g_test_time -= UINT64_C(3000000);
+    rl_set_guest_clock(NULL);
+    CHECK_EQ(slept, 0);
+    CHECK_EQ(first, 0);
+    CHECK_EQ(second, 0);
+    CHECK_EQ(still_tsc, tsc);
+    CHECK_EQ(still_counter, counter);
+    CHECK_EQ(after, before);
+    CHECK_EQ(tsc, before);
+    CHECK_EQ(counter, 0);
+    CHECK_EQ(resumed_tsc - tsc, UINT64_C(3000000));
+    CHECK_EQ(resumed_counter - counter, UINT64_C(3000000));
+}
+
+TEST(orbis_sce_clocks_report_portable_guest_units)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t tm = scratch();
+    int64_t words[2];
+    rl_set_guest_clock(test_orbis_time);
+    CHECK_EQ(H2("sceKernelClockGettime", 4, tm), 0);
+    rl_set_guest_clock(NULL);
+    CHECK(rl_orbis_read(tm, words, sizeof words));
+    CHECK_EQ(words[0], 70);
+    CHECK_EQ(words[1], 123456789);
+    CHECK_EQ((uint32_t)H2("sceKernelClockGettime", 4, 0), 0x8002000eu);
+    int64_t lo = (int64_t)time(NULL);
+    CHECK_EQ(H1("sceKernelGettimeofday", tm), 0);
+    int64_t hi = (int64_t)time(NULL);
+    CHECK(rl_orbis_read(tm, words, sizeof words));
+    CHECK(words[0] >= lo && words[0] <= hi);
+    CHECK(words[1] >= 0 && words[1] < 1000000);
+    uint64_t hz = H0("sceKernelGetProcessTimeCounterFrequency");
+    CHECK_EQ(hz, UINT64_C(1000000000));
+    CHECK_EQ(H0("sceKernelGetTscFrequency"), hz);
+    uint64_t cpu = H0("sceKernelGetProcessTime");
+    CHECK(cpu != UINT64_C(0xdeadbeef));
+    uint64_t tsc = H0("sceKernelReadTsc");
+    uint64_t counter = H0("sceKernelGetProcessTimeCounter");
+    CHECK(counter <= tsc);
+    CHECK_EQ(H1("sceKernelUsleep", 2000), 0);
+    CHECK(H0("sceKernelGetProcessTime") >= cpu);
+    CHECK(H0("sceKernelReadTsc") - tsc >= 1000000);
+    CHECK(H0("sceKernelGetProcessTimeCounter") - counter >= 1000000);
+    const int64_t req[2] = { 0, 1000000000 };
+    CHECK(rl_orbis_write(tm, req, sizeof req));
+    CHECK_EQ((uint32_t)H2("sceKernelNanosleep", tm, 0), 0x80020016u);
+    const int64_t zero[2] = { 0, 0 };
+    CHECK(rl_orbis_write(tm, zero, sizeof zero));
+    CHECK_EQ(H2("sceKernelNanosleep", tm, tm + 16), 0);
+    CHECK_EQ(rl_orbis_ld64(tm + 16), 0);
+    CHECK_EQ(rl_orbis_ld64(tm + 24), 0);
 }
 
 TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)

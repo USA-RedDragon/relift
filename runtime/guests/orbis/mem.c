@@ -85,6 +85,7 @@ static uint32_t perm_of(uint32_t prot)
 
 int rl_orbis_init(const char *app0)
 {
+    rl_orbis_time_reset();
     if (g_ready)
         return rl_orbis_fs_init(app0);
     if (rl_core_init(&g_guest, rl_x64_cpu()) != 0)

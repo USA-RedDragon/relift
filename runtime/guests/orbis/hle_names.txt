@@ -140,3 +140,11 @@ scePthreadGetaffinity
 scePthreadGetprio
 scePthreadSetaffinity
 scePthreadSetprio
+sceKernelClockGettime
+sceKernelGetProcessTime
+sceKernelGetProcessTimeCounter
+sceKernelGetProcessTimeCounterFrequency
+sceKernelGetTscFrequency
+sceKernelGettimeofday
+sceKernelNanosleep
+sceKernelReadTsc
