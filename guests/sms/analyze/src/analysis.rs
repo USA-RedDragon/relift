@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 
-use relift_cpu_z80::{Entry, HALF, Options, SyncPolicy, lift_bytes, regs};
+use relift_cpu_z80::{Entry, HALF, Options, SyncPolicy, Variant, lift_bytes, regs};
 use relift_ir::{Block, Flow, IoMap, dce, simplify};
 use relift_sms_formats::MapperKind;
 
@@ -194,6 +194,7 @@ impl<'a> Driver<'a> {
                 sync: SyncPolicy::Blocks,
                 live_operands: false,
                 m1_extra: 0,
+                variant: Variant::Z80,
             },
             lifted: HashMap::new(),
             keys: HashMap::new(),

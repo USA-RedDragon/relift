@@ -14,3 +14,11 @@ cargo fmt -p relift-cpu-z80
 # The templates as data the lifter runs (gen/src/tables.rs).
 "$target/debug/relift-cpu-z80-gen" tables "$out"
 cargo fmt -p relift-cpu-z80
+for v in r800; do
+    vout=cpus/z80/src/lift/generated_$v.rs
+    "$target/debug/relift-cpu-z80-gen" gen "$1" cpus/z80/sail/z80.sail --variant "$v" > "$vout.new"
+    mv "$vout.new" "$vout"
+    cargo fmt -p relift-cpu-z80
+    "$target/debug/relift-cpu-z80-gen" tables "$vout"
+    cargo fmt -p relift-cpu-z80
+done

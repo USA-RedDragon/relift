@@ -7,8 +7,8 @@
 use std::cell::{Cell, RefCell};
 
 use relift_cpu_z80::{
-    ENTRY, Entry, Group, HALF, HALT, IFF, Lifted, Options, PORT_IN, PORT_OUT, SyncPolicy, decode,
-    lift_bytes, regs,
+    ENTRY, Entry, Group, HALF, HALT, IFF, Lifted, Options, PORT_IN, PORT_OUT, SyncPolicy, Variant,
+    decode, lift_bytes, regs,
 };
 use relift_ir::interp::{self, Devices, Error, Fault, FlatMemory, GuestMemory, Intrinsics, State};
 use relift_ir::{Flow, IoMap, Next, Op, Reg};
@@ -402,6 +402,7 @@ fn sync_policy() {
             sync,
             live_operands: false,
             m1_extra: 0,
+            variant: Variant::Z80,
         };
         lift_bytes(bytes, 0, &o)
             .expect("lifts")

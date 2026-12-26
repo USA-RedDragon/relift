@@ -19,7 +19,7 @@
 //!   two blocks, which `St` handles from the condition).
 //! - HALT: `Z80_Halt`, the per-CPU layer.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use relift_sail::eval::{Cpu, Gen, R, fail};
 use relift_sail::stage::Stage;
@@ -32,6 +32,23 @@ thread_local! {
     pub static GROUP: Cell<Group> = const { Cell::new(Group::Base) };
     /// Whether the template reads its operand bytes when it runs.
     pub static LIVE: Cell<bool> = const { Cell::new(false) };
+    /// The registers a variant's overlay adds (name and width): slots after
+    /// the base model's, whose constants are their names in upper case.
+    pub static EXTRA: RefCell<Vec<(String, u32)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The constant name and width of guest register `name`: a base register,
+/// or one the overlay added.
+fn guest_reg(name: &str) -> Option<(String, u32)> {
+    if let Some((r, w)) = REGS.iter().find(|(r, _)| *r == name) {
+        return Some((r.to_ascii_uppercase(), *w));
+    }
+    EXTRA.with(|x| {
+        x.borrow()
+            .iter()
+            .find(|(r, _)| r == name)
+            .map(|(r, w)| (r.to_ascii_uppercase(), *w))
+    })
 }
 
 /// The Z80 layer of the evaluator. `err` keeps a failure of `Begin`.
@@ -108,18 +125,13 @@ impl Cpu for Z80 {
     }
 
     fn read_reg(g: &mut Gen<'_, Z80>, name: &str) -> Option<R<V>> {
-        let (reg, width) = REGS.iter().find(|(r, _)| *r == name)?;
-        let reg = reg.to_ascii_uppercase();
+        let (reg, width) = guest_reg(name)?;
         g.used_cut.insert("STATE");
-        Some(Ok(g.dy(K::Bits(*width), format!("st.get(b, regs::{reg})"))))
+        Some(Ok(g.dy(K::Bits(width), format!("st.get(b, regs::{reg})"))))
     }
 
     fn assign_reg(g: &mut Gen<'_, Z80>, name: &str, v: &V) -> Option<R<()>> {
-        let reg = REGS
-            .iter()
-            .find(|(r, _)| *r == name)?
-            .0
-            .to_ascii_uppercase();
+        let reg = guest_reg(name)?.0;
         g.used_cut.insert("STATE");
         Some((|| {
             let v = g.bitify(v)?;

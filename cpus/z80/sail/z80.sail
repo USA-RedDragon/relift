@@ -19,7 +19,7 @@ interrupt is taken after one). PC holds the address of the instruction.
 
 An instruction is Begin() and then one clause of its page's decode function;
 the generator runs both, as Step does. Page says which page the template is
-for (0 base, 1 CB, 2 ED, 3 DD, 4 FD, 5 DDCB, 6 FDCB); it and FetchAddr (the
+for (0 base, 1 CB, 2 ED, 3 DD, 4 FD, 5 DDCB, 6 FDCB); it and FetchAt (the
 address of the next instruction byte) and QIn (Q as the instruction found
 it) are lift-time values of the model, not guest state.
 
@@ -72,7 +72,7 @@ register LDAIR : bits(1)
 
 /* Lift-time values of the model. */
 register Page : bits(3)
-register FetchAddr : bits(16)
+register FetchAt : bits(16)
 register QIn : bits(1)
 register XYAddr : bits(16)
 
@@ -107,6 +107,23 @@ function SignExtend (x, m) = sail_sign_extend(x, m)
 val Bit : bool -> bits(1)
 
 function Bit (b) = if b then 0b1 else 0b0
+
+/** The variant hooks. An overlay (sail/r800.sail, sail/ez80.sail) redefines
+   them; the bodies here are the Z80's, which the generator folds away.
+   MemAddr is the bus address of a data access, FetchAddr of an opcode or
+   operand byte, NextPC the address n bytes after pc. */
+
+val MemAddr : bits(16) -> bits(16)
+
+function MemAddr (a) = ZeroExtend(a, 16)
+
+val FetchAddr : bits(16) -> bits(16)
+
+function FetchAddr (pc) = MemAddr(pc)
+
+val NextPC : (bits(16), int) -> bits(16)
+
+function NextPC (pc, n) = pc + get_slice_int(16, n, 0)
 
 val IsZero8 : bits(8) -> bits(1)
 
@@ -166,32 +183,32 @@ function Begin () = {
     Q = 0b0;
     EIDelay = 0b0;
     LDAIR = 0b0;
-    let op0 = MemFetch(PC, 0);
+    let op0 = MemFetch(FetchAddr(PC), 0);
     IncR();
     match Page {
-        0b000 => FetchAddr = PC + 0x0001,
+        0b000 => FetchAt = NextPC(PC, 1),
         0b101 => {
-            let op1 = MemFetch(PC + 0x0001, 4);
+            let op1 = MemFetch(FetchAddr(NextPC(PC, 1)), 4);
             IncR();
-            let d = MemFetch(PC + 0x0002, 8);
-            let op3 = MemFetch(PC + 0x0003, 11);
+            let d = MemFetch(FetchAddr(NextPC(PC, 2)), 8);
+            let op3 = MemFetch(FetchAddr(NextPC(PC, 3)), 11);
             XYAddr = IX + SignExtend(d, 16);
             WZ = XYAddr;
-            FetchAddr = PC + 0x0004
+            FetchAt = NextPC(PC, 4)
         },
         0b110 => {
-            let op1 = MemFetch(PC + 0x0001, 4);
+            let op1 = MemFetch(FetchAddr(NextPC(PC, 1)), 4);
             IncR();
-            let d = MemFetch(PC + 0x0002, 8);
-            let op3 = MemFetch(PC + 0x0003, 11);
+            let d = MemFetch(FetchAddr(NextPC(PC, 2)), 8);
+            let op3 = MemFetch(FetchAddr(NextPC(PC, 3)), 11);
             XYAddr = IY + SignExtend(d, 16);
             WZ = XYAddr;
-            FetchAddr = PC + 0x0004
+            FetchAt = NextPC(PC, 4)
         },
         _ => {
-            let op1 = MemFetch(PC + 0x0001, 4);
+            let op1 = MemFetch(FetchAddr(NextPC(PC, 1)), 4);
             IncR();
-            FetchAddr = PC + 0x0002
+            FetchAt = NextPC(PC, 2)
         }
     }
 }
@@ -200,11 +217,11 @@ function Begin () = {
 
 val Rd : (bits(16), int) -> bits(8)
 
-function Rd (a, k) = MemRead(a, T0() + k)
+function Rd (a, k) = MemRead(MemAddr(a), T0() + k)
 
 val Wr : (bits(16), bits(8), int) -> unit
 
-function Wr (a, v, k) = MemWrite(a, v, T0() + k)
+function Wr (a, v, k) = MemWrite(MemAddr(a), v, T0() + k)
 
 val In : (bits(16), int) -> bits(8)
 
@@ -223,14 +240,17 @@ function Done (k) = Cycles(T0() + k)
 val Imm8 : int -> bits(8)
 
 function Imm8 (k) = {
-    let v = MemFetch(FetchAddr, T0() + k);
-    FetchAddr = FetchAddr + 0x0001;
+    let v = MemFetch(FetchAddr(FetchAt), T0() + k);
+    FetchAt = NextPC(FetchAt, 1);
     v
 }
 
-val Imm16 : int -> bits(16)
+/** An immediate of `width` bits (16 on the Z80, low byte first), read from
+   T-state k of the instruction's work. */
 
-function Imm16 (k) = {
+val ImmW : (int, int) -> bits(16)
+
+function ImmW (width, k) = {
     let lo = Imm8(k);
     let hi = Imm8(k + 3);
     hi @ lo
@@ -238,9 +258,9 @@ function Imm16 (k) = {
 
 /* The address of the next instruction. */
 
-val NextPC : unit -> bits(16)
+val NextInsn : unit -> bits(16)
 
-function NextPC () = FetchAddr
+function NextInsn () = FetchAt
 
 /* Register pairs. HLX is HL, or IX or IY on their pages. */
 
@@ -330,6 +350,25 @@ function RP_write (p, v) = match p {
     0b11 => SP = v
 }
 
+/** WriteRP writes register pair rp (as RP_write) with a value of `width`
+   bits (16 on the Z80). */
+
+val WriteRP : (bits(2), bits(16), int) -> unit
+
+function WriteRP (rp, v, width) = RP_write(rp, v)
+
+/** I as a register of `width` bits (8 on the Z80). */
+
+val ReadI : int -> bits(8)
+
+function ReadI (width) = I
+
+val WriteI : (bits(8), int) -> unit
+
+function WriteI (v, width) = {
+    I = v
+}
+
 /* rp2: BC, DE, HL (IX, IY), AF. */
 
 val RP2_read : bits(2) -> bits(16)
@@ -346,7 +385,7 @@ function RP2_write (p, v) = match p {
         A = v[15 .. 8];
         F_write(v[7 .. 0])
     },
-    _ => RP_write(p, v)
+    _ => WriteRP(p, v, 16)
 }
 
 /* r without (HL): B, C, D, E, H, L, A. Reg8 gives IXH and IXL (IYH, IYL)
@@ -436,24 +475,35 @@ function CondValue (cc) = match cc {
 /* The stack: the high byte goes to the higher address and is pushed
    first. */
 
-val Push16 : (bits(16), int) -> unit
+/** PushW and PopW push and pop a value of `width` bits (16 on the Z80),
+    their first access at T-state t of the instruction. */
 
-function Push16 (v, k) = {
+val PushW : (bits(16), int, int) -> unit
+
+function PushW (v, width, t) = {
     let hi_at = SP - 0x0001;
     let lo_at = SP - 0x0002;
-    Wr(hi_at, v[15 .. 8], k);
-    Wr(lo_at, v[7 .. 0], k + 3);
+    MemWrite(MemAddr(hi_at), v[15 .. 8], t);
+    MemWrite(MemAddr(lo_at), v[7 .. 0], t + 3);
     SP = lo_at
 }
 
-val Pop16 : int -> bits(16)
+val PopW : (int, int) -> bits(16)
 
-function Pop16 (k) = {
-    let lo = Rd(SP, k);
-    let hi = Rd(SP + 0x0001, k + 3);
+function PopW (width, t) = {
+    let lo = MemRead(MemAddr(SP), t);
+    let hi = MemRead(MemAddr(SP + 0x0001), t + 3);
     SP = SP + 0x0002;
     hi @ lo
 }
+
+val Push16 : (bits(16), int) -> unit
+
+function Push16 (v, k) = PushW(v, 16, T0() + k)
+
+val Pop16 : int -> bits(16)
+
+function Pop16 (k) = PopW(16, T0() + k)
 
 /* Flags. */
 
@@ -621,7 +671,7 @@ function execute_DJNZ () -> unit = {
     let b = B - 0x01;
     B = b;
     if b != 0x00 then {
-        let t = NextPC() + SignExtend(e, 16);
+        let t = NextInsn() + SignExtend(e, 16);
         WZ = t;
         BranchTo(t, BranchType_JMP);
         Done(9)
@@ -632,7 +682,7 @@ function execute_DJNZ () -> unit = {
 
 function execute_JR () -> unit = {
     let e = Imm8(0);
-    let t = NextPC() + SignExtend(e, 16);
+    let t = NextInsn() + SignExtend(e, 16);
     WZ = t;
     BranchTo(t, BranchType_JMP);
     Done(8)
@@ -641,7 +691,7 @@ function execute_JR () -> unit = {
 function execute_JR_cc cc : bits(2) -> unit = {
     let e = Imm8(0);
     if CondValue(0b0 @ cc) then {
-        let t = NextPC() + SignExtend(e, 16);
+        let t = NextInsn() + SignExtend(e, 16);
         WZ = t;
         BranchTo(t, BranchType_JMP);
         Done(8)
@@ -651,8 +701,8 @@ function execute_JR_cc cc : bits(2) -> unit = {
 }
 
 function execute_LD_rr_nn p : bits(2) -> unit = {
-    let nn = Imm16(0);
-    RP_write(p, nn);
+    let nn = ImmW(16, 0);
+    WriteRP(p, nn, 16);
     Done(6)
 }
 
@@ -662,7 +712,7 @@ function execute_ADD_HL_rr p : bits(2) -> unit = {
     WZ = x + 0x0001;
     let z : bits(17) = ZeroExtend(x, 17) + ZeroExtend(y, 17);
     let r = z[15 .. 0];
-    HLX_write(r);
+    WriteRP(0b10, r, 16);
     Q = 0b1;
     FC = [z[16]];
     FN = 0b0;
@@ -687,7 +737,7 @@ function execute_LD_A_ind p : bits(1) -> unit = {
 }
 
 function execute_LD_nn_HL () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     let v = HLX_read();
     Wr(nn, v[7 .. 0], 6);
     Wr(nn + 0x0001, v[15 .. 8], 9);
@@ -696,7 +746,7 @@ function execute_LD_nn_HL () -> unit = {
 }
 
 function execute_LD_HL_nn () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     let lo = Rd(nn, 6);
     let hi = Rd(nn + 0x0001, 9);
     HLX_write(hi @ lo);
@@ -705,26 +755,26 @@ function execute_LD_HL_nn () -> unit = {
 }
 
 function execute_LD_nn_A () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     Wr(nn, A, 6);
     WZ = A @ (nn[7 .. 0] + 0x01);
     Done(9)
 }
 
 function execute_LD_A_nn () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     A = Rd(nn, 6);
     WZ = nn + 0x0001;
     Done(9)
 }
 
 function execute_INC_rr p : bits(2) -> unit = {
-    RP_write(p, RP_read(p) + 0x0001);
+    WriteRP(p, RP_read(p) + 0x0001, 16);
     Done(2)
 }
 
 function execute_DEC_rr p : bits(2) -> unit = {
-    RP_write(p, RP_read(p) - 0x0001);
+    WriteRP(p, RP_read(p) - 0x0001, 16);
     Done(2)
 }
 
@@ -930,12 +980,12 @@ function execute_JP_HL () -> unit = {
 }
 
 function execute_LD_SP_HL () -> unit = {
-    SP = HLX_read();
+    WriteRP(0b11, HLX_read(), 16);
     Done(2)
 }
 
 function execute_JP_cc cc : bits(3) -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     WZ = nn;
     if CondValue(cc) then {
         BranchTo(nn, BranchType_JMP)
@@ -944,7 +994,7 @@ function execute_JP_cc cc : bits(3) -> unit = {
 }
 
 function execute_JP () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     WZ = nn;
     BranchTo(nn, BranchType_JMP);
     Done(6)
@@ -998,10 +1048,10 @@ function execute_EI () -> unit = {
 }
 
 function execute_CALL_cc cc : bits(3) -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     WZ = nn;
     if Decide(CondValue(cc)) then {
-        Push16(NextPC(), 7);
+        Push16(NextInsn(), 7);
         BranchTo(nn, BranchType_CALL);
         Done(13)
     } else {
@@ -1015,15 +1065,15 @@ function execute_PUSH p : bits(2) -> unit = {
 }
 
 function execute_CALL () -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     WZ = nn;
-    Push16(NextPC(), 7);
+    Push16(NextInsn(), 7);
     BranchTo(nn, BranchType_CALL);
     Done(13)
 }
 
 function execute_RST y : bits(3) -> unit = {
-    Push16(NextPC(), 1);
+    Push16(NextInsn(), 1);
     let t = 0x00 @ 0b00 @ y @ 0b000;
     WZ = t;
     BranchTo(t, BranchType_CALL);
@@ -1126,7 +1176,7 @@ function execute_SBC_HL_rr p : bits(2) -> unit = {
     WZ = x + 0x0001;
     let lo = Sub8(x[7 .. 0], y[7 .. 0], FC);
     let hi = Sub8(x[15 .. 8], y[15 .. 8], FC);
-    HL_write(hi @ lo);
+    WriteRP(0b10, hi @ lo, 16);
     Q = 0b1;
     FZ = Bit((hi @ lo) == 0x0000);
     Done(7)
@@ -1138,14 +1188,14 @@ function execute_ADC_HL_rr p : bits(2) -> unit = {
     WZ = x + 0x0001;
     let lo = Add8(x[7 .. 0], y[7 .. 0], FC);
     let hi = Add8(x[15 .. 8], y[15 .. 8], FC);
-    HL_write(hi @ lo);
+    WriteRP(0b10, hi @ lo, 16);
     Q = 0b1;
     FZ = Bit((hi @ lo) == 0x0000);
     Done(7)
 }
 
 function execute_LD_nn_rr p : bits(2) -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     let v = RP_read(p);
     Wr(nn, v[7 .. 0], 6);
     Wr(nn + 0x0001, v[15 .. 8], 9);
@@ -1154,10 +1204,10 @@ function execute_LD_nn_rr p : bits(2) -> unit = {
 }
 
 function execute_LD_rr_nn_ind p : bits(2) -> unit = {
-    let nn = Imm16(0);
+    let nn = ImmW(16, 0);
     let lo = Rd(nn, 6);
     let hi = Rd(nn + 0x0001, 9);
-    RP_write(p, hi @ lo);
+    WriteRP(p, hi @ lo, 16);
     WZ = nn + 0x0001;
     Done(12)
 }
@@ -1188,7 +1238,7 @@ function execute_IM y : bits(3) -> unit = {
 }
 
 function execute_LD_I_A () -> unit = {
-    I = A;
+    WriteI(A, 8);
     Done(1)
 }
 
@@ -1210,7 +1260,7 @@ function LD_A_IR (v) = {
     Done(1)
 }
 
-function execute_LD_A_I () -> unit = LD_A_IR(I)
+function execute_LD_A_I () -> unit = LD_A_IR(ReadI(8))
 
 function execute_LD_A_R () -> unit = LD_A_IR(R)
 
@@ -1272,10 +1322,10 @@ function execute_LDI (dn : bits(1), rep : bits(1)) -> unit = {
     let de = DE_read();
     let v = Rd(hl, 0);
     Wr(de, v, 3);
-    HL_write(Step16(hl, dn));
-    DE_write(Step16(de, dn));
+    WriteRP(0b10, Step16(hl, dn), 16);
+    WriteRP(0b01, Step16(de, dn), 16);
     let bc = BC_read() - 0x0001;
-    BC_write(bc);
+    WriteRP(0b00, bc, 16);
     let n = A + v;
     Q = 0b1;
     FN = 0b0;
@@ -1293,10 +1343,10 @@ function execute_LDI (dn : bits(1), rep : bits(1)) -> unit = {
 function execute_CPI (dn : bits(1), rep : bits(1)) -> unit = {
     let hl = H @ L;
     let v = Rd(hl, 0);
-    HL_write(Step16(hl, dn));
+    WriteRP(0b10, Step16(hl, dn), 16);
     WZ = Step16(WZ, dn);
     let bc = BC_read() - 0x0001;
-    BC_write(bc);
+    WriteRP(0b00, bc, 16);
     let a = A;
     let n = a - v;
     let h = [xor_vec(xor_vec(a, v), n)[4]];
@@ -1357,7 +1407,7 @@ function execute_INI (dn : bits(1), rep : bits(1)) -> unit = {
     let b = B - 0x01;
     B = b;
     Wr(hl, v, 5);
-    HL_write(Step16(hl, dn));
+    WriteRP(0b10, Step16(hl, dn), 16);
     let c1 = if dn == 0b1 then C - 0x01 else C + 0x01;
     let k : bits(9) = ZeroExtend(c1, 9) + ZeroExtend(v, 9);
     BlockIOFlags(v, k, b, rep)
@@ -1371,7 +1421,7 @@ function execute_OUTI (dn : bits(1), rep : bits(1)) -> unit = {
     let bc = b @ C;
     Out(bc, v, 4);
     let hl2 = Step16(hl, dn);
-    HL_write(hl2);
+    WriteRP(0b10, hl2, 16);
     WZ = Step16(bc, dn);
     let k : bits(9) = ZeroExtend(hl2[7 .. 0], 9) + ZeroExtend(v, 9);
     BlockIOFlags(v, k, b, rep)
@@ -1558,11 +1608,7 @@ function TakeNMI () = {
     LDAIR = 0b0;
     EIDelay = 0b0;
     Q = 0b0;
-    let hi_at = SP - 0x0001;
-    let lo_at = SP - 0x0002;
-    MemWrite(hi_at, PC[15 .. 8], 5);
-    MemWrite(lo_at, PC[7 .. 0], 8);
-    SP = lo_at;
+    PushW(PC, 16, 5);
     WZ = 0x0066;
     BranchTo(0x0066, BranchType_CALL);
     Cycles(11)
@@ -1580,23 +1626,17 @@ function TakeIRQ (mode, bus) = {
     LDAIR = 0b0;
     EIDelay = 0b0;
     Q = 0b0;
-    let hi_at = SP - 0x0001;
-    let lo_at = SP - 0x0002;
     if mode == 0b10 then {
-        let v = I @ bus;
-        MemWrite(hi_at, PC[15 .. 8], 7);
-        MemWrite(lo_at, PC[7 .. 0], 10);
-        SP = lo_at;
-        let lo = MemRead(v, 13);
-        let hi = MemRead(v + 0x0001, 16);
+        let v = ReadI(8) @ bus;
+        PushW(PC, 16, 7);
+        let lo = MemRead(MemAddr(v), 13);
+        let hi = MemRead(MemAddr(v + 0x0001), 16);
         WZ = hi @ lo;
         BranchTo(hi @ lo, BranchType_CALL);
         Cycles(19)
     } else {
         let t = 0x00 @ (bus & 0x38);
-        MemWrite(hi_at, PC[15 .. 8], 7);
-        MemWrite(lo_at, PC[7 .. 0], 10);
-        SP = lo_at;
+        PushW(PC, 16, 7);
         WZ = t;
         BranchTo(t, BranchType_CALL);
         Cycles(13)
@@ -1649,12 +1689,12 @@ val Step : unit -> unit
 function Step () = {
     Begin();
     match Page {
-        0b000 => __DecodeZ80(MemFetch(PC, 0)),
-        0b001 => __DecodeZ80_CB(MemFetch(PC + 0x0001, 4)),
-        0b010 => __DecodeZ80_ED(MemFetch(PC + 0x0001, 4)),
-        0b011 => __DecodeZ80(MemFetch(PC + 0x0001, 4)),
-        0b100 => __DecodeZ80(MemFetch(PC + 0x0001, 4)),
-        _ => __DecodeZ80_CB(MemFetch(PC + 0x0003, 11))
+        0b000 => __DecodeZ80(MemFetch(FetchAddr(PC), 0)),
+        0b001 => __DecodeZ80_CB(MemFetch(FetchAddr(NextPC(PC, 1)), 4)),
+        0b010 => __DecodeZ80_ED(MemFetch(FetchAddr(NextPC(PC, 1)), 4)),
+        0b011 => __DecodeZ80(MemFetch(FetchAddr(NextPC(PC, 1)), 4)),
+        0b100 => __DecodeZ80(MemFetch(FetchAddr(NextPC(PC, 1)), 4)),
+        _ => __DecodeZ80_CB(MemFetch(FetchAddr(NextPC(PC, 3)), 11))
     }
 }
 

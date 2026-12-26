@@ -9,7 +9,7 @@
 
 mod z80_support;
 
-use relift_cpu_z80::{ENTRY, Entry, Options, SyncPolicy, Z80};
+use relift_cpu_z80::{ENTRY, Entry, Options, SyncPolicy, Variant, Z80};
 use relift_emit::{Options as EmitOptions, emit};
 use relift_ir::IoMap;
 
@@ -129,6 +129,7 @@ fn irq_halt_and_ei_delay_in_emitted_c() {
         sync: SyncPolicy::Every,
         live_operands: false,
         m1_extra: 0,
+        variant: Variant::Z80,
     };
     let mut roots = vec![0x38u64, 0x100, 0x200];
     roots.extend([Entry::Nmi, Entry::Im0, Entry::Im1, Entry::Im2].map(Entry::addr));

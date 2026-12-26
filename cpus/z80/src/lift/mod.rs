@@ -23,14 +23,16 @@
 //! before it; other instructions follow the [`SyncPolicy`].
 
 mod generated;
+mod generated_r800;
 mod rt;
 mod tab;
 
 use core::fmt;
+use std::sync::OnceLock;
 
-use relift_ir::{Block, Builder, Exit, Flow, IoMap, Op, Width, classify_io};
+use relift_ir::{Block, Builder, Exit, Flow, IoMap, Op, RegDecl, RegFile, Width, classify_io};
 
-use crate::decode::{DecodeError, Group, decode};
+use crate::decode::{DecodeError, Group, Variant, decode};
 use crate::regs;
 use rt::St;
 
@@ -129,6 +131,9 @@ pub struct Options {
     /// instruction pays again on each repeat, which fetches it anew. Every
     /// bus access moves later by the waits of the M1 cycles before it.
     pub m1_extra: u8,
+    /// The CPU: its templates are the base model's except those its
+    /// overlay changes.
+    pub variant: Variant,
 }
 
 impl Options {
@@ -139,6 +144,7 @@ impl Options {
             sync: SyncPolicy::default(),
             live_operands: false,
             m1_extra: 0,
+            variant: Variant::Z80,
         }
     }
 }
@@ -177,6 +183,49 @@ pub fn has_template(group: Group, code: u8) -> bool {
     generated::template(group as u8, code).is_some()
 }
 
+/// The fixed and live templates of `variant` that replace the base model's
+/// for `code` of `group` (`None` when the base model's are its own).
+fn variant_template(
+    variant: Variant,
+    group: Group,
+    code: u8,
+) -> Option<(&'static tab::Tab, Option<&'static tab::Tab>)> {
+    let (g, c) = (group as u8, code);
+    match variant {
+        Variant::Z80 | Variant::Ez80 => None,
+        Variant::R800 => {
+            generated_r800::template(g, c).map(|t| (t, generated_r800::template_live(g, c)))
+        }
+    }
+}
+
+/// Whether `variant` has its own template for `code` of `group`, one that
+/// differs from the base model's.
+pub fn has_variant_template(variant: Variant, group: Group, code: u8) -> bool {
+    variant_template(variant, group, code).is_some()
+}
+
+/// The register file of `variant`: the base model's slots, then those its
+/// overlay adds.
+pub fn regs_of(variant: Variant) -> RegFile {
+    fn extended(cell: &'static OnceLock<&'static [RegDecl]>, extra: &[RegDecl]) -> &'static [RegDecl] {
+        cell.get_or_init(|| {
+            let mut all = regs::DECLS.to_vec();
+            all.extend_from_slice(extra);
+            Box::leak(all.into_boxed_slice())
+        })
+    }
+    static R800: OnceLock<&'static [RegDecl]> = OnceLock::new();
+    let (cell, extra): (&'static OnceLock<&'static [RegDecl]>, &[RegDecl]) = match variant {
+        Variant::Z80 | Variant::Ez80 => return regs::regs(),
+        Variant::R800 => (&R800, &generated_r800::EXTRA),
+    };
+    if extra.is_empty() {
+        return regs::regs();
+    }
+    RegFile::new(variant.name(), extended(cell, extra))
+}
+
 /// One lifted block with what the template recorded.
 pub struct Lifted {
     /// The block.
@@ -188,6 +237,15 @@ pub struct Lifted {
     pub fetches: Vec<(u16, u32)>,
 }
 
+/// How one template runs: its live operand form, the machine's M1 wait and
+/// the CPU variant.
+#[derive(Clone, Copy)]
+struct Mode {
+    live: bool,
+    m1_extra: u8,
+    variant: Variant,
+}
+
 /// Runs the template of `code` in `group` for the instruction `bytes` at
 /// `pc`; `taken` lifts the taken continuation of a conditional `CALL` or
 /// `RET`.
@@ -197,23 +255,30 @@ fn run(
     bytes: [u8; 4],
     pc: u16,
     taken: bool,
-    live: bool,
-    m1_extra: u8,
+    mode: Mode,
 ) -> Result<Lifted, LiftError> {
-    let template = live
-        .then(|| generated::template_live(group as u8, code))
-        .flatten()
-        .or_else(|| generated::template(group as u8, code))
-        .ok_or(LiftError::Unsupported("an opcode without a template"))?;
+    let Mode {
+        live,
+        m1_extra,
+        variant,
+    } = mode;
+    let template = match variant_template(variant, group, code) {
+        Some((fixed, live_form)) => live.then_some(live_form).flatten().unwrap_or(fixed),
+        None => live
+            .then(|| generated::template_live(group as u8, code))
+            .flatten()
+            .or_else(|| generated::template(group as u8, code))
+            .ok_or(LiftError::Unsupported("an opcode without a template"))?,
+    };
     let opcodes = match group {
         Group::Base | Group::Accept | Group::Lone => 0b1,
         Group::Cb | Group::Ed | Group::Dd | Group::Fd => 0b11,
         Group::Ddcb | Group::Fdcb => 0b1011,
     };
     debug_assert!(group == Group::Accept || crate::decode::opcode_mask(&bytes) == Ok(opcodes));
-    let mut b = Builder::new(regs::regs(), Width::W16, u64::from(pc));
+    let mut b = Builder::new(regs_of(variant), Width::W16, u64::from(pc));
     let elapsed = if taken {
-        let mut probe = Builder::new(regs::regs(), Width::W16, u64::from(pc));
+        let mut probe = Builder::new(regs_of(variant), Width::W16, u64::from(pc));
         let mut st = St::new(bytes, pc, false, 0);
         st.set_opcodes(opcodes);
         st.set_m1_extra(u32::from(m1_extra), group == Group::Accept);
@@ -310,7 +375,12 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
             .ok()
             .filter(|c| *c < 4)
             .ok_or(LiftError::Address(pc))?;
-        let l = run(Group::Accept, code, [0; 4], 0, false, false, opts.m1_extra)?;
+        let mode = Mode {
+            live: false,
+            m1_extra: opts.m1_extra,
+            variant: opts.variant,
+        };
+        let l = run(Group::Accept, code, [0; 4], 0, false, mode)?;
         let mut l = finish(l, opts, false, true);
         l.block.pc = pc;
         return Ok(l);
@@ -326,14 +396,18 @@ pub fn lift_bytes(bytes: &[u8], pc: u64, opts: &Options) -> Result<Lifted, LiftE
     for (w, b) in window.iter_mut().zip(bytes) {
         *w = *b;
     }
-    let live = opts.live_operands;
-    let plain = run(group, code, window, real, false, live, opts.m1_extra)?;
+    let mode = Mode {
+        live: opts.live_operands,
+        m1_extra: opts.m1_extra,
+        variant: opts.variant,
+    };
+    let plain = run(group, code, window, real, false, mode)?;
     let is_half = matches!(plain.block.exit.next, relift_ir::Next::Select { taken, .. } if taken == HALF | u64::from(real));
     if taken && !is_half {
         return Err(LiftError::Address(pc));
     }
     let l = if taken {
-        run(group, code, window, real, true, live, opts.m1_extra)?
+        run(group, code, window, real, true, mode)?
     } else {
         plain
     };

@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use relift_cpu_z80::{Options, SyncPolicy, Z80, lift_bytes};
+use relift_cpu_z80::{Options, SyncPolicy, Variant, Z80, lift_bytes};
 use relift_emit::{Function, Insn, Options as EmitOptions, Override, emit};
 use relift_ir::{Block, Flow, IoMap, Next};
 use sha2::{Digest, Sha256};
@@ -251,6 +251,7 @@ fn zexdoc_passes_as_emitted_c() {
         sync: SyncPolicy::default(),
         live_operands: false,
         m1_extra: 0,
+        variant: Variant::Z80,
     };
     let external = |a: u64| matches!(a, BDOS | IUT | MASK_AND);
     let started = std::time::Instant::now();

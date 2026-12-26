@@ -10,7 +10,7 @@
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{HALT, IFF, Options, PORT_IN, PORT_OUT, SyncPolicy, lift_bytes, regs};
+use crate::{HALT, IFF, Options, PORT_IN, PORT_OUT, SyncPolicy, Variant, lift_bytes, regs};
 
 /// The Z80 frontend for a machine whose address space is classified by
 /// `map` (the guest's [`IoMap`]).
@@ -25,6 +25,8 @@ pub struct Z80 {
     pub live_operands: bool,
     /// Wait T-states in every M1 cycle ([`Options::m1_extra`]).
     pub m1_extra: u8,
+    /// The CPU ([`Options::variant`]).
+    pub variant: Variant,
 }
 
 impl Z80 {
@@ -35,6 +37,7 @@ impl Z80 {
             sync: SyncPolicy::default(),
             live_operands: false,
             m1_extra: 0,
+            variant: Variant::Z80,
         }
     }
 }
@@ -45,7 +48,7 @@ impl Frontend for Z80 {
     }
 
     fn regs(&self) -> RegFile {
-        regs::regs()
+        crate::lift::regs_of(self.variant)
     }
 
     fn stack_pointer(&self) -> Option<Reg> {
@@ -62,6 +65,7 @@ impl Frontend for Z80 {
             sync: self.sync,
             live_operands: self.live_operands,
             m1_extra: self.m1_extra,
+            variant: self.variant,
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)

@@ -10,7 +10,7 @@
 //! runtime checks that the slot still shows the bank (or the RAM still holds
 //! the bytes) before it lets the code go on.
 
-use relift_cpu_z80::{HALT, IFF, PORT_IN, PORT_OUT, SyncPolicy, Z80};
+use relift_cpu_z80::{HALT, IFF, PORT_IN, PORT_OUT, SyncPolicy, Variant, Z80};
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{
     AddrClass, Block, CryptoOp, Flow, FpOp, Inst, IoMap, Next, Op, Reg, RegFile, Width,
@@ -243,6 +243,7 @@ impl Sms {
                 sync: SyncPolicy::Every,
                 live_operands: matches!(unit, UnitTag::Ram { .. }),
                 m1_extra: layout.m1_extra,
+                variant: Variant::Z80,
             },
             unit,
             layout,

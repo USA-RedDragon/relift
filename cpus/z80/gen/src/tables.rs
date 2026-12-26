@@ -23,10 +23,15 @@ const PRELUDE: &[&str] = &[
 ///
 /// A statement the pass does not know, or a number out of range.
 pub fn tables(text: &str) -> Result<String, String> {
-    let first = text.find("\npub(super) fn ").ok_or("no template")? + 1;
     let dispatch = text
         .find("/// The template of `code`")
         .ok_or("no dispatch")?;
+    let variant = text.contains("\nmod regs {");
+    let first = match text[..dispatch].find("\npub(super) fn ") {
+        Some(f) => f + 1,
+        None if variant => dispatch,
+        None => return Err("no template".into()),
+    };
     let head = text[..first]
         .replace(
             "use relift_ir::{BinOp, Builder, CmpOp, UnOp, Width};\n\nuse super::rt::{self, Kind, LiftError, St, Target};\n",
@@ -43,6 +48,9 @@ pub fn tables(text: &str) -> Result<String, String> {
             let _ = writeln!(statics, "/// Template {id}.\nstatic T{id}: Tab = {tab};\n");
         }
         of_name.insert(name, id);
+    }
+    if variant {
+        statics = statics.replace("crate::regs::", "regs::");
     }
     let mut out = head;
     out.push_str(&statics);

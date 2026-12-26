@@ -28,6 +28,31 @@ pub enum Group {
     Lone = 8,
 }
 
+/// A member of the Z80 family. Each is the base model (`sail/z80.sail`)
+/// with its overlay (`sail/r800.sail`, `sail/ez80.sail`); its templates are
+/// the base model's except those its overlay changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Variant {
+    /// The Zilog Z80 (NMOS).
+    #[default]
+    Z80,
+    /// The ASCII R800 (MSX turbo R).
+    R800,
+    /// The Zilog eZ80; until its overlay lands it lifts as the Z80.
+    Ez80,
+}
+
+impl Variant {
+    /// Its name: the overlay's file stem and the generated table's suffix.
+    pub fn name(self) -> &'static str {
+        match self {
+            Variant::Z80 => "z80",
+            Variant::R800 => "r800",
+            Variant::Ez80 => "ez80",
+        }
+    }
+}
+
 /// Why bytes are not an instruction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DecodeError {
