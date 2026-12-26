@@ -305,10 +305,10 @@ guests/xbox/guest	xbox	x86 opcodes
 guests/zx/formats	zx	Tapes, snapshots and disks	
 guests/zx/tools	-		command line tool over the formats crate
 runtime/chips/cia	-		MOS 6526, 6526A and 8520 CIA: no guest has a spec table that measures it yet
-runtime/chips/i8237	-		shared Intel chip used by several guests; no area measures it yet
-runtime/chips/i8253	-		shared Intel chip used by several guests; no area measures it yet
-runtime/chips/i8255	-		shared Intel chip used by several guests; no area measures it yet
-runtime/chips/i8259	-		shared Intel chip used by several guests; no area measures it yet
+runtime/chips/i8237	pc98	Hardware and registers	
+runtime/chips/i8253	pc98	Hardware and registers	
+runtime/chips/i8255	pc98	Hardware and registers	
+runtime/chips/i8259	pc98	Hardware and registers	
 runtime/chips/gcr1541	-		Commodore 64H156 (1541 GCR gate array): no guest has a spec table that measures it yet
 runtime/chips/acia6850	-		MC6850 ACIA shared chip: no guest spec table measures it yet
 runtime/chips/mfp68901	-		MC68901 MFP shared chip: no guest spec table measures it yet
@@ -444,7 +444,7 @@ runtime/guests/ngp	ngp	Hardware: sound ports and Z80
 runtime/guests/odyssey2	-		Odyssey 2 8244/8245 video and sound, ports, keyboard, joysticks and cartridge boards: the guest's areas have no spec tables yet, so no area measures them
 runtime/guests/odyssey2/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
 runtime/guests/orbis	-		PS4 kernel and system library HLE (libkernel by NID, FreeBSD ABI): the orbis kernel-call and library areas have no spec tables in this folder yet (the PS4 syscall table is still under docs/coverage/ps4), so no area measures them
-runtime/guests/pc98	-		PC-98 core devices and memory map: the pc98 spec tables do not list the devices yet, so no area measures them
+runtime/guests/pc98	pc98	Hardware and registers	
 runtime/guests/ps1	ps1	Audio: SPU	
 runtime/guests/ps1	ps1	BIOS calls	
 runtime/guests/ps1	ps1	CPU: COP0, exceptions, GTE	

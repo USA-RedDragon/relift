@@ -332,3 +332,18 @@ runtime/guests/pce/vce.c	coverage	pce/modes	vce.cram vce.clock vce.gray vce.rgb
 runtime/guests/pce/vpc.c	coverage	pce/modes	sgx.vdc2 sgx.select sgx.mix
 runtime/guests/c64/machine.c	coverage	c64/hardware	cpu.port pla.banking color.ram cia1.wiring cia2.wiring vic.bank restore.nmi cart.lines cart.irqnmi cart.crt-types tape drive.1541
 runtime/guests/bbc/machine.c	coverage	bbc/registers	mem.ram.b mem.os mem.sideways.rom mem.sideways.empty mem.sideways.ram mem.fred-jim mem.pagedram.bplus mem.shadow.bplus mem.andy mem.hazel mem.lynne romsel acccon acccon.tst acccon.irr sheila.crtc sheila.acia sheila.serial-ula sheila.adc sheila.video-ula sheila.sysvia sheila.uservia sheila.tube sheila.econet sheila.stretch fdc.latch fdc.1770 fdc.nmi irq.wiring irq.vsync irq.keyboard break
+runtime/guests/pc98/machine.c	coverage	pc98/hardware	pic.master.cmd pic.master.data pic.slave.cmd pic.slave.data
+runtime/guests/pc98/machine.c	coverage	pc98/hardware	nmi.disable nmi.enable a20.f2 a20.f6 rtc.latch22
+runtime/guests/pc98/machine.c	coverage	pc98/hardware	pit.counter0 pit.counter1 pit.counter2 pit.control
+runtime/guests/pc98/machine.c	coverage	pc98/hardware	mem.main mem.tvram mem.gvram mem.eplane mem.rom mem.ext mem.open-bus
+runtime/guests/pc98/machine.c	coverage	pc98/hardware	sys.dip1 sys.portb-31 sys.portc sys.control sys.portb
+runtime/guests/pc98/pic.c	coverage	pc98/hardware	pic.cascade
+runtime/guests/pc98/dma.c	coverage	pc98/hardware	dma.addr0 dma.count0 dma.addr1 dma.count1 dma.addr2 dma.count2 dma.addr3 dma.count3 dma.status-command dma.request dma.mask-single dma.mode dma.clear-ff dma.master-clear dma.clear-mask dma.mask-all dma.page0 dma.page1 dma.page2 dma.page3 dma.bound dma.extpage
+runtime/guests/pc98/rtc.c	coverage	pc98/hardware	rtc.strobe rtc.cdat rtc.registers
+runtime/guests/pc98/ppi.c	coverage	pc98/hardware	sys.buzzer
+runtime/guests/pc98/kbd.c	coverage	pc98/hardware	kbd.data kbd.status kbd.irq
+runtime/guests/pc98/beeper.c	coverage	pc98/hardware	beeper.tone beeper.samples
+runtime/chips/i8259/i8259.c	coverage	pc98/hardware	pic.chip.init pic.chip.ocw pic.chip.irq-lines
+runtime/chips/i8253/i8253.c	coverage	pc98/hardware	pit.chip.modes
+runtime/chips/i8237/i8237.c	coverage	pc98/hardware	dma.chip.transfers
+runtime/chips/i8255/i8255.c	coverage	pc98/hardware	ppi.mode0 ppi.mode1 ppi.mode2 ppi.bsr ppi.modeset ppi.intr ppi.mode2.ibf

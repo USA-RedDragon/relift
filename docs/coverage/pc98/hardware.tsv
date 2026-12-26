@@ -1,0 +1,176 @@
+# title: PC-98 hardware and registers: every I/O port and device function a program can reach across the 9801F, VM, VX, RA and 9821AP profiles, interrupt controllers, DMA, timers, system PPI, keyboard, calendar, serial, printer, mouse, graphics, character generator, floppy and hard disk controllers and sound boards
+# source: neetan crates/machine_98/src/bus.rs and bus/io_read.rs, io_write.rs (BSD-3-Clause, facts only); MAME src/mame/nec/pc9801.cpp memory and I/O maps at commit ccc8b7dcbe95d5ee34cf2a45fa625e6edc1601eb (BSD-3-Clause, facts only); retrieved 2026-12-25
+# scope: the ports and device functions those two sources decode, whether or not relift builds them; the profile that has each is in the name; board-specific C-bus cards beyond the sound boards, the memory cards and the SCSI and CD-ROM cards are left out
+id	name	group
+pic.master.cmd	Master PIC port 00h: ICW1, OCW2, OCW3 write, IRR/ISR/poll read	Interrupt controller 8259A
+pic.master.data	Master PIC port 02h: ICW2-4 and OCW1 (mask) write, mask read	Interrupt controller 8259A
+pic.slave.cmd	Slave PIC port 08h: ICW1, OCW2, OCW3 write, IRR/ISR/poll read	Interrupt controller 8259A
+pic.slave.data	Slave PIC port 0Ah: ICW2-4 and OCW1 (mask) write, mask read	Interrupt controller 8259A
+pic.cascade	Cascade of the slave onto master IR7	Interrupt controller 8259A
+pic.chip.init	ICW1 to ICW4 initialisation sequence (edge or level, single or cascade, AEOI, buffered)	Interrupt controller 8259A
+pic.chip.ocw	OCW1 mask, OCW2 EOI and priority rotation, OCW3 read select, poll and special mask	Interrupt controller 8259A
+pic.chip.irq-lines	IR0-IR7 edge and level inputs, IRR, ISR and the INT/INTA vector sequence	Interrupt controller 8259A
+dma.addr0	DMA port 01h: channel 0 address	DMA 8237A
+dma.count0	DMA port 03h: channel 0 count	DMA 8237A
+dma.addr1	DMA port 05h: channel 1 address	DMA 8237A
+dma.count1	DMA port 07h: channel 1 count	DMA 8237A
+dma.addr2	DMA port 09h: channel 2 address	DMA 8237A
+dma.count2	DMA port 0Bh: channel 2 count	DMA 8237A
+dma.addr3	DMA port 0Dh: channel 3 address	DMA 8237A
+dma.count3	DMA port 0Fh: channel 3 count	DMA 8237A
+dma.status-command	DMA port 11h: status read, command write	DMA 8237A
+dma.request	DMA port 13h: software request register	DMA 8237A
+dma.mask-single	DMA port 15h: single channel mask	DMA 8237A
+dma.mode	DMA port 17h: mode register	DMA 8237A
+dma.clear-ff	DMA port 19h: clear byte pointer flip-flop	DMA 8237A
+dma.master-clear	DMA port 1Bh: master clear and temporary register read	DMA 8237A
+dma.clear-mask	DMA port 1Dh: clear mask register	DMA 8237A
+dma.mask-all	DMA port 1Fh: write all mask bits	DMA 8237A
+dma.chip.transfers	Single, block, demand and cascade transfers, autoinitialise, address increment and decrement, terminal count	DMA 8237A
+dma.page0	DMA page register port 27h: channel 0	DMA page and bank
+dma.page1	DMA page register port 21h: channel 1	DMA page and bank
+dma.page2	DMA page register port 23h: channel 2	DMA page and bank
+dma.page3	DMA page register port 25h: channel 3	DMA page and bank
+dma.bound	DMA bank boundary register port 29h	DMA page and bank
+dma.extpage	Extended page registers 0E05h, 0E07h, 0E09h, 0E0Bh (address bits 24-31)	DMA page and bank
+dma.access-ctrl	DMA access control port 0439h (bit 2 selects the 1 MB or 16 MB limit)	DMA page and bank
+rtc.strobe	Calendar chip port 20h write: data, command, strobe and clock bits	Calendar clock
+rtc.cdat	Calendar data out read through port 33h bit 0	Calendar clock
+rtc.latch22	Port 22h write and read back latch	Calendar clock
+rtc.registers	uPD1990A register set: time, date, hold, shift and test commands, 64-bit shift register	Calendar clock
+sys.dip1	System PPI port 31h read: DIP switch 2	System PPI
+sys.portb-31	System PPI port 33h read: RS-232C modem lines, CRT type, calendar data	System PPI
+sys.portc	System PPI port 35h: shut-down bits, buzzer stop, printer strobe, parity enables	System PPI
+sys.control	System PPI port 37h: control and bit set or reset	System PPI
+sys.portb	Port 42h read: CPU clock, V30 flag, graphics extension, DIP switch 1 (printer busy is prn.portb)	System PPI
+sys.buzzer	Buzzer gate bit of port C (PC bit 3)	System PPI
+sys.rs232-status	Port 32h: RS-232C 8251 status and command	RS-232C
+sys.rs232-data	Port 30h: RS-232C 8251 data	RS-232C
+sys.rs232-timer	PIT channel 2 as the RS-232C baud clock (port 75h)	RS-232C
+sys.rs232-irq	RS-232C interrupts RxRDY, TxRDY and TxE on master IR4	RS-232C
+kbd.data	Port 41h: keyboard 8251 data, scan code byte	Keyboard
+kbd.status	Port 43h: keyboard 8251 status and command, mode and reset	Keyboard
+kbd.irq	Keyboard byte arrival raises master IR1	Keyboard
+kbd.repeat	Key repeat timing and the reset command	Keyboard
+pit.counter0	PIT port 71h: counter 0, the system timer on master IR0	Interval timer 8253
+pit.counter1	PIT port 73h: counter 1, the speaker tone	Interval timer 8253
+pit.counter2	PIT port 75h: counter 2, the RS-232C clock	Interval timer 8253
+pit.control	PIT port 77h: control word and read-back	Interval timer 8253
+pit.alias-counter0	PIT alias port 3FD9h (the 8 MHz lineage)	Interval timer 8253
+pit.alias-counter1	PIT alias port 3FDBh	Interval timer 8253
+pit.alias-counter2	PIT alias port 3FDDh	Interval timer 8253
+pit.alias-control	PIT alias port 3FDFh	Interval timer 8253
+pit.chip.modes	Counting modes 0 to 5, binary and BCD, latch and read-write byte order	Interval timer 8253
+beeper.tone	Speaker tone from PIT counter 1 gated by the buzzer bit	Beeper
+beeper.samples	Speaker output rendered to samples	Beeper
+prn.data	Port 40h: printer PPI port A data	Printer
+prn.portb	Port 42h: printer PPI port B status (busy)	Printer
+prn.portc	Port 44h: printer PPI port C control	Printer
+prn.control	Port 46h: printer PPI control	Printer
+mouse.porta	Mouse PPI port 7FD9h: buttons and counter	Mouse
+mouse.portb	Mouse PPI port 7FDBh: movement nibble select	Mouse
+mouse.portc	Mouse PPI port 7FDDh: latch control and timer interrupt	Mouse
+mouse.control	Mouse PPI port 7FDFh: control	Mouse
+mouse.freq	Mouse timer frequency port BFDBh	Mouse
+nmi.disable	Port 50h: NMI off	Machine control
+nmi.enable	Port 52h: NMI on	Machine control
+a20.f2	Port F2h: A20 gate on, read status	Machine control
+a20.f6	Port F6h: A20 on and off, NMI status (386 and later)	Machine control
+cpu.status-f0	Port F0h: CPU reset and system status	Machine control
+cpu.mode-534	Port 0534h: CPU mode register (9821)	Machine control
+cpu.ec	Port 00ECh: machine identification	Machine control
+cpu.artic	Port 5Ch to 5Fh: free running timestamp counter and wait	Machine control
+cpu.shutdown-bank	Ports 043Dh and 043Fh: ITF and C-bus bank switches, 043Ah and 043Bh latches and 15 MB hole	Machine control
+cpu.cache-063f	Port 063Ch to 063Fh: memory bank, cache control	Machine control
+cpu.simm	Ports 0530h and 0531h: SIMM address and control unit (9821)	Machine control
+memsw.read	Memory switch: battery backed RAM at the text VRAM attribute bytes, read	Memory switch
+memsw.sdip	Software DIP switch bank port 8F1Fh and its data ports	Memory switch
+mem.main	Main RAM 00000h to 9FFFFh	Memory map
+mem.tvram	Text VRAM A0000h to A3FFFh	Memory map
+mem.cgwindow	Character generator window A4000h to A4FFFh	Memory map
+mem.gvram	Graphics planes B, R, G at A8000h to BFFFFh	Memory map
+mem.eplane	Graphics plane E at E0000h to E7FFFh	Memory map
+mem.rom	BIOS ROM at E8000h to FFFFFh and the high image at EE8000h and FE8000h	Memory map
+mem.ext	Extended RAM above 1 MB	Memory map
+mem.open-bus	Open bus reads FFh and drops writes	Memory map
+mem.cbus-window	C0000h to DFFFFh C-bus windows: sound ROM, HD BIOS, EMS	Memory map
+gdc.text.data	Port 60h: text GDC parameter and data	GDC text
+gdc.text.cmd	Port 62h: text GDC command and status	GDC text
+gdc.text.engine	Text GDC command set (RESET, SYNC, START, CSRFORM, CSRW, PITCH, PRAM, SCROLL, WRITE, READ, DMA)	GDC text
+gdc.vsync-ack	Port 64h: vertical sync interrupt acknowledge and enable	GDC text
+gdc.crtc	Ports 70h to 7Ah (even): CRTC line, scroll and character height registers	GDC text
+gdc.mode-ff	Port 68h: video mode flip-flops (colour, kanji, width, display enable)	GDC text
+gdc.mode2	Port 6Ah: mode register 2 (colour depth, GDC clock, EGC enable)	GDC text
+gdc.border	Port 6Ch: border colour	GDC text
+gdc.6e	Port 6Eh: display register (9801 and 9821 write paths differ)	GDC text
+gdc.gfx.data	Port A0h: graphics GDC parameter and data	GDC graphics
+gdc.gfx.cmd	Port A2h: graphics GDC command and status	GDC graphics
+gdc.gfx.engine	Graphics GDC command set and drawing (LINE, ARC, RECT, GCHRD, TEXTW)	GDC graphics
+gdc.gfx.page-display	Port A4h: display page select	GDC graphics
+gdc.gfx.page-access	Port A6h: access page select	GDC graphics
+gdc.31khz	Port 09A8h: 31 kHz mode (9801BX and later)	GDC graphics
+pal.index	Port A8h: palette index (digital mode, 8 colour)	Palette
+pal.green	Port AAh: palette green	Palette
+pal.red	Port ACh: palette red	Palette
+pal.blue	Port AEh: palette blue	Palette
+pal.digital	Digital palette nibbles A8h to AEh in 8 colour mode	Palette
+grcg.mode	Port 7Ch: GRCG mode and tile control	GRCG
+grcg.tile	Port 7Eh: GRCG tile register writes	GRCG
+grcg.rmw	GRCG read-modify-write and tile compare on graphics access	GRCG
+egc.regs	Ports 04A0h to 04AFh: EGC access, plane, mask, mode, raster op, shift, length registers	EGC
+egc.blit	EGC raster operations, shifting and the block copy	EGC
+pegc.mode	Port 09A0h and 6A: 256 colour (PEGC) mode and the packed pixel mode	EGC
+pegc.bank	PEGC bank registers at E0000h to E7FFFh	EGC
+cg.code-a1	Port A1h: kanji ROM code high byte	Character generator
+cg.code-a3	Port A3h: kanji ROM code low byte	Character generator
+cg.line-a5	Port A5h: kanji ROM line select and left or right half	Character generator
+cg.data-a9	Port A9h: kanji ROM pattern read	Character generator
+cg.window	Character generator window A4000h to A4FFFh: code, line and pattern access	Character generator
+cg.ram	User-defined character RAM through the code ports	Character generator
+fdc.2hd.msr	Port 90h: 2HD uPD765A main status	Floppy controller
+fdc.2hd.data	Port 92h: 2HD uPD765A data FIFO	Floppy controller
+fdc.2hd.ctrl	Port 94h: 2HD control (reset, motor, drive select, interrupt enable)	Floppy controller
+fdc.2dd.msr	Port C8h: 2DD uPD765A main status	Floppy controller
+fdc.2dd.data	Port CAh: 2DD uPD765A data FIFO	Floppy controller
+fdc.2dd.ctrl	Port CCh: 2DD control	Floppy controller
+fdc.media-be	Port BEh: FDC mode (media, 640K and 1MB selection)	Floppy controller
+fdc.mode-4be	Port 04BEh: three-mode FDC control	Floppy controller
+fdc.engine	uPD765 command set: READ, WRITE, SEEK, RECALIBRATE, SENSE, FORMAT, READ ID	Floppy controller
+fdc.dma	FDC DMA and interrupt on master IR2 slave IR6 and the C-bus IR	Floppy controller
+fdc.320k.porta	Port 51h: 320 KB FDD PPI port A (9801F)	Floppy controller
+fdc.320k.portc	Port 55h: 320 KB FDD PPI port C (9801F)	Floppy controller
+fdc.320k.portb	Port 53h: 320 KB FDD PPI port B	Floppy controller
+fdc.320k.control	Port 57h: 320 KB FDD PPI control	Floppy controller
+sasi.data	Port 80h: SASI data	Hard disk
+sasi.status	Port 82h: SASI status and control	Hard disk
+sasi.bus	SASI bus phases and the command set	Hard disk
+ide.bank	Ports 0430h, 0432h, 0433h, 0435h: IDE bank, presence, additional status	Hard disk
+ide.taskfile	Ports 0642h to 064Eh: IDE task file registers and data	Hard disk
+ide.alt	Ports 074Ch and 074Eh: IDE alternate status and digital input	Hard disk
+ide.work	Port 1E8Eh: IDE work area port	Hard disk
+ide.engine	ATA commands: IDENTIFY, READ, WRITE, SET FEATURES	Hard disk
+fm.26k.a	Port 0188h: -26K YM2203 address and status	FM sound board
+fm.26k.d	Port 018Ah: -26K YM2203 data	FM sound board
+fm.26k.id	Port 018Ch and 018Eh: -26K extension address and data	FM sound board
+fm.26k.irq	-26K interrupt on a C-bus IR	FM sound board
+fm.86.a	Port 0188h: -86 YM2608 address and status	FM sound board
+fm.86.d	Port 018Ah: -86 YM2608 data	FM sound board
+fm.86.ext-a	Port 018Ch: -86 YM2608 second bank address	FM sound board
+fm.86.ext-d	Port 018Eh: -86 YM2608 second bank data	FM sound board
+fm.86.pcm	Ports A460h to A46Eh: -86 PCM control, FIFO and DAC	FM sound board
+fm.86.id	Port A66Eh: -86 board ID and interrupt	FM sound board
+fm.amd98	Ports 00DAh, 00DBh, 00DCh, 00DEh, 00F0h: AMD-98 sound board	FM sound board
+fm.opn-engine	YM2203 and YM2608 FM, SSG, ADPCM and timer engines	FM sound board
+fm.mpu401	Ports E0D0h and E0D2h: MPU-401 MIDI	FM sound board
+fm.pcm-d2	Ports 20D2h to 2FD2h: PCM boards	FM sound board
+wab.index	Ports 0FAAh to 0FACh: window accelerator board index and relay	Other 9821
+misc.e00	Ports 0E00h to 0E03h, 0E0Fh: 9821 expansion registers	Other 9821
+misc.cbus-probe	C-bus probe reads C0E0h to FCE2h answer FFh	Other 9821
+misc.unclaimed	Unclaimed ports read FFh and writes are dropped	Other 9821
+ppi.mode0	8255 mode 0 basic input and output on ports A, B and C	8255 PPI
+ppi.mode1	8255 mode 1 strobed input and output with STB, IBF, OBF, ACK and INTE	8255 PPI
+ppi.mode2	8255 mode 2 bidirectional bus on port A with handshake lines on port C	8255 PPI
+ppi.bsr	8255 port C bit set and reset command	8255 PPI
+ppi.modeset	8255 mode set clears the output latches and the status flags	8255 PPI
+ppi.intr	8255 INTR output in modes 1 and 2	8255 PPI
+ppi.mode2.ibf	8255 IBF_A after a mode 2 mode set	8255 PPI

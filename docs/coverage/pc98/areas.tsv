@@ -10,4 +10,4 @@ BIOS and DOS (HLE)	os	-	-
 Graphics: GDC, GRCG, EGC, text	gpu	-	-
 Audio: FM, beeper	audio	-	-
 Input	input	-	-
-Hardware and registers	registers	-	-
+Hardware and registers	registers	hardware	*

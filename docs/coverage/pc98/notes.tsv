@@ -2,3 +2,5 @@
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
+hardware	partial	ppi.intr	8255 INTR in modes 1 and 2 follows the 8255A data sheet (INTR is set when STB is one, IBF is one and INTE is one), not MAME: 78 of 271 INTR reads differ from MAME at commit ccc8b7dc, which raises INTR at the flag while STB or ACK is still low; no hardware recording decides between the data sheet and MAME
+hardware	partial	ppi.mode2.ibf	after a mode 2 mode set relift resets the status flags as the Intel data sheet says (IBF_A reads 0); MAME sets IBF_A to 1 (i8255.cpp line 596, a workaround for a sampler card): 11 of 293 port reads differ; no hardware recording decides
