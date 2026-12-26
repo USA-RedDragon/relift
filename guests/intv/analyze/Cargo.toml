@@ -1,0 +1,22 @@
+[package]
+name = "relift-intv-analyze"
+description = "Intellivision code discovery over the lifted CP1610 IR: constant values of registers, written words and stack slots from the system ROM's reset and interrupt entries (when the user gives one), the cartridge header's start address and code after the title, and the ISR addresses written to $100/$101, through the cartridge map with Mattel page flips and Intellicart banks a path selects; calls return only where the callee's link register leads, so inline argument words are never code; reports misses, never interprets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-cpu-cp1610 = { workspace = true }
+relift-intv-formats = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

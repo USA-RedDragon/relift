@@ -183,6 +183,7 @@ guests/ios/formats	ios	App platforms
 guests/java/formats	java	Program formats: JAR, JAD and class files	
 guests/java/guest	java	JVM bytecode	wraps cpus/jvm
 guests/ios/guest	-		the closure resolver: it lifts and runs nothing yet, so no spec table measures it
+guests/intv/analyze	-		function discovery tool for lifting, no platform part
 guests/intv/formats	intv	Cartridge image	
 guests/intv/tools	-		command line tool over the formats crate
 guests/linux/guest	linux	A64 encodings (Cortex-A57)	

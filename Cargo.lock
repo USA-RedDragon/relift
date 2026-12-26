@@ -3650,6 +3650,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-intv-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-cp1610",
+ "relift-intv-formats",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-intv-formats"
 version = "0.0.0"
 

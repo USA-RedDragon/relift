@@ -160,6 +160,7 @@ const STANDALONE: &[&str] = &[
     "relift-a2600-tools",
     "relift-apple2-formats",
     "relift-apple2-tools",
+    "relift-intv-analyze",
     "relift-intv-formats",
     "relift-intv-tools",
     "relift-atarist-formats",
@@ -1290,6 +1291,13 @@ const CHARTERS: &[Charter] = &[
             "relift-proc",
             "serde_json",
         ],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-intv-analyze",
+        why: "build-time Intellivision code discovery over the lifted CP1610 IR: the system ROM entries when given, the cartridge header's start and code after the title, ISR addresses written to $100/$101, calls returning where the link register leads, Mattel page flips and Intellicart banks with known values; analysis only",
+        normal: &["relift-cpu-cp1610", "relift-intv-formats", "relift-ir"],
+        dev: NONE,
         build: NONE,
     },
     Charter {
