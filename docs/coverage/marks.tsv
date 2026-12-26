@@ -343,7 +343,7 @@ runtime/guests/pc98/rtc.c	coverage	pc98/hardware	rtc.strobe rtc.cdat rtc.registe
 runtime/guests/pc98/ppi.c	coverage	pc98/hardware	sys.buzzer
 runtime/guests/pc98/kbd.c	coverage	pc98/hardware	kbd.data kbd.status kbd.irq
 runtime/guests/pc98/beeper.c	coverage	pc98/hardware	beeper.tone beeper.samples
-runtime/chips/i8259/i8259.c	coverage	pc98/hardware	pic.chip.init pic.chip.ocw pic.chip.irq-lines
+runtime/chips/i8259/i8259.c	coverage	pc98/hardware	pic.chip.init pic.chip.ocw pic.chip.irq-lines pic.chip.edge-irr
 runtime/chips/i8253/i8253.c	coverage	pc98/hardware	pit.chip.modes
 runtime/chips/i8237/i8237.c	coverage	pc98/hardware	dma.chip.transfers
 runtime/chips/i8255/i8255.c	coverage	pc98/hardware	ppi.mode0 ppi.mode1 ppi.mode2 ppi.bsr ppi.modeset ppi.intr ppi.mode2.ibf

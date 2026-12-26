@@ -10,6 +10,7 @@ pic.cascade	Cascade of the slave onto master IR7	Interrupt controller 8259A
 pic.chip.init	ICW1 to ICW4 initialisation sequence (edge or level, single or cascade, AEOI, buffered)	Interrupt controller 8259A
 pic.chip.ocw	OCW1 mask, OCW2 EOI and priority rotation, OCW3 read select, poll and special mask	Interrupt controller 8259A
 pic.chip.irq-lines	IR0-IR7 edge and level inputs, IRR, ISR and the INT/INTA vector sequence	Interrupt controller 8259A
+pic.chip.edge-irr	Edge-triggered IRR bit when its IR line falls before INTA	Interrupt controller 8259A
 dma.addr0	DMA port 01h: channel 0 address	DMA 8237A
 dma.count0	DMA port 03h: channel 0 count	DMA 8237A
 dma.addr1	DMA port 05h: channel 1 address	DMA 8237A
