@@ -3,20 +3,32 @@
 //! SDK): the MZ stub, the NE header, the segment table and each segment's
 //! data and relocation records, the entry table, the resident and
 //! non-resident name tables, the module reference and imported name tables
-//! and the resource table. Applications, DLLs, drivers and font files all
+//! and the resource table with its payloads (strings, menus, dialogs,
+//! accelerators, icons, cursors, bitmaps, fonts, version information and
+//! the name table). Applications, DLLs, drivers and font files all
 //! use it. Every test builds its input with [`synth`]; no Microsoft file and
 //! no program of anyone else is involved.
 
+pub mod accel;
+pub mod bitmap;
+pub mod dialog;
 pub mod entry;
 pub mod error;
+pub mod font;
 pub mod header;
+pub mod icon;
+pub mod menu;
 pub mod module;
 pub mod mz;
 pub mod names;
+pub mod nametable;
+pub(crate) mod reader;
 pub mod reloc;
 pub mod resource;
 pub mod segment;
+pub mod strings;
 pub mod synth;
+pub mod version;
 
 pub use entry::{Entry, EntryFlags, EntryKind};
 pub use error::{Error, Result};

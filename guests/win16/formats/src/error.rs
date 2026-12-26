@@ -53,6 +53,13 @@ pub enum Error {
     BadImport(u16),
     /// A resource or its name runs past the end of the file or table.
     BadResource(&'static str),
+    /// A resource's payload is malformed: the resource kind and what is wrong.
+    BadPayload {
+        /// The kind of resource, such as `menu`.
+        kind: &'static str,
+        /// What is wrong, such as `truncated`.
+        what: &'static str,
+    },
 }
 
 /// The result of reading NE data.
@@ -90,6 +97,7 @@ impl fmt::Display for Error {
             Error::BadName(t) => write!(f, "a string of the {t} has no ordinal"),
             Error::BadImport(o) => write!(f, "import offset {o:#x} is out of range"),
             Error::BadResource(w) => write!(f, "resource {w} is out of range"),
+            Error::BadPayload { kind, what } => write!(f, "{kind} resource: {what}"),
         }
     }
 }

@@ -339,3 +339,341 @@ pub fn resource(kind: ResId, id: ResId, data: &[u8]) -> Resource {
         data: data.to_vec(),
     }
 }
+
+fn sz(out: &mut Vec<u8>, s: &[u8]) {
+    out.extend_from_slice(s);
+    out.push(0);
+}
+
+/// The bytes of an `RT_STRING` block holding `strings` (index, text); the
+/// other slots are empty.
+#[must_use]
+pub fn string_block(strings: &[(usize, &[u8])]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for i in 0..16 {
+        match strings.iter().find(|s| s.0 == i) {
+            Some(s) => pascal(&mut out, s.1),
+            None => out.push(0),
+        }
+    }
+    out
+}
+
+fn menu_items(out: &mut Vec<u8>, items: &[crate::menu::MenuItem]) {
+    use crate::menu::{MenuFlags, MenuItem};
+    for (i, item) in items.iter().enumerate() {
+        let end = if i + 1 == items.len() {
+            MenuFlags::END
+        } else {
+            0
+        };
+        match item {
+            MenuItem::Item { flags, id, text } => {
+                out.extend_from_slice(&(flags | end).to_le_bytes());
+                out.extend_from_slice(&id.to_le_bytes());
+                sz(out, text);
+            }
+            MenuItem::Popup { flags, text, items } => {
+                out.extend_from_slice(&(flags | end | MenuFlags::POPUP).to_le_bytes());
+                sz(out, text);
+                menu_items(out, items);
+            }
+        }
+    }
+}
+
+/// The bytes of an `RT_MENU` template.
+#[must_use]
+pub fn menu(menu: &crate::menu::Menu) -> Vec<u8> {
+    let mut out = vec![0; 4];
+    menu_items(&mut out, &menu.items);
+    out
+}
+
+fn res_name_bytes(out: &mut Vec<u8>, n: &crate::dialog::ResName) {
+    use crate::dialog::ResName;
+    match n {
+        ResName::None => out.push(0),
+        ResName::Ordinal(o) => {
+            out.push(0xff);
+            out.extend_from_slice(&o.to_le_bytes());
+        }
+        ResName::Text(t) => sz(out, t),
+    }
+}
+
+/// The bytes of an `RT_DIALOG` template.
+#[must_use]
+pub fn dialog(d: &crate::dialog::Dialog) -> Vec<u8> {
+    use crate::dialog::{DS_SETFONT, ItemClass};
+    let mut out = Vec::new();
+    let style = if d.font.is_some() {
+        d.style | DS_SETFONT
+    } else {
+        d.style & !DS_SETFONT
+    };
+    out.extend_from_slice(&style.to_le_bytes());
+    out.push(d.items.len() as u8);
+    for v in [d.x, d.y, d.cx, d.cy] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    res_name_bytes(&mut out, &d.menu);
+    res_name_bytes(&mut out, &d.class);
+    sz(&mut out, &d.caption);
+    if let Some((points, face)) = &d.font {
+        out.extend_from_slice(&points.to_le_bytes());
+        sz(&mut out, face);
+    }
+    for i in &d.items {
+        for v in [i.x, i.y, i.cx, i.cy, i.id] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&i.style.to_le_bytes());
+        match &i.class {
+            ItemClass::Predefined(c) => out.push(*c),
+            ItemClass::Name(n) => sz(&mut out, n),
+        }
+        res_name_bytes(&mut out, &i.text);
+        out.push(i.extra.len() as u8);
+        out.extend_from_slice(&i.extra);
+    }
+    out
+}
+
+/// The bytes of an `RT_ACCELERATOR` table; the last entry is marked.
+#[must_use]
+pub fn accelerators(entries: &[crate::accel::Accel]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (i, e) in entries.iter().enumerate() {
+        let last = if i + 1 == entries.len() {
+            crate::accel::Accel::LAST
+        } else {
+            0
+        };
+        out.push(e.flags | last);
+        out.extend_from_slice(&e.key.to_le_bytes());
+        out.extend_from_slice(&e.cmd.to_le_bytes());
+    }
+    out
+}
+
+/// The bytes of an `RT_GROUP_ICON` (`icon` set) or `RT_GROUP_CURSOR`.
+#[must_use]
+pub fn group(entries: &[crate::icon::GroupEntry], icon: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&0u16.to_le_bytes());
+    out.extend_from_slice(&(if icon { 1u16 } else { 2 }).to_le_bytes());
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    for e in entries {
+        if icon {
+            out.extend_from_slice(&[e.width as u8, e.height as u8, e.color_count, 0]);
+        } else {
+            out.extend_from_slice(&e.width.to_le_bytes());
+            out.extend_from_slice(&e.height.to_le_bytes());
+        }
+        out.extend_from_slice(&e.planes.to_le_bytes());
+        out.extend_from_slice(&e.bit_count.to_le_bytes());
+        out.extend_from_slice(&e.bytes.to_le_bytes());
+        out.extend_from_slice(&e.id.to_le_bytes());
+    }
+    out
+}
+
+/// The bytes of a bitmap: the header of `h`, `palette` and `pixels`.
+#[must_use]
+pub fn dib(h: &crate::bitmap::DibHeader, palette: &[u8], pixels: &[u8]) -> Vec<u8> {
+    use crate::bitmap::Compression;
+    let mut out = Vec::new();
+    if h.core {
+        out.extend_from_slice(&12u32.to_le_bytes());
+        out.extend_from_slice(&(h.width as u16).to_le_bytes());
+        out.extend_from_slice(&(h.height as u16).to_le_bytes());
+        out.extend_from_slice(&h.planes.to_le_bytes());
+        out.extend_from_slice(&h.bit_count.to_le_bytes());
+    } else {
+        out.extend_from_slice(&40u32.to_le_bytes());
+        out.extend_from_slice(&h.width.to_le_bytes());
+        out.extend_from_slice(&h.height.to_le_bytes());
+        out.extend_from_slice(&h.planes.to_le_bytes());
+        out.extend_from_slice(&h.bit_count.to_le_bytes());
+        let c: u32 = match h.compression {
+            Compression::Rgb => 0,
+            Compression::Rle8 => 1,
+            Compression::Rle4 => 2,
+        };
+        out.extend_from_slice(&c.to_le_bytes());
+        out.extend_from_slice(&h.image_size.to_le_bytes());
+        out.extend_from_slice(&[0; 8]);
+        out.extend_from_slice(&h.colors_used.to_le_bytes());
+        out.extend_from_slice(&[0; 4]);
+    }
+    out.extend_from_slice(palette);
+    out.extend_from_slice(pixels);
+    out
+}
+
+/// The bytes of an `RT_CURSOR` image: the hotspot then a bitmap.
+#[must_use]
+pub fn cursor(hotspot: (u16, u16), dib_bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&hotspot.0.to_le_bytes());
+    out.extend_from_slice(&hotspot.1.to_le_bytes());
+    out.extend_from_slice(dib_bytes);
+    out
+}
+
+fn font_header(h: &crate::font::FontHeader, with_bits: bool) -> Vec<u8> {
+    let mut o = Vec::new();
+    o.extend_from_slice(&h.version.to_le_bytes());
+    o.extend_from_slice(&h.size.to_le_bytes());
+    let mut c = h.copyright.clone();
+    c.resize(60, 0);
+    o.extend_from_slice(&c);
+    for v in [
+        h.kind,
+        h.points,
+        h.vert_res,
+        h.horiz_res,
+        h.ascent,
+        h.internal_leading,
+        h.external_leading,
+    ] {
+        o.extend_from_slice(&v.to_le_bytes());
+    }
+    o.extend_from_slice(&[
+        u8::from(h.italic),
+        u8::from(h.underline),
+        u8::from(h.strike_out),
+    ]);
+    o.extend_from_slice(&h.weight.to_le_bytes());
+    o.push(h.charset);
+    o.extend_from_slice(&h.pix_width.to_le_bytes());
+    o.extend_from_slice(&h.pix_height.to_le_bytes());
+    o.push(h.pitch_and_family);
+    o.extend_from_slice(&h.avg_width.to_le_bytes());
+    o.extend_from_slice(&h.max_width.to_le_bytes());
+    o.extend_from_slice(&[h.first_char, h.last_char, h.default_char, h.break_char]);
+    o.extend_from_slice(&h.width_bytes.to_le_bytes());
+    o.extend_from_slice(&h.device_offset.to_le_bytes());
+    o.extend_from_slice(&h.face_offset.to_le_bytes());
+    o.extend_from_slice(&h.bits_pointer.to_le_bytes());
+    if with_bits {
+        o.extend_from_slice(&h.bits_offset.to_le_bytes());
+    }
+    o
+}
+
+/// The bytes of an `RT_FONT` file: the header, the glyph table, then the
+/// device and face names; the name offsets are filled in.
+#[must_use]
+pub fn font(f: &crate::font::Font) -> Vec<u8> {
+    let mut h = f.header.clone();
+    let table = if h.version == 0x300 { 148 } else { 117 };
+    let entry = if h.version == 0x300 { 6 } else { 4 };
+    let mut names_at = table + f.glyphs.len() * entry;
+    h.device_offset = if f.device.is_some() {
+        names_at as u32
+    } else {
+        0
+    };
+    if let Some(d) = &f.device {
+        names_at += d.len() + 1;
+    }
+    h.face_offset = names_at as u32;
+    let mut out = font_header(&h, true);
+    out.resize(table, 0);
+    for g in &f.glyphs {
+        out.extend_from_slice(&g.width.to_le_bytes());
+        if h.version == 0x300 {
+            out.extend_from_slice(&g.offset.to_le_bytes());
+        } else {
+            out.extend_from_slice(&(g.offset as u16).to_le_bytes());
+        }
+    }
+    if let Some(d) = &f.device {
+        sz(&mut out, d);
+    }
+    sz(&mut out, &f.face);
+    out
+}
+
+/// The bytes of an `RT_FONTDIR`; the name offsets are those of the header.
+#[must_use]
+pub fn fontdir(entries: &[crate::font::FontDirEntry]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    for e in entries {
+        out.extend_from_slice(&e.ordinal.to_le_bytes());
+        out.extend_from_slice(&font_header(&e.header, false));
+        sz(&mut out, &e.device);
+        sz(&mut out, &e.face);
+    }
+    out
+}
+
+fn version_node(out: &mut Vec<u8>, n: &crate::version::Node) {
+    let at = out.len();
+    out.extend_from_slice(&[0; 2]);
+    out.extend_from_slice(&(n.value.len() as u16).to_le_bytes());
+    sz(out, &n.key);
+    while !out.len().is_multiple_of(4) {
+        out.push(0);
+    }
+    out.extend_from_slice(&n.value);
+    for c in &n.children {
+        while !out.len().is_multiple_of(4) {
+            out.push(0);
+        }
+        version_node(out, c);
+    }
+    let len = (out.len() - at) as u16;
+    out[at..at + 2].copy_from_slice(&len.to_le_bytes());
+}
+
+/// The bytes of an `RT_VERSION` resource whose root is `root`.
+#[must_use]
+pub fn version(root: &crate::version::Node) -> Vec<u8> {
+    let mut out = Vec::new();
+    version_node(&mut out, root);
+    out
+}
+
+/// The 52 bytes of a `VS_FIXEDFILEINFO`.
+#[must_use]
+pub fn fixed_file_info(f: &crate::version::FixedFileInfo) -> Vec<u8> {
+    let mut o = Vec::new();
+    o.extend_from_slice(&crate::version::FIXED_SIGNATURE.to_le_bytes());
+    o.extend_from_slice(&f.struc_version.to_le_bytes());
+    for v in [f.file_version, f.product_version] {
+        o.extend_from_slice(&((v >> 32) as u32).to_le_bytes());
+        o.extend_from_slice(&(v as u32).to_le_bytes());
+    }
+    for v in [
+        f.file_flags_mask,
+        f.file_flags,
+        f.file_os,
+        f.file_type,
+        f.file_subtype,
+    ] {
+        o.extend_from_slice(&v.to_le_bytes());
+    }
+    o.extend_from_slice(&((f.file_date >> 32) as u32).to_le_bytes());
+    o.extend_from_slice(&(f.file_date as u32).to_le_bytes());
+    o
+}
+
+/// The bytes of an `RT_NAMETABLE`.
+#[must_use]
+pub fn name_table(entries: &[crate::nametable::NameEntry]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for e in entries {
+        let len = 6 + e.type_name.len() + e.id_name.len() + 2;
+        out.extend_from_slice(&(len as u16).to_le_bytes());
+        out.extend_from_slice(&e.kind.to_le_bytes());
+        out.extend_from_slice(&e.id.to_le_bytes());
+        sz(&mut out, &e.type_name);
+        sz(&mut out, &e.id_name);
+    }
+    out.extend_from_slice(&[0, 0]);
+    out
+}
