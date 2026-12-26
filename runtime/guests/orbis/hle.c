@@ -152,7 +152,7 @@ const char *rl_orbis_or_unknown(const char *s) { return s ? s : "unknown"; }
 
 size_t rl_orbis_import_count(void) { return g_nbound; }
 
-uint64_t rl_orbis_thread_return_address(void) { return rl_orbis_stub_base() + (uint64_t)RL_ORBIS_MAX_IMPORTS * RL_ORBIS_STUB_SIZE; }
+uint64_t rl_orbis_thread_return_address(void) { return rl_orbis_stub_base() + (uint64_t)g_nbound * RL_ORBIS_STUB_SIZE; }
 
 uint64_t rl_orbis_host_return(void) { return rl_orbis_thread_return_address() + RL_ORBIS_STUB_SIZE; }
 
@@ -178,7 +178,8 @@ static void clear_bound(void)
 int rl_orbis_bind_imports(const rl_orbis_import *imports, size_t count)
 {
     clear_bound();
-    if (count > RL_ORBIS_MAX_IMPORTS)
+    uint64_t capacity = (rl_orbis_vm()->size - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE;
+    if (count && (!imports || capacity < 2 || count > capacity - 2))
         return -1;
     if (count) {
         g_bound = calloc(count, sizeof *g_bound);

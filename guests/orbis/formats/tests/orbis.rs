@@ -3,6 +3,42 @@ use relift_orbis_formats::nid::{self, NidName};
 use relift_orbis_formats::synth::{self, BASE, ExportSpec, ImportSpec, Spec};
 use relift_orbis_formats::{Container, Error, Layout, ParamJson, Sfo, SonyElf, container};
 
+#[test]
+fn dynamic_extent_is_checked_even_after_the_terminator() {
+    let mut bytes = synth::build(&Spec::default());
+    let elf = SonyElf::parse(&bytes).unwrap();
+    let index = elf
+        .segments
+        .iter()
+        .position(|s| s.kind == elf::PT_DYNAMIC)
+        .unwrap();
+    let size = 64 + index * 56 + 32;
+    let past_end = bytes.len() as u64 - elf.segments[index].offset + 16;
+    bytes[size..size + 8].copy_from_slice(&past_end.to_le_bytes());
+    assert!(matches!(SonyElf::parse(&bytes), Err(Error::Range { .. })));
+}
+
+#[test]
+fn a_hash_table_must_fit_the_load_segment() {
+    let mut bytes = synth::build(&Spec {
+        layout: Layout::Standard,
+        ..Spec::default()
+    });
+    let elf = SonyElf::parse(&bytes).unwrap();
+    let hash = elf
+        .dynamic
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.0 == elf::dt::HASH)
+        .unwrap()
+        .1;
+    let at = elf.file_offset(hash, 8).unwrap() as usize;
+    bytes[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(matches!(SonyElf::parse(&bytes), Err(Error::Range { .. })));
+}
+
 fn libc_kernel() -> Vec<ImportSpec> {
     vec![
         ImportSpec {

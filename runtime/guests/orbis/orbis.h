@@ -29,8 +29,6 @@
 #define RL_ORBIS_IMAGE_BASE 0x400000ull
 /** @brief Bytes of one import stub address. */
 #define RL_ORBIS_STUB_SIZE 16ull
-/** @brief The most imports one program binds. */
-#define RL_ORBIS_MAX_IMPORTS 65536u
 /** @brief Processors sysconf reports: the Jaguar cores of the console. */
 #define RL_ORBIS_CPUS 8u
 

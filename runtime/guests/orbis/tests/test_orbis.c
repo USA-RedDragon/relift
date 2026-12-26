@@ -940,6 +940,32 @@ TEST(orbis_signals_are_stored_blocked_and_raised_into_handlers)
     CHECK_EQ(H1("raise", 20), 0);
 }
 
+TEST(orbis_return_stubs_follow_the_last_import)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    size_t count = 65537;
+    rl_orbis_import *imports = calloc(count, sizeof *imports);
+    CHECK(imports != NULL);
+    uint64_t slots = rl_orbis_kernel_alloc(count * 8);
+    CHECK(slots != 0);
+    for (size_t i = 0; i < count; i++)
+        imports[i].slot = slots + i * 8;
+    int result = rl_orbis_bind_imports(imports, count);
+    free(imports);
+    CHECK_EQ(result, 0);
+    uint64_t last = rl_orbis_stub_base() + (count - 1) * RL_ORBIS_STUB_SIZE;
+    CHECK_EQ(rl_orbis_ld64(slots + (count - 1) * 8), last);
+    CHECK_EQ(rl_orbis_thread_return_address(), last + RL_ORBIS_STUB_SIZE);
+    CHECK_EQ(rl_orbis_host_return(), last + 2 * RL_ORBIS_STUB_SIZE);
+    CHECK_EQ(rl_orbis_bind_imports(NULL, 0), 0);
+    CHECK_EQ(rl_orbis_thread_return_address(), rl_orbis_stub_base());
+    uint64_t capacity = (rl_orbis_vm()->size - rl_orbis_stub_base()) / RL_ORBIS_STUB_SIZE;
+    rl_orbis_import imp = { slots, 0, NULL, NULL };
+    CHECK_EQ(rl_orbis_bind_imports(&imp, (size_t)capacity - 1), -1);
+    rl_orbis_release(slots, count * 8);
+}
+
 TEST(orbis_the_miss_hook_binds_a_lifted_entry_and_answers_stubs)
 {
     g_c = boot(NULL);

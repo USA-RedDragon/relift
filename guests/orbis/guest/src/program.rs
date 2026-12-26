@@ -16,9 +16,6 @@ use relift_orbis_formats::{Container, NidName, SonyElf, container, to_elf};
 /// Where a relocatable executable or module is loaded for analysis.
 pub const LOAD_BASE: u64 = 0x40_0000;
 
-/// The largest flat memory image taken.
-const IMAGE_LIMIT: u64 = 1 << 30;
-
 /// One system library import: a PLT slot the loader fills with the
 /// address of the export of this NID before the program runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,8 +35,10 @@ pub struct Import {
 pub enum ProgramError {
     /// The file is neither a decrypted Sony ELF nor a fake SELF.
     Format(String),
-    /// No loadable segment, or the image is too large.
+    /// No loadable segment, or an invalid address or file range.
     Image,
+    /// The host could not reserve space for the flat image.
+    Allocation(u64),
     /// The entry point is not in an executable segment.
     Entry(u64),
 }
@@ -48,7 +47,10 @@ impl std::fmt::Display for ProgramError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ProgramError::Format(e) => write!(f, "{e}"),
-            ProgramError::Image => f.write_str("no loadable segment, or the image is too large"),
+            ProgramError::Image => f.write_str("missing or invalid loadable image range"),
+            ProgramError::Allocation(size) => {
+                write!(f, "cannot reserve {size} bytes for the program image")
+            }
             ProgramError::Entry(a) => write!(f, "the entry point {a:#x} is not in code"),
         }
     }
@@ -118,34 +120,71 @@ impl Program {
         } else {
             LOAD_BASE
         };
-        let loads: Vec<_> = elf
-            .segments
-            .iter()
-            .filter(|s| matches!(s.kind, PT_LOAD | PT_SCE_RELRO) && s.memsz > 0)
-            .copied()
-            .collect();
-        let lo = loads
-            .iter()
-            .map(|s| s.vaddr)
-            .min()
-            .ok_or(ProgramError::Image)?;
-        let hi = loads
-            .iter()
-            .map(|s| s.vaddr.saturating_add(s.memsz))
-            .max()
-            .ok_or(ProgramError::Image)?;
-        if hi - lo > IMAGE_LIMIT {
-            return Err(ProgramError::Image);
+        let loaded = |v: u64| v.checked_add(bias).ok_or(ProgramError::Image);
+        let entry = loaded(elf.entry)?;
+        let mut lo = u64::MAX;
+        let mut hi = 0;
+        let mut loads = Vec::new();
+        let mut in_code = false;
+        for s in &elf.segments {
+            if !matches!(s.kind, PT_LOAD | PT_SCE_RELRO) {
+                continue;
+            }
+            if s.filesz > s.memsz {
+                return Err(ProgramError::Image);
+            }
+            if s.memsz == 0 {
+                continue;
+            }
+            let start = loaded(s.vaddr)?;
+            let end = start.checked_add(s.memsz).ok_or(ProgramError::Image)?;
+            let data = if s.filesz == 0 {
+                &[][..]
+            } else {
+                let offset = usize::try_from(s.offset).map_err(|_| ProgramError::Image)?;
+                let len = usize::try_from(s.filesz).map_err(|_| ProgramError::Image)?;
+                raw.get(offset..)
+                    .and_then(|rest| rest.get(..len))
+                    .ok_or(ProgramError::Image)?
+            };
+            lo = lo.min(start);
+            hi = hi.max(end);
+            in_code |= s.kind == PT_LOAD && s.flags & 1 != 0 && (start..end).contains(&entry);
+            loads.push((start, data));
         }
-        let mut image = vec![0u8; (hi - lo) as usize];
-        for s in &loads {
-            let n = s.filesz.min(s.memsz) as usize;
-            let src = raw
-                .get(s.offset as usize..)
-                .and_then(|b| b.get(..n))
-                .ok_or(ProgramError::Image)?;
-            let at = (s.vaddr - lo) as usize;
-            image[at..at + n].copy_from_slice(src);
+        let span = hi.checked_sub(lo).ok_or(ProgramError::Image)?;
+        if !in_code {
+            return Err(ProgramError::Entry(entry));
+        }
+        if let Some(d) = &elf.dynamic {
+            for a in d
+                .init
+                .into_iter()
+                .chain(d.fini)
+                .chain(d.symbols.iter().filter(|s| s.defined()).map(|s| s.value))
+                .chain(d.rela.iter().chain(&d.jmprel).map(|r| r.offset))
+            {
+                loaded(a)?;
+            }
+            for (a, size) in [d.preinit_array, d.init_array, d.fini_array]
+                .into_iter()
+                .flatten()
+            {
+                let start = loaded(a)?;
+                if size != 0 && (start < lo || start.checked_add(size).is_none_or(|end| end > hi)) {
+                    return Err(ProgramError::Image);
+                }
+            }
+        }
+        let size = usize::try_from(span).map_err(|_| ProgramError::Allocation(span))?;
+        let mut image = Vec::new();
+        image
+            .try_reserve_exact(size)
+            .map_err(|_| ProgramError::Allocation(span))?;
+        image.resize(size, 0);
+        for (start, data) in loads {
+            let at = (start - lo) as usize;
+            image[at..at + data.len()].copy_from_slice(data);
         }
         let ps5 = elf.dynamic.as_ref().is_some_and(|d| {
             d.entries.iter().any(|&(tag, _)| {
@@ -163,22 +202,20 @@ impl Program {
             ps5,
             elf,
             bias,
-            base: lo + bias,
+            base: lo,
             image,
             imports: Vec::new(),
             pointers: BTreeSet::new(),
         };
         p.relocate();
-        let entry = p.entry();
-        if !p.is_code(entry) {
-            return Err(ProgramError::Entry(entry));
-        }
         Ok(p)
     }
 
     fn put(&mut self, addr: u64, v: u64) {
-        if let Some(o) = addr.checked_sub(self.base).map(|o| o as usize)
-            && let Some(w) = self.image.get_mut(o..o + 8)
+        if let Some(o) = addr
+            .checked_sub(self.base)
+            .and_then(|o| usize::try_from(o).ok())
+            && let Some(w) = self.image.get_mut(o..).and_then(|b| b.get_mut(..8))
         {
             w.copy_from_slice(&v.to_le_bytes());
         }
@@ -328,7 +365,8 @@ impl Program {
 
     fn unwind_table(&self) -> Option<usize> {
         let s = self.elf.segment(PT_GNU_EH_FRAME)?;
-        (s.vaddr + self.bias)
+        s.vaddr
+            .checked_add(self.bias)?
             .checked_sub(self.base)
             .map(|o| o as usize)
     }
@@ -348,7 +386,7 @@ impl Program {
         };
         unwind::fde_starts(&self.image, at, self.unwind_format())
             .into_iter()
-            .map(|o| o + self.base)
+            .filter_map(|o| o.checked_add(self.base))
             .filter(|&a| self.is_code(a))
             .collect()
     }

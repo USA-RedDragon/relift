@@ -184,7 +184,6 @@ const PHDR_LEN: u64 = 56;
 const SYM_LEN: u64 = 24;
 const RELA_LEN: u64 = 24;
 const DYN_LEN: u64 = 16;
-const MAX_TABLE: u64 = 1 << 24;
 
 /// What kind of file `bytes` starts as.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -544,11 +543,13 @@ impl SonyElf {
             .filter(|s| s.kind == PT_LOAD)
             .find(|s| {
                 addr >= s.vaddr
-                    && addr
-                        .checked_add(len)
-                        .is_some_and(|end| end <= s.vaddr.saturating_add(s.filesz))
+                    && addr.checked_add(len).is_some_and(|end| {
+                        s.vaddr
+                            .checked_add(s.filesz)
+                            .is_some_and(|limit| end <= limit)
+                    })
             })
-            .map(|s| s.offset + (addr - s.vaddr))
+            .and_then(|s| s.offset.checked_add(addr - s.vaddr))
     }
 
     /// coverage: orbis/formats elf.dynamic elf.dynlibdata elf.standard-tables elf.modules elf.libraries
@@ -556,12 +557,16 @@ impl SonyElf {
         let Some(seg) = self.segment(PT_DYNAMIC) else {
             return Ok(None);
         };
-        let n = (seg.filesz / DYN_LEN).min(MAX_TABLE);
+        let dynamic = slice(b, seg.offset, seg.filesz, "dynamic table")?;
+        if !seg.filesz.is_multiple_of(DYN_LEN) {
+            return format("partial dynamic entry");
+        }
+        let n = seg.filesz / DYN_LEN;
         let mut entries = Vec::new();
         for i in 0..n {
-            let at = seg.offset + i * DYN_LEN;
-            let tag = u64_at(b, at, "dynamic entry")?;
-            let val = u64_at(b, at + 8, "dynamic entry")?;
+            let at = i * DYN_LEN;
+            let tag = u64_at(dynamic, at, "dynamic entry")?;
+            let val = u64_at(dynamic, at + 8, "dynamic entry")?;
             if tag == dt::NULL {
                 break;
             }
@@ -678,7 +683,10 @@ impl SonyElf {
             Some(dt::RELASZ),
             "relocations",
         )?;
-        d.rela = rela.map(|t| read_relas(t.0)).unwrap_or_default();
+        d.rela = rela
+            .map(|t| read_relas(t.0))
+            .transpose()?
+            .unwrap_or_default();
         let jmprel = table(
             dt::SCE_JMPREL,
             dt::SCE_PLTRELSZ,
@@ -686,7 +694,10 @@ impl SonyElf {
             Some(dt::PLTRELSZ),
             "PLT relocations",
         )?;
-        d.jmprel = jmprel.map(|t| read_relas(t.0)).unwrap_or_default();
+        d.jmprel = jmprel
+            .map(|t| read_relas(t.0))
+            .transpose()?
+            .unwrap_or_default();
         let symtab = match (get(dt::SCE_SYMTAB), get(dt::SCE_SYMTABSZ)) {
             (Some(off), Some(len)) => Some(in_dyndata(off, len, "symbol table")?),
             _ => match get(dt::SYMTAB) {
@@ -722,12 +733,19 @@ impl SonyElf {
         let Some(addr) = get(dt::HASH) else {
             return Ok(None);
         };
-        let Some(off) = self.file_offset(addr, 8) else {
-            return Ok(None);
+        let range = |len| Error::Range {
+            what: "ELF hash table",
+            offset: addr,
+            len,
         };
-        Ok(Some(
-            u64::from(u32_at(b, off + 4, "hash nchain")?).min(MAX_TABLE),
-        ))
+        let off = self.file_offset(addr, 8).ok_or_else(|| range(8))?;
+        let header = slice(b, off, 8, "ELF hash header")?;
+        let buckets = u64::from(u32_at(header, 0, "hash nbucket")?);
+        let chains = u64::from(u32_at(header, 4, "hash nchain")?);
+        let len = 8 + 4 * (buckets + chains);
+        let start = self.file_offset(addr, len).ok_or_else(|| range(len))?;
+        slice(b, start, len, "ELF hash table")?;
+        Ok(Some(chains))
     }
 }
 
@@ -743,11 +761,13 @@ fn read_proc_param(b: &[u8], s: &Segment) -> Result<ProcParam> {
 }
 
 /// coverage: orbis/formats elf.relocations
-fn read_relas(t: &[u8]) -> Vec<Rela> {
-    t.as_chunks::<{ RELA_LEN as usize }>()
-        .0
+fn read_relas(t: &[u8]) -> Result<Vec<Rela>> {
+    let (records, tail) = t.as_chunks::<{ RELA_LEN as usize }>();
+    if !tail.is_empty() {
+        return format("partial relocation record");
+    }
+    Ok(records
         .iter()
-        .take(MAX_TABLE as usize)
         .map(|c| {
             let w = |i: usize| {
                 let mut a = [0; 8];
@@ -762,13 +782,16 @@ fn read_relas(t: &[u8]) -> Vec<Rela> {
                 addend: w(16) as i64,
             }
         })
-        .collect()
+        .collect())
 }
 
 /// coverage: orbis/formats elf.symbols nid.decode
 fn read_symbols(t: &[u8], strs: &[u8]) -> Result<Vec<Symbol>> {
     let mut out = Vec::new();
-    for i in 0..(t.len() as u64 / SYM_LEN).min(MAX_TABLE) {
+    if !t.len().is_multiple_of(SYM_LEN as usize) {
+        return format("partial symbol record");
+    }
+    for i in 0..t.len() as u64 / SYM_LEN {
         let at = i * SYM_LEN;
         let name_off = u64::from(u32_at(t, at, "symbol name")?);
         let info = t[(at + 4) as usize];

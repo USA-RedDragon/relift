@@ -36,6 +36,32 @@ fn at(off: u64) -> u64 {
     LOAD_BASE + BASE + off
 }
 
+#[test]
+fn invalid_load_ranges_are_rejected_before_allocating() {
+    let bytes = synth::build(&spec());
+    let elf = relift_orbis_formats::SonyElf::parse(&bytes).unwrap();
+    for (addr, file, mem) in [
+        (BASE, 64, 32),
+        (BASE, u64::MAX, 0),
+        (u64::MAX - 4, 1, 8),
+        (BASE, 1, 1 << 63),
+    ] {
+        let mut bad = elf.clone();
+        let load = bad
+            .segments
+            .iter_mut()
+            .find(|s| s.kind == relift_orbis_formats::elf::PT_LOAD)
+            .unwrap();
+        load.vaddr = addr;
+        load.filesz = file;
+        load.memsz = mem;
+        assert!(
+            Program::load(bad, &bytes).is_err(),
+            "{addr:#x} {file} {mem}"
+        );
+    }
+}
+
 fn program() -> Program {
     Program::parse(&synth::build(&spec())).expect("program")
 }
