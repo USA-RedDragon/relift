@@ -2008,7 +2008,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             return Ok(r);
         }
         if let Some(x) = &ext
-            && !self.m.funcs.contains_key(name)
+            && !self.m.has_func(name)
         {
             for c in extern_names(x) {
                 if let Some(r) = self.builtin(&c, &args, hint)? {
@@ -2017,7 +2017,7 @@ impl<'m, C: Cpu> Gen<'m, C> {
             }
             return fail(format!("missing builtin {name} ({x})"));
         }
-        if !self.m.funcs.contains_key(name) {
+        if !self.m.has_func(name) {
             if !force {
                 return Err(E::NoMatch);
             }
@@ -2027,6 +2027,11 @@ impl<'m, C: Cpu> Gen<'m, C> {
             && let Some(v) = crate::outline::call(self, name, &args, hint)?
         {
             return Ok(v);
+        }
+        if let [a] = args.as_slice()
+            && let Some(back) = self.m.mapping_backwards(name, a.kind() == Kind::Bits)
+        {
+            return self.invoke(&back, args, tyvars);
         }
         self.invoke(name, args, tyvars)
     }
@@ -2378,16 +2383,21 @@ impl<'m, C: Cpu> Gen<'m, C> {
                 let gv = self.eval(g, None)?;
                 cond = self.and(&cond, &gv)?;
             }
-            match cond {
+            let rh = self.ret_hint(name);
+            let v = match cond {
                 V::Bool(false) => {
                     self.locals.retain(|k, _| k.starts_with('\''));
                     continue;
                 }
-                V::Bool(true) => {}
-                _ => return fail(format!("symbolic clause selection in {name}")),
-            }
-            let rh = self.ret_hint(name);
-            let v = self.eval(&c.body, rh)?;
+                V::Bool(true) => self.eval(&c.body, rh)?,
+                _ => {
+                    let rest = &clauses
+                        [clauses.iter().position(|x| std::ptr::eq(x, c)).unwrap_or(0) + 1..];
+                    self.run_branch(&cond, &mut |g| g.eval(&c.body, rh), &mut |g| {
+                        g.clause_chain(rest, &argv, rh)
+                    })?
+                }
+            };
             let rets = self.frames.last().expect("frame").clone();
             if rets.is_empty() {
                 return Ok(v);
@@ -2408,6 +2418,45 @@ impl<'m, C: Cpu> Gen<'m, C> {
 }
 
 impl<C: Cpu> Gen<'_, C> {
+    /// The value of the first of `clauses` whose pattern and guard take
+    /// `argv`, where the choice is known only at lift or run time: each
+    /// clause runs under its condition and the rest under its negation. A
+    /// path no clause takes never runs.
+    fn clause_chain(
+        &mut self,
+        clauses: &[crate::ast::Clause],
+        argv: &V,
+        hint: Option<u32>,
+    ) -> R<V> {
+        let Some((c, rest)) = clauses.split_first() else {
+            self.guard = Guard::never();
+            return Ok(V::Undef(None));
+        };
+        self.push();
+        let r = (|| {
+            let mut cond = if c.params == Pat::Lit(Lit::Unit) {
+                V::Bool(true)
+            } else {
+                self.pat_cond(&c.params, argv)?
+            };
+            if cond != V::Bool(false)
+                && let Some(g) = &c.guard
+            {
+                let gv = self.eval(g, None)?;
+                cond = self.and(&cond, &gv)?;
+            }
+            match cond {
+                V::Bool(true) => self.eval(&c.body, hint),
+                V::Bool(false) => self.clause_chain(rest, argv, hint),
+                _ => self.run_branch(&cond, &mut |g| g.eval(&c.body, hint), &mut |g| {
+                    g.clause_chain(rest, argv, hint)
+                }),
+            }
+        })();
+        self.pop();
+        r
+    }
+
     /// Runs one decode clause on the template's word of `word_bits` bits.
     pub fn run_decode(&mut self, c: &crate::ast::Clause, word_bits: u32) -> R<()> {
         self.frames.push(Vec::new());

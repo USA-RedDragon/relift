@@ -412,6 +412,12 @@ impl<C: Cpu> Gen<'_, C> {
             (V::Enum(_, x), V::Enum(_, y)) => return Ok(V::Bool(c(x.cmp(y)))),
             (V::Str(x), V::Str(y)) => return Ok(V::Bool(c(x.cmp(y)))),
             (V::Unit, V::Unit) => return Ok(V::Bool(c(std::cmp::Ordering::Equal))),
+            (V::Union(ca, xa), V::Union(cb, xb)) if matches!(op, Cmp::Eq | Cmp::Ne) => {
+                if ca != cb {
+                    return Ok(V::Bool(matches!(op, Cmp::Ne)));
+                }
+                return self.cmp(op, xa, xb);
+            }
             _ => {}
         }
         let ka = a.kind();

@@ -102,7 +102,8 @@ pub enum Expr {
     Lit(Lit),
     /// A name.
     Id(String),
-    /// `f(a, b)`; unary minus is `negate(x)` and `~x` is `not_bool(x)`.
+    /// `f(a, b)`; unary minus is `negate(x)`, `~x` is `not_bool(x)` and
+    /// the configuration value `config a.b : T` is `config("a.b")`.
     Call(String, Vec<Expr>),
     /// `a op b` for the operators in the parser's table (`+`, `@`, `==`,
     /// `&`, `|`, `-->`, ...), with the operator as written.

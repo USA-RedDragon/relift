@@ -61,6 +61,15 @@ pub struct Model {
     sigs: RefCell<HashMap<String, Option<Rc<Sig>>>>,
     /// The names `$ifdef` treats as defined (none by default).
     pub defines: std::collections::HashSet<String>,
+    /// Mapping name to the text of each row, in order: the rows of a
+    /// braced `mapping` and every `mapping clause` (see [`crate::mapping`]).
+    pub mappings: HashMap<String, Vec<String>>,
+    /// Mapping name to the two sides of the type its header gives.
+    pub mapping_types: HashMap<String, (String, String)>,
+    /// Union constructor (or `newtype` constructor) to its argument type.
+    pub ctor_types: HashMap<String, String>,
+    /// Functions defined from clauses built in code ([`Model::define`]).
+    pub(crate) built: HashMap<String, Rc<Vec<Clause>>>,
 }
 
 const START_KWS: &[&str] = &[
@@ -211,7 +220,7 @@ fn preprocess(text: &str, defines: &std::collections::HashSet<String>) -> String
         } else if s.starts_with('$') || !stack.iter().all(|a| *a) {
             out.push("");
         } else {
-            out.push(line);
+            out.push(line.strip_prefix("private ").unwrap_or(line));
         }
     }
     out.join("\n")
@@ -492,6 +501,8 @@ impl Model {
             "overload" => self.add_overload(it),
             "type" => self.add_type(it),
             "union" => self.add_union(it),
+            "newtype" => self.add_newtype(it),
+            "mapping" => self.add_mapping(it),
             "infix" | "infixl" | "infixr" => {
                 let f: Vec<&str> = it.split_whitespace().collect();
                 let assoc = match kw {
@@ -611,6 +622,19 @@ impl Model {
         let s = it.trim();
         let b = s.as_bytes();
         let p = ws1(b, 4)?;
+        if s[p..].starts_with("clause")
+            && let Some(q) = ws1(b, p + "clause".len())
+            && let Some(e) = ident(b, q)
+        {
+            let (_, member) = s[e..].split_once('=')?;
+            let member = strip_line_comments(member).trim().to_string();
+            ident(member.as_bytes(), 0).filter(|end| *end == member.len())?;
+            let list = self.enums.entry(s[q..e].to_string()).or_default();
+            self.enum_of
+                .insert(member.clone(), (s[q..e].to_string(), list.len()));
+            list.push(member);
+            return Some(());
+        }
         let e = ident(b, p)?;
         let name = &s[p..e];
         let p = skip_ws(b, e);
@@ -784,6 +808,11 @@ impl Model {
             let eq = rest.find('=')?;
             let after = rest[eq + 1..].trim_start();
             let c_end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
+            if let Some((_, ty)) = after[c_end..].split_once(':') {
+                let ty = strip_line_comments(ty);
+                self.ctor_types
+                    .insert(after[..c_end].to_string(), ty.trim().to_string());
+            }
             self.unions
                 .insert(after[..c_end].to_string(), it[q..e].to_string());
             return Some(());
@@ -798,22 +827,149 @@ impl Model {
         Some(())
     }
 
+    /// `newtype N = C : T`: a union `N` with the one constructor `C`.
+    fn add_newtype(&mut self, it: &str) -> Option<()> {
+        let it = strip_line_comments(it);
+        let b = it.as_bytes();
+        let p = ws1(b, "newtype".len())?;
+        let e = ident(b, p)?;
+        let (_, rest) = it[e..].split_once('=')?;
+        let (c, ty) = rest.split_once(':')?;
+        let c = c.trim();
+        ident(c.as_bytes(), 0).filter(|end| *end == c.len())?;
+        self.unions.insert(c.to_string(), it[p..e].to_string());
+        self.ctor_types.insert(c.to_string(), ty.trim().to_string());
+        Some(())
+    }
+
+    /// `mapping f : A <-> B = { rows }` or `mapping clause f = row`.
+    fn add_mapping(&mut self, it: &str) -> Option<()> {
+        let it = strip_line_comments(it);
+        let b = it.as_bytes();
+        let p = ws1(b, "mapping".len())?;
+        if it[p..].starts_with("clause")
+            && let Some(q) = ws1(b, p + "clause".len())
+            && let Some(e) = ident(b, q)
+        {
+            let (_, row) = it[e..].split_once('=')?;
+            self.mappings
+                .entry(it[q..e].to_string())
+                .or_default()
+                .push(row.trim().to_string());
+            return Some(());
+        }
+        let e = ident(b, p)?;
+        let name = it[p..e].to_string();
+        let ob = it.find('{')?;
+        let head = &it[e..ob];
+        let head = head.trim().strip_suffix('=')?.trim();
+        if let Some(t) = head.strip_prefix(':')
+            && let Some(sides) = crate::mapping::type_sides(t)
+        {
+            self.mapping_types.insert(name.clone(), sides);
+        }
+        let rows = crate::mapping::body_rows(braced(&it)?);
+        self.mappings.entry(name).or_default().extend(rows);
+        Some(())
+    }
+
     /// The clauses of function `name`, parsed on first use: parameter pattern,
     /// guard and body. `None` when there is no such function.
     pub fn func(&self, name: &str) -> Option<Result<Rc<Vec<Clause>>, String>> {
+        if let Some(c) = self.built.get(name) {
+            return Some(Ok(c.clone()));
+        }
         if let Some(r) = self.parsed.borrow().get(name) {
             return Some(r.clone());
         }
-        let raws = self.funcs.get(name)?;
-        let res = raws
-            .iter()
-            .map(|raw| parse_clause_with(raw, Some(&self.infix)))
-            .collect::<Result<Vec<_>, _>>()
-            .map(Rc::new);
+        let res = match self.funcs.get(name) {
+            Some(raws) => raws
+                .iter()
+                .map(|raw| parse_clause_with(raw, Some(&self.infix)))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Rc::new),
+            None => self.mapping_clauses(name)?.map(Rc::new),
+        };
         self.parsed
             .borrow_mut()
             .insert(name.to_string(), res.clone());
         Some(res)
+    }
+
+    /// Whether `name` is a function: a `function` of the model or a mapping
+    /// called as one ([`Model::func`]).
+    #[must_use]
+    pub fn has_func(&self, name: &str) -> bool {
+        self.funcs.contains_key(name)
+            || self.built.contains_key(name)
+            || self.mapping_of(name).is_some()
+    }
+
+    /// The backwards function of mapping `name` when a call with one
+    /// argument runs it right to left: the argument is a bit vector
+    /// (`bits`) and only the mapping's right side is one, as Sail picks a
+    /// mapping's direction by the argument's type.
+    #[must_use]
+    pub fn mapping_backwards(&self, name: &str, arg_bits: bool) -> Option<String> {
+        if !arg_bits || self.funcs.contains_key(name) || !self.mappings.contains_key(name) {
+            return None;
+        }
+        let (l, r) = self.mapping_type(name)?;
+        let bits = |t: &str| {
+            let t = t.trim();
+            let t = self.types.get(t).map_or(t, |s| s.trim());
+            t.starts_with("bits(") || t.starts_with("bitvector(")
+        };
+        (!bits(&l) && bits(&r)).then(|| format!("{name}_backwards"))
+    }
+
+    /// The mapping a call of `name` runs and whether backwards: `m` and
+    /// `m_forwards` run mapping `m` left to right, `m_backwards` right to left.
+    fn mapping_of<'a>(&self, name: &'a str) -> Option<(&'a str, bool)> {
+        if self.mappings.contains_key(name) {
+            return Some((name, false));
+        }
+        if let Some(m) = name.strip_suffix("_forwards")
+            && self.mappings.contains_key(m)
+        {
+            return Some((m, false));
+        }
+        name.strip_suffix("_backwards")
+            .filter(|m| self.mappings.contains_key(*m))
+            .map(|m| (m, true))
+    }
+
+    /// The clauses of the function a mapping is in one direction: one per
+    /// row of that direction, its source side the pattern and its other
+    /// side the body, with the row's guard. `None` when `name` names no
+    /// mapping.
+    fn mapping_clauses(&self, name: &str) -> Option<Result<Vec<Clause>, String>> {
+        use crate::mapping::Row;
+        let (m, back) = self.mapping_of(name)?;
+        let mut out = Vec::new();
+        for row in self.mapping_rows(m) {
+            let (from, to, g) = match (row, back) {
+                (Row::Both(l, r, g), false) => (l, r, g),
+                (Row::Both(l, r, g), true) | (Row::Backwards(l, r, g), true) => (r, l, g),
+                (Row::Forwards(l, r), false) => (l, r, None),
+                _ => continue,
+            };
+            let clause = (|| {
+                let params = Parser::new(&from, Some(&self.infix))?.pat()?;
+                let body = self.parse_expr(&to)?;
+                let guard = g.map(|g| self.parse_expr(&g)).transpose()?;
+                Ok::<_, String>(Clause {
+                    params,
+                    guard,
+                    body,
+                })
+            })();
+            match clause {
+                Ok(c) => out.push(c),
+                Err(e) => return Some(Err(format!("mapping {m}: {e}"))),
+            }
+        }
+        Some(Ok(out))
     }
 
     /// The signature of the `val` declaration of `name`.

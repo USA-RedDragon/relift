@@ -1098,6 +1098,22 @@ impl<'a> Parser<'a> {
                 _ => {}
             }
         }
+        if k == K::Id && v == "config" && self.peek(1).k == K::Id {
+            self.skip()?;
+            let mut path = self.ident()?;
+            while self.at(".") {
+                self.skip()?;
+                path.push('.');
+                path.push_str(&self.ident()?);
+            }
+            let call = Expr::Call("config".into(), vec![Expr::Lit(Lit::Str(path))]);
+            if self.at(":") {
+                self.skip()?;
+                let t = self.typ()?;
+                return Ok(Expr::Typed(Box::new(call), t));
+            }
+            return Ok(call);
+        }
         if k == K::Id {
             self.skip()?;
             return Ok(Expr::Id(tok.v));
@@ -1245,6 +1261,31 @@ mod tests {
     fn as_with_a_type_is_a_typed_pattern() {
         assert!(matches!(pat("i as atom('n)"), Pat::Typed(..)));
         assert!(matches!(pat("i as j"), Pat::As(..)));
+    }
+
+    #[test]
+    fn config_values_are_calls_of_config() {
+        let e =
+            parse_expr("not(config ext.Svbare.only : bool) | config base.xlen").expect("parses");
+        let cfg = |p: &str| Expr::Call("config".into(), vec![Expr::Lit(Lit::Str(p.into()))]);
+        assert_eq!(
+            e,
+            Expr::Binop(
+                "|".into(),
+                Box::new(Expr::Call(
+                    "not".into(),
+                    vec![Expr::Typed(
+                        Box::new(cfg("ext.Svbare.only")),
+                        Typ::Id("bool".into())
+                    )]
+                )),
+                Box::new(cfg("base.xlen"))
+            )
+        );
+        assert_eq!(
+            parse_expr("config").expect("a name"),
+            Expr::Id("config".into())
+        );
     }
 
     #[test]
