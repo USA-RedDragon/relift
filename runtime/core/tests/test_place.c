@@ -585,3 +585,130 @@ TEST(place_keeps_a_holders_own_class_when_the_host_refuses_a_change_on_apple)
     CHECK_EQ(g_qos.rel[4], -3);
 }
 #endif
+
+#if defined(__linux__)
+#include <sys/wait.h>
+
+TEST(place_batch_policy_replaces_only_the_normal_policy)
+{
+    CHECK_EQ(rl_place_batch_policy(SCHED_OTHER), SCHED_BATCH);
+    CHECK_EQ(rl_place_batch_policy(SCHED_BATCH), SCHED_BATCH);
+    CHECK_EQ(rl_place_batch_policy(SCHED_IDLE), SCHED_IDLE);
+    CHECK_EQ(rl_place_batch_policy(SCHED_FIFO), SCHED_FIFO);
+    CHECK_EQ(rl_place_batch_policy(SCHED_RR), SCHED_RR);
+    CHECK_EQ(rl_place_batch_policy(6), 6);
+}
+
+enum { POLICY_BATCH = 1, POLICY_OTHER = 2, POLICY_IDLE = 3, POLICY_ELSE = 4, PLACED = 8, CHILD_AFFINITY = 40,
+       CHILD_IDLE = 41 };
+
+/**
+ * @brief Run as a new process with RL_PLACE_POLICY_CHILD set to its CPU count (0: all allowed; at most the allowed
+ * ones, so 1 on a one-CPU host) and RL_PLACE_POLICY_IDLE
+ * when it starts in SCHED_IDLE: places itself on emulated core 0 of 3 and exits with its policy, plus PLACED when the
+ * plan gave the emulated cores CPUs of their own; CHILD_AFFINITY or CHILD_IDLE when its setup failed. Elsewhere a test
+ * that passes.
+ */
+TEST(place_guest_core_policy_child)
+{
+    const char *n = getenv("RL_PLACE_POLICY_CHILD");
+    if (!n)
+        return;
+    int cpus = atoi(n);
+    cpu_set_t m, x;
+    if (cpus > 0) {
+        if (sched_getaffinity(0, sizeof m, &m) != 0 || CPU_COUNT(&m) == 0)
+            _exit(CHILD_AFFINITY);
+        int want = CPU_COUNT(&m) < cpus ? CPU_COUNT(&m) : cpus;
+        CPU_ZERO(&x);
+        for (int i = 0, k = 0; i < CPU_SETSIZE && k < want; i++)
+            if (CPU_ISSET(i, &m)) {
+                CPU_SET(i, &x);
+                k++;
+            }
+        if (CPU_COUNT(&x) != want || sched_setaffinity(0, sizeof x, &x) != 0)
+            _exit(CHILD_AFFINITY);
+    }
+    if (getenv("RL_PLACE_POLICY_IDLE")) {
+        struct sched_param sp = { 0 };
+        if (sched_setscheduler(0, SCHED_IDLE, &sp) != 0)
+            _exit(CHILD_IDLE);
+    }
+    rl_place_guest_core(0, 3);
+    uint64_t set[RL_PLACE_CPUS / 64];
+    int placed = rl_place_guest_core_set(0, 3, set) ? PLACED : 0;
+    int p = sched_getscheduler(0);
+    _exit(placed + (p == SCHED_BATCH  ? POLICY_BATCH
+                    : p == SCHED_OTHER ? POLICY_OTHER
+                    : p == SCHED_IDLE  ? POLICY_IDLE
+                                       : POLICY_ELSE));
+}
+
+/** @brief Runs this test program again as place_guest_core_policy_child on the first cpus allowed CPUs (all when 0),
+ * in SCHED_IDLE when idle; its exit code, or -1. */
+static int policy_with_cpus(int cpus, bool idle)
+{
+    fflush(stdout);
+    fflush(stderr);
+    pid_t pid = fork();
+    if (pid < 0)
+        return -1;
+    if (pid == 0) {
+        char n[16];
+        snprintf(n, sizeof n, "%d", cpus);
+        setenv("RELIFT_TEST_ONE", "place_guest_core_policy_child", 1);
+        setenv("RL_PLACE_POLICY_CHILD", n, 1);
+        if (idle)
+            setenv("RL_PLACE_POLICY_IDLE", "1", 1);
+        else
+            unsetenv("RL_PLACE_POLICY_IDLE");
+        char *argv[] = { "/proc/self/exe", NULL };
+        execv("/proc/self/exe", argv);
+        _exit(126);
+    }
+    int st = 0;
+    if (waitpid(pid, &st, 0) != pid || !WIFEXITED(st))
+        return -1;
+    return WEXITSTATUS(st);
+}
+
+/** @brief Whether this host shows a CPU topology the plan can read (without one the cores share CPUs and no policy
+ * changes). */
+static bool has_topology(void)
+{
+    uint64_t allowed[RL_PLACE_CPUS / 64];
+    memset(allowed, 0xff, sizeof allowed);
+    rl_place_core c[RL_PLACE_CPUS];
+    return rl_place_read_sysfs("/sys", allowed, c, RL_PLACE_CPUS) > 0;
+}
+
+TEST(place_guest_threads_run_as_batch_when_the_cores_share_cpus)
+{
+    if (!has_topology())
+        return;
+    int r = policy_with_cpus(2, false);
+    CHECK(r != CHILD_AFFINITY);
+    CHECK_EQ(r & PLACED, 0);
+    CHECK_EQ(r, POLICY_BATCH);
+}
+
+TEST(place_guest_threads_keep_an_idle_policy_when_the_cores_share_cpus)
+{
+    if (!has_topology())
+        return;
+    int r = policy_with_cpus(2, true);
+    CHECK(r != CHILD_AFFINITY && r != CHILD_IDLE);
+    CHECK_EQ(r & PLACED, 0);
+    CHECK_EQ(r, POLICY_IDLE);
+}
+
+TEST(place_guest_threads_take_batch_exactly_when_the_plan_shares_cpus)
+{
+    if (!has_topology())
+        return;
+    int r = policy_with_cpus(0, false);
+    CHECK(r > 0 && r < CHILD_AFFINITY);
+    t_note("all allowed CPUs: the plan %s", r & PLACED ? "gave each emulated core its own CPUs" : "shares CPUs");
+    CHECK_EQ(r & ~PLACED, (r & PLACED) ? POLICY_OTHER : POLICY_BATCH);
+}
+#endif

@@ -796,6 +796,8 @@ static struct {
     atomic_int state;
     int ncores;
     atomic_int refused;
+    bool batch;
+    atomic_int batch_refused;
     uint64_t sets[MAX_GUEST_CORES][WORDS];
 } C;
 
@@ -828,9 +830,10 @@ static void make_core_plan(int ncores)
         }
         rl_log(RL_LOG_INFO, "place", "each emulated core runs on its own host CPUs (logical processors per core: %s)", line);
     } else {
-        rl_log(RL_LOG_INFO, "place", "emulated cores share the host's CPUs: %s", roles ? "cpu.placement sets the guest threads' affinity" :
+        C.batch = !roles && P.ncores > 0;
+        rl_log(RL_LOG_INFO, "place", "emulated cores share the host's CPUs: %s%s", roles ? "cpu.placement sets the guest threads' affinity" :
                P.ncores ? "fewer whole cores the process may run on (beside the render thread's) than emulated cores" :
-               "no CPU topology on this host");
+               "no CPU topology on this host", C.batch ? "; guest threads in the normal policy run as SCHED_BATCH" : "");
     }
 }
 
@@ -926,6 +929,33 @@ static void holder_qos(bool hold)
 
 void rl_place_guest_core_release(void) { holder_qos(false); }
 
+#if defined(__linux__)
+int rl_place_batch_policy(int current) { return current == SCHED_OTHER ? SCHED_BATCH : current; }
+#endif
+
+/**
+ * @brief Emulated cores sharing host CPUs: on Linux and Android a guest thread in the normal policy (SCHED_OTHER)
+ * becomes SCHED_BATCH, once per thread. The fair class does not preempt the running thread on the wakeup of a batch
+ * task, so this reduces how often a guest thread loses its CPU to the thread it just woke; it is a policy, not a
+ * guarantee. Any other policy (one the process chose: idle, real-time, deadline) stays. Not where cpu.placement owns
+ * the guest threads (it sets their utilization clamp) or no topology was read.
+ */
+static void share_cpus(void)
+{
+#if defined(__linux__)
+    static _Thread_local bool done;
+    if (done || !C.batch)
+        return;
+    done = true;
+    int cur = sched_getscheduler(0);
+    if (cur < 0 || rl_place_batch_policy(cur) == cur)
+        return;
+    struct sched_param sp = { 0 };
+    if (sched_setscheduler(0, rl_place_batch_policy(cur), &sp) != 0 && !atomic_exchange(&C.batch_refused, 1))
+        rl_log(RL_LOG_WARN, "place", "the host refused the batch policy for guest threads that share CPUs");
+#endif
+}
+
 void rl_place_guest_core(int core, int ncores)
 {
     if (core >= 0)
@@ -933,7 +963,11 @@ void rl_place_guest_core(int core, int ncores)
     if (core == t_core || core < 0)
         return;
     t_core = core;
-    if (!core_plan(ncores) || core >= C.ncores || atomic_load(&C.refused))
+    if (!core_plan(ncores)) {
+        share_cpus();
+        return;
+    }
+    if (core >= C.ncores || atomic_load(&C.refused))
         return;
     bool ok = true;
 #if defined(__linux__)

@@ -154,6 +154,12 @@ void rl_place_test_fail_qos(int n);
 /** @brief The host CPUs of emulated core core in the plan rl_place_guest_core uses; false when the plan falls back. */
 bool rl_place_guest_core_set(int core, int ncores, uint64_t *set);
 
+#if defined(__linux__)
+/** @brief The policy a guest thread in policy current takes when the emulated cores share host CPUs: SCHED_BATCH for
+ * SCHED_OTHER, current for any other (idle, batch, real-time, deadline stay as the process set them). */
+int rl_place_batch_policy(int current);
+#endif
+
 /** @brief Moves a new shader worker off the render core if it inherited exactly that core's mask. */
 void rl_place_compile_thread(void);
 
