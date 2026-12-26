@@ -4762,6 +4762,7 @@ name = "relift-pokemini-analyze"
 version = "0.0.0"
 dependencies = [
  "relift-cpu-s1c88",
+ "relift-discover",
  "relift-ir",
  "relift-pokemini-formats",
 ]

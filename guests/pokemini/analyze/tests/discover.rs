@@ -114,35 +114,92 @@ fn both_sides_of_a_conditional_branch_are_found() {
 }
 
 #[test]
-fn a_bounded_jump_table_gives_every_target_and_nothing_past_its_end() {
-    let r = analyze(
-        &cart(
-            Some(reset_to(0x2200)),
-            &[
-                (
-                    0x2200,
-                    &[
-                        0xB1, 0x00, 0x32, 0x03, 0xE5, 0x1B, 0xCF, 0x00, 0xC5, 0x00, 0x24, 0xCF,
-                        0x01, 0xCF, 0xE4, 0xCF, 0xC1, 0xF4,
-                    ],
-                ),
-                (0x2220, LOOP),
-                (0x2400, &[0x00, 0x25, 0x10, 0x25, 0x20, 0x25, 0x30, 0x25]),
-                (0x2500, LOOP),
-                (0x2510, LOOP),
-                (0x2520, LOOP),
-                (0x2530, LOOP),
-            ],
-        ),
-        Config::default(),
-    );
+fn a_bounded_jump_table_excludes_the_word_after_it() {
+    let r = analyze(&jump_table(3), Config::default());
     clean(&r);
     for t in [0x2500, 0x2510, 0x2520, 0x2220] {
         assert!(r.found(t), "{t:x}");
         assert!(t == 0x2220 || r.entries.contains(&t));
     }
     assert!(!r.found(0x2530), "the word after the table is not a target");
-    assert!(r.stats.bounded > 0);
+    assert!(!r.entries.contains(&0x2530));
+    assert!(r.stats.bounded > 0, "the compare bounds the index");
+}
+
+fn jump_table(bound: u8) -> Vec<u8> {
+    cart(
+        Some(reset_to(0x2200)),
+        &[
+            (
+                0x2200,
+                &[
+                    0xB1, 0x00, 0x32, bound, 0xE5, 0x1B, 0xCF, 0x00, 0xC5, 0x00, 0x24, 0xCF, 0x01,
+                    0xCF, 0xE4, 0xCF, 0xC1, 0xF4,
+                ],
+            ),
+            (0x2220, LOOP),
+            (0x2400, &[0x00, 0x25, 0x10, 0x25, 0x20, 0x25, 0x30, 0x25]),
+            (0x2500, LOOP),
+            (0x2510, LOOP),
+            (0x2520, LOOP),
+            (0x2530, LOOP),
+        ],
+    )
+}
+
+#[test]
+fn a_table_without_a_propagated_index_bound_is_left_open() {
+    let r = analyze(&jump_table(33), Config::default());
+    assert!(!r.found(0x2500) && !r.entries.contains(&0x2500));
+    assert!(
+        r.stop_report().contains("miss 002211 "),
+        "{}",
+        r.stop_report()
+    );
+}
+
+#[test]
+fn discovery_names_an_exhausted_step_budget() {
+    let rom = cart(Some(reset_to(0x2200)), &[(0x2200, LOOP)]);
+    let r = analyze(
+        &rom,
+        Config {
+            budget: 1,
+            ..Config::default()
+        },
+    );
+    assert!(r.stats.truncated);
+    assert_eq!(r.stats.steps, 1);
+    assert!(
+        r.stop_report().contains("step budget"),
+        "{}",
+        r.stop_report()
+    );
+}
+
+#[test]
+fn discovery_names_a_round_limit_before_ram_code_converges() {
+    let rom = cart(
+        Some(reset_to(0x2200)),
+        &[(
+            0x2200,
+            &[0xC5, 0, 0x18, 0xB5, 0xF8, 0xF2, 0xF9, 0xF5, 0xF1, 0xFF],
+        )],
+    );
+    let r = analyze(
+        &rom,
+        Config {
+            rounds: 1,
+            ..Config::default()
+        },
+    );
+    assert_eq!(r.stats.rounds, 1);
+    assert!(r.stats.truncated);
+    assert!(
+        r.stop_report().contains("round limit"),
+        "{}",
+        r.stop_report()
+    );
 }
 
 #[test]

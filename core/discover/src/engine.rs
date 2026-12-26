@@ -478,12 +478,12 @@ impl<'a> Engine<'a> {
             let Some(ctx) = self.states.get(&k).cloned() else {
                 continue;
             };
-            self.block(fid, pc, ctx);
-            self.steps += 1;
-            if self.steps > self.limits.steps {
+            if self.steps == self.limits.steps {
                 self.truncated = true;
                 break;
             }
+            self.block(fid, pc, ctx);
+            self.steps += 1;
         }
     }
 
@@ -1773,6 +1773,9 @@ impl<'a> Engine<'a> {
     }
 
     fn enum_table(&mut self, t: Tab) -> Rc<[u32]> {
+        if !self.arch.guess_tables() {
+            return Rc::from([]);
+        }
         let key = (0u8, t.base, t.size, t.add);
         if let Some(x) = self.tables.get(&key) {
             return x.clone();
@@ -1851,6 +1854,9 @@ impl<'a> Engine<'a> {
     }
 
     fn enum_stab(&mut self, base: u32, size: u8, stride: u32) -> Rc<[u32]> {
+        if !self.arch.guess_tables() {
+            return Rc::from([]);
+        }
         let key = (1u8, base, size, stride);
         if let Some(x) = self.tables.get(&key) {
             return x.clone();
@@ -1881,6 +1887,9 @@ impl<'a> Engine<'a> {
     }
 
     fn enum_branch_table(&mut self, base: u32) -> Rc<[u32]> {
+        if !self.arch.guess_tables() {
+            return Rc::from([]);
+        }
         let key = (2u8, base, 0, 0);
         if let Some(x) = self.tables.get(&key) {
             return x.clone();

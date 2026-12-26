@@ -80,6 +80,10 @@ pub trait Arch {
     fn halts(&self, name: &str, args: &[Val]) -> bool;
     /// The block address of a halted CPU.
     fn halt(&self) -> Option<u64>;
+    /// Whether to follow a table inferred from plausibility without a finite index.
+    fn guess_tables(&self) -> bool {
+        true
+    }
     /// The smallest plausible code address.
     fn low(&self) -> u32;
 }

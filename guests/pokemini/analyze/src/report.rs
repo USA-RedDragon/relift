@@ -85,19 +85,28 @@ impl UnresolvedKind {
     }
 }
 
+/// Why discovery stopped before reaching a fixed point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Truncation {
+    /// The shared walk reached its step budget with work pending.
+    StepBudget,
+    /// The last allowed round still had new facts to process.
+    RoundLimit,
+}
+
 /// Counts of the work done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Instructions evaluated.
+    /// Abstract block runs of the last round.
     pub steps: u64,
-    /// Paths run.
-    pub runs: u64,
-    /// States kept.
-    pub keys: usize,
-    /// The budget ran out.
+    /// Discovery stopped with work remaining.
     pub truncated: bool,
-    /// Conditional branches split by the bounds of their compare.
-    pub bounded: u64,
+    /// Which limit prevented completion.
+    pub truncation: Option<Truncation>,
+    /// Compare sites where a finite index bound was applied.
+    pub bounded: usize,
+    /// Rounds of table bounding and RAM code.
+    pub rounds: u32,
 }
 
 /// Discovery's result.
@@ -116,10 +125,6 @@ pub struct Report {
     pub bios_calls: BTreeSet<u32>,
     /// Transfers and fetches with no known code.
     pub unresolved: BTreeMap<Loc, BTreeSet<UnresolvedKind>>,
-    /// The first instruction seen to transfer to each instruction.
-    pub preds: BTreeMap<u32, u32>,
-    /// The register values seen at [`crate::Config::watch`], as text.
-    pub watched: Vec<String>,
     /// Counts.
     pub stats: Stats,
 }
@@ -150,12 +155,19 @@ impl Report {
         self.instructions.contains_key(&Loc::rom(addr))
     }
 
-    /// The misses, one line each: the block address, its physical address
-    /// and bank, where the bytes are, the kind and its reason. Empty when
-    /// nothing is missing.
+    /// Any truncation reason, then the misses with their address, bank,
+    /// bytes and reason. Empty only after discovery completes without misses.
     #[must_use]
     pub fn stop_report(&self) -> String {
-        let mut out = String::new();
+        let mut out = match self.stats.truncation {
+            Some(Truncation::StepBudget) => {
+                String::from("discovery truncated: step budget exhausted\n")
+            }
+            Some(Truncation::RoundLimit) => {
+                String::from("discovery truncated: round limit reached before convergence\n")
+            }
+            None => String::new(),
+        };
         for (l, kinds) in &self.unresolved {
             for k in kinds {
                 let src = match &l.src {
