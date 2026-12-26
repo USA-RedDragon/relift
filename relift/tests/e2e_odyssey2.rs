@@ -7,8 +7,12 @@
 //! run headless for four frames; every instruction is lifted, nothing is
 //! unresolved and the picture's hash is pinned. A second cartridge jumps
 //! through `JMPP @A` with a value read from a port, which discovery cannot
-//! know, and stops with the shared stop report. Skipped with a note when
-//! clang is not on `PATH`.
+//! know, and stops with the shared stop report. A third, two-page cartridge
+//! picks its page from a value read from P1 at run time, which discovery
+//! cannot know, and calls into the other page: discovery lifts the target
+//! in both pages, the runtime dispatches on the page mapped, and the run
+//! draws the first cartridge's picture with no stop. Skipped with a note
+//! when clang is not on `PATH`.
 
 mod tiny;
 
@@ -44,6 +48,25 @@ fn program() -> Vec<u8> {
 fn stray() -> Vec<u8> {
     let mut rom = cart(&[0x09, 0xB3]);
     rom[0xFF] = 0x80;
+    rom
+}
+
+/// Two pages. Page 1, where the BIOS enters with P1 high: `IN A,P1;
+/// ANL A,#0xFE; OUTL P1,A` maps page 0 with a value discovery does not
+/// know, and `JMP 0x404` (never run) sits after it. Page 0: `CALL 0x410`
+/// at 0x404, then `IN A,P1; JMP 0x406`; at 0x410 `MOV A,#0x36; OUTL P1,A`
+/// and the first cartridge's register writes, then `RET`.
+fn paged() -> Vec<u8> {
+    let mut rom = vec![0x00u8; 0x1000];
+    let mut put = |off: usize, b: &[u8]| rom[off..off + b.len()].copy_from_slice(b);
+    put(0x004, &[0x94, 0x10, 0x09, 0x84, 0x06]);
+    put(
+        0x010,
+        &[
+            0x23, 0x36, 0x39, 0xB8, 0xA3, 0x23, 0x20, 0x90, 0xB8, 0xA0, 0x23, 0x08, 0x90, 0x83,
+        ],
+    );
+    put(0x800, &[0x09, 0x53, 0xFE, 0x39, 0x84, 0x04]);
     rom
 }
 
@@ -138,5 +161,38 @@ fn a_jump_to_code_discovery_did_not_find_stops_with_the_report() {
     assert!(!out.status.success(), "{stderr}");
     assert!(stderr.contains("missed code"), "{stderr}");
     assert!(stderr.contains("no lifted code at guest 0x4"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_page_picked_at_run_time_runs_the_code_lifted_for_every_page() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (root, host, stderr) = build("e2e-odyssey2-paged", &paged());
+    assert!(stderr.contains("0 not lifted"), "{stderr}");
+    assert!(stderr.contains("0 unresolved"), "{stderr}");
+    assert!(stderr.contains("2 cartridge pages"), "{stderr}");
+    let unresolved = std::fs::read_to_string(host.join("unresolved.txt")).expect("unresolved.txt");
+    assert!(unresolved.is_empty(), "{unresolved}");
+    let assumed = std::fs::read_to_string(host.join("assumed.txt")).expect("assumed.txt");
+    assert!(assumed.is_empty(), "{assumed}");
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        stdout.trim_end(),
+        format!("frames 4 hash {HASH}"),
+        "{stdout}"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }

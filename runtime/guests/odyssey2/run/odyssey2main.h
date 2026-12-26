@@ -14,6 +14,15 @@
 
 #include "odyssey2.h"
 
+/** @brief The source of the BIOS's code (0x000-0x3FF); cartridge pages are numbered from 0. */
+#define O2_SRC_BIOS 0xFFFFu
+
+/** @brief A unit of lifted code of one source: a cartridge page or O2_SRC_BIOS. */
+typedef struct rl_odyssey2_paged {
+    uint32_t src;
+    const rl_unit *unit;
+} rl_odyssey2_paged;
+
 /** @brief What the build gives the program. */
 typedef struct rl_odyssey2_program {
     /** @brief The title, for the window and reports. */
@@ -28,9 +37,12 @@ typedef struct rl_odyssey2_program {
     size_t rom_len;
     o2_board board;
     o2_region region;
-    /** @brief The units that hold the code and the interrupt entries, registered for dispatch. */
+    /** @brief The units registered for dispatch: the interrupt entries. */
     const rl_unit *const *units;
     uint32_t unit_count;
+    /** @brief The code units by source, dispatched by the source the program address shows at run time. */
+    const rl_odyssey2_paged *paged;
+    uint32_t paged_count;
 } rl_odyssey2_program;
 
 /**

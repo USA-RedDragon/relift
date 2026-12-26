@@ -274,9 +274,13 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     let report = relift_odyssey2_analyze::analyze(&img, &[], Config::default());
     let mut id_bytes = p.bios.clone();
     id_bytes.extend_from_slice(&p.rom);
-    let lifted = program::lift(&report.bytes, relift_stage::sha256(&id_bytes));
+    let lifted = program::lift(
+        &report.code,
+        &report.switches,
+        relift_stage::sha256(&id_bytes),
+    );
     let mut files = Vec::new();
-    for u in [&lifted.entries, &lifted.code] {
+    for u in std::iter::once(&lifted.entries).chain(&lifted.code) {
         let udir = cdir.join(&u.dir);
         std::fs::create_dir_all(&udir)?;
         for f in &u.output.files {
@@ -293,7 +297,12 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     }
     let mut list = String::new();
     for u in &lifted.unlifted {
-        list.push_str(&format!("{:03x}  {}\n", u.at, u.failure.message));
+        list.push_str(&format!(
+            "{}  {:03x}  {}\n",
+            source_name(u.at.src),
+            u.at.addr,
+            u.failure.message
+        ));
     }
     relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
     let mut misses = String::new();
@@ -301,17 +310,31 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         misses.push_str("discovery stopped at its step budget\n");
     }
     for (a, kinds) in &report.unresolved {
-        misses.push_str(&format!("{a:03x}  {kinds:?}\n"));
+        misses.push_str(&format!(
+            "{}  {:03x}  {kinds:?}\n",
+            source_name(a.src),
+            a.addr
+        ));
     }
     relift_cache::write_if_changed(&out.join("unresolved.txt"), misses.as_bytes())?;
+    let mut guessed = String::new();
+    for (a, kinds) in &report.guessed {
+        guessed.push_str(&format!(
+            "{}  {:03x}  {kinds:?}\n",
+            source_name(a.src),
+            a.addr
+        ));
+    }
+    relift_cache::write_if_changed(&out.join("assumed.txt"), guessed.as_bytes())?;
     ui.done(
         row,
         Line::new().text(format!(
-            "{}, {} cartridge pages, {} not lifted, {} unresolved",
-            noun(report.instructions.len() as u64, "instruction"),
+            "{}, {} cartridge pages, {} not lifted, {} unresolved, {} on assumed pages",
+            noun(report.code.len() as u64, "instruction"),
             report.pages.len(),
             lifted.unlifted.len(),
-            report.unresolved.len()
+            report.unresolved.len(),
+            report.guessed.len()
         )),
     );
     let desc = program::Program {
@@ -360,7 +383,7 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
     let exe = out.join(tk.program());
     ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
         " {} instructions, {} not lifted, {} transfers unresolved, {} in all",
-        report.instructions.len(),
+        report.code.len(),
         lifted.unlifted.len(),
         report.unresolved.len(),
         duration(ui.elapsed())
@@ -372,6 +395,14 @@ pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, 
         title: label,
         screenfx_llvm,
     })
+}
+
+fn source_name(src: relift_odyssey2_analyze::Source) -> String {
+    if src == relift_odyssey2_analyze::BIOS_SOURCE {
+        "bios ".into()
+    } else {
+        format!("page{src}")
+    }
 }
 
 /// `relift run`: builds, then runs the program with `args`. Returns the

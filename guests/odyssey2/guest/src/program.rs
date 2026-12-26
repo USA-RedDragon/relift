@@ -1,12 +1,17 @@
 //! A console's code as lifted units and the program file that runs them.
 //!
-//! The instructions discovery found in the BIOS and the cartridge are one
-//! unit, registered at their own addresses with every instruction a
-//! dispatch entry, so a transfer to any instruction found finds lifted
-//! code. Each is lifted from the bytes of the page discovery reached it in.
-//! The external and timer interrupt entry blocks are a unit of their own.
-//! Nothing else is lifted: a transfer anywhere else is a discovery miss, and
-//! the runtime stops with a report when one is reached.
+//! Each source of code (the BIOS, and each cartridge page) is a unit of its
+//! own, with every instruction a dispatch entry. Those units are not
+//! registered with the core: the program gives them to the runtime as
+//! `rl_odyssey2_paged` (source, unit), and its dispatch picks the function
+//! of the source `o2_code_source` names at run time, so the same address in
+//! two pages runs the code of the page mapped. A direct transfer inside one
+//! unit stays in that unit, except the fall-through after an instruction
+//! that writes P1 or the page latch, which goes through dispatch; every
+//! other transfer goes through dispatch too. The external and timer
+//! interrupt entry blocks are a registered unit. Nothing else is lifted: a
+//! transfer anywhere else is a discovery miss, and the runtime stops with a
+//! report when one is reached.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -14,8 +19,8 @@ use std::fmt::Write as _;
 use relift_cpu_mcs48::Entry as IrqEntry;
 use relift_emit::{Function, Insn, Options, Output};
 use relift_guest::{Frontend, LiftFailure};
-use relift_ir::Block;
-use relift_odyssey2_analyze::frontend;
+use relift_ir::{Block, Inst, Next, Op, Value};
+use relift_odyssey2_analyze::{BIOS_SOURCE, Loc, Source, frontend};
 use relift_odyssey2_formats::Board;
 
 pub use relift_guest::Entry;
@@ -25,8 +30,8 @@ pub use relift_guest::Entry;
 pub enum UnitTag {
     /// The interrupt entry blocks.
     Entries,
-    /// The BIOS and cartridge code.
-    Code,
+    /// The code of one source: a cartridge page or [`BIOS_SOURCE`].
+    Code(Source),
 }
 
 /// One lifted unit.
@@ -48,7 +53,7 @@ pub struct Unit {
 #[derive(Clone, Debug)]
 pub struct Unlifted {
     /// Where.
-    pub at: u16,
+    pub at: Loc,
     /// Why.
     pub failure: LiftFailure,
 }
@@ -58,15 +63,15 @@ pub struct Unlifted {
 pub struct Lifted {
     /// The interrupt entry blocks.
     pub entries: Unit,
-    /// The code unit.
-    pub code: Unit,
+    /// The code units, by source.
+    pub code: Vec<Unit>,
     /// Instructions that did not lift.
     pub unlifted: Vec<Unlifted>,
 }
 
-/// The instructions a build lifts: address and bytes, as discovery found
-/// them (`Report::bytes`).
-pub type Code = BTreeMap<u16, Vec<u8>>;
+/// The instructions a build lifts: location and bytes, as discovery found
+/// them (`Report::code`).
+pub type Code = BTreeMap<Loc, Vec<u8>>;
 
 /// What the program file needs besides the units.
 #[derive(Clone, Debug)]
@@ -81,12 +86,19 @@ pub struct Program<'a> {
     pub entry: Entry,
 }
 
+fn src_name(src: Source) -> String {
+    match src {
+        BIOS_SOURCE => "bios".into(),
+        p => format!("page{p}"),
+    }
+}
+
 /// The host name of the function that starts at `addr` in `tag`.
 #[must_use]
 pub fn host_name(tag: UnitTag, addr: u64) -> String {
     match tag {
         UnitTag::Entries => format!("odyssey2_entry_{}", addr & 0xFF),
-        UnitTag::Code => format!("odyssey2_{:03x}", addr & 0xFFF),
+        UnitTag::Code(s) => format!("odyssey2_{}_{:03x}", src_name(s), addr & 0xFFF),
     }
 }
 
@@ -99,7 +111,7 @@ pub fn unit_symbol(tag: UnitTag) -> String {
 fn unit_dir(tag: UnitTag) -> String {
     match tag {
         UnitTag::Entries => "entries".into(),
-        UnitTag::Code => "code".into(),
+        UnitTag::Code(s) => src_name(s),
     }
 }
 
@@ -126,18 +138,15 @@ fn new_function<'a>(entry: u64, name: String) -> Function<'a> {
     }
 }
 
-fn functions<'a>(blocks: &'a Blocks, code: &Code) -> Vec<Function<'a>> {
+fn functions<'a>(tag: UnitTag, blocks: &'a Blocks, code: &[(u16, usize)]) -> Vec<Function<'a>> {
     let mut out: Vec<Function<'a>> = Vec::new();
     let mut end = u32::MAX;
-    for (&a, bytes) in code {
+    for &(a, len) in code {
         let a32 = u32::from(a);
         if a32 != end || out.is_empty() {
-            out.push(new_function(
-                u64::from(a),
-                host_name(UnitTag::Code, u64::from(a)),
-            ));
+            out.push(new_function(u64::from(a), host_name(tag, u64::from(a))));
         }
-        end = a32 + bytes.len().max(1) as u32;
+        end = a32 + len.max(1) as u32;
         let f = out.last_mut().expect("a function");
         f.span = u64::from(end) - f.entry;
         if let Some((r, raw)) = blocks.get(&u64::from(a)) {
@@ -151,6 +160,19 @@ fn functions<'a>(blocks: &'a Blocks, code: &Code) -> Vec<Function<'a>> {
     out
 }
 
+/// Sends the fall-through of a block that may change the page through
+/// dispatch, so the next instruction comes from the page then mapped.
+fn redispatch(block: &mut Block) {
+    if let Next::Const(t) = block.exit.next {
+        let v = Value(block.insts.len() as u32);
+        block.insts.push(Inst {
+            op: Op::konst(u128::from(t)),
+            width: Some(block.addr_width),
+        });
+        block.exit.next = Next::Dynamic(v);
+    }
+}
+
 fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32]) -> Unit {
     let symbol = unit_symbol(tag);
     let opts = Options {
@@ -158,7 +180,7 @@ fn emit_unit(tag: UnitTag, fns: &[Function<'_>], image_id: [u8; 32]) -> Unit {
         unit_symbol: symbol.clone(),
         io_map: relift_odyssey2_analyze::io_map(),
         image_id,
-        enter_anywhere: (tag == UnitTag::Code).then_some(0xFFF),
+        enter_anywhere: matches!(tag, UnitTag::Code(_)).then_some(0xFFF),
         ..Options::default()
     };
     let output = relift_emit::emit(&frontend(), fns, &[], &opts);
@@ -195,27 +217,38 @@ fn entries(image_id: [u8; 32]) -> Unit {
     emit_unit(UnitTag::Entries, &fns, image_id)
 }
 
-/// Lifts the instructions of `code` into units; `image_id` identifies the
-/// image set to the runtime.
+/// Lifts the instructions of `code` into one unit per source, sending the
+/// fall-through of each of `switches` through dispatch; `image_id`
+/// identifies the image set to the runtime.
 #[must_use]
-pub fn lift(code: &Code, image_id: [u8; 32]) -> Lifted {
+pub fn lift(code: &Code, switches: &BTreeSet<Loc>, image_id: [u8; 32]) -> Lifted {
     let fe = frontend();
-    let mut blocks = Blocks::new();
+    let mut by_src: BTreeMap<Source, (Blocks, Vec<(u16, usize)>)> = BTreeMap::new();
     let mut unlifted = Vec::new();
-    for (&a, bytes) in code {
-        let r = fe.lift(bytes, u64::from(a));
-        if let Err(e) = &r {
-            unlifted.push(Unlifted {
-                at: a,
+    for (loc, bytes) in code {
+        let (blocks, list) = by_src.entry(loc.src).or_default();
+        let mut r = fe.lift(bytes, u64::from(loc.addr));
+        match &mut r {
+            Err(e) => unlifted.push(Unlifted {
+                at: *loc,
                 failure: e.clone(),
-            });
+            }),
+            Ok(b) if switches.contains(loc) => redispatch(b),
+            Ok(_) => {}
         }
-        blocks.insert(u64::from(a), (r, raw(bytes)));
+        blocks.insert(u64::from(loc.addr), (r, raw(bytes)));
+        list.push((loc.addr, bytes.len()));
     }
-    let code_unit = emit_unit(UnitTag::Code, &functions(&blocks, code), image_id);
+    let units = by_src
+        .iter()
+        .map(|(src, (blocks, list))| {
+            let tag = UnitTag::Code(*src);
+            emit_unit(tag, &functions(tag, blocks, list), image_id)
+        })
+        .collect();
     Lifted {
         entries: entries(image_id),
-        code: code_unit,
+        code: units,
         unlifted,
     }
 }
@@ -256,16 +289,30 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     let mut s = String::from(
         "#include <stddef.h>\n#include <stdint.h>\n#include <string.h>\n#include <relift/finish.h>\n#include \"odyssey2main.h\"\n",
     );
-    for u in [&l.entries, &l.code] {
+    for u in std::iter::once(&l.entries).chain(&l.code) {
         let _ = writeln!(s, "extern const rl_unit {};", u.symbol);
     }
     s.push_str("extern const uint8_t rl_odyssey2_bios[];\nextern const size_t rl_odyssey2_bios_len;\nextern const uint8_t rl_odyssey2_charset[];\nextern const uint8_t rl_odyssey2_rom[];\nextern const size_t rl_odyssey2_rom_len;\n");
     let _ = writeln!(
         s,
-        "static const rl_unit *const units[] = {{\n    &{},\n    &{},\n}};",
-        l.entries.symbol, l.code.symbol
+        "static const rl_unit *const units[] = {{\n    &{},\n}};",
+        l.entries.symbol
     );
-    s.push_str("RL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
+    s.push_str("static const rl_odyssey2_paged paged[] = {\n");
+    for u in &l.code {
+        if let UnitTag::Code(src) = u.tag {
+            let c = if src == BIOS_SOURCE {
+                "O2_SRC_BIOS".to_string()
+            } else {
+                format!("{src}u")
+            };
+            let _ = writeln!(s, "    {{{c}, &{}}},", u.symbol);
+        }
+    }
+    if l.code.is_empty() {
+        s.push_str("    {0u, NULL},\n");
+    }
+    s.push_str("};\nRL_TEXT_BOUNDS_DEFINE()\nextern int relift_info_main(void);\n");
     let mobile = |s: &mut String, header: &str, sig: &str, init: &str| {
         let _ = write!(
             s,
@@ -291,10 +338,11 @@ pub fn program_c(p: &Program<'_>, l: &Lifted) -> String {
     }
     let _ = write!(
         s,
-        "    rl_odyssey2_program prog = {{ {}, rl_odyssey2_bios, rl_odyssey2_bios_len, rl_odyssey2_charset, rl_odyssey2_rom, rl_odyssey2_rom_len, {}, {}, units, 2u }};\n    return rl_finish_main(rl_odyssey2_main(&prog, argc, argv));\n}}\n",
+        "    rl_odyssey2_program prog = {{ {}, rl_odyssey2_bios, rl_odyssey2_bios_len, rl_odyssey2_charset, rl_odyssey2_rom, rl_odyssey2_rom_len, {}, {}, units, 1u, paged, {}u }};\n    return rl_finish_main(rl_odyssey2_main(&prog, argc, argv));\n}}\n",
         relift_guest::c_string(p.title),
         board_c(p.board),
         if p.pal { "O2_PAL" } else { "O2_NTSC" },
+        l.code.len(),
     );
     s
 }

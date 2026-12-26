@@ -7,8 +7,11 @@
  * video chip, feeds its sound to the audio output, polls the input ports
  * and keeps the chip's interrupt on the 8048's INT line. Runs at the 8048's
  * machine cycle (the NTSC console's 5.3693175 MHz or the PAL one's
- * 5.911492 MHz over 15) from the reset vector 0x000 in the lifted BIOS. A
- * transfer to an address with no lifted code writes the stop report and
+ * 5.911492 MHz over 15) from the reset vector 0x000 in the lifted BIOS.
+ * The code units are dispatched by source: the BIOS below 0x400, and above
+ * it the cartridge page the board maps at run time (o2_cart_page), so the
+ * same address in two pages runs the code of the page shown. A transfer to
+ * an address with no lifted code in that source writes the stop report and
  * ends the run; nothing is interpreted.
  */
 #include "odyssey2main.h"
@@ -31,6 +34,11 @@
 #define SCALE 3u
 #define PIXELS (O2_VDC_WIDTH * O2_VDC_HEIGHT)
 
+typedef struct o2_code {
+    uint32_t src, off, rank;
+    rl_fn fn;
+} o2_code;
+
 typedef struct host {
     const rl_odyssey2_program *p;
     odyssey2 m;
@@ -44,6 +52,8 @@ typedef struct host {
     rl_event ev;
     rl_audio_out *audio;
     rl_window *win;
+    o2_code *code;
+    size_t code_count;
     uint64_t frames, seen, stop_frames, hash;
     bool headless, want_audio, stop, quit, line;
     uint32_t picture[PIXELS];
@@ -169,7 +179,98 @@ static int missed(rl_ctx *c, uint8_t *mem, uint32_t pc)
     return rl_pend_exit_process(c, RL_EXIT_SOFTWARE);
 }
 
-static uint64_t miss_fn(rl_ctx *c, uint8_t *mem) { return (uint64_t)missed(c, mem, (uint32_t)c->target & 0x1FFFFu); }
+static int code_cmp(const void *a, const void *b)
+{
+    const o2_code *x = a, *y = b;
+    if (x->src != y->src)
+        return x->src < y->src ? -1 : 1;
+    return x->off < y->off ? -1 : x->off > y->off;
+}
+
+static rl_fn find(const host *h, uint64_t pc)
+{
+    if (pc >= 0x1000u || !h->code_count)
+        return NULL;
+    o2_code key = {pc < O2_BIOS_SIZE ? O2_SRC_BIOS : o2_cart_page(&h->m.cart), (uint32_t)pc, 0u, NULL};
+    const o2_code *f = bsearch(&key, h->code, h->code_count, sizeof *h->code, code_cmp);
+    return f ? f->fn : NULL;
+}
+
+static rl_fn lookup(rl_ctx *c, uint64_t pc)
+{
+    rl_fn f = find(&H, pc);
+    return f ? f : rl_dispatch_find_ctx(c, pc);
+}
+
+static uint64_t miss_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint32_t pc = (uint32_t)c->target & 0x1FFFFu;
+    rl_fn f = find(&H, pc);
+    if (f) {
+        c->pc = (uint16_t)pc;
+        RL_MUSTTAIL return f(c, mem);
+    }
+    return (uint64_t)missed(c, mem, pc);
+}
+
+static int code_rank_cmp(const void *a, const void *b)
+{
+    int r = code_cmp(a, b);
+    if (r)
+        return r;
+    const o2_code *x = a, *y = b;
+    return x->rank < y->rank ? -1 : x->rank > y->rank;
+}
+
+static int code_table(host *h)
+{
+    const rl_odyssey2_program *p = h->p;
+    size_t n = 0;
+    for (uint32_t u = 0; u < p->paged_count; u++)
+        if (p->paged[u].unit)
+            for (uint32_t i = 0; i < p->paged[u].unit->fn_count; i++) {
+                const rl_fn_entry *f = &p->paged[u].unit->fns[i];
+                n += (f->flags & RL_FN_RANGE) ? f->guest_size : 1u;
+            }
+    h->code = calloc(n ? n : 1, sizeof *h->code);
+    if (!h->code)
+        return -1;
+    size_t k = 0;
+    for (uint32_t u = 0; u < p->paged_count; u++) {
+        const rl_odyssey2_paged *b = &p->paged[u];
+        if (!b->unit)
+            continue;
+        for (uint32_t i = 0; i < b->unit->fn_count; i++) {
+            const rl_fn_entry *f = &b->unit->fns[i];
+            bool range = (f->flags & RL_FN_RANGE) != 0;
+            uint32_t len = range ? f->guest_size : 1u;
+            for (uint32_t a = 0; a < len && f->guest_addr + a < 0x1000u; a++)
+                h->code[k++] = (o2_code){b->src, (uint32_t)f->guest_addr + a, range ? 1u : 0u, f->fn};
+        }
+    }
+    qsort(h->code, k, sizeof *h->code, code_rank_cmp);
+    for (size_t i = 0; i < k; i++)
+        if (!h->code_count || code_cmp(&h->code[h->code_count - 1u], &h->code[i]) != 0)
+            h->code[h->code_count++] = h->code[i];
+    return 0;
+}
+
+static int run_from(host *h, uint64_t pc)
+{
+    rl_ctx *c = h->ctx;
+    for (;;) {
+        c->target = (uint16_t)pc;
+        c->pc = (uint16_t)pc;
+        rl_fn fn = lookup(c, pc);
+        int r = fn ? (int)fn(c, h->mem) : missed(c, h->mem, (uint32_t)pc);
+        rl_pending *pend = &rl_common(c)->pend;
+        if (r == RL_OK || pend->kind != RL_PEND_REDIRECT)
+            return r;
+        pc = pend->pc;
+        pend->kind = RL_PEND_NONE;
+        pend->sp = RL_SP_NONE;
+    }
+}
 
 static void on_window(void *user, rl_window *w, int event)
 {
@@ -191,6 +292,8 @@ static int start(host *h)
     h->mem = calloc(1, RL_MCS48_WINDOW);
     if (!h->mem || odyssey2_init(&h->m, h->mem, p->bios, p->bios_len, p->charset, p->rom, p->rom_len, p->board,
                                  p->region, AUDIO_RATE) != 0)
+        return -1;
+    if (code_table(h) != 0)
         return -1;
     h->sched = rl_sched_create(NULL);
     h->thread = rl_thread_alloc();
@@ -234,7 +337,7 @@ static int run_body(void *arg)
     rl_thread_bind(h->thread);
     rl_dispatch_view(h->ctx);
     rl_sched_run(h->cpu);
-    (void)rl_mcs48_run(h->ctx, h->mem, 0x000u);
+    (void)run_from(h, 0x000u);
     rl_pending *pend = &rl_common(h->ctx)->pend;
     int code = pend->kind == RL_PEND_EXIT_PROCESS ? (int)pend->code : 0;
     if (h->stop_frames && h->frames >= h->stop_frames) {
@@ -246,6 +349,7 @@ static int run_body(void *arg)
     rl_sched_destroy(h->sched);
     rl_thread_free(h->thread);
     free(h->mem);
+    free(h->code);
     if (h->win)
         b->close(h->win);
     return code;

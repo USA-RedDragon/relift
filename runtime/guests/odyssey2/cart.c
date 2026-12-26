@@ -57,6 +57,20 @@ uint8_t o2_cart_rom(const o2_cart *c, uint16_t addr)
     return window(c, (uint16_t)(off + (c->board == O2_BOARD_PAGE3K ? 0x800u : 0x400u)));
 }
 
+uint32_t o2_cart_page(const o2_cart *c)
+{
+    size_t size = c->board == O2_BOARD_PAGE3K ? 0xC00u : c->board == O2_BOARD_P2DATA ? 0x1000u : 0x800u;
+    uint32_t n = (uint32_t)((c->len + size - 1u) / size);
+    if (n <= 1u || c->board == O2_BOARD_P2DATA)
+        return 0;
+    switch (c->board) {
+    case O2_BOARD_STANDARD: return (uint32_t)(c->p1 & 3u) & (n - 1u);
+    case O2_BOARD_PAGE3K: return c->p1 & 3u;
+    case O2_BOARD_LATCH16K: return (c->p1 & 1u) ? n - 1u : (uint32_t)c->latch & (n - 1u);
+    default: return 0;
+    }
+}
+
 void o2_cart_p1(o2_cart *c, uint8_t p1) { c->p1 = (uint8_t)(p1 & 0x13u); }
 
 void o2_cart_p2(o2_cart *c, uint8_t p2) { c->p2 = (uint8_t)(p2 & 0x0Fu); }

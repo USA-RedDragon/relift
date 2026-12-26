@@ -1,10 +1,14 @@
 //! One lifted block run on abstract values: each register, internal RAM
 //! byte, the latch board's page latch and IR value is a known constant or
-//! unknown.
+//! unknown. A path that discovery follows under each page because P1 or the
+//! latch is not known carries the page it assumes until P1 or the latch is
+//! written.
 
 use relift_cpu_mcs48::regs;
 use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, Block, ExtKind, Next, Op, Width};
+
+use relift_odyssey2_formats::Board;
 
 use crate::image::{Image, SPACE};
 
@@ -20,6 +24,12 @@ pub struct State {
     pub ram: [Option<u8>; RAM_LEN],
     /// The latch board's page latch.
     pub latch: Option<u8>,
+    /// The cartridge page this path assumes while P1 and the latch do not
+    /// name one.
+    pub assumed: Option<u8>,
+    /// Whether the path rests on an assumed page or A11 latch, so its
+    /// bytes may not be code.
+    pub guess: bool,
 }
 
 impl State {
@@ -30,6 +40,8 @@ impl State {
             regs: vec![None; regs::DECLS.len()],
             ram: [None; RAM_LEN],
             latch: None,
+            assumed: None,
+            guess: false,
         }
     }
 
@@ -72,6 +84,7 @@ impl State {
     #[must_use]
     pub fn page(&self, img: &Image) -> Option<usize> {
         img.page(self.p1(), self.latch)
+            .or_else(|| self.assumed.map(usize::from))
     }
 
     /// What `self` and `o` both hold.
@@ -90,6 +103,10 @@ impl State {
         if s.latch != o.latch {
             s.latch = None;
         }
+        if s.assumed != o.assumed {
+            s.assumed = None;
+        }
+        s.guess = self.guess && o.guess;
         s
     }
 }
@@ -101,6 +118,9 @@ pub struct Step {
     pub state: State,
     /// The successors the exit names, `None` for a target not known.
     pub next: Vec<Option<u64>>,
+    /// Whether the block writes P1 or the page latch, so the page after it
+    /// may differ.
+    pub paged: bool,
 }
 
 fn sext(v: u128, w: Width) -> u128 {
@@ -134,6 +154,7 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     let mut writes: Vec<(usize, Option<u128>)> = Vec::new();
     let mut ram = st.ram;
     let mut latch = st.latch;
+    let mut paged = false;
     for inst in &block.insts {
         let width = inst.width.unwrap_or(Width::W1);
         let v = |x: relift_ir::Value| vals.get(x.index()).copied().flatten();
@@ -213,6 +234,8 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
                                 Some(_) => latch = v(*value).map(|x| x as u8),
                                 None => latch = None,
                             }
+                            paged |=
+                                img.board == Board::Latch16k && p1.is_none_or(|p| p & 0x10 == 0);
                         }
                     }
                     None => ram = [None; RAM_LEN],
@@ -227,7 +250,11 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
     state.ram = ram;
     state.latch = latch;
     for (i, x) in writes {
+        paged |= i == regs::P1.index();
         state.regs[i] = x.map(|x| (x & regs::DECLS[i].width.mask()) as u64);
+    }
+    if paged {
+        state.assumed = None;
     }
     let next = match block.exit.next {
         Next::Const(t) => vec![Some(t)],
@@ -242,5 +269,5 @@ pub fn step(block: &Block, st: &State, img: &Image) -> Step {
         },
         Next::Dynamic(x) => vec![vals.get(x.index()).copied().flatten().map(|t| t as u64)],
     };
-    Step { state, next }
+    Step { state, next, paged }
 }

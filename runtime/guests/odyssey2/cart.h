@@ -43,6 +43,8 @@ bool o2_cart_takes(o2_board board, size_t len);
 int o2_cart_init(o2_cart *c, o2_board board, const uint8_t *rom, size_t len);
 /** @brief The byte at program address addr (0x0400 to 0x0FFF). */
 uint8_t o2_cart_rom(const o2_cart *c, uint16_t addr);
+/** @brief The page the board maps now, numbered as discovery's sources: 0 for a board of one page. */
+uint32_t o2_cart_page(const o2_cart *c);
 /** @brief The slot's P1 write (bits 0, 1 and 4 reach the cartridge). */
 void o2_cart_p1(o2_cart *c, uint8_t p1);
 /** @brief The slot's P2 write (bits 0-3 reach the cartridge). */

@@ -15,6 +15,13 @@ pub const CART_BASE: u16 = 0x400;
 /// The program space size.
 pub const SPACE: u16 = 0x1000;
 
+/// Where an instruction's bytes come from: a cartridge page, or
+/// [`BIOS_SOURCE`], as the runtime's `o2_code_source` names it.
+pub type Source = u16;
+
+/// The source of the BIOS (`0x000-0x3FF`).
+pub const BIOS_SOURCE: Source = 0xFFFF;
+
 /// The BIOS and the cartridge image.
 #[derive(Clone, Debug)]
 pub struct Image {
@@ -60,6 +67,17 @@ impl Image {
             Board::Latch16k => usize::from(latch?) & (n - 1),
             Board::P2Data => 0,
         })
+    }
+
+    /// The source of program address `addr` with cartridge page `page`;
+    /// `None` where [`Image::byte`] has no byte.
+    #[must_use]
+    pub fn source(&self, addr: u16, page: Option<usize>) -> Option<Source> {
+        self.byte(addr, page)?;
+        if addr < CART_BASE {
+            return Some(BIOS_SOURCE);
+        }
+        Some(page.map_or(0, |p| p as Source))
     }
 
     fn rom_at(&self, off: usize) -> Option<u8> {

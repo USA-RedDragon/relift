@@ -19,20 +19,42 @@ fn every_instruction_found_is_lifted_into_the_code_unit() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
     assert!(r.complete(), "{:?}", r.unresolved);
-    let l = program::lift(&r.bytes, [0; 32]);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
     assert!(l.unlifted.is_empty());
-    assert_eq!(l.code.instructions, r.instructions.len());
+    assert_eq!(
+        l.code.iter().map(|u| u.instructions).sum::<usize>(),
+        r.code.len()
+    );
     assert_eq!(l.entries.instructions, 2);
-    let c: String = l.code.output.files.iter().map(|f| f.text.clone()).collect();
-    assert!(c.contains("odyssey2_400"), "{c}");
-    assert!(c.contains("rl_unit_odyssey2_code"));
+    let c: String = l
+        .code
+        .iter()
+        .flat_map(|u| u.output.files.iter().map(|f| f.text.clone()))
+        .collect();
+    assert!(c.contains("odyssey2_page0_400"), "{c}");
+    assert!(c.contains("rl_unit_odyssey2_page0"));
+    assert!(c.contains("rl_unit_odyssey2_bios"));
+}
+
+#[test]
+fn a_page_switch_falls_through_by_dispatch() {
+    let img = image();
+    let r = analyze(&img, &[], Config::default());
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
+    assert!(!r.switches.is_empty());
+    let c: String = l
+        .code
+        .iter()
+        .flat_map(|u| u.output.files.iter().map(|f| f.text.clone()))
+        .collect();
+    assert!(c.contains("RL_JUMP"), "{c}");
 }
 
 #[test]
 fn the_program_file_names_the_units_the_board_and_the_blobs() {
     let img = image();
     let r = analyze(&img, &[], Config::default());
-    let l = program::lift(&r.bytes, [0; 32]);
+    let l = program::lift(&r.code, &r.switches, [0; 32]);
     let p = program::program_c(
         &Program {
             title: "synthetic",
@@ -44,7 +66,8 @@ fn the_program_file_names_the_units_the_board_and_the_blobs() {
     );
     for s in [
         "&rl_unit_odyssey2_entries",
-        "&rl_unit_odyssey2_code",
+        "{O2_SRC_BIOS, &rl_unit_odyssey2_bios}",
+        "{0u, &rl_unit_odyssey2_page0}",
         "O2_BOARD_LATCH16K",
         "O2_PAL",
         "rl_odyssey2_charset",
