@@ -3895,6 +3895,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-macppc-formats"
+version = "0.0.0"
+
+[[package]]
+name = "relift-macppc-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-macppc-formats",
+ "relift-proc",
+ "serde_json",
+]
+
+[[package]]
 name = "relift-manifest"
 version = "0.0.0"
 

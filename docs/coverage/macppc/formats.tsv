@@ -1,0 +1,21 @@
+# title: PowerPC Macintosh program and ROM file formats
+# source: Apple, Mac OS Runtime Architectures for System 7 Through Mac OS 9 (1997), chapters 1 and 8, https://developer.apple.com/library/archive/documentation/mac/pdf/MacOS_RT_Architectures.pdf; Elliot Nunn, tbxi (MIT), https://github.com/elliotnunn/tbxi, master retrieved 2026-12-25 (facts only); Ghidra PEF loader (Apache-2.0), retrieved 2026-12-25 (facts only)
+# scope: The PEF container, its loader section and relocations, the cfrg resource, and identification of the user's own ROM files. Resource forks, HFS and the other 68k Mac containers belong to relift-mac68k-formats; HFS+ is a later stage. ROM contents are never shipped, patched or run.
+id	name	group
+pef.header	PEF container header: Joy!peff tags, architecture pwpc or m68k, format version 1, versions, section counts	PEF container
+pef.sections	28-byte section headers, section kinds 0 to 8, share kinds, alignment, the section name table	PEF container
+pef.instantiate	Section instances: unpackedSize initialized bytes, then zeros to totalSize	PEF container
+pef.pidata	Pattern-initialized data: zero, blockCopy, repeatedBlock, interleaveRepeatBlockWithBlockCopy, interleaveRepeatBlockWithZero, base-128 arguments	PEF container
+pef.loader	Loader header: main, init and term entries, table counts and offsets, loader string table	PEF loader
+pef.imports	Imported libraries (versions, weak and init-before options) and the imported symbol table (class, weak flag, name)	PEF loader
+pef.relocs	Relocation headers and the relocation instruction stream decoded into instructions	PEF loader
+pef.relocs.run	Relocation run: relocAddress, importIndex, sectionC and sectionD state, repeats, producing fixups	PEF loader
+pef.exports	Export hash table, export key table and exported symbol table (class, section, value; absolute and re-exported)	PEF loader
+pef.hash	The name-to-hash-word and hash-word-to-index functions, and lookup by name	PEF loader
+cfrg.v1	cfrg 0 resource version 1: header and member entries (architecture, versions, usage, where, offset, length, name)	Code fragment resource
+cfrg.datafork	Data fork containers found through cfrg data-fork members	Code fragment resource
+rom.oldworld	Old World ROM: 68k header, version word $077D, 32-bit and byte-lane checksums, size	ROM files
+rom.oldworld.configinfo	Old World ROM ConfigInfo: located by its own checksums; ROM image, 68k ROM, nanokernel and emulator ranges, bootstrap version	ROM files
+rom.newworld.script	New World Mac OS ROM: the CHRP-BOOT script, its COMPATIBLE, DESCRIPTION, BOOT-SCRIPT and OS-BADGE-ICONS sections and constants	ROM files
+rom.newworld.parcels	New World Mac OS ROM: the prcl parcel chain, its nodes and children, CRC-32 checksums	ROM files
+rom.newworld.lzss	New World Mac OS ROM: LZSS-compressed parcels and payloads	ROM files

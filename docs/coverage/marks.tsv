@@ -349,3 +349,13 @@ runtime/chips/i8259/i8259.c	coverage	pc98/hardware	pic.chip.init pic.chip.ocw pi
 runtime/chips/i8253/i8253.c	coverage	pc98/hardware	pit.chip.modes
 runtime/chips/i8237/i8237.c	coverage	pc98/hardware	dma.chip.transfers
 runtime/chips/i8255/i8255.c	coverage	pc98/hardware	ppi.mode0 ppi.mode1 ppi.mode2 ppi.bsr ppi.modeset ppi.intr ppi.mode2.ibf
+guests/macppc/formats/src/pef/mod.rs	coverage	macppc/formats	pef.header pef.sections pef.instantiate
+guests/macppc/formats/src/pef/pidata.rs	coverage	macppc/formats	pef.pidata
+guests/macppc/formats/src/pef/loader.rs	coverage	macppc/formats	pef.loader pef.imports pef.relocs pef.exports
+guests/macppc/formats/src/pef/reloc.rs	coverage	macppc/formats	pef.relocs pef.relocs.run
+guests/macppc/formats/src/pef/hash.rs	coverage	macppc/formats	pef.hash
+guests/macppc/formats/src/cfrg.rs	coverage	macppc/formats	cfrg.v1
+guests/macppc/formats/src/datafork.rs	coverage	macppc/formats	cfrg.datafork
+guests/macppc/formats/src/oldworld.rs	coverage	macppc/formats	rom.oldworld rom.oldworld.configinfo
+guests/macppc/formats/src/newworld.rs	coverage	macppc/formats	rom.newworld.script rom.newworld.parcels
+guests/macppc/formats/src/lzss.rs	coverage	macppc/formats	rom.newworld.lzss
