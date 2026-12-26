@@ -15,7 +15,7 @@ reviewed = {
     'core/fault_exit.h': [r'\brl_signal_stop\([^;{}]*\)\s*\{\s*rl_fault_fatal\(70, message, length\);\s*\}'],
     'core/menu_draw.c': [rf'case K_{kind}:\s*return 70;' for kind in ('TABS', 'BIND')],
     'core/thread.c': [report + pend, report + pend,
-                      r'(\brl_stop_code\([^;{}]*\)\s*\{[^{}]*?)' + report + r'return RL_EXIT_SOFTWARE;'],
+                      r'(\brl_stop_code_miss\([^;{}]*\)\s*\{[^{}]*?)' + report + r'return RL_EXIT_SOFTWARE;'],
     'core/finish.c': [r'(\brl_stop\([^;{}]*\)\s*\{[^{}]*?)\bif \(rl_report_stop\)\s*' + report +
                       r'else\s*standalone_stop\(kind, summary\);\s*rl_finish_exit\(RL_EXIT_SOFTWARE\);'],
     'core/dispatch.c': [report + r'\}\s*else\s*\{\s*snprintf\([^;]*\);\s*' + report + r'\}\s*' + pend,

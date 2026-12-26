@@ -1,21 +1,28 @@
 //! RAM code versions, CPU-neutral.
 //!
-//! Code found in writable memory is lifted per version: a run of
-//! instructions with the bytes they were found with, keyed by where the CPU
-//! fetched the first one ([`Place`]: a guest-defined source, a CPU mode or
-//! context, the offset in the source) and a content hash of the bytes that
-//! must match. Which bytes must match is the CPU's rule ([`MatchMask`]): a
-//! lifter that reads plain operands from memory when the code runs needs
-//! only the opcodes and the operands of control transfers to match, so a
-//! loop that patches its own operand is one version. Several versions may
-//! sit at one place; the runtime (`runtime/core/ramcode.c`,
-//! `relift/ramcode.h`) picks the one whose matched bytes equal memory when
-//! code is entered there, revalidated by generation counters per source
-//! page that the guest's write path bumps.
+//! Code found in writable memory is lifted per version: a run of bytes (an
+//! instruction sequence, a function, a whole loaded program) with the bytes
+//! it was found with, keyed by where the CPU fetched its first byte
+//! ([`Place`]: a guest-defined source, a CPU mode, the offset in the source)
+//! and a content hash of the bytes that must match. Which bytes must match
+//! is the CPU's rule ([`MatchMask`]): a lifter that reads plain operands
+//! from memory when the code runs needs only opcodes and the operands of
+//! control transfers to match, so a loop that patches its own operand is
+//! one version. A version's bytes live in a blob of the build (one per
+//! table, or a [`RamImage`] the program was loaded from), so tables grow
+//! with the program, not per instruction; the bytes that need not match
+//! are listed as skipped ranges.
 //!
-//! No CPU type appears here: addresses are `u64`, and the context field
-//! leaves room for a CPU mode (ARM or Thumb, 65C816 register widths) beside
-//! the source and offset.
+//! The runtime (`runtime/core/ramcode.c`, `relift/ramcode.h`) picks the
+//! version whose matched bytes equal memory when code is entered there,
+//! revalidated by generation counters per source page that every writer of
+//! that memory bumps; one counter set per memory is shared by every CPU
+//! that runs from it, each CPU with its own table.
+//!
+//! No CPU type appears here: addresses are `u64`, the context field holds
+//! a CPU mode (ARM or Thumb, 65C816 register widths), and
+//! [`MatchMask::block`] maps an address and mode to the CPU's u64 block
+//! address, the key its lifted units (and relift-discover) use.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -50,13 +57,21 @@ impl Place {
     }
 }
 
-/// Which bytes of one instruction must match for its lifted code to stay
-/// valid: the CPU's rule.
+/// The CPU's rules for RAM code.
 pub trait MatchMask {
     /// The mask of `bytes`, one instruction at CPU address `addr` decoded
     /// in CPU mode `ctx` (instruction lengths and immediates may depend on
     /// it): `true` for each byte that must match.
     fn mask(&self, ctx: u16, addr: u64, bytes: &[u8]) -> Vec<bool>;
+
+    /// The block address of CPU address `addr` in mode `ctx`: the key the
+    /// CPU's lifted units and discovery use (a mode bit above the address
+    /// range, as relift-discover's block addresses have it). It must keep
+    /// offsets within a version: `block(addr + n, ctx) == block(addr, ctx) +
+    /// n`. By default the mode sits in bits 48 to 63.
+    fn block(&self, addr: u64, ctx: u16) -> u64 {
+        addr | (u64::from(ctx) << 48)
+    }
 }
 
 /// Every byte must match (code lifted with constant operands).
@@ -69,7 +84,7 @@ impl MatchMask for AllBytes {
     }
 }
 
-/// One instruction of a version.
+/// One instruction of a version built from instructions found one by one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Insn {
     /// The CPU address.
@@ -92,80 +107,95 @@ impl Insn {
     }
 }
 
-/// A run of instructions found together in writable memory.
+/// A version: a run of bytes in writable memory and the bytes it was found
+/// with.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Version {
     /// Where its first byte is fetched from.
     pub at: Place,
     /// The CPU address of its first byte.
     pub addr: u64,
-    /// Its instructions, in address order, each right after the one before.
+    /// The block address of its first byte ([`MatchMask::block`]).
+    pub block: u64,
+    /// The bytes it spans.
+    pub len: u64,
+    /// The blob its bytes are in ([`Versions::blobs`]) and the offset there.
+    pub blob: usize,
+    /// The offset of its first byte in the blob.
+    pub blob_off: u64,
+    /// The ranges of bytes that need not match, relative to its first byte,
+    /// sorted and disjoint: (offset, length).
+    pub skips: Vec<(u64, u64)>,
+    /// Its instructions, when it was built from instructions found one by
+    /// one; empty for a version cut from a [`RamImage`].
     pub insns: Vec<Insn>,
-    /// FNV-1a 64 of the matched bytes in order ([`hash`]).
+    /// FNV-1a 64 of the bytes that must match, in order.
     pub hash: u64,
 }
 
 impl Version {
-    /// The bytes it spans.
+    /// Whether `p` falls inside it.
     #[must_use]
-    pub fn len(&self) -> u64 {
-        self.insns.iter().map(|i| i.bytes.len() as u64).sum()
-    }
-
-    /// Whether it holds no instruction.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.insns.is_empty()
-    }
-
-    /// Whether it holds an instruction that starts at `p`.
-    #[must_use]
-    pub fn starts_insn(&self, p: Place) -> bool {
-        if p.src != self.at.src || p.ctx != self.at.ctx || p.off < self.at.off {
-            return false;
-        }
-        let mut off = self.at.off;
-        for i in &self.insns {
-            if off == p.off {
-                return true;
-            }
-            off += i.bytes.len() as u64;
-        }
-        false
+    pub fn holds(&self, p: Place) -> bool {
+        p.src == self.at.src
+            && p.ctx == self.at.ctx
+            && p.off >= self.at.off
+            && p.off < self.at.off + self.len.max(1)
     }
 
     /// The source pages it spans.
     #[must_use]
     pub fn pages(&self) -> BTreeSet<(u16, u64)> {
         let first = self.at.off >> 8;
-        let last = (self.at.off + self.len().max(1) - 1) >> 8;
+        let last = (self.at.off + self.len.max(1) - 1) >> 8;
         (first..=last).map(|p| (self.at.src, p)).collect()
     }
 }
 
-/// FNV-1a 64 over the matched bytes of `insns`, in order.
+/// FNV-1a 64 of `bytes` outside `skips` (sorted, disjoint, relative).
 #[must_use]
-pub fn hash(insns: &[Insn]) -> u64 {
+pub fn hash_skipping(bytes: &[u8], skips: &[(u64, u64)]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for i in insns {
-        for (b, m) in i.bytes.iter().zip(&i.mask) {
-            if *m {
-                h ^= u64::from(*b);
-                h = h.wrapping_mul(0x0100_0000_01b3);
-            }
+    let mut s = skips.iter().peekable();
+    for (i, b) in bytes.iter().enumerate() {
+        let i = i as u64;
+        while s.peek().is_some_and(|(o, l)| o + l <= i) {
+            s.next();
         }
+        if s.peek().is_some_and(|(o, _)| *o <= i) {
+            continue;
+        }
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
     }
     h
 }
 
-/// Candidate contents of writable memory the static walk tries, each a
-/// source of versions when discovery reaches its bytes as code (files a
-/// user's lifted BIOS loads from a disk).
+/// The skipped ranges of a mask: runs of `false`.
+#[must_use]
+pub fn skips_of(mask: &[bool]) -> Vec<(u64, u64)> {
+    let mut out: Vec<(u64, u64)> = Vec::new();
+    for (i, m) in mask.iter().enumerate() {
+        if *m {
+            continue;
+        }
+        let i = i as u64;
+        match out.last_mut() {
+            Some((o, l)) if *o + *l == i => *l += 1,
+            _ => out.push((i, 1)),
+        }
+    }
+    out
+}
+
+/// Candidate contents of writable memory: a program image loaded before it
+/// runs (a disc's executable, files a user's lifted BIOS loads), from which
+/// versions are cut by offset and length without copying.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RamImage {
-    /// The source and offset of its first byte.
+    /// The source it is loaded into.
     pub src: u16,
-    /// The offset.
+    /// The offset in the source of its first byte.
     pub off: u64,
     /// The bytes.
     pub bytes: Vec<u8>,
@@ -185,11 +215,30 @@ pub struct Found {
     pub bytes: Vec<u8>,
 }
 
-/// The versions of a build.
+/// A run of a [`RamImage`] that is one version: a function or any run of
+/// code discovery found there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// The CPU mode.
+    pub ctx: u16,
+    /// The CPU address of its first byte.
+    pub addr: u64,
+    /// Its offset in the image.
+    pub off: u64,
+    /// Its length.
+    pub len: u64,
+    /// Ranges that need not match, relative to its first byte.
+    pub skips: Vec<(u64, u64)>,
+}
+
+/// The versions of one CPU's build, and the blobs their bytes are in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Versions {
     /// By first place and hash.
     pub by_key: BTreeMap<(Place, u64), Version>,
+    /// The bytes of the versions: blob 0 holds those built from found
+    /// instructions, the others are the images versions were cut from.
+    pub blobs: Vec<Vec<u8>>,
 }
 
 impl Versions {
@@ -222,10 +271,12 @@ impl Versions {
             .iter()
             .flat_map(|(p, v)| v.iter().map(move |i| p.plus(i.bytes.len() as u64)))
             .collect();
-        let mut out = Versions::default();
+        let mut out = Versions {
+            by_key: BTreeMap::new(),
+            blobs: vec![Vec::new()],
+        };
         for (p, v) in &forms {
-            let start = v.len() > 1 || !ends.contains(p);
-            if !start {
+            if v.len() == 1 && ends.contains(p) {
                 continue;
             }
             for first in v {
@@ -238,12 +289,25 @@ impl Versions {
                     insns.push(f[0].clone());
                     next = next.plus(f[0].bytes.len() as u64);
                 }
-                let h = hash(&insns);
+                let bytes: Vec<u8> = insns.iter().flat_map(|i| i.bytes.clone()).collect();
+                let mask: Vec<bool> = insns.iter().flat_map(|i| i.mask.clone()).collect();
+                let skips = skips_of(&mask);
+                let h = hash_skipping(&bytes, &skips);
+                if out.by_key.contains_key(&(*p, h)) {
+                    continue;
+                }
+                let blob_off = out.blobs[0].len() as u64;
+                out.blobs[0].extend_from_slice(&bytes);
                 out.by_key.insert(
                     (*p, h),
                     Version {
                         at: *p,
                         addr: first.addr,
+                        block: cpu.block(first.addr, p.ctx),
+                        len: bytes.len() as u64,
+                        blob: 0,
+                        blob_off,
+                        skips,
                         insns,
                         hash: h,
                     },
@@ -253,13 +317,51 @@ impl Versions {
         out
     }
 
-    /// The versions that hold an instruction starting at `p`.
-    pub fn at(&self, p: Place) -> impl Iterator<Item = &Version> {
-        self.by_key.values().filter(move |v| v.starts_insn(p))
+    /// Adds the runs of `image` as versions whose bytes stay in the image
+    /// (no copy per version); returns the image's blob index.
+    pub fn add_image(&mut self, image: &RamImage, runs: &[Run], cpu: &dyn MatchMask) -> usize {
+        if self.blobs.is_empty() {
+            self.blobs.push(Vec::new());
+        }
+        let blob = self.blobs.len();
+        self.blobs.push(image.bytes.clone());
+        for r in runs {
+            let end = (r.off + r.len).min(image.bytes.len() as u64);
+            if r.off >= end {
+                continue;
+            }
+            let bytes = &image.bytes[r.off as usize..end as usize];
+            let h = hash_skipping(bytes, &r.skips);
+            let at = Place {
+                src: image.src,
+                ctx: r.ctx,
+                off: image.off + r.off,
+            };
+            self.by_key.insert(
+                (at, h),
+                Version {
+                    at,
+                    addr: r.addr,
+                    block: cpu.block(r.addr, r.ctx),
+                    len: end - r.off,
+                    blob,
+                    blob_off: r.off,
+                    skips: r.skips.clone(),
+                    insns: Vec::new(),
+                    hash: h,
+                },
+            );
+        }
+        blob
     }
 
-    /// The source pages any version spans (the pages whose stores the
-    /// guest's write path must report).
+    /// The versions `p` falls inside.
+    pub fn at(&self, p: Place) -> impl Iterator<Item = &Version> {
+        self.by_key.values().filter(move |v| v.holds(p))
+    }
+
+    /// The source pages any version spans (the pages whose writers must
+    /// report their stores).
     #[must_use]
     pub fn watched(&self) -> BTreeSet<(u16, u64)> {
         self.by_key.values().flat_map(Version::pages).collect()
@@ -306,11 +408,6 @@ impl Recording {
     }
 }
 
-fn c_bytes(b: &[u8]) -> String {
-    let v: Vec<String> = b.iter().map(|x| format!("{x:#04x}")).collect();
-    v.join(", ")
-}
-
 /// The C name of version `v` (`<prefix>_<src>_<ctx>_<off>_<hash>`).
 #[must_use]
 pub fn version_name(prefix: &str, v: &Version) -> String {
@@ -320,50 +417,68 @@ pub fn version_name(prefix: &str, v: &Version) -> String {
     )
 }
 
-/// The C tables of `v` for `relift/ramcode.h`: one `rl_rc_version` per
-/// version, sorted by place and hash, in `static const rl_rc_table
+fn c_blob(s: &mut String, name: &str, b: &[u8]) {
+    let _ = write!(s, "static const uint8_t {name}[{}] = {{", b.len().max(1));
+    if b.is_empty() {
+        s.push('0');
+    }
+    for (i, x) in b.iter().enumerate() {
+        if i % 24 == 0 {
+            s.push_str("\n    ");
+        }
+        let _ = write!(s, "{x},");
+    }
+    s.push_str("\n};\n");
+}
+
+/// The C tables of `v` for `relift/ramcode.h`: the blobs once each, then
+/// one `rl_rc_version` per version (sorted by place and hash) pointing into
+/// its blob with its skipped ranges, in `static const rl_rc_table
 /// <table>`; `unit` names each version's `rl_unit` symbol (declared
-/// `extern`).
+/// `extern`). The size is linear in the blobs and the skipped ranges, never
+/// per instruction.
 #[must_use]
 pub fn versions_c(v: &Versions, table: &str, unit: &dyn Fn(&Version) -> String) -> String {
     let mut s = String::from("#include <relift/ramcode.h>\n");
+    for (i, b) in v.blobs.iter().enumerate() {
+        c_blob(&mut s, &format!("{table}_blob{i}"), b);
+    }
     let mut rows = Vec::new();
     for (k, ver) in v.by_key.values().enumerate() {
         let sym = unit(ver);
         let _ = writeln!(s, "extern const rl_unit {sym};");
-        let mut insns = Vec::new();
-        for (j, i) in ver.insns.iter().enumerate() {
-            let mask: Vec<u8> = i.mask.iter().map(|m| u8::from(*m)).collect();
+        let skips = if ver.skips.is_empty() {
+            "NULL".to_string()
+        } else {
+            let items: Vec<String> = ver
+                .skips
+                .iter()
+                .map(|(o, l)| format!("{{ {o}u, {l}u }}"))
+                .collect();
             let _ = writeln!(
                 s,
-                "static const uint8_t rc{k}_{j}_b[] = {{ {} }};\nstatic const uint8_t rc{k}_{j}_m[] = {{ {} }};",
-                c_bytes(&i.bytes),
-                c_bytes(&mask)
+                "static const rl_rc_skip {table}_s{k}[] = {{ {} }};",
+                items.join(", ")
             );
-            insns.push(format!(
-                "{{ UINT64_C({:#x}), {}u, rc{k}_{j}_b, rc{k}_{j}_m }}",
-                i.addr,
-                i.bytes.len()
-            ));
-        }
-        let _ = writeln!(
-            s,
-            "static const rl_rc_insn rc{k}[] = {{ {} }};",
-            insns.join(", ")
-        );
+            format!("{table}_s{k}")
+        };
         rows.push(format!(
-            "    {{ {}u, {}u, UINT64_C({:#x}), UINT64_C({:#x}), UINT64_C({:#018x}), rc{k}, {}u, &{sym} }},",
+            "    {{ {}u, {}u, UINT64_C({:#x}), UINT64_C({:#x}), UINT64_C({:#x}), UINT64_C({:#x}), UINT64_C({:#018x}), {table}_blob{} + {}, {skips}, {}u, &{sym} }},",
             ver.at.src,
             ver.at.ctx,
             ver.at.off,
             ver.addr,
+            ver.block,
+            ver.len,
             ver.hash,
-            ver.insns.len()
+            ver.blob,
+            ver.blob_off,
+            ver.skips.len()
         ));
     }
     let _ = writeln!(s, "static const rl_rc_version {table}_v[] = {{");
     if rows.is_empty() {
-        s.push_str("    { 0u, 0u, 0u, 0u, 0u, NULL, 0u, NULL },\n");
+        s.push_str("    { 0u, 0u, 0u, 0u, 0u, 0u, 0u, NULL, NULL, 0u, NULL },\n");
     }
     for r in &rows {
         s.push_str(r);
@@ -390,11 +505,32 @@ mod tests {
         }
     }
 
+    /// A CPU with two modes whose block addresses put the mode in bit 32.
+    struct TwoModes;
+
+    impl MatchMask for TwoModes {
+        fn mask(&self, _ctx: u16, _addr: u64, bytes: &[u8]) -> Vec<bool> {
+            vec![true; bytes.len()]
+        }
+
+        fn block(&self, addr: u64, ctx: u16) -> u64 {
+            addr | (u64::from(ctx) << 32)
+        }
+    }
+
     fn found(src: u16, off: u64, bytes: &[u8]) -> Found {
         Found {
             at: Place { src, ctx: 0, off },
             addr: off,
             bytes: bytes.to_vec(),
+        }
+    }
+
+    fn place(off: u64) -> Place {
+        Place {
+            src: 0,
+            ctx: 0,
+            off,
         }
     }
 
@@ -409,14 +545,10 @@ mod tests {
             &Opcode,
         );
         assert_eq!(v.by_key.len(), 2, "{v:?}");
-        let p = Place {
-            src: 0,
-            ctx: 0,
-            off: 0x300,
-        };
-        assert_eq!(v.at(p).count(), 2);
-        let lens: BTreeSet<usize> = v.by_key.values().map(|x| x.insns.len()).collect();
-        assert_eq!(lens, BTreeSet::from([1, 2]));
+        assert_eq!(v.at(place(0x300)).count(), 2);
+        let lens: BTreeSet<u64> = v.by_key.values().map(|x| x.len).collect();
+        assert_eq!(lens, BTreeSet::from([2, 4]));
+        assert_eq!(v.blobs[0].len(), 6);
     }
 
     #[test]
@@ -426,7 +558,10 @@ mod tests {
             found(0, 0x300, &[0xAD, 0x01, 0x20]),
             found(0, 0x303, &[0x60]),
         ];
-        assert_eq!(Versions::build(&f, &Opcode).by_key.len(), 1);
+        let live = Versions::build(&f, &Opcode);
+        assert_eq!(live.by_key.len(), 1);
+        let v = live.by_key.values().next().expect("one");
+        assert_eq!(v.skips, vec![(1, 2)]);
         assert_eq!(Versions::build(&f, &AllBytes).by_key.len(), 2);
     }
 
@@ -440,13 +575,86 @@ mod tests {
     }
 
     #[test]
-    fn the_c_table_lists_each_version_with_its_masks() {
+    fn block_addresses_carry_the_mode() {
+        let mut f = found(0, 0x100, &[0x01, 0x02]);
+        f.at.ctx = 1;
+        let v = Versions::build(&[f], &TwoModes);
+        let ver = v.by_key.values().next().expect("one");
+        assert_eq!(ver.block, 0x1_0000_0100);
+        assert_eq!(Opcode.block(0x100, 2), 0x0002_0000_0000_0100);
+    }
+
+    #[test]
+    fn versions_cut_from_an_image_share_its_bytes() {
+        let bytes: Vec<u8> = (0..0x10_0000u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
+        let image = RamImage {
+            src: 1,
+            off: 0x1_0000,
+            bytes,
+            label: "program".into(),
+        };
+        let mut v = Versions::default();
+        let runs = [
+            Run {
+                ctx: 0,
+                addr: 0x8c01_0000,
+                off: 0,
+                len: 0x8_0000,
+                skips: vec![(4, 4)],
+            },
+            Run {
+                ctx: 0,
+                addr: 0x8c09_0000,
+                off: 0x8_0000,
+                len: 0x8_0000,
+                skips: Vec::new(),
+            },
+        ];
+        let blob = v.add_image(&image, &runs, &AllBytes);
+        assert_eq!(blob, 1);
+        assert_eq!(v.blobs.len(), 2);
+        assert_eq!(v.by_key.len(), 2);
+        let first = v
+            .at(Place {
+                src: 1,
+                ctx: 0,
+                off: 0x1_0010,
+            })
+            .next()
+            .expect("the first run holds it");
+        assert_eq!((first.blob, first.blob_off, first.len), (1, 0, 0x8_0000));
+        let c = versions_c(&v, "t", &|ver| version_name("u", ver));
+        assert!(
+            c.contains("t_blob1 + 524288"),
+            "a run points into the image"
+        );
+        assert!(c.contains("static const rl_rc_skip t_s0[] = { { 4u, 4u } };"));
+        assert!(c.len() < 6 * 0x10_0000, "linear in the image: {}", c.len());
+    }
+
+    #[test]
+    fn hashes_skip_what_need_not_match() {
+        let a = hash_skipping(&[1, 2, 3, 4], &[(1, 2)]);
+        let b = hash_skipping(&[1, 9, 9, 4], &[(1, 2)]);
+        assert_eq!(a, b);
+        assert_ne!(a, hash_skipping(&[1, 2, 3, 5], &[(1, 2)]));
+        assert_eq!(
+            skips_of(&[true, false, false, true, false]),
+            vec![(1, 2), (4, 1)]
+        );
+    }
+
+    #[test]
+    fn the_c_table_points_each_version_into_its_blob() {
         let v = Versions::build(&[found(0, 0x300, &[0xAD, 0x00, 0x20])], &Opcode);
         let c = versions_c(&v, "rc_table", &|ver| version_name("rl_unit_rc", ver));
         assert!(
-            c.contains("static const uint8_t rc0_0_m[] = { 0x01, 0x00, 0x00 };"),
+            c.contains("static const rl_rc_skip rc_table_s0[] = { { 1u, 2u } };"),
             "{c}"
         );
+        assert!(c.contains("rc_table_blob0 + 0, rc_table_s0, 1u,"), "{c}");
         assert!(
             c.contains("static const rl_rc_table rc_table = { rc_table_v, 1u };"),
             "{c}"

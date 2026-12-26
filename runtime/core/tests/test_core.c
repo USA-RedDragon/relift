@@ -1620,6 +1620,44 @@ TEST(core_stop_report_names_the_jump_site_and_the_target)
     rl_thread_free(t);
 }
 
+TEST(core_stop_code_miss_writes_the_report_with_the_transfer)
+{
+    CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);
+    rl_fn_maps_reset();
+    const rl_fn_map *maps[] = { &report_map };
+    CHECK_EQ(rl_fn_maps_register(maps, 1), 0);
+    rl_report_reset();
+    rl_report_info("relift", "0.0.0-test");
+    rl_report_module("fake", 0x1000, 0x1000, "00112233");
+    rl_report_set_guest(&fake_report_guest);
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    rl_ctx *c = t->ctx;
+    char dir[512];
+    report_dir(dir, sizeof dir);
+    CHECK(dir[0] != 0);
+    rl_miss_info m = { 0x1800, 0x1008, RL_MISS_JUMP, 0 };
+    int fds[2];
+    static char out[65536];
+    int saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    CHECK_EQ(rl_stop_code_miss(c, "missed code", &m, "no function at guest 0x%x", 0x1800), (uint32_t)RL_EXIT_SOFTWARE);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK(strstr(out, "[relift error stop] missed code: no function at guest 0x1800; report written to ") != NULL);
+    CHECK_EQ(count_of(out, "\ntransfer: jump\ntarget: 0x1800 fake+0x800\n"), 1);
+    CHECK_EQ(count_of(out, "\nsite: 0x1008 fake+0x8\n"), 1);
+    saved = capture_begin(fds);
+    CHECK(saved >= 0);
+    CHECK_EQ(rl_stop_code(c, "missed code", "plain %d", 1), (uint32_t)RL_EXIT_SOFTWARE);
+    capture_end(fds, saved, out, sizeof out);
+    CHECK(strstr(out, "[relift error stop] missed code: plain 1; report written to ") != NULL);
+    CHECK_EQ(count_of(out, "\ntransfer: "), 0);
+    report_dir_done(dir);
+    rl_report_reset();
+    rl_fn_maps_reset();
+    rl_thread_free(t);
+}
+
 TEST(core_stop_reports_of_one_second_get_files_of_their_own)
 {
     CHECK_EQ(rl_core_init(&fake_guest, &fake_cpu), 0);

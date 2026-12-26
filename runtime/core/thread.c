@@ -310,6 +310,17 @@ int rl_pend_exit_thread(rl_ctx *c)
     return RL_PENDING;
 }
 
+uint32_t rl_stop_code_miss(rl_ctx *c, const char *kind, const rl_miss_info *m, const char *fmt, ...)
+{
+    char what[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(what, sizeof what, fmt, ap);
+    va_end(ap);
+    rl_report_stop(c, kind, what, m, NULL, 0);
+    return RL_EXIT_SOFTWARE;
+}
+
 uint32_t rl_stop_code(rl_ctx *c, const char *kind, const char *fmt, ...)
 {
     char what[1024];
@@ -317,8 +328,7 @@ uint32_t rl_stop_code(rl_ctx *c, const char *kind, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(what, sizeof what, fmt, ap);
     va_end(ap);
-    rl_report_stop(c, kind, what, NULL, NULL, 0);
-    return RL_EXIT_SOFTWARE;
+    return rl_stop_code_miss(c, kind, NULL, "%s", what);
 }
 
 int rl_guest_fatal(rl_ctx *c, const char *tag, const char *fmt, ...)

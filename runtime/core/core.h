@@ -1251,6 +1251,12 @@ RL_RUNTIME_API void rl_report_reset(void);
 RL_RUNTIME_API void rl_report_set_dir(const char *dir);
 RL_RUNTIME_API uint32_t rl_stop_code(rl_ctx *c, const char *kind, const char *fmt, ...) RL_PRINTF(3, 4);
 /**
+ * @brief rl_stop_code with the transfer that missed: writes the stop report of kind with the formatted summary and m (NULL
+ * for none), and returns the exit status for the caller to stop with.
+ */
+RL_RUNTIME_API uint32_t rl_stop_code_miss(rl_ctx *c, const char *kind, const rl_miss_info *m, const char *fmt, ...)
+    RL_PRINTF(4, 5);
+/**
  * @brief Writes a stop report: kind (such as "missed code") and the one-line
  * summary, the transfer of m when not NULL, the registers of c, the guest
  * and host backtraces. The report goes to a new file in the report folder
