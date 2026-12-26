@@ -24,8 +24,8 @@ TEST(orbis_graphics_exact_variants)
 {
     const uint32_t code[] = { 1, 2 }, vs[] = { 3, 4 }, module[] = { 0x07230203, 0x10000, 0, 1, 0 };
     rl_orbis_graphics catalog[] = {
-        { code, module, sizeof code, sizeof module, 1, 4, 0x8F0000, 17, 9, 64, 0 },
-        { vs, module, sizeof vs, sizeof module, 3, 0, 0, 0, 0, 32, 0 },
+        { code, module, sizeof code, sizeof module, 1, 4, 0x8F0000, 17, 9, 64, .source = 0 },
+        { vs, module, sizeof vs, sizeof module, 3, 0, 0, 0, 0, 32, .source = 0 },
         { 0 },
     };
     rl_orbis_program program = { .gfx10 = true, .graphics = catalog, .graphics_count = 2 };

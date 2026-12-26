@@ -925,8 +925,8 @@ TEST(orbis_gfx10_submit_graphics)
     };
     static const uint32_t ps[] = { 0x7e000200, 0x7e020201, 0x7e040202, 0x7e060203, 0xf800180f, 0x03020100, 0xbf810000 };
     static const rl_orbis_graphics catalog[] = {
-        { vs, Vertex, sizeof vs, sizeof Vertex, 3, 0, 0x8F0000, 0, 0, 32, SHADER },
-        { ps, Pixel, sizeof ps, sizeof Pixel, 1, 4, 0x8F0000, 0, 9, 32, SHADER + 0x200 },
+        { vs, Vertex, sizeof vs, sizeof Vertex, 3, 0, 0x8F0000, 0, 0, 32, .source = SHADER },
+        { ps, Pixel, sizeof ps, sizeof Pixel, 1, 4, 0x8F0000, 0, 9, 32, .source = SHADER + 0x200 },
     };
     static const uint32_t commands[] = {
         0xC0002F00, 1, 0xC0017A00, 0x10000242, 4,
