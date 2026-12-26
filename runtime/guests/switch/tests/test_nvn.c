@@ -169,6 +169,11 @@ TEST(nvn_a_range_worker_never_claims_or_waits_for_a_pipeline)
     CHECK_EQ(nvn_pipe_range_claim_check(), 0);
 }
 
+TEST(nvn_a_range_worker_finds_a_noted_pipeline_record_and_fails_on_a_new_one)
+{
+    CHECK_EQ(nvn_pipe_range_record_check(), 0);
+}
+
 TEST(nvn_warm_gate_waits_once_in_each_memory_pressure_level)
 {
     const uint64_t G = 1ull << 30;

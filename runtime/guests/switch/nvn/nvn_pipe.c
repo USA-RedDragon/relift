@@ -382,6 +382,53 @@ int nvn_pipe_range_claim_check(void)
     return w->state == 1 && k->state == 1 ? 0 : 6;
 }
 
+static bool record_known(table *t, const nvn_pipe_rec *rec);
+
+static struct {
+    table t;
+    nvn_rctx *rc;
+    nvn_pipe_rec seen, fresh;
+    bool seen_new, fresh_new;
+    const char *why_seen, *why_fresh;
+} rrc;
+
+static void *rrc_worker(void *arg)
+{
+    (void)arg;
+    nvn_vk_rctx_use(rrc.rc);
+    rrc.seen_new = record_known(&rrc.t, &rrc.seen);
+    nvn_vk_rctx_failed(rrc.rc, &rrc.why_seen);
+    rrc.fresh_new = record_known(&rrc.t, &rrc.fresh);
+    nvn_vk_rctx_use(NULL);
+    nvn_vk_rctx_failed(rrc.rc, &rrc.why_fresh);
+    return NULL;
+}
+
+int nvn_pipe_range_record_check(void)
+{
+    memset(&rrc, 0, sizeof rrc);
+    rrc.seen.kind = NVN_REC_GRAPHICS;
+    rrc.fresh.kind = NVN_REC_COMPUTE;
+    bool mine;
+    entry *e = claim(&rrc.t, &rrc.seen, sizeof rrc.seen, &mine);
+    if (!e || !mine)
+        return 1;
+    finish(e, NULL);
+    if (!(rrc.rc = nvn_vk_rctx_new()))
+        return 2;
+    nvn_vk_rctx_copy(rrc.rc, NULL);
+    pthread_t th;
+    if (pthread_create(&th, NULL, rrc_worker, NULL))
+        return 3;
+    pthread_join(th, NULL);
+    nvn_vk_rctx_free(rrc.rc);
+    if (rrc.seen_new || rrc.why_seen)
+        return 4;
+    if (rrc.fresh_new || !rrc.why_fresh)
+        return 5;
+    return find_locked(&rrc.t, &rrc.fresh, sizeof rrc.fresh, hash_bytes(&rrc.fresh, sizeof rrc.fresh)) ? 6 : 0;
+}
+
 /** @brief The calling thread makes the warm-up's own items, which the compile screen counts itself. */
 static _Thread_local bool t_quiet;
 /** @brief Whether the last create_graphics of this thread was a late compile (for stage_key_log). */
@@ -2054,6 +2101,16 @@ VkPipeline nvn_pipe_gs_compute(nvn_shader_id m, uint32_t n, const VkSpecializati
     return compute_in(&P.gcomp, P.layout, m, n, map, vals);
 }
 
+static bool record_known(table *t, const nvn_pipe_rec *rec)
+{
+    pthread_mutex_lock(&P.lock);
+    entry *e = find_locked(t, rec, sizeof *rec, hash_bytes(rec, sizeof *rec));
+    pthread_mutex_unlock(&P.lock);
+    if (!e)
+        NVN_OWNER("a pipeline record to make");
+    return false;
+}
+
 /** @brief Adds rec to the records of this launch unless one with the same bytes is there; true when it was new. */
 static bool record(const nvn_pipe_rec *rec)
 {
@@ -2064,11 +2121,13 @@ static bool record(const nvn_pipe_rec *rec)
     for (uint32_t i = 0; i < 32; i++)
         if (!memcmp(&recent[i], rec, sizeof *rec))
             return false;
+    if (nvn_vk_range_worker())
+        return record_known(&P.seen, rec);
     bool mine;
     entry *e = claim(&P.seen, rec, sizeof *rec, &mine);
     if (e)
         recent[next++ % 32] = *rec;
-    if (!e || !mine || nvn_vk_range_worker())
+    if (!e || !mine)
         return false;
     finish(e, NULL);
     pthread_mutex_lock(&P.lock);

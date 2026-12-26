@@ -1182,6 +1182,7 @@ int nvn_pipe_claim_check(uint32_t limit_ms);
  * so, else the step that failed.
  */
 int nvn_pipe_range_claim_check(void);
+int nvn_pipe_range_record_check(void);
 /** @brief Takes back the place nvn_gate_pause gave up, waiting at the gate like nvn_gate_enter; 0 does nothing. */
 void nvn_gate_resume(uint32_t depth);
 /** @brief How long, in ms, a compile that is alone at the gate waits for memory before it runs anyway (default 2000). */
