@@ -8,6 +8,7 @@
 #include "orbis.h"
 
 uint64_t h___error(rl_orbis_call *k);
+uint64_t h___tls_get_addr(rl_orbis_call *k);
 uint64_t h__exit(rl_orbis_call *k);
 uint64_t h__ioctl(rl_orbis_call *k);
 uint64_t h__write(rl_orbis_call *k);

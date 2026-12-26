@@ -10,7 +10,9 @@
  */
 #include "orbis_int.h"
 #include "hle_handlers.h"
+#include "relift/finish.h"
 
+#include <inttypes.h>
 #include <stdlib.h>
 
 static _Thread_local rl_orbis_thread *t_self;
@@ -20,12 +22,57 @@ static rl_orbis_thread *g_threads;
 static uint64_t g_tls_init, g_tls_init_size, g_tls_size, g_tls_align;
 static uint64_t g_proc_param;
 
+enum { DTV_OFFSET = 0x40 };
+
 void rl_orbis_set_tls_template(uint64_t init, uint64_t init_size, uint64_t size, uint64_t align)
 {
     g_tls_init = init;
     g_tls_init_size = init_size;
     g_tls_size = size;
     g_tls_align = align;
+}
+
+static bool read_tls_index(uint64_t addr, uint64_t (*index)[2])
+{
+    rl_vm *vm = rl_orbis_vm();
+    uint64_t n = sizeof *index;
+    if (addr > vm->size || n > vm->size - addr)
+        return false;
+    pthread_mutex_lock(&vm->lock);
+    bool ok = true;
+    for (uint64_t at = addr; at < addr + n;) {
+        rl_vm_block b = rl_vm_query(vm, at);
+        if (!b.tag || !(b.perm & RL_VM_R)) {
+            ok = false;
+            break;
+        }
+        at = b.addr + b.size;
+    }
+    if (ok)
+        ok = rl_vm_kernel_read_checked(vm, *index, addr, n) == 0;
+    pthread_mutex_unlock(&vm->lock);
+    return ok;
+}
+
+static uint64_t tls_extent(void)
+{
+    uint64_t align = g_tls_align < 8 ? 8 : g_tls_align;
+    return (g_tls_size + align - 1) & ~(align - 1);
+}
+
+uint64_t h___tls_get_addr(rl_orbis_call *k)
+{
+    uint64_t index[2];
+    if (!read_tls_index(k->a[0], &index))
+        rl_stop("orbis-tls", "unreadable index at %#" PRIx64, k->a[0]);
+    if (index[0] != 1)
+        rl_stop("orbis-tls", "unknown module %" PRIu64 " at offset %" PRIu64 " (module 1 TLS size %" PRIu64 ")", index[0], index[1], g_tls_size);
+    if (index[1] >= g_tls_size)
+        rl_stop("orbis-tls", "offset %" PRIu64 " outside module %" PRIu64 " TLS size %" PRIu64, index[1], index[0], g_tls_size);
+    rl_orbis_thread *t = rl_orbis_self();
+    if (!t)
+        rl_stop("orbis-tls", "no current thread for module %" PRIu64 " offset %" PRIu64 " TLS size %" PRIu64, index[0], index[1], g_tls_size);
+    return t->tp - tls_extent() + index[1];
 }
 
 void rl_orbis_set_proc_param(uint64_t addr) { g_proc_param = addr; }
@@ -62,7 +109,7 @@ bool rl_orbis_thread_block(rl_orbis_thread *t)
 {
     uint64_t tls_align = g_tls_align < 8 ? 8 : g_tls_align;
     uint64_t align = tls_align < 64 ? 64 : tls_align;
-    uint64_t tls = (g_tls_size + tls_align - 1) & ~(tls_align - 1);
+    uint64_t tls = tls_extent();
     uint64_t len = tls + align + RL_ORBIS_TCB_SIZE;
     uint64_t a = rl_orbis_kernel_alloc(len);
     if (!a)
@@ -81,7 +128,7 @@ bool rl_orbis_thread_block(rl_orbis_thread *t)
         }
         free(tmp);
     }
-    uint64_t dtv = tp + 0x40;
+    uint64_t dtv = tp + DTV_OFFSET;
     uint64_t words[2] = { tp, dtv };
     uint64_t dtv_words[3] = { 1, tls_base, 0 };
     if (!rl_orbis_write(tp, words, sizeof words) || !rl_orbis_write(tp + RL_ORBIS_TCB_SELF2, &tp, 8) ||

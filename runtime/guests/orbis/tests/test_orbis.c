@@ -52,6 +52,7 @@ static const char *const g_imports[] = {
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState", "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
     "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
+    "__tls_get_addr",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -706,6 +707,38 @@ static uint64_t video_scanout_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+static uint64_t tls_lookup_fn(rl_ctx *c, uint8_t *mem)
+{
+    uint64_t index = DATA + 0xa00;
+    uint8_t mode = rl_ld8(mem, DATA + 0xa20);
+    rl_st64(mem, index, mode == 1 ? 99 : 1);
+    rl_st64(mem, index + 8, mode == 2 ? 16 : 2);
+    if (mode == 3) {
+        uint64_t protected = DATA + RL_ORBIS_PAGE;
+        uint64_t hidden[2] = { 1, 2 };
+        if (rl_orbis_map_fixed(protected, RL_ORBIS_PAGE, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE) != 0 ||
+            !rl_orbis_write(protected, hidden, sizeof hidden) || rl_orbis_protect(protected, RL_ORBIS_PAGE, 0) != 0)
+            return rl_guest_fatal(c, "test", "could not make a protected TLS index");
+        index = protected;
+    } else if (mode == 4) {
+        index = UINT64_MAX;
+    }
+    c->r[RL_X64_RDI] = index;
+    CALL_SLOT(SLOT_MISSING, CODE + 0x910, CODE + 0x900);
+    uint64_t addr = c->r[RL_X64_RAX];
+    bool valid = addr == c->fs_base - 14 && rl_ld8(mem, addr) == 3 && rl_ld8(mem, addr + 2) == 0;
+    if (!mode) {
+        uint64_t dtv = rl_ld64(mem, c->fs_base + 8);
+        rl_st64(mem, dtv + 8, 0);
+        c->r[RL_X64_RDI] = index;
+        CALL_SLOT(SLOT_MISSING, CODE + 0x911, CODE + 0x910);
+        valid &= c->r[RL_X64_RAX] == addr;
+    }
+    c->r[RL_X64_RDI] = valid ? 43 : 44;
+    CALL_SLOT(SLOT_EXIT, CODE + 0x920, CODE + 0x910);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -714,6 +747,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x500, 0x30, 0, submit_fn },
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
+    { CODE + 0x900, 0x30, 0, tls_lookup_fn },
 };
 
 static rl_unit g_unit;
@@ -1185,6 +1219,40 @@ TEST(orbis_a_program_starts_writes_through_imports_and_exits)
     int st = in_child(run_it, &a, out, sizeof out);
     CHECK_EQ(st, (40 + 2 + 10 + 100 + 1000) & 255);
     CHECK(strstr(out, "hello\nabc") != NULL);
+}
+
+TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_MISSING, 0xbcd7b5c387622c2bull, "libkernel", "libkernel" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x900;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    for (unsigned profile = 0; profile < 2; profile++) {
+        p.gfx10 = profile != 0;
+        int rc = in_child(run_it, &a, out, sizeof out);
+        if (rc != 43)
+            fputs(out, stderr);
+        CHECK_EQ(rc, 43);
+    }
+    const char *const reasons[] = { "unknown module 99", "offset 16 outside module 1 TLS size 16", "unreadable index", "unreadable index" };
+    for (size_t i = 0; i < sizeof reasons / sizeof reasons[0]; i++) {
+        g_data[0xa20] = (uint8_t)(i + 1);
+        CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+        CHECK(strstr(out, "orbis-tls") != NULL);
+        CHECK(strstr(out, reasons[i]) != NULL);
+    }
+    g_data[0xa20] = 0;
+    imports[0].library = "libSceFake";
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "orbis-nid") != NULL);
 }
 
 TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)

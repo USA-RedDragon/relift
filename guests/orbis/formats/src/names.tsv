@@ -2732,7 +2732,7 @@ __sym_ston	freebsd
 __system	freebsd
 __tcdrain	freebsd
 __thr_jtable	freebsd
-__tls_get_addr	freebsd
+__tls_get_addr	freebsd,relift
 __tolower	freebsd
 __toupper	freebsd
 __truncdfsf2	freebsd
