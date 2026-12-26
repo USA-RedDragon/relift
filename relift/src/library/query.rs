@@ -101,6 +101,14 @@ pub(super) fn resources(
         })
         .max()
         .unwrap_or(super::SHARD_BYTES);
+    let output_json = serde_json::to_value(&outputs)
+        .map_err(|err| format!("library resources: cannot serialize `outputs` as JSON: {err}"))?;
+    let logs = outputs
+        .iter()
+        .map(|path| path.join("obj/.ninja_log"))
+        .collect::<Vec<_>>();
+    let log_json = serde_json::to_value(logs)
+        .map_err(|err| format!("library resources: cannot serialize `logs` as JSON: {err}"))?;
     let data = json!({
         "product": "library",
         "build_supported": super::Target::select(&[], &[]).is_ok(),
@@ -112,8 +120,8 @@ pub(super) fn resources(
         "job_bytes": relift_build::compile_memory(u64::try_from(shard_bytes)?),
         "source_bytes": bytes,
         "work": null,
-        "logs": outputs.iter().map(|p| p.join("obj/.ninja_log")).collect::<Vec<_>>(),
-        "outputs": outputs,
+        "logs": log_json,
+        "outputs": output_json,
     });
     println!("{data}");
     Ok(())

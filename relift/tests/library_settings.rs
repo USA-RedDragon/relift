@@ -75,11 +75,46 @@ fn mixed_library_preflight_sizes_jobs_for_the_largest_backend_shard() {
 }
 
 #[test]
+#[cfg(target_os = "linux")]
+fn library_preflight_reports_non_utf8_project_output_paths_without_panicking() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+
+    let fixture = Project::new("non-utf8-cwd");
+    let cwd = fixture.0.join(OsStr::from_bytes(b"project-\xff"));
+    std::fs::create_dir(&cwd).unwrap();
+    let config = std::fs::read(fixture.0.join("relift.toml")).unwrap();
+    relift_cache::write_if_changed(&cwd.join("relift.toml"), &config).unwrap();
+    let project = Project(cwd);
+
+    let out = project.run(&["settings", "--resources", "host"]);
+    let error = std::str::from_utf8(&out.stderr).unwrap();
+    assert!(
+        error.contains("library resources: cannot serialize `outputs` as JSON"),
+        "{error}"
+    );
+    assert!(error.contains("invalid UTF-8"), "{error}");
+    assert_eq!(out.status.code(), Some(1), "{error}");
+    assert!(out.stdout.is_empty());
+    assert_eq!(std::fs::read_dir(&project.0).unwrap().count(), 1);
+    assert_eq!(
+        std::fs::read(project.0.join("relift.toml")).unwrap(),
+        config
+    );
+}
+
+#[test]
 #[cfg(unix)]
 fn library_preflight_resolves_bare_tool_names_without_executing_them() {
-    use std::os::unix::fs::PermissionsExt;
+    use std::{
+        ffi::OsStr,
+        os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+    };
     let project = Project::new("path-tools");
-    let tools = project.0.join("tools");
+    let tools = project.0.join(if cfg!(target_os = "linux") {
+        OsStr::from_bytes(b"tools-\xff")
+    } else {
+        OsStr::new("tools")
+    });
     std::fs::create_dir(&tools).unwrap();
     for tool in [
         "query-clang-probe",
