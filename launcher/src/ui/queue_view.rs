@@ -821,7 +821,8 @@ mod tests {
         let mut mgr = Manager::default();
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 900.));
         drive(&mut |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(rect),
                     events: events.to_vec(),
@@ -992,7 +993,7 @@ mod tests {
         let mut mgr = Manager::default();
         let mut sink = Sink(q);
         install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             view.show(ui, ui.max_rect(), &mut sink, &mut mgr, &[]);
         });
         let text = text_of(&out);
@@ -1042,7 +1043,8 @@ mod tests {
         };
         let rect = egui::Rect::from_min_size(egui::pos2(0., 0.), vec2(800., 600.));
         let frame = |view: &mut QueueView, sink: &mut Sink, ev: Vec<egui::Event>| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(rect),
                     events: ev,
@@ -1097,7 +1099,8 @@ mod tests {
         view.open_tab(tab);
         let mut text = String::new();
         for _ in 0..n {
-            let out = ctx.run_ui(
+            let out = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(rect),
                     ..Default::default()
@@ -1261,7 +1264,8 @@ mod tests {
             view.open_tab(Tab::Get);
             let mut output = egui::FullOutput::default();
             for _ in 0..3 {
-                output = ctx.run_ui(
+                output = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(rect),
                         ..Default::default()

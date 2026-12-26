@@ -506,25 +506,24 @@ mod tests {
         let mut view = RunView::ready("pad".into(), vec![], Arc::new(Never));
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let text = ctx
-            .run_ui(Default::default(), |ui| {
-                view.show_in(
-                    ui,
-                    Rect::from_min_size(pos2(0., 0.), vec2(1000., 800.)),
-                    false,
-                    &crate::platform::NoPicker,
-                    &crate::platform::MemFiles::default(),
-                    &crate::platform::NoDisplay,
-                );
-            })
-            .shapes
-            .into_iter()
-            .filter_map(|s| match s.shape {
-                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = crate::test_frame(&ctx, Default::default(), |ui| {
+            view.show_in(
+                ui,
+                Rect::from_min_size(pos2(0., 0.), vec2(1000., 800.)),
+                false,
+                &crate::platform::NoPicker,
+                &crate::platform::MemFiles::default(),
+                &crate::platform::NoDisplay,
+            );
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
         for shown in [
             "Run pad",
             "No access to other files unless you choose them.",
@@ -576,7 +575,7 @@ mod tests {
                 screen_rect: Some(body),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| {
+            let _ = crate::test_frame(&ctx, raw, |ui| {
                 view.show_in(
                     ui,
                     body,
@@ -667,7 +666,7 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(800., 600.))),
             ..Default::default()
         };
-        let _ = ctx.run_ui(raw, |ui| {
+        let _ = crate::test_frame(ctx, raw, |ui| {
             view.show(ui, false, &crate::platform::NoDisplay);
         });
     }
@@ -764,7 +763,7 @@ mod tests {
         };
         let body = Rect::from_min_size(pos2(0., 0.), vec2(800., 600.));
         let frame = |view: &mut RunView| {
-            let _ = ctx.run_ui(press(), |ui| {
+            let _ = crate::test_frame(&ctx, press(), |ui| {
                 view.show_in(
                     ui,
                     body,
@@ -821,7 +820,7 @@ mod tests {
             screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(800., 600.))),
             ..Default::default()
         };
-        let _ = ctx.run_ui(raw, |ui| {
+        let _ = crate::test_frame(&ctx, raw, |ui| {
             view.show_in(
                 ui,
                 Rect::from_min_size(pos2(0., 0.), vec2(800., 600.)),
@@ -860,7 +859,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
         let body = Rect::from_min_size(pos2(0., 0.), vec2(1000., 500.));
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             view.show_in(
                 ui,
                 body,
@@ -911,7 +910,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
         let body = Rect::from_min_size(pos2(0., 0.), vec2(1000., 800.));
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             view.show_in(
                 ui,
                 body,
@@ -995,7 +994,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
         let mut left = false;
-        let out = ctx.run_ui(raw, |ui| {
+        let out = crate::test_frame(&ctx, raw, |ui| {
             left = view.show_in(
                 ui,
                 body,
@@ -1075,7 +1074,7 @@ mod tests {
         crate::ui::install_fonts(&ctx);
         let mut left = false;
         for pressed in [false, true, false] {
-            let _ = ctx.run_ui(click(pressed), |ui| {
+            let _ = crate::test_frame(&ctx, click(pressed), |ui| {
                 left |= view.show_in(
                     ui,
                     body,
@@ -1238,7 +1237,7 @@ mod tests {
                 screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(900., 800.))),
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| {
+            let _ = crate::test_frame(&ctx, raw, |ui| {
                 ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
                     view.show(ui, false, &targets);
                 });

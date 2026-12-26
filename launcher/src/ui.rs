@@ -58,10 +58,10 @@ fn dark_palette_applies_to_the_shell_and_text() {
         dark: true,
         ..Default::default()
     };
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let _ = crate::test_frame(&ctx, Default::default(), |ui| {
         launcher.show(ui, &(), &mut crate::Recorder::default())
     });
-    let frame = ctx.run_ui(Default::default(), |ui| {
+    let frame = crate::test_frame(&ctx, Default::default(), |ui| {
         launcher.show(ui, &(), &mut crate::Recorder::default())
     });
     assert!(frame
@@ -82,7 +82,7 @@ fn dark_empty_library_buttons_use_the_dark_on_accent_color() {
         ..Default::default()
     };
     for _ in 0..2 {
-        let frame = ctx.run_ui(Default::default(), |ui| {
+        let frame = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &(), &mut crate::Recorder::default())
         });
         for s in frame.shapes {
@@ -106,10 +106,10 @@ fn dark_builder_does_not_paint_a_light_step_rail() {
         source: Some(Default::default()),
         ..Default::default()
     };
-    let _ = ctx.run_ui(Default::default(), |ui| {
+    let _ = crate::test_frame(&ctx, Default::default(), |ui| {
         app.show(ui, &(), &mut crate::Recorder::default())
     });
-    let frame = ctx.run_ui(Default::default(), |ui| {
+    let frame = crate::test_frame(&ctx, Default::default(), |ui| {
         app.show(ui, &(), &mut crate::Recorder::default())
     });
     assert!(!frame.shapes.iter().any(
@@ -1807,8 +1807,8 @@ mod tests {
             ..Default::default()
         };
         let mut queue = Recorder::default();
-        let _ = ctx.run_ui(draw(), |ui| launcher.show(ui, lib, &mut queue));
-        ctx.run_ui(draw(), |ui| launcher.show(ui, lib, &mut queue))
+        let _ = crate::test_frame(&ctx, draw(), |ui| launcher.show(ui, lib, &mut queue));
+        crate::test_frame(&ctx, draw(), |ui| launcher.show(ui, lib, &mut queue))
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {
@@ -1834,9 +1834,7 @@ mod tests {
             events,
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| l.show(ui, lib, q));
-        let mut textures = out.textures_delta;
-        textures.clear();
+        let out = crate::test_frame(&ctx, raw, |ui| l.show(ui, lib, q));
         ctx.tessellate(out.shapes, out.pixels_per_point).len()
     }
 
@@ -1871,7 +1869,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &Six, &mut recorder));
+            let _ = crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &Six, &mut recorder));
         }
         assert_eq!(recorder.0, vec![QueueEvent::Launch("3".into())]);
     }
@@ -1893,8 +1891,7 @@ mod tests {
                     events,
                     ..Default::default()
                 };
-                labels = ctx
-                    .run_ui(raw, |ui| launcher.show(ui, &Two, &mut queue))
+                labels = crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &Two, &mut queue))
                     .shapes
                     .into_iter()
                     .filter_map(|s| match s.shape {
@@ -1948,7 +1945,7 @@ mod tests {
             ctx.run_ui(raw, |ui| launcher.show(ui, lib, &mut Recorder::default()))
         };
         let mut lib = Library(Arc::new(egui::ColorImage::filled([64, 64], tone_ink())));
-        let first = render(&lib);
+        let mut first = render(&lib);
         fn art(frame: &egui::FullOutput) -> &egui::epaint::RectShape {
             frame
                 .shapes
@@ -1960,31 +1957,35 @@ mod tests {
                 .expect("first tile must paint the embedded artwork")
         }
         let image = art(&first);
+        let first_rect = image.rect;
         assert_eq!(image.rect.size(), Vec2::splat(116.));
         assert_eq!(image.rect.center(), egui::pos2(91., 219.5));
         assert_eq!(
             image.brush.as_ref().unwrap().uv,
             egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))
         );
-        let uploaded = |frame: &egui::FullOutput| {
-            frame
+        let uploaded = |frame: &mut egui::FullOutput| {
+            let found = frame
                 .textures_delta
                 .set
                 .values()
                 .flatten()
-                .any(|d| d.image.resolution() == [64, 64])
+                .any(|d| d.image.resolution() == [64, 64]);
+            frame.textures_delta.clear();
+            found
         };
-        assert!(uploaded(&first));
-        assert!(!uploaded(&render(&lib)));
+        assert!(uploaded(&mut first));
+        assert!(!uploaded(&mut render(&lib)));
         lib.0 = Arc::new(egui::ColorImage::filled([64, 64], tone_paper()));
-        assert!(uploaded(&render(&lib)));
+        assert!(uploaded(&mut render(&lib)));
         lib.0 = Arc::new(egui::ColorImage::filled([32, 64], tone_ink()));
-        let portrait = render(&lib);
+        let mut portrait = render(&lib);
+        portrait.textures_delta.clear();
         let shape = art(&portrait);
         assert_eq!(shape.rect.size(), Vec2::new(77.5, 155.));
-        assert_eq!(shape.rect.center(), image.rect.center());
+        assert_eq!(shape.rect.center(), first_rect.center());
         launcher.dark = true;
-        let dark = ctx.run_ui(Default::default(), |ui| {
+        let dark = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &lib, &mut Recorder::default())
         });
         assert_eq!(
@@ -1994,7 +1995,7 @@ mod tests {
         );
         for (view, height) in [(LibraryView::List, 36.), (LibraryView::Details, 58.)] {
             launcher.view = view;
-            let frame = ctx.run_ui(Default::default(), |ui| {
+            let frame = crate::test_frame(&ctx, Default::default(), |ui| {
                 launcher.show(ui, &lib, &mut Recorder::default())
             });
             assert_eq!(art(&frame).rect.size(), Vec2::new(height / 2., height));
@@ -2032,7 +2033,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q));
+            let _ = crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &Two, &mut q));
         };
         render(vec![]);
         for &pos in positions {
@@ -2072,7 +2073,7 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| {
+        let out = crate::test_frame(&ctx, raw, |ui| {
             Launcher::default().show(ui, &Puyo, &mut Recorder::default())
         });
         let title = out
@@ -2105,7 +2106,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q))
+            crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &Two, &mut q))
                 .shapes
                 .into_iter()
                 .filter_map(|s| match s.shape {
@@ -2141,7 +2142,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &Two, &mut q))
+            crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &Two, &mut q))
                 .shapes
                 .into_iter()
                 .filter_map(|s| match s.shape {
@@ -2172,7 +2173,8 @@ mod tests {
             let ctx = Context::default();
             let mut q = Recorder::default();
             let mut frame = |key: Option<Key>| {
-                let out = ctx.run_ui(
+                let out = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -2231,7 +2233,8 @@ mod tests {
             let ctx = Context::default();
             let mut q = Recorder::default();
             let mut frame = |events| {
-                ctx.run_ui(
+                crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         events,
                         screen_rect: Some(egui::Rect::from_min_size(
@@ -2286,7 +2289,8 @@ mod tests {
             };
             let ctx = Context::default();
             let mut q = Recorder::default();
-            let out = ctx.run_ui(
+            let out = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -2362,8 +2366,12 @@ mod tests {
             assert!(progress.event(&format!(
                 r#"{{"row":"rom","stage":"compile","done":45,"total":{total}}}"#
             )));
-            let _ = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
-            let frame = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+            let _ = crate::test_frame(&ctx, Default::default(), |ui| {
+                launcher.show(ui, &(), &mut queue)
+            });
+            let frame = crate::test_frame(&ctx, Default::default(), |ui| {
+                launcher.show(ui, &(), &mut queue)
+            });
             let labels: Vec<_> = frame
                 .shapes
                 .iter()
@@ -2399,7 +2407,8 @@ mod tests {
         }
         let ctx = Context::default();
         let mut events = Recorder::default();
-        let out = ctx.run_ui(
+        let out = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -2497,7 +2506,8 @@ mod tests {
         for events in [vec![key(Key::Enter)], vec![]] {
             let lib = backend.entries_snapshot();
             assert_eq!(lib.0[0].title, "Chosen");
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -2587,7 +2597,8 @@ mod tests {
         );
         let ctx = Context::default();
         for events in [vec![], vec![key(Key::Escape)]] {
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -2655,7 +2666,8 @@ mod tests {
             install_fonts(&ctx);
             let mut sink = Sink::default();
             let body = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(900., 600.));
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(body),
                     dropped_files: vec![crate::fixture_drop(picked.to_owned())],
@@ -2675,7 +2687,8 @@ mod tests {
                 vec![egui::Event::PointerMoved(pos)],
                 vec![press(true), press(false)],
             ] {
-                let _ = ctx.run_ui(
+                let _ = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         events,
                         screen_rect: Some(body),

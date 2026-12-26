@@ -32,7 +32,8 @@ impl App {
     }
 
     fn frame(&mut self, events: Vec<egui::Event>) -> FullOutput {
-        self.ctx.run_ui(
+        crate::test_frame(
+            &self.ctx,
             egui::RawInput {
                 events,
                 screen_rect: Some(self.screen),

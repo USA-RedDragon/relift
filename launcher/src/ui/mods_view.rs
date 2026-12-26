@@ -200,7 +200,7 @@ fn nds_boolean_options_use_a_single_toggle() {
     view.options = Some(0);
     let ctx = egui::Context::default();
     crate::ui::install_fonts(&ctx);
-    let out = ctx.run_ui(Default::default(), |ui| {
+    let out = crate::test_frame(&ctx, Default::default(), |ui| {
         ui.set_max_width(330.);
         view.show(ui, true, &[]);
     });
@@ -225,7 +225,7 @@ fn nds_bundled_only() {
     let ctx = egui::Context::default();
     crate::ui::install_fonts(&ctx);
     for phone in [false, true] {
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             ui.set_max_width(if phone { 330. } else { 720. });
             view.show(ui, phone, &[dir.path().join("external.ips")]);
         });
@@ -285,7 +285,7 @@ fn switch_mod_rows_explain_when_changes_take_effect() {
     let ctx = egui::Context::default();
     crate::ui::install_fonts(&ctx);
     for phone in [false, true] {
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             ui.set_max_width(if phone { 360. } else { 720. });
             view.show(ui, phone, &[]);
         });
@@ -370,7 +370,7 @@ fn first_build_mods_add_patch(view: &mut ModsView) {
 fn first_build_mods_labels(view: &mut ModsView) -> Vec<String> {
     let ctx = egui::Context::default();
     crate::ui::install_fonts(&ctx);
-    let out = ctx.run_ui(Default::default(), |ui| {
+    let out = crate::test_frame(&ctx, Default::default(), |ui| {
         ui.set_max_width(720.);
         view.show(ui, false, &[]);
     });
@@ -481,7 +481,7 @@ fn dark_panel_contrast() {
     crate::ui::install_fonts(&ctx);
 
     let old = crate::ui::DARK.replace(true);
-    let out = ctx.run_ui(Default::default(), |ui| {
+    let out = crate::test_frame(&ctx, Default::default(), |ui| {
         well(ui, |ui| {
             ui.label("No pending changes");
         });

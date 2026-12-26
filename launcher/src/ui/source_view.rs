@@ -3209,7 +3209,8 @@ mod tests {
             ..Default::default()
         };
         for _ in 0..3 {
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -3223,7 +3224,7 @@ mod tests {
             );
         }
         for pressed in [true, false] {
-            let _ = ctx.run_ui(esc(pressed), |ui| {
+            let _ = crate::test_frame(&ctx, esc(pressed), |ui| {
                 launcher.show(ui, &(), &mut crate::queue::Recorder::default());
             });
         }
@@ -3257,7 +3258,8 @@ mod tests {
             vec![egui::Event::PointerMoved(pos)],
             vec![press(true), press(false)],
         ] {
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 800.))),
                     events,
@@ -3283,7 +3285,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height))),
                     ..Default::default()
@@ -3357,7 +3360,8 @@ mod tests {
                 source: Some(source),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(390., 844.))),
                     ..Default::default()
@@ -3411,7 +3415,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(390., height))),
                     ..Default::default()
@@ -3483,7 +3488,8 @@ mod tests {
             ..Default::default()
         };
         let mut draw = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(390., 844.))),
                     events,
@@ -3558,7 +3564,9 @@ mod tests {
                         modifiers: Default::default(),
                     }));
             }
-            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+            crate::test_frame(&ctx, raw, |ui| {
+                launcher.show(ui, &(), &mut Recorder::default())
+            })
         };
         let mut press = |key| {
             draw(Some(key));
@@ -3616,7 +3624,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 686.))),
                     ..Default::default()
@@ -3655,7 +3664,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 686.))),
                     ..Default::default()
@@ -3681,7 +3691,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height))),
                     ..Default::default()
@@ -3728,7 +3739,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(screen, 686.))),
                     ..Default::default()
@@ -3768,7 +3780,8 @@ mod tests {
     fn source_drop_box_uses_fine_one_point_dashes() {
         let ctx = Context::default();
         install_fonts(&ctx);
-        let frame = ctx.run_ui(
+        let frame = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(659., 500.))),
                 ..Default::default()
@@ -3808,7 +3821,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, 686.))),
                     ..Default::default()
@@ -3851,7 +3865,8 @@ mod tests {
                 }),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height))),
                     ..Default::default()
@@ -3895,7 +3910,8 @@ mod tests {
                 source: Some(Default::default()),
                 ..Default::default()
             };
-            let out = ctx.run_ui(
+            let out = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(width, height))),
                     ..Default::default()
@@ -3951,16 +3967,17 @@ mod tests {
         for valid in [true, false] {
             view.services.files.write(&path, &rom).unwrap();
             view.select(path.clone());
-            let out = ctx.run_ui(Default::default(), |ui| view.details(ui, false));
-            let art = out
-                .textures_delta
+            let mut out = ctx.run_ui(Default::default(), |ui| view.details(ui, false));
+            let mut deltas = std::mem::take(&mut out.textures_delta);
+            let art = deltas
                 .set
                 .values()
                 .flatten()
-                .find(|d| d.image.resolution() == [32, 32]);
+                .find(|d| d.image.resolution() == [32, 32])
+                .map(|d| d.image.clone());
+            deltas.clear();
             assert_eq!(art.is_some(), valid);
-            if let Some(delta) = art {
-                let egui::ImageData::Color(image) = &delta.image;
+            if let Some(egui::ImageData::Color(image)) = art {
                 assert_eq!(image.pixels()[0], egui::Color32::RED);
                 assert_eq!(image.pixels()[1], egui::Color32::TRANSPARENT);
             }
@@ -4000,7 +4017,7 @@ mod tests {
         for phone in [false, true] {
             let mut view = SourceView::default();
             view.select(path.clone());
-            let out = ctx.run_ui(Default::default(), |ui| view.details(ui, phone));
+            let mut out = ctx.run_ui(Default::default(), |ui| view.details(ui, phone));
             for label in [
                 "Homebrew",
                 "Build as",
@@ -4015,12 +4032,14 @@ mod tests {
                     "{label}"
                 );
             }
-            assert!(out
+            let uploaded = out
                 .textures_delta
                 .set
                 .values()
                 .flatten()
-                .any(|d| d.image.resolution() == [8, 8]));
+                .any(|d| d.image.resolution() == [8, 8]);
+            out.textures_delta.clear();
+            assert!(uploaded);
         }
     }
     #[test]
@@ -4033,7 +4052,8 @@ mod tests {
         let mut view = SourceView::default();
         view.select(path);
         let mut render = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -4174,7 +4194,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| {
+            let _ = crate::test_frame(&ctx, raw, |ui| {
                 launcher.show(ui, &(), &mut Recorder::default());
             });
         };
@@ -4448,10 +4468,10 @@ esac
             ..Default::default()
         };
         let ctx = Context::default();
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let _ = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &(), &mut Recorder::default());
         });
-        let frame = ctx.run_ui(Default::default(), |ui| {
+        let frame = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &(), &mut Recorder::default());
         });
         let view = launcher.source.as_ref().unwrap();
@@ -4596,7 +4616,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let manager = crate::Manager::default();
         let mut queue = Recorder::default();
         let draw = |view: &mut SourceView, queue: &mut Recorder, events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 640.))),
                     events,
@@ -4817,7 +4838,9 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 900.))),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()));
+            let frame = crate::test_frame(&ctx, raw, |ui| {
+                launcher.show(ui, &(), &mut Recorder::default())
+            });
             let at = visible_text_center(&frame, "Continue").unwrap();
             frame.shapes.into_iter().any(|s| {
                 matches!(s.shape, egui::Shape::Rect(r) if r.rect.contains(at) && r.fill == tone_accent())
@@ -4862,7 +4885,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         };
         let mut backend = crate::Backend::new(vec![], None);
         let draw = |launcher: &mut Launcher, backend: &mut crate::Backend, events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(1280., 800.))),
                     events,
@@ -5002,7 +5026,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 screen_rect,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut backend));
+            let mut output =
+                crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &(), &mut backend));
             let deadline = web_time::Instant::now() + std::time::Duration::from_secs(5);
             while launcher.source.as_ref().is_some_and(SourceView::waiting) {
                 assert!(web_time::Instant::now() < deadline, "preflight timed out");
@@ -5010,7 +5035,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                     screen_rect,
                     ..Default::default()
                 };
-                output = ctx.run_ui(idle, |ui| launcher.show(ui, &(), &mut backend));
+                output = crate::test_frame(&ctx, idle, |ui| launcher.show(ui, &(), &mut backend));
             }
             downloads.set(launcher.components.views().len());
             consent.set(None);
@@ -5315,7 +5340,9 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 900.))),
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
+            crate::test_frame(&ctx, raw, |ui| {
+                launcher.show(ui, &(), &mut Recorder::default())
+            })
         };
         frame(vec![], vec![]);
         frame(vec![crate::fixture_drop(source)], vec![]);
@@ -5363,15 +5390,17 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                     .collect(),
                 ..Default::default()
             };
-            ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
-                .shapes
-                .into_iter()
-                .filter_map(|s| match s.shape {
-                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            crate::test_frame(&ctx, raw, |ui| {
+                launcher.show(ui, &(), &mut Recorder::default())
+            })
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
         };
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
         let info = crate::inspect_source(&path).unwrap();
@@ -5419,14 +5448,16 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                     events,
                     ..Default::default()
                 };
-                ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
-                    .shapes
-                    .into_iter()
-                    .filter_map(|s| match s.shape {
-                        egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
+                crate::test_frame(&ctx, raw, |ui| {
+                    launcher.show(ui, &(), &mut Recorder::default())
+                })
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
             };
             let options = draw(vec![]);
             for label in ["Shadows options", "Step 3 of 7", "‹ Mods", "Done"] {
@@ -5485,7 +5516,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 source: Some(source),
                 ..Default::default()
             };
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, size)),
                     ..Default::default()
@@ -5667,7 +5699,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             let matches = bytes == Some(&b"abc"[..]);
             assert_eq!(original.ready(), matches);
             for _ in 0..5 {
-                let _ = ctx.run_ui(Default::default(), |ui| {
+                let _ = crate::test_frame(&ctx, Default::default(), |ui| {
                     launcher.show(ui, &(), &mut Recorder::default());
                 });
             }
@@ -5721,7 +5753,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             let mut shown = String::new();
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while std::time::Instant::now() < deadline && !shown.contains(expected) {
-                let frame = ctx.run_ui(
+                let frame = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(390., 844.))),
                         ..Default::default()
@@ -5877,7 +5910,9 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()));
+            let _ = crate::test_frame(&ctx, raw, |ui| {
+                launcher.show(ui, &(), &mut Recorder::default())
+            });
         };
         frame(vec![]);
         let pos = pos2(932., 608.);
@@ -5907,10 +5942,12 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             }],
             ..Default::default()
         };
-        let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()));
+        let _ = crate::test_frame(&ctx, raw, |ui| {
+            launcher.show(ui, &(), &mut Recorder::default())
+        });
         assert!(launcher.source.as_ref().unwrap().settings.is_none());
         launcher.relift = Some("installed/relift".into());
-        let _ = ctx.run_ui(Default::default(), |ui| {
+        let _ = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &(), &mut Recorder::default());
         });
     }
@@ -6025,7 +6062,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let ctx = Context::default();
         let frames = |launcher: &mut Launcher| {
             for _ in 0..5 {
-                let _ = ctx.run_ui(Default::default(), |ui| {
+                let _ = crate::test_frame(&ctx, Default::default(), |ui| {
                     launcher.show(ui, &(), &mut Recorder::default());
                 });
             }
@@ -6100,7 +6137,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         };
         let ctx = Context::default();
         let frame = |launcher: &mut Launcher| {
-            let _ = ctx.run_ui(Default::default(), |ui| {
+            let _ = crate::test_frame(&ctx, Default::default(), |ui| {
                 launcher.show(ui, &(), &mut Recorder::default());
             });
         };
@@ -6266,7 +6303,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         };
         let ctx = Context::default();
         let mut draw = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(960., 1180.))),
@@ -6363,7 +6401,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 crate::ui::install_fonts(&ctx);
                 let screen = Rect::from_min_size(pos2(0., 0.), vec2(width, height));
                 let mut draw = |events| {
-                    ctx.run_ui(
+                    crate::test_frame(
+                        &ctx,
                         egui::RawInput {
                             screen_rect: Some(screen),
                             events,
@@ -6843,7 +6882,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let ctx = Context::default();
         install_fonts(&ctx);
         let body = Rect::from_min_size(pos2(0., 0.), vec2(390., 844.));
-        let out = ctx.run_ui(
+        let out = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(body),
                 ..Default::default()
@@ -6944,7 +6984,8 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         install_fonts(&ctx);
         let body = Rect::from_min_size(pos2(0., 0.), vec2(width, 800.));
         let mut queue = crate::queue::Recorder::default();
-        let out = ctx.run_ui(
+        let out = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(body),
                 ..Default::default()

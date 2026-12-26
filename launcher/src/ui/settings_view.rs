@@ -1248,7 +1248,7 @@ mod tests {
     fn picker_text(view: &mut SettingsView) -> String {
         let ctx = egui::Context::default();
         super::super::install_fonts(&ctx);
-        ctx.run_ui(egui::RawInput::default(), |ui| target_rows(ui, view))
+        crate::test_frame(&ctx, egui::RawInput::default(), |ui| target_rows(ui, view))
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {
@@ -1361,7 +1361,9 @@ mod tests {
         let ctx = egui::Context::default();
         super::super::install_fonts(&ctx);
         let mut state = SettingsView::new(parse_schema(schema).unwrap(), None);
-        let frame = ctx.run_ui(egui::RawInput::default(), |ui| show(ui, false, &mut state));
+        let frame = crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+            show(ui, false, &mut state)
+        });
         assert!(frame.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == super::super::tone_accent() && r.rect.width() == 44.)), "on switch");
         let text = frame
             .shapes
@@ -1414,7 +1416,9 @@ mod tests {
                 .insert("package.appimage".into(), toml::Value::String(value.into()));
             let ctx = egui::Context::default();
             super::super::install_fonts(&ctx);
-            let frame = ctx.run_ui(egui::RawInput::default(), |ui| show(ui, false, &mut state));
+            let frame = crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
+                show(ui, false, &mut state)
+            });
             let labels = frame
                 .shapes
                 .iter()
@@ -1434,7 +1438,7 @@ mod tests {
         if let Ok(view) = &mut state {
             view.targets = vec![Target::host_for(profile)];
         }
-        let frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let frame = crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
             show_for(profile, ui, false, &mut state)
         });
         frame
@@ -1468,7 +1472,7 @@ mod tests {
             view.output = Some("pad.wasm".into());
             view.source_name = Some("pad.gb".into());
         }
-        let frame = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let frame = crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
             show_for(profile, ui, false, &mut state)
         });
         frame
@@ -1701,7 +1705,7 @@ mod tests {
     fn folder_text(view: &mut SettingsView) -> String {
         let ctx = egui::Context::default();
         super::super::install_fonts(&ctx);
-        ctx.run_ui(egui::RawInput::default(), |ui| {
+        crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
             folder(ui, view, &crate::platform::profile::Profile::DESKTOP)
         })
         .shapes

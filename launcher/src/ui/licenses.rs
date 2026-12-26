@@ -1023,7 +1023,8 @@ mod tests {
             omitted_by_limit: false,
         };
         let mut render = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(390., 700.))),
                     events,

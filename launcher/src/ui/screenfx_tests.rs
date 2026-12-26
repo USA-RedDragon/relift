@@ -125,7 +125,8 @@ fn screenfx_is_opt_in_until_download_is_clicked() {
         crate::ui::install_fonts_from(&ctx, None);
         let paint = |mgr: &mut Manager, events| {
             let rect = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 RawInput {
                     screen_rect: Some(rect),
                     events,

@@ -236,7 +236,8 @@ fn check_again_refreshes_the_picker_without_changing_the_selection() {
     };
     let mut tools = Tools::Missing;
     let mut frame = |events| {
-        ctx.run_ui(
+        crate::test_frame(
+            &ctx,
             egui::RawInput {
                 events,
                 ..Default::default()
@@ -277,7 +278,8 @@ fn check_again_sits_on_its_own_line_on_a_phone() {
     let mut setup = Setup::default();
     let positions = |width: f32, tools: &mut Tools, setup: &mut Setup| {
         let mut out = std::collections::HashMap::new();
-        let result = ctx.run_ui(
+        let result = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,

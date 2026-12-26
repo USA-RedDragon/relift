@@ -9,6 +9,17 @@ fn fixture_file(
 }
 
 #[cfg(test)]
+fn test_frame(
+    ctx: &egui::Context,
+    input: egui::RawInput,
+    draw: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut output = ctx.run_ui(input, draw);
+    output.textures_delta.clear();
+    output
+}
+
+#[cfg(test)]
 fn fixture_drop(path: std::path::PathBuf) -> egui::DroppedFileHandle {
     #[derive(Debug)]
     struct File(std::path::PathBuf);

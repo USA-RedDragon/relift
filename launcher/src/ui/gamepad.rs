@@ -382,7 +382,7 @@ mod tests {
             if let Some(key) = key {
                 inject(&ctx, &mut raw, Family::Xbox, key);
             }
-            let out = ctx.run_ui(raw, |ui| {
+            let out = crate::test_frame(&ctx, raw, |ui| {
                 launcher.show(ui, &(), &mut crate::Recorder::default())
             });
             assert!(out.platform_output.ime.is_none(), "{key:?}");
@@ -403,7 +403,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut launcher = crate::Launcher::default();
         let mut draw = |raw| {
-            ctx.run_ui(raw, |ui| {
+            crate::test_frame(&ctx, raw, |ui| {
                 launcher.show(ui, &Library, &mut crate::Recorder::default())
             })
         };
@@ -461,7 +461,7 @@ mod tests {
         let mut launcher = crate::Launcher::default();
         let mut pad = Buttons::default();
         let mut draw = |raw| {
-            ctx.run_ui(raw, |ui| {
+            crate::test_frame(&ctx, raw, |ui| {
                 launcher.show(ui, &(), &mut crate::Recorder::default())
             })
         };

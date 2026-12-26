@@ -286,6 +286,9 @@ fn screenshot(
         size,
     );
     queue.submit(extra.into_iter().chain(Some(enc.finish())));
+    for id in w.textures.free.drain() {
+        renderer.free_texture(&id);
+    }
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();

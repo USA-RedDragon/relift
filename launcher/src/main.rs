@@ -274,7 +274,7 @@ impl App {
         let (launcher, backend) = (&mut self.launcher, &mut self.backend);
         backend.extra_libraries = launcher.extra_libraries().map(Into::into);
         sync_cli(launcher, backend);
-        let out = self.ctx.run_ui(raw, |ui| {
+        let mut out = self.ctx.run_ui(raw, |ui| {
             let lib = backend.entries_snapshot();
             if self.close != Close::Open {
                 ui.disable();
@@ -307,9 +307,9 @@ impl App {
                 g.last_game_paint = None;
             }
         }
-        for (id, deltas) in &out.textures_delta.set {
+        for (id, deltas) in out.textures_delta.set.drain() {
             for delta in deltas {
-                g.renderer.update_texture(&g.device, &g.queue, *id, delta);
+                g.renderer.update_texture(&g.device, &g.queue, id, &delta);
             }
         }
         let mut prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
@@ -330,6 +330,9 @@ impl App {
             | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             _ => {
                 g.surface.configure(&g.device, &g.config);
+                for id in out.textures_delta.free.drain() {
+                    g.renderer.free_texture(&id);
+                }
                 #[cfg(target_arch = "wasm32")]
                 {
                     g.last_game_paint = None;
@@ -389,12 +392,12 @@ impl App {
         });
         g.queue.submit(extra.into_iter().chain(Some(enc.finish())));
         g.queue.present(frame);
+        for id in out.textures_delta.free.drain() {
+            g.renderer.free_texture(&id);
+        }
         if launcher.presented() {
             el.exit();
             return;
-        }
-        for id in &out.textures_delta.free {
-            g.renderer.free_texture(id);
         }
         self.frames += 1;
         if let (Some(b), Some(path)) = (buf, self.shot.clone()) {
@@ -778,13 +781,15 @@ mod tests {
         let backend = super::Backend::new(vec![], None);
         let mut close = Close::Confirm;
         let mut frame = |events| {
-            ctx.run_ui(
+            let mut out = ctx.run_ui(
                 egui::RawInput {
                     events,
                     ..Default::default()
                 },
                 |ui| close.show(ui.ctx(), &backend),
-            )
+            );
+            out.textures_delta.clear();
+            out
         };
         frame(vec![]);
         let result = frame(vec![]);

@@ -331,7 +331,7 @@ mod tests {
         launcher.appimage = Some(app);
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.release_settings(ui, false)
         });
         for label in ["Running from a download", "Install launcher"] {

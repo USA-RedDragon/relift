@@ -126,7 +126,7 @@ esac
             relift: Some(self.cli.clone()),
             ..Default::default()
         };
-        let _ = Context::default().run_ui(egui::RawInput::default(), |ui| {
+        let _ = crate::test_frame(&Context::default(), egui::RawInput::default(), |ui| {
             launcher.show(ui, &(), &mut crate::queue::Recorder::default());
         });
         let view = launcher.source.unwrap();

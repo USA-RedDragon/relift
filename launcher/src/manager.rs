@@ -1270,7 +1270,7 @@ pub(crate) mod tests {
         settle(&mut m);
         let ctx = egui::Context::default();
         let badge = |app: &mut crate::Launcher| {
-            ctx.run_ui(egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO,
+            crate::test_frame(&ctx, egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO,
                 egui::vec2(1280., 800.))), ..Default::default() },
                 |ui| app.show(ui, &(), &mut crate::Recorder::default())
             ).shapes.iter().any(|shape| matches!(&shape.shape,

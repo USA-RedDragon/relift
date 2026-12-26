@@ -87,7 +87,7 @@ fn exercise(guest: &str, edit: Edit) {
             events,
             ..Default::default()
         };
-        let frame = ctx.run_ui(raw, |ui| launcher.show(ui, &lib, &mut backend));
+        let frame = crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &lib, &mut backend));
         arrow_stems.set(frame.shapes.iter().filter(|s| matches!(s.shape,
             egui::Shape::LineSegment { points: [a, b], .. } if a.x == b.x && (a.y-b.y).abs() == 8.
         )).count());

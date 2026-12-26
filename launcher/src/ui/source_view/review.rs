@@ -1384,7 +1384,7 @@ mod tests {
         assert!(row("Build resources").contains("GiB RAM"));
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let frame = ctx.run_ui(Default::default(), |ui| {
+        let frame = crate::test_frame(&ctx, Default::default(), |ui| {
             review.show(ui, true);
         });
         assert!(frame.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Edit"&&t.galley.job.sections[0].format.font_id==bold(14.))));
@@ -1431,7 +1431,7 @@ mod tests {
         let mut state = Ok(settings);
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let frame = ctx.run_ui(Default::default(), |ui| {
+        let frame = crate::test_frame(&ctx, Default::default(), |ui| {
             settings_view::show(ui, false, &mut state)
         });
         for label in ["Linux package", "Executable only"] {
@@ -1450,7 +1450,7 @@ mod tests {
         crate::ui::install_fonts(&ctx);
         let value =
             "~/Projects/group/subfolder/deep/long-project-directory/library/Mario_Kart_World";
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             ui.set_width(185.);
             wrapped_value(ui, value);
         });
@@ -1598,7 +1598,7 @@ mod tests {
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
         let mut show = Some(show);
-        let out = ctx.run_ui(Default::default(), |ui| show.take().unwrap()(ui));
+        let out = crate::test_frame(&ctx, Default::default(), |ui| show.take().unwrap()(ui));
         out.shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
@@ -1763,7 +1763,7 @@ mod tests {
         assert!(review.request.source.is_none());
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        let out = crate::test_frame(&ctx, egui::RawInput::default(), |ui| {
             review.show(ui, false);
         });
         let text: Vec<_> = out
@@ -2552,7 +2552,7 @@ mod tests {
     fn web_review_text(review: &mut Review) -> String {
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        ctx.run_ui(Default::default(), |ui| {
+        crate::test_frame(&ctx, Default::default(), |ui| {
             review.show(ui, false);
         })
         .shapes
@@ -2616,7 +2616,7 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| {
+        let out = crate::test_frame(&ctx, raw, |ui| {
             review.show(ui, false);
         });
         let find = |text: &str| {

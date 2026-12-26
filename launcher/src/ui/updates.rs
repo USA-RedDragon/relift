@@ -794,7 +794,9 @@ mod tests {
         let lib = Library(vec![("plain", None), ("game", Some(project))]);
         let ctx = Context::default();
         let mut queue = crate::Recorder::default();
-        let _ = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &lib, &mut queue));
+        let _ = crate::test_frame(&ctx, Default::default(), |ui| {
+            launcher.show(ui, &lib, &mut queue)
+        });
         if let Some(scan) = launcher.updates.scan.take() {
             launcher.updates.changes = scan.join().unwrap();
         }
@@ -802,7 +804,9 @@ mod tests {
             launcher.updates.reasons("game"),
             ["Runtime updated to 1.1.0"]
         );
-        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &lib, &mut queue));
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
+            launcher.show(ui, &lib, &mut queue)
+        });
         let labels: Vec<_> = out
             .shapes
             .iter()
@@ -932,7 +936,8 @@ esac
         let ctx = Context::default();
         let mut queue = Queue::default();
         let frame = |launcher: &mut Launcher, queue: &mut Queue, events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1095,7 +1100,9 @@ esac
             let ctx = Context::default();
             ctx.options_mut(|o| o.max_passes = std::num::NonZeroUsize::MIN);
             let mut frame = |launcher: &mut Launcher| {
-                let _ = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &lib, &mut queue));
+                let _ = crate::test_frame(&ctx, Default::default(), |ui| {
+                    launcher.show(ui, &lib, &mut queue)
+                });
                 let Some(scan) = launcher.updates.scan.take() else {
                     return false;
                 };
@@ -1281,7 +1288,9 @@ esac
         let ctx = Context::default();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
-            let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+            let out = crate::test_frame(&ctx, Default::default(), |ui| {
+                launcher.show(ui, &(), &mut queue)
+            });
             let labels: Vec<_> = out
                 .shapes
                 .iter()
@@ -1388,7 +1397,8 @@ hidden=true
         launcher.updates.next = Some(Instant::now() + Duration::from_secs(60));
         launcher.expanded = Some("a".into());
         launcher.action = 1;
-        let _ = ctx.run_ui(
+        let _ = crate::test_frame(
+            &ctx,
             egui::RawInput {
                 events: vec![egui::Event::Key {
                     key: Key::Enter,
@@ -1404,7 +1414,9 @@ hidden=true
         assert_eq!(queue.0, [QueueEvent::Mods("a".into())]);
         assert!(launcher.source.as_ref().is_some_and(|s| s.project_mods()));
         let ctx = Context::default();
-        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
+            launcher.show(ui, &(), &mut queue)
+        });
         let labels: Vec<_> = out
             .shapes
             .iter()
@@ -1432,7 +1444,7 @@ hidden=true
         install_fonts(&ctx);
         let mut graphics = Graphics::open("Test".into(), None, None);
         graphics.choices.push(("dlss", "NVIDIA DLSS"));
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             ui.set_width(760.);
             graphics.show(ui);
         });
@@ -1466,7 +1478,7 @@ hidden=true
             )),
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| {
+        let out = crate::test_frame(&ctx, raw, |ui| {
             launcher.show(ui, &(), &mut crate::queue::Recorder::default())
         });
         let heading = out
@@ -1530,7 +1542,7 @@ hidden=true
         launcher.project_action(&entries[0], QueueEvent::Runtime(id), &backend, &mut queue);
         assert!(launcher.preferences_open, "Runtime did not open");
         assert!(!launcher.queue_open);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             launcher.show(ui, &backend, &mut queue)
         });
         let text: Vec<_> = out
@@ -1566,7 +1578,9 @@ hidden=true
         );
         assert!(!launcher.queue_open);
         let ctx = Context::default();
-        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
+            launcher.show(ui, &(), &mut queue)
+        });
         for label in ["Hello", "No build record found for this program."] {
             assert!(
                 out.shapes
@@ -1619,7 +1633,9 @@ hidden=true
             &mut queue,
         );
         let ctx = Context::default();
-        let out = ctx.run_ui(Default::default(), |ui| launcher.show(ui, &(), &mut queue));
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
+            launcher.show(ui, &(), &mut queue)
+        });
         for label in [
             "Pin a version to exclude this project from bulk runtime updates.",
             "Game Boy runtime · Built with 1.0.0",

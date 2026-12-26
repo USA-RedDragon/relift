@@ -406,7 +406,9 @@ fn failed_verification_explains_the_failure_above_retry() {
     });
     launcher.upgrade.state = Phase::Failed;
     launcher.upgrade.error = "Checksum mismatch".into();
-    let out = ctx.run_ui(Default::default(), |ui| launcher.release_settings(ui, true));
+    let out = crate::test_frame(&ctx, Default::default(), |ui| {
+        launcher.release_settings(ui, true)
+    });
     let items: Vec<_> = out
         .shapes
         .iter()

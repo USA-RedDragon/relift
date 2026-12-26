@@ -162,7 +162,8 @@ mod tests {
             let owner = Id::unique("url-input");
             let mut value = String::new();
             let mut frame = |key: Option<Key>| {
-                let _ = ctx.run_ui(
+                let _ = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,

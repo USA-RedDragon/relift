@@ -522,7 +522,8 @@ mod tests {
                     ],
                 }),
             };
-            let output = ctx.run_ui(
+            let output = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -582,7 +583,7 @@ echo '{"x-relift-targets":[{"id":"android-arm64","os":"Android","arch":"ARM64"}]
         super::super::install_fonts(&ctx);
         // Selection changes once, then a managed reinstall reuses its path.
         for generation in [0, 0, 1, 1] {
-            let frame = ctx.run_ui(Default::default(), |ui| {
+            let frame = crate::test_frame(&ctx, Default::default(), |ui| {
                 draft.controls(ui, false, Some(&cli), generation)
             });
             assert!(frame.shapes.iter().any(|s| matches!(&s.shape,

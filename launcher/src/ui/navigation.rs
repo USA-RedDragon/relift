@@ -458,7 +458,8 @@ mod tests {
                         modifiers: Default::default(),
                     })
                     .collect();
-                let _ = ctx.run_ui(
+                let _ = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         events,
                         screen_rect: Some(Rect::from_min_size(
@@ -480,7 +481,8 @@ mod tests {
         let ctx = Context::default();
         let mut launcher = super::super::Launcher::default();
         let mut draw = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(390., 844.))),

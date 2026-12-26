@@ -792,7 +792,7 @@ mod tests {
             view.budget_bytes = bytes;
             let ctx = egui::Context::default();
             crate::ui::install_fonts(&ctx);
-            let frame = ctx.run_ui(Default::default(), |ui| view.slider(ui, false));
+            let frame = crate::test_frame(&ctx, Default::default(), |ui| view.slider(ui, false));
             let texts = frame
                 .shapes
                 .iter()
@@ -842,7 +842,7 @@ mod tests {
             assert_eq!(view.jobs(), expected, "{available_bytes} bytes available");
             let ctx = egui::Context::default();
             crate::ui::install_fonts(&ctx);
-            let _ = ctx.run_ui(Default::default(), |ui| view.slider(ui, false));
+            let _ = crate::test_frame(&ctx, Default::default(), |ui| view.slider(ui, false));
             assert_eq!(
                 view.jobs(),
                 expected,
@@ -870,7 +870,7 @@ mod tests {
             false,
         );
         let old = crate::ui::DARK.replace(true);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             view.slider(ui, false);
         });
         crate::ui::DARK.set(old);
@@ -967,7 +967,7 @@ mod tests {
         );
         view.profile = *profile;
         view.budget_bytes = view.recommended_bytes();
-        ctx.run_ui(Default::default(), |ui| {
+        crate::test_frame(&ctx, Default::default(), |ui| {
             view.show_for(profile, ui, false, &mut settings);
         })
         .shapes

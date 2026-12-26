@@ -76,7 +76,8 @@ fn finish(app: &mut Launcher, ctx: &egui::Context) {
 }
 
 fn paint(app: &mut Launcher, ctx: &egui::Context, events: Vec<Event>) -> FullOutput {
-    ctx.run_ui(
+    crate::test_frame(
+        ctx,
         RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(390., 720.))),
             events,
@@ -191,14 +192,14 @@ fn update_consent_build_settings_startup_does_not_open_component_picker() {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(390., 720.))),
         ..Default::default()
     };
-    let _ = ctx.run_ui(frame(), |ui| app.show(ui, &(), &mut queue));
-    let out = ctx.run_ui(frame(), |ui| app.show(ui, &(), &mut queue));
+    let _ = crate::test_frame(&ctx, frame(), |ui| app.show(ui, &(), &mut queue));
+    let out = crate::test_frame(&ctx, frame(), |ui| app.show(ui, &(), &mut queue));
     assert!(label(&out, "Check for launcher updates?").is_some());
     assert!(label(&out, "Your library is empty").is_some());
     assert!(!app.components.checking());
     assert!(index.accept().is_none());
     app.upgrade.automatic(false).unwrap();
-    let _ = ctx.run_ui(frame(), |ui| app.show(ui, &(), &mut queue));
+    let _ = crate::test_frame(&ctx, frame(), |ui| app.show(ui, &(), &mut queue));
     assert!(!app.queue_open, "Declining silently opened Get components");
     assert!(!app.components.checking());
 }

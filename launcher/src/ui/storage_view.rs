@@ -334,8 +334,7 @@ mod tests {
         let (mut v, _, _) = view();
         let ctx = egui::Context::default();
         crate::ui::install_fonts(&ctx);
-        let text = ctx
-            .run_ui(Default::default(), |ui| v.show(ui, false))
+        let text = crate::test_frame(&ctx, Default::default(), |ui| v.show(ui, false))
             .shapes
             .into_iter()
             .filter_map(|s| match s.shape {
@@ -380,7 +379,7 @@ mod tests {
             )),
             ..Default::default()
         };
-        let out = ctx.run_ui(raw, |ui| v.show(ui, true));
+        let out = crate::test_frame(&ctx, raw, |ui| v.show(ui, true));
         let help = out
             .shapes
             .iter()
@@ -418,7 +417,7 @@ mod tests {
         crate::ui::install_fonts(&ctx);
         let body = egui::Rect::from_min_size(egui::pos2(0., 0.), egui::vec2(700., 800.));
         let mut left = false;
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             left = v.footer(ui, body);
         });
         let find = |text: &str| {

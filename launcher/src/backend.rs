@@ -2234,7 +2234,7 @@ library:None,
                 });
             }
             let snapshot = backend.entries_snapshot();
-            let _ = ctx.run_ui(raw, |ui| launcher.show(ui, &snapshot, &mut backend));
+            let _ = crate::test_frame(&ctx, raw, |ui| launcher.show(ui, &snapshot, &mut backend));
         }
         assert_eq!(backend.events[1..], [QueueEvent::Launch(id.clone())]);
         assert!(backend

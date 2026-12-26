@@ -722,7 +722,8 @@ pub(in crate::ui) mod tests {
             let ctx = egui::Context::default();
             crate::ui::install_fonts(&ctx);
             let mut frame = |events| {
-                ctx.run_ui(
+                crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         events,
                         ..Default::default()

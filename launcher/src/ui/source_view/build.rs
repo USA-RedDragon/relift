@@ -1134,7 +1134,8 @@ mod tests {
         install_fonts(&ctx);
         let frame = |events| {
             let mut picked = None;
-            let out = ctx.run_ui(
+            let out = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1195,7 +1196,7 @@ mod tests {
         manager.set_host("android-arm64");
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             assert!(download(
                 ui,
                 false,
@@ -1235,7 +1236,7 @@ mod tests {
         review.missing.push("Xcode (iphoneos)".into());
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             let picked = download(
                 ui,
                 false,
@@ -1292,7 +1293,7 @@ mod tests {
         q.complete(id).unwrap();
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             show(ui, false, q.job(id).unwrap(), &review, &mut Build::new(id))
         });
         for label in [
@@ -1326,7 +1327,8 @@ mod tests {
                 install_fonts(&ctx);
                 let mut build = Build::new(id);
                 build.launch = Some(("pad".into(), None));
-                let frame = ctx.run_ui(
+                let frame = crate::test_frame(
+                    &ctx,
                     egui::RawInput {
                         screen_rect: Some(Rect::from_min_size(pos2(0., 0.), vec2(width, 645.))),
                         ..Default::default()
@@ -1392,7 +1394,7 @@ mod tests {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         let old = DARK.replace(true);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             show(ui, false, q.job(id).unwrap(), &review, &mut Build::new(id))
         });
         DARK.set(old);
@@ -1415,7 +1417,7 @@ mod tests {
         let mut build = Build::new(id);
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let out = ctx.run_ui(Default::default(), |ui| {
+        let out = crate::test_frame(&ctx, Default::default(), |ui| {
             build.footer(
                 ui,
                 ui.max_rect(),
@@ -1479,7 +1481,7 @@ mod tests {
         p.stage_started = Some(start);
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        texts(ctx.run_ui(Default::default(), |ui| {
+        texts(crate::test_frame(&ctx, Default::default(), |ui| {
             show_for(
                 &crate::platform::profile::Profile::DESKTOP,
                 ui,
@@ -1566,7 +1568,7 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            ctx.run_ui(input, |ui| {
+            crate::test_frame(&ctx, input, |ui| {
                 show(ui, false, queue.job(id).unwrap(), &review, &mut build)
             })
         };
@@ -1625,7 +1627,7 @@ mod tests {
         review.request.kind = crate::platform::BuildKind::Library;
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let text = texts(ctx.run_ui(Default::default(), |ui| {
+        let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
             show_for(
                 &crate::platform::profile::Profile::WEB,
                 ui,
@@ -1657,7 +1659,8 @@ mod tests {
         apply_theme(&ctx);
         ctx.global_style_mut(|style| style.animation_time = 0.);
         let mut frame = |events| {
-            ctx.run_ui(
+            crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     ..Default::default()
@@ -1714,25 +1717,24 @@ mod tests {
         let (q, id, review) = done_web_job();
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let text = ctx
-            .run_ui(Default::default(), |ui| {
-                show_for(
-                    &crate::platform::profile::Profile::WEB,
-                    ui,
-                    false,
-                    q.job(id).unwrap(),
-                    &review,
-                    &mut Build::new(id),
-                )
-            })
-            .shapes
-            .into_iter()
-            .filter_map(|s| match s.shape {
-                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
-                _ => None,
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
+        let text = crate::test_frame(&ctx, Default::default(), |ui| {
+            show_for(
+                &crate::platform::profile::Profile::WEB,
+                ui,
+                false,
+                q.job(id).unwrap(),
+                &review,
+                &mut Build::new(id),
+            )
+        })
+        .shapes
+        .into_iter()
+        .filter_map(|s| match s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
         for shown in [
             "Build complete",
             "pad.wasm",
@@ -1766,7 +1768,7 @@ mod tests {
             q.job_mut(id).unwrap().progress.resume_saved = saved;
             let ctx = egui::Context::default();
             install_fonts(&ctx);
-            let text = texts(ctx.run_ui(Default::default(), |ui| {
+            let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
                 show_for(
                     &profile,
                     ui,
@@ -1844,7 +1846,7 @@ mod tests {
                 let p = &mut q.job_mut(id).unwrap().progress;
                 assert!(p.event(event));
                 p.stage_started = Some(now - std::time::Duration::from_secs(4));
-                let text = texts(ctx.run_ui(Default::default(), |ui| {
+                let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
                     show_for(
                         &crate::platform::profile::Profile::WEB,
                         ui,
@@ -1892,7 +1894,7 @@ mod tests {
             let ctx = egui::Context::default();
             install_fonts(&ctx);
             let mut build = Build::new(id);
-            let text = texts(ctx.run_ui(Default::default(), |ui| {
+            let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
                 build.footer_for(
                     &crate::platform::profile::Profile::WEB,
                     ui,
@@ -1942,7 +1944,8 @@ mod tests {
             vec![egui::Event::PointerMoved(pos)],
             vec![press(true), press(false)],
         ] {
-            let _ = ctx.run_ui(
+            let _ = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     events,
                     screen_rect: Some(body),
@@ -1978,7 +1981,7 @@ mod tests {
             let mut build = Build::new(id);
             let profile = &crate::platform::profile::Profile::WEB;
             let job = q.job(id).unwrap();
-            let text = texts(ctx.run_ui(Default::default(), |ui| {
+            let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
                 show_for(profile, ui, false, job, &review, &mut build);
                 build.footer_for(
                     profile,
@@ -2016,7 +2019,8 @@ mod tests {
             let mut build = Build::new(id);
             let body = Rect::from_min_size(pos2(0., 0.), vec2(width, 530.));
             let content = Rect::from_center_size(pos2(width / 2., 230.), vec2(column, 240.));
-            let frame = ctx.run_ui(
+            let frame = crate::test_frame(
+                &ctx,
                 egui::RawInput {
                     screen_rect: Some(body),
                     ..Default::default()
@@ -2055,7 +2059,7 @@ mod tests {
     fn waiting_for_relift_reuses_the_build_screens_preparing_tools_label() {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
-        let text = texts(ctx.run_ui(Default::default(), preparing));
+        let text = texts(crate::test_frame(&ctx, Default::default(), preparing));
         assert!(text.contains("Preparing tools"), "{text}");
     }
 
@@ -2065,7 +2069,7 @@ mod tests {
         let ctx = egui::Context::default();
         install_fonts(&ctx);
         let mut build = Build::new(id);
-        let text = texts(ctx.run_ui(Default::default(), |ui| {
+        let text = texts(crate::test_frame(&ctx, Default::default(), |ui| {
             build.footer_for(
                 &crate::platform::profile::Profile::WEB,
                 ui,
@@ -2087,7 +2091,7 @@ mod tests {
         install_fonts(&ctx);
         let mut build = Build::new(id);
         let body = Rect::from_min_size(pos2(0., 0.), vec2(width, 800.));
-        texts(ctx.run_ui(Default::default(), |ui| {
+        texts(crate::test_frame(&ctx, Default::default(), |ui| {
             build.footer_for(
                 &crate::platform::profile::Profile::WEB,
                 ui,

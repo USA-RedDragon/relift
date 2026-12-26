@@ -79,6 +79,12 @@ struct Walk {
     frame: FullOutput,
     textures: egui::TexturesDelta,
 }
+impl Drop for Walk {
+    fn drop(&mut self) {
+        self.textures.clear();
+    }
+}
+
 impl Walk {
     fn new(width: u16) -> Self {
         let mut w = Self {

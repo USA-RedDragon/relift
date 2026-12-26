@@ -32,7 +32,7 @@ fn saved_folder_keeps_the_actions_and_describes_its_library() {
     launcher.addons.open();
     let ctx = egui::Context::default();
     super::install_fonts(&ctx);
-    let out = ctx.run_ui(Default::default(), |ui| launcher.addon_settings(ui));
+    let out = crate::test_frame(&ctx, Default::default(), |ui| launcher.addon_settings(ui));
     for label in [
         "Cancel",
         "Save settings",
@@ -58,7 +58,7 @@ fn removal_requires_confirmation_and_keeps_originals() {
     launcher.addons.open();
     let ctx = egui::Context::default();
     super::install_fonts(&ctx);
-    let out = ctx.run_ui(Default::default(), |ui| launcher.addon_settings(ui));
+    let out = crate::test_frame(&ctx, Default::default(), |ui| launcher.addon_settings(ui));
     assert!(out
         .shapes
         .iter()
