@@ -4302,7 +4302,7 @@ mod tests {
         let bin = dir.join("copy");
         relift_cache::write_if_changed(&bin, &std::fs::read(&exe).unwrap()).unwrap();
         std::fs::set_permissions(&bin, std::fs::metadata(&exe).unwrap().permissions()).unwrap();
-        let writer = std::fs::OpenOptions::new().append(true).open(&bin).unwrap();
+        let writer = relift_cache::lock_file(&bin).unwrap();
         let closer = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_millis(100));
             drop(writer);
