@@ -1132,7 +1132,9 @@ pub fn outline_more_leaving(
     layout
 }
 
-/// How many entries one parallel step explores before reporting progress.
+/// Entries per worker allowed ahead of the ordered discovery merge, and
+/// entries checked in each final pass batch. Group boundaries stay fixed
+/// because each group shares its own proof cache.
 const STEP: usize = 512;
 
 /// What an exploration takes as already lifted.
@@ -1186,22 +1188,30 @@ fn explore<T: Send>(
             .collect()
     };
     loop {
-        let entries: BTreeSet<u64> = kinds.keys().copied().collect();
-        let todo: Vec<u64> = entries.difference(&done).copied().collect();
-        let mut entries = stops(&kinds);
-        entries.extend(covered.iter().copied());
+        let todo: Vec<_> = kinds
+            .iter()
+            .filter(|(e, _)| !done.contains(*e))
+            .map(|(&e, &kind)| (e, kind))
+            .collect();
         if todo.is_empty() {
             break;
         }
-        for step in todo.chunks(STEP) {
-            let found = grouped(step, |group| {
+        let mut entries = stops(&kinds);
+        entries.extend(covered.iter().copied());
+        let groups: Vec<_> = todo.chunks(GROUP).collect();
+        let jobs = relift_proc::workers::jobs().min(groups.len());
+        relift_proc::workers::ordered_with(
+            jobs,
+            &groups,
+            jobs.saturating_mul(STEP / GROUP).min(groups.len()),
+            |group| {
                 let mut lifter = Lifter::new(fe, module, &pads);
                 let bookkeeping = fe.bookkeeping();
                 let preserved = fe.preserved();
                 group
                     .iter()
                     .enumerate()
-                    .map(|(k, &e)| {
+                    .map(|(k, &(e, kind))| {
                         let ext = extent(&mut lifter, &entries, e);
                         let calls: BTreeSet<u64> = ext
                             .0
@@ -1227,24 +1237,26 @@ fn explore<T: Send>(
                             &bookkeeping,
                         );
                         let new = new_entries(module, fe, &ext.0, &bookkeeping, &seeds);
-                        let o = outline(e, kinds[&e], ext);
-                        lifter.keep_from(group.get(k + 1).copied());
+                        let o = outline(e, kind, ext);
+                        lifter.keep_from(group.get(k + 1).map(|n| n.0));
                         (o, new)
                     })
-                    .collect()
-            });
-            for (&e, (o, new)) in step.iter().zip(found) {
-                for (a, k) in new {
-                    kinds.entry(a).or_insert(k);
+                    .collect::<Vec<_>>()
+            },
+            |found| {
+                for ((o, v), new) in found {
+                    for (a, k) in new {
+                        kinds.entry(a).or_insert(k);
+                    }
+                    done.insert(o.entry);
+                    explored.insert(o.entry, (o, v));
+                    on(Progress::Found {
+                        entries: kinds.len(),
+                        explored: done.len(),
+                    });
                 }
-                explored.insert(e, o);
-                done.insert(e);
-                on(Progress::Found {
-                    entries: kinds.len(),
-                    explored: done.len(),
-                });
-            }
-        }
+            },
+        );
     }
     let mut entries = stops(&kinds);
     entries.extend(covered.iter().copied());
