@@ -12,7 +12,10 @@
  * Time is in CPU cycles counted from power: m->cycle is the number of cycles
  * completed, an access happens at that cycle and then the cycle is spent, as
  * in ares (CPU::read and CPU::write). Both units are run to the access's
- * cycle before it touches them. Open bus is the last value on the data bus:
+ * cycle before it touches them. A CPU read first runs any pending OAM or DMC
+ * DMA (rl_nes_machine_read), which halts the CPU and steals cycles as ares's
+ * CPU::dma does, including its dummy reads and its skipping of them for
+ * 0x4016 and 0x4017. Open bus is the last value on the data bus:
  * every read but 0x4015's and every write sets it.
  */
 #ifndef RELIFT_NES_MACHINE_H
@@ -29,6 +32,29 @@
 /** @brief Which console. */
 typedef enum rl_nes_region { RL_NES_NTSC = 0, RL_NES_PAL = 1, RL_NES_DENDY = 2 } rl_nes_region;
 
+/** @brief Buttons of a standard controller, as bits of the held mask. */
+enum {
+    RL_NES_PAD_A = 0x01,
+    RL_NES_PAD_B = 0x02,
+    RL_NES_PAD_SELECT = 0x04,
+    RL_NES_PAD_START = 0x08,
+    RL_NES_PAD_UP = 0x10,
+    RL_NES_PAD_DOWN = 0x20,
+    RL_NES_PAD_LEFT = 0x40,
+    RL_NES_PAD_RIGHT = 0x80
+};
+
+/**
+ * @brief A standard controller: the held buttons, the latch and shift state.
+ * Pressing both directions of an axis at once is resolved as ares does: the
+ * first sample shows both, later ones swap the pair once.
+ */
+typedef struct rl_nes_pad {
+    uint8_t held;
+    uint8_t latched, counter, y_hold, up, down, x_hold, left, right;
+    uint8_t a, b, select, start;
+} rl_nes_pad;
+
 /** @brief The machine's state. The cartridge is borrowed. */
 typedef struct rl_nes_machine {
     rl_nes_ppu ppu;
@@ -38,6 +64,9 @@ typedef struct rl_nes_machine {
     uint8_t region;
     uint8_t open_bus;
     uint8_t odd_cycle;
+    /** @brief A write to 0x4014 started an OAM DMA that the next CPU read begins, and the page it copies. */
+    uint8_t oam_dma_pending, oam_dma_page;
+    rl_nes_pad pad[2];
     uint64_t cycle;
 } rl_nes_machine;
 
@@ -57,6 +86,8 @@ void rl_nes_machine_write_bus(rl_nes_machine *m, uint16_t address, uint8_t value
 uint8_t rl_nes_machine_read(rl_nes_machine *m, uint16_t address);
 /** @brief A CPU write: the bus, then open bus update and one cycle. */
 void rl_nes_machine_write(rl_nes_machine *m, uint16_t address, uint8_t value);
+/** @brief Sets the buttons held on controller port (0 or 1) as RL_NES_PAD_* bits; they are sampled when the latch falls. */
+void rl_nes_machine_set_pad(rl_nes_machine *m, unsigned port, uint8_t held);
 /** @brief A read with no side effect: work RAM, the cartridge's ROM view, 0 elsewhere. */
 uint8_t rl_nes_machine_peek(rl_nes_machine *m, uint16_t address);
 

@@ -1192,9 +1192,10 @@ cart.c    the cartridge interface and the NROM board, picked by iNES mapper
                                    fc/cartridge/board/board.cpp, hvc-nrom.cpp
 
 machine.c the CPU address space: work RAM and register mirrors, the
-          cartridge seeing every access, open bus and the cycle count
-                                   fc/cpu/memory.cpp (readBus, writeBus),
-                                   fc/cpu/timing.cpp (read, write)
+          cartridge seeing every access, open bus and the cycle count; OAM
+          and DMC DMA arbitration; the standard controllers
+                                   fc/cpu/memory.cpp, fc/cpu/timing.cpp (read,
+                                   write, dma), fc/controller/gamepad/gamepad.cpp
 
 ares license:
 
