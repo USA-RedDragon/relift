@@ -920,7 +920,7 @@ static uint8_t image_pixel(const segacd_machine *m, uint32_t x, uint32_t y)
     return (uint8_t)((w >> (12u - (n & 3u) * 4u)) & 0xFu);
 }
 
-TEST(machine_asic_reads_live_word_ram_as_its_lines_complete)
+TEST(machine_asic_reads_live_word_ram_dot_by_dot)
 {
     harness h;
     CHECK_EQ(boot(&h), 0);
@@ -950,11 +950,14 @@ TEST(machine_asic_reads_live_word_ram_as_its_lines_complete)
     CHECK(lv.written > lv.start);
     uint64_t drawn = (lv.written - lv.start) / LIVE_PERIOD;
     CHECK_EQ(drawn, 3u);
+    uint64_t dots = ((lv.written - lv.start) % LIVE_PERIOD) / 5u;
+    CHECK(dots > 0u && dots < LIVE_HDOTS);
     CHECK(lv.done - lv.start >= LIVE_LINES * LIVE_PERIOD);
     for (uint32_t y = 0; y < LIVE_LINES; y++)
         for (uint32_t x = 0; x < LIVE_HDOTS; x++) {
             uint32_t xp = x % 16u;
-            uint8_t want = (y >= drawn && xp < 4u) ? live_new(xp) : live_old(xp);
+            bool late = y > drawn || (y == drawn && x >= dots);
+            uint8_t want = (late && xp < 4u) ? live_new(xp) : live_old(xp);
             CHECK_EQ(image_pixel(m, x, y), want);
         }
     finish(&h);

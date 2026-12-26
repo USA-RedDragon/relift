@@ -2,8 +2,9 @@
  * @file asic_test.c
  * @brief The Sega CD stamp renderer: registers, identity and scaled traces,
  * stamp rotation and flips, repeat and edge clipping, priority modes, stamp 0
- * transparency, 32x32 stamps, the 16x16 screen map, the offset register, and
- * the busy flag and interrupt timing. Expectations come from a model in this
+ * transparency, 32x32 stamps, the 16x16 screen map, the offset register, the
+ * busy flag and interrupt timing, and Word RAM writes landing between dots
+ * and between trace vector reads. Expectations come from a model in this
  * file that works in pixel coordinates (stamp grids, a logical image) rather
  * than in the renderer's nibble addresses.
  */
@@ -607,25 +608,133 @@ TEST(busy_and_interrupt_follow_five_clocks_per_dot)
     start();
     CHECK(segacd_asic_read_reg(&dev, 0x58) & 0x8000);
     CHECK_EQ(segacd_asic_next(&dev), 50);
-    segacd_asic_run(&dev, 49);
+    segacd_asic_run(&dev, 24);
+    CHECK_EQ(image_px(3, 0), pat_a(3, 0));
     CHECK_EQ(image_px(4, 0), 0);
-    CHECK_EQ(segacd_asic_next(&dev), 1);
     segacd_asic_run(&dev, 1);
     CHECK_EQ(image_px(4, 0), pat_a(4, 0));
-    CHECK_EQ(image_px(4, 1), 0);
+    CHECK_EQ(image_px(5, 0), 0);
+    segacd_asic_run(&dev, 24);
+    CHECK_EQ(image_px(8, 0), pat_a(8, 0));
+    CHECK_EQ(image_px(9, 0), 0);
+    CHECK_EQ(segacd_asic_next(&dev), 1);
+    segacd_asic_run(&dev, 1);
+    CHECK_EQ(image_px(9, 0), pat_a(9, 0));
+    CHECK_EQ(image_px(0, 1), 0);
+    CHECK_EQ(segacd_asic_next(&dev), 50);
     segacd_asic_run(&dev, 99);
-    CHECK_EQ(image_px(4, 1), pat_a(4, 1));
-    CHECK_EQ(image_px(4, 2), 0);
+    CHECK_EQ(image_px(9, 1), pat_a(9, 1));
+    CHECK_EQ(image_px(8, 2), pat_a(8, 2));
+    CHECK_EQ(image_px(9, 2), 0);
     CHECK(dev.active);
     CHECK_EQ(irqs, 0);
-    segacd_asic_run(&dev, 1000);
-    CHECK_EQ(image_px(4, 2), pat_a(4, 2));
+    CHECK_EQ(segacd_asic_next(&dev), 1);
+    segacd_asic_run(&dev, 1);
+    CHECK_EQ(image_px(9, 2), pat_a(9, 2));
     CHECK(!dev.active);
     CHECK_EQ(segacd_asic_read_reg(&dev, 0x58) & 0x8000, 0);
     CHECK_EQ(irqs, 1);
     CHECK_EQ(segacd_asic_next(&dev), 0);
     segacd_asic_run(&dev, 1000);
     CHECK_EQ(irqs, 1);
+}
+
+static void tiled_stamp_map(void)
+{
+    slot_index[0] = 1;
+    set_stamp(0, 1, pat_a);
+    for (int my = 0; my < 16; my++) {
+        for (int mx = 0; mx < 16; mx++) {
+            set_entry(mx, my, 1);
+        }
+    }
+}
+
+TEST(a_stamp_write_between_two_dots_reaches_only_the_later_dots)
+{
+    static const int ks[] = {0, 10, 30};
+    for (size_t t = 0; t < sizeof ks / sizeof ks[0]; t++) {
+        int k = ks[t];
+        reset_all();
+        C.hdots = 32;
+        C.vdots = 4;
+        tiled_stamp_map();
+        identity_lines(4, 0, 0);
+        start();
+        uint32_t line = 1;
+        uint32_t period = 5u * (uint32_t)C.hdots;
+        segacd_asic_run(&dev, line * period + 5u * (uint32_t)(k + 1));
+        CHECK_EQ(image_px(k, 1), pat_a(k % 16, 1));
+        CHECK_EQ(image_px(k + 1, 1), 0);
+        for (int sy = 0; sy < 16; sy++) {
+            for (int sx = 0; sx < 16; sx++) {
+                put_nibble(stamp_nibble(1, sx, sy), pat_b(sx, sy));
+            }
+        }
+        segacd_asic_run(&dev, 4u * period);
+        CHECK(!dev.active);
+        CHECK_EQ(irqs, 1);
+        int bad = 0;
+        for (int y = 0; y < 4; y++) {
+            for (int x = 0; x < 32; x++) {
+                bool late = y > 1 || (y == 1 && x > k);
+                uint8_t want = late ? pat_b(x % 16, y % 16) : pat_a(x % 16, y % 16);
+                if (image_px(x, y) != want) {
+                    bad++;
+                }
+            }
+        }
+        CHECK_EQ(bad, 0);
+    }
+}
+
+TEST(a_trace_vector_write_reaches_only_lines_whose_vector_read_is_later)
+{
+    static const uint32_t offs[] = {0, 1};
+    for (size_t t = 0; t < sizeof offs / sizeof offs[0]; t++) {
+        reset_all();
+        C.hdots = 16;
+        C.vdots = 4;
+        tiled_stamp_map();
+        identity_lines(4, 0, 0);
+        start();
+        uint32_t period = 5u * (uint32_t)C.hdots;
+        segacd_asic_run(&dev, 2u * period - offs[t]);
+        for (int l = 0; l < 4; l++) {
+            set_trace(l, 0, (l + 5) * 8, 0x800, 0);
+        }
+        segacd_asic_run(&dev, 4u * period);
+        CHECK(!dev.active);
+        int first_new = offs[t] ? 2 : 3;
+        int bad = 0;
+        for (int y = 0; y < 4; y++) {
+            int sy = y >= first_new ? y + 5 : y;
+            for (int x = 0; x < 16; x++) {
+                if (image_px(x, y) != pat_a(x, sy % 16)) {
+                    bad++;
+                }
+            }
+        }
+        CHECK_EQ(bad, 0);
+    }
+}
+
+TEST(a_trace_vector_write_after_the_start_misses_the_first_line)
+{
+    reset_all();
+    C.hdots = 8;
+    C.vdots = 2;
+    tiled_stamp_map();
+    identity_lines(2, 0, 0);
+    start();
+    set_trace(0, 0, 9 * 8, 0x800, 0);
+    set_trace(1, 0, 9 * 8, 0x800, 0);
+    segacd_asic_run(&dev, 5u * 8u * 2u);
+    CHECK_EQ(irqs, 1);
+    for (int x = 0; x < 8; x++) {
+        CHECK_EQ(image_px(x, 0), pat_a(x, 0));
+        CHECK_EQ(image_px(x, 1), pat_a(x, 9));
+    }
 }
 
 TEST(zero_v_dots_renders_256_lines)

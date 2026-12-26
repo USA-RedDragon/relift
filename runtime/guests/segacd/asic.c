@@ -43,6 +43,17 @@ void segacd_asic_set_memory_mode(segacd_asic *asic, uint16_t value)
     asic->priority = (uint8_t)((value >> 3) & 3);
 }
 
+static void read_vector(segacd_asic *asic)
+{
+    asic->x = (uint32_t)word_at(asic, asic->vector_addr++) << 8;
+    asic->y = (uint32_t)word_at(asic, asic->vector_addr++) << 8;
+    asic->xstep = (uint32_t)(int32_t)(int16_t)word_at(asic, asic->vector_addr++);
+    asic->ystep = (uint32_t)(int32_t)(int16_t)word_at(asic, asic->vector_addr++);
+    asic->vector_addr &= WORD_MASK;
+    asic->dot = 0;
+    asic->pixel_addr = asic->image_addr;
+}
+
 static void start(segacd_asic *asic)
 {
     if (asic->mode_1m) {
@@ -57,9 +68,10 @@ static void start(segacd_asic *asic)
     uint32_t map = asic->map_base >> 1;
     static const uint32_t keep[2][2] = {{0x1FF00u, 0x1FFC0u}, {0x10000u, 0x1C000u}};
     asic->map_addr = map & keep[asic->map_size][asic->stamp_size];
+    read_vector(asic);
 }
 
-static void render(segacd_asic *asic)
+static void draw_dot(segacd_asic *asic)
 {
     uint32_t stamp_shift = 4;
     uint32_t map_shift = 4u << asic->map_size;
@@ -73,66 +85,60 @@ static void render(segacd_asic *asic)
     }
     uint32_t image_width = (uint32_t)(asic->vcells + 1) << 6;
     uint32_t map_mask = asic->map_size ? 0x7FFFFFu : 0x07FFFFu;
-
-    uint32_t x = (uint32_t)word_at(asic, asic->vector_addr++) << 8;
-    uint32_t y = (uint32_t)word_at(asic, asic->vector_addr++) << 8;
-    uint32_t xstep = (uint32_t)(int32_t)(int16_t)word_at(asic, asic->vector_addr++);
-    uint32_t ystep = (uint32_t)(int32_t)(int16_t)word_at(asic, asic->vector_addr++);
-    asic->vector_addr &= WORD_MASK;
-
-    uint32_t address = asic->image_addr;
-    for (uint32_t width = asic->hdots; width; width--) {
-        if (asic->repeat) {
-            x &= map_mask;
-            y &= map_mask;
-        }
-        /// coverage: segacd/modes asic.priority.0 asic.priority.1 asic.priority.2 asic.priority.3 asic.rotate.90 asic.rotate.180 asic.rotate.270 asic.hflip asic.trace
-        uint8_t output = 0;
-        if (!((x | y) & ~map_mask & FIX_MASK)) {
-            uint32_t xt = x >> 11;
-            uint32_t yt = y >> 11;
-            uint32_t entry = word_at(asic, asic->map_addr + ((yt >> stamp_shift) << map_shift) + (xt >> stamp_shift));
-            uint32_t index = entry & index_mask;
-            if (index) {
-                if (entry & 0x8000) {
-                    xt = ~xt;
-                }
-                if (entry & 0x4000) {
-                    xt = ~xt;
-                    yt = ~yt;
-                }
-                if (entry & 0x2000) {
-                    uint32_t t = xt;
-                    xt = ~yt;
-                    yt = t;
-                }
-                uint32_t xp = xt & pixel_mask;
-                uint32_t yp = yt & pixel_mask;
-                output = segacd_asic_peek(asic, index << 8 | (xp & ~7u) << stamp_shift | yp << 3 | (xp & 7));
-            }
-        }
-        uint8_t input = segacd_asic_peek(asic, address);
-        switch (asic->priority) {
-        case SEGACD_ASIC_PM_UNDERWRITE:
-            output = input ? input : output;
-            break;
-        case SEGACD_ASIC_PM_OVERWRITE:
-            output = output ? output : input;
-            break;
-        case SEGACD_ASIC_PM_RESERVED:
-            output = input;
-            break;
-        default:
-            break;
-        }
-        segacd_asic_poke(asic, address, output);
-        address = (address + 1) & NIBBLE_MASK;
-        if (!(address & 7)) {
-            address = (address + image_width - 8) & NIBBLE_MASK;
-        }
-        x = (x + xstep) & FIX_MASK;
-        y = (y + ystep) & FIX_MASK;
+    uint32_t x = asic->x;
+    uint32_t y = asic->y;
+    if (asic->repeat) {
+        x &= map_mask;
+        y &= map_mask;
     }
+    /// coverage: segacd/modes asic.priority.0 asic.priority.1 asic.priority.2 asic.priority.3 asic.rotate.90 asic.rotate.180 asic.rotate.270 asic.hflip asic.trace
+    uint8_t output = 0;
+    if (!((x | y) & ~map_mask & FIX_MASK)) {
+        uint32_t xt = x >> 11;
+        uint32_t yt = y >> 11;
+        uint32_t entry = word_at(asic, asic->map_addr + ((yt >> stamp_shift) << map_shift) + (xt >> stamp_shift));
+        uint32_t index = entry & index_mask;
+        if (index) {
+            if (entry & 0x8000) {
+                xt = ~xt;
+            }
+            if (entry & 0x4000) {
+                xt = ~xt;
+                yt = ~yt;
+            }
+            if (entry & 0x2000) {
+                uint32_t t = xt;
+                xt = ~yt;
+                yt = t;
+            }
+            uint32_t xp = xt & pixel_mask;
+            uint32_t yp = yt & pixel_mask;
+            output = segacd_asic_peek(asic, index << 8 | (xp & ~7u) << stamp_shift | yp << 3 | (xp & 7));
+        }
+    }
+    uint32_t address = asic->pixel_addr;
+    uint8_t input = segacd_asic_peek(asic, address);
+    switch (asic->priority) {
+    case SEGACD_ASIC_PM_UNDERWRITE:
+        output = input ? input : output;
+        break;
+    case SEGACD_ASIC_PM_OVERWRITE:
+        output = output ? output : input;
+        break;
+    case SEGACD_ASIC_PM_RESERVED:
+        output = input;
+        break;
+    default:
+        break;
+    }
+    segacd_asic_poke(asic, address, output);
+    address = (address + 1) & NIBBLE_MASK;
+    if (!(address & 7)) {
+        address = (address + image_width - 8) & NIBBLE_MASK;
+    }
+    asic->pixel_addr = address;
+    asic->x = (x + asic->xstep) & FIX_MASK;
+    asic->y = (y + asic->ystep) & FIX_MASK;
 }
 
 void segacd_asic_run(segacd_asic *asic, uint32_t clocks)
@@ -141,9 +147,20 @@ void segacd_asic_run(segacd_asic *asic, uint32_t clocks)
         return;
     }
     asic->counter += clocks;
-    while (asic->counter >= asic->period) {
+    for (;;) {
+        uint32_t next = SEGACD_ASIC_CLOCKS_PER_DOT * (asic->dot + 1u);
+        if (next <= asic->period) {
+            if (asic->counter < next) {
+                break;
+            }
+            draw_dot(asic);
+            asic->dot++;
+            continue;
+        }
+        if (asic->counter < asic->period) {
+            break;
+        }
         asic->counter -= asic->period;
-        render(asic);
         asic->image_addr = (asic->image_addr + 8) & NIBBLE_MASK;
         if (!--asic->lines) {
             asic->active = false;
@@ -152,6 +169,7 @@ void segacd_asic_run(segacd_asic *asic, uint32_t clocks)
             }
             break;
         }
+        read_vector(asic);
     }
 }
 

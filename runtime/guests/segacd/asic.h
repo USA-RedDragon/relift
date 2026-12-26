@@ -41,12 +41,30 @@
  * advances the image address by one cell row (8 nibbles).
  *
  * Time is in sub CPU clocks. Writing the trace vector base ($66) in 2M mode
- * starts an operation; each line takes 5 * hdots clocks. As in ares, a line
- * is done in one step when its period ends: its trace vector, the stamp map
- * entries and stamp pixels it needs and the image pixels it merges with are
- * read from Word RAM then, and its pixels written back then. After the last of vdots lines (0 means 256)
- * the busy flag ($58 bit 15) clears and the irq callback runs once; the
- * caller applies the interrupt mask register.
+ * starts an operation; each line takes 5 * hdots clocks (ares gpu.cpp line
+ * 105, period = 5 * image.hdots), split flat into hdots dots of 5 clocks.
+ * The renderer works dot by dot on live Word RAM, in ares's access order
+ * (gpu.cpp render, lines 45-98):
+ *
+ * - at a line's clock 0 (the start of the operation for the first line, the
+ *   end of the previous line for the others) it reads the line's four trace
+ *   vector words (lines 45-49);
+ * - dot k, at the line's clock 5 * (k + 1), reads its stamp map entry (line
+ *   64), then its stamp pixel (line 78), then the image pixel under it (line
+ *   86), and writes the merged pixel (line 93);
+ * - the last dot falls on the line's end, 5 * hdots, where the image address
+ *   advances one cell row (line 10); after the last of vdots lines (0 means
+ *   256) the busy flag ($58 bit 15) clears and the irq callback runs once at
+ *   that same clock (lines 11-13), so busy, the interrupt and the total time
+ *   are ares's. The caller applies the interrupt mask register.
+ *
+ * Accesses due at a clock happen when run() reaches it: a caller that runs
+ * the renderer up to a CPU access's clock before making the access gives a
+ * CPU write before an access's clock to that access, and one at or after it
+ * to later accesses only. Each dot reads the
+ * size, repeat, cell height and priority registers as they are at its clock;
+ * the map base, image start, dot count and line count are latched at the
+ * start.
  */
 #ifndef RELIFT_SEGACD_ASIC_H
 #define RELIFT_SEGACD_ASIC_H
@@ -147,6 +165,18 @@ typedef struct segacd_asic {
     uint32_t vector_addr;
     /** @brief Stamp map word index of the running operation (17 bits). */
     uint32_t map_addr;
+    /** @brief Dots of the line in progress already drawn. */
+    uint32_t dot;
+    /** @brief Next image pixel address of the line in progress (nibbles). */
+    uint32_t pixel_addr;
+    /** @brief Source X of the next dot, 13.11 fixed point (24 bits). */
+    uint32_t x;
+    /** @brief Source Y of the next dot, 13.11 fixed point (24 bits). */
+    uint32_t y;
+    /** @brief Per-dot X step of the line in progress, sign-extended. */
+    uint32_t xstep;
+    /** @brief Per-dot Y step of the line in progress, sign-extended. */
+    uint32_t ystep;
 } segacd_asic;
 
 /**
@@ -174,7 +204,7 @@ uint16_t segacd_asic_read_reg(const segacd_asic *asic, uint32_t reg);
 /** @brief Advances the renderer by clocks sub CPU clocks. */
 void segacd_asic_run(segacd_asic *asic, uint32_t clocks);
 
-/** @brief Clocks until the running operation's next line is written, or 0 when idle. */
+/** @brief Clocks until the line in progress ends (its last dot is written), or 0 when idle. */
 uint32_t segacd_asic_next(const segacd_asic *asic);
 
 /** @brief Reads the pixel at nibble address n of Word RAM. */
