@@ -7,6 +7,7 @@
 #if !defined(RL_NO_DEBUG_STUB)
 
 #include "core.h"
+#include "hostlib.h"
 #include "number.h"
 #include "vkmin.h"
 
@@ -638,12 +639,12 @@ static win_sym_from_fn win_sym_load(void)
     if (g_sym_tried)
         return g_sym_from;
     g_sym_tried = true;
-    HMODULE lib = LoadLibraryA("dbghelp.dll");
+    void *lib = rl_hostlib_system32(L"dbghelp.dll");
     if (!lib)
         return NULL;
-    win_sym_init_fn init = (win_sym_init_fn)(uintptr_t)GetProcAddress(lib, "SymInitialize");
-    win_sym_options_fn options = (win_sym_options_fn)(uintptr_t)GetProcAddress(lib, "SymSetOptions");
-    win_sym_from_fn from = (win_sym_from_fn)(uintptr_t)GetProcAddress(lib, "SymFromAddr");
+    win_sym_init_fn init = (win_sym_init_fn)(uintptr_t)rl_hostlib_sym(lib, "SymInitialize");
+    win_sym_options_fn options = (win_sym_options_fn)(uintptr_t)rl_hostlib_sym(lib, "SymSetOptions");
+    win_sym_from_fn from = (win_sym_from_fn)(uintptr_t)rl_hostlib_sym(lib, "SymFromAddr");
     if (!init || !options || !from)
         return NULL;
     options(0x2 | 0x4);
