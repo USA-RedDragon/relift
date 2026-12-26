@@ -517,6 +517,12 @@ pub enum Encoding {
     Tlbsync,
     /// `dcbzl`.
     Dcbzl,
+    /// `dst`.
+    Dst,
+    /// `dstst`.
+    Dstst,
+    /// `dss`.
+    Dss,
     /// `vaddubm`.
     Vaddubm,
     /// `vadduhm`.
@@ -1259,6 +1265,9 @@ pub(crate) static FORMS: &[(Encoding, u32, u32, &str, &str)] = &[
     (Encoding::Tlbie, 0xfc0007fe, 0x7c000264, "system", "750"),
     (Encoding::Tlbsync, 0xfc0007fe, 0x7c00046c, "system", "750"),
     (Encoding::Dcbzl, 0xfc0007fe, 0x100007ec, "system", "750"),
+    (Encoding::Dst, 0xfd8007ff, 0x7c0002ac, "stream", "any"),
+    (Encoding::Dstst, 0xfd8007ff, 0x7c0002ec, "stream", "any"),
+    (Encoding::Dss, 0xfd9fffff, 0x7c00066c, "stream", "any"),
     (Encoding::Vaddubm, 0xfc0007ff, 0x10000000, "vmx", "xenon"),
     (Encoding::Vadduhm, 0xfc0007ff, 0x10000040, "vmx", "xenon"),
     (Encoding::Vadduwm, 0xfc0007ff, 0x10000080, "vmx", "xenon"),

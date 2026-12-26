@@ -4,9 +4,10 @@
 //! `tests/prog/fp.c` (every floating-point instruction over the operands
 //! and rounding modes that reach the FPSCR rules), built for
 //! 32-bit and 64-bit big-endian PowerPC Linux by `tests/prog/build.sh`,
-//! whose output under QEMU (`qemu-ppc`, `qemu-ppc -cpu 750cl` and
-//! `qemu-ppc64`; `qemu-ppc64 -cpu 970` and the default POWER CPU for the
-//! VMX program, which agree) is in `tests/prog/expected.txt`.
+//! whose output under QEMU (`qemu-ppc`, `qemu-ppc -cpu 750cl`, `-cpu 750`
+//! and `-cpu 7400`, and `qemu-ppc64`; `qemu-ppc64 -cpu 970` and the default
+//! POWER CPU for the VMX programs, which agree, and `qemu-ppc -cpu 7400` for
+//! their 32-bit builds) is in `tests/prog/expected.txt`.
 
 use std::collections::HashMap;
 
@@ -204,5 +205,37 @@ fn the_64_bit_programs_match_qemu_on_the_cell_ppe() {
     ] {
         let (out, _, _) = run(elf, Profile::CellPpe);
         assert_eq!(out, expected(name), "{name}");
+    }
+}
+
+/// The Power Mac's G3 (750) and G4 (7400) run the 32-bit programs as
+/// `qemu-ppc -cpu 750` and `-cpu 7400` do, and the G4 the VMX programs
+/// built for it; the G3 has no VMX, so their first vector instruction does
+/// not decode there (`qemu-ppc -cpu 750` raises SIGILL on it).
+#[test]
+fn the_32_bit_programs_match_qemu_on_the_g3_and_g4() {
+    for p in [Profile::G3, Profile::G4] {
+        for (name, elf) in [
+            ("kat-ppc32", &include_bytes!("prog/kat-ppc32")[..]),
+            ("gpr-ppc32", &include_bytes!("prog/gpr-ppc32")[..]),
+            ("fp-ppc32", &include_bytes!("prog/fp-ppc32")[..]),
+        ] {
+            let (out, _, _) = run(elf, p);
+            assert_eq!(out, expected(name), "{name} on {p:?}");
+        }
+    }
+    for (name, elf) in [
+        ("vmx-ppc32", &include_bytes!("prog/vmx-ppc32")[..]),
+        ("vmxfp-ppc32", &include_bytes!("prog/vmxfp-ppc32")[..]),
+    ] {
+        let (out, _, _) = run(elf, Profile::G4);
+        assert_eq!(out, expected(name), "{name} on G4");
+        let r = std::panic::catch_unwind(|| run(elf, Profile::G3));
+        let msg = r.expect_err("no VMX on the G3");
+        let msg = msg.downcast_ref::<String>().cloned().unwrap_or_default();
+        assert!(
+            msg.contains("is not on this profile's CPU"),
+            "{name}: {msg}"
+        );
     }
 }

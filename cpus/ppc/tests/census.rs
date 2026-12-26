@@ -9,6 +9,8 @@ fn the_census_is_current() {
     for (name, p) in [
         ("gekko", Profile::Gekko),
         ("broadway", Profile::Broadway),
+        ("g3", Profile::G3),
+        ("g4", Profile::G4),
         ("cell-ppe", Profile::CellPpe),
         ("xenon", Profile::Xenon),
     ] {

@@ -1,8 +1,30 @@
 /*!
-The 750 family's supervisor-level instructions and state, as a GameCube or
-Wii program runs them (MSR[PR] = 0), written by relift from the IBM
-PowerPC 750CL RISC Microprocessor User's Manual 1.0 (2007) and the
-PowerPC Operating Environment Architecture. Part of relift, MIT licensed.
+The supervisor-level instructions and state of the 32-bit profiles, as a
+GameCube or Wii program or a Power Mac kernel runs them (MSR[PR] = 0),
+written by relift from the IBM PowerPC 750CL RISC Microprocessor User's
+Manual 1.0 (2007), the IBM PowerPC 740/PowerPC 750 RISC Microprocessor
+User's Manual (G3), the MPC7410/MPC7400 RISC Microprocessor User's Manual
+Rev. 1 (2002, G4) and the Programming Environments Manual for 32-bit
+Implementations of the PowerPC Architecture. Part of relift, MIT licensed.
+
+`Paired` is 1 on Gekko and Broadway. Their 750CL extensions are SPRs the
+stock 750 and the 7400 do not have, so without it these are undefined:
+IBAT4 to IBAT7 and DBAT4 to DBAT7 (SPRs 560 to 575; both manuals list four
+BAT pairs of each kind), WPAR, DMAU and DMAL (921 to 923), HID4 (1011),
+and `dcbz_l` (the decoder drops it with the paired singles). `HasVMX` here
+(only 32-bit profiles reach this file) means the G4: the 7400's MMCR2
+(944), BAMR (951), MSSCR0 (1014) and MSSCR1 (1015) take plain slots 26 to
+29 (IBAT4U to IBAT5L, which `SprCheck` leaves to the 750CL), and its user-level UMMCR2 (928)
+and UBAMR (935) read them and ignore writes, as UPMC1 to UPMC4 do. The
+7410's L2PMCR (1016) is not modelled: the G4 profile reads the 7400's PVR.
+`Pvr` is the profile's processor version register (`Profile::pvr`).
+
+The rest is the 750's and serves all four 32-bit profiles: the BATs 0 to
+3, SDR1, the segment registers, SPRG0 to SPRG3, SRR0 and SRR1, DAR, DSISR,
+EAR, the decrementer and time base writes, HID0 and HID1, IABR, DABR, the
+performance monitor, L2CR, ICTC and THRM1 to THRM3 (each in the 750's
+register table and the 7400's). The 7400's rfi restores MSR bits 0, 5 to
+9 and 16 to 31, which covers MSR[VEC] (bit 6), so one mask serves both.
 
 `Supervisor` is a lift-time value: 1 when the guest runs privileged (the
 consoles), 0 for user programs (Linux), where every instruction here is
@@ -15,7 +37,7 @@ Where the manual leaves room, the behaviour is Dolphin's interpreter's
   0x87C0FF73 and allows an implementation to restore more), clears
   MSR[13] (POW) and branches to SRR0 with its low two bits clear;
 - PVR reads 0x00083214 on Gekko and 0x00087102 on Broadway and ignores
-  writes; HID1 keeps only bits 0xF8000000 of a write; HID2 keeps its
+  writes (on every profile); HID1 keeps only bits 0xF8000000 of a write; HID2 keeps its
   DMAQL field (0x0F000000) and takes the rest of 0xF0FF0000; HID0's ICFI
   bit (0x800) reads back 0 and flash-invalidates the instruction cache;
   IABR reads back with bit 0 clear; UPMC1 to UPMC4 read PMC1 to PMC4;
@@ -46,6 +68,25 @@ let SUP_ICFI : int = 8
 
 val SupCheck : unit -> unit
 function SupCheck() = if Supervisor == 0b0 then throw(Error_Undefined())
+
+/** Whether SPR n is one of the 750CL's own: IBAT4 to IBAT7, DBAT4 to
+   DBAT7, WPAR, DMAU, DMAL and HID4. */
+val PairedSpr : bits(10) -> bool
+function PairedSpr(n) = n[9 .. 4] == 0b100011 | n == 0b1110011001 | n == 0b1110011010
+  | n == 0b1110011011 | n == 0b1111110011
+
+/** Whether SPR n is one of the 7400's own: MMCR2, BAMR, MSSCR0, MSSCR1 and
+   the user-level UMMCR2 and UBAMR. */
+val G4Spr : bits(10) -> bool
+function G4Spr(n) = n == 0b1110110000 | n == 0b1110110111 | n == 0b1111110110
+  | n == 0b1111110111 | n == 0b1110100000 | n == 0b1110100111
+
+/** SPR n is undefined on this profile. */
+val SprCheck : bits(10) -> unit
+function SprCheck(n) = {
+  if Paired == 0b0 & PairedSpr(n) then throw(Error_Undefined());
+  if HasVMX == 0b0 & G4Spr(n) then throw(Error_Undefined())
+}
 
 /* The slot of plain supervisor SPR n (its number in SPR order), or -1. */
 val SprIndex : bits(10) -> int
@@ -118,16 +159,23 @@ function SprIndex(n) = {
   else if n == 0b0100011000 then 65
   else if n == 0b1110101111 then 66
   else if n == 0b1110111111 then 67
+  else if n == 0b1110110000 then 26
+  else if n == 0b1110110111 then 27
+  else if n == 0b1111110110 then 28
+  else if n == 0b1111110111 then 29
   else -1
 }
 
 val SupMfspr : (bits(5), bits(10)) -> unit
 function SupMfspr(RT, n) = {
   SupCheck();
+  SprCheck(n);
   let v : bits(32) =
     if n == 0b0000010110 then SupOp(SUP_DEC_READ, zeros(64))[31 .. 0]
-    else if n == 0b0100011111 then (if Broadway == 0b1 then 0x00087102 else 0x00083214)
+    else if n == 0b0100011111 then Pvr
     else if n == 0b1110011001 then SupOp(SUP_WPAR_READ, EXTZ(rSPR(42)))[31 .. 0]
+    else if n == 0b1110100000 then rSPR(26)
+    else if n == 0b1110100111 then rSPR(27)
     else if n == 0b1111110010 then and_vec(rSPR(57), 0xFFFFFFFE)
     else if n == 0b1110101001 then rSPR(46)
     else if n == 0b1110101010 then rSPR(47)
@@ -144,6 +192,7 @@ function SupMfspr(RT, n) = {
 val SupMtspr : (bits(5), bits(10)) -> unit
 function SupMtspr(RS, n) = {
   SupCheck();
+  SprCheck(n);
   let v : bits(32) = rGPR(RS)[31 .. 0];
   if n == 0b0000010110 then { let _ = SupOp(SUP_DEC_WRITE, EXTZ(v)); () }
   else if n == 0b0100011100 then { let _ = SupOp(SUP_TBL_WRITE, EXTZ(v)); () }
@@ -160,6 +209,7 @@ function SupMtspr(RS, n) = {
     wSPR(44, and_vec(v, 0xFFFFFFFD))
   }
   else if n == 0b1110101001 | n == 0b1110101010 | n == 0b1110101101 | n == 0b1110101110 then ()
+  else if n == 0b1110100000 | n == 0b1110100111 then ()
   else {
     let k = SprIndex(n);
     if k < 0 then throw(Error_Undefined());

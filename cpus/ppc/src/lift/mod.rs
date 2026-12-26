@@ -153,7 +153,7 @@ pub fn lift_word(word: u32, pc: u64, opts: &Options) -> Result<Lifted, LiftError
     // The guest OS switches FP owners lazily. Trap before even reading
     // an FPR or accessing memory; rfi retries this same instruction.
     if opts.supervisor
-        && matches!(opts.profile, Profile::Gekko | Profile::Broadway)
+        && opts.profile.has_fp_unavailable()
         && matches!(crate::decode::class(enc), "fp" | "fpldst" | "ps" | "psldst")
     {
         let msr = b.get(regs::MSR);

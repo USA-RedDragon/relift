@@ -98,10 +98,14 @@ register Mode64 : bits(1)
 register Impl64 : bits(1)
 register HasVMX : bits(1)
 register DcbzAll : bits(1)
-/* 1 when the guest runs privileged (MSR[PR] = 0: the consoles), 0 for user
-   programs; 1 on Broadway, 0 on Gekko and Xenon. */
+/** 1 when the guest runs privileged (MSR[PR] = 0: the consoles and the
+   Power Mac's kernel), 0 for user programs. `Paired` is 1 on the CPUs with
+   the 750CL extensions (Gekko, Broadway): paired singles, GQRs, HID2, the
+   locked cache, the write gather pipe, the extra BATs and HID4. `Pvr` is
+   the profile's processor version register. */
 register Supervisor : bits(1)
-register Broadway : bits(1)
+register Paired : bits(1)
+register Pvr : bits(32)
 
 val rGPR : bits(5) -> bits(64)
 val wGPR : (bits(5), bits(64)) -> unit
@@ -277,15 +281,20 @@ function wXER(v) = {
   XERBC = v[6 .. 0]
 }
 
-/* The 750's GQR `i` (a constant at lift time). */
+/** The 750CL's GQR `i` (a constant at lift time); SPRs 912 to 919 are
+   undefined on a CPU without paired singles. */
 val rGQR : bits(3) -> bits(32)
-function rGQR(i) =
+function rGQR(i) = {
+  if Paired == 0b0 then throw(Error_Undefined());
   if i == 0b000 then GQR0 else if i == 0b001 then GQR1 else if i == 0b010 then GQR2
   else if i == 0b011 then GQR3 else if i == 0b100 then GQR4 else if i == 0b101 then GQR5
   else if i == 0b110 then GQR6 else GQR7
+}
 
 val wGQR : (bits(3), bits(32)) -> unit
-function wGQR(i, v) =
+function wGQR(i, v) = {
+  if Paired == 0b0 then throw(Error_Undefined());
   if i == 0b000 then GQR0 = v else if i == 0b001 then GQR1 = v else if i == 0b010 then GQR2 = v
   else if i == 0b011 then GQR3 = v else if i == 0b100 then GQR4 = v else if i == 0b101 then GQR5 = v
   else if i == 0b110 then GQR6 = v else GQR7 = v
+}

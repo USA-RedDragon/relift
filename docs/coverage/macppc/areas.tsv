@@ -5,7 +5,8 @@
 # cpus: PowerPC|68LC040
 area	kind	table	groups
 Program and ROM formats	formats	formats	*
-PowerPC 601 to 7450 instructions	cpu	-	-
+PowerPC 750 and 7400 instructions	cpu	census:cpus/ppc/census.tsv	g4
+PowerPC 601, 603, 604 and 7450 instructions	cpu	-	-
 68LC040 instructions (Mixed Mode 68k code)	cpu	-	-
 System software: nanokernel and Open Firmware HLE	os	-	-
 Graphics: framebuffer and CLUT	gpu	-	-

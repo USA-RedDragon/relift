@@ -1,4 +1,5 @@
 # title: PowerPC Macintosh conformance suites
-# source: none fetched
-# scope: No public conformance suite for the PEF or ROM formats has been fetched and checked, so none is listed. No macppc guest in relift yet.
+# source: QEMU user mode (qemu-ppc, run as an unmodified external program), 2026-12-26
+# scope: The CPU check that runs today, and how far it goes. No public conformance suite for the PEF, ROM or HFS+ formats has been fetched and checked, and no Power Mac hardware result is recorded.
 suite	source	license	status	runs	results	note
+qemu-ppc differential (G3, G4)	cpus/ppc/tests/prog (relift's own programs, built by build.sh) run under qemu-ppc -cpu 750 and -cpu 7400	GPL-2.0 (QEMU, external program only)	partial	cargo test -p relift-cpu-ppc --test program		Integer, FP and VMX programs match QEMU word for word. QEMU is not hardware: the G4's fres and frsqrte estimates (the 750's tables reused; the 7400 manual gives only an error bound), the mffs high word and non-IEEE mode follow the 750 model and are unverified on a real 750 or 7400.

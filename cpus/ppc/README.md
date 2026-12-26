@@ -15,6 +15,8 @@ hand.
 | `CellPpe` | PlayStation 3: Xenon's core design with VMX only (32 vector registers, no VMX128), a 128-byte `dcbz` line | 64-bit, SF = 1 |
 | `Gekko` | GameCube: 32-bit 750CXe derivative | 32-bit |
 | `Broadway` | Wii: 32-bit 750CL | 32-bit |
+| `G3` | Power Mac G3: PowerPC 750, no paired singles, no VMX | 32-bit |
+| `G4` | Power Mac G4: MPC7400/7410, the 750's instructions plus VMX (32 vector registers, VRSAVE) and the data stream hints | 32-bit |
 
 Games run with MSR[SF] = 0 (`lift::Options::mode64` sets SF = 1 for
 64-bit Linux programs on Xenon): carries, overflows, CR0, the CTR
@@ -68,7 +70,8 @@ Where Xenon's floating point differs from the 750's (checked by
   single results; Xenon does neither.
 - `mffs` high word: 0 on Xenon, 0xFFF80000 on the 750.
 
-Paired singles (Gekko and Broadway only; `sail/paired.sail`): every FPR
+Paired singles (Gekko and Broadway only, `Profile::has_paired_singles`;
+`sail/paired.sail`): every FPR
 is a pair (ps0 is `f<n>`, ps1 the slot `p<n>`), with GQR0 to GQR7 and
 HID2 through mtspr and mfspr. The moves follow what Dolphin's hardware
 test `cputest/pairedmove.cpp` records on the consoles (ps0 rounded to
@@ -86,7 +89,7 @@ to an integer type leaves through `FP_UNKNOWN`. Xenon decodes these
 opcodes as nothing (VMX takes them). Not yet: dcbz_l and supervisor
 instructions.
 
-VMX (Xenon only; `sail/vmx.sail`): the integer, logical, compare, shift,
+VMX (Xenon, the Cell PPE and the G4; `sail/vmx.sail`): the integer, logical, compare, shift,
 rotate, merge, splat, permute, select, pack, unpack, multiply and
 multiply-sum instructions, VSCR moves, and the vector loads and stores,
 including the Cell PPE's `lvlx`, `lvrx`, `stvlx` and `stvrx` (and their
@@ -124,6 +127,47 @@ does not know it). The dot product's summation order and the half
 conversions follow Xenia, not a Xenon. The plan is in
 `.work/design/ppc-guests.md`. No guest uses the crate yet, and there is no
 runtime CPU layer.
+
+The Power Mac profiles (`tests/g3g4.rs`). Every capability is a
+`Profile` method, never a match on profile names: `is_64`, `mode64`,
+`has_vmx`, `has_vmx128`, `dcbz_bytes`, and `has_paired_singles`
+(Gekko, Broadway), `has_vmx_left_right` (Xenon, Cell PPE: the
+`lvlx` family AltiVec lacks), `has_data_streams` (G4), `has_fp_unavailable`
+(the four 32-bit profiles) and `pvr`. Sources: IBM PowerPC 740/750 RISC
+Microprocessor User's Manual, MPC7410/MPC7400 RISC Microprocessor User's
+Manual Rev. 1 (2002), AltiVec Technology Programming Environments Manual
+rev. 3, Programming Environments Manual for 32-bit Implementations, and
+Motorola's PVR Register Settings table (2005).
+
+- G3: the 750 integer, branch, load and store and FP set as Gekko has it
+  (178 encodings); paired singles, `psq_*`, `dcbz_l`, GQR0-7, HID2, the
+  extra BATs (SPRs 560-575), WPAR, DMAU, DMAL and HID4 are undefined. PVR
+  0x00080202 (750 rev. 2.2). The 750-wide FP behaviour is shared with
+  Gekko: `fres` and `frsqrte` use the 750 tables, `mffs` gives
+  0xFFF80000 in the high word, NI flushes as on the 750, and `mcrxr`
+  decodes. These come from the 750 model (Dolphin's hardware tests run on
+  750CL-family parts) and are not Gekko-specific in that model; none is
+  checked on a stock 750.
+- G4: the G3 set plus VMX on `v0`-`v31` (not the Cell PPE's `lvlx`
+  family), VSCR moves, VRSAVE, and `dst`, `dstt`, `dstst`, `dststt`,
+  `dss`, `dssall` lifted as no-ops (`sail/streams.sail`; 337 encodings).
+  PVR 0x000C0209 (7400 rev. 2.9; the 7410 reads 0x800C1nnn). The 7400's
+  MMCR2, BAMR, MSSCR0 and MSSCR1 are plain slots 26 to 29 (shared with
+  the 750CL-only IBAT4U-IBAT5L), and UMMCR2 and UBAMR read them. The
+  7400's `fres` and `frsqrte` use the 750's tables: the MPC7400 manual
+  gives only the 1/4096 bound, not the values, so this is unchecked on a
+  7400 (outside the tables' range the `FP_UNKNOWN` guard stays).
+- Supervisor (both): MSR moves, `rfi` (its mask covers MSR[VEC]), the
+  segment registers, SDR1, IBAT0-3 and DBAT0-3, SPRG0-3, SRR0/1, DAR,
+  DSISR, EAR, DEC and TBL/TBU writes through the guest layer, HID0, HID1,
+  IABR, DABR, the performance monitor, L2CR, ICTC, THRM1-3, `tlbie`,
+  `tlbsync`, `dcbi`, and the FP unavailable interrupt.
+- Not yet (runtime, stage 4): the AltiVec unavailable interrupt of
+  MSR[VEC] = 0 (vector instructions run whatever MSR[VEC] says), the
+  data streams' cache effects, the 7410's L2PMCR, and the 7450.
+- `tests/program.rs` runs the 32-bit programs on both and the VMX programs
+  built for the 7400 (`vmx-ppc32`, `vmxfp-ppc32`) on the G4, matching
+  `qemu-ppc -cpu 750` and `-cpu 7400`.
 
 ```sh
 cargo test -p relift-cpu-ppc

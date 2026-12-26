@@ -53,6 +53,7 @@ cpus/f8	channelf	F8 (3850) instructions
 cpus/ppc	gc	CPU: paired singles and extras	
 cpus/ppc	gc	Gekko/Broadway instructions	
 cpus/ppc	linux	PowerPC 750 instructions	
+cpus/ppc	macppc	PowerPC 750 and 7400 instructions	
 cpus/ppc	ps3	Cell PPE instructions	
 cpus/ppc	wiiu	Broadway instructions	
 cpus/ppc	xbox360	Xenon instructions	

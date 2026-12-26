@@ -130,7 +130,8 @@ impl Cpu for Ppc {
             "DcbzAll" => Some(Ok(V::S(K::Bits(1), "st.dcbz128()".into(), 0))),
             "Mode64" => Some(Ok(V::S(K::Bits(1), "st.mode64()".into(), 0))),
             "Supervisor" => Some(Ok(V::S(K::Bits(1), "st.supervisor()".into(), 0))),
-            "Broadway" => Some(Ok(V::S(K::Bits(1), "st.broadway()".into(), 0))),
+            "Paired" => Some(Ok(V::S(K::Bits(1), "st.paired()".into(), 0))),
+            "Pvr" => Some(Ok(V::S(K::Bits(32), "st.pvr()".into(), 0))),
             _ => None,
         }
     }

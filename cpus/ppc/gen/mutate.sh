@@ -28,7 +28,8 @@ trap 'restore "$@"; rm -rf "$save"' EXIT
 mutations='rfi mask 0x87C0FF73 (the manual)|cpus/ppc/sail/system.sail|s/let mask : bits(32) = 0x87C0FFFF/let mask : bits(32) = 0x87C0FF73/|rfi_
 rfi keeps POW|cpus/ppc/sail/system.sail|s/MSR = and_vec(m, 0xFFFBFFFF)/MSR = m/|rfi_
 rfi keeps the low bits of SRR0|cpus/ppc/sail/system.sail|s/and_vec(rSPR(0), 0xFFFFFFFC)/rSPR(0)/|rfi_
-PVR of Broadway on Gekko|cpus/ppc/sail/system.sail|s/else 0x00083214/else 0x00087102/|spr_quirks
+PVR of Gekko on every profile|cpus/ppc/sail/system.sail|s/then Pvr$/then 0x00083214/|spr_quirks
+750CL SPRs on the Power Mac|cpus/ppc/sail/system.sail|s/if Paired == 0b0 \& PairedSpr(n)/if Paired == 0b1 \& PairedSpr(n)/|spr_quirks
 HID1 takes the whole write|cpus/ppc/sail/system.sail|s/wSPR(56, and_vec(v, 0xF8000000))/wSPR(56, v)/|spr_quirks
 HID0 keeps ICFI|cpus/ppc/sail/system.sail|s/wSPR(55, and_vec(v, 0xFFFFF7FF))/wSPR(55, v)/|spr_quirks
 IABR reads back bit 0|cpus/ppc/sail/system.sail|s/and_vec(rSPR(57), 0xFFFFFFFE)/rSPR(57)/|spr_quirks

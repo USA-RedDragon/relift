@@ -60,9 +60,15 @@ impl St {
         u128::from(self.supervisor)
     }
 
-    /// 1 on Broadway.
-    pub fn broadway(&self) -> u128 {
-        u128::from(self.profile == Profile::Broadway)
+    /// 1 when the CPU has the 750CL extensions ([`Profile::has_paired_singles`]).
+    pub fn paired(&self) -> u128 {
+        u128::from(self.profile.has_paired_singles())
+    }
+
+    /// The processor version register ([`Profile::pvr`]), 0 where the
+    /// profile has none modelled.
+    pub fn pvr(&self) -> u128 {
+        u128::from(self.profile.pvr().unwrap_or(0))
     }
 
     /// The guest layer's operation `op` on run-time state with operand

@@ -348,6 +348,37 @@ fn spr_quirks_follow_the_reference_interpreter() {
 }
 
 #[test]
+fn hid2_requires_paired_singles() {
+    for p in [Profile::G3, Profile::G4] {
+        let mut c = Cpu::new(p);
+        let read = c.run(mfspr(4, 920)).is_ok();
+        let write = c.run(mtspr(920, 3)).is_ok();
+        assert_eq!((read, write), (false, false), "{p:?}: HID2");
+    }
+    for p in [Profile::Gekko, Profile::Broadway] {
+        let mut c = Cpu::new(p);
+        c.set(regs::gpr(3), 0xF0FF_0000);
+        c.run(mtspr(920, 3)).expect("mtspr HID2");
+        c.run(mfspr(4, 920)).expect("mfspr HID2");
+        assert_eq!(c.reg(regs::gpr(4)), 0xF0FF_0000, "{p:?}: HID2");
+    }
+}
+
+/// The Power Mac profiles read their own PVR and lack the 750CL's SPRs
+/// (`tests/g3g4.rs` checks the rest).
+#[test]
+fn spr_quirks_of_the_power_mac_profiles() {
+    for (p, pvr) in [(Profile::G3, 0x0008_0202u64), (Profile::G4, 0x000C_0209)] {
+        let mut c = Cpu::new(p);
+        c.run(mfspr(4, 287)).expect("mfspr PVR");
+        assert_eq!(c.reg(regs::gpr(4)), pvr, "{p:?}");
+        for n in [560u32, 575, 1011] {
+            assert!(c.run(mfspr(3, n)).is_err(), "{p:?}: SPR {n}");
+        }
+    }
+}
+
+#[test]
 fn run_time_state_goes_to_the_guest_layer() {
     let mut c = Cpu::new(Profile::Gekko);
     c.rt.reply = 0x1234_5678;
