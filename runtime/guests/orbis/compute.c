@@ -231,22 +231,59 @@ const rl_orbis_compute *rl_orbis_compute_select(const rl_orbis_compute *kernels,
     return found;
 }
 
+/** @brief AMD RDNA 2 ISA §8.1.5 Table 35, Mesa d31140da gfx10-rsrc.json.
+ * Raw dword accesses must fit NUM_RECORDS bytes including displacement.
+ * Restrict to identity DST_SEL, 32_UINT, resource level 1, OOB_SELECT 3.
+ */
+const char *rl_orbis_compute_bind(rl_orbis_compute *k, const rl_orbis_pm4 *p)
+{
+    if (!k->pointer_pair)
+        return k->raw_buffer ? "V# missing" : NULL;
+    uint32_t s = k->pointer_pair - 1;
+    if (s >= 16 || s + 1 >= k->user_sgprs)
+        return "invalid USER_SGPR pair";
+    uint32_t reg = USER_DATA + s;
+    uint32_t hi = rl_orbis_pm4_reg(p, reg + 1);
+    uint64_t addr = rl_orbis_pm4_reg(p, reg) | ((uint64_t)hi << 32);
+    if (k->raw_buffer) {
+        if (s % 4 || s + 3 >= k->user_sgprs)
+            return "V# USER_SGPR quad";
+        uint32_t count = rl_orbis_pm4_reg(p, reg + 2);
+        uint32_t flags = rl_orbis_pm4_reg(p, reg + 3);
+        if (hi & 0xc0000000u)
+            return "V# swizzle";
+        if (hi & 0x3fff0000u)
+            return "V# stride";
+        if ((flags & 0xfffu) != 0xfacu)
+            return "V# dst";
+        if (((flags >> 12) & 127) != 20)
+            return "V# format";
+        if (flags & (1u << 23))
+            return "V# tid";
+        if (((flags >> 28) & 3) != 3)
+            return "V# oob";
+        if (flags != 0x31014facu)
+            return "V# unsupported control bits";
+        if (k->displacement < 0 || (uint32_t)k->displacement > count || k->bytes > count - (uint32_t)k->displacement)
+            return "V# count";
+        if (addr % 4 || addr > (UINT64_C(1) << 48) - count)
+            return "V# base";
+    }
+    k->base = addr + (uint64_t)(int64_t)k->displacement;
+    if ((k->displacement < 0 ? k->base > addr : k->base < addr) || k->base % 4 || k->base > UINT64_MAX - k->bytes)
+        return "invalid GLOBAL pointer";
+    return NULL;
+}
+
 bool rl_orbis_compute_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
 {
     const rl_orbis_compute *k = user;
     if (!registered || !matches(k, p, d) || !rl_vkdev() || k->bytes > max_storage_range)
         return false;
     rl_orbis_compute bound = *k;
-    if (k->pointer_pair) {
-        if (k->pointer_pair >= k->user_sgprs)
-            return false;
-        uint32_t reg = USER_DATA + k->pointer_pair - 1;
-        uint64_t addr = rl_orbis_pm4_reg(p, reg) | ((uint64_t)rl_orbis_pm4_reg(p, reg + 1) << 32);
-        bound.base = addr + (uint64_t)(int64_t)k->displacement;
-        if ((k->displacement < 0 ? bound.base > addr : bound.base < addr) || bound.base % 4 || bound.base > UINT64_MAX - k->bytes)
-            return false;
-        k = &bound;
-    }
+    if (rl_orbis_compute_bind(&bound, p))
+        return false;
+    k = &bound;
     uint32_t abi[ABI_WORDS] = { 0 };
     for (unsigned i = 0; i < k->user_sgprs; i++)
         abi[i] = rl_orbis_pm4_reg(p, USER_DATA + i);

@@ -25,6 +25,7 @@ struct Kernel {
     source: u64,
     spv: Vec<u32>,
     pair: u32,
+    raw: bool,
     first: i32,
     bytes: i32,
 }
@@ -128,25 +129,58 @@ fn window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String> {
     Ok((s, lo, hi - lo))
 }
 
+/// One unswizzled raw V# in USER_DATA. The lowering gate excludes vector
+/// indices and nonzero SOFFSET. Only the immediate offset contributes.
+fn buffer_window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String> {
+    let mut quad = None;
+    let mut lo = i32::MAX;
+    let mut hi = 0;
+    for i in program {
+        if i.name().starts_with("GLOBAL_") {
+            return Err("mixed GLOBAL and V# bindings".into());
+        }
+        let Some(q) = i.field("SRSRC") else {
+            continue;
+        };
+        let s = 4 * q;
+        if !matches!(i.name(), "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD")
+            || s + 3 >= users
+            || quad.is_some_and(|old| old != s)
+        {
+            return Err(format!("{}: unsupported V# in s[{s}:{}]", i.name(), s + 3));
+        }
+        let off = i.field("OFFSET").ok_or("missing V# offset")? as i32;
+        if off % 4 != 0 {
+            return Err("unaligned V# offset".into());
+        }
+        quad = Some(s);
+        lo = lo.min(off);
+        hi = hi.max(off + 4);
+    }
+    Ok((quad.ok_or("no V#")?, lo, hi - lo))
+}
+
 fn add(catalog: &mut Catalog, pc: u64, data: &[u8], users: u32, mode: u32) -> Result<(), String> {
     let (code, program) = reachable(data)?;
     let key = Compute { code, users, mode };
     if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
-        if let Some(i) = program.iter().find(|i| i.field("SRSRC").is_some()) {
-            let s = i.field("SRSRC").unwrap() * 4;
-            return Err(format!("{}: unsupported V# in s[{s}:{}]", i.name(), s + 3));
-        }
+        let raw = program.iter().any(|i| i.field("SRSRC").is_some());
+        let buffer = raw.then(|| buffer_window(&program, users)).transpose()?;
         let mut options = Options::compute_one(users);
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Gfx10_3
             .lower(&program, &options)
             .map_err(|e| e.to_string())?;
-        let (pair, first, bytes) = window(&program, users)?;
+        let (pair, first, bytes) = match buffer {
+            Some(span) => span,
+            None => window(&program, users)?,
+        };
         slot.insert(Kernel {
             source: pc,
             spv,
             pair,
+            raw,
             first,
             bytes,
         });
@@ -344,11 +378,12 @@ pub(super) fn emit(p: &Program, c: &mut String) -> Result<(&'static str, usize),
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .displacement = {}, .bytes = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .raw_buffer = {}, .displacement = {}, .bytes = {} }},",
             key.users,
             key.mode,
             k.source,
             k.pair + 1,
+            k.raw,
             k.first,
             k.bytes
         )?;

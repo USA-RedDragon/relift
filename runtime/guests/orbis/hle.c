@@ -60,7 +60,7 @@ static bool agc_write(uint64_t addr, const void *src, size_t n)
     return accessible(addr, n, RL_VM_W) && rl_orbis_write(addr, src, n);
 }
 
-static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d, const char *reason)
 {
     uint64_t pc = ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0d) << 40) | ((uint64_t)rl_orbis_pm4_reg(p, 0x2e0c) << 8);
     size_t bytes = 0;
@@ -79,9 +79,9 @@ static _Noreturn void shader_miss(const rl_orbis_pm4 *p, const rl_orbis_pm4_disp
             hash = (hash ^ word[i]) * UINT64_C(1099511628211);
         n += sizeof word;
     }
-    rl_orbis_stop("orbis-agc", "no unique supported AOT shader: compute at %#" PRIx64 ", code hash fnv1a64=%016" PRIx64
+    rl_orbis_stop("orbis-agc", "%s: compute at %#" PRIx64 ", code hash fnv1a64=%016" PRIx64
                               " (%zu bytes%s), RSRC1=%#x RSRC2=%#x, dispatch at %#" PRIx64,
-                  pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix", rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
+                  reason, pc, hash, n, !n ? ", unreadable" : n == bytes ? "" : ", prefix", rl_orbis_pm4_reg(p, 0x2e12), rl_orbis_pm4_reg(p, 0x2e13), d->addr);
 }
 
 static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
@@ -89,8 +89,13 @@ static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_d
     (void)user;
     const rl_orbis_compute *kernel = rl_orbis_compute_select(g_agc->kernels, g_agc->kernel_count, p, d);
     if (!kernel)
-        shader_miss(p, d);
+        shader_miss(p, d, "no unique supported AOT shader");
     rl_orbis_compute bound_kernel = *kernel;
+    const char *reason = rl_orbis_compute_bind(&bound_kernel, p);
+    if (reason)
+        shader_miss(p, d, reason);
+    if (kernel->raw_buffer && !accessible(bound_kernel.base, kernel->bytes, RL_VM_R | RL_VM_W))
+        shader_miss(p, d, "V# base is not accessible");
     return rl_orbis_compute_dispatch(&bound_kernel, p, d);
 }
 

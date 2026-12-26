@@ -2,6 +2,7 @@ mod tiny;
 
 fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     let base = (synth::BASE * 2) as u32;
+    let buffer = name.starts_with("buffer");
     let mixed = name == "mixed";
     let paired = name.starts_with("paired");
     let mut code = Vec::new();
@@ -36,7 +37,7 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     code.extend([0xbf, 33, 0, 0, 0, 0xff, 0x15]);
     code.extend((0x608 - code.len() as u32 - 4).to_le_bytes());
     code.push(0xc3);
-    let words = [
+    let mut words = vec![
         0xc0067602,
         0x204,
         0,
@@ -76,6 +77,24 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         0,
         0,
     ];
+    if buffer {
+        let mut descriptor = [base + 0x23c, 0, 8, 0x31014fac];
+        match name {
+            "buffer_base" => descriptor[0] += 1,
+            "buffer_stride" => descriptor[1] |= 4 << 16,
+            "buffer_count" => descriptor[2] = 7,
+            "buffer_format" => descriptor[3] ^= 1 << 12,
+            "buffer_swizzle" => descriptor[1] |= 1 << 31,
+            "buffer_oob" => descriptor[3] ^= 1 << 28,
+            "buffer_tid" => descriptor[3] |= 1 << 23,
+            "buffer_dst" => descriptor[3] ^= 1,
+            "buffer" => (),
+            _ => unreachable!(),
+        }
+        words[15] = 8;
+        words[16] = 0xc0047602;
+        words.splice(18..21, descriptor);
+    }
     code.resize(0x80, 0);
     code.extend(
         if paired {
@@ -92,13 +111,30 @@ fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
         code.extend((words.len() as u32).to_le_bytes());
     }
     code.resize(0x100, 0);
-    code.extend(words.into_iter().flat_map(u32::to_le_bytes));
+    code.extend(words.iter().copied().flat_map(u32::to_le_bytes));
     code.resize(0x200, 0);
-    code.extend(
-        [0xbf890001, 0xbf810000, first, 0xdc708000, 0x400, 0xbf810000]
+    if buffer {
+        code.extend(
+            [
+                0xe0300000u32,
+                0x80000400,
+                0xbf8c0000,
+                0xe0700004,
+                0x80000400,
+                0xbf810000,
+            ]
             .into_iter()
             .flat_map(u32::to_le_bytes),
-    );
+        );
+        code.resize(0x23c, 0);
+        code.extend(0x76543210u32.to_le_bytes());
+    } else {
+        code.extend(
+            [0xbf890001, 0xbf810000, first, 0xdc708000, 0x400, 0xbf810000]
+                .into_iter()
+                .flat_map(u32::to_le_bytes),
+        );
+    }
     if mixed {
         let mut unused = words;
         unused[10] = (base + 0x500) >> 8;
@@ -170,6 +206,15 @@ fn gfx10_compute() {
     let root = tiny::scratch("orbis-compute");
     let cache = root.join("cache");
     for (name, first, change, warning) in [
+        ("buffer", 0, false, ""),
+        ("buffer_base", 0, false, ""),
+        ("buffer_stride", 0, false, ""),
+        ("buffer_count", 0, false, ""),
+        ("buffer_format", 0, false, ""),
+        ("buffer_swizzle", 0, false, ""),
+        ("buffer_oob", 0, false, ""),
+        ("buffer_tid", 0, false, ""),
+        ("buffer_dst", 0, false, ""),
         ("paired", 0x7e080202, false, ""),
         ("paired_short", 0x7e080202, false, ""),
         ("paired_unlinked", 0x7e080202, false, ""),
@@ -206,6 +251,17 @@ fn gfx10_compute() {
                         && text.contains("S_TRAP"),
                     "{text}"
                 );
+            }
+            if args[0] == "run"
+                && let Some(field) = name.strip_prefix("buffer_")
+            {
+                eprintln!("{name}: {text}");
+                assert_eq!(out.status.code(), Some(70), "{text}");
+                assert!(
+                    text.contains(&format!("V# {field}")) && text.contains("code hash fnv1a64="),
+                    "{text}"
+                );
+                break;
             }
             if args[0] == "run" && (name == "unsupported" || name.starts_with("paired_") || change)
             {

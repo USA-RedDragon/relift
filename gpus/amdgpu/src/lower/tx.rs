@@ -922,6 +922,12 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                     if i.field("SADDR").is_some_and(|s| {
                         s == NULL || (s.is_multiple_of(2) && s + 1 < o.user_sgprs)
                     }) => {}
+                "BUFFER_LOAD_DWORD" | "BUFFER_STORE_DWORD"
+                    if i.field("SRSRC").is_some_and(|q| 4 * q + 3 < o.user_sgprs)
+                        && i.field("SOFFSET") == Some(128)
+                        && ["IDXEN", "OFFEN", "TFE", "LDS", "GLC", "SLC", "DLC"]
+                            .iter()
+                            .all(|f| i.field(f) == Some(0)) => {}
                 "S_WAITCNT" | "S_ENDPGM" => (),
                 "S_BRANCH" | "S_CBRANCH_EXECZ" | "S_CBRANCH_EXECNZ"
                     if i.field("SIMM16").is_some_and(|d| d < 0x8000) => {}
@@ -943,6 +949,8 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
                 "V_MOV_B32"
                     | "GLOBAL_STORE_DWORD"
                     | "GLOBAL_LOAD_DWORD"
+                    | "BUFFER_LOAD_DWORD"
+                    | "BUFFER_STORE_DWORD"
                     | "S_WAITCNT"
                     | "S_ENDPGM"
                     | "S_BRANCH"
