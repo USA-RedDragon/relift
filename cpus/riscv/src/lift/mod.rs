@@ -9,15 +9,6 @@
 //! itself. JAL and JALR that write a link register are calls, and JALR to
 //! `x1` or `x5` without a link a return.
 
-// coverage: linux/isa-rv64gc lui auipc jal jalr beq bne blt bge bltu bgeu lb lh lw lbu lhu sb sh sw
-// coverage: linux/isa-rv64gc addi slti sltiu xori ori andi add sub sll slt sltu xor srl sra or and
-// coverage: linux/isa-rv64gc fence ecall ebreak lwu ld sd slli srli srai addiw slliw srliw sraiw
-// coverage: linux/isa-rv64gc addw subw sllw srlw sraw mul mulh mulhsu mulhu div divu rem remu
-// coverage: linux/isa-rv64gc mulw divw divuw remw remuw csrrw csrrs csrrc csrrwi csrrsi csrrci fence.i
-// coverage: linux/isa-rv32gc lui auipc jal jalr beq bne blt bge bltu bgeu lb lh lw lbu lhu sb sh sw
-// coverage: linux/isa-rv32gc addi slti sltiu xori ori andi add sub sll slt sltu xor srl sra or and
-// coverage: linux/isa-rv32gc fence ecall ebreak slli srli srai mul mulh mulhsu mulhu div divu rem remu
-// coverage: linux/isa-rv32gc csrrw csrrs csrrc csrrwi csrrsi csrrci fence.i
 mod generated;
 pub mod rt;
 
