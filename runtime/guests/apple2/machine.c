@@ -185,6 +185,7 @@ void a2_reset(a2_machine *m)
     s->mixed = s->page2 = s->hires = s->dhires = false;
     s->ioudis = m->cfg.model == A2_IIC;
     memset(s->an, 0, sizeof s->an);
+    s->an[3] = is_e(m);
     s->lc_read = s->lc_write = s->lc_prewrite = false;
     s->lc_bank1 = false;
     s->intc8rom = false;

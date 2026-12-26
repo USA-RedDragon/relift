@@ -397,6 +397,7 @@ TEST(a2_annunciators_and_dhires)
     rd(0xC05E);
     CHECK(!m.s.an[3]);
     boot(A2_IIE_ENH, true);
+    CHECK(m.s.an[3]);
     rd(0xC05E);
     CHECK(!m.s.dhires);
     CHECK(!m.s.an[3]);

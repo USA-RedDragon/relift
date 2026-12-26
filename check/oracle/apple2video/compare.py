@@ -101,6 +101,27 @@ def hand_patterns(model):
     return out
 
 
+MID_COLUMNS = (1, 5, 12, 20, 27, 33, 39)
+
+
+def midline_pairs(model):
+    out = [("midline text to hires", TEXT, HIRES), ("midline lores to hires", 0, HIRES),
+           ("midline hires to text", HIRES, TEXT), ("midline lores to text", 0, TEXT),
+           ("midline text to lores", TEXT, 0), ("midline hires to lores", HIRES, 0),
+           ("midline lores page2 toggle", 0, PAGE2), ("midline hires page2 toggle", HIRES, HIRES | PAGE2),
+           ("midline text page2 toggle", TEXT, TEXT | PAGE2), ("midline mixed toggle", HIRES, HIRES | MIXED)]
+    if model >= 2:
+        out += [("midline text40 to text80", TEXT, TEXT | COL80), ("midline text80 to text40", TEXT | COL80, TEXT),
+                ("midline lores to double lores", 0, COL80 | DHIRES),
+                ("midline hires to double hires", HIRES, HIRES | COL80 | DHIRES),
+                ("midline double hires to hires", HIRES | COL80 | DHIRES, HIRES),
+                ("midline hires 80col toggle", HIRES, HIRES | COL80),
+                ("midline hires dhires toggle", HIRES, HIRES | DHIRES),
+                ("midline double lores to text80", COL80 | DHIRES, TEXT | COL80),
+                ("midline 80store hires page2", HIRES | PAGE2, HIRES | PAGE2 | STORE80)]
+    return out
+
+
 def build(seed, per):
     rng = random.Random(seed)
     items = []
@@ -112,9 +133,8 @@ def build(seed, per):
                                   scenario(model, flags, flash=flash, main=random_ram(rng), aux=random_ram(rng))))
         for name, flags, m, a in hand_patterns(model):
             items.append((model, name, "hand", scenario(model, flags, main=m, aux=a)))
-        for name, fa, fb in (("midline text to hires", TEXT, HIRES), ("midline lores to hires", 0, HIRES),
-                             ("midline hires to text", HIRES, TEXT)):
-            for col in (5, 20, 33):
+        for name, fa, fb in midline_pairs(model):
+            for col in MID_COLUMNS:
                 items.append((model, name, "mid", scenario(model, fa, fb, col, 90, 0, main=random_ram(rng), aux=random_ram(rng))))
     return items
 
@@ -152,6 +172,26 @@ def channel_stats(a, b):
     return diff, worst
 
 
+def solid_stats(mame_ideal, ours, dots):
+    diff = 0
+    worst = 0
+    total = 0
+    for y in range(H):
+        base = y * W
+        row = dots[base:base + W]
+        for x in range(7, W - 7):
+            if not all(row[x + k] == row[x + k + 4] for k in range(-3, 0)):
+                continue
+            total += 1
+            i = 4 * (base + x)
+            c = mame_ideal[i:i + 3]
+            o = ours[i:i + 3]
+            if o != c:
+                diff += 1
+                worst = max(worst, max(abs(o[k] - c[k]) for k in range(3)))
+    return total, diff, worst
+
+
 def main():
     binpath = sys.argv[1]
     tmp = sys.argv[2]
@@ -166,7 +206,7 @@ def main():
         mism = sum(1 for x, y in zip(mono_m, mono_o) if x != y)
         ideal = channel_stats(mm[MONO:MONO + COLOR], oo[MONO:MONO + COLOR])
         ntsc = channel_stats(mm[MONO + COLOR:], oo[MONO + COLOR + COLOR:] if False else oo[MONO + COLOR:])
-        a = agg.setdefault(key, [0, 0, 0, 0, 0, 0, 0, 0])
+        a = agg.setdefault(key, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
         a[0] += 1
         a[1] += MONO
         a[2] += mism
@@ -175,10 +215,15 @@ def main():
         a[5] += ntsc[0]
         a[6] = max(a[6], ntsc[1])
         a[7] += W * H
+        if kind != "mid":
+            st = solid_stats(mm[MONO:MONO + COLOR], oo[MONO + COLOR:], mm[:MONO])
+            a[8] += st[0]
+            a[9] += st[1]
+            a[10] = max(a[10], st[2])
     with open(out, "w") as f:
-        f.write("model\tmode\tscreens\tdots\tmono_mismatch\tideal_diff_px\tideal_max_err\tntsc_diff_px\tntsc_max_err\n")
+        f.write("model\tmode\tscreens\tdots\tmono_mismatch\tideal_diff_px\tideal_max_err\tntsc_diff_px\tntsc_max_err\tsolid_px\tsolid_diff_px\tsolid_max_err\n")
         for (model, name), a in sorted(agg.items()):
-            f.write("%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n" % (model, name, a[0], a[1], a[2], a[3], a[4], a[5], a[6]))
+            f.write("%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n" % (model, name, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[8], a[9], a[10]))
     print(open(out).read())
 
 

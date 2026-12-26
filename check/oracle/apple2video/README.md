@@ -66,73 +66,79 @@ text 40 and 80, alternate set, lo-res, hi-res, double lo-res, double hi-res,
 mixed, page 2, 80STORE with page 2, DHIRES without 80COL, flash both phases.
 Hand-made: hi-res bars with bit 7 set and clear, single dots, one-dot lines,
 double lo-res nibble ramps (plain and mixed), double hi-res patterns and
-colour bars. Mid-line: text to hi-res, lo-res to hi-res, hi-res to text at
-columns 5, 20 and 33 of line 90.
+colour bars. Mid-line: 10 switches on every model (text, lo-res and hi-res in
+each direction, PAGE2 in lo-res, hi-res and text, MIXED) and 9 more on the
+IIe (40/80 columns, double lo-res and hi-res in and out, 80COL and DHIRES
+toggles in hi-res, 80STORE) at columns 1, 5, 12, 20, 27, 33 and 39 of line 90.
 
 ## Results
 
-Full per-model table: `results.tsv` (3 random screens a mode and flash
-phase, models II, IIe, enhanced IIe; II+ has the II's video and is not run
-separately). Mono mismatch counts dots (of 107,520 a screen); color columns
-count pixels that differ at all and the largest channel error (0-255). The
-color columns are against MAME's color output and its palette (the Apple II
-Video Display Theory palette), which relift's `a2_palette` does not match
-exactly (relift's is the common ideal palette), so every colored pixel counts
-as differing there; the max error is the figure to read.
+Full per-model table: `results.tsv` (3 random screens a mode and flash phase,
+models II, IIe, enhanced IIe; II+ has the II's video and is not run
+separately; 128 rows, 336 mid-line scenarios). Mono mismatch counts dots (of
+107,520 a screen). Colour columns count pixels that differ at all and the
+largest channel error (0-255) against MAME's colour output: `ideal` against
+its pixel-run algorithm (a heuristic for artifact colour, not hardware; the
+palette is the Apple II Video Display Theory one and relift's `a2_palette` is
+the same table), `ntsc` against its box filter with lo-res artifacts. The
+`solid` columns count pixels inside areas where the dot stream repeats every 4
+dots for 4 or more dots (a solid colour), and how many differ from MAME's
+colour there and by how much.
 
-| mode | screens | dots compared | mono mismatch | ideal diff px / max | ntsc diff px / max |
-|---|---|---|---|---|---|
-| text 40 (page 1, 2, alternate) | 48 | 5,160,960 | 0 | 0 / 0 | 2,362,738 / 128 |
-| text 80 (page 1, 2, alternate) | 36 | 3,870,720 | 0 | 0 / 0 | 2,675,529 / 192 |
-| lo-res (page 1, 2, 80STORE) | 48 | 5,160,960 | 0 | 4,519,200 / 110 | 4,517,728 / 38 |
-| lo-res mixed | 30 | 3,225,600 | 0 | 2,354,408 / 110 | 2,600,159 / 252 |
-| hi-res (page 1, 2, 80STORE) | 48 | 5,160,960 | 0 | 1,693,651 / 255 | 3,227,935 / 38 |
-| hi-res mixed | 36 | 3,870,720 | 0 | 1,059,244 / 255 | 2,310,971 / 252 |
-| hi-res bars, dots, lines | 15 | 1,612,800 | 0 | 200,364 / 255 | 473,688 / 38 |
-| double hi-res | 40 | 4,300,800 | 0 | 3,631,849 / 255 | 3,749,086 / 255 |
-| double lo-res | 40 | 4,300,800 | 1,013,996 | 3,548,636 / 255 | 3,826,714 / 255 |
-| hi-res with DHIRES, 80COL clear | 12 | 1,290,240 | 161,524 | 320,008 / 255 | 885,798 / 172 |
-| lo-res with DHIRES, 80COL clear | 12 | 1,290,240 | 0 | 1,127,744 / 255 | 1,125,816 / 38 |
-| mid-line text, lo-res, hi-res changes | 27 | 2,903,040 | 3,672 | 888,601 / 255 | 1,755,268 / 255 |
+| mode | screens | dots | mono mismatch | ideal diff px / max | ntsc diff px / max | solid px / differing / max |
+|---|---|---|---|---|---|---|
+| text 40 | 48 | 5,160,960 | 0 | 0 / 0 | 3,566,969 / 143 | 1,892,938 / 342,900 / 128 |
+| text 80 | 36 | 3,870,720 | 0 | 0 / 0 | 3,322,307 / 191 | 1,103,615 / 571,374 / 191 |
+| lo-res | 48 | 5,160,960 | 0 | 0 / 0 | 1,565,032 / 155 | 3,506,216 / 0 / 0 |
+| lo-res mixed | 30 | 3,225,600 | 0 | 0 / 0 | 1,190,554 / 255 | 2,020,728 / 36,894 / 255 |
+| hi-res | 48 | 5,160,960 | 0 | 1,164,807 / 255 | 3,951,182 / 155 | 1,178,652 / 0 / 0 |
+| hi-res mixed | 36 | 3,870,720 | 0 | 729,180 / 255 | 2,911,282 / 255 | 976,645 / 41,822 / 255 |
+| hi-res bars, dots, lines | 15 | 1,612,800 | 0 | 108,504 / 255 | 674,364 / 155 | 910,917 / 0 / 0 |
+| double hi-res | 40 | 4,300,800 | 0 | 1,653,274 / 255 | 3,495,487 / 255 | 817,869 / 31,814 / 255 |
+| double lo-res | 40 | 4,300,800 | 0 | 0 / 0 | 2,673,603 / 255 | 1,624,054 / 37,220 / 255 |
+| hi-res with DHIRES, 80COL clear | 12 | 1,290,240 | 0 | 160,338 / 255 | 968,368 / 155 | 313,772 / 0 / 0 |
+| lo-res with DHIRES, 80COL clear | 12 | 1,290,240 | 0 | 142,360 / 255 | 390,604 / 155 | 877,000 / 0 / 0 |
+| mid-line switches | 336 | 36,126,720 | 0 | 3,895,629 / 255 | 23,503,548 / 255 | n/a |
 
-Text, lo-res, hi-res (both bit 7 states), mixed, page 2, 80STORE, 80-column,
-alternate set and double hi-res monochrome dots match MAME exactly. All
-differences in the mono column are the known approximations below, plus one
-mode difference (listed after them).
+Every monochrome dot of every row matches MAME: 0 mismatches of 128 result
+rows, including text, lo-res, hi-res (both bit 7 states), double modes, mixed,
+page 2, 80STORE, flash and every mid-line switch.
 
-### The three known approximations, sized
+### How the exactness was reached
 
-1. Mid-line mode changes. Ours switches mode at a line boundary, MAME at the
-   dot. Every differing dot of a mid-line scenario is on the switch line and
-   left of the switch (ours has the new mode there): at columns 5, 20 and 33
-   (70, 280 and 462 dots before the switch) text to hi-res differs in 32,
-   135 and 218 dots, lo-res to hi-res in 29, 139 and 228, hi-res to text in
-   42, 136 and 235 (`logs/g11/midline.txt` of the lane). Dots right of the
-   switch and all other lines match. Cost: up to one line of up to 560 dots
-   per mode switch; a game that switches mid-line for a split screen is
-   wrong on that line by up to the whole part left of the switch.
-2. Double lo-res aux/main nibble rotation. The auxiliary cell matches; the
-   main cell is the same nibble rotated one dot on MAME, which ours does not
-   apply. On 6 random screens 11,520 of
-   11,520 auxiliary cells match and 1,462 of 11,520 main cells match; over
-   all double lo-res scenes 1,013,996 of 4,300,800 dots (23.6%) differ.
-3. NTSC color filter. Relift's 4-dot box with a 20 degree chroma rotation
-   against MAME's box filter on its palette: max channel error 38 on lo-res
-   and hi-res (up to 255 on pixels at a mode edge, where text rows meet
-   graphics in mixed mode, 252), 128 on 40-column text, 192 on 80-column text
-   and 255 on double modes. Against MAME's pixel-run algorithm the ideal
-   renderer differs in nearly every colored pixel (palette), max channel error
-   110 on lo-res, 255 on hi-res and double modes (an ideal hi-res pixel is a
-   solid color where MAME's run coloring shades runs of 2-3 dots).
-
-### Not a known approximation: DHIRES set, 80COL clear (hi-res)
-
-With AN3 clear and 80COL clear, MAME's `hgr_update` ignores bit 7 of every
-byte ("verified on h/w: setting dhires w/o 80col emulates a rev. 0 Apple ][
-with no orange/blue"); relift still delays the byte's 14 dots. 161,524 of
-1,290,240 dots differ on random screens. Minimal repro: IIe, HIRES set, TEXT
-clear, 80COL clear, AN3 clear, byte $81 at $2000: MAME's line 0 starts at dot
-0 with the lit pixel, ours one dot late.
+1. Mid-line switches. `a2_display_run` renders one 14-dot column at a time
+   (cycle 25 + column of the line) with the switches in effect when the beam
+   reaches it, as `update_partial` does in MAME. The synthetic test in
+   `video_test.c` and the 336 scenarios here need 0 differing dots.
+2. Double lo-res. The main cell's nibble is rotated one dot (dot d is lit by
+   bit (d + 1) & 3); the auxiliary cell is not.
+3. Hi-res with HIRES set, TEXT clear, 80COL clear and AN3 clear on the IIe and
+   IIc: bit 7 is ignored (no half-dot delay), as MAME's `hgr_update` does.
+   Apple IIe Technical Note #3, "Double High-Resolution Graphics" (Baum 1983,
+   rev. Deatherage, Baxter and Birse, November 1988) says that in double
+   hi-res (80COL set, AN3 clear) the most significant bit is ignored and "the
+   half-dot shift does not exist"; it is silent on 80COL clear with AN3 clear
+   (no published document found that describes it; the IIe and IIc Technical
+   Reference Manuals and Sather were not available to read). MAME's source
+   comment says the behaviour was verified on hardware, so relift follows
+   MAME, and the hardware gate is AN3 alone. The same note says Control-Reset
+   turns AN3 on, so reset now sets annunciator 3 on the IIe and IIc and the
+   delay is on by default.
+4. NTSC. See the doc comments in `video.h` and `video.c`: a 7-tap triangular
+   luma/chroma filter and a synchronous demodulator at the dot phase, the 80
+   column streams one dot later against the burst, the FCC YIQ matrix scaled
+   to the published palette. Solid colours decode to the published palette
+   to the integer on every solid area of the full-screen lo-res, hi-res and
+   DHIRES-without-80COL scenes (0 differing of 6.8 million solid pixels). The
+   solid-area differences in the double modes are rows where text meets
+   graphics (their mixed scenes); the rest are in rows MAME draws with no
+   colour processing at all: text (white or black dots, 40 and 80 columns)
+   and the text rows of mixed mode. relift runs those dots through the same
+   band-limited decode (a 2-dot lit run decodes as grey, not white), which is
+   what a composite monitor shows; MAME's monochrome text path is not a model
+   of the signal. Against MAME's pixel-run heuristic hi-res differs at fringes
+   by up to 155 per channel and in nearly every coloured pixel, as expected of
+   two different colour models.
 
 ## Reproducing
 

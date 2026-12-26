@@ -32,27 +32,37 @@
  * Dots: 40-column text is 7 pixels of 2 dots, 80-column text 7 dots per
  * character with the auxiliary character first, lo-res a 14-dot cell whose
  * 4-bit color nibble repeats every 4 dots (dot d is lit when bit d & 3 of the
- * nibble is set), double lo-res 7-dot cells (auxiliary first, same nibble
- * rule), hi-res 280 pixels of 2 dots where a byte with bit 7 set delays its
- * 14 dots by one dot (the first dot repeats the last dot of the undelayed
- * stream before it), double hi-res 7 dots from each of the auxiliary and
- * main byte (bit 0 first). Dot index modulo 4 is the color subcarrier phase,
- * so the lo-res color nibble is also the hi-res and double hi-res color of
- * the same 4 dots.
+ * nibble is set), double lo-res 7-dot cells with the auxiliary cell first
+ * (dot d lit when bit d & 3 of its nibble is set) and the main cell's nibble
+ * rotated one dot (dot d lit when bit (d + 1) & 3 is set), hi-res 280 pixels
+ * of 2 dots where a byte with bit 7 set delays its 14 dots by one dot (the
+ * first dot is bit 6 of the byte before it, 0 on the first column), except
+ * that the delay is off while AN3 is clear on the IIe and IIc (bit 7 is
+ * ignored with HIRES set and 80COL clear too, as with double hi-res), double
+ * hi-res 7 dots from each of the auxiliary and main byte (bit 0 first). Dot
+ * index modulo 4 is the color subcarrier phase, so the lo-res color nibble is
+ * also the hi-res color of the same 4 dots; the 80-column streams (80-column
+ * text, double lo-res and double hi-res) run one dot later against the burst,
+ * so their 4-dot group g shows color rotl4(g, 1).
+ *
+ * Modes are chosen and the dots made one 14-dot column at a time, with the
+ * switches as they are when a2_display_run reaches that column's cycle, so a
+ * mode switch changes the dots exactly where the beam is. A hi-res column
+ * takes its first dot from the byte before it in the hi-res page even when
+ * that column was drawn in another mode.
  *
  * Color: A2_COLOR_MONO shows the dots white on black. A2_COLOR_IDEAL draws
- * text white, lo-res blocks and double lo-res and double hi-res 4-dot groups
- * in the 16-color a2_palette, and hi-res pixels white when they touch a lit
- * neighbor, otherwise violet, green, blue or orange by column parity and bit
- * 7. A2_COLOR_NTSC decodes the dots as composite video: the 4-dot box sum is
- * the luma, the phase-0 minus phase-2 and phase-1 minus phase-3 dots the
- * chroma, rotated 20 degrees and scaled in integers to RGB; chroma is off
- * when TEXT is set (no color burst). Approximations: a state change takes
- * effect on the line during which a2_display_run sees it (it renders every
- * finished line with the state at the time of the call, so call it before
- * each soft-switch write), not mid-line; the double lo-res aux/main nibble
- * rotation of the real shifter is not modelled; flash is polarity inverted
- * on the odd 16-frame phases (about 1.9 Hz).
+ * text white, lo-res blocks and double lo-res cells and double hi-res 4-dot
+ * groups in the 16-color a2_palette, and hi-res pixels white when they touch a
+ * lit neighbor, otherwise violet, green, blue or orange by column parity and
+ * bit 7. A2_COLOR_NTSC decodes the dots as composite video against the
+ * subcarrier: a 7-tap triangular filter (one subcarrier cycle per box) gives
+ * luma and, with the synchronous demodulator at dot phases 0 to 3, the two
+ * chroma components, converted by the FCC YIQ matrix; chroma is off while
+ * TEXT is set (no color burst, per column). Solid areas decode to the exact
+ * a2_palette entries; edges and single dots show the fringe colors the
+ * filter gives. Flash is polarity inverted on the odd 16-frame phases (about
+ * 1.9 Hz).
  *
  * Characters: our own 5 x 7 glyphs in 7 x 8 cells (columns 1-5, rows 0-6),
  * the lower-case set, and our own MouseText shapes; chars and attr hold the
@@ -112,13 +122,16 @@ typedef struct a2_display {
     uint64_t frame;
     uint64_t frames;
     unsigned next_line;
+    unsigned next_col;
+    uint32_t ideal_line[A2_DOTS];
+    uint8_t col_flags[40];
     uint8_t dots[A2_VISIBLE_LINES][A2_DOTS];
     uint32_t rgba[A2_VISIBLE_LINES][A2_DOTS];
 } a2_display;
 
 /** @brief Starts a display of m at frame 0 and attaches the scanner to m's floating bus. */
 void a2_display_init(a2_display *d, a2_machine *m);
-/** @brief Renders every line finished before cycle now with the present state; a new frame finishes the old one first and counts in frames. */
+/** @brief Renders every column whose cycle (25 + column of its line) is before cycle now with the present state, so a switch changes the dots from the column the beat is at; a line's pixels are final when its last column is done; a new frame finishes the old one first and counts in frames. */
 void a2_display_run(a2_display *d, uint64_t now);
 
 #endif

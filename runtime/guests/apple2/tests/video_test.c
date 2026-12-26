@@ -275,13 +275,14 @@ TEST(a2_double_lores_cells_aux_first)
     boot(A2_IIE_ENH);
     swr(0xC00D);
     sw(0xC050);
+    sw(0xC05E);
     put(true, 0x400, 0x05);
     put(false, 0x400, 0x03);
     draw();
     check_dots(0, 0, "1010101");
-    check_dots(0, 7, "0110011");
-    CHECK_EQ(px(0, 0), rgba_of(a2_palette[5]));
-    CHECK_EQ(px(0, 6), rgba_of(a2_palette[5]));
+    check_dots(0, 7, "1100110");
+    CHECK_EQ(px(0, 0), rgba_of(a2_palette[10]));
+    CHECK_EQ(px(0, 6), rgba_of(a2_palette[10]));
     CHECK_EQ(px(0, 7), rgba_of(a2_palette[3]));
     CHECK_EQ(px(0, 13), rgba_of(a2_palette[3]));
     CHECK_EQ(px(0, 14), rgba_of(a2_palette[0]));
@@ -296,19 +297,20 @@ TEST(a2_double_hires_nibbles)
     swr(0xC00D);
     sw(0xC050);
     sw(0xC057);
+    sw(0xC05E);
     put(true, 0x2000, 0x03);
     put(false, 0x2000, 0x01);
     put(true, 0x2001, 0x0C);
     draw();
     check_dots(0, 0, "110000010");
     for (unsigned d = 0; d < 4; d++)
-        CHECK_EQ(px(0, d), rgba_of(a2_palette[3]));
+        CHECK_EQ(px(0, d), rgba_of(a2_palette[6]));
     for (unsigned d = 4; d < 8; d++)
-        CHECK_EQ(px(0, d), rgba_of(a2_palette[8]));
+        CHECK_EQ(px(0, d), rgba_of(a2_palette[1]));
     CHECK_EQ(dot(0, 14), 0);
     CHECK_EQ(dot(0, 16), 1);
     CHECK_EQ(dot(0, 17), 1);
-    CHECK_EQ(px(0, 16), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(0, 16), rgba_of(a2_palette[6]));
     sw(0xC05F);
     draw();
     CHECK_EQ(dot(0, 0), 1);
@@ -376,8 +378,10 @@ TEST(a2_ntsc_decodes_artifact_colors)
     CHECK((orange & 0xFF) > ((orange >> 8) & 0xFF) + 50u);
     CHECK_EQ(px(4, 100), 0xFFFFFFFFu);
     CHECK_EQ(px(5, 100), 0xFF000000u);
-    CHECK_EQ(violet, 0xFFFB2EEFu);
-    CHECK_EQ(green, 0xFF03D00Fu);
+    CHECK_EQ(violet, rgba_of(a2_palette[3]));
+    CHECK_EQ(green, rgba_of(a2_palette[12]));
+    CHECK_EQ(blue, rgba_of(a2_palette[6]));
+    CHECK_EQ(orange, rgba_of(a2_palette[9]));
 }
 
 TEST(a2_ntsc_lores_and_text_chroma)
@@ -470,6 +474,155 @@ TEST(a2_display_flash_phase_follows_the_frame_counter)
     CHECK_EQ(disp.dots[0][4], 1);
 }
 
+TEST(a2_midline_switch_changes_the_dots_at_the_column)
+{
+    boot(A2_IIE_ENH);
+    a2_display_init(&disp, &m);
+    fill(false, 0x400, 40, 0x00);
+    fill(false, 0x2000, 40, 0x7F);
+    fill(false, 0x2400, 40, 0x7F);
+    a2_display_run(&disp, 1u * A2_LINE_CYCLES);
+    sw(0xC050);
+    sw(0xC057);
+    a2_display_run(&disp, 1u * A2_LINE_CYCLES + 25u + 10u);
+    sw(0xC056);
+    a2_display_run(&disp, 3u * A2_LINE_CYCLES);
+    for (unsigned d = 0; d < 140; d++)
+        CHECK_EQ(disp.dots[1][d], 1);
+    for (unsigned d = 140; d < 560; d++)
+        CHECK_EQ(disp.dots[1][d], 0);
+    CHECK_EQ(disp.dots[2][0], 0);
+    CHECK_EQ(disp.rgba[1][100], 0xFFFFFFFFu);
+    CHECK_EQ(disp.rgba[1][200], rgba_of(a2_palette[0]));
+}
+
+TEST(a2_midline_text_to_hires_keeps_the_left_part_text)
+{
+    boot(A2_IIE_ENH);
+    a2_display_init(&disp, &m);
+    fill(false, 0x400, 40, 0xFF);
+    fill(false, 0x2000, 40, 0x7F);
+    a2_display_run(&disp, 25u + 5u);
+    sw(0xC050);
+    sw(0xC057);
+    a2_display_run(&disp, A2_LINE_CYCLES);
+    CHECK_EQ(disp.dots[0][0], 0);
+    CHECK_EQ(disp.dots[0][69], 0);
+    CHECK_EQ(disp.dots[0][70], 1);
+    CHECK_EQ(disp.dots[0][559], 1);
+}
+
+TEST(a2_double_lores_main_cell_nibble_is_rotated)
+{
+    boot(A2_IIE_ENH);
+    swr(0xC00D);
+    sw(0xC050);
+    sw(0xC05E);
+    put(true, 0x400, 0x01);
+    put(false, 0x400, 0x01);
+    draw();
+    check_dots(0, 0, "1000100");
+    check_dots(0, 7, "1000100");
+    put(true, 0x400, 0x03);
+    put(false, 0x400, 0x03);
+    draw();
+    check_dots(0, 0, "1100110");
+    check_dots(0, 7, "1100110");
+    CHECK_EQ(px(0, 0), rgba_of(a2_palette[6]));
+    CHECK_EQ(px(0, 10), rgba_of(a2_palette[3]));
+}
+
+TEST(a2_hires_bit7_is_ignored_while_an3_is_clear)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC057);
+    put(false, 0x2000, 0x81);
+    draw();
+    check_dots(0, 0, "0110000");
+    sw(0xC05E);
+    draw();
+    check_dots(0, 0, "1100000");
+    sw(0xC05F);
+    draw();
+    check_dots(0, 0, "0110000");
+    boot(A2_IIC);
+    sw(0xC050);
+    sw(0xC057);
+    put(false, 0x2000, 0x81);
+    draw();
+    check_dots(0, 0, "0110000");
+    sw(0xC05E);
+    draw();
+    check_dots(0, 0, "1100000");
+}
+
+TEST(a2_hires_delay_carries_bit6_of_the_previous_byte)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC057);
+    put(false, 0x2000, 0x40);
+    put(false, 0x2001, 0x81);
+    draw();
+    check_dots(0, 12, "111110");
+    sw(0xC05E);
+    draw();
+    check_dots(0, 12, "11110");
+}
+
+TEST(a2_ntsc_solid_colors_are_the_published_palette)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    v.color = A2_COLOR_NTSC;
+    for (unsigned n = 0; n < 16; n++) {
+        fill(false, 0x400, 40, (uint8_t)(n | n << 4));
+        draw();
+        CHECK_EQ(px(0, 100), rgba_of(a2_palette[n]));
+        CHECK_EQ(px(0, 101), rgba_of(a2_palette[n]));
+        CHECK_EQ(px(0, 102), rgba_of(a2_palette[n]));
+        CHECK_EQ(px(0, 103), rgba_of(a2_palette[n]));
+    }
+}
+
+TEST(a2_ntsc_hires_colors_and_edges)
+{
+    boot(A2_IIE_ENH);
+    sw(0xC050);
+    sw(0xC057);
+    sw(0xC05F);
+    for (unsigned c = 0; c < 40; c++) {
+        put(false, (uint16_t)(0x2000 + c), (c & 1u) ? 0x2A : 0x55);
+        put(false, (uint16_t)(0x2400 + c), (c & 1u) ? 0x55 : 0x2A);
+        put(false, (uint16_t)(0x2800 + c), (c & 1u) ? 0xAA : 0xD5);
+        put(false, (uint16_t)(0x2C00 + c), (c & 1u) ? 0xD5 : 0xAA);
+        put(false, (uint16_t)(0x3000 + c), 0x7F);
+    }
+    v.color = A2_COLOR_NTSC;
+    draw();
+    CHECK_EQ(px(0, 100), rgba_of(a2_palette[3]));
+    CHECK_EQ(px(1, 100), rgba_of(a2_palette[12]));
+    CHECK_EQ(px(2, 100), rgba_of(a2_palette[6]));
+    CHECK_EQ(px(3, 100), rgba_of(a2_palette[9]));
+    CHECK_EQ(px(4, 100), 0xFFFFFFFFu);
+    CHECK_EQ(px(5, 100), 0xFF000000u);
+    CHECK(px(4, 0) != 0xFFFFFFFFu);
+}
+
+TEST(a2_ntsc_has_no_chroma_in_text)
+{
+    boot(A2_IIE_ENH);
+    fill(false, 0x400, 40, 0x99);
+    v.color = A2_COLOR_NTSC;
+    draw();
+    for (unsigned d = 40; d < 520; d++) {
+        uint32_t c = px(3, d);
+        CHECK_EQ(c & 0xFF, (c >> 8) & 0xFF);
+        CHECK_EQ(c & 0xFF, (c >> 16) & 0xFF);
+    }
+}
+
 static uint32_t crc_bytes(const uint8_t *p, size_t n) { return rl_crc32(0, p, n); }
 
 static uint32_t crc_rgba(void)
@@ -497,9 +650,9 @@ static void pattern_screen(unsigned mode)
     switch (mode) {
     case 1: swr(0xC00D); swr(0xC00F); break;
     case 2: sw(0xC050); break;
-    case 3: swr(0xC00D); sw(0xC050); break;
+    case 3: swr(0xC00D); sw(0xC050); sw(0xC05E); break;
     case 4: sw(0xC050); sw(0xC057); break;
-    case 5: swr(0xC00D); sw(0xC050); sw(0xC057); break;
+    case 5: swr(0xC00D); sw(0xC050); sw(0xC057); sw(0xC05E); break;
     case 6: sw(0xC050); sw(0xC057); sw(0xC053); break;
     case 7: sw(0xC055); v.flash = true; break;
     default: break;
@@ -507,10 +660,14 @@ static void pattern_screen(unsigned mode)
 }
 
 static const uint32_t pinned[8][3] = {
-    {0x0909F5B5, 0x94F64CB0, 0xC5DA8EA0}, {0x296262E4, 0x9338CC4E, 0x758959C4},
-    {0x8DE42758, 0xE4BD80D9, 0xB7262F11}, {0x07EA5C13, 0xFC254DD1, 0xB117B8B4},
-    {0x0901B708, 0x68629F3D, 0x1BED1779}, {0x4D4B1517, 0xF7BE20A6, 0xA862AC08},
-    {0xDDB5B052, 0xD49D2D6F, 0xA3077F54}, {0x7485106D, 0xCB242103, 0x74CCFD00},
+    {0x0909F5B5, 0x94F64CB0, 0x73B4F7AD},
+    {0x296262E4, 0x9338CC4E, 0x4A1B6F70},
+    {0x8DE42758, 0x08F4980F, 0x8413366A},
+    {0xD9666826, 0x62649A09, 0x6E431BB3},
+    {0x0901B708, 0x5AD0BAF3, 0x885C68C5},
+    {0x4D4B1517, 0xFFCC41B1, 0x405A0E30},
+    {0xDDB5B052, 0x72B9AAF1, 0x806002C3},
+    {0x7485106D, 0xCB242103, 0xA690B4E9},
 };
 
 TEST(a2_frame_crc_per_mode)
