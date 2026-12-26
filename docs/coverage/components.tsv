@@ -158,6 +158,7 @@ guests/odyssey2/tools	-		command line tool over the formats crate
 guests/cdi/formats	cdi	Disc and module formats	
 guests/cdi/tools	-		command line tool over the formats crate
 guests/channelf/analyze	-		function discovery tool for lifting, no platform part
+guests/channelf/bios	-		relift's own BIOS image (data and its tests), no platform part a meter area measures
 guests/channelf/formats	channelf	Cartridge image	
 guests/channelf/guest	channelf	F8 (3850) instructions	
 guests/channelf/stage	-		the relift command's import, build and run of the guest, no platform part

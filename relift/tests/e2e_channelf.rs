@@ -11,7 +11,9 @@
 //! cannot know, and calls into the bank it picked: discovery lifts the
 //! code after the write in every bank, the runtime dispatches on the bank
 //! register, and the run draws the first cartridge's picture with no stop.
-//! Skipped with a note when clang is not on `PATH`.
+//! With no override, reset hands off to a cartridge that calls DRAWCHAR
+//! to put the digit 1 at column 30, rows 16 through 20. Skipped with a
+//! note when clang is not on `PATH`.
 
 mod tiny;
 
@@ -78,13 +80,20 @@ fn multicart() -> Vec<u8> {
 const HASH: &str = "af89e1ce8e933c53";
 
 fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, String) {
+    build_with_bios(name, rom, Some(&bios()))
+}
+
+fn build_with_bios(
+    name: &str,
+    rom: &[u8],
+    firmware: Option<&[u8]>,
+) -> (std::path::PathBuf, std::path::PathBuf, String) {
     let root = tiny::scratch(name);
     let project = root.join("sample");
     std::fs::create_dir_all(&project).expect("the project dir is creatable");
     let image = root.join("cart.chf");
     relift_cache::write_if_changed(&image, rom).expect("the image is writable");
-    let bios_path = root.join("stand-in-bios.bin");
-    relift_cache::write_if_changed(&bios_path, &bios()).expect("the BIOS is writable");
+
     let cache = root.join("cache").display().to_string();
     let image = image.display().to_string();
     let out = tiny::relift(&project, &["--cache-dir", &cache, "import", &image]);
@@ -96,11 +105,16 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
     let manifest = project.join("relift.toml");
     let mut toml = std::fs::read_to_string(&manifest).expect("relift.toml");
     assert!(toml.contains("guest = \"channelf\""), "{toml}");
-    toml.push_str(&format!(
-        "bios = {}\n",
-        toml_string(&bios_path.display().to_string())
-    ));
-    relift_cache::write_if_changed(&manifest, toml.as_bytes()).expect("relift.toml is writable");
+    if let Some(bytes) = firmware {
+        let bios_path = root.join("stand-in-bios.bin");
+        relift_cache::write_if_changed(&bios_path, bytes).expect("the BIOS is writable");
+        toml.push_str(&format!(
+            "bios = {}\n",
+            toml_string(&bios_path.display().to_string())
+        ));
+        relift_cache::write_if_changed(&manifest, toml.as_bytes())
+            .expect("relift.toml is writable");
+    }
     let out = tiny::relift(&project, &["--cache-dir", &cache, "-j", "4", "build"]);
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     assert!(out.status.success(), "{stderr}");
@@ -110,6 +124,33 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
 
 fn toml_string(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[test]
+fn default_bios_resets_and_draws_a_character() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let rom = cart(&[
+        0x20, 0x41, 0x50, 0x20, 0x20, 0x51, 0x20, 0x10, 0x52, 0x28, 0x06, 0x79, 0xA1, 0x90, 0xFE,
+    ]);
+    let (root, host, _) = build_with_bios("e2e-channelf-default", &rom, None);
+    let out = relift_proc::command(host.join("sample"))
+        .args(["--headless", "--frames", "4", "--no-audio"])
+        .env("RELIFT_REPORT_DIR", &root)
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim_end(),
+        "frames 4 hash 78400d4a699fcbd6"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

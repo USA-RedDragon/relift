@@ -1,0 +1,22 @@
+[package]
+name = "relift-channelf-bios"
+description = "relift's own MIT Fairchild Channel F BIOS: a 2 KiB image assembled from bios.s, written from a behavioural spec without the original, with the console's entry points, port timing and clock counts; tests run it through the F8 lifter and the IR interpreter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dev-dependencies]
+relift-cpu-f8 = { workspace = true }
+relift-cpu-f8-asm = { workspace = true }
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false

@@ -1,4 +1,4 @@
 # title: channelf: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
 # source: relift's code, read by hand; every other status is derived from the code by relift-coverage
-# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+# scope: one row per table, status and reason, with the ids it applies to (space-separated). BIOS calls have no spec table. The bundled BIOS is partial: no built-in games, and drawing program code as glyphs can change pixels and timing. See guests/channelf/STATE.md for the BLIT and DRAWCHAR cases. The bios.size entry measures only the file size check.
 table	status	ids	note

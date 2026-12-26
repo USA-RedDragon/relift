@@ -1,0 +1,17 @@
+# Channel F cartridge BIOS
+
+`relift import` takes a cartridge image. `relift build` and `relift run` use relift's own 2 KiB BIOS by default. To override it, set `bios = "FILE"` in `[game]` to one 1 KiB PSU ROM or both concatenated. The build keeps a copy in the import directory for use if the named file disappears. Removing `bios` selects the bundled image, not the copy. An optional `bios_sha256` checks the selected bytes before padding, including when using the bundled image.
+
+BIOS coverage is partial. The headless CLI test in `relift/tests/e2e_channelf.rs` exercises reset, cartridge handoff and DRAWCHAR with the bundled image. The built-in games are not implemented.
+
+The BIOS returns through K at `00C0` (PROMPT), `0106` (CLEARSCREEN), `06B3` (DRAWCHAR and DRAWCHARDC) and `0717` (MOVEOBJ). POPK reloads K from two writable scratchpad slots selected by r59. Discovery follows the callers' continuations, but these PK targets remain computed: overlapping stack frames and work registers can change the return address. The runtime dispatches to lifted code or reports a miss.
+
+The differential runs with `RELIFT_CHANNELF_ORACLE_BIOS` set to a local image or a pair of PSU paths separated by `:`. It compares every event with identical bitmap inputs, without changing instruction fetch. In the native-art comparison the mask allows font-derived pixels and their intra-draw timing to vary because the drawings are independent; it never masks a register or a clock in the identical-data run. Of 506 cases where BLIT actually reads code as pixels, 143 still differ after the font mask. Both counts are checked. The test compares damaged returns through the transfer and checks waiting loops at the next DRAWCHAR or WAITKEY entry after the budget.
+
+Cropped glyphs are a separate partial case. Because relift draws its own artwork, a crop can light a different number of pixels, changing both the timing and the bits left in r7.
+
+Invalid glyph indices can produce different pixels. With DC0 at FONT, BLIT's signed offset starts in executable code before the font for indices 0x2B–0x33, 0x40–0x66, 0x80–0x99, 0xC0–0xCC and 0xD6–0xFF (raw r0 or object r16/r19). For DRAWCHAR's six-bit codes, only 0x2B–0x2F directly index that code; 0x30–0x33 select objects and 0x34–0x3F read across glyph boundaries.
+
+For raw 5×5 BLIT with DC0 at FONT, 129 selectors read program code directly. Of the 36 differences, four affected only residual state and 32 changed the port stream. Of those 32, 24 also changed the cycle total. Each BIOS draws its own program code as pixels there, and the programs differ. For other sizes or table bases, the exception depends on the actual addresses read, not this selector list.
+
+Discovery treats the BIOS and cartridge as one 64 KiB space. The build lifts F8 code to C and links the runtime for the window, tones, hand controllers and console buttons. A synthetic cartridge with an explicit stand-in BIOS runs with every instruction lifted. On the multicart, code after an unpredictable bank write is lifted for all 64 bank values and the runtime dispatches on the bank register. A jump to undiscovered code in cartridge RAM stops with a report. Hardware behaviour and the estimated tone decay constant remain unverified.

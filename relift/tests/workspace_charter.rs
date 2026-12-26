@@ -1690,6 +1690,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-channelf-bios",
+        why: "relift's own MIT Channel F BIOS image assembled from bios.s, with its entry points; tests reassemble it and run it through the F8 lifter and the IR interpreter",
+        normal: NONE,
+        dev: &["relift-cpu-f8", "relift-cpu-f8-asm", "relift-ir"],
+        build: NONE,
+    },
+    Charter {
         member: "relift-channelf-tools",
         why: "`relift-channelfrom`: `info` prints a Channel F cartridge's board and RAM as text or JSON, `bios` checks a BIOS size",
         normal: &["clap", "relift-channelf-formats", "serde_json"],
@@ -2404,11 +2411,12 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-channelf-stage",
-        why: "the Channel F stage of the command: import, build and run of a cartridge and the user's BIOS over the stage contract, the guest, its discovery and its format",
+        why: "the Channel F stage of the command: import, build and run of a cartridge and the bundled or user-supplied BIOS over the stage contract, the guest, its discovery and its format",
         normal: &[
             "relift-cache",
             "relift-channelf",
             "relift-channelf-analyze",
+            "relift-channelf-bios",
             "relift-channelf-formats",
             "relift-emit",
             "relift-input",

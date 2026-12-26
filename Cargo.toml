@@ -58,6 +58,7 @@ relift-cpu-cp1610 = { path = "cpus/cp1610" }
 relift-cpu-tlcs900h = { path = "cpus/tlcs900h" }
 relift-cpu-mcs48 = { path = "cpus/mcs48" }
 relift-cpu-f8 = { path = "cpus/f8" }
+relift-cpu-f8-asm = { path = "cpus/f8/asm" }
 relift-cpu-v810 = { path = "cpus/v810" }
 relift-cpu-riscv = { path = "cpus/riscv" }
 relift-cpu-s1c88 = { path = "cpus/s1c88" }
@@ -144,6 +145,7 @@ relift-odyssey2 = { path = "guests/odyssey2/guest" }
 relift-odyssey2-stage = { path = "guests/odyssey2/stage" }
 relift-channelf-formats = { path = "guests/channelf/formats" }
 relift-channelf-analyze = { path = "guests/channelf/analyze" }
+relift-channelf-bios = { path = "guests/channelf/bios" }
 relift-channelf = { path = "guests/channelf/guest" }
 relift-channelf-stage = { path = "guests/channelf/stage" }
 relift-supervision-formats = { path = "guests/supervision/formats" }

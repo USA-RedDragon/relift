@@ -5,10 +5,10 @@
 //! its size, or from `--board`-style override `board = "NAME"` in `[game]`
 //! of `relift.toml`. The import copies the image into the project's import
 //! directory and writes `relift.toml` with `guest = "channelf"`. relift
-//! ships no BIOS: the build takes the console's PSU ROMs from the file
-//! `bios = "FILE"` in `[game]` names (one or both 1 KiB PSUs), copied into
-//! the import directory as `bios.bin` like the game file and pinned by
-//! `bios_sha256`. The build discovers the code of the BIOS and cartridge as
+//! uses its own BIOS by default. `bios = "FILE"` in `[game]` overrides it
+//! with one or both 1 KiB PSUs, copied into the import directory as
+//! `bios.bin`. `bios_sha256` optionally pins the selected image.
+//! The build discovers the code of the BIOS and cartridge as
 //! one 64 KiB space (`relift-channelf-analyze`), lifts it
 //! (`relift-channelf`) and links it with the runtime's core, F8 and Channel
 //! F layers. Discovery misses are written to `unresolved.txt`; the program
@@ -126,7 +126,7 @@ pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxE
         .to_string();
     let board = cart.decision.board.name();
     let text = format!(
-        "# The project file, written by relift import.\n# relift ships no BIOS: set bios to the console's PSU ROMs (one or both 1 KiB files, concatenated).\n\n[game]\nguest = \"channelf\"\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\nboard = \"{board}\"\n",
+        "# The project file, written by relift import.\n# To override relift's BIOS, set bios to one PSU ROM or both concatenated.\n\n[game]\nguest = \"channelf\"\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\nboard = \"{board}\"\n",
         quote(&title),
         quote(&out.display().to_string()),
         quote(&source.display().to_string()),
@@ -166,17 +166,29 @@ fn import_dir(g: &toml::Value) -> Result<PathBuf, BoxError> {
         .ok_or("relift.toml has no game.import_dir")?)
 }
 
-/// The BIOS `game.bios` names, copied into `dir` as `bios.bin` and checked
-/// against `game.bios_sha256` when the project has one; a project whose
-/// named file is gone builds from the copy.
+fn check_pin(g: &toml::Value, bytes: &[u8]) -> Result<(), BoxError> {
+    if let Some(value) = g.get("bios_sha256") {
+        let pin = value
+            .as_str()
+            .ok_or("relift.toml: game.bios_sha256 must be a string")?;
+        if !pin.eq_ignore_ascii_case(&relift_stage::hex(&relift_stage::sha256(bytes))) {
+            return Err("relift.toml: selected BIOS does not match game.bios_sha256".into());
+        }
+    }
+    Ok(())
+}
+
+/// Only an explicit override may use or replace the staged `bios.bin`.
 fn read_bios(g: &toml::Value, dir: &Path) -> Result<Vec<u8>, BoxError> {
-    let path = g
-        .get("bios")
-        .and_then(toml::Value::as_str)
+    let Some(value) = g.get("bios") else {
+        let image = relift_channelf_bios::IMAGE;
+        check_pin(g, image)?;
+        return Ok(image.to_vec());
+    };
+    let path = value
+        .as_str()
         .filter(|p| !p.is_empty())
-        .ok_or(
-            "relift.toml: game.bios must name the console's PSU ROMs; relift ships no Channel F BIOS",
-        )?;
+        .ok_or("relift.toml: game.bios must name the console's PSU ROMs")?;
     let path = Path::new(path);
     let staged = dir.join(BIOS_FILE);
     let bytes = match std::fs::read(path) {
@@ -187,16 +199,7 @@ fn read_bios(g: &toml::Value, dir: &Path) -> Result<Vec<u8>, BoxError> {
         Err(e) => return Err(format!("relift.toml: game.bios {}: {e}", path.display()).into()),
     };
     Bios::check(&bytes).map_err(|e| format!("relift.toml: game.bios {}: {e}", path.display()))?;
-    if let Some(pin) = g.get("bios_sha256").and_then(toml::Value::as_str) {
-        let sha = relift_stage::hex(&relift_stage::sha256(&bytes));
-        if !pin.eq_ignore_ascii_case(&sha) {
-            return Err(format!(
-                "relift.toml: game.bios {} does not match game.bios_sha256",
-                path.display()
-            )
-            .into());
-        }
-    }
+    check_pin(g, &bytes)?;
     std::fs::create_dir_all(dir)?;
     relift_cache::write_if_changed(&staged, &bytes)?;
     let mut full = bytes;
@@ -234,7 +237,7 @@ fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
 ///
 /// # Errors
 ///
-/// No import or BIOS, a target whose tools are missing, or a failed
+/// No import, an invalid BIOS override or pin, missing target tools, or a failed
 /// compile or link.
 pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
     let p = project(tk)?;
@@ -407,6 +410,46 @@ pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, Bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn default_bios_neither_reads_nor_replaces_a_staged_override() {
+        let dir = std::env::temp_dir().join(format!("relift-chf-bios-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut game = toml::Value::Table(toml::Table::new());
+        let set = |g: &mut toml::Value, key: &str, value| {
+            g.as_table_mut().unwrap().insert(key.into(), value);
+        };
+        let default = super::read_bios(&game, &dir).unwrap();
+        let staged = dir.join(super::BIOS_FILE);
+        assert!(!staged.exists());
+        let pin = |b: &[u8]| relift_stage::hex(&relift_stage::sha256(b)).to_uppercase();
+        set(&mut game, "bios_sha256", pin(&default).into());
+        assert_eq!(super::read_bios(&game, &dir).unwrap(), default);
+        let source = dir.join("first.bin");
+        let first = [0x55; 1024];
+        set(&mut game, "bios", source.display().to_string().into());
+        relift_cache::write_if_changed(&source, &first).unwrap();
+        assert!(super::read_bios(&game, &dir).is_err());
+        assert!(!staged.exists());
+        game["bios_sha256"] = pin(&first).into();
+        let full = super::read_bios(&game, &dir).unwrap();
+        assert_eq!(full[..1024], first);
+        assert_eq!(full[1024..], [0xFF; 1024]);
+        std::fs::remove_file(&source).unwrap();
+        assert_eq!(super::read_bios(&game, &dir).unwrap(), full);
+        game.as_table_mut().unwrap().remove("bios");
+        assert!(super::read_bios(&game, &dir).is_err());
+        game["bios_sha256"] = false.into();
+        assert!(super::read_bios(&game, &dir).is_err());
+        game.as_table_mut().unwrap().remove("bios_sha256");
+        assert_eq!(super::read_bios(&game, &dir).unwrap(), default);
+        assert_eq!(std::fs::read(staged).unwrap(), first);
+        for value in [toml::Value::from(false), toml::Value::from("")] {
+            set(&mut game, "bios", value);
+            assert!(super::read_bios(&game, &dir).is_err());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_chf_file_with_the_cartridge_mark_is_an_input() {
         let dir = std::env::temp_dir().join(format!("relift-chf-{}", std::process::id()));
