@@ -908,6 +908,15 @@ Every runtime stop that exits with status 70 now writes a stop report. The [stop
 - Read first: the desktop GX renderer's feedback and bounding-box handling, then the PS4 adapter tests and `runtime/hosts/ps4/build.sh`.
 - Verify: package a lifted synthetic DOL and run it on the console. Compare pixel-engine counters and bounding boxes, a known frame, pad input and audio with the desktop result. Keep the synthetic cross-link check.
 
+### Browser hosts: a waking core may lose its CPU (check first)
+
+- Current: on Linux, Android and Windows, when the process may run on enough whole cores, each emulated core's guest threads run on host CPUs of their own (`rl_place_guest_core` in `runtime/core/place.c`); on macOS and iOS the thread that holds an emulated core runs in the user-interactive QoS class. Both make it less likely that a guest thread loses its CPU to a thread of another core it just woke; neither is a guarantee: the host can still preempt it. A WASI build of the Linux guest runs on one host thread (`runtime/guests/linux/hostsched_wasi.c`); threads of the `.wasm` guest are pthreads, which a browser runs as Web Workers.
+- Missing: the browser host has no explicit thread affinity or QoS control for guest threads. Where guest threads of several emulated cores run as Web Workers, the browser and the OS decide when each runs, and a waking thread can lose its CPU to the thread it woke for milliseconds.
+- Why: on an unpinned, loaded Linux host, a guest thread was measured losing its CPU for milliseconds right after it woke another core's thread, and one Switch program's job queue then freed an item before the waker read it again. A host that lets that happen often turns a rare race in guest code into a frequent one.
+- Where: `runtime/host/wasm`, `runtime/core/place.c`, `runtime/guests/switch/ksched.c`.
+- Read first: the stall measure `a_wake_to_another_core_measures_the_wakers_host_stalls` in `runtime/guests/switch/tests/test_sched.c`, and how the scheduler wakes a core's host thread when it releases `hos.lock`.
+- Verify: run that measure in a browser build of a multi-core guest under a stated CPU load and report the waker stalls (the count over 0.5 ms and the longest). Check correctness with a test that injects a delay into the waker right after the wake.
+
 ### Library mode: load tests, settings and resources (medium per target)
 
 - Missing: Native client execution checks for the macOS dynamic library and Windows DLL, and an explicit contract for settings and resources when a library is loaded by another program. Linux ELF and WASI C emission are separate existing paths.
