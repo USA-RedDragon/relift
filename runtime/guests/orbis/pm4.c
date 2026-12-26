@@ -1,0 +1,251 @@
+/**
+ * @file pm4.c
+ * @brief The shared PM4 front end (pm4.h): the packet walk, the register
+ * file, indirect buffers and the handlers of the packets every profile has.
+ *
+ * Header layout (type 3): bits 31:30 the type, 29:16 the body length less
+ * one, 15:8 the opcode, 1 the shader type (compute), 0 the predicate. A
+ * type 2 packet is one filler dword. INDIRECT_BUFFER's body is the
+ * buffer's address (dword aligned, high 16 bits in the second dword) and a
+ * control word whose bits 19:0 are its length in dwords and bit 20 the
+ * chain bit: a chained buffer replaces the rest of the current one, so the
+ * walk jumps to it in place (no recursion, no depth) and counts the hops.
+ */
+#include "pm4.h"
+
+#include "orbis.h"
+
+#include <inttypes.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum { IB_SIZE_MASK = 0xFFFFF, IB_CHAIN = 1u << 20, TYPE_SHIFT = 30, COUNT_SHIFT = 16, COUNT_MASK = 0x3FFF };
+
+bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...)
+{
+    if (p->error[0])
+        return false;
+    char text[400];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(text, sizeof text, fmt, ap);
+    va_end(ap);
+    snprintf(p->error, sizeof p->error, "%s at %#" PRIx64 " (profile %s)", text, k ? k->addr : 0, p->profile->name);
+    return false;
+}
+
+rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb)
+{
+    rl_orbis_pm4 *p = calloc(1, sizeof *p);
+    if (!p)
+        return NULL;
+    p->profile = profile;
+    p->cb = cb;
+    p->read = rl_orbis_read;
+    for (unsigned s = 0; s < RL_PM4_SPACES; s++) {
+        if (!profile->ranges[s].count)
+            continue;
+        p->regs[s] = calloc(profile->ranges[s].count, sizeof(uint32_t));
+        if (!p->regs[s]) {
+            rl_orbis_pm4_free(p);
+            return NULL;
+        }
+    }
+    return p;
+}
+
+void rl_orbis_pm4_free(rl_orbis_pm4 *p)
+{
+    if (!p)
+        return;
+    for (unsigned s = 0; s < RL_PM4_SPACES; s++)
+        free(p->regs[s]);
+    free(p);
+}
+
+uint32_t rl_orbis_pm4_reg(const rl_orbis_pm4 *p, uint32_t reg)
+{
+    for (unsigned s = 0; s < RL_PM4_SPACES; s++) {
+        rl_orbis_pm4_range r = p->profile->ranges[s];
+        if (r.count && reg >= r.first && reg - r.first < r.count)
+            return p->regs[s][reg - r.first];
+    }
+    return 0;
+}
+
+bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const uint32_t *v, uint32_t n)
+{
+    rl_orbis_pm4_range r = p->profile->ranges[s];
+    if (!r.count || reg < r.first || reg - r.first >= r.count || n > r.count - (reg - r.first))
+        return false;
+    memcpy(p->regs[s] + (reg - r.first), v, (size_t)n * 4);
+    return true;
+}
+
+bool rl_orbis_pm4_nop(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    (void)p;
+    (void)k;
+    return true;
+}
+
+bool rl_orbis_pm4_set_base(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 3 || k->body[0] >= RL_ORBIS_PM4_BASES)
+        return rl_orbis_pm4_fail(p, k, "SET_BASE with %" PRIu32 " dwords and base index %" PRIu32, k->count, k->count ? k->body[0] : 0);
+    p->base[k->body[0]] = ((uint64_t)(k->body[2] & 0xFFFF) << 32) | (k->body[1] & ~3u);
+    return true;
+}
+
+static const char *const g_space[RL_PM4_SPACES] = { "config", "SH", "context", "uconfig" };
+
+static bool set_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, rl_orbis_pm4_space s)
+{
+    if (k->count < 2)
+        return rl_orbis_pm4_fail(p, k, "SET_%s_REG with no value", g_space[s]);
+    uint32_t reg = p->profile->ranges[s].first + (k->body[0] & 0xFFFF);
+    if (!rl_orbis_pm4_set(p, s, reg, k->body + 1, k->count - 1)) {
+        const char *name = p->profile->reg_name ? p->profile->reg_name(reg) : NULL;
+        return rl_orbis_pm4_fail(p, k, "SET_%s_REG of %" PRIu32 " registers from %#" PRIx32 " (%s) leaves the %s range", g_space[s], k->count - 1,
+                                 reg * 4, name ? name : "unnamed", g_space[s]);
+    }
+    return true;
+}
+
+bool rl_orbis_pm4_set_config_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k) { return set_reg(p, k, RL_PM4_CONFIG); }
+bool rl_orbis_pm4_set_sh_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k) { return set_reg(p, k, RL_PM4_SH); }
+bool rl_orbis_pm4_set_context_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k) { return set_reg(p, k, RL_PM4_CONTEXT); }
+bool rl_orbis_pm4_set_uconfig_reg(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k) { return set_reg(p, k, RL_PM4_UCONFIG); }
+
+static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
+
+bool rl_orbis_pm4_indirect_buffer(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 3)
+        return rl_orbis_pm4_fail(p, k, "INDIRECT_BUFFER with %" PRIu32 " dwords", k->count);
+    uint64_t at = ((uint64_t)(k->body[1] & 0xFFFF) << 32) | (k->body[0] & ~3u);
+    if (p->depth >= RL_ORBIS_PM4_IB_DEPTH)
+        return rl_orbis_pm4_fail(p, k, "INDIRECT_BUFFER to %#" PRIx64 " nests deeper than %u levels", at, RL_ORBIS_PM4_IB_DEPTH);
+    p->depth++;
+    bool ok = walk(p, at, k->body[2] & IB_SIZE_MASK);
+    p->depth--;
+    return ok;
+}
+
+static bool draw(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    if (!p->cb.draw)
+        return rl_orbis_pm4_fail(p, k, "draw opcode %#" PRIx32 " with no draw callback", k->opcode);
+    if (!p->cb.draw(p->cb.user, p, d))
+        return rl_orbis_pm4_fail(p, k, "the draw of opcode %#" PRIx32 " failed", k->opcode);
+    return true;
+}
+
+bool rl_orbis_pm4_draw_index_auto(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 2)
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_AUTO with %" PRIu32 " dwords", k->count);
+    rl_orbis_pm4_draw d = { .addr = k->addr, .opcode = k->opcode, .count = k->body[0], .initiator = k->body[1] };
+    return draw(p, k, &d);
+}
+
+bool rl_orbis_pm4_draw_index_2(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 5)
+        return rl_orbis_pm4_fail(p, k, "DRAW_INDEX_2 with %" PRIu32 " dwords", k->count);
+    rl_orbis_pm4_draw d = {
+        .addr = k->addr,
+        .opcode = k->opcode,
+        .index_max = k->body[0],
+        .index_addr = ((uint64_t)(k->body[2] & 0xFFFF) << 32) | k->body[1],
+        .count = k->body[3],
+        .initiator = k->body[4],
+    };
+    return draw(p, k, &d);
+}
+
+static bool dispatch(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_dispatch *d)
+{
+    if (!p->cb.dispatch)
+        return rl_orbis_pm4_fail(p, k, "dispatch opcode %#" PRIx32 " with no dispatch callback", k->opcode);
+    if (!p->cb.dispatch(p->cb.user, p, d))
+        return rl_orbis_pm4_fail(p, k, "the dispatch of opcode %#" PRIx32 " failed", k->opcode);
+    return true;
+}
+
+bool rl_orbis_pm4_dispatch_direct(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 4)
+        return rl_orbis_pm4_fail(p, k, "DISPATCH_DIRECT with %" PRIu32 " dwords", k->count);
+    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, k->body[0], k->body[1], k->body[2], k->body[3] };
+    return dispatch(p, k, &d);
+}
+
+bool rl_orbis_pm4_dispatch_indirect(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k)
+{
+    if (k->count < 2)
+        return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT with %" PRIu32 " dwords", k->count);
+    uint64_t at = p->base[1] + k->body[0];
+    uint32_t xyz[3];
+    if (!p->base[1] || !p->read(at, xyz, sizeof xyz))
+        return rl_orbis_pm4_fail(p, k, "DISPATCH_INDIRECT reads its group counts at %#" PRIx64 ", which is not mapped", at);
+    rl_orbis_pm4_dispatch d = { k->addr, k->opcode, xyz[0], xyz[1], xyz[2], k->body[1] };
+    return dispatch(p, k, &d);
+}
+
+static bool walk(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    uint64_t end = addr + dwords * 4;
+    while (addr < end) {
+        rl_orbis_pm4_packet k = { .addr = addr };
+        if (!p->read(addr, &k.header, 4))
+            return rl_orbis_pm4_fail(p, &k, "the command buffer is not mapped");
+        unsigned type = k.header >> TYPE_SHIFT;
+        if (type == 2) {
+            addr += 4;
+            continue;
+        }
+        if (type != 3)
+            return rl_orbis_pm4_fail(p, &k, "type %u packet %#" PRIx32 " (only types 2 and 3 are read)", type, k.header);
+        k.opcode = (k.header >> 8) & 0xFF;
+        k.count = ((k.header >> COUNT_SHIFT) & COUNT_MASK) + 1;
+        k.predicate = (k.header & 1) != 0;
+        k.compute = (k.header & 2) != 0;
+        if (addr + 4 + (uint64_t)k.count * 4 > end)
+            return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " with %" PRIu32 " dwords runs past the buffer's end", k.opcode, k.count);
+        if (!p->read(addr + 4, p->body, (size_t)k.count * 4))
+            return rl_orbis_pm4_fail(p, &k, "the body of opcode %#" PRIx32 " is not mapped", k.opcode);
+        k.body = p->body;
+        rl_orbis_pm4_handler *h = p->profile->handlers[k.opcode];
+        if (!h)
+            return rl_orbis_pm4_fail(p, &k, "opcode %#" PRIx32 " in profile %s", k.opcode, p->profile->name);
+        p->packets++;
+        if (k.opcode == RL_PM4_INDIRECT_BUFFER && h == rl_orbis_pm4_indirect_buffer && k.count >= 3 && (k.body[2] & IB_CHAIN)) {
+            if (++p->hops > RL_ORBIS_PM4_CHAIN_HOPS)
+                return rl_orbis_pm4_fail(p, &k, "INDIRECT_BUFFER chains more than %u times in one submit", RL_ORBIS_PM4_CHAIN_HOPS);
+            addr = ((uint64_t)(k.body[1] & 0xFFFF) << 32) | (k.body[0] & ~3u);
+            end = addr + (uint64_t)(k.body[2] & IB_SIZE_MASK) * 4;
+            continue;
+        }
+        if (!h(p, &k))
+            return false;
+        addr += 4 + (uint64_t)k.count * 4;
+    }
+    return true;
+}
+
+bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    p->error[0] = 0;
+    p->depth = 0;
+    p->hops = 0;
+    return walk(p, addr, dwords);
+}
+
+void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords)
+{
+    if (!rl_orbis_pm4_run(p, addr, dwords))
+        rl_orbis_stop("orbis-pm4", "%s", p->error);
+}

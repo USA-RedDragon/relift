@@ -1,0 +1,220 @@
+/**
+ * @file test_pm4.c
+ * @brief The PM4 front end on synthetic command streams the tests assemble
+ * from the packet values of pm4.h: register writes into each space of both
+ * profiles, indirect buffers and their nesting limit, the failures that
+ * name an unknown opcode, a type 0 packet and an out-of-range register, and
+ * the draw and dispatch callbacks with the register file at the packet.
+ * Guest memory is a host buffer behind the front end's read hook.
+ */
+#include "pm4.h"
+#include "runner.h"
+
+#include <string.h>
+
+enum { BASE = 0x10000, WORDS = 0x1000 };
+
+static uint32_t g_mem[WORDS];
+
+static bool read_mem(uint64_t addr, void *dst, size_t n)
+{
+    if (addr < BASE || addr - BASE > sizeof g_mem || n > sizeof g_mem - (addr - BASE))
+        return false;
+    memcpy(dst, (const uint8_t *)g_mem + (addr - BASE), n);
+    return true;
+}
+
+static uint32_t hdr(uint32_t opcode, uint32_t body)
+{
+    return (3u << 30) | ((body - 1) << 16) | (opcode << 8);
+}
+
+typedef struct seen {
+    unsigned draws, dispatches;
+    rl_orbis_pm4_draw draw;
+    rl_orbis_pm4_dispatch dispatch;
+    uint32_t sh_at_draw, ctx_at_draw;
+} seen;
+
+static bool on_draw(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d)
+{
+    seen *s = user;
+    s->draws++;
+    s->draw = *d;
+    s->sh_at_draw = rl_orbis_pm4_reg(p, 0x2C0C);
+    s->ctx_at_draw = rl_orbis_pm4_reg(p, 0xA0A0);
+    return true;
+}
+
+static bool on_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d)
+{
+    (void)p;
+    seen *s = user;
+    s->dispatches++;
+    s->dispatch = *d;
+    return true;
+}
+
+static rl_orbis_pm4 *make(const rl_orbis_pm4_profile *prof, seen *s)
+{
+    rl_orbis_pm4 *p = rl_orbis_pm4_new(prof, (rl_orbis_pm4_callbacks){ s, on_draw, on_dispatch });
+    if (p)
+        p->read = read_mem;
+    return p;
+}
+
+TEST(pm4_set_reg_packets_write_each_space_of_both_profiles)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    uint32_t w[] = {
+        hdr(RL_PM4_SET_SH_REG, 3), 0x0C, 0x11, 0x22,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0xA0, 0x33,
+        hdr(RL_PM4_SET_UCONFIG_REG, 2), 0x240, 0x44,
+        0x80000000u,
+        hdr(RL_PM4_NOP, 2), 0xdead, 0xbeef,
+    };
+    memcpy(g_mem, w, sizeof w);
+    const rl_orbis_pm4_profile *profs[] = { &rl_orbis_pm4_gfx7, &rl_orbis_pm4_gfx10 };
+    for (unsigned i = 0; i < 2; i++) {
+        seen s = { 0 };
+        rl_orbis_pm4 *p = make(profs[i], &s);
+        CHECK(p != NULL);
+        CHECK(rl_orbis_pm4_run(p, BASE, sizeof w / 4));
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0C), 0x11);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0D), 0x22);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xA0A0), 0x33);
+        CHECK_EQ(rl_orbis_pm4_reg(p, 0xC240), 0x44);
+        CHECK_EQ(p->packets, 4);
+        rl_orbis_pm4_free(p);
+    }
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx7, &s);
+    uint32_t c[] = { hdr(RL_PM4_SET_CONFIG_REG, 2), 0x10, 0x55 };
+    memcpy(g_mem, c, sizeof c);
+    CHECK(rl_orbis_pm4_run(p, BASE, 3));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0x2010), 0x55);
+    rl_orbis_pm4_free(p);
+    p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 3));
+    CHECK(strstr(p->error, "opcode 0x68 in profile gfx10.3") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_a_register_write_outside_its_range_fails_naming_it)
+{
+    uint32_t w[] = { hdr(RL_PM4_SET_SH_REG, 3), 0x3FF, 1, 2 };
+    memcpy(g_mem, w, sizeof w);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "SET_SH_REG of 2 registers from 0xbffc") != NULL);
+    CHECK(strstr(p->error, "at 0x10000") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_unknown_opcodes_and_type_0_packets_fail_at_their_address)
+{
+    uint32_t w[] = { hdr(RL_PM4_NOP, 1), 0, hdr(0x47, 1), 0 };
+    memcpy(g_mem, w, sizeof w);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "opcode 0x47 in profile gfx10.3 at 0x10008") != NULL);
+    g_mem[0] = 0x00001234u;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 1));
+    CHECK(strstr(p->error, "type 0 packet") != NULL);
+    g_mem[0] = hdr(RL_PM4_NOP, 8);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "past the buffer's end") != NULL);
+    CHECK(!rl_orbis_pm4_run(p, 0x9000, 1));
+    CHECK(strstr(p->error, "not mapped") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_indirect_buffers_run_chain_and_stop_past_two_levels)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    uint64_t ib1 = BASE + 0x100, ib2 = BASE + 0x200, ib3 = BASE + 0x300;
+    uint32_t ring[] = { hdr(RL_PM4_INDIRECT_BUFFER, 3), (uint32_t)ib1, 0, 7 };
+    uint32_t one[] = { hdr(RL_PM4_SET_SH_REG, 2), 0x0C, 1, hdr(RL_PM4_INDIRECT_BUFFER, 3), (uint32_t)ib2, 0, 3 };
+    uint32_t two[] = { hdr(RL_PM4_SET_SH_REG, 2), 0x0D, 2 };
+    memcpy(g_mem, ring, sizeof ring);
+    memcpy(g_mem + 0x40, one, sizeof one);
+    memcpy(g_mem + 0x80, two, sizeof two);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx7, &s);
+    CHECK(rl_orbis_pm4_run(p, BASE, 4));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0C), 1);
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0D), 2);
+    uint32_t deep[] = { hdr(RL_PM4_INDIRECT_BUFFER, 3), (uint32_t)ib3, 0, 4 };
+    memcpy(g_mem + 0x80, deep, sizeof deep);
+    g_mem[0x46] = 4;
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "nests deeper than 2 levels at 0x10200") != NULL);
+    uint32_t chained[] = { hdr(RL_PM4_INDIRECT_BUFFER, 3), (uint32_t)ib2, 0, 3u | (1u << 20), hdr(0x47, 1), 0 };
+    uint32_t tail[] = { hdr(RL_PM4_SET_SH_REG, 2), 0x0E, 3 };
+    memcpy(g_mem, chained, sizeof chained);
+    memcpy(g_mem + 0x80, tail, sizeof tail);
+    CHECK(rl_orbis_pm4_run(p, BASE, 6));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0E), 3);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_chained_buffers_jump_in_place_and_a_self_chain_stops)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    enum { SEGMENTS = 1000 };
+    for (uint32_t i = 0; i < SEGMENTS; i++) {
+        uint32_t *w = g_mem + i * 4;
+        w[0] = hdr(RL_PM4_INDIRECT_BUFFER, 3);
+        w[1] = (uint32_t)(BASE + (i + 1) * 16);
+        w[2] = 0;
+        w[3] = (i + 1 < SEGMENTS ? 4u : 3u) | (1u << 20);
+    }
+    uint32_t tail[] = { hdr(RL_PM4_SET_SH_REG, 2), 0x0C, 0x77 };
+    memcpy(g_mem + SEGMENTS * 4, tail, sizeof tail);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(rl_orbis_pm4_run(p, BASE, 4));
+    CHECK_EQ(rl_orbis_pm4_reg(p, 0x2C0C), 0x77);
+    CHECK_EQ(p->hops, SEGMENTS);
+    uint32_t self[] = { hdr(RL_PM4_INDIRECT_BUFFER, 3), BASE, 0, 4u | (1u << 20) };
+    memcpy(g_mem, self, sizeof self);
+    CHECK(!rl_orbis_pm4_run(p, BASE, 4));
+    CHECK(strstr(p->error, "chains more than 65536 times in one submit at 0x10000") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
+TEST(pm4_draws_and_dispatches_reach_the_callbacks_with_the_registers)
+{
+    memset(g_mem, 0, sizeof g_mem);
+    uint64_t args = BASE + 0x800;
+    uint32_t w[] = {
+        hdr(RL_PM4_SET_SH_REG, 2), 0x0C, 0x1234,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0xA0, 0x5678,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 36, 2,
+        hdr(RL_PM4_DRAW_INDEX_2, 5), 100, (uint32_t)(BASE + 0x400), 0, 30, 0,
+        hdr(RL_PM4_DISPATCH_DIRECT, 4), 8, 4, 2, 1,
+        hdr(RL_PM4_SET_BASE, 3), 1, (uint32_t)args, 0,
+        hdr(RL_PM4_DISPATCH_INDIRECT, 2), 4, 1,
+    };
+    memcpy(g_mem, w, sizeof w);
+    uint32_t xyz[] = { 0, 3, 5, 7 };
+    memcpy(g_mem + 0x200, xyz, sizeof xyz);
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof w / 4));
+    CHECK_EQ(s.draws, 2);
+    CHECK_EQ(s.draw.opcode, RL_PM4_DRAW_INDEX_2);
+    CHECK_EQ(s.draw.count, 30);
+    CHECK_EQ(s.draw.index_max, 100);
+    CHECK_EQ(s.draw.index_addr, BASE + 0x400);
+    CHECK_EQ(s.sh_at_draw, 0x1234);
+    CHECK_EQ(s.ctx_at_draw, 0x5678);
+    CHECK_EQ(s.dispatches, 2);
+    CHECK_EQ(s.dispatch.x, 3);
+    CHECK_EQ(s.dispatch.y, 5);
+    CHECK_EQ(s.dispatch.z, 7);
+    CHECK_EQ(s.dispatch.opcode, RL_PM4_DISPATCH_INDIRECT);
+    rl_orbis_pm4_free(p);
+}

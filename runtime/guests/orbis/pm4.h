@@ -1,0 +1,170 @@
+/**
+ * @file pm4.h
+ * @brief The PM4 command processor front end shared by the PS4 and PS5
+ * profiles of the orbis guest: it walks a command buffer in guest memory,
+ * keeps the register file the SET_*_REG packets write, follows indirect
+ * buffers, and hands draws and dispatches to callbacks with that register
+ * file. A profile (rl_orbis_pm4_profile) names the register ranges of its
+ * GPU generation and the handler of every type-3 opcode; the shared
+ * handlers here serve the packets every generation has, and a profile
+ * overrides or adds its own (pm4_gfx7.c for the PS4, pm4_gfx10.c for the
+ * PS5). Packet values follow AMD's PM4 definitions as Mesa's MIT-licensed
+ * sid.h spells them (facts only).
+ *
+ * A packet the profile does not handle, a type 0 or type 1 packet, a
+ * register write outside the profile's ranges, a read outside mapped guest
+ * memory and indirect buffers nested past RL_ORBIS_PM4_IB_DEPTH fail the
+ * walk with a message naming the packet's guest address;
+ * rl_orbis_pm4_submit turns that into the "orbis-pm4" stop. Nothing is
+ * skipped.
+ */
+#ifndef RELIFT_ORBIS_PM4_H
+#define RELIFT_ORBIS_PM4_H
+
+#include "core.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief Type-3 opcodes the shared handlers serve. */
+enum {
+    RL_PM4_NOP = 0x10,
+    RL_PM4_SET_BASE = 0x11,
+    RL_PM4_DISPATCH_DIRECT = 0x15,
+    RL_PM4_DISPATCH_INDIRECT = 0x16,
+    RL_PM4_DRAW_INDEX_2 = 0x27,
+    RL_PM4_DRAW_INDEX_AUTO = 0x2D,
+    RL_PM4_INDIRECT_BUFFER = 0x3F,
+    RL_PM4_SET_CONFIG_REG = 0x68,
+    RL_PM4_SET_CONTEXT_REG = 0x69,
+    RL_PM4_SET_SH_REG = 0x76,
+    RL_PM4_SET_UCONFIG_REG = 0x79,
+};
+
+/** @brief The register spaces a SET_*_REG packet writes. */
+typedef enum rl_orbis_pm4_space {
+    RL_PM4_CONFIG,
+    RL_PM4_SH,
+    RL_PM4_CONTEXT,
+    RL_PM4_UCONFIG,
+    RL_PM4_SPACES,
+} rl_orbis_pm4_space;
+
+/** @brief How deep indirect buffers nest: the ring calls IB1, IB1 calls IB2. */
+#define RL_ORBIS_PM4_IB_DEPTH 2u
+/** @brief The most chained INDIRECT_BUFFER hops one submit follows. */
+#define RL_ORBIS_PM4_CHAIN_HOPS (1u << 16)
+/** @brief The most dwords one packet holds: the header and a 14-bit count plus one. */
+#define RL_ORBIS_PM4_MAX_BODY 0x4000u
+/** @brief Bases SET_BASE sets. */
+#define RL_ORBIS_PM4_BASES 4u
+
+/** @brief One register range in dwords: register byte offset / 4 from first, count registers. */
+typedef struct rl_orbis_pm4_range {
+    uint32_t first, count;
+} rl_orbis_pm4_range;
+
+/** @brief One type-3 packet as a handler sees it. */
+typedef struct rl_orbis_pm4_packet {
+    /** @brief Guest address of the header. */
+    uint64_t addr;
+    /** @brief The header, its opcode, its body length in dwords, and its predicate and shader-type bits. */
+    uint32_t header, opcode, count;
+    bool predicate, compute;
+    /** @brief The body, count dwords; valid until the handler starts a nested walk (the buffer is shared). */
+    const uint32_t *body;
+} rl_orbis_pm4_packet;
+
+/** @brief A draw as the callbacks see it. */
+typedef struct rl_orbis_pm4_draw {
+    /** @brief The packet's guest address and opcode. */
+    uint64_t addr;
+    uint32_t opcode;
+    /** @brief Indices to draw; for DRAW_INDEX_2 also the index buffer's guest address and its size in indices. */
+    uint32_t count;
+    uint64_t index_addr;
+    uint32_t index_max;
+    /** @brief VGT_DRAW_INITIATOR as the packet gives it. */
+    uint32_t initiator;
+} rl_orbis_pm4_draw;
+
+/** @brief A compute dispatch as the callbacks see it. */
+typedef struct rl_orbis_pm4_dispatch {
+    uint64_t addr;
+    uint32_t opcode;
+    /** @brief Thread groups in x, y and z (read from guest memory for DISPATCH_INDIRECT). */
+    uint32_t x, y, z;
+    /** @brief COMPUTE_DISPATCH_INITIATOR as the packet gives it. */
+    uint32_t initiator;
+} rl_orbis_pm4_dispatch;
+
+typedef struct rl_orbis_pm4 rl_orbis_pm4;
+
+/** @brief A type-3 handler: false after it set the walk's error (rl_orbis_pm4_fail). */
+typedef bool rl_orbis_pm4_handler(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k);
+
+/** @brief A GPU generation's packets and registers. */
+typedef struct rl_orbis_pm4_profile {
+    /** @brief Its name in reports (gfx7, gfx10.3). */
+    const char *name;
+    /** @brief The register range of each space; count 0 for a space the generation has no packet for. */
+    rl_orbis_pm4_range ranges[RL_PM4_SPACES];
+    /** @brief The handler of each type-3 opcode; NULL fails the walk naming the opcode. */
+    rl_orbis_pm4_handler *handlers[256];
+    /** @brief The name of a register by dword offset, NULL when unknown; optional (reports only). */
+    const char *(*reg_name)(uint32_t reg);
+} rl_orbis_pm4_profile;
+
+/** @brief Where draws and dispatches go; the state passed is the register file at the packet. */
+typedef struct rl_orbis_pm4_callbacks {
+    void *user;
+    bool (*draw)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_draw *d);
+    bool (*dispatch)(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_dispatch *d);
+} rl_orbis_pm4_callbacks;
+
+/** @brief One command processor: the profile, its register file and the walk's state. */
+struct rl_orbis_pm4 {
+    const rl_orbis_pm4_profile *profile;
+    rl_orbis_pm4_callbacks cb;
+    /** @brief Reads guest memory, false when any byte is not mapped (rl_orbis_read by default). */
+    bool (*read)(uint64_t addr, void *dst, size_t n);
+    /** @brief The register file, one array per space, profile->ranges[s].count words each. */
+    uint32_t *regs[RL_PM4_SPACES];
+    /** @brief The guest addresses SET_BASE set. */
+    uint64_t base[RL_ORBIS_PM4_BASES];
+    /** @brief The indirect buffer depth of the walk and the chain hops of the submit. */
+    unsigned depth, hops;
+    /** @brief Packets the walk handled. */
+    uint64_t packets;
+    /** @brief The first failure's text, empty when none. */
+    char error[512];
+    /** @brief One packet body. */
+    uint32_t body[RL_ORBIS_PM4_MAX_BODY];
+};
+
+/** @brief The PS4 (Liverpool, gfx7) and PS5 (gfx10.3) profiles. */
+extern const rl_orbis_pm4_profile rl_orbis_pm4_gfx7, rl_orbis_pm4_gfx10;
+
+/** @brief A command processor for profile, with its register file zeroed; NULL when out of memory. */
+rl_orbis_pm4 *rl_orbis_pm4_new(const rl_orbis_pm4_profile *profile, rl_orbis_pm4_callbacks cb);
+/** @brief Frees it. */
+void rl_orbis_pm4_free(rl_orbis_pm4 *p);
+/** @brief Walks dwords command words at addr; false with p->error set on the first failure. */
+bool rl_orbis_pm4_run(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
+/** @brief Walks a submitted buffer, stopping the process with the "orbis-pm4" report on failure. */
+void rl_orbis_pm4_submit(rl_orbis_pm4 *p, uint64_t addr, uint64_t dwords);
+/** @brief Records the walk's failure at the packet k and gives false. */
+bool rl_orbis_pm4_fail(rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const char *fmt, ...) RL_PRINTF(3, 4);
+
+/** @brief The register at dword offset reg (byte offset / 4) in any space, 0 outside the profile's ranges. */
+uint32_t rl_orbis_pm4_reg(const rl_orbis_pm4 *p, uint32_t reg);
+/** @brief Writes n registers from reg in space s; false outside the space's range. */
+bool rl_orbis_pm4_set(rl_orbis_pm4 *p, rl_orbis_pm4_space s, uint32_t reg, const uint32_t *v, uint32_t n);
+
+/** @brief The shared handlers a profile lists. */
+rl_orbis_pm4_handler rl_orbis_pm4_nop, rl_orbis_pm4_set_base, rl_orbis_pm4_set_config_reg, rl_orbis_pm4_set_sh_reg,
+    rl_orbis_pm4_set_context_reg, rl_orbis_pm4_set_uconfig_reg, rl_orbis_pm4_indirect_buffer, rl_orbis_pm4_draw_index_auto,
+    rl_orbis_pm4_draw_index_2, rl_orbis_pm4_dispatch_direct, rl_orbis_pm4_dispatch_indirect;
+
+#endif
