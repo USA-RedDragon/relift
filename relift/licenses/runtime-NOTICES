@@ -3986,6 +3986,50 @@ LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
+===== MAME MC6845 CRT controller =====
+Group: Other game notices
+License: BSD 3-Clause
+Link: MAME mc6845 source | https://github.com/mamedev/mame/tree/a8572262e93dbc7125d34ba01ce05440044c5beb/src/devices/video
+Source in relift: runtime/chips/mc6845/NOTICE
+
+Provenance of the MC6845 CRT controller (runtime/chips/mc6845)
+
+mc6845.c is a C port of MAME's MC6845 family CRT controller, the HD6845S
+variant:
+  src/devices/video/mc6845.cpp
+  src/devices/video/mc6845.h
+from MAME (https://github.com/mamedev/mame) at commit
+a8572262e93dbc7125d34ba01ce05440044c5beb, copyright Wilbert Pol and
+Nigel Barnes, used under the BSD-3-Clause license below. MAME's timers become
+expiry times in the state, fired in order by a catch-up loop in the chip's own
+clock. The file keeps the BSD-3-Clause notice in its header.
+
+MAME license (BSD-3-Clause):
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its
+   contributors may be used to endorse or promote products derived from this
+   software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+
 ===== MAME BBC Micro video devices =====
 Group: Other game notices
 License: BSD 3-Clause
@@ -3999,11 +4043,7 @@ commit a8572262e93dbc7125d34ba01ce05440044c5beb, BSD-3-Clause license (text
 below). The code here is new C11 in relift's catch-up shape; each ported file
 keeps the BSD-3-Clause notice in its header.
 
-crtc6845.c  the HD6845S CRT controller: counters, sync, cursor, interlace,
-            light pen
-                                   src/devices/video/mc6845.cpp
-                                   (copyright holders: Wilbert Pol,
-                                   Nigel Barnes)
+The HD6845S CRT controller is runtime/chips/mc6845 (its own NOTICE).
 saa5050.c   the SAA5050 teletext generator: control codes, held graphics,
             mosaics, double height, character rounding
                                    src/devices/video/saa5050.cpp

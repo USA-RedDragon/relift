@@ -171,8 +171,11 @@
     "MAME 6522 VIA": {
       "runtime/chips/via6522/NOTICE": "d6770114a088ee9022f4b6d7241ccb81d3977a20195963cc52cfbd078ff95e16"
     },
+    "MAME MC6845 CRT controller": {
+      "runtime/chips/mc6845/NOTICE": "673cc45ab2c99e2c4e140b35d1a5a56886f5a2ef3068e593c60cfab28c4382f1"
+    },
     "MAME BBC Micro video devices": {
-      "runtime/guests/bbc/NOTICE": "ad56a5e18b734246fd0a8c51bc0179f187cd083826e1e719467a711949431c48"
+      "runtime/guests/bbc/NOTICE": "9618321e64b4d6812d7566b86102a8fa641deb2d35c498e7d3510afc2f4926a2"
     },
     "MAME NEC uPD765 floppy controllers": {
       "runtime/chips/upd765/NOTICE": "6ded08bfa08368ced5f44a91a24429892a58b095e157ad697c1364f52a15d1de"

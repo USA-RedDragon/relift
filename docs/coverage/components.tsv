@@ -326,6 +326,7 @@ runtime/chips/i8237	pc98	Hardware and registers
 runtime/chips/i8253	pc98	Hardware and registers	
 runtime/chips/i8255	pc98	Hardware and registers	
 runtime/chips/i8259	pc98	Hardware and registers	
+runtime/chips/mc6845	-		MC6845 CRT controller (HD6845S variant) shared chip: the BBC spec table measures the machine layer, no area counts the chip itself
 runtime/chips/gcr1541	-		Commodore 64H156 (1541 GCR gate array): no guest has a spec table that measures it yet
 runtime/chips/acia6850	-		MC6850 ACIA shared chip: no guest spec table measures it yet
 runtime/chips/mfp68901	-		MC68901 MFP shared chip: no guest spec table measures it yet

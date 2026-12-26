@@ -70,7 +70,7 @@
 
 #include <relift/sched.h>
 
-#include "crtc6845.h"
+#include "mc6845.h"
 #include "display.h"
 #include "slowbus.h"
 #include "via6522.h"
@@ -126,7 +126,7 @@ typedef struct rl_bbc_machine {
     /** @brief Where code runs now (rl_bbc_set_pc): it picks the shadow view. */
     uint16_t pc;
     rl_via6522 sys, user;
-    bbc_crtc crtc;
+    rl_mc6845 crtc;
     vidula ula;
     bbc_display disp;
     bbc_slowbus bus;

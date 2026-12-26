@@ -18,7 +18,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "crtc6845.h"
+#include "mc6845.h"
 #include "vidula.h"
 
 /** @brief Widest frame in pixels. */
@@ -52,7 +52,7 @@ uint32_t bbc_display_rgb(uint8_t colour);
  * ula the video ULA, c0 and c1 IC32 bits 4 and 5, ram_16k a 16 KiB machine.
  * mode is the 6845's R8; field its current field.
  */
-void bbc_display_line(bbc_display *d, vidula *ula, const uint8_t *ram, const bbc_crtc_line *line, uint8_t mode,
+void bbc_display_line(bbc_display *d, vidula *ula, const uint8_t *ram, const rl_mc6845_line *line, uint8_t mode,
                       unsigned field, bool c0, bool c1, bool ram_16k);
 /** @brief VSYNC rose: the frame is complete and goes to the hook. */
 void bbc_display_vsync(bbc_display *d);

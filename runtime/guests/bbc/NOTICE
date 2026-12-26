@@ -5,11 +5,7 @@ commit a8572262e93dbc7125d34ba01ce05440044c5beb, BSD-3-Clause license (text
 below). The code here is new C11 in relift's catch-up shape; each ported file
 keeps the BSD-3-Clause notice in its header.
 
-crtc6845.c  the HD6845S CRT controller: counters, sync, cursor, interlace,
-            light pen
-                                   src/devices/video/mc6845.cpp
-                                   (copyright holders: Wilbert Pol,
-                                   Nigel Barnes)
+The HD6845S CRT controller is runtime/chips/mc6845 (its own NOTICE).
 saa5050.c   the SAA5050 teletext generator: control codes, held graphics,
             mosaics, double height, character rounding
                                    src/devices/video/saa5050.cpp

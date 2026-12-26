@@ -120,7 +120,7 @@ static void on_latch(void *ctx, uint64_t time, uint8_t latch)
     m->latch = latch;
 }
 
-static void on_line(void *ctx, const bbc_crtc_line *line)
+static void on_line(void *ctx, const rl_mc6845_line *line)
 {
     rl_bbc_machine *m = ctx;
     bool shadow = m->cfg.model == RL_BBC_BPLUS ? m->vdusel : (m->cfg.model == RL_BBC_MASTER && (m->acccon & RL_BBC_ACC_D));
@@ -184,7 +184,8 @@ bool rl_bbc_power_on(rl_bbc_machine *m, const rl_bbc_config *cfg)
     m->user_pa_in = m->user_pb_in = 0xFFu;
     rl_via6522_reset(&m->sys);
     rl_via6522_reset(&m->user);
-    bbc_crtc_reset(&m->crtc);
+    rl_mc6845_reset(&m->crtc);
+    rl_mc6845_set_div(&m->crtc, 0, 2);
     vidula_reset(&m->ula);
     bind(m);
     bbc_slowbus_reset(&m->bus);
@@ -343,7 +344,7 @@ static void mem_write(rl_bbc_machine *m, uint16_t addr, uint8_t v)
 
 static void catch_devices(rl_bbc_machine *m, uint64_t at)
 {
-    bbc_crtc_catch_up(&m->crtc, at);
+    rl_mc6845_catch_up(&m->crtc, at);
     if (m->wd)
         rl_wd_run(m->wd, ns_of(at));
 }
@@ -404,7 +405,7 @@ static uint8_t sheila_read(rl_bbc_machine *m, uint16_t addr, uint64_t at)
     bool master = is_master(m);
     uint64_t t = at >> 1;
     if (off < 0x08u)
-        return (off & 1u) ? bbc_crtc_read_reg(&m->crtc, at) : bbc_crtc_read_status(&m->crtc, at);
+        return (off & 1u) ? rl_mc6845_read_reg(&m->crtc, at) : rl_mc6845_read_status(&m->crtc, at);
     if (off < 0x10u)
         return (off & 1u) ? 0x00u : 0x02u;
     if (off < 0x18u)
@@ -457,9 +458,9 @@ static void sheila_write(rl_bbc_machine *m, uint16_t addr, uint8_t v, uint64_t a
     uint64_t t = at >> 1;
     if (off < 0x08u) {
         if (off & 1u)
-            bbc_crtc_write_reg(&m->crtc, at, v);
+            rl_mc6845_write_reg(&m->crtc, at, v);
         else
-            bbc_crtc_write_addr(&m->crtc, at, v);
+            rl_mc6845_write_addr(&m->crtc, at, v);
     } else if (off < 0x10u) {
         if (!(off & 1u))
             m->acia_control = v;
@@ -478,7 +479,7 @@ static void sheila_write(rl_bbc_machine *m, uint16_t addr, uint8_t v, uint64_t a
                 vidula_write_palette(&m->ula, v);
             } else {
                 vidula_write_control(&m->ula, v);
-                bbc_crtc_set_div(&m->crtc, at, (uint8_t)vidula_char_div(&m->ula));
+                rl_mc6845_set_div(&m->crtc, at, (uint8_t)vidula_char_div(&m->ula));
             }
         } else if (off < 0x28u) {
             fdc_latch_write(m, v, at);
@@ -578,8 +579,8 @@ uint64_t rl_bbc_next_event(rl_bbc_machine *m, uint64_t cycle)
     v = rl_via6522_next_event(&m->user);
     if (v != RL_VIA6522_NEVER && v * 2 < next)
         next = v * 2;
-    v = bbc_crtc_next_event(&m->crtc);
-    if (v != BBC_CRTC_NEVER && v < next)
+    v = rl_mc6845_next_event(&m->crtc);
+    if (v != RL_MC6845_NEVER && v < next)
         next = v;
     if (m->wd) {
         uint64_t w = rl_wd_next_event(m->wd, ns_of(cycle));

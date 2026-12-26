@@ -1,6 +1,6 @@
 /**
- * @file crtc6845.c
- * @brief The HD6845S CRTC, ported from MAME src/devices/video/mc6845.cpp.
+ * @file mc6845.c
+ * @brief The MC6845 CRTC (HD6845S variant), ported from MAME src/devices/video/mc6845.cpp.
  *
  * MAME's timers become expiry times in the state, fired in time order by the
  * catch-up loop; the HD6845S variant's parameters are fixed (display start
@@ -34,30 +34,30 @@
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
-#include "crtc6845.h"
+#include "mc6845.h"
 
 #include <string.h>
 
-#define NEVER BBC_CRTC_NEVER
+#define NEVER RL_MC6845_NEVER
 #define SYNC_AND_VIDEO(s) (((s)->mode & 0x03) == 3)
 #define INTERLACE_ADJUST 2
 #define NONINTERLACE_ADJUST 1
 
-static unsigned raster_adjust(const bbc_crtc_state *s) { return SYNC_AND_VIDEO(s) ? INTERLACE_ADJUST : NONINTERLACE_ADJUST; }
+static unsigned raster_adjust(const rl_mc6845_state *s) { return SYNC_AND_VIDEO(s) ? INTERLACE_ADJUST : NONINTERLACE_ADJUST; }
 
-static unsigned de_skew(const bbc_crtc_state *s)
+static unsigned de_skew(const rl_mc6845_state *s)
 {
     unsigned k = (s->mode >> 4) & 3;
     return k == 3 ? 0 : k;
 }
 
-static int cursor_skew(const bbc_crtc_state *s)
+static int cursor_skew(const rl_mc6845_state *s)
 {
     unsigned k = (s->mode >> 6) & 3;
     return k == 3 ? -1 : (int)k;
 }
 
-static bool parameters_valid(const bbc_crtc_state *s)
+static bool parameters_valid(const rl_mc6845_state *s)
 {
     unsigned char_height = s->max_ras + NONINTERLACE_ADJUST;
     if (SYNC_AND_VIDEO(s))
@@ -71,7 +71,7 @@ static bool parameters_valid(const bbc_crtc_state *s)
     return s->vdisp * char_height <= vert_total;
 }
 
-static void set_de(bbc_crtc *c, uint64_t time, bool level)
+static void set_de(rl_mc6845 *c, uint64_t time, bool level)
 {
     if (c->s.de != level) {
         c->s.de = level;
@@ -80,7 +80,7 @@ static void set_de(bbc_crtc *c, uint64_t time, bool level)
     }
 }
 
-static void set_hsync(bbc_crtc *c, uint64_t time, bool level)
+static void set_hsync(rl_mc6845 *c, uint64_t time, bool level)
 {
     if (c->s.hsync != level) {
         c->s.hsync = level;
@@ -89,7 +89,7 @@ static void set_hsync(bbc_crtc *c, uint64_t time, bool level)
     }
 }
 
-static void set_vsync(bbc_crtc *c, uint64_t time, bool level)
+static void set_vsync(rl_mc6845 *c, uint64_t time, bool level)
 {
     if (c->s.vsync != level) {
         c->s.vsync = level;
@@ -98,7 +98,7 @@ static void set_vsync(bbc_crtc *c, uint64_t time, bool level)
     }
 }
 
-static void set_cur(bbc_crtc *c, uint64_t time, bool level)
+static void set_cur(rl_mc6845 *c, uint64_t time, bool level)
 {
     if (c->s.cur != level) {
         c->s.cur = level;
@@ -107,7 +107,7 @@ static void set_cur(bbc_crtc *c, uint64_t time, bool level)
     }
 }
 
-static bool match_line(bbc_crtc_state *s)
+static bool match_line(rl_mc6845_state *s)
 {
     if (s->line_counter == s->vdisp)
         s->line_enable_ff = false;
@@ -119,7 +119,7 @@ static bool match_line(bbc_crtc_state *s)
     return false;
 }
 
-static bool check_cursor_visible(const bbc_crtc_state *s, uint16_t ra, uint16_t line_addr)
+static bool check_cursor_visible(const rl_mc6845_state *s, uint16_t ra, uint16_t line_addr)
 {
     if (!s->cursor_state)
         return false;
@@ -132,14 +132,14 @@ static bool check_cursor_visible(const bbc_crtc_state *s, uint16_t ra, uint16_t 
     return ra >= cursor_start && ra <= s->cur_end;
 }
 
-static bool is_row_end(const bbc_crtc_state *s)
+static bool is_row_end(const rl_mc6845_state *s)
 {
     if (s->interlace_fields && SYNC_AND_VIDEO(s))
         return s->raster >= s->max_ras;
     return s->raster == s->max_ras + raster_adjust(s) - 1;
 }
 
-static void update_cursor_state(bbc_crtc_state *s)
+static void update_cursor_state(rl_mc6845_state *s)
 {
     uint8_t last = s->cursor_blink;
     s->cursor_blink = (uint8_t)(s->cursor_blink + 1);
@@ -157,9 +157,9 @@ static void update_cursor_state(bbc_crtc_state *s)
     }
 }
 
-static void line_tick(bbc_crtc *c)
+static void line_tick(rl_mc6845 *c)
 {
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_state *s = &c->s;
     uint64_t t = s->now;
     uint64_t div = s->div;
     bool new_vsync = s->vsync;
@@ -236,7 +236,7 @@ static void line_tick(bbc_crtc *c)
     }
 
     if (c->on_line) {
-        bbc_crtc_line line = {
+        rl_mc6845_line line = {
             .time = t,
             .ma = s->line_address,
             .ra = s->raster,
@@ -250,9 +250,9 @@ static void line_tick(bbc_crtc *c)
     }
 }
 
-static void maybe_start(bbc_crtc *c)
+static void maybe_start(rl_mc6845 *c)
 {
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_state *s = &c->s;
     if (!s->started && parameters_valid(s)) {
         s->started = true;
         s->line_start = s->now;
@@ -260,11 +260,11 @@ static void maybe_start(bbc_crtc *c)
     }
 }
 
-void bbc_crtc_reset(bbc_crtc *c)
+void rl_mc6845_reset(rl_mc6845 *c)
 {
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_state *s = &c->s;
     memset(s, 0, sizeof *s);
-    s->div = 2;
+    s->div = 1;
     s->htotal = 0xff;
     s->max_ras = 0x1f;
     s->vtotal = 0x7f;
@@ -278,9 +278,9 @@ void bbc_crtc_reset(bbc_crtc *c)
     s->hsync_on_expire = s->hsync_off_expire = s->lp_expire = NEVER;
 }
 
-uint64_t bbc_crtc_next_event(const bbc_crtc *c)
+uint64_t rl_mc6845_next_event(const rl_mc6845 *c)
 {
-    const bbc_crtc_state *s = &c->s;
+    const rl_mc6845_state *s = &c->s;
     uint64_t m = s->line_expire;
     const uint64_t e[] = { s->de_on_expire, s->de_off_expire, s->cur_on_expire, s->cur_off_expire,
                            s->hsync_on_expire, s->hsync_off_expire, s->lp_expire };
@@ -290,9 +290,9 @@ uint64_t bbc_crtc_next_event(const bbc_crtc *c)
     return m;
 }
 
-void bbc_crtc_catch_up(bbc_crtc *c, uint64_t until)
+void rl_mc6845_catch_up(rl_mc6845 *c, uint64_t until)
 {
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_state *s = &c->s;
     if (until < s->now)
         return;
     for (;;) {
@@ -338,10 +338,10 @@ void bbc_crtc_catch_up(bbc_crtc *c, uint64_t until)
     s->now = until;
 }
 
-void bbc_crtc_set_div(bbc_crtc *c, uint64_t time, uint8_t div)
+void rl_mc6845_set_div(rl_mc6845 *c, uint64_t time, uint8_t div)
 {
-    bbc_crtc_catch_up(c, time);
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_catch_up(c, time);
+    rl_mc6845_state *s = &c->s;
     if (div == s->div || div == 0)
         return;
     uint64_t chars = (s->now - s->line_start) / s->div;
@@ -357,16 +357,16 @@ void bbc_crtc_set_div(bbc_crtc *c, uint64_t time, uint8_t div)
     s->div = div;
 }
 
-void bbc_crtc_write_addr(bbc_crtc *c, uint64_t time, uint8_t data)
+void rl_mc6845_write_addr(rl_mc6845 *c, uint64_t time, uint8_t data)
 {
-    bbc_crtc_catch_up(c, time);
+    rl_mc6845_catch_up(c, time);
     c->s.addr = data & 0x1f;
 }
 
-void bbc_crtc_write_reg(bbc_crtc *c, uint64_t time, uint8_t data)
+void rl_mc6845_write_reg(rl_mc6845 *c, uint64_t time, uint8_t data)
 {
-    bbc_crtc_catch_up(c, time);
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_catch_up(c, time);
+    rl_mc6845_state *s = &c->s;
     switch (s->addr) {
     case 0x00: s->htotal = data; break;
     case 0x01: s->hdisp = data; break;
@@ -389,10 +389,10 @@ void bbc_crtc_write_reg(bbc_crtc *c, uint64_t time, uint8_t data)
     maybe_start(c);
 }
 
-uint8_t bbc_crtc_read_reg(bbc_crtc *c, uint64_t time)
+uint8_t rl_mc6845_read_reg(rl_mc6845 *c, uint64_t time)
 {
-    bbc_crtc_catch_up(c, time);
-    bbc_crtc_state *s = &c->s;
+    rl_mc6845_catch_up(c, time);
+    rl_mc6845_state *s = &c->s;
     switch (s->addr) {
     case 0x0c: return (uint8_t)(s->disp_start >> 8);
     case 0x0d: return (uint8_t)s->disp_start;
@@ -408,34 +408,34 @@ uint8_t bbc_crtc_read_reg(bbc_crtc *c, uint64_t time)
     }
 }
 
-uint8_t bbc_crtc_read_status(bbc_crtc *c, uint64_t time)
+uint8_t rl_mc6845_read_status(rl_mc6845 *c, uint64_t time)
 {
-    bbc_crtc_catch_up(c, time);
+    rl_mc6845_catch_up(c, time);
     return 0;
 }
 
-void bbc_crtc_lpen(bbc_crtc *c, uint64_t time, bool level)
+void rl_mc6845_lpen(rl_mc6845 *c, uint64_t time, bool level)
 {
-    bbc_crtc_catch_up(c, time);
+    rl_mc6845_catch_up(c, time);
     if (level)
         c->s.lp_expire = time + c->s.div;
 }
 
-uint16_t bbc_crtc_ma(bbc_crtc *c, uint64_t time)
+uint16_t rl_mc6845_ma(rl_mc6845 *c, uint64_t time)
 {
-    bbc_crtc_catch_up(c, time);
+    rl_mc6845_catch_up(c, time);
     uint64_t chars = c->s.started ? (c->s.now - c->s.line_start) / c->s.div : 0;
     return (uint16_t)((c->s.line_address + chars) & 0x3fff);
 }
 
-uint8_t bbc_crtc_ra(bbc_crtc *c, uint64_t time)
+uint8_t rl_mc6845_ra(rl_mc6845 *c, uint64_t time)
 {
-    bbc_crtc_catch_up(c, time);
+    rl_mc6845_catch_up(c, time);
     return c->s.raster;
 }
 
-unsigned bbc_crtc_frame_lines(const bbc_crtc *c)
+unsigned rl_mc6845_frame_lines(const rl_mc6845 *c)
 {
-    const bbc_crtc_state *s = &c->s;
+    const rl_mc6845_state *s = &c->s;
     return (s->vtotal + 1u) * (s->max_ras + 1u) + s->vadj;
 }

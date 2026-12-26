@@ -31,7 +31,7 @@ static void clear(bbc_display *d)
     d->width = 0;
 }
 
-void bbc_display_line(bbc_display *d, vidula *ula, const uint8_t *ram, const bbc_crtc_line *line, uint8_t mode,
+void bbc_display_line(bbc_display *d, vidula *ula, const uint8_t *ram, const rl_mc6845_line *line, uint8_t mode,
                       unsigned field, bool c0, bool c1, bool ram_16k)
 {
     bool weave = (mode & 3u) == 3u;
