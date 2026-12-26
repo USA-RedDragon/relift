@@ -69,11 +69,11 @@ static void ppu_write(uint16_t a, uint8_t v)
     settle();
 }
 
-TEST(only_mapper_0_is_registered_so_far)
+TEST(unregistered_mappers_are_refused)
 {
     CHECK(rl_nes_cart_supported(0));
-    CHECK(!rl_nes_cart_supported(1));
-    rl_nes_cart_desc d = {.mapper = 4, .prg_rom = prg, .prg_rom_size = 16384};
+    CHECK(!rl_nes_cart_supported(5));
+    rl_nes_cart_desc d = {.mapper = 5, .prg_rom = prg, .prg_rom_size = 16384};
     CHECK(rl_nes_cart_create(&d) == NULL);
     d.mapper = 0;
     d.prg_rom_size = 0;

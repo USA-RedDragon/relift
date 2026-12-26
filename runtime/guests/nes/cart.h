@@ -13,7 +13,9 @@
  *
  * Boards so far: mapper 0 (NROM: 16 or 32 KiB of PRG, CHR ROM or CHR RAM,
  * optional PRG RAM at 0x6000, fixed mirroring, four-screen with 4 KiB of
- * nametable RAM on the board).
+ * nametable RAM on the board);
+ * mappers 1 (MMC1 SxROM), 2, 94 and 180 (UxROM), 3 and 185 (CNROM), 4 (MMC3 TxROM,
+ * and the MMC6 with submapper 1) and 7 (AxROM), each in its board_*.c.
  */
 #ifndef RELIFT_NES_CART_H
 #define RELIFT_NES_CART_H
@@ -76,6 +78,10 @@ struct rl_nes_cart {
     uint8_t *chr_ram;
     /** @brief The four-screen board's 4 KiB of nametable RAM, or NULL. */
     uint8_t *vram4;
+    /** @brief The machine's picture unit, which a board with a clock reads for the time of its address bus events; NULL when none is attached. */
+    const rl_nes_ppu *ppu;
+    /** @brief The CPU cycle of the access in progress, set by the machine before every read_prg and write_prg, for boards that ignore writes on consecutive cycles. */
+    uint64_t cycle;
     void *mapper;
 };
 

@@ -1191,6 +1191,21 @@ cart.c    the cartridge interface and the NROM board, picked by iNES mapper
           number
                                    fc/cartridge/board/board.cpp, hvc-nrom.cpp
 
+board_uxrom.c UxROM, mappers 2, 94 and 180: the switched 16 KiB PRG bank and the fixed one
+                                   fc/cartridge/board/hvc-uxrom.cpp
+
+board_cnrom.c CNROM, mappers 3 and 185: the 8 KiB CHR bank with its bus conflict and the security-diode board
+                                   fc/cartridge/board/hvc-cnrom.cpp
+
+board_axrom.c AxROM, mapper 7: the 32 KiB PRG bank and single-screen page select
+                                   fc/cartridge/board/hvc-axrom.cpp
+
+board_sxrom.c SxROM, mapper 1 (MMC1B2 on SXROM): the serial shift register, ignored back-to-back writes, PRG and CHR modes, mirroring, PRG RAM enable and banking
+                                   fc/cartridge/board/hvc-sxrom.cpp
+
+board_txrom.c TxROM, mapper 4 (MMC3 on TLROM, MMC6 on HKROM with submapper 1): R0 to R7, PRG and CHR modes, mirroring, PRG RAM protect, the A12-filtered scanline IRQ
+                                   fc/cartridge/board/hvc-txrom.cpp
+
 machine.c the CPU address space: work RAM and register mirrors, the
           cartridge seeing every access, open bus and the cycle count; OAM
           and DMC DMA arbitration; the standard controllers

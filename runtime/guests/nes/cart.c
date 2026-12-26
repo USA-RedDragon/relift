@@ -22,6 +22,8 @@
  */
 #include "cart.h"
 
+#include "boards.h"
+
 #include <stdlib.h>
 #include <string.h>
 
@@ -106,6 +108,14 @@ typedef struct board_entry {
 
 static const board_entry boards[] = {
     {0, nrom_make},
+    {2, rl_nes_board_uxrom_make},
+    {94, rl_nes_board_uxrom_make},
+    {180, rl_nes_board_uxrom_make},
+    {3, rl_nes_board_cnrom_make},
+    {185, rl_nes_board_cnrom_make},
+    {7, rl_nes_board_axrom_make},
+    {1, rl_nes_board_sxrom_make},
+    {4, rl_nes_board_txrom_make},
 };
 
 static const board_entry *find_board(unsigned mapper)

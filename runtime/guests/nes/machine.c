@@ -40,6 +40,7 @@ void rl_nes_machine_set_cart(rl_nes_machine *m, rl_nes_cart *cart)
     m->cart = cart;
     rl_nes_ppu_cart pc = {0};
     if (cart) {
+        cart->ppu = &m->ppu;
         rl_nes_cart_ppu(cart, &pc);
         rl_nes_cart_power(cart);
     }
@@ -151,6 +152,8 @@ static uint8_t io_read(rl_nes_machine *m, uint16_t address)
 uint8_t rl_nes_machine_read_bus(rl_nes_machine *m, uint16_t address)
 {
     rl_nes_cart *c = m->cart;
+    if (c)
+        c->cycle = m->cycle;
     uint8_t data = c && c->ops->read_prg ? c->ops->read_prg(c, address, m->open_bus) : m->open_bus;
     if (address <= 0x1fff)
         return m->ram[address & 0x7ff];
@@ -164,6 +167,8 @@ uint8_t rl_nes_machine_read_bus(rl_nes_machine *m, uint16_t address)
 void rl_nes_machine_write_bus(rl_nes_machine *m, uint16_t address, uint8_t value)
 {
     rl_nes_cart *c = m->cart;
+    if (c)
+        c->cycle = m->cycle;
     if (c && c->ops->write_prg)
         c->ops->write_prg(c, address, value);
     if (address <= 0x1fff) {
@@ -200,6 +205,8 @@ static void dma(rl_nes_machine *m, uint16_t address)
         if (m->odd_cycle) {
             if (m->oam_dma_pending && oam_write_ready) {
                 rl_nes_cart *c = m->cart;
+                if (c)
+                    c->cycle = m->cycle;
                 if (c && c->ops->write_prg)
                     c->ops->write_prg(c, 0x2004, m->open_bus);
                 rl_nes_ppu_oam_dma_write(&m->ppu, m->open_bus, m->cycle);

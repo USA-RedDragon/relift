@@ -63,6 +63,8 @@ $cxx -I"$here/ppu-stub" $flags "$here/ppu-step.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/ppu-step" -lpthread
 $cxx -I"$here/dma-stub" $flags "$here/dma-step.cpp" "$here/ares.gen.cpp" \
     "$cache/build/nall.o" -o "$cache/bin/dma-step" -lpthread
+$cxx -I"$here/mapper-stub" $flags "$here/mapper-step.cpp" "$here/ares.gen.cpp" \
+    "$cache/build/nall.o" -o "$cache/bin/mapper-step" -lpthread
 echo "$cache/bin/z80-step"
 echo "$cache/bin/psg-step"
 echo "$cache/bin/ym2413-step"
@@ -76,3 +78,4 @@ echo "$cache/bin/ym2612-step"
 echo "$cache/bin/apu-step"
 echo "$cache/bin/ppu-step"
 echo "$cache/bin/dma-step"
+echo "$cache/bin/mapper-step"
