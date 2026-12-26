@@ -56,6 +56,9 @@ cpus/ppc	linux	PowerPC 750 instructions
 cpus/ppc	ps3	Cell PPE instructions	
 cpus/ppc	wiiu	Broadway instructions	
 cpus/ppc	xbox360	Xenon instructions	
+cpus/riscv	linux	RV32GC instructions	
+cpus/riscv	linux	RV64GC instructions	
+cpus/riscv/gen	-		generator of the RISC-V templates from the Sail model, a tool run by hand
 cpus/rsp	n64	CPU: exceptions, COP0, TLB and RSP	
 cpus/rsp	n64	RSP instructions	
 cpus/sh	saturn	Master SH-2 instructions	

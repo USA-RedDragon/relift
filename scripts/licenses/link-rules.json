@@ -35,6 +35,7 @@
     "cpus/x86/src/lift/": "sail-x86",
     "cpus/mips/src/lift/": "sail-cheri-mips",
     "cpus/rsp/src/lift/": "sail-cheri-mips",
+    "cpus/riscv/src/lift/": "sail-riscv",
     "cpus/ppc/src/lift/": "sail-power"
   },
   "archive_members": {
