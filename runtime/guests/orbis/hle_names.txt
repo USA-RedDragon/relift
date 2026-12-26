@@ -84,3 +84,16 @@ sceAudioOutOutput
 sceAudioOutClose
 sceAudioOutSetVolume
 sceSystemServiceGetStatus
+sceKernelCreateEqueue
+sceKernelCreateEventFlag
+sceKernelCreateSema
+sceKernelDeleteEqueue
+sceKernelDeleteEventFlag
+sceKernelDeleteSema
+sceKernelPollEventFlag
+sceKernelPollSema
+sceKernelSetEventFlag
+sceKernelSignalSema
+sceKernelWaitEqueue
+sceKernelWaitEventFlag
+sceKernelWaitSema

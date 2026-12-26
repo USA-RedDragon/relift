@@ -9,3 +9,4 @@ syscalls	partial	75	the range and advice are checked, the advice itself has no e
 syscalls	partial	209	open descriptors always report the requested events ready, without waiting
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
+syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop

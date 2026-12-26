@@ -16,6 +16,7 @@
  * interpreted or compiled at run time.
  */
 #include "orbis_int.h"
+#include "equeue.h"
 #include "compute.h"
 #include <relift/finish.h>
 #include "hle_handlers.h"
@@ -432,6 +433,7 @@ int rl_orbis_run(const rl_orbis_program *p)
     pthread_mutex_unlock(&g_submit);
     if (p->gfx10)
         rl_orbis_videoout_reset();
+    rl_orbis_equeue_reset();
     rl_orbis_fs_reset();
     rl_orbis_user_service_reset();
     rl_orbis_audio_out_reset();

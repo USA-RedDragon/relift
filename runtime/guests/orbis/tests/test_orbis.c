@@ -55,6 +55,11 @@ static const char *const g_imports[] = {
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
     "scePthreadYield",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
+    "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
+    "sceKernelDeleteEqueue", "sceKernelDeleteEventFlag", "sceKernelDeleteSema",
+    "sceKernelPollEventFlag", "sceKernelPollSema", "sceKernelSetEventFlag",
+    "sceKernelSignalSema", "sceKernelWaitEqueue", "sceKernelWaitEventFlag",
+    "sceKernelWaitSema",
 };
 
 TEST(orbis_nid_text_matches_the_published_names)

@@ -13,5 +13,6 @@ syscalls	partial	209	open descriptors always report the requested events ready, 
 syscalls	partial	416	handlers run only for signals the program raises itself
 syscalls	partial	477	a shared writable file mapping is refused
 libraries	partial	libSceUserService	One pre-logged-in local user: initialize, terminate, initial ID, login list and one initial login event per initialization. User names, profile and accessibility settings, additional users and live login/logout events are not implemented.
+syscalls	partial	538 549	private FIFO objects only; priority, shared names and non-default options stop
 libraries	partial	libSceVideoOut	only opening and closing the primary PS5 output for the system user are handled; buffer registration, scanout, timing, events and alternate output modes are not implemented
 libraries	partial	libSceSystemService	GetStatus writes the native PS5 record for a foreground guest with no shell overlay or pending system events. Receiving live events, display and power settings, and system parameters are not implemented.
