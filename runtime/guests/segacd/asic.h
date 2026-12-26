@@ -21,11 +21,12 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
- * Word RAM layout. The caller owns SEGACD_ASIC_WRAM_SIZE bytes of Word RAM
- * in 2M mode, stored exactly as the sub CPU addresses it: byte i is sub CPU
- * address 0x80000 + i, so each 16-bit word is big-endian (byte 2k is the
- * high byte of word k). A pixel (nibble) address n names byte n >> 1; the
- * even nibble is the byte's high four bits, the odd nibble its low four.
+ * Word RAM layout. The caller owns Word RAM in 2M mode as
+ * SEGACD_ASIC_WRAM_SIZE / 2 host-order 16-bit words, word k being sub CPU
+ * address 0x80000 + 2k, and the renderer reads and writes it in place (no
+ * copy), so it sees every CPU write made before each of its reads. A pixel
+ * (nibble) address n names word n >> 2; nibble 0 of a word is its bits
+ * 12-15, nibble 3 its bits 0-3.
  *
  * Map entries and trace vectors are 16-bit words read in that order. A map
  * entry holds the stamp index in bits 0-10 (bits 0-1 ignored for 32x32
@@ -40,8 +41,10 @@
  * advances the image address by one cell row (8 nibbles).
  *
  * Time is in sub CPU clocks. Writing the trace vector base ($66) in 2M mode
- * starts an operation; each line takes 5 * hdots clocks and is written to
- * Word RAM when its period ends. After the last of vdots lines (0 means 256)
+ * starts an operation; each line takes 5 * hdots clocks. As in ares, a line
+ * is done in one step when its period ends: its trace vector, the stamp map
+ * entries and stamp pixels it needs and the image pixels it merges with are
+ * read from Word RAM then, and its pixels written back then. After the last of vdots lines (0 means 256)
  * the busy flag ($58 bit 15) clears and the irq callback runs once; the
  * caller applies the interrupt mask register.
  */
@@ -97,8 +100,8 @@ typedef void (*segacd_asic_irq_fn)(struct segacd_asic *asic, void *user);
 
 /** @brief The renderer's registers and the operation in flight. */
 typedef struct segacd_asic {
-    /** @brief Word RAM, SEGACD_ASIC_WRAM_SIZE bytes, owned by the caller. */
-    uint8_t *wram;
+    /** @brief Word RAM, SEGACD_ASIC_WRAM_SIZE / 2 words, owned by the caller. */
+    uint16_t *wram;
     /** @brief The completion callback, or NULL. */
     segacd_asic_irq_fn irq;
     /** @brief Passed to irq. */
@@ -148,9 +151,9 @@ typedef struct segacd_asic {
 
 /**
  * @brief Clears the registers and stops any operation.
- * @param wram Word RAM, SEGACD_ASIC_WRAM_SIZE bytes.
+ * @param wram Word RAM, SEGACD_ASIC_WRAM_SIZE / 2 words.
  */
-void segacd_asic_init(segacd_asic *asic, uint8_t *wram, segacd_asic_irq_fn irq, void *user);
+void segacd_asic_init(segacd_asic *asic, uint16_t *wram, segacd_asic_irq_fn irq, void *user);
 
 /**
  * @brief Sets what the renderer reads from the memory mode register $02:

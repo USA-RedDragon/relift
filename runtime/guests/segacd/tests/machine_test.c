@@ -292,11 +292,13 @@ static int boot(harness *h)
     segacd_machine_config cfg = {.user = h, .main_irq2 = count_irq2};
     if (!h->m || segacd_machine_init(h->m, &cfg) != 0)
         return -1;
-    rl_sched_config sc = {.ordered = true, .stack = 1u << 20};
+    rl_sched_config sc;
+    segacd_machine_sched_config(h->m, &sc);
+    sc.stack = 1u << 20;
     h->s = rl_sched_create(&sc);
     if (!h->s)
         return -1;
-    h->k = rl_sched_add_cpu(h->s, MD_M68K_DIV);
+    h->k = rl_sched_add_cpu(h->s, h->m->main_ratio);
     const rl_unit *units[] = {sub_unit()};
     if (!h->k || segacd_machine_attach(h->m, h->s, h->k, (uint32_t)id, units, 1) != 0)
         return -1;
@@ -311,7 +313,7 @@ static void finish(harness *h)
     free(h->m);
 }
 
-static uint64_t now(harness *h) { return rl_sched_now(h->k); }
+static uint64_t now(harness *h) { return rl_sched_now(h->k) / h->m->ticks_per_master; }
 
 static void wait_cycles(harness *h, uint64_t n)
 {
@@ -349,7 +351,7 @@ static uint16_t rmem(harness *h, uint32_t addr)
 static void settle(harness *h)
 {
     rl_sched_order(h->k);
-    rl_sched_sync(h->s, rl_device_bit(&h->m->dev), now(h));
+    rl_sched_sync(h->s, rl_device_bit(&h->m->dev), rl_sched_now(h->k));
 }
 
 static void poke(harness *h, uint32_t addr, bool upper, bool lower, uint16_t v)
@@ -686,7 +688,7 @@ static void audio_setup(segacd_machine *m)
     for (uint32_t r = 0; r < 7; r++)
         (void)segacd_machine_sub_write(m, 0xFF0000u + 2u * r, false, true, regs[r]);
     (void)segacd_machine_sub_write(m, 0xFF0000u + 2u * 8u, false, true, 0xFE);
-    segacd_machine_catch_up(m, SEGACD_MASTER_NTSC / 100u + 1u);
+    segacd_machine_catch_up(m, segacd_machine_tick_of_master(m, SEGACD_MASTER_NTSC / 100u + 1u));
 }
 
 static int16_t sat(int32_t v) { return (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v); }
@@ -731,10 +733,15 @@ TEST(machine_device_clock_follows_the_master_clock_exactly)
     segacd_machine *m = calloc(1, sizeof *m);
     CHECK(m != NULL);
     CHECK_EQ(segacd_machine_init(m, NULL), 0);
-    CHECK_EQ(segacd_machine_clock_of(m, SEGACD_MASTER_NTSC), SEGACD_SUB_HZ);
-    CHECK_EQ(segacd_machine_clock_of(m, 7), 1u);
-    segacd_machine_catch_up(m, SEGACD_MASTER_NTSC / 10u);
-    CHECK_EQ(m->clock, segacd_machine_clock_of(m, SEGACD_MASTER_NTSC / 10u));
+    CHECK_EQ(m->ticks_per_master, 500000u);
+    CHECK_EQ(m->sub_ratio, 2147727u);
+    CHECK_EQ(m->main_ratio, 3500000u);
+    CHECK_EQ(segacd_machine_clock_of(m, segacd_machine_tick_of_master(m, SEGACD_MASTER_NTSC)), SEGACD_SUB_HZ);
+    CHECK_EQ(segacd_machine_clock_of(m, segacd_machine_tick_of_master(m, 4)), 0u);
+    CHECK_EQ(segacd_machine_clock_of(m, segacd_machine_tick_of_master(m, 5)), 1u);
+    uint64_t tenth = segacd_machine_tick_of_master(m, SEGACD_MASTER_NTSC / 10u);
+    segacd_machine_catch_up(m, tenth);
+    CHECK_EQ(m->clock, segacd_machine_clock_of(m, tenth));
     CHECK_EQ(m->pcm.s.samples, m->clock / SEGACD_PCM_DIV);
     uint32_t sw = m->gate.stopwatch;
     CHECK_EQ(sw, (uint32_t)((m->clock / 384u) & 0xFFFu));
@@ -779,4 +786,176 @@ TEST(machine_expansion_boots_through_the_genesis_bus)
     CHECK_EQ(md_bus_read16(&bus, 49, 0x400008u), 0x1234);
     segacd_machine_free(m);
     free(m);
+}
+
+static uint64_t sub_clocks_at(uint64_t master)
+{
+    uint64_t q = master / 53693175u, r = master % 53693175u;
+    return q * 12500000u + r * 12500000u / 53693175u;
+}
+
+#define CLOCK_POINTS 48u
+
+static uint64_t point_master(uint32_t i) { return 7u * ((uint64_t)i * 1700003u + (uint64_t)i * i * 97u); }
+
+static struct {
+    harness *h;
+    uint64_t main_tick[CLOCK_POINTS];
+    uint64_t device[CLOCK_POINTS];
+    uint64_t sub[CLOCK_POINTS];
+    uint64_t sub_tick[CLOCK_POINTS];
+} cp;
+
+static void clock_main(rl_sched_cpu *k, void *arg)
+{
+    (void)arg;
+    harness *h = cp.h;
+    rl_sched_run(k);
+    for (uint32_t i = 0; i < CLOCK_POINTS; i++) {
+        uint64_t want = point_master(i) / 7u;
+        rl_sched_stall(k, want - rl_sched_cycles(k));
+        cp.main_tick[i] = rl_sched_now(k);
+        rl_sched_sync(h->s, rl_device_bit(&h->m->dev), cp.main_tick[i]);
+        cp.device[i] = h->m->clock;
+        rl_sched_order(k);
+    }
+}
+
+static void clock_sub(rl_sched_cpu *k, void *arg)
+{
+    (void)arg;
+    harness *h = cp.h;
+    rl_sched_run(k);
+    for (uint32_t i = 0; i < CLOCK_POINTS; i++) {
+        uint64_t tick = segacd_machine_tick_of_master(h->m, point_master(i));
+        uint64_t n = rl_sched_cycles_to_inline(k, tick + 1u);
+        rl_sched_stall(k, n - 1u);
+        cp.sub[i] = rl_sched_cycles(k);
+        cp.sub_tick[i] = rl_sched_now(k);
+        rl_sched_order(k);
+    }
+}
+
+TEST(machine_sub_clock_stays_exact_over_ten_seconds_of_master_time)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    cp.h = &h;
+    CHECK(point_master(CLOCK_POINTS - 1u) >= 10ull * SEGACD_MASTER_NTSC);
+    CHECK_EQ(rl_sched_spawn(h.k, clock_main, NULL), 0);
+    CHECK_EQ(rl_sched_spawn(h.m->sub_cpu, clock_sub, NULL), 0);
+    CHECK_EQ(rl_sched_main(h.s), 0);
+    for (uint32_t i = 0; i < CLOCK_POINTS; i++) {
+        uint64_t master = point_master(i);
+        uint64_t want = sub_clocks_at(master);
+        CHECK_EQ(cp.main_tick[i] % 500000u, 0u);
+        CHECK_EQ(cp.main_tick[i] / 500000u, master);
+        CHECK_EQ(cp.sub[i], want);
+        CHECK_EQ(cp.device[i], want);
+        CHECK(cp.sub_tick[i] <= cp.main_tick[i]);
+        CHECK(cp.main_tick[i] - cp.sub_tick[i] < 2147727u);
+    }
+    finish(&h);
+}
+
+#define LIVE_HDOTS 64u
+#define LIVE_LINES 8u
+#define LIVE_PERIOD (5u * LIVE_HDOTS)
+
+static struct {
+    harness *h;
+    uint64_t start, written, done;
+    uint16_t busy_after;
+} lv;
+
+static void sub_word(segacd_machine *m, uint32_t addr, uint16_t w)
+{
+    segacd_sub_write(m->sub_thread->ctx, m->sub_mem, addr, 2, (uint64_t)(w >> 8) | (uint64_t)(w & 0xFFu) << 8);
+}
+
+static uint16_t sub_word_read(segacd_machine *m, uint32_t addr)
+{
+    uint64_t v = segacd_sub_read(m->sub_thread->ctx, m->sub_mem, addr, 2);
+    return (uint16_t)((v & 0xFFu) << 8 | (v >> 8 & 0xFFu));
+}
+
+static uint8_t live_old(uint32_t xp) { return (uint8_t)(1u + (xp & 3u)); }
+
+static uint8_t live_new(uint32_t xp) { return (uint8_t)(9u + (xp & 3u)); }
+
+static void live_quit(rl_sched_cpu *k, void *arg)
+{
+    (void)arg;
+    rl_sched_run(k);
+}
+
+static void live_sub(rl_sched_cpu *k, void *arg)
+{
+    (void)arg;
+    segacd_machine *m = lv.h->m;
+    rl_sched_run(k);
+    sub_word(m, 0xFF8058u, 0x0000);
+    sub_word(m, 0xFF805Au, 0x8000u >> 2);
+    sub_word(m, 0xFF805Cu, 0x0000);
+    sub_word(m, 0xFF805Eu, 0xA000u >> 2);
+    sub_word(m, 0xFF8060u, 0x0000);
+    sub_word(m, 0xFF8062u, LIVE_HDOTS);
+    sub_word(m, 0xFF8064u, LIVE_LINES);
+    sub_word(m, 0xFF8066u, 0x9000u >> 2);
+    lv.start = m->clock;
+    rl_sched_stall(k, 3u * LIVE_PERIOD + LIVE_PERIOD / 2u);
+    uint16_t w = (uint16_t)(live_new(0) << 12 | live_new(1) << 8 | live_new(2) << 4 | live_new(3));
+    sub_word(m, 0x080000u + 0x80u, w);
+    lv.written = m->clock;
+    for (uint32_t i = 0; i < 64 && (sub_word_read(m, 0xFF8058u) & 0x8000u); i++)
+        rl_sched_stall(k, LIVE_PERIOD);
+    lv.busy_after = sub_word_read(m, 0xFF8058u);
+    lv.done = m->clock;
+}
+
+static uint8_t image_pixel(const segacd_machine *m, uint32_t x, uint32_t y)
+{
+    uint32_t n = 0xA000u * 2u + (x / 8u) * 64u + y * 8u + (x % 8u);
+    uint16_t w = m->gate.word[n >> 2];
+    return (uint8_t)((w >> (12u - (n & 3u) * 4u)) & 0xFu);
+}
+
+TEST(machine_asic_reads_live_word_ram_as_its_lines_complete)
+{
+    harness h;
+    CHECK_EQ(boot(&h), 0);
+    segacd_machine *m = h.m;
+    segacd_gate_main_io_write(&m->gate, 0xA12002u, false, true, 0x0002);
+    for (uint32_t s = 0; s < 4; s++)
+        put_word(m, 0x8000u + 2u * s, 0x0001);
+    for (uint32_t xp = 0; xp < 16; xp++)
+        for (uint32_t yp = 0; yp < 16; yp++) {
+            uint32_t n = 256u + (xp / 8u) * 128u + yp * 8u + (xp % 8u);
+            uint16_t *wd = &m->gate.word[n >> 2];
+            uint32_t sh = 12u - (n & 3u) * 4u;
+            *wd = (uint16_t)((*wd & ~(0xFu << sh)) | (uint32_t)live_old(xp) << sh);
+        }
+    for (uint32_t line = 0; line < LIVE_LINES; line++) {
+        uint32_t v = 0x9000u + line * 8u;
+        put_word(m, v, 0);
+        put_word(m, v + 2u, 0);
+        put_word(m, v + 4u, 0x0800);
+        put_word(m, v + 6u, 0);
+    }
+    lv.h = &h;
+    CHECK_EQ(rl_sched_spawn(h.k, live_quit, NULL), 0);
+    CHECK_EQ(rl_sched_spawn(m->sub_cpu, live_sub, NULL), 0);
+    CHECK_EQ(rl_sched_main(h.s), 0);
+    CHECK_EQ(lv.busy_after & 0x8000u, 0u);
+    CHECK(lv.written > lv.start);
+    uint64_t drawn = (lv.written - lv.start) / LIVE_PERIOD;
+    CHECK_EQ(drawn, 3u);
+    CHECK(lv.done - lv.start >= LIVE_LINES * LIVE_PERIOD);
+    for (uint32_t y = 0; y < LIVE_LINES; y++)
+        for (uint32_t x = 0; x < LIVE_HDOTS; x++) {
+            uint32_t xp = x % 16u;
+            uint8_t want = (y >= drawn && xp < 4u) ? live_new(xp) : live_old(xp);
+            CHECK_EQ(image_pixel(m, x, y), want);
+        }
+    finish(&h);
 }

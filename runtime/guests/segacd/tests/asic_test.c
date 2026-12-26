@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-static uint8_t wram[SEGACD_ASIC_WRAM_SIZE];
+static uint16_t wram[SEGACD_ASIC_WRAM_SIZE / 2u];
 static segacd_asic dev;
 static int irqs;
 
@@ -22,22 +22,16 @@ static void on_irq(segacd_asic *asic, void *user)
     (*(int *)user)++;
 }
 
-static void put_word(uint32_t byte, uint16_t v)
-{
-    wram[byte] = (uint8_t)(v >> 8);
-    wram[byte + 1] = (uint8_t)v;
-}
+static void put_word(uint32_t byte, uint16_t v) { wram[byte >> 1] = v; }
 
 static void put_nibble(uint32_t n, uint8_t v)
 {
-    uint8_t *b = &wram[n >> 1];
-    *b = (n & 1) ? (uint8_t)((*b & 0xF0) | v) : (uint8_t)((*b & 0x0F) | (v << 4));
+    uint16_t *w = &wram[n >> 2];
+    unsigned s = 12u - (n & 3u) * 4u;
+    *w = (uint16_t)((*w & ~(0xFu << s)) | (unsigned)v << s);
 }
 
-static uint8_t get_nibble(uint32_t n)
-{
-    return (n & 1) ? (wram[n >> 1] & 0x0F) : (wram[n >> 1] >> 4);
-}
+static uint8_t get_nibble(uint32_t n) { return (uint8_t)((wram[n >> 2] >> (12u - (n & 3u) * 4u)) & 0xFu); }
 
 typedef struct cfg {
     uint32_t map_byte;

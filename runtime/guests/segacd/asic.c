@@ -11,30 +11,25 @@
 #define WORD_MASK 0x1FFFFu
 #define FIX_MASK 0xFFFFFFu
 
-static uint16_t word_at(const segacd_asic *asic, uint32_t index)
-{
-    const uint8_t *p = asic->wram + ((index & WORD_MASK) << 1);
-    return (uint16_t)((p[0] << 8) | p[1]);
-}
+static uint16_t word_at(const segacd_asic *asic, uint32_t index) { return asic->wram[index & WORD_MASK]; }
+
+static uint32_t nibble_shift(uint32_t n) { return 12u - ((n & 3u) << 2); }
 
 uint8_t segacd_asic_peek(const segacd_asic *asic, uint32_t n)
 {
-    uint8_t b = asic->wram[(n & NIBBLE_MASK) >> 1];
-    return (n & 1) ? (b & 0x0F) : (b >> 4);
+    n &= NIBBLE_MASK;
+    return (uint8_t)((asic->wram[n >> 2] >> nibble_shift(n)) & 0x0Fu);
 }
 
 void segacd_asic_poke(segacd_asic *asic, uint32_t n, uint8_t pixel)
 {
-    uint8_t *b = &asic->wram[(n & NIBBLE_MASK) >> 1];
-    pixel &= 0x0F;
-    if (n & 1) {
-        *b = (uint8_t)((*b & 0xF0) | pixel);
-    } else {
-        *b = (uint8_t)((*b & 0x0F) | (pixel << 4));
-    }
+    n &= NIBBLE_MASK;
+    uint32_t s = nibble_shift(n);
+    uint16_t *w = &asic->wram[n >> 2];
+    *w = (uint16_t)((*w & ~(0x0Fu << s)) | (uint32_t)(pixel & 0x0Fu) << s);
 }
 
-void segacd_asic_init(segacd_asic *asic, uint8_t *wram, segacd_asic_irq_fn irq, void *user)
+void segacd_asic_init(segacd_asic *asic, uint16_t *wram, segacd_asic_irq_fn irq, void *user)
 {
     *asic = (segacd_asic){0};
     asic->wram = wram;

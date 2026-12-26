@@ -5,17 +5,24 @@
  * 68000's side as a Genesis expansion (rl_md_expansion), and the sub 68000
  * on the shared multi-CPU core.
  *
- * Time. The shared timeline counts master clocks (53.693175 MHz NTSC unless
- * the config says otherwise), the Genesis 68000 runs one clock per 7. The
- * devices count sub CPU clocks (12.5 MHz) derived exactly from the
- * timeline: tick t is sub clock floor(t * 12500000 / master_hz). They are
- * lazy: segacd_machine_catch_up brings them to a tick, and so does every
- * access from either side and the machine's own scheduler event.
+ * Time. Both CPUs run on the shared timeline at whole ticks per cycle, so
+ * both clocks are exact: with g = gcd(master_hz, 12500000), one master clock
+ * (53.693175 MHz NTSC unless the config says otherwise) is
+ * ticks_per_master = 12500000 / g ticks and one sub CPU clock is
+ * sub_ratio = master_hz / g ticks (500000 and 2147727 at NTSC; the timeline
+ * runs at 12500000 * master_hz / g ticks a second, 26.85 THz, so a 64-bit
+ * tick lasts about 190 hours). The Genesis 68000's scheduler CPU runs at
+ * main_ratio = 7 * ticks_per_master. Sub clock n starts at tick
+ * n * sub_ratio, so master clock t is sub clock
+ * floor(t * 12500000 / master_hz) for both the sub CPU and the devices. The
+ * devices count sub CPU clocks and are lazy: segacd_machine_catch_up brings
+ * them to a tick, and so does every access from either side and the
+ * machine's own scheduler event. The expansion hooks take master clocks.
  *
  * The sub CPU. segacd_machine_add_sub registers a second 68000 descriptor
  * with rl_core_add_cpu; segacd_machine_attach gives it its own dispatch
  * table (rl_cpu_table_build, rl_dispatch_own), a context, a scheduler CPU at
- * SEGACD_SUB_RATE / 2^SEGACD_SUB_RATE_SHIFT ticks per clock, its own
+ * sub_ratio ticks per clock, its own
  * interrupt lines (SEGACD_SUB_LINE) and the device that answers its address
  * space. Its lifted code reaches memory only through segacd_sub_read and
  * segacd_sub_write (the io_calls of its frontend); those order the accesses
@@ -33,9 +40,14 @@
  * request) the hook waits at the sync point; a reset from the main side
  * restarts it at the reset entry block RL_M68K_ENTRY.
  *
- * The ASIC renders from a byte copy of Word RAM taken when an operation
- * starts, and each finished line is copied back over the image area; Word
- * RAM writes to that area during an operation are lost.
+ * The ASIC works on Word RAM itself (gate.word) as the devices advance:
+ * each line reads its trace vector, map entries and stamp pixels and merges
+ * its image pixels when its period ends, at the sub clock of that end, so a
+ * write by either CPU lands before every line that ends after it and after
+ * every line that ended before it. The hardware reads the dots of a line
+ * through the line, so a write landing in the line in progress may be seen
+ * up to 5 * (hdots - 1) clocks later than the hardware's read of that dot
+ * (docs/coverage/segacd/notes.tsv).
  *
  * Limits: the 68000 layer's STOP sets the scheduler mask of the main
  * 68000's lines (RL_M68K_LINE), not SEGACD_SUB_LINE, so a lifted STOP on the
@@ -72,9 +84,6 @@ struct rl_md_expansion;
 #define SEGACD_SUB_LINE(n) (8u + (uint32_t)(n) - 1u)
 /** @brief The scheduler line raised when the gate releases the sub CPU. */
 #define SEGACD_SUB_RUN_LINE 15u
-/** @brief Ticks per sub clock, SEGACD_SUB_RATE / 2^SEGACD_SUB_RATE_SHIFT (4.296875 for 4.2954540 at NTSC). */
-#define SEGACD_SUB_RATE 1100u
-#define SEGACD_SUB_RATE_SHIFT 8u
 /** @brief Output frames per second of segacd_machine_audio_drain. */
 #define SEGACD_MIX_RATE SEGACD_CDDA_RATE
 
@@ -88,7 +97,7 @@ typedef struct segacd_machine_config {
     uint32_t master_hz;
 } segacd_machine_config;
 
-/** @brief The machine. Large (about 1.3 MiB): allocate it. */
+/** @brief The machine. Large (about 1 MiB): allocate it. */
 typedef struct segacd_machine {
     segacd_machine_config cfg;
     segacd_gate gate;
@@ -99,10 +108,10 @@ typedef struct segacd_machine {
     segacd_cdda cdda;
     /** @brief The disc the drive reads (kept so the drive's pointer stays valid). */
     segacd_disc_ops disc;
-    /** @brief Word RAM as big-endian bytes for the ASIC while it renders. */
-    uint8_t asic_wram[SEGACD_ASIC_WRAM_SIZE];
-    /** @brief The byte range of asic_wram the running operation writes. */
-    uint32_t asic_lo, asic_hi;
+    /** @brief Timeline ticks per master clock, per sub CPU clock and per Genesis 68000 clock (see Time above). */
+    uint64_t ticks_per_master;
+    uint32_t sub_ratio;
+    uint32_t main_ratio;
 
     /** @brief The tick and sub clock the devices are at, and sub clocks toward the next gate divider tick. */
     uint64_t tick;
@@ -158,8 +167,15 @@ void segacd_machine_expansion(segacd_machine *m, struct rl_md_expansion *out, bo
 
 /** @brief Brings every device to timeline tick (nothing when the devices are there). */
 void segacd_machine_catch_up(segacd_machine *m, uint64_t tick);
-/** @brief The sub clock of timeline tick. */
+/** @brief The sub clock of timeline tick: floor(tick / sub_ratio). */
 uint64_t segacd_machine_clock_of(const segacd_machine *m, uint64_t tick);
+/** @brief The timeline tick of master clock master: master * ticks_per_master. */
+uint64_t segacd_machine_tick_of_master(const segacd_machine *m, uint64_t master);
+/**
+ * @brief Fills cfg for the machine's scheduler: ordered mode and a slice of one millisecond of the timeline (the
+ * default slice is about 39 nanoseconds at these tick rates). The caller adds the Genesis 68000 at main_ratio.
+ */
+void segacd_machine_sched_config(const segacd_machine *m, rl_sched_config *cfg);
 
 /** @brief A sub CPU bus read of the word at addr with the byte lanes, at the devices' current time. */
 uint16_t segacd_machine_sub_read(segacd_machine *m, uint32_t addr, bool upper, bool lower);
@@ -176,8 +192,8 @@ size_t segacd_machine_audio_drain(segacd_machine *m, int16_t *out, size_t max);
 /** @brief Registers the sub CPU's descriptor (a 68000) after rl_core_init: its CPU id, or -1. */
 int segacd_machine_add_sub(void);
 /**
- * @brief Puts the sub CPU on scheduler s (ordered mode) next to main_cpu (the Genesis 68000's scheduler CPU, or
- * NULL): builds the dispatch table of id from units, allocates its thread, adds its scheduler CPU, its lines and
+ * @brief Puts the sub CPU on scheduler s (made with segacd_machine_sched_config) next to main_cpu (the Genesis
+ * 68000's scheduler CPU at main_ratio, or NULL): builds the dispatch table of id from units, allocates its thread, adds its scheduler CPU, its lines and
  * the device over its address space, and posts the device event. Returns 0, or -1.
  */
 int segacd_machine_attach(segacd_machine *m, rl_sched *s, rl_sched_cpu *main_cpu, uint32_t id,
