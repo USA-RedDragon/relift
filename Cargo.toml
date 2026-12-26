@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/gen", "cpus/dalvik/gen", "cpus/jvm/gen", "cpus/jvm/testkit", "cpus/tlcs900h/gen", "cpus/x86/v30mz", "cpus/x86/v30mz/gen", "cpus/mcs48/gen", "cpus/f8/gen", "cpus/f8/asm", "cpus/s1c88/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/m6809/gen", "cpus/avm2/gen", "cpus/w65c816/gen", "cpus/spc700/gen", "cpus/sh/gen", "cpus/v810/gen", "cpus/riscv/gen", "guests/vita/nids/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "relift", "relift/keyguard", "testguest", "cpus/ppc/gen", "cpus/cp1610/gen"]
+members = ["core/*", "cpus/*", "gpus/*", "cpus/arm64/gen", "cpus/arm32/analyze", "cpus/arm32/gen", "cpus/mips/gen", "cpus/spu/gen", "cpus/rsp/gen", "cpus/sm83/gen", "cpus/z80/analyze", "cpus/z80/gen", "cpus/dalvik/gen", "cpus/jvm/gen", "cpus/jvm/testkit", "cpus/tlcs900h/gen", "cpus/x86/v30mz", "cpus/x86/v30mz/gen", "cpus/mcs48/gen", "cpus/f8/gen", "cpus/f8/asm", "cpus/s1c88/gen", "cpus/m68k/gen", "cpus/mos6502/gen", "cpus/m6809/gen", "cpus/avm2/gen", "cpus/w65c816/gen", "cpus/spc700/gen", "cpus/sh/gen", "cpus/v810/gen", "cpus/riscv/gen", "guests/vita/nids/gen", "cpus/x86/gen", "cpus/x86/rt", "cpus/x86/templates/*", "guests/*/*", "relift", "relift/keyguard", "testguest", "cpus/ppc/gen", "cpus/cp1610/gen"]
 exclude = ["check", "guests/gb/devices", "cpus/rtcode", "gpus/flipperc", "gpus/nv40c", "gpus/picac", "gpus/r700c", "gpus/screenfx", "gpus/xlate", "runtime/guests/flash", "runtime/third_party/regress", "runtime/third_party/ruffle"]
 
 [workspace.package]
@@ -46,6 +46,7 @@ relift-cpu-x86-t32-shared = { path = "cpus/x86/templates/32-shared" }
 relift-cpu-x86-t64-shared = { path = "cpus/x86/templates/64-shared" }
 relift-cpu-sh = { path = "cpus/sh" }
 relift-cpu-z80 = { path = "cpus/z80" }
+relift-cpu-z80-analyze = { path = "cpus/z80/analyze" }
 relift-cpu-avm2 = { path = "cpus/avm2" }
 relift-cpu-dalvik = { path = "cpus/dalvik" }
 relift-cpu-jvm = { path = "cpus/jvm" }
@@ -302,6 +303,9 @@ opt-level = 2
 opt-level = 2
 
 [profile.dev.package.relift-gb-analyze]
+opt-level = 3
+
+[profile.dev.package.relift-cpu-z80-analyze]
 opt-level = 3
 
 [profile.dev.package.relift-sms-analyze]

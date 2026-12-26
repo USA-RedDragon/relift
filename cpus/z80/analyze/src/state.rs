@@ -10,8 +10,8 @@ pub(crate) const RAM: u16 = 0xC000;
 pub enum MemKind {
     /// RAM at one fixed range.
     Flat,
-    /// The MSX1: a page is RAM when its slot (port 0xA8) is 3.
-    Msx,
+    /// Four 16 KiB pages selected by the two-bit fields of the control register.
+    Slots { ram_slot: u32 },
 }
 
 /// Where a console's work RAM sits and how its cells mirror.
@@ -24,31 +24,13 @@ pub struct Mem {
 }
 
 impl Mem {
-    pub(crate) const SEGA: Mem = Mem {
-        lo: RAM,
-        hi: 0xFFFF,
-        mask: 0x1FFF,
-        kind: MemKind::Flat,
-    };
-    pub(crate) const CV: Mem = Mem {
-        lo: 0x6000,
-        hi: 0x7FFF,
-        mask: 0x3FF,
-        kind: MemKind::Flat,
-    };
-    pub(crate) const MSX: Mem = Mem {
-        lo: 0x0000,
-        hi: 0xFFFF,
-        mask: 0xFFFF,
-        kind: MemKind::Msx,
-    };
-
-    pub(crate) fn holds(self, a: u16) -> bool {
+    #[must_use]
+    pub fn holds(self, a: u16) -> bool {
         (self.lo..=self.hi).contains(&a)
     }
 
     pub(crate) fn cell(self, a: u16) -> u16 {
-        if self.kind == MemKind::Msx {
+        if matches!(self.kind, MemKind::Slots { .. }) {
             a
         } else {
             RAM | (a & self.mask)
@@ -86,7 +68,16 @@ pub(crate) const TAG_LIFE: u16 = 12;
 impl State {
     #[cfg(test)]
     pub(crate) fn reset(banks: [u32; 3]) -> State {
-        State::reset_in([banks[0], banks[1], banks[2], 0], 0, Mem::SEGA)
+        State::reset_in(
+            [banks[0], banks[1], banks[2], 0],
+            0,
+            Mem {
+                lo: RAM,
+                hi: 0xFFFF,
+                mask: 0x1FFF,
+                kind: MemKind::Flat,
+            },
+        )
     }
 
     /// The state at reset: the mapper registers `banks` and `ctl` and the RAM layout.
@@ -115,20 +106,19 @@ impl State {
         }
     }
 
-    pub(crate) fn ram_cell(&self, a: u16) -> u16 {
+    #[must_use]
+    pub fn ram_cell(&self, a: u16) -> u16 {
         self.mem.cell(a)
     }
 
-    /// The MSX1 primary slot page `a` is in, when port 0xA8 is known.
-    pub(crate) fn msx_slot(&self, a: u16) -> Option<u32> {
+    fn page_slot(&self, a: u16) -> Option<u32> {
         self.ctl.k().map(|c| (c >> (2 * u32::from(a >> 14))) & 3)
     }
 
-    /// Whether a byte at `a` is work RAM now: on the MSX1, when page `a`
-    /// shows slot 3.
+    /// Whether a byte at `a` is work RAM under the current mapping.
     pub(crate) fn in_ram(&self, a: u16) -> bool {
         match self.mem.kind {
-            MemKind::Msx => self.msx_slot(a) == Some(3),
+            MemKind::Slots { ram_slot } => self.page_slot(a) == Some(ram_slot),
             MemKind::Flat => self.mem.holds(a),
         }
     }

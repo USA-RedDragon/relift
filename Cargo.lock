@@ -3389,6 +3389,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-cpu-z80-analyze"
+version = "0.0.0"
+dependencies = [
+ "relift-cpu-z80",
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-cpu-z80-gen"
 version = "0.0.0"
 dependencies = [
@@ -4829,8 +4837,7 @@ dependencies = [
 name = "relift-sms-analyze"
 version = "0.0.0"
 dependencies = [
- "relift-cpu-z80",
- "relift-ir",
+ "relift-cpu-z80-analyze",
  "relift-sms-formats",
 ]
 

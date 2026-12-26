@@ -1,66 +1,5 @@
+use relift_cpu_z80_analyze::{Abs, Byte, Machine, MapperReg, Mem, MemKind, State};
 use relift_sms_formats::{MapperKind, banks::mirrored_offset};
-
-use crate::state::{Mem, State};
-use crate::val::Abs;
-
-/// What a CPU address shows on a path.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Byte {
-    /// The byte at this offset of the ROM image.
-    Rom(u32),
-    /// This RAM cell.
-    Ram(u16),
-    /// The byte at this offset of the BIOS.
-    Bios(u16),
-    /// The byte at this offset of an MSX cartridge.
-    Cart(u32),
-    /// A constant (open bus, a mapper's read-back).
-    Value(u8),
-    /// Not known: a bank register or a slot is not.
-    Unknown,
-}
-
-/// The machine around the CPU as the discovery sees it: what each address
-/// shows given the mapper registers of a path, and which stores and port
-/// writes set those registers.
-pub trait Machine {
-    /// What `addr` shows in `st`.
-    fn locate(&self, st: &State, addr: u16) -> Byte;
-    /// The byte at `off` of the ROM image ([`Byte::Rom`]).
-    fn rom_byte(&self, off: u32) -> u8;
-    /// The byte at `off` of a cartridge ([`Byte::Cart`]).
-    fn cart_byte(&self, _off: u32) -> u8 {
-        0xFF
-    }
-    /// The byte at `off` of the BIOS ([`Byte::Bios`]).
-    fn bios_byte(&self, _off: u16) -> u8 {
-        0xFF
-    }
-    /// The mapper register a store to `addr` sets.
-    fn mapper_write(&self, _st: &State, _addr: u16) -> Option<MapperReg> {
-        None
-    }
-    /// The mapper register an OUT or IN of `port` reaches.
-    fn port_reg(&self, _port: u8) -> Option<MapperReg> {
-        None
-    }
-    /// The bank a read of `addr` selects at 0xC000.
-    fn read_select(&self, _addr: u16) -> Option<u32> {
-        None
-    }
-    /// The banks at power on.
-    fn power_on(&self) -> [u32; 4];
-    /// The control register at power on.
-    fn power_ctl(&self) -> u32 {
-        0
-    }
-    /// The RAM layout.
-    fn mem(&self) -> Mem;
-    /// Whether this is the MSX1 (shorter runs, forks over RAM code bytes).
-    fn is_msx(&self) -> bool {
-        false
-    }
-}
 
 impl Machine for Image<'_> {
     fn locate(&self, st: &State, addr: u16) -> Byte {
@@ -93,14 +32,17 @@ impl Machine for Image<'_> {
     fn mem(&self) -> Mem {
         Image::mem(self)
     }
-    fn is_msx(&self) -> bool {
-        Image::is_msx(self)
+    fn run_visits(&self) -> u16 {
+        if self.is_msx() { 32 } else { 256 }
+    }
+    fn fork_ram_bytes(&self) -> bool {
+        self.is_msx()
     }
 }
 
 pub(crate) struct Image<'a> {
-    pub rom: &'a [u8],
-    pub mapper: MapperKind,
+    rom: &'a [u8],
+    mapper: MapperKind,
     banks: u32,
     cv: Option<&'a [u8]>,
     msx: Option<Msx>,
@@ -115,6 +57,25 @@ struct Msx {
 }
 
 impl<'a> Image<'a> {
+    const SEGA: Mem = Mem {
+        lo: 0xC000,
+        hi: 0xFFFF,
+        mask: 0x1FFF,
+        kind: MemKind::Flat,
+    };
+    const CV: Mem = Mem {
+        lo: 0x6000,
+        hi: 0x7FFF,
+        mask: 0x3FF,
+        kind: MemKind::Flat,
+    };
+    const MSX: Mem = Mem {
+        lo: 0x0000,
+        hi: 0xFFFF,
+        mask: 0xFFFF,
+        kind: MemKind::Slots { ram_slot: 3 },
+    };
+
     pub(crate) fn new(rom: &'a [u8], mapper: MapperKind) -> Image<'a> {
         let banks = rom.len().div_ceil(0x4000).max(1) as u32;
         Image {
@@ -199,8 +160,12 @@ impl<'a> Image<'a> {
         })
     }
 
+    fn msx_slot(st: &State, a: u16) -> Option<u32> {
+        st.ctl.k().map(|c| (c >> (2 * u32::from(a >> 14))) & 3)
+    }
+
     fn locate_msx(&self, st: &State, x: Msx, addr: u16) -> Byte {
-        match st.msx_slot(addr) {
+        match Self::msx_slot(st, addr) {
             None => Byte::Unknown,
             Some(0) => {
                 if addr < 0x8000 {
@@ -230,7 +195,7 @@ impl<'a> Image<'a> {
     }
 
     fn msx_mapper_write(&self, st: &State, addr: u16) -> Option<MapperReg> {
-        if st.msx_slot(addr) != Some(1) {
+        if Self::msx_slot(st, addr) != Some(1) {
             return None;
         }
         let half = addr >> 13;
@@ -268,11 +233,11 @@ impl<'a> Image<'a> {
 
     pub(crate) fn mem(&self) -> Mem {
         if self.msx.is_some() {
-            Mem::MSX
+            Self::MSX
         } else if self.cv.is_some() {
-            Mem::CV
+            Self::CV
         } else {
-            Mem::SEGA
+            Self::SEGA
         }
     }
 
@@ -422,15 +387,6 @@ fn msx_base_page(rom: &[u8]) -> u16 {
     if n > 0 && n == high { 2 } else { 1 }
 }
 
-/// A mapper register a store or port write sets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MapperReg {
-    /// The bank of CPU slot `n` (`State::banks`).
-    Bank(usize),
-    /// The control register (`State::ctl`).
-    Control,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,8 +395,7 @@ mod tests {
     fn sega_layout() {
         let rom = vec![0u8; 0x20000];
         let img = Image::new(&rom, MapperKind::Sega);
-        let b = img.power_on();
-        let mut st = State::reset([b[0], b[1], b[2]]);
+        let mut st = State::reset_in(img.power_on(), img.power_ctl(), img.mem());
         assert_eq!(img.locate(&st, 0x0100), Byte::Rom(0x100));
         assert_eq!(img.locate(&st, 0x4123), Byte::Rom(0x4123));
         st.banks[0] = Abs::K(5);
