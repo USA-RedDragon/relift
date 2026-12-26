@@ -147,7 +147,10 @@ guests/channelf/formats	channelf	Cartridge image
 guests/channelf/guest	channelf	F8 (3850) instructions	
 guests/channelf/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/channelf/tools	-		command line tool over the formats crate
+guests/supervision/analyze	-		function discovery tool for lifting, no platform part
 guests/supervision/formats	supervision	Cartridge image	
+guests/supervision/guest	supervision	65SC02 instructions	
+guests/supervision/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/supervision/tools	-		command line tool over the formats crate
 guests/enterprise/formats	enterprise	File and disk formats	
 guests/enterprise/tools	-		command line tool over the formats crate
@@ -463,6 +466,7 @@ runtime/guests/supervision	supervision	Audio: sound channels
 runtime/guests/supervision	supervision	Graphics: LCD controller	
 runtime/guests/supervision	supervision	Hardware: timers, DMA and registers	
 runtime/guests/supervision	supervision	Input: buttons	
+runtime/guests/supervision/run	-		the program's main, frame loop, window, audio and input over the machine, no spec table measures it
 runtime/guests/saturn	-		Saturn machine skeleton (memory map, SMPC, SCU, dual SH-2, HLE boot); the Saturn guest has no areas yet, so no meter measures it
 runtime/guests/segacd	segacd	Audio: PCM chip	
 runtime/guests/segacd	segacd	CD drive and controller	
