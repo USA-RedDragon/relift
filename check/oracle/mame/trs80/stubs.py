@@ -2,7 +2,7 @@ import os
 import sys
 import xml.etree.ElementTree as et
 
-HALT = {0x0000: bytes.fromhex("F3310020"), 0x0004: b"\x76", 0x0038: b"\x76", 0x0066: b"\x76"}
+IDLE = {0x0000: bytes.fromhex("F3310020"), 0x0004: b"\x18\xFE", 0x0038: b"\x76", 0x0066: b"\x76"}
 SPIN = {
     0x0000: bytes.fromhex("F3310020" "3A0040" "FEA5" "20F9" "C30140"),
     0x0038: bytes.fromhex("C30041"),
@@ -12,7 +12,7 @@ SPIN = {
 
 def rom_image(size, variant):
     data = bytearray(((a * 7 + 3) ^ (a >> 8)) & 0xFF for a in range(size))
-    for at, b in (SPIN if variant == "spin" else HALT).items():
+    for at, b in (SPIN if variant == "spin" else IDLE).items():
         data[at:at + len(b)] = b
     return bytes(data)
 

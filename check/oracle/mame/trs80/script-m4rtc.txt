@@ -1,4 +1,4 @@
-# machine trs80m4 variant halt args
+# machine trs80m4 variant idle args
 ow E0 04
 state
 poll 40000000 1000 m_irq cpu.m_irq_state

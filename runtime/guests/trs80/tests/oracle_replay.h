@@ -359,7 +359,7 @@ static bool rp_run(rp_state *r, rl_trs80_model model, size_t ram, const uint8_t 
 }
 
 /** The stub ROM (len bytes) and character generator (len bytes) the MAME
- * runs used, as check/oracle/mame/trs80/stubs.py writes them for the halt
+ * runs used, as check/oracle/mame/trs80/stubs.py writes them for the idle
  * variant. */
 static void rp_stub_rom(uint8_t *rom, size_t len)
 {
@@ -369,7 +369,8 @@ static void rp_stub_rom(uint8_t *rom, size_t len)
     for (size_t i = 0; i < 4 && i < len; i++)
         rom[i] = start[i];
     if (len > 0x66) {
-        rom[0x04] = 0x76;
+        rom[0x04] = 0x18;
+        rom[0x05] = 0xFE;
         rom[0x38] = 0x76;
         rom[0x66] = 0x76;
     }

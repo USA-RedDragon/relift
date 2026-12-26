@@ -3,6 +3,7 @@ local out_path = os.getenv("ORACLE_OUT")
 local board = os.getenv("ORACLE_BOARD")
 local out = assert(io.open(out_path, "w"))
 local PHASE = 3
+local OFFSET = 62
 
 local cpu, space, fdc, items, floppy, fitems
 local base, rbase, poll, fill = 0, nil, 250, 0x4E
@@ -11,6 +12,11 @@ local inv = os.getenv("ORACLE_BOARD") == "rm380z" and 0xFF or 0x00
 local function now_ns()
     local t = manager.machine.time
     return t.seconds * 1000000000 + t.nsec
+end
+
+local function now_ps()
+    local t = manager.machine.time
+    return t.seconds * 1000000000000 + t.attoseconds // 1000000
 end
 
 local function item(name)
@@ -57,12 +63,12 @@ end
 local function reg_w(reg, v)
     v = v ~ inv
     space:write_u8(base + reg, v)
-    out:write(string.format("W %d %d %02X\n", now_ns(), reg, v))
+    out:write(string.format("W %d %d %02X %d\n", now_ns(), reg, v, now_ps()))
 end
 
 local function reg_r(reg)
     local v = space:read_u8((rbase or base) + reg)
-    out:write(string.format("R %d %d %02X\n", now_ns(), reg, v))
+    out:write(string.format("R %d %d %02X %d\n", now_ns(), reg, v, now_ps()))
     return v
 end
 
@@ -84,8 +90,8 @@ end
 
 local function run_cmd(cmd, wdata, limit)
     local t0 = next_poll(now_ns())
-    wait_until(t0)
-    out:write(string.format("B %d %d\n", now_ns(), poll))
+    wait_until(t0 + OFFSET)
+    out:write(string.format("B %d %d %d\n", now_ns(), poll, t0 % poll))
     reg_w(0, cmd)
     local drq, intrq = item("drq"), item("intrq")
     local st = item("status")
@@ -209,7 +215,15 @@ local function setup()
         fitem("m_stopped_position")))
 end
 
+local function align_ns()
+    local frac = manager.machine.time.attoseconds % 1000000000
+    if frac ~= 0 then
+        emu.wait(emu.attotime(0, 1000000000 - frac))
+    end
+end
+
 local function main()
+    align_ns()
     setup()
     for line in assert(io.open(script_path)):lines() do
         local words = {}

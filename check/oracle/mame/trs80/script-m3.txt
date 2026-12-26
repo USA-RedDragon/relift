@@ -1,4 +1,4 @@
-# machine trs80m3 variant halt args
+# machine trs80m3 variant idle args
 config 80 80
 state
 mrange 0000 37FF 7

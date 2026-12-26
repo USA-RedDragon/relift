@@ -6,11 +6,15 @@
  * usage: relift-replay MODEL CLOCK_HZ DISK.rlfloppy DRIVE LOG [fm]
  * MODEL is fd1771, fd1793, mb8877 or wd1772; DRIVE is ss40 or ds40.
  *
- * Every register access of the log is made at the time MAME made it and
- * the value read is compared, except that a data register access waits
+ * Every register access of the log is made at the picosecond MAME made it
+ * (the last field of a W or R line; oracle.lua starts on a whole
+ * nanosecond, so it is the nanosecond field times 1000) and the value read
+ * is compared, except that a data register access waits
  * for relift's own DRQ for up to one poll interval (the largest wait is
  * printed). Between a command's B and F lines MAME sampled DRQ, INTRQ and
- * its status on a grid (every POLL ns at 3 mod POLL) and logged each change
+ * its status on a grid (every POLL ns at 3 mod POLL, the third field of
+ * the B line; the command itself was written 62 ns after a grid point, so
+ * that no event of the controller's clock falls on one) and logged each change
  * (E lines). Each DRQ rise and INTRQ change of relift, exact to the
  * nanosecond, is matched in order with MAME's: a pair agrees when relift's
  * time lies in the poll window MAME saw it in, (seen - POLL, seen], and the
@@ -38,7 +42,6 @@
 #include "floppy.h"
 #include "wd.h"
 
-#define PHASE 3u
 #define MAXE 400000
 #define MAXC 65536
 
@@ -71,7 +74,7 @@ static unsigned verbose;
 
 static rl_wd *w;
 static rl_floppy_drive d;
-static uint64_t poll = 250, cmd_t, f_t;
+static uint64_t poll = 250, phase = 3, cmd_t, f_t;
 static uint8_t cmd;
 static int g = 4;
 static unsigned ev_start;
@@ -117,9 +120,9 @@ static bool is_access(uint64_t t)
 
 static uint64_t grid(uint64_t t)
 {
-    if (t < PHASE)
-        return PHASE;
-    return (t - PHASE + poll - 1) / poll * poll + PHASE;
+    if (t < phase)
+        return phase;
+    return (t - phase + poll - 1) / poll * poll + phase;
 }
 
 static bool dma;
@@ -152,6 +155,24 @@ static uint64_t data_time(uint64_t t, uint64_t *lag)
     if (n_access < MAXC)
         access_t[n_access++] = u;
     return u;
+}
+
+static uint64_t at_ps(const char *line, uint64_t ns)
+{
+    unsigned long long t, ps;
+    unsigned a, c;
+    if (sscanf(line + 2, "%llu %u %x %llu", &t, &a, &c, &ps) == 4 && ps / 1000 == ns)
+        return ps;
+    return ns * 1000;
+}
+
+static uint64_t moved_ps(uint64_t ps, unsigned long long *t, uint64_t *lag)
+{
+    uint64_t u = data_time(*t, lag);
+    if (u == *t)
+        return ps;
+    *t = u;
+    return u * 1000;
 }
 
 static void finish(uint64_t until)
@@ -333,11 +354,14 @@ int main(int argc, char **argv)
             if (model != RL_WD_WD1772)
                 rl_floppy_mon_w(&d, t, true);
         } else if (k == 'B' && sscanf(line + 2, "%llu %u", &t, &a) == 2) {
+            if (sscanf(line + 2, "%llu %u %u", &t, &a, &b) != 3)
+                b = (unsigned)(t % a);
             if (pending) {
                 finish(t);
                 pending = false;
             }
             poll = a;
+            phase = b;
             last_g = 4;
             in_cmd = true;
             cmd_t = t;
@@ -348,8 +372,9 @@ int main(int argc, char **argv)
                 mame[n_mame++] = (ev){t, (int)a, (int)b};
         } else if (k == 'W' && sscanf(line + 2, "%llu %u %x", &t, &a, &c) == 3) {
             bool start = in_cmd && a == 0 && n_mame == 0 && t == cmd_t;
+            uint64_t ps = at_ps(line, t);
             if (in_cmd && a == 3)
-                t = data_time(t, &lag);
+                ps = moved_ps(ps, &t, &lag);
             if (start) {
                 cmd = (uint8_t)(c ^ inv);
                 g = group_of(cmd);
@@ -357,7 +382,7 @@ int main(int argc, char **argv)
                     g = 5;
                 groups[g].cmds++;
             }
-            rl_wd_write(w, t, a, (uint8_t)c);
+            rl_wd_write_ps(w, ps, a, (uint8_t)c);
             if (a == 2)
                 sector_reg = (uint8_t)(c ^ inv);
             if (start) {
@@ -367,9 +392,10 @@ int main(int argc, char **argv)
                 mame[n_mame++] = (ev){t, -1, 0};
             }
         } else if (k == 'R' && sscanf(line + 2, "%llu %u %x", &t, &a, &c) == 3) {
+            uint64_t ps = at_ps(line, t);
             if (in_cmd && a == 3)
-                t = data_time(t, &lag);
-            uint8_t v = rl_wd_read(w, t, a);
+                ps = moved_ps(ps, &t, &lag);
+            uint8_t v = rl_wd_read_ps(w, ps, a);
             group *gr = &groups[in_cmd ? g : last_g == 5 ? 5 : 4];
             if (in_cmd && a == 3 && n_mame < MAXC)
                 mame[n_mame++] = (ev){t, -1, 0};

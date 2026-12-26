@@ -5,12 +5,14 @@
  * MB8877 in FM and MFM and the WD1772 in MFM, every register access of the
  * scripts at MAME's times on the same synthetic disk (built here cell for
  * cell as gen_disk.py builds it). Each command must raise INTRQ in the poll
- * window MAME saw it in (within the remaining error the oracle README
- * reports for that model), move as many bytes, give bytes with the same
+ * window MAME saw it in (to 1 ns, the rounding of relift's picosecond
+ * INTRQ up to a whole nanosecond), move as many bytes, give bytes with the same
  * FNV-1a hash, and leave the status MAME read. Data bytes are taken on DRQ,
- * as a DMA chip does. MAME's INTRQ is sampled from its saved state, which
- * its controller brings up to date only at the next register access, so
- * after a command that read data the window is two polls wide.
+ * as a DMA chip does; each write track ends with a DRQ that MAME saw in one
+ * poll with INTRQ, so it gave one byte less (6 such commands). MAME's
+ * INTRQ is sampled from its saved state, which its controller brings up to
+ * date only at the next register access, so after a command that read data
+ * the window is two polls wide.
  */
 #include "runner.h"
 #include "wd.h"
@@ -244,7 +246,7 @@ static void make_disk(rl_floppy_image *img, bool mfm)
                 continue;
             }
             if (t.cells[i])
-                out[k++] = i * unit + unit / 2;
+                out[k++] = i * unit + unit / 2 + 62;
             i++;
         }
         rl_floppy_track *tr = &img->tracks[c];
@@ -298,7 +300,8 @@ static unsigned boundary;
 
 static uint64_t tolerance(rl_wd_model m)
 {
-    return m == RL_WD_WD1772 ? 20 : 1;
+    (void)m;
+    return 1;
 }
 
 static void replay(const wd_mame_run *run)
@@ -307,7 +310,7 @@ static void replay(const wd_mame_run *run)
     make_disk(&img, run->disk == DISK_MFM);
     rl_floppy_drive d;
     rl_floppy_drive_init(&d, run->two_sided ? &rl_floppy_525_ds40 : &rl_floppy_525_ss40, 1);
-    d.rev_ns = 200000003u;
+    rl_floppy_drive_set_timing(&d, 0, 200000002980ull, 200000000u);
     rl_wd *w = rl_wd_new(run->model, run->clock, 1);
     rl_wd_callbacks(w, NULL, on_intrq, NULL);
     rl_wd_reset(w, 0);
@@ -372,5 +375,5 @@ TEST(wd_matches_mame_wd_fdc_on_every_command_of_the_oracle_scripts)
 {
     for (unsigned i = 0; i < sizeof wd_mame_runs / sizeof wd_mame_runs[0]; i++)
         replay(&wd_mame_runs[i]);
-    CHECK(boundary == 7);
+    CHECK(boundary == 6);
 }

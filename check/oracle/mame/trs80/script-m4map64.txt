@@ -1,4 +1,4 @@
-# machine trs80m4 variant halt args
+# machine trs80m4 variant idle args
 state
 ow 84 00
 mfill 0000 FFFF 00

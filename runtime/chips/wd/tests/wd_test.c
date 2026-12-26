@@ -200,6 +200,36 @@ TEST(fd1793_reset_restores_at_track_0_after_one_step_time)
     teardown();
 }
 
+TEST(fd1771_reset_restore_without_a_drive_gives_up_after_255_steps)
+{
+    memset(&fx, 0, sizeof fx);
+    fx.w = rl_wd_new(RL_WD_FD1771, 1000000, 7);
+    rl_wd_callbacks(fx.w, on_drq, on_intrq, NULL);
+    rl_wd_set_ready_line(fx.w, 0, false);
+    rl_wd_reset(fx.w, 0);
+    uint64_t end = 255ull * clocks_ns(FD1771_STEPS[3], 1000000);
+    CHECK_EQ(rl_wd_read(fx.w, end - 1, RL_WD_STATUS) & 0x01, 0);
+    CHECK(!rl_wd_intrq(fx.w, end - 1));
+    CHECK_EQ(wait_intrq(end - 1, 20000 * MS), end);
+    CHECK_EQ(rises(&fx.intrq), 1u);
+    CHECK_EQ(rl_wd_read(fx.w, end, RL_WD_STATUS) & 0x01, 0x01);
+    CHECK_EQ(rl_wd_peek(fx.w, RL_WD_TRACK), 0xFF);
+    rl_wd_free(fx.w);
+}
+
+TEST(picosecond_register_writes_start_commands_between_nanoseconds)
+{
+    setup(RL_WD_FD1793, 1000000, true);
+    uint64_t t = 50 * MS;
+    rl_wd_read(fx.w, t, RL_WD_STATUS);
+    fx.intrq.count = 0;
+    rl_wd_write_ps(fx.w, t * 1000 + 999, RL_WD_COMMAND, 0x00);
+    uint64_t done = wait_intrq(t, t + 100 * MS);
+    CHECK_EQ(done, t + 1 + clocks_ns(FD179X_COMMAND_COMMIT + FD179X_STEPS[0], 1000000));
+    CHECK_EQ(rl_wd_read_ps(fx.w, done * 1000, RL_WD_STATUS) & 0x05, 0x04);
+    teardown();
+}
+
 TEST(fd1793_seek_and_restore_take_one_step_time_per_cylinder_for_each_rate)
 {
     for (unsigned r = 0; r < 4; r++) {

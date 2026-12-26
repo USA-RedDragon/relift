@@ -166,8 +166,10 @@ four BSD-3-Clause drivers, one per controller family: ampro (WD1772 at
 8 MHz), rm380z (FD1771 at 1 MHz), kaypro (FD1793 at 1 MHz) and osborne1
 (MB8877 at 998,400 Hz). The drivers' ROMs are replaced by stub files of DI;
 HALT (the CPU only halts; MAME warns of the checksums); no ROM is fetched or
-stored. `wd/oracle.lua` writes the FDC registers from Lua at chosen times
-(the machine's own CPU is halted), and on a grid (every 250 ns, 1,000 ns for
+stored. `wd/oracle.lua` first waits to a whole nanosecond, writes the FDC
+registers from Lua at chosen times (the machine's own CPU is halted; each
+command 62 ns after a poll instant) and logs them in nanoseconds and
+picoseconds, and on a grid (every 250 ns, 1,000 ns for
 type I, at 3 mod the poll) samples DRQ, INTRQ and the status variable from
 the controller's saved state, taking or giving each data byte at the first
 poll that sees DRQ, and logs every register access, every change and the
@@ -176,7 +178,8 @@ and as RLFLOPPY with the same flux cells: 40 tracks, FM (8 sectors of 256)
 and MFM (9 of 512), cylinder 2 with sizes 128 to 1024, deleted marks (F8,
 FA, F9 in FM), a data CRC error, an ID CRC error, a sector without a data
 mark and one with another cylinder in its ID, and cylinder 3 with an
-unformatted (weak) zone in sector 5. `script-mfm.txt` and `script-fm.txt`
+unformatted (weak) zone in sector 5; every flux transition sits 62 ns after
+its cell's centre. `script-mfm.txt` and `script-fm.txt`
 run restore, seek, step in, step out, step with update, seek with verify,
 a force interrupt during a seek, read sector on every sector, multi-sector
 read, write sector and read back, read address, read track, write track of a
@@ -198,10 +201,30 @@ single precision) while it places flux at whole-ns positions from each
 revolution's start; relift's drive turns in exactly 200 ms. The replay gives
 its drive MAME's timing with rl_floppy_drive_set_timing (a 200,000,002,980 ps
 revolution whose positions span 200,000,000 ns), so both place every flux
-cell at the same picosecond (wd_mame_test gives its drive a 200,000,003 ns
-revolution, within the allowed error).
+cell at the same picosecond; wd_mame_test does the same.
 
-### Results (relift at the commit adding this section)
+Where an event falls exactly on an instant that one side samples, the two
+emulators can disagree by rounding alone, so the oracle avoids such
+instants rather than copy MAME's floating point. MAME computes a flux
+transition's time as the position / 1e9 seconds in double precision and
+rounds it to attoseconds, a few attoseconds either side of the exact time;
+the WD1772's digital separator samples every 125 ns from the command's
+start. With cell centres at odd multiples of 1 us (MFM) or 2 us (FM), whole
+multiples of 125 ns, 101,570 transitions of the WD1772 run fell exactly on
+a sample instant (counted by a probe in relift), and 4,227 read track edges
+differed by one clock. Moving every transition 62 ns past its centre leaves
+none on a sample instant of the commands that read the disk as generated
+(the 38,126 that remain are in one write sector's ID search over a track
+the controller wrote itself, which ends in record not found on both sides).
+In the same way relift's DRQ and INTRQ, ticking on the controller's clock
+from the command's start, fell exactly on a poll instant 5,610 times when
+the command was written on the poll grid; written 62 ns after it, 20 times,
+none at an edge that is compared. MAME's Lua resumes at a sub-nanosecond
+fraction (for example 20,000,003.999 ns); oracle.lua waits to a whole
+nanosecond first, the logs carry each access in picoseconds, and the replay
+makes it with rl_wd_write_ps and rl_wd_read_ps.
+
+### Results (relift at the commit making the disk tie-free)
 
 Edges are DRQ rises and INTRQ changes; one agrees when relift's exact time
 lies in the poll window MAME saw it in, and the error is its distance outside
@@ -210,38 +233,25 @@ The weak sector reads random bytes on both sides and is counted apart.
 
 | Model, encoding | I restore/seek/step | II read/write sector | III read address/track, write track | IV force interrupt | Reads |
 |---|---|---|---|---|---|
-| FD1771 FM, 1 MHz | 13 edges, 0 differ | 4,495, 0 differ | 6,261, 6 differ, 0 ns | 2, 0 differ | 7,417, 0 differ |
-| FD1793 FM, 1 MHz | 13, 0 | 4,495, 0 | 6,261, 6, 0 ns | 2, 0 | 7,417, 0 |
-| FD1793 MFM, 1 MHz | 13, 0 | 9,873, 0 | 12,512, 4, 0 ns | 2, 0 | 15,665, 0 |
-| MB8877 FM, 998,400 Hz | 13, 0 | 4,495, 12 differ by up to 2 ns | 6,256, 6, 0 ns | 2, 0 | 7,417, 0 |
-| MB8877 MFM, 998,400 Hz | 13, 0 | 9,873, 0 | 12,502, 4, 0 ns | 2, 0 | 15,665, 0 |
-| WD1772 MFM, 8 MHz | 13, 0 | 9,873, 0 | 12,512, 4,227 differ: 1 clock (125 ns) early or late (see below) | 2, 0 | 15,665, 0 |
+| FD1771 FM, 1 MHz | 13 edges, 0 differ | 4,495, 0 | 6,260, 4 (2 pairs), 0 ns | 2, 0 | 7,416, 0 |
+| FD1793 FM, 1 MHz | 13, 0 | 4,495, 0 | 6,260, 4 (2 pairs), 0 ns | 2, 0 | 7,416, 0 |
+| FD1793 MFM, 1 MHz | 13, 0 | 9,873, 0 | 12,512, 4 (2 pairs), 0 ns | 2, 0 | 15,665, 0 |
+| MB8877 FM, 998,400 Hz | 13, 0 | 4,495, 0 | 6,255, 4 (2 pairs), 0 ns | 2, 0 | 7,416, 0 |
+| MB8877 MFM, 998,400 Hz | 13, 0 | 9,873, 0 | 12,502, 4 (2 pairs), 0 ns | 2, 0 | 15,665, 0 |
+| WD1772 MFM, 8 MHz | 13, 0 | 9,873, 0 | 12,512, 4 (2 pairs), 0 ns | 2, 0 | 15,665, 0 |
 
-WD1772 type III: the synthetic disk places flux on whole nanoseconds, so on
-read track many flux transitions fall exactly on an instant the 125 ns
-digital separator samples. MAME breaks each such tie by rounding the
-position / 1e9 seconds it computes in double precision down to attoseconds
-(attotime::from_double), which puts some transitions a few attoseconds
-before the sample and some after; relift's exact times put them on it. With
-that rounding reproduced in a throwaway probe the read track agrees on all
-6,250 edges, so the difference is an artefact of MAME's floating point
-arithmetic on this disk, not of the controller. The two read address
-commands differ in 8 edges: 2 are a DRQ and an INTRQ in one poll slot, and
-6 come from the second command's separator starting at a Lua write time
-whose sub-ns fraction the log does not carry.
+Every edge that differs is half of a pair: the two read address commands
+end with their last DRQ and INTRQ in one poll slot, which MAME logs as one
+change and the comparison counts as two (wd_mame_test allows the same case
+at the end of the 6 write track commands). Every other edge lies in the poll
+window MAME saw it in, 0 ns outside. Before the disk was made tie-free the
+WD1772's read track differed in 4,227 edges, its read address in 6 more, and
+the analog models had up to 12 edges 1 to 2 ns outside a window.
 
-The 4 to 6 type III differences of the analog models are a DRQ and INTRQ
-that fall in one poll slot at the end of a read address or read track and
-are counted twice; wd_mame_test allows and counts the same 7 cases (the last
-byte of a write or read track coinciding with INTRQ). The 1 and 2 ns ones are
-rounding of MAME's attosecond times to whole nanoseconds. The WD1772's are
-its digital separator: it samples flux in 125 ns slots, and relift's drive
-API gives flux times in whole nanoseconds where MAME's are attoseconds, so a
-transition within a nanosecond of a slot edge falls in the other slot and the
-counter phase, and then the byte boundary, moves. Matching that needs flux
-times finer than a nanosecond from runtime/chips/floppy (an API change, not
-made); it is the remaining error for the WD177x family and a partial in the
-coverage notes.
+Not compared: the weak sector, read on both sides as random bytes (the
+scripts end its read with a force interrupt, so the random number of bytes
+it takes does not move the commands after it). Not proven against hardware:
+the WD177x step timing Hatari measured (below and check/oracle/hatari).
 
 The comparison found and fixed four differences in relift: the drive now
 keeps its rotation phase while the motor is off (MAME's stopped position)
@@ -260,10 +270,10 @@ now takes at least 90 us where MAME ends it after the 6 us command commit.
 src/mame/trs/trs80.cpp and trs80m3.cpp (with their trs80_m, trs80_v,
 trs80m3_m and trs80m3_v parts) as the `trs80oracle` subtarget. MAME has no
 separate Model 4 driver at that commit: trs80m4 lives in trs80m3.cpp.
-`trs80/stubs.py` writes stub ROMs (a pattern with DI and HALT at 0000,
-0038 and 0066, so the CPU stops) and a patterned character generator for
+`trs80/stubs.py` writes stub ROMs (a pattern with DI, LD SP and a jump to
+itself at 0000, HALT at 0038 and 0066, so the CPU idles) and a patterned character generator for
 the trs80 (Level I), trs80l2, trs80m3 and trs80m4 sets; no Tandy ROM is
-fetched or stored. `trs80/oracle.lua` drives the halted machine from Lua:
+fetched or stored. `trs80/oracle.lua` drives the idling machine from Lua:
 memory and port writes and reads at chosen times, keys pressed through the
 keyboard matrix's input fields, the floppy option of the CONFIG port, the
 driver's latches read from its saved state (m_irq, m_mask, m_nmi_mask,
@@ -297,14 +307,14 @@ samples at 11,025 Hz).
 
 | Script | Machine | Reads | Latch fields | Edges | Pixels |
 |---|---|---|---|---|---|
-| m1 | Model I, 48K, floppy on | 12,418, 7 differ | 55, 1 | 16, 4 | 184,320 (3 frames), 0 |
+| m1 | Model I, 48K, floppy on | 12,418, 6 differ | 55, 0 | 14, 0 | 184,320 (3 frames), 0 |
 | m3 | Model III, 48K | 12,430, 6 | 256, 0 | 9, 1 | - |
 | m3video | Model III 64/32 columns, alternate set | 6, 0 | 48, 0 | - | 491,520 (6 frames), 0 |
-| m4video | Model 4 pages, 80x24, 40x24, inverse, CRTC start | - | 88, 0 | - | 2,217,984 (19 frames), 9,761 in 2 frames |
+| m4video | Model 4 pages, 80x24, 40x24, inverse, CRTC start | - | 88, 0 | - | 2,217,984 (19 frames), 9,225 in 2 frames |
 | m4rtc | Model 4 heartbeat at 2 and 4 MHz | 16, 0 | 152, 0 | 16, 3 | - |
 | m4map64 | Model 4, 64K, OPREG 00-73 | 699,600, 10 | 8, 0 | - | - |
 | l1cas | Level I, 250 baud tape | - | 5, 2 | 1,510, 0 | - |
-| m1cas | Model I, 500 baud tape | - | 5, 1 | 2,230, 0 | - |
+| m1cas | Model I, 500 baud tape | - | 5, 0 | 2,230, 0 | - |
 | m3cas500 | Model III, 500 baud tape | - | 8, 0 | 2,230, 1 | - |
 | m3cas | Model III, 1500 baud tape and interrupts | - | 8, 1 | 3,499, 1,748 | - |
 
@@ -328,7 +338,7 @@ cassette sampling). Every difference, and which side the Tandy manuals take:
 - Model 4 at 4 MHz (3 edges): relift interrupts on every 60 Hz vertical
   sync (Model 4 Technical Reference Manual 3.1.9, p.21: 30 Hz at 2 MHz,
   60 Hz at 4 MHz; xtrs TIMER_HZ_4 is 60); MAME stays at 30 Hz.
-- Model 4 CRTC start past the 2K video RAM (2 frames, 9,761 pixels): relift
+- Model 4 CRTC start past the 2K video RAM (2 frames, 9,225 pixels): relift
   wraps at 2K (the manual's 2K by 8 static video RAM, 3.1.8); MAME reads
   past its 2K buffer.
 - 1500 baud port FF bit 7 (1,748 edges, 1 latch field): relift's 500 baud
@@ -336,13 +346,21 @@ cassette sampling). Every difference, and which side the Tandy manuals take:
   separate cassette circuits); MAME clears the whole byte when the falling
   edge interrupt is enabled. Bit 0 and both interrupt latches agree on all
   3,499 edges.
-- The Model I FD1771 raises INTRQ about 2.4 s after reset in MAME with no
-  disk (4 edges, 1 latch field, 1 read), not in relift's runtime/chips/wd:
-  reported to the chips/wd work.
 - l1cas's 2 latch fields: MAME's Level I machine has no Expansion
   Interface, so no 25 ms heartbeat; relift's Model I always has one.
 - m3cas500's 1 edge: relift's bit 7 rises once at tape insertion (the
   replay starts relift's tape at MAME's first sample).
+
+The stub ROMs first halted at 0004. MAME's Model I drives NMI from the
+Z80's HALT output (trs80.cpp, the nmigate input merger), so the halted CPU
+took an NMI, halted again at 0066 and took the next, pushing 0067 on each:
+the stack walked down the whole address space every 277 ms and wrote 67 to
+the FD1771's command register at 37EC (a step out with verify), whose
+INTRQ then showed up in MAME only (4 edges, 2 latch fields and 1 read of m1
+and m1cas). The stubs now loop at 0004 instead. The FD1771's own reset
+restore (with no drive it steps 255 times at 40 ms and raises INTRQ) is
+the same in both: MAME raised it within the 1 us poll ending 10,200,000,635
+ns after reset, relift at 10,200,000,000 ns (wd_test checks it).
 
 Fixed against the Tandy manuals while running this: the Model I heartbeat
 is exactly 25 ms from the Expansion Interface's own 4 MHz oscillator

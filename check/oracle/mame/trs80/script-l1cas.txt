@@ -1,4 +1,4 @@
-# machine trs80 variant halt args
+# machine trs80 variant idle args
 # cas 250
 tape
 ow FF 04

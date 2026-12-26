@@ -58,7 +58,7 @@ def m1():
     lines += ["idle %d" % FRAME, "pix"]
     lines += heartbeat("37E0", 8, mem=True)
     lines += ["mr 37E0", "mr 37E0", "idle 2000", "state"]
-    write("m1", "trs80l2 variant halt args", lines)
+    write("m1", "trs80l2 variant idle args", lines)
 
 
 def m3():
@@ -77,7 +77,7 @@ def m3():
               "state"]
     lines += ["ow F0 D0", fdc, "ir F0", "ow F4 41", "state", "poll 3000000 1000 m_wait", "state", "ow F4 00", "state"]
     lines += ["ow E4 40", "ow F4 01", "poll 4000000000 100000 m_nmi_data", "ir E4", "state"]
-    write("m3", "trs80m3 variant halt args", lines)
+    write("m3", "trs80m3 variant idle args", lines)
 
 
 def m3video():
@@ -89,7 +89,7 @@ def m3video():
         lines += ["ow EC %02X" % ec, "idle %d" % FRAME, "pix"]
     lines += ["ow FF 00", "ir FF", "ow FF 01", "ir FF", "ow FF 02", "ir FF", "ow FF 03", "ir FF", "ow EC 7E", "ir FF",
               "state", "ow EC 00", "ir FF", "state"]
-    write("m3video", "trs80m3 variant halt args", lines)
+    write("m3video", "trs80m3 variant idle args", lines)
 
 
 def m4video():
@@ -102,7 +102,7 @@ def m4video():
     for reg, val in ((12, 0x01), (13, 0x23), (12, 0x00), (13, 0x40)):
         lines += ["ow 88 %02X" % reg, "ow 89 %02X" % val]
         lines += ["ow 84 84", "ow EC 00", "idle %d" % FRAME, "pix", "ow 84 00", "idle %d" % FRAME, "pix"]
-    write("m4video", "trs80m4 variant halt args", lines)
+    write("m4video", "trs80m4 variant idle args", lines)
 
 
 def m4map(ram):
@@ -118,19 +118,19 @@ def m4map(ram):
     lines += ["ow 84 00", "mrange 37E0 37EF", "ow 84 02"]
     lines += keys(0xF400)
     lines += ["ow 84 00"]
-    write("m4map%d" % ram, "trs80m4 variant halt args", lines)
+    write("m4map%d" % ram, "trs80m4 variant idle args", lines)
 
 
 def m4rtc():
     lines = ["ow E0 04", "state"] + heartbeat("EC", 4)
     lines += ["ow EC 40", "state"] + heartbeat("EC", 8)
     lines += ["ow EC 00", "state"] + heartbeat("EC", 4)
-    write("m4rtc", "trs80m4 variant halt args", lines)
+    write("m4rtc", "trs80m4 variant idle args", lines)
 
 
 def cas(name, machine, kind, setup, names, dur):
     lines = ["tape"] + setup + ["poll %d 2000 %s" % (dur, " ".join(names)), "state"]
-    write(name, "%s variant halt args" % machine, lines, kind)
+    write(name, "%s variant idle args" % machine, lines, kind)
 
 
 cas("l1cas", "trs80", "250", ["ow FF 04"], ["cass", "m_cassette_data"], 2600000000)

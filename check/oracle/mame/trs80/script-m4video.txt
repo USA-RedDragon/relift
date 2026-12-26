@@ -1,4 +1,4 @@
-# machine trs80m4 variant halt args
+# machine trs80m4 variant idle args
 ow 84 00
 mw 3C00 00
 mw 3C01 01

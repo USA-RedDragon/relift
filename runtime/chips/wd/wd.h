@@ -108,6 +108,10 @@ void rl_wd_set_hlt(rl_wd *w, uint64_t ns, bool level);
 /** Register read and write, reg 0-3 as above. */
 uint8_t rl_wd_read(rl_wd *w, uint64_t ns, unsigned reg);
 void rl_wd_write(rl_wd *w, uint64_t ns, unsigned reg, uint8_t value);
+/** The same at a time in picoseconds, for a bus whose accesses fall between
+ * nanoseconds (an oracle replaying another emulator's exact times). */
+uint8_t rl_wd_read_ps(rl_wd *w, uint64_t ps, unsigned reg);
+void rl_wd_write_ps(rl_wd *w, uint64_t ps, unsigned reg, uint8_t value);
 /** Read a register without side effects (debugger, save states). */
 uint8_t rl_wd_peek(const rl_wd *w, unsigned reg);
 

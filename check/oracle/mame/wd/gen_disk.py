@@ -2,6 +2,15 @@
 
 Both files hold the same flux cells, so MAME's floppy_image_device and
 relift's drive see the same track. usage: gen_disk.py OUTDIR
+
+A cell's flux sits SHIFT positions after the cell's centre, so no
+transition of the oracle scripts falls exactly on an instant the WD1772's
+digital separator samples (every 125 ns from a whole-nanosecond command
+time). MAME's drive places position p p ns after the start of a revolution
+of 200,000,002.98 ns; with the centres at odd multiples of 1 us (MFM) or
+2 us (FM), whole multiples of 125 ns, many transitions landed on a sample
+instant, which MAME resolves through the double-precision rounding of its
+flux times and relift exactly, so the two disagreed on which slot held them.
 """
 
 import struct
@@ -9,6 +18,7 @@ import sys
 import zlib
 
 ROT = 200000000
+SHIFT = 62
 MG_F, MG_N, MG_E = 0x0, 0x1, 0x3
 CYLS = 40
 
@@ -132,7 +142,7 @@ class Track:
                 zi += 1
                 continue
             if self.cells[i]:
-                out.append((MG_F << 28) | (i * unit + unit // 2))
+                out.append((MG_F << 28) | (i * unit + unit // 2 + SHIFT))
             i += 1
         return out
 

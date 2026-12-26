@@ -80,6 +80,9 @@ r 0
 w 2 05
 cmd 88
 r 0
+w 0 D0
+idle 100000
+r 0
 w 2 04
 cmd 88
 r 0

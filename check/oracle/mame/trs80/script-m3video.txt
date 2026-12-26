@@ -1,4 +1,4 @@
-# machine trs80m3 variant halt args
+# machine trs80m3 variant idle args
 mw 3C00 00
 mw 3C01 01
 mw 3C02 02

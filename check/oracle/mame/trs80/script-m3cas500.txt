@@ -1,4 +1,4 @@
-# machine trs80m3 variant halt args
+# machine trs80m3 variant idle args
 # cas 500
 tape
 ow E0 00

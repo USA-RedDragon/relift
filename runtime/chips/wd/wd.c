@@ -2132,9 +2132,11 @@ static void cmd_w(rl_wd *w, uint8_t val)
     }
 }
 
-uint8_t rl_wd_read(rl_wd *w, uint64_t ns, unsigned reg)
+uint8_t rl_wd_read(rl_wd *w, uint64_t ns, unsigned reg) { return rl_wd_read_ps(w, ns * PS_PER_NS, reg); }
+
+uint8_t rl_wd_read_ps(rl_wd *w, uint64_t ps, unsigned reg)
 {
-    run_to(w, ns * PS_PER_NS);
+    run_to(w, ps);
     wd_state *s = &w->s;
     uint8_t inv = w->cfg->bus_invert_value;
     switch (reg) {
@@ -2158,7 +2160,12 @@ uint8_t rl_wd_read(rl_wd *w, uint64_t ns, unsigned reg)
 
 void rl_wd_write(rl_wd *w, uint64_t ns, unsigned reg, uint8_t value)
 {
-    run_to(w, ns * PS_PER_NS);
+    rl_wd_write_ps(w, ns * PS_PER_NS, reg, value);
+}
+
+void rl_wd_write_ps(rl_wd *w, uint64_t ps, unsigned reg, uint8_t value)
+{
+    run_to(w, ps);
     wd_state *s = &w->s;
     uint8_t inv = w->cfg->bus_invert_value;
     int commit = s->dden ? w->cfg->delay_register_commit * 2 : w->cfg->delay_register_commit;
