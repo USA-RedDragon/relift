@@ -238,6 +238,8 @@ typedef struct {
     rl_floppy_line_fn on_index, on_ready;
     void *user;
     uint32_t stopped_pos;
+    uint32_t span_ns;
+    uint16_t rev_frac, start_frac;
 } rl_floppy_drive;
 
 void rl_floppy_drive_init(rl_floppy_drive *d, const rl_floppy_drive_type *type, uint64_t seed);
@@ -271,16 +273,36 @@ bool rl_floppy_wpt_r(rl_floppy_drive *d, uint64_t ns);
 bool rl_floppy_twosid_r(rl_floppy_drive *d, uint64_t ns);
 unsigned rl_floppy_cylinder(const rl_floppy_drive *d);
 
+/** Exact timing for checking against another drive model: a revolution
+ * lasts rev_ps picoseconds (rev_ns and the rev_frac picoseconds after it)
+ * and its 200,000,000 positions span span_ns from its start, or the whole
+ * revolution with span_ns 0 (MAME at 300 rpm turns in 200,000,002,980 ps
+ * and places positions 1 ns apart: span_ns 200,000,000). The rotation's
+ * phase at ns is kept; a speed change with rl_floppy_rpm_w returns to
+ * the nominal timing.
+ * Without it the drive's times are whole nanoseconds and every result is
+ * as before. */
+void rl_floppy_drive_set_timing(rl_floppy_drive *d, uint64_t ns, uint64_t rev_ps, uint32_t span_ns);
+
 /** Next index pulse at or after ns, UINT64_MAX if not turning. */
 uint64_t rl_floppy_next_index(rl_floppy_drive *d, uint64_t ns);
 /** Next flux transition after ns under the head, UINT64_MAX if none. */
 uint64_t rl_floppy_next_transition(rl_floppy_drive *d, uint64_t ns);
+/** The same in picoseconds: the next transition after ps (whole
+ * nanoseconds unless rl_floppy_drive_set_timing gave exact timing) and the
+ * next index pulse at or after ps. */
+uint64_t rl_floppy_next_transition_ps(rl_floppy_drive *d, uint64_t ps);
+uint64_t rl_floppy_next_index_ps(rl_floppy_drive *d, uint64_t ps);
 /** The current track's raw Read Track bytes, its length and sync offset,
  * or NULL. */
 const uint8_t *rl_floppy_raw_track(rl_floppy_drive *d, uint32_t *len, uint32_t *sync);
 
 void rl_floppy_write_start(rl_floppy_drive *d, uint64_t ns);
 void rl_floppy_write_flux(rl_floppy_drive *d, uint64_t ns);
+/** A flux transition at ps picoseconds: whole nanoseconds unless
+ * rl_floppy_drive_set_timing gave exact timing, when it lands on the
+ * nearest position. */
+void rl_floppy_write_flux_ps(rl_floppy_drive *d, uint64_t ps);
 void rl_floppy_write_end(rl_floppy_drive *d, uint64_t ns);
 
 /** Drive save states: motor, revolutions since motor on, rotation phase,

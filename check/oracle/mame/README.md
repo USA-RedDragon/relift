@@ -78,7 +78,7 @@ Needs curl, sha256sum, clang and clang++ (`CC`, `CXX`). `ep-run.sh` builds
 `relift-step`, writes the scripts to `<cache>/ep-run/scripts`, the outputs
 to `<cache>/ep-run/out` and prints one comparison line per test.
 
-### Results (relift at the commit adding this section)
+### Results (relift with exact drive timing)
 
 | Tests | Compared | Result |
 |---|---|---|
@@ -195,10 +195,11 @@ fontconfig and X11 development packages.
 
 MAME's drive turns once in 200,000,002.98 ns (60 / 300 rpm computed in
 single precision) while it places flux at whole-ns positions from each
-revolution's start; relift's drive turns in exactly 200 ms. The replay moves
-its drive's revolution start by 2.98 ns per revolution to compare the
-controllers rather than that rounding (wd_mame_test gives its drive a
-200,000,003 ns revolution, within the allowed error).
+revolution's start; relift's drive turns in exactly 200 ms. The replay gives
+its drive MAME's timing with rl_floppy_drive_set_timing (a 200,000,002,980 ps
+revolution whose positions span 200,000,000 ns), so both place every flux
+cell at the same picosecond (wd_mame_test gives its drive a 200,000,003 ns
+revolution, within the allowed error).
 
 ### Results (relift at the commit adding this section)
 
@@ -214,7 +215,20 @@ The weak sector reads random bytes on both sides and is counted apart.
 | FD1793 MFM, 1 MHz | 13, 0 | 9,873, 0 | 12,512, 4, 0 ns | 2, 0 | 15,665, 0 |
 | MB8877 FM, 998,400 Hz | 13, 0 | 4,495, 12 differ by up to 2 ns | 6,256, 6, 0 ns | 2, 0 | 7,417, 0 |
 | MB8877 MFM, 998,400 Hz | 13, 0 | 9,873, 0 | 12,502, 4, 0 ns | 2, 0 | 15,665, 0 |
-| WD1772 MFM, 8 MHz | 13, 0 | 9,873, 1 differ by 1 ns | 12,513, 4,230 differ: 2,265 by 18 ns, 1,954 by 108 ns, 5 by 31.6 to 32 us (a byte) | 2, 0 | 15,665, 0 |
+| WD1772 MFM, 8 MHz | 13, 0 | 9,873, 0 | 12,512, 4,227 differ: 1 clock (125 ns) early or late (see below) | 2, 0 | 15,665, 0 |
+
+WD1772 type III: the synthetic disk places flux on whole nanoseconds, so on
+read track many flux transitions fall exactly on an instant the 125 ns
+digital separator samples. MAME breaks each such tie by rounding the
+position / 1e9 seconds it computes in double precision down to attoseconds
+(attotime::from_double), which puts some transitions a few attoseconds
+before the sample and some after; relift's exact times put them on it. With
+that rounding reproduced in a throwaway probe the read track agrees on all
+6,250 edges, so the difference is an artefact of MAME's floating point
+arithmetic on this disk, not of the controller. The two read address
+commands differ in 8 edges: 2 are a DRQ and an INTRQ in one poll slot, and
+6 come from the second command's separator starting at a Lua write time
+whose sub-ns fraction the log does not carry.
 
 The 4 to 6 type III differences of the analog models are a DRQ and INTRQ
 that fall in one poll slot at the end of a read address or read track and

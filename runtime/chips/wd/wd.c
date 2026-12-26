@@ -276,18 +276,16 @@ static uint64_t fl_next_edge(rl_wd *w, uint64_t from)
 {
     if (!w->floppy)
         return NEVER;
-    uint64_t e = rl_floppy_next_transition(w->floppy, ps_to_ns(from));
-    while (e != UINT64_MAX && e * PS_PER_NS <= from)
-        e = rl_floppy_next_transition(w->floppy, e);
-    return e == UINT64_MAX ? NEVER : e * PS_PER_NS;
+    uint64_t e = rl_floppy_next_transition_ps(w->floppy, from);
+    return e == UINT64_MAX ? NEVER : e;
 }
 
 static uint64_t fl_next_index_after_now(rl_wd *w)
 {
     if (!w->floppy)
         return NEVER;
-    uint64_t e = rl_floppy_next_index(w->floppy, w->s.now / PS_PER_NS + 1);
-    return e == UINT64_MAX ? NEVER : e * PS_PER_NS;
+    uint64_t e = rl_floppy_next_index_ps(w->floppy, w->s.now + 1);
+    return e == UINT64_MAX ? NEVER : e;
 }
 
 static void fl_write_start(rl_wd *w, uint64_t tm)
@@ -305,7 +303,7 @@ static void fl_write_end(rl_wd *w, uint64_t tm)
 static void fl_write_flux(rl_wd *w, uint64_t tm)
 {
     if (w->floppy)
-        rl_floppy_write_flux(w->floppy, ps_to_ns(tm));
+        rl_floppy_write_flux_ps(w->floppy, tm);
 }
 
 static void pll_reset(rl_wd *w, bool fm, bool enmf, uint64_t when)
@@ -1181,11 +1179,16 @@ static void spinup(rl_wd *w)
         s->counter = 0;
     }
     s->status |= S_MON | S_SPIN;
+    bool was_on = w->floppy && w->floppy->motor;
     fl_mon(w, true);
     if ((s->command & 0x08) && w->floppy) {
         uint64_t now = (s->now + PS_PER_NS - 1) / PS_PER_NS;
         if (rl_floppy_next_index(w->floppy, now) == now && s->idx_from <= now)
             s->idx_from = now + 1;
+    } else if (w->floppy && !was_on) {
+        uint64_t now = (s->now + PS_PER_NS - 1) / PS_PER_NS;
+        if (rl_floppy_idx_r(w->floppy, now) && rl_floppy_next_index(w->floppy, now) != now)
+            s->counter = 1;
     }
 }
 
@@ -1853,14 +1856,13 @@ static uint64_t next_index_event(rl_wd *w)
 {
     if (!w->floppy)
         return NEVER;
-    uint64_t from = (w->s.now + PS_PER_NS - 1) / PS_PER_NS;
-    if (w->s.idx_from > from)
-        from = w->s.idx_from;
-    uint64_t e = rl_floppy_next_index(w->floppy, from);
+    uint64_t from = w->s.now;
+    if (w->s.idx_from * PS_PER_NS > from)
+        from = w->s.idx_from * PS_PER_NS;
+    uint64_t e = rl_floppy_next_index_ps(w->floppy, from);
     if (e == UINT64_MAX)
         return NEVER;
-    uint64_t ps = e * PS_PER_NS;
-    return ps < w->s.now ? w->s.now : ps;
+    return e < w->s.now ? w->s.now : e;
 }
 
 static void run_to(rl_wd *w, uint64_t target)

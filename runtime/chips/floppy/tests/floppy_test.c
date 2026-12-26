@@ -600,3 +600,88 @@ TEST(weak_zone_gives_different_flux_each_revolution)
     rl_floppy_drive_free(&d);
     rl_floppy_image_free(&img);
 }
+
+TEST(ps_queries_equal_ns_queries_without_exact_timing)
+{
+    rl_floppy_image img;
+    st_disk(&img);
+    rl_floppy_drive d;
+    rl_floppy_drive_init(&d, &rl_floppy_35_dd, 1);
+    rl_floppy_drive_insert(&d, 0, &img);
+    rl_floppy_mon_w(&d, 0, true);
+    uint64_t t = 50 * MS + 123;
+    for (int i = 0; i < 2000; i++) {
+        uint64_t e = rl_floppy_next_transition(&d, t);
+        CHECK_EQ(rl_floppy_next_transition_ps(&d, t * 1000), e * 1000);
+        CHECK_EQ(rl_floppy_next_transition_ps(&d, t * 1000 + 999), e * 1000);
+        t = e;
+    }
+    CHECK_EQ(rl_floppy_next_index_ps(&d, 70 * MS * 1000 + 1), rl_floppy_next_index(&d, 70 * MS + 1) * 1000);
+    CHECK_EQ(rl_floppy_next_index_ps(&d, 200 * MS * 1000), 200 * MS * 1000);
+    rl_floppy_drive_free(&d);
+    rl_floppy_image_free(&img);
+}
+
+TEST(exact_timing_spaces_positions_by_span_and_revolutions_by_rev_ps)
+{
+    rl_floppy_image img;
+    st_disk(&img);
+    rl_floppy_drive d;
+    rl_floppy_drive_init(&d, &rl_floppy_35_dd, 1);
+    rl_floppy_drive_insert(&d, 0, &img);
+    rl_floppy_mon_w(&d, 0, true);
+    rl_floppy_drive_set_timing(&d, 0, 200000002980ull, 200000000u);
+    CHECK_EQ(rl_floppy_next_index_ps(&d, 1), 200000002980ull);
+    CHECK_EQ(rl_floppy_next_index_ps(&d, 200000002981ull), 400000005960ull);
+    CHECK_EQ(rl_floppy_next_index(&d, 1), 200000003ull);
+    uint64_t a = rl_floppy_next_transition_ps(&d, 50 * MS * 1000);
+    CHECK_EQ(a % 1000, 0u);
+    uint64_t b = rl_floppy_next_transition_ps(&d, 50 * MS * 1000 + 200000002980ull);
+    CHECK_EQ(b % 1000, 980u);
+    CHECK_EQ(b - a, 200000002980ull);
+    uint64_t q = 50 * MS + 200000002ull;
+    CHECK_EQ(rl_floppy_next_transition(&d, q), (rl_floppy_next_transition_ps(&d, q * 1000) + 999) / 1000);
+    uint8_t state[128];
+    rl_floppy_drive_state_save(&d, state);
+    rl_floppy_drive e;
+    rl_floppy_drive_init(&e, &rl_floppy_35_dd, 1);
+    rl_floppy_drive_insert(&e, 0, &img);
+    CHECK(rl_floppy_drive_state_load(&e, state, rl_floppy_drive_state_size()));
+    CHECK_EQ(rl_floppy_next_transition_ps(&e, 50 * MS * 1000 + 200000002980ull), b);
+    rl_floppy_rpm_w(&d, 300 * MS, 300);
+    CHECK_EQ(rl_floppy_next_index_ps(&d, 1), 200000002980ull);
+    rl_floppy_drive_free(&d);
+    rl_floppy_drive_free(&e);
+    rl_floppy_image_free(&img);
+}
+
+TEST(exact_timing_writes_flux_at_the_nearest_position)
+{
+    rl_floppy_image img;
+    st_disk(&img);
+    rl_floppy_drive d;
+    rl_floppy_drive_init(&d, &rl_floppy_35_dd, 1);
+    rl_floppy_drive_insert(&d, 0, &img);
+    rl_floppy_mon_w(&d, 0, true);
+    rl_floppy_drive_set_timing(&d, 0, 200000002980ull, 200000000u);
+    uint64_t base = 200000002980ull;
+    rl_floppy_write_start(&d, 200000003ull + 10 * MS);
+    rl_floppy_write_flux_ps(&d, base + 20 * MS * 1000 + 400);
+    rl_floppy_write_flux_ps(&d, base + 20 * MS * 1000 + 4600);
+    rl_floppy_write_end(&d, 200000003ull + 30 * MS);
+    rl_floppy_track *t = rl_floppy_image_track(&img, 0, 0);
+    CHECK_EQ(t->kind, RL_FLOPPY_TRACK_CELLS);
+    bool first = false, second = false;
+    for (uint32_t i = 0; i < t->count; i++) {
+        uint32_t pos = t->cells[i] & RL_FLOPPY_POS_MASK;
+        if (pos == 20 * MS)
+            first = true;
+        if (pos == 20 * MS + 5)
+            second = true;
+        CHECK(!(pos > 10 * MS && pos < 30 * MS && pos != 20 * MS && pos != 20 * MS + 5));
+    }
+    CHECK(first);
+    CHECK(second);
+    rl_floppy_drive_free(&d);
+    rl_floppy_image_free(&img);
+}

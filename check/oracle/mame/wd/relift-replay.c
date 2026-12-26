@@ -19,11 +19,10 @@
  *
  * MAME's drive turns once in 200,000,002.98 ns at 300 rpm (it computes
  * 60 / rpm in single precision) while it places a flux cell at its position
- * in ns from the revolution's start, as relift's drive does in exactly
- * 200,000,000 ns; at each log line the replay moves the drive's revolution
- * start by 2.98 ns per revolution since the motor started, so the
- * comparison measures the controller, not that rounding
- * (REPLAY_EXACT_REV=1 keeps relift's own).
+ * in ns from the revolution's start; the replay gives relift's drive the
+ * same timing with rl_floppy_drive_set_timing (a 200,000,002,980 ps
+ * revolution whose positions span 200,000,000 ns), so the comparison
+ * measures the controller (REPLAY_EXACT_REV=1 keeps relift's exact 200 ms).
  * Reads of the weak sector (cylinder 3, sector 5) are random on both sides
  * and counted apart.
  *
@@ -124,20 +123,6 @@ static uint64_t grid(uint64_t t)
 }
 
 static bool dma;
-static bool mame_rev;
-static uint64_t anchor, last_set;
-
-static void track_mame_revolution(uint64_t t)
-{
-    if (!mame_rev || !d.motor)
-        return;
-    if (d.rev_start != last_set)
-        anchor = d.rev_start;
-    uint64_t k = t > anchor ? (t - anchor) / 200000000u : 0;
-    d.rev_start = anchor + (k * 298 + 50) / 100;
-    last_set = d.rev_start;
-}
-
 static void service_to(uint64_t t)
 {
     if (!dma)
@@ -311,7 +296,8 @@ int main(int argc, char **argv)
     verbose = getenv("REPLAY_VERBOSE") ? 1 : 0;
     dma = getenv("REPLAY_DMA") != NULL;
     rl_floppy_drive_init(&d, !strcmp(argv[4], "ss40") ? &rl_floppy_525_ss40 : &rl_floppy_525_ds40, 1);
-    mame_rev = !getenv("REPLAY_EXACT_REV");
+    if (!getenv("REPLAY_EXACT_REV"))
+        rl_floppy_drive_set_timing(&d, 0, 200000002980ull, 200000000u);
     w = rl_wd_new(model, hz, 1);
     rl_wd_callbacks(w, on_drq, on_intrq, NULL);
     rl_wd_reset(w, 0);
@@ -340,9 +326,7 @@ int main(int argc, char **argv)
                 d.rev_start = index0 % d.rev_ns + (d.rev_start - index0 % d.rev_ns) / d.rev_ns * d.rev_ns;
                 index0 = 0;
             }
-            track_mame_revolution(t);
             service_to(t);
-            track_mame_revolution(t);
         }
         if (k == 'M' && sscanf(line + 2, "%llu", &t) == 1) {
             rl_wd_set_drive(w, t, &d);
