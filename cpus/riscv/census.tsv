@@ -1,0 +1,4 @@
+# title: RISC-V encodings of each profile's Sail model (sail-riscv encdec rows), and how many have a template
+# profile	lifting	defined
+rv64i_m	77	77
+rv32i_m	60	60

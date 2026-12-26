@@ -42,6 +42,8 @@ cpus/mips/src/*/lift/generated/mod.rs -linguist-generated
 cpus/rsp/src/decode/generated.rs linguist-generated=true
 cpus/rsp/src/lift/generated/*.rs linguist-generated=true
 cpus/rsp/src/lift/generated/mod.rs -linguist-generated
+cpus/riscv/src/decode/generated.rs linguist-generated=true
+cpus/riscv/src/lift/generated/*/*.rs linguist-generated=true
 runtime/guests/gba/tests/vectors_console.h linguist-generated=true
 runtime/guests/gba/tests/vectors_io.h linguist-generated=true
 gpus/nv/src/translate/mufu/tables.rs linguist-generated=true

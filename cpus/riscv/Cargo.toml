@@ -1,0 +1,23 @@
+[package]
+name = "relift-cpu-riscv"
+description = "RISC-V decoder and lifter to `relift-ir` (RV64I and RV32I with M, Zicsr and Zifencei, user mode), with the decode table and templates generated from the official Sail RISC-V model (sail-riscv) by `cpus/riscv/gen`"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
