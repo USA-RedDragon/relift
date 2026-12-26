@@ -457,6 +457,8 @@ static int run_program(void *arg)
     pthread_mutex_lock(&g_submit);
     g_agc = NULL;
     pthread_mutex_unlock(&g_submit);
+    if (p->gfx10)
+        rl_orbis_netctl_reset();
     rl_orbis_equeue_reset();
     rl_orbis_kernel_sync_reset();
     rl_orbis_flex_names_reset();

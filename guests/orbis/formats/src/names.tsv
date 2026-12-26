@@ -4513,6 +4513,10 @@ sceKernelVirtualQuery	relift
 sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
+sceNetCtlGetState	relift
+sceNetCtlRegisterCallback	relift
+sceNetCtlUnregisterCallback	relift
+sceNpGetAccountIdA	relift
 scePadClose	relift
 scePadGetControllerInformation	relift
 scePadInit	relift

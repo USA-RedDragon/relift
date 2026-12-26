@@ -46,6 +46,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceNetCtlGetState", "sceNetCtlRegisterCallback", "sceNetCtlUnregisterCallback", "sceNpGetAccountIdA",
     "sceAgcDcbSetIndexBuffer", "sceAgcDcbSetIndexCount", "sceAgcDcbSetNumInstances",
     "sceAgcDcbStallCommandBufferParser", "sceAgcDcbStallCommandBufferParserGetSize",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
@@ -262,6 +263,75 @@ TEST(orbis_user_service_gets_local_accessibility_vibration)
 TEST(orbis_user_service_gets_local_accessibility_zoom_enabled)
 {
     check_accessibility_default("sceUserServiceGetAccessibilityZoomEnabled", 0);
+}
+
+TEST(orbis_offline_netctl_reports_disconnected)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceNetCtlGetState"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard = UINT64_C(0xa5a5a5a5a5a5a5a5);
+    CHECK(rl_orbis_write(DATA, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xa5a5a5a500000000));
+    k.a[0] = 0;
+    CHECK_EQ(h->fn(&k), 0x80412107u);
+}
+
+TEST(orbis_offline_netctl_registers_eight_callback_slots)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceNetCtlRegisterCallback"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard = UINT64_C(0xa5a5a5a5a5a5a5a5);
+    CHECK(rl_orbis_write(DATA, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { 0, DATA + 32, DATA } };
+    CHECK_EQ(h->fn(&k), 0x80412107u);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    for (uint64_t i = 0; i < 8; i++) {
+        k.a[0] = CODE;
+        k.a[1] = i;
+        CHECK_EQ(h->fn(&k), 0);
+        CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xa5a5a5a500000000) | i);
+    }
+    k.a[1] = 9;
+    CHECK_EQ(h->fn(&k), 0x80412103u);
+    CHECK_EQ(rl_orbis_ld64(DATA), UINT64_C(0xa5a5a5a500000007));
+}
+
+TEST(orbis_offline_netctl_unregisters_only_live_slots)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceNetCtlUnregisterCallback"));
+    const rl_orbis_hle *reg = rl_orbis_hle_find(table_nid("sceNetCtlRegisterCallback"));
+    CHECK(h != NULL && reg != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(CODE, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_EXEC), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    rl_orbis_call k = { .a = { CODE, 0, DATA } };
+    CHECK_EQ(reg->fn(&k), 0);
+    k.a[0] = rl_orbis_ld64(DATA);
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(h->fn(&k), 0x80412104u);
+    k.a[0] = 8;
+    CHECK_EQ(h->fn(&k), 0x80412105u);
+}
+
+TEST(orbis_offline_np_account_reports_signed_out)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceNpGetAccountIdA"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard[] = { UINT64_MAX, UINT64_C(0xa5a5a5a5a5a5a5a5) };
+    CHECK(rl_orbis_write(DATA, guard, sizeof guard));
+    rl_orbis_call k = { .a = { 1, DATA } };
+    CHECK_EQ(h->fn(&k), 0x80550006u);
+    CHECK_EQ(rl_orbis_ld64(DATA), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), guard[1]);
 }
 
 TEST(orbis_system_service_status_writes_the_ps5_record)

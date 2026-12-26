@@ -113,6 +113,10 @@ sceAudioOutClose
 sceAudioOutSetVolume
 sceAppContentAppParamGetInt
 sceAppContentInitialize
+sceNetCtlGetState
+sceNetCtlRegisterCallback
+sceNetCtlUnregisterCallback
+sceNpGetAccountIdA
 sceSystemServiceGetStatus
 sceSystemServiceReceiveEvent
 sceKernelCreateEqueue

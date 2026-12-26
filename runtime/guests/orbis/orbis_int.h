@@ -150,4 +150,7 @@ int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
 int rl_orbis_flex_vquery(uint64_t addr, uint64_t out);
 int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);
 
+/** @brief Clears the process's offline network callback registrations. */
+void rl_orbis_netctl_reset(void);
+
 #endif
