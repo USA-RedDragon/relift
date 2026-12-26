@@ -16,6 +16,7 @@
 #include "runner.h"
 #include <relift/audio.h>
 #include <relift/menu.h>
+#include <relift/pad_audio.h>
 #include "png.h"
 #include "present.h"
 #include <relift/settings.h>
@@ -73,6 +74,7 @@ static const char *const g_imports[] = {
     "scePthreadRwlockRdlock", "scePthreadRwlockUnlock", "scePthreadRwlockWrlock", "scePthreadSelf",
     "scePthreadYield",
     "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose", "sceAudioOutSetVolume",
+    "sceAudioOutSetMixLevelPadSpk",
     "sceKernelCreateEqueue", "sceKernelCreateEventFlag", "sceKernelCreateSema",
     "sceKernelDeleteEqueue", "sceKernelDeleteEventFlag", "sceKernelDeleteSema",
     "sceKernelPollEventFlag", "sceKernelPollSema", "sceKernelSetEventFlag",
@@ -1730,6 +1732,20 @@ TEST(orbis_tls_lookup_uses_the_thread_pointer_and_zero_fills_tbss)
     CHECK(strstr(out, "orbis-nid") != NULL);
 }
 
+TEST(orbis_pad_speaker_mix_level_stops_by_name)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = { { SLOT_MISSING, UINT64_C(0xc15c0f539d294b57), "libSceAudioOut", "libSceAudioOut" } };
+    rl_orbis_program p = make_program(segs, imports, 1, NULL, 0);
+    p.gfx10 = true;
+    p.entry = CODE + 0x100;
+    run_args a = { &p, NULL };
+    char out[4096];
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 70);
+    CHECK(strstr(out, "sceAudioOutSetMixLevelPadSpk: volume ABI is not implemented") != NULL);
+}
+
 TEST(orbis_an_unimplemented_nid_stops_naming_it_its_library_and_module)
 {
     rl_orbis_segment segs[2];
@@ -1973,6 +1989,64 @@ TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)
     CHECK_EQ(H1("sceAudioOutClose", port), 0);
     CHECK_EQ(g_pcm_closes, 1);
     CHECK_EQ((uint32_t)H2("sceAudioOutOutput", port, addr), UINT32_C(0x80260003));
+    rl_audio_set_backend(NULL);
+}
+
+static unsigned char g_pad_stream;
+static int16_t g_pad_samples[128];
+static uint32_t g_pad_frames;
+static bool g_pad_available;
+
+static rl_pad_out *speaker_open(uint32_t rate, const char *device, uint32_t *channels)
+{
+    (void)device;
+    *channels = 2;
+    return rate == 48000 && g_pad_available ? (rl_pad_out *)&g_pad_stream : NULL;
+}
+
+static void speaker_write(rl_pad_out *out, const int16_t *pcm, uint32_t frames)
+{
+    if (out != (rl_pad_out *)&g_pad_stream || frames > 64)
+        return;
+    memcpy(g_pad_samples, pcm, 2 * frames * sizeof *pcm);
+    g_pad_frames = frames;
+}
+
+static const rl_pad_audio_backend g_speaker_backend = {
+    .name = "synthetic controller speaker", .open = speaker_open, .write = speaker_write,
+};
+
+TEST(orbis_audioout_pad_speaker_routes_mono_without_tv_fallback)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    g_pcm_output.b = &g_pcm_backend;
+    rl_audio_set_backend(&g_pcm_backend);
+    uint64_t buf = scratch();
+    int16_t pcm[64] = { 2048, -4096, INT16_MIN, INT16_MAX };
+    CHECK(rl_orbis_write(buf, pcm, sizeof pcm));
+    for (unsigned available = 0; available < 2; available++) {
+        g_pad_available = available != 0;
+        g_pad_frames = g_pcm_frames = 0;
+        rl_pad_audio_reset();
+        rl_pad_audio_set_backend(&g_speaker_backend);
+        uint64_t port = H6("sceAudioOutOpen", 1, 4, 0, 64, 48000, 0);
+        CHECK((int32_t)port > 0);
+        uint64_t start = rl_clock_ns();
+        CHECK_EQ(H2("sceAudioOutOutput", port, buf), 64);
+        CHECK_EQ(H2("sceAudioOutOutput", port, buf), 64);
+        CHECK_EQ(H2("sceAudioOutOutput", port, 0), 64);
+        CHECK(rl_clock_ns() - start >= UINT64_C(2000000));
+        CHECK_EQ(g_pcm_frames, 0);
+        CHECK_EQ(g_pad_frames, g_pad_available ? 64 : 0);
+        if (g_pad_available)
+            for (size_t i = 0; i < sizeof pcm / sizeof pcm[0]; i++) {
+                CHECK_EQ(g_pad_samples[i * 2], pcm[i]);
+                CHECK_EQ(g_pad_samples[i * 2 + 1], pcm[i]);
+            }
+        CHECK_EQ(H1("sceAudioOutClose", port), 0);
+    }
+    rl_pad_audio_reset();
     rl_audio_set_backend(NULL);
 }
 

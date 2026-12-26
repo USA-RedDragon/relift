@@ -5,6 +5,7 @@ sceAgcDriverSubmitDcb	libSceAgcDriver	ps5
 sceAudioOutClose	libSceAudioOut	both
 sceAudioOutOpen	libSceAudioOut	both
 sceAudioOutOutput	libSceAudioOut	both
+sceAudioOutSetMixLevelPadSpk	libSceAudioOut	ps5
 sceAudioOutSetVolume	libSceAudioOut	both
 sceCommonDialogInitialize	libSceCommonDialog	ps5
 sceImeDialogGetResult	libSceImeDialog	ps5

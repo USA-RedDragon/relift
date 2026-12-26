@@ -118,6 +118,7 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xbad3eb55dc62a3ffull, "sceVideoOutGetOutputStatus", h_sceVideoOutGetOutputStatus, "libSceVideoOut", RL_ORBIS_HLE_PS5 },
     { 0xbcd7b5c387622c2bull, "__tls_get_addr", h___tls_get_addr, "libkernel", RL_ORBIS_HLE_BOTH },
     { 0xbd23009b77316136ull, "sceKernelMprotect", h_sceKernelMprotect, NULL, RL_ORBIS_HLE_BOTH },
+    { 0xc15c0f539d294b57ull, "sceAudioOutSetMixLevelPadSpk", h_sceAudioOutSetMixLevelPadSpk, "libSceAudioOut", RL_ORBIS_HLE_PS5 },
     { 0xc16fa4db57266f04ull, "_ioctl", h__ioctl, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc2e0aba081a3b768ull, "open", h_open, NULL, RL_ORBIS_HLE_BOTH },
     { 0xc64d0071aacfdd5eull, "scePadOpen", h_scePadOpen, "libScePad", RL_ORBIS_HLE_PS5 },
@@ -163,4 +164,4 @@ const rl_orbis_hle rl_orbis_hle_table[] = {
     { 0xff62115023bffcf3ull, "sceKernelReadTsc", h_sceKernelReadTsc, NULL, RL_ORBIS_HLE_BOTH },
 };
 
-const size_t rl_orbis_hle_count = 156;
+const size_t rl_orbis_hle_count = 157;

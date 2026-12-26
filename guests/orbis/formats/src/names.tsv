@@ -4453,6 +4453,7 @@ sceAppContentInitialize	relift
 sceAudioOutClose	relift
 sceAudioOutOpen	relift
 sceAudioOutOutput	relift
+sceAudioOutSetMixLevelPadSpk	relift
 sceAudioOutSetVolume	relift
 sceCommonDialogInitialize	orbdata,relift
 sceImeClose	orbdata

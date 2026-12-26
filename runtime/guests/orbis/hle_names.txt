@@ -95,6 +95,7 @@ scePthreadSelf
 scePthreadYield
 sceAudioOutOpen
 sceAudioOutOutput
+sceAudioOutSetMixLevelPadSpk
 sceAudioOutClose
 sceAudioOutSetVolume
 sceAppContentAppParamGetInt

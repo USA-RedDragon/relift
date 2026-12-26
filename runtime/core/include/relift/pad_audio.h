@@ -120,6 +120,9 @@ RL_RUNTIME_API void rl_pad_audio_set_backend(const rl_pad_audio_backend *b);
  */
 RL_RUNTIME_API void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate);
 
+/** @brief Queues a dedicated guest speaker port without requiring a sound-class declaration. False when it could not be queued. */
+RL_RUNTIME_API bool rl_pad_audio_write_direct(const int16_t *stereo, uint32_t frames, uint32_t rate);
+
 /** @brief Whether the pad stream is open and playing. */
 RL_RUNTIME_API bool rl_pad_audio_active(void);
 

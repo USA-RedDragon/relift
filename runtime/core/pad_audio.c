@@ -240,15 +240,15 @@ static bool open_stream(uint32_t rate)
 
 static int16_t sat(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v; }
 
-void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate)
+static bool write_pad(const int16_t *stereo, uint32_t frames, uint32_t rate, bool direct)
 {
     if (!frames || !rate)
-        return;
+        return false;
     pthread_mutex_lock(&g.lock);
-    bool want = (g.fn && g.n && (g.mod < 0 || rl_mod_on((uint32_t)g.mod))) || g.any_haptics;
-    if (!want || !open_stream(rate)) {
+    bool want = direct || (g.fn && g.n && (g.mod < 0 || rl_mod_on((uint32_t)g.mod))) || g.any_haptics;
+    if (!want || !open_stream(rate) || (direct && g.rate != rate)) {
         pthread_mutex_unlock(&g.lock);
-        return;
+        return false;
     }
     uint32_t ch = g.channels;
     if (g.buf_cap < frames) {
@@ -257,7 +257,7 @@ void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate)
         g.buf_cap = g.buf ? frames : 0;
         if (!g.buf) {
             pthread_mutex_unlock(&g.lock);
-            return;
+            return false;
         }
     }
     int16_t *tmp = g.buf + (size_t)frames * 2;
@@ -275,6 +275,7 @@ void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate)
         g.hw->speaker(speaker);
         g.speaker_set = speaker;
     }
+    bool queued = ch == 2;
     if (ch == 2) {
         g.backend->write(g.out, tmp, frames);
     } else {
@@ -297,12 +298,24 @@ void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate)
                 four[4 * i + 3] = coil[1][i];
             }
             g.backend->write(g.out, four, frames);
+            queued = true;
         }
         free(four);
         free(coil[0]);
         free(coil[1]);
     }
     pthread_mutex_unlock(&g.lock);
+    return queued;
+}
+
+void rl_pad_audio_write(const int16_t *stereo, uint32_t frames, uint32_t rate)
+{
+    (void)write_pad(stereo, frames, rate, false);
+}
+
+bool rl_pad_audio_write_direct(const int16_t *stereo, uint32_t frames, uint32_t rate)
+{
+    return write_pad(stereo, frames, rate, true);
 }
 
 bool rl_pad_audio_active(void)
