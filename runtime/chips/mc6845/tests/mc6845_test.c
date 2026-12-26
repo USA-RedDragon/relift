@@ -1,6 +1,6 @@
 /**
  * @file mc6845_test.c
- * @brief The HD6845S: frame and line counts for 1 MHz and 2 MHz mode register
+ * @brief The HD6845S and the CPC CRTC types 0 to 4: frame and line counts for 1 MHz and 2 MHz mode register
  * sets, sync widths, display enable, the cursor, skew, interlace, the light
  * pen and the register file.
  */
@@ -32,6 +32,11 @@ typedef struct log {
     int frame_line_count[8];
     int frame_n;
     int in_frame_lines;
+    uint64_t frame_t[8];
+    int first_line[8];
+    uint64_t line_t[2048];
+    uint16_t line_ma[2048];
+    bool line_disp[2048];
 } log;
 
 static log lg;
@@ -43,9 +48,18 @@ static void on_line(void *ctx, const rl_mc6845_line *l)
         if (lg.frames > 0 && lg.frame_n < 8)
             lg.frame_line_count[lg.frame_n++] = lg.in_frame_lines;
         lg.in_frame_lines = 0;
+        if (lg.frames < 8) {
+            lg.frame_t[lg.frames] = l->time;
+            lg.first_line[lg.frames] = lg.lines;
+        }
         lg.frames++;
     }
     lg.in_frame_lines++;
+    if (lg.lines < 2048) {
+        lg.line_t[lg.lines] = l->time;
+        lg.line_ma[lg.lines] = l->ma;
+        lg.line_disp[lg.lines] = l->display;
+    }
     if (lg.lines < 4)
         lg.line_time[lg.lines] = l->time;
     lg.lines++;
@@ -434,4 +448,333 @@ TEST(changing_the_character_clock_mid_line_keeps_the_character_count)
     rl_mc6845_set_div(&dev, LINE * 4 + 20, 1);
     CHECK_EQ(rl_mc6845_ma(&dev, LINE * 4 + 20), before);
     CHECK_EQ((uint16_t)(rl_mc6845_ma(&dev, LINE * 4 + 30) - before), 10);
+}
+
+/**
+ * CPC CRTC types 0 to 4. Expected values come from the CPCWiki CRTC page
+ * (Wayback copy of 2025-01-02, oldid 121097) and the CPC CRTC Compendium V1.8
+ * (Longshot, Logon System): chapters 5, 10, 11 and 21 for registers, R9, R5
+ * and read-back, the CPCWiki type table for R3, R8, R6 and HSYNC.
+ */
+
+static void regt(uint64_t time, uint8_t n, uint8_t v)
+{
+    rl_mc6845_write_addr(&dev, time, n);
+    rl_mc6845_write_reg(&dev, time, v);
+}
+
+static void fresh_type(uint8_t type)
+{
+    fresh();
+    rl_mc6845_set_type(&dev, 0, type);
+}
+
+static uint8_t rd(uint8_t n)
+{
+    rl_mc6845_write_addr(&dev, 0, n);
+    return rl_mc6845_read_reg(&dev, 0);
+}
+
+static uint64_t steady_frame(uint8_t type)
+{
+    fresh_type(type);
+    mode(mode0, 1);
+    rl_mc6845_catch_up(&dev, LINE * 312 * 3);
+    return lg.frames >= 2 ? lg.frame_t[1] : 0;
+}
+
+static unsigned frame_lines_after(uint8_t type, uint8_t r)
+{
+    (void)type;
+    (void)r;
+    return (unsigned)((lg.frame_t[2] - lg.frame_t[1]) / LINE);
+}
+
+TEST(the_default_chip_is_not_a_cpc_chip_and_types_above_4_clamp)
+{
+    fresh();
+    CHECK(!dev.s.cpc);
+    rl_mc6845_set_type(&dev, 0, 9);
+    CHECK(dev.s.cpc);
+    CHECK_EQ(dev.s.type, RL_MC6845_TYPE_4);
+}
+
+TEST(a_cpc_chip_starts_at_once_whatever_the_display_registers_hold)
+{
+    fresh_type(RL_MC6845_TYPE_1);
+    rl_mc6845_catch_up(&dev, 2000);
+    CHECK(lg.lines >= 3);
+}
+
+TEST(read_back_table_per_type)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        reg(1, 0x50);
+        reg(10, 0x2a);
+        reg(11, 0x07);
+        reg(12, 0xff);
+        reg(13, 0x34);
+        reg(14, 0x92);
+        reg(15, 0x56);
+        if (type <= 2) {
+            CHECK_EQ(rd(1), 0);
+            CHECK_EQ(rd(10), 0);
+            CHECK_EQ(rd(11), 0);
+            CHECK_EQ(rd(12), type == 0 ? 0x3f : 0);
+            CHECK_EQ(rd(13), type == 0 ? 0x34 : 0);
+            CHECK_EQ(rd(14), 0x12);
+            CHECK_EQ(rd(15), 0x56);
+            CHECK_EQ(rd(16), 0);
+            CHECK_EQ(rd(17), 0);
+            for (uint8_t n = 18; n < 31; n++)
+                CHECK_EQ(rd(n), 0);
+            CHECK_EQ(rd(31), type == 1 ? 0xff : 0);
+            CHECK_EQ(rd(0x20 | 14), 0x12);
+        } else {
+            CHECK_EQ(rd(0), 0);
+            CHECK_EQ(rd(1), 0);
+            CHECK_EQ(rd(4), 0x3f);
+            CHECK_EQ(rd(5), 0x34);
+            CHECK_EQ(rd(6), 0x12);
+            CHECK_EQ(rd(7), 0x56);
+            CHECK_EQ(rd(12), 0x3f);
+            CHECK_EQ(rd(20), 0x3f);
+            CHECK_EQ(rd(15), 0x56);
+            CHECK_EQ(rd(31), 0x56);
+            CHECK_EQ(rd(2) & 0x40, 0x40);
+            CHECK_EQ(rd(3) & 0x10, 0x10);
+            CHECK_EQ(rd(2), rd(10));
+            CHECK_EQ(rd(3), rd(11));
+        }
+    }
+}
+
+TEST(the_default_chip_reads_r12_to_r17_and_nothing_else)
+{
+    fresh();
+    reg(10, 0x2a);
+    reg(12, 0x15);
+    CHECK_EQ(rd(10), 0);
+    CHECK_EQ(rd(12), 0x15);
+    CHECK_EQ(rd(31), 0);
+}
+
+TEST(status_port_per_type)
+{
+    uint64_t T = steady_frame(RL_MC6845_TYPE_0);
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(14, 0x01);
+        rl_mc6845_catch_up(&dev, T + LINE * 10 + 5);
+        uint8_t in_display = rl_mc6845_read_status(&dev, T + LINE * 10 + 5);
+        uint8_t in_border = rl_mc6845_read_status(&dev, T + LINE * 300 + 5);
+        if (type == 0 || type == 2) {
+            CHECK_EQ(in_display, 0xff);
+            CHECK_EQ(in_border, 0xff);
+        } else if (type == 1) {
+            CHECK_EQ(in_display & 0x20, 0);
+            CHECK_EQ(in_border & 0x20, 0x20);
+            CHECK_EQ(in_border & 0x9f, 0);
+        } else {
+            rl_mc6845_write_addr(&dev, T + LINE * 300 + 5, 14);
+            CHECK_EQ(rl_mc6845_read_status(&dev, T + LINE * 300 + 5), rl_mc6845_read_reg(&dev, T + LINE * 300 + 5));
+        }
+    }
+}
+
+TEST(type_1_status_bit_6_is_the_light_pen_strobe_cleared_by_reading_r16_or_r17)
+{
+    uint64_t T = steady_frame(RL_MC6845_TYPE_1);
+    fresh_type(RL_MC6845_TYPE_1);
+    mode(mode0, 1);
+    rl_mc6845_lpen(&dev, T + 20, true);
+    CHECK_EQ(rl_mc6845_read_status(&dev, T + 30) & 0x40, 0x40);
+    rl_mc6845_write_addr(&dev, T + 30, 16);
+    rl_mc6845_read_reg(&dev, T + 30);
+    CHECK_EQ(rl_mc6845_read_status(&dev, T + 31) & 0x40, 0);
+    rl_mc6845_lpen(&dev, T + 40, true);
+    CHECK_EQ(rl_mc6845_read_status(&dev, T + 50) & 0x40, 0x40);
+    rl_mc6845_write_addr(&dev, T + 50, 17);
+    rl_mc6845_read_reg(&dev, T + 50);
+    CHECK_EQ(rl_mc6845_read_status(&dev, T + 51) & 0x40, 0);
+}
+
+TEST(r8_masks_the_skew_bits_on_types_1_and_2_only)
+{
+    static const uint8_t expect[5] = { 0xf3, 0x03, 0x03, 0xf3, 0xf3 };
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        reg(8, 0xff);
+        CHECK_EQ(dev.s.mode, expect[type]);
+    }
+    fresh();
+    reg(8, 0xff);
+    CHECK_EQ(dev.s.mode, 0xff);
+}
+
+TEST(r8_display_skew_shifts_de_on_types_0_3_4_and_not_on_types_1_2)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, LINE * 312 * 2);
+        uint64_t plain = lg.de_rise;
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(8, 0x11);
+        rl_mc6845_catch_up(&dev, LINE * 312 * 2);
+        CHECK_EQ(lg.de_rise - plain, (type == 1 || type == 2) ? 0u : 1u);
+    }
+}
+
+TEST(vsync_width_is_fixed_at_16_lines_on_types_1_and_2_and_programmable_otherwise)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, LINE * 312 * 3);
+        CHECK(lg.vsync_rises >= 2);
+        CHECK_EQ(lg.vsync_fall[1] - lg.vsync_rise[1], (type == 1 || type == 2 ? 16u : 2u) * LINE);
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(3, 0x08);
+        rl_mc6845_catch_up(&dev, LINE * 312 * 3);
+        CHECK_EQ(lg.vsync_fall[1] - lg.vsync_rise[1], 16u * LINE);
+    }
+}
+
+TEST(hsync_width_zero_means_none_on_types_0_and_1_and_sixteen_otherwise)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(3, 0x20);
+        rl_mc6845_catch_up(&dev, LINE * 3);
+        if (type <= 1) {
+            CHECK_EQ(lg.hsync_rise, 0);
+        } else {
+            CHECK(lg.hsync_rise > 0);
+            CHECK_EQ(lg.hsync_fall - lg.hsync_rise, 16);
+        }
+    }
+}
+
+TEST(hsync_comes_one_character_later_on_types_3_and_4)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, LINE * 3);
+        CHECK_EQ((lg.hsync_rise - lg.line_time[0]) % LINE, type >= 3 ? 99u : 98u);
+        CHECK_EQ(lg.hsync_fall - lg.hsync_rise, 8);
+    }
+}
+
+TEST(r0_written_inside_a_line_runs_on_and_wraps_on_types_0_to_2_and_ends_the_line_on_types_3_and_4)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        uint64_t T = steady_frame(type);
+        uint64_t start = T + 5 * LINE;
+        uint64_t len = type >= 3 ? 101 : 320;
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, start + 100);
+        regt(start + 100, 0, 63);
+        rl_mc6845_catch_up(&dev, start + len + 10);
+        regt(start + len + 10, 0, 127);
+        rl_mc6845_catch_up(&dev, T + LINE * 40);
+        int k = lg.first_line[1] + 5;
+        CHECK_EQ(lg.line_t[k], start);
+        CHECK_EQ(lg.line_t[k + 1] - lg.line_t[k], len);
+        CHECK_EQ(lg.line_t[k + 2] - lg.line_t[k + 1], LINE);
+    }
+}
+
+TEST(r9_lowered_below_the_raster_counter_overflows_on_types_0_to_2_and_ends_the_row_on_types_3_and_4)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        uint64_t T = steady_frame(type);
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, T + (2 * 8 + 4) * LINE + 10);
+        regt(T + (2 * 8 + 4) * LINE + 10, 9, 1);
+        rl_mc6845_catch_up(&dev, T + (2 * 8 + 5) * LINE + 10);
+        regt(T + (2 * 8 + 5) * LINE + 10, 9, 7);
+        rl_mc6845_catch_up(&dev, T + LINE * 312 * 2 + 400);
+        CHECK(lg.frames >= 3);
+        CHECK_EQ(frame_lines_after(type, 9), type >= 3 ? 309u : 312u);
+    }
+}
+
+TEST(r6_equal_to_the_current_row_ends_the_display_at_once_on_types_0_to_2_only)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        uint64_t T = steady_frame(type);
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, T + (5 * 8 + 3) * LINE + 10);
+        regt(T + (5 * 8 + 3) * LINE + 10, 6, 5);
+        rl_mc6845_catch_up(&dev, T + 6 * 8 * LINE + 10);
+        regt(T + 6 * 8 * LINE + 10, 6, 32);
+        rl_mc6845_catch_up(&dev, T + LINE * 312 * 2 + 400);
+        unsigned shown = 0;
+        for (int k = lg.first_line[1]; k < lg.first_line[2]; k++)
+            shown += lg.line_disp[k] ? 1u : 0u;
+        CHECK_EQ(shown, type <= 2 ? 44u : 256u);
+    }
+}
+
+TEST(vertical_adjust_adds_r5_lines_on_every_type_and_types_3_and_4_keep_c4_so_r7_cannot_match)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(5, 4);
+        reg(7, 39);
+        rl_mc6845_catch_up(&dev, LINE * 316 * 5);
+        CHECK(lg.frames >= 3);
+        CHECK_EQ(lg.frame_t[2] - lg.frame_t[1], 316u * LINE);
+        if (type >= 3)
+            CHECK_EQ(lg.vsync_rises, 0);
+        else
+            CHECK(lg.vsync_rises >= 2);
+    }
+}
+
+TEST(r5_lowered_during_the_adjustment_overflows_on_types_0_to_2_and_ends_it_on_types_3_and_4)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(5, 4);
+        rl_mc6845_catch_up(&dev, LINE * 316 * 3);
+        uint64_t T = lg.frame_t[1];
+        fresh_type(type);
+        mode(mode0, 1);
+        reg(5, 4);
+        rl_mc6845_catch_up(&dev, T + 313 * LINE + 10);
+        regt(T + 313 * LINE + 10, 5, 1);
+        rl_mc6845_catch_up(&dev, T + LINE * 316 * 3);
+        CHECK(lg.frames >= 3);
+        CHECK_EQ(lg.frame_t[2] - lg.frame_t[1], (type >= 3 ? 314u : 345u) * LINE);
+    }
+}
+
+TEST(type_1_reloads_r12_r13_at_every_raster_of_the_first_row_and_the_others_at_frame_start)
+{
+    for (uint8_t type = 0; type <= 4; type++) {
+        uint64_t T = steady_frame(type);
+        fresh_type(type);
+        mode(mode0, 1);
+        rl_mc6845_catch_up(&dev, T + 2 * LINE + 10);
+        regt(T + 2 * LINE + 10, 13, 0x10);
+        rl_mc6845_catch_up(&dev, T + LINE * 312 * 2 + 400);
+        int f = lg.first_line[1];
+        CHECK_EQ(lg.line_ma[f + 2], 0);
+        CHECK_EQ(lg.line_ma[f + 3], type == 1 ? 0x10 : 0);
+        CHECK_EQ(lg.line_ma[f + 8], type == 1 ? 0x10 + 80 : 80);
+        CHECK_EQ(lg.line_ma[lg.first_line[2]], 0x10);
+    }
 }
