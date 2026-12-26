@@ -42,7 +42,7 @@
 #include <string.h>
 
 /** @brief Version of this header's contract; any change to a type, layout, signature or constant bumps it. */
-#define RL_V810_ABI_VERSION 2u
+#define RL_V810_ABI_VERSION 3u
 
 /** @brief The address of the entry blocks: this plus the kind shifted left 16 plus the argument. */
 #define RL_V810_ENTRY UINT64_C(0x100000000)
@@ -218,8 +218,8 @@ struct rl_ctx {
     uint32_t nmi_stack;
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */
     uint64_t pc;
-    /** @brief Reserved, zero. */
-    uint8_t reserved1[8];
+    /** @brief The machine's model of the instruction cache, or NULL for none (every fetch with the cache on a hit). */
+    RL_PTR(struct rl_v810_icache *, icache);
     /** @brief Pending record, valid while lifted frames return RL_PENDING. First field of the core's block (rl_ctx_common). */
     rl_pending pend;
     /** @brief Runtime thread object. */
@@ -246,6 +246,7 @@ _Static_assert(offsetof(rl_ctx, fpf) == 176, "fpf");
 _Static_assert(offsetof(rl_ctx, il) == 177, "il");
 _Static_assert(offsetof(rl_ctx, nmi_stack) == 184, "nmi_stack");
 _Static_assert(offsetof(rl_ctx, pc) == 192, "pc");
+_Static_assert(offsetof(rl_ctx, icache) == 200, "icache");
 _Static_assert(offsetof(rl_ctx, pend) == 208, "pend");
 _Static_assert(offsetof(rl_ctx, thread) == 232, "thread");
 _Static_assert(offsetof(rl_ctx, disp_table) == 240, "disp_table");
@@ -328,6 +329,85 @@ static inline rl_fn rl_jump_find(rl_ctx *c, uint64_t target)
  * signature so the miss stays a tail call.
  */
 RL_RUNTIME_API uint64_t rl_dispatch_jump_miss(rl_ctx *c, uint8_t *mem);
+
+/** @brief Instruction cache blocks (NEC V810 architecture manual chapter 7: 1 KiB, direct mapped, 8-byte blocks). */
+#define RL_V810_ICACHE_BLOCKS 128u
+
+/**
+ * @brief The instruction cache's state: for each block the upper 22 bits of
+ * the address it holds (tag), and for each 4-byte subblock (sub, two per
+ * block, the low one first) the subblock's address over 4 plus 1 while it is
+ * valid, 0 while it is not. A valid subblock's entry holds its block's tag
+ * too, so a fetch at a lift-time address checks one entry at a constant
+ * offset against a constant. The data is not kept: lifted code fetches
+ * nothing, and a dump reads what memory holds at the cached addresses. Zero
+ * is an empty cache.
+ */
+typedef struct rl_v810_icache {
+    /** @brief Each subblock's address over 4 plus 1 while valid, else 0. */
+    uint32_t sub[2u * RL_V810_ICACHE_BLOCKS];
+    /** @brief The tag (address bits 10 to 31) of each block. */
+    uint32_t tag[RL_V810_ICACHE_BLOCKS];
+} rl_v810_icache;
+
+/** @brief The valid bits of block i: bit 0 the low subblock, bit 1 the high one. */
+static inline unsigned rl_v810_icache_valid(const rl_v810_icache *k, unsigned i)
+{
+    return (k->sub[2u * i] != 0) | (unsigned)(k->sub[2u * i + 1u] != 0) << 1;
+}
+
+/** @brief A fetch at a whose subblock is not valid: takes the block for a's tag (dropping its other subblock when the tag changes), marks the subblock valid and returns fill. */
+RL_RUNTIME_API uint32_t rl_v810_icache_miss(rl_v810_icache *k, uint32_t a, uint32_t fill);
+
+/** @brief One halfword fetch at a through the cache k: the clocks it takes, fill when its subblock misses. */
+static inline uint32_t rl_v810_icache_fetch(rl_v810_icache *k, uint32_t a, uint32_t fill)
+{
+    if (k->sub[(a >> 2) & (2u * RL_V810_ICACHE_BLOCKS - 1u)] == (a >> 2) + 1u)
+        return 0;
+    return rl_v810_icache_miss(k, a, fill);
+}
+
+/**
+ * @brief The clocks of an instruction's fetch, before it runs, for lifted
+ * code: with CHCW's ICE clear the second halfword of a 4-byte instruction
+ * takes 2; with it set the instruction's subblocks go through the cache model
+ * (the second only when the instruction crosses into it), a miss costing fill
+ * (nothing without a model).
+ */
+static inline uint32_t rl_v810_fetch(rl_ctx *c, uint32_t pc, uint32_t len, uint32_t fill, uint32_t chcw)
+{
+    if (!(chcw & 2u))
+        return len == 4u ? 2u : 0u;
+    rl_v810_icache *k = c->icache;
+    if (!k)
+        return 0;
+    uint32_t n = rl_v810_icache_fetch(k, pc, fill);
+    if (len == 4u && (pc & 2u))
+        n += rl_v810_icache_fetch(k, pc + 2u, fill);
+    return n;
+}
+
+/**
+ * @brief A CHCW write of v: with ICC alone it clears CEC blocks from CEN
+ * (bits 8 to 19 and 20 to 31, as far as block 127), with ICD alone it dumps
+ * the cache to SA (v & ~0xFF: 128 blocks of 8 bytes, then 128 tag words of
+ * the tag in bits 0 to 21 and the valid bits in 22 and 23), with ICR alone it
+ * restores the tags and valid bits from there; any other mix does nothing. A
+ * dump's or restore's word takes 2 clocks, 4 when halves is set, and goes
+ * through the machine's mem_read and mem_write (rl_v810_ints). Works on
+ * c->time.budget.
+ */
+RL_RUNTIME_API void rl_v810_cache_op(rl_ctx *c, uint8_t *mem, uint32_t v, uint32_t halves);
+
+/** @brief rl_v810_cache_op from lifted code: the budget local is stored before it and reloaded after. */
+static inline void rl_v810_cache(rl_ctx *c, uint8_t *mem, int64_t *budget, uint32_t v, uint32_t halves)
+{
+    if (!(v & 0x31u))
+        return;
+    c->time.budget = *budget;
+    rl_v810_cache_op(c, mem, v, halves);
+    *budget = c->time.budget;
+}
 
 /**
  * @brief HALT, once its cycle is charged: waits until the machine requests an

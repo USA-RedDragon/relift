@@ -94,6 +94,10 @@ impl Frontend for Vb {
         self.inner.wasm_intrinsic(name)
     }
 
+    fn clocked_intrinsic(&self, name: &str) -> bool {
+        self.inner.clocked_intrinsic(name)
+    }
+
     fn clock(&self) -> Option<&'static str> {
         self.inner.clock()
     }
@@ -173,5 +177,20 @@ mod tests {
         );
         assert_eq!(sync_info(&nop), 0);
         assert_eq!(fe.abi_headers()[1], "relift/vb/run.h");
+    }
+
+    #[test]
+    fn the_fetch_and_cache_intrinsics_charge_the_clock_through_the_wrapper() {
+        let fe = Vb::new();
+        for name in [relift_cpu_v810::FETCH, relift_cpu_v810::CACHE] {
+            assert!(fe.clocked_intrinsic(name), "{name}");
+            assert_eq!(
+                fe.clocked_intrinsic(name),
+                V810::new(relift_ir::IoMap::memory(), relift_cpu_v810::Variant::Nvc)
+                    .clocked_intrinsic(name),
+                "{name}"
+            );
+        }
+        assert!(!fe.clocked_intrinsic(relift_cpu_v810::HALT));
     }
 }

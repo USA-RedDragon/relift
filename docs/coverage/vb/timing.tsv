@@ -1,0 +1,20 @@
+# title: Virtual Boy CPU timing: the V810's clocks per instruction, its interlocks, instruction fetch and cache, and the machine's bus charges
+# source: NEC V810 Family 32-bit Microprocessor Architecture user's manual U10082EJ1V0UM00 (table 5-11, its notes, chapter 7); Planet Virtual Boy, Sacred Tech Scroll (instruction set tables, wait control), https://www.planetvb.com/content/downloads/documents/stsvb.html (retrieved 2026-12-25; facts only)
+# scope: One row per timing rule relift charges, as cpus/v810/timing.tsv lists them with each count's source. Rules no document gives are partial (notes.tsv names the source used); bit-string, HALT and interrupt entry counts are MAME's until a source is found.
+id	name	group
+clk.table	Clocks per instruction (NEC table 5-11; Sacred Tech Scroll for the rows NEC leaves out)	CPU timing
+clk.load	Load interlock: 3 alone, 2 after a load, 1 after an instruction of many clocks (note 1)	CPU timing
+clk.load16	LD.W and IN.W on a 16-bit bus (note 2)	CPU timing
+clk.store_run	Store and OUT runs: 1, then 2 from the third in a row (note 3)	CPU timing
+clk.ldsr	LDSR and STSR	CPU timing
+clk.fp	Floating-point instructions, charged at the least of each range	CPU timing
+clk.bitstring	Bit-string instructions	CPU timing
+clk.entry	Interrupt and NMI entry	CPU timing
+clk.halt	HALT	CPU timing
+fetch.uncached	Instruction fetch with the cache off	Fetch and cache
+fetch.cache	Instruction cache: 1 KiB, direct mapped, 8-byte blocks, a valid bit per 4 bytes (NEC chapter 7)	Fetch and cache
+fetch.fill	Line fill on a miss	Fetch and cache
+fetch.align	Taken branch to a target with bit 1 set, cache on	Fetch and cache
+fetch.chcw	CHCW clear, dump and restore	Fetch and cache
+bus.wait	ROM and expansion wait states (WCR)	Bus
+bus.access	Work RAM, VIP and VSU access time	Bus

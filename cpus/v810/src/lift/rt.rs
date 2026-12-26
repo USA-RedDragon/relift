@@ -7,7 +7,7 @@
 
 use relift_ir::{Builder, Endian, Flow, FpOp, FpRound, IoKind, Next, Reg, Value, Width};
 
-use super::{Bus, FATAL_STOP, HALT, IN, IoSpace, OUT};
+use super::{Bus, CACHE, FATAL_STOP, FETCH, HALT, IN, IoSpace, OUT};
 use crate::regs;
 
 /// Where a branch goes.
@@ -134,6 +134,32 @@ impl St {
         }
         debug_assert_eq!(b.width(v).bits(), size * 8);
         b.io_store(addr, v, Endian::Little, IoKind::Any);
+    }
+
+    /// The instruction's fetch, before it runs: the [`FETCH`] intrinsic with
+    /// its address and length, the clocks of a cache miss's subblock fill
+    /// on the machine's bus and CHCW.
+    pub fn fetch(&mut self, b: &mut Builder, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a fetch under a run-time condition");
+            return;
+        }
+        let pc = b.konst(Width::W32, u128::from(self.pc));
+        let len = b.konst(Width::W32, u128::from(self.len));
+        let fill = b.konst(Width::W32, if self.bus == Bus::Halves { 3 } else { 2 });
+        let chcw = self.get(b, regs::CHCW);
+        b.intrinsic(FETCH, &[pc, len, fill, chcw], None);
+    }
+
+    /// A write of `v` to CHCW: the [`CACHE`] intrinsic runs its clear, dump
+    /// or restore.
+    pub fn cache_control(&mut self, b: &mut Builder, v: Value, g: Option<Value>) {
+        if g.is_some() {
+            self.bad = Some("a CHCW write under a run-time condition");
+            return;
+        }
+        let halves = b.konst(Width::W32, u128::from(self.bus == Bus::Halves));
+        b.intrinsic(CACHE, &[v, halves], None);
     }
 
     /// `IN`: `size` bytes of the I/O space at `addr`.

@@ -11,3 +11,4 @@ Audio: VSU	audio	sound	*
 Input: game pad	input	-	-
 Hardware: timer, link port, wait control	registers	hardware	*
 System software: none, the console has no BIOS	os	-	-
+CPU: V810 timing	cpu	timing	*

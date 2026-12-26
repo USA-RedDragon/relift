@@ -15,19 +15,21 @@ reg1 and reg2 to reg2.
 */
 
 function execute_CLI () -> unit = {
+    Fetch();
     LastOp = 0b101;
     ID = 0b0;
     Cycles(12)
 }
 
 function execute_SEI () -> unit = {
+    Fetch();
     LastOp = 0b101;
     ID = 0b1;
     Cycles(12)
 }
 
 function execute_XB (r2 : bits(5)) -> unit = {
-    FetchSecond();
+    Fetch();
     LastOp = 0b101;
     let v = rGPR(r2);
     wGPR(r2, v[31 .. 16] @ v[7 .. 0] @ v[15 .. 8]);
@@ -35,7 +37,7 @@ function execute_XB (r2 : bits(5)) -> unit = {
 }
 
 function execute_XH (r2 : bits(5)) -> unit = {
-    FetchSecond();
+    Fetch();
     LastOp = 0b000;
     let v = rGPR(r2);
     wGPR(r2, v[15 .. 0] @ v[31 .. 16]);
@@ -53,14 +55,14 @@ function Rev32 (v) = {
 }
 
 function execute_REV (r1 : bits(5), r2 : bits(5)) -> unit = {
-    FetchSecond();
+    Fetch();
     LastOp = 0b101;
     wGPR(r2, Rev32(rGPR(r1)));
     Cycles(22)
 }
 
 function execute_MPYHW (r1 : bits(5), r2 : bits(5)) -> unit = {
-    FetchSecond();
+    Fetch();
     LastOp = 0b101;
     wGPR(r2, mult_bits(SignExtend(rGPR(r1)[15 .. 0], 32), SignExtend(rGPR(r2)[15 .. 0], 32)));
     Cycles(9)

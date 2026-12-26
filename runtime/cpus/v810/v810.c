@@ -168,6 +168,79 @@ void rl_v810_fatal(rl_ctx *c, uint8_t *mem)
         c->time.budget = 0;
 }
 
+static void cache_word_clocks(rl_ctx *c, uint32_t halves) { c->time.budget -= halves ? 4 : 2; }
+
+static uint32_t cache_load(rl_ctx *c, uint32_t addr)
+{
+    const rl_v810_ints *m = c->ints;
+    return m && m->mem_read ? m->mem_read(m->opaque, addr) : 0;
+}
+
+static void cache_store(rl_ctx *c, uint32_t addr, uint32_t value)
+{
+    const rl_v810_ints *m = c->ints;
+    if (m && m->mem_write)
+        m->mem_write(m->opaque, addr, value);
+}
+
+uint32_t rl_v810_icache_miss(rl_v810_icache *k, uint32_t a, uint32_t fill)
+{
+    uint32_t j = (a >> 2) & (2u * RL_V810_ICACHE_BLOCKS - 1u), i = j >> 1;
+    if (k->tag[i] != a >> 10) {
+        k->tag[i] = a >> 10;
+        k->sub[j ^ 1u] = 0;
+    }
+    k->sub[j] = (a >> 2) + 1u;
+    return fill;
+}
+
+static void set_block(rl_v810_icache *k, uint32_t i, uint32_t tag, unsigned valid)
+{
+    k->tag[i] = tag;
+    for (uint32_t s = 0; s < 2u; s++)
+        k->sub[2u * i + s] = valid >> s & 1u ? (tag << 8 | i << 1 | s) + 1u : 0;
+}
+
+void rl_v810_cache_op(rl_ctx *c, uint8_t *mem, uint32_t v, uint32_t halves)
+{
+    (void)mem;
+    rl_v810_icache *k = c->icache;
+    if (!k)
+        return;
+    uint32_t sa = v & ~0xFFu;
+    switch (v & 0x31u) {
+    case 0x01u: {
+        uint32_t start = v >> 20 & 0xFFFu, count = v >> 8 & 0xFFFu;
+        for (uint32_t i = start; i < start + count && i < RL_V810_ICACHE_BLOCKS; i++)
+            set_block(k, i, 0, 0);
+        break;
+    }
+    case 0x10u:
+        for (uint32_t i = 0; i < RL_V810_ICACHE_BLOCKS; i++)
+            for (uint32_t s = 0; s < 2u; s++) {
+                uint32_t from = k->tag[i] << 10 | i << 3 | s << 2;
+                uint32_t w = rl_v810_icache_valid(k, i) >> s & 1u ? cache_load(c, from) : 0;
+                cache_word_clocks(c, halves);
+                cache_store(c, sa + i * 8u + s * 4u, w);
+            }
+        for (uint32_t i = 0; i < RL_V810_ICACHE_BLOCKS; i++) {
+            cache_word_clocks(c, halves);
+            cache_store(c, sa + 1024u + i * 4u, (k->tag[i] & 0x3FFFFFu) | (uint32_t)rl_v810_icache_valid(k, i) << 22);
+        }
+        break;
+    case 0x20u:
+        for (uint32_t i = 0; i < 2u * RL_V810_ICACHE_BLOCKS; i++)
+            cache_word_clocks(c, halves);
+        for (uint32_t i = 0; i < RL_V810_ICACHE_BLOCKS; i++) {
+            cache_word_clocks(c, halves);
+            uint32_t t = cache_load(c, sa + 1024u + i * 4u);
+            set_block(k, i, t & 0x3FFFFFu, t >> 22 & 3u);
+        }
+        break;
+    default: break;
+    }
+}
+
 uint32_t rl_v810_in(rl_ctx *c, uint8_t *mem, uint32_t addr, uint32_t size)
 {
     (void)mem;

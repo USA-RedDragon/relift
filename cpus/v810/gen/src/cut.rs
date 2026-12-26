@@ -12,6 +12,10 @@
 //!   them.
 //! - BUS: also `WideBus`, whether the machine's bus takes a word in one
 //!   access (`st.wide_bus`).
+//! - CACHE: `Fetch`, the instruction's fetch charged by the per-CPU
+//!   layer's model of the instruction cache (`st.fetch`), and
+//!   `CacheControl`, a CHCW write's clear, dump or restore
+//!   (`st.cache_control`).
 //! - CTRL: `BranchTo`, the block's exit.
 //! - STOP: `V810_Halt` and `V810_Fatal`, the per-CPU layer, and `Fatal`, a
 //!   fatal exception the runtime finishes.
@@ -69,6 +73,8 @@ const CUT: &[(&str, &str)] = &[
     ("IoWrite32", "IO"),
     ("Cycles", "TIME"),
     ("WideBus", "BUS"),
+    ("Fetch", "CACHE"),
+    ("CacheControl", "CACHE"),
     ("BranchTo", "CTRL"),
     ("V810_Halt", "STOP"),
     ("V810_Fatal", "STOP"),
@@ -215,6 +221,17 @@ fn cut(g: &mut Gen<'_, V810>, name: &str, a: &[V]) -> R<Option<V>> {
             let n = g.cint(&a[0])?;
             let gd = g.gd();
             g.effect(format!("st.cycles(b, {n}, {gd});"));
+            V::Unit
+        }
+        "Fetch" => {
+            let gd = g.gd();
+            g.effect(format!("st.fetch(b, {gd});"));
+            V::Unit
+        }
+        "CacheControl" => {
+            let x = operand(g, &a[0])?;
+            let gd = g.gd();
+            g.effect(format!("st.cache_control(b, {x}, {gd});"));
             V::Unit
         }
         "WideBus" => {

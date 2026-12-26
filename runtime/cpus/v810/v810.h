@@ -36,6 +36,10 @@ typedef struct rl_v810_ints {
     uint32_t (*in)(void *opaque, uint32_t addr, unsigned size);
     /** @brief OUT of the low size bytes of value at addr. NULL ignores it. */
     void (*out)(void *opaque, uint32_t addr, unsigned size, uint32_t value);
+    /** @brief A word of the program space at addr, read by the CPU itself (a cache dump or restore). NULL reads 0. */
+    uint32_t (*mem_read)(void *opaque, uint32_t addr);
+    /** @brief A word of the program space written by the CPU itself (a cache dump). NULL ignores it. */
+    void (*mem_write)(void *opaque, uint32_t addr, uint32_t value);
 } rl_v810_ints;
 
 /** @brief The V810 descriptor for rl_core_init. */

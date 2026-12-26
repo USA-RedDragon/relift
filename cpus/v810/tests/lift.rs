@@ -10,7 +10,8 @@
 use std::cell::{Cell, RefCell};
 
 use relift_cpu_v810::{
-    Bus, Entry, HALT, Lifted, Options, V810, Variant, decode, encodings, entry, lift_bytes, regs,
+    Bus, CACHE, Entry, FETCH, HALT, Lifted, Options, V810, Variant, decode, encodings, entry,
+    lift_bytes, regs,
 };
 use relift_guest::Frontend;
 use relift_ir::interp::{self, Devices, Error, Fault, FlatMemory, GuestMemory, Intrinsics, State};
@@ -23,6 +24,52 @@ const MEM: usize = 0x20000;
 struct Machine {
     clock: Cell<u64>,
     calls: RefCell<Vec<&'static str>>,
+    cache: RefCell<Icache>,
+}
+
+/// A model of the instruction cache for the tests, NEC's chapter 7: 128
+/// direct-mapped blocks of 8 bytes, a valid bit per 4-byte subblock.
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct Icache {
+    tag: [u32; 128],
+    valid: [u8; 128],
+    clocks: u64,
+    lookups: u64,
+}
+
+impl Default for Icache {
+    fn default() -> Icache {
+        Icache {
+            tag: [0; 128],
+            valid: [0; 128],
+            clocks: 0,
+            lookups: 0,
+        }
+    }
+}
+
+impl Icache {
+    fn check(&mut self, a: u32, fill: u64) {
+        let i = ((a >> 3) & 127) as usize;
+        let sub = 1u8 << ((a >> 2) & 1);
+        self.lookups += 1;
+        if self.tag[i] != a >> 10 {
+            self.tag[i] = a >> 10;
+            self.valid[i] = 0;
+        }
+        if self.valid[i] & sub == 0 {
+            self.valid[i] |= sub;
+            self.clocks += fill;
+        }
+    }
+
+    fn clear(&mut self, v: u32) {
+        let (start, count) = ((v >> 20) & 0xFFF, (v >> 8) & 0xFFF);
+        for i in start..(start + count).min(128) {
+            self.tag[i as usize] = 0;
+            self.valid[i as usize] = 0;
+        }
+    }
 }
 
 struct Dev<'a>(&'a Machine);
@@ -66,9 +113,38 @@ impl Devices for Dev<'_> {
 struct Calls<'a>(&'a Machine);
 
 impl Intrinsics for Calls<'_> {
-    fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
-        self.0.calls.borrow_mut().push(name);
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
+        let a = |i: usize| args[i] as u32;
+        match name {
+            FETCH if a(3) & 2 != 0 => {
+                let mut k = self.0.cache.borrow_mut();
+                k.check(a(0), u64::from(a(2)));
+                if a(1) == 4 && a(0) & 2 != 0 {
+                    k.check(a(0) + 2, u64::from(a(2)));
+                }
+            }
+            FETCH => self.0.clock.set(self.0.clock.get() + fetch_clocks(args)),
+            CACHE => {
+                if a(0) & 0x31 == 1 {
+                    self.0.cache.borrow_mut().clear(a(0));
+                }
+                if args.len() == 4 && a(0) & 2 != 0 && a(2) & 2 != 0 {
+                    self.0.cache.borrow_mut().check(a(2), u64::from(a(3)));
+                }
+            }
+            _ => self.0.calls.borrow_mut().push(name),
+        }
         Ok(0)
+    }
+}
+
+/// The clocks of a [`FETCH`] with arguments `(pc, len, fill, chcw)` on a
+/// machine with no cache model: 2 for a 4-byte instruction with the cache
+/// off, none otherwise (every fetch a hit).
+fn fetch_clocks(args: &[u128]) -> u64 {
+    match args {
+        [_, len, _, chcw] if chcw & 2 == 0 && *len == 4 => 2,
+        _ => 0,
     }
 }
 
@@ -1215,4 +1291,140 @@ fn a_run_of_stores_takes_one_clock_more_from_the_third() {
     assert_eq!(run(0x3C, Bus::Halves, true), [1, 1, 2, 2]);
     assert_eq!(run(0x3F, Bus::Halves, true), [1, 1, 4, 4]);
     assert_eq!(run(0x34, Bus::Halves, false), [3, 3, 4, 4]);
+}
+
+/// The lifted fetch (each instruction checks the subblock it starts in and,
+/// a 4-byte instruction starting mid-subblock, the one it crosses into)
+/// charges, at every instruction, what a lookup of every halfword of every
+/// instruction charges, and leaves the same tags and
+/// valid bits: compared before each instruction runs, so an interrupt
+/// accepted at any instruction sees the reference's clocks. The run takes a
+/// loop to an aligned target, a loop over two blocks to a mid-subblock
+/// target with interrupts accepted before an aligned and before a
+/// mid-subblock instruction (each handler on the loop's cache indices, so it
+/// evicts the loop), a call and return to mid-subblock addresses, a taken
+/// branch to itself left by a handler on its index that moves EIPC, and a
+/// CHCW clear in a loop.
+#[test]
+fn the_lifted_fetch_charges_what_a_lookup_per_halfword_charges() {
+    const MOVEA: u16 = 0x28;
+    const ORI: u16 = 0x2C;
+    let mut c = Cpu::new(Variant::Nvc, &[]);
+    c.opts.bus = Bus::Halves;
+    let put = |c: &mut Cpu, at: u32, hw: &[u16]| {
+        for (i, w) in hw.iter().enumerate() {
+            c.w16(at + 2 * i as u32, *w);
+        }
+    };
+    let nop = f1(0, 0, 0);
+    let dec = f1(0x11, 0x1F, 1);
+    let reti = f1(0x19, 0, 0);
+    put(&mut c, 0x1100, &[f1(MOVEA, 0, 1), 4, dec, bcond(0xA, -2)]);
+    put(
+        &mut c,
+        0x1108,
+        &[
+            f1(MOVEA, 0, 1),
+            3,
+            nop,
+            dec,
+            f1(MOVEA, 0, 2),
+            0,
+            bcond(0xA, -6),
+        ],
+    );
+    let jal = 0x1146i32 - 0x1116;
+    put(
+        &mut c,
+        0x1116,
+        &[(0x2B << 10) | ((jal >> 16) as u16 & 0x3FF), jal as u16],
+    );
+    put(&mut c, 0x111A, &[f1(0x03, 0, 0), nop, bcond(0x2, 0)]);
+    put(
+        &mut c,
+        0x1120,
+        &[
+            f1(ORI, 0, 2),
+            0x8003,
+            f1(MOVEA, 0, 1),
+            2,
+            f1(0x1C, 24, 2),
+            dec,
+            bcond(0xA, -4),
+            nop,
+        ],
+    );
+    put(&mut c, 0x1146, &[nop, f1(0x06, 31, 0)]);
+    put(&mut c, 0x150C, &[nop, nop, nop, reti]);
+    put(&mut c, 0x151C, &[f1(0x1C, 0, 5), reti]);
+    c.set(regs::r(5), 0x1120);
+    c.set(regs::CHCW, 2);
+    c.pc = 0x1100;
+    let mut reference = Icache::default();
+    let (mut at_loop, mut at_self, mut steps, mut taken) = (0, 0, 0, Vec::new());
+    let interrupt = |c: &mut Cpu, handler: u32| {
+        let back = c.pc;
+        let psw = c.psw();
+        c.set(regs::EIPC, back);
+        c.set(regs::EIPSW, psw);
+        c.pc = handler;
+    };
+    while c.pc != 0x1130 {
+        steps += 1;
+        assert!(steps < 500, "runs away at {:#x}", c.pc);
+        let before = c.pc;
+        if c.pc == 0x110E {
+            at_loop += 1;
+            if at_loop == 2 {
+                interrupt(&mut c, 0x150C);
+            }
+        }
+        if c.pc == 0x1110 && at_loop == 3 {
+            at_loop += 1;
+            interrupt(&mut c, 0x150C);
+        }
+        if c.pc == 0x111E {
+            at_self += 1;
+            if at_self == 5 {
+                interrupt(&mut c, 0x151C);
+            }
+        }
+        if c.pc != before {
+            taken.push((before, c.m.cache.borrow().clocks, reference.clocks));
+        }
+        assert_eq!(
+            c.m.cache.borrow().clocks,
+            reference.clocks,
+            "clocks before the instruction at {:#x}",
+            c.pc
+        );
+        let pc = c.pc;
+        let h = c.mem.bytes[pc as usize] as u16 | (c.mem.bytes[pc as usize + 1] as u16) << 8;
+        let len = if h >> 10 >= 0x28 { 4 } else { 2 };
+        if c.get(regs::CHCW) & 2 != 0 {
+            reference.check(pc, 3);
+            if len == 4 {
+                reference.check(pc + 2, 3);
+            }
+        }
+        let ldsr_chcw = h >> 10 == 0x1C && h & 31 == 24;
+        let value = c.r((h >> 5) & 31);
+        c.step();
+        if ldsr_chcw && value & 0x31 == 1 {
+            reference.clear(value);
+        }
+    }
+    let model = c.m.cache.borrow().clone();
+    assert_eq!(taken.len(), 3, "{taken:x?}");
+    assert!(at_loop >= 3 && at_self >= 5, "{at_loop} {at_self}");
+    assert_eq!(model.clocks, reference.clocks);
+    assert_eq!(model.tag, reference.tag);
+    assert_eq!(model.valid, reference.valid);
+    assert!(
+        model.lookups < reference.lookups,
+        "{} lookups against {}",
+        model.lookups,
+        reference.lookups
+    );
+    assert!(reference.clocks > 0);
 }

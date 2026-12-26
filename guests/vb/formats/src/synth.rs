@@ -474,74 +474,103 @@ pub fn vsu(len: usize, steps: &[VsuStep]) -> Vec<u8> {
     r
 }
 
-/// One probe of [`timing`]: the address its loop loads from, the WCR value
-/// it runs under and whether the instruction cache is on.
+/// One probe of [`timing`]: the address its loop reads from (or writes to),
+/// the WCR value it runs under, whether the instruction cache is on and
+/// whether the loop is a pair of stores instead of a load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TimingProbe {
     /// The probe's name.
     pub name: &'static str,
-    /// The address each pass of the loop reads a byte from.
+    /// The address each pass of the loop reads a byte from, or writes two
+    /// bytes to.
     pub addr: u32,
     /// The value written to WCR before the loop.
     pub wcr: u8,
     /// Whether CHCW's ICE is set for the loop.
     pub cache: bool,
+    /// Whether each pass is `st.b`, `st.b`, `add -1`, `mov`, `bne` (a store
+    /// right after exactly one store, which NEC's note 3 and Mednafen
+    /// charge differently) instead of `ld.b`, `add -1`, `bne`.
+    pub stores: bool,
 }
 
-/// Passes of each [`timing`] loop: with 9 clocks a pass (7 with the
-/// cache on) and the marks around it, 15 passes make a whole number of VSU
-/// ticks, so a probe's length does not depend on the tick phase it starts at.
+impl TimingProbe {
+    /// The passes of the probe's loop in [`timing`]: [`TIMING_PASSES`],
+    /// or 13 for the stores, whose 11 clocks a pass need 13 passes to make
+    /// a whole number of VSU ticks.
+    #[must_use]
+    pub fn passes(&self) -> u16 {
+        if self.stores { 13 } else { TIMING_PASSES }
+    }
+}
+
+/// Passes of a load loop in [`timing`]. With the cache off, 9 clocks a pass
+/// and the marks around 15 passes make a whole number of VSU ticks. With
+/// the cache on, fills and branch alignment make the tick phase matter.
 pub const TIMING_PASSES: u16 = 15;
 
 /// The probes of [`timing`], in order: the ROM under both WCR settings,
-/// work RAM, VIP memory and the VSU with the cache off, then the ROM with
-/// the cache on.
-pub const TIMING_PROBES: [TimingProbe; 6] = [
+/// work RAM, VIP memory and the VSU with the cache off, the ROM with the
+/// cache on, then pairs of stores to work RAM with the cache off again.
+pub const TIMING_PROBES: [TimingProbe; 7] = [
     TimingProbe {
         name: "rom_wait2",
         addr: 0x0700_0000,
         wcr: 0,
         cache: false,
+        stores: false,
     },
     TimingProbe {
         name: "rom_wait1",
         addr: 0x0700_0000,
         wcr: 1,
         cache: false,
+        stores: false,
     },
     TimingProbe {
         name: "wram",
         addr: 0x0500_0000,
         wcr: 0,
         cache: false,
+        stores: false,
     },
     TimingProbe {
         name: "vip",
         addr: 0x0000_0000,
         wcr: 0,
         cache: false,
+        stores: false,
     },
     TimingProbe {
         name: "vsu",
         addr: 0x0100_0000,
         wcr: 0,
         cache: false,
+        stores: false,
     },
     TimingProbe {
         name: "rom_cached",
         addr: 0x0700_0000,
         wcr: 0,
         cache: true,
+        stores: false,
+    },
+    TimingProbe {
+        name: "store_pair",
+        addr: 0x0500_0000,
+        wcr: 0,
+        cache: false,
+        stores: true,
     },
 ];
 
 /// A synthetic image of `len` bytes (at least 64 KiB) that times
-/// [`TIMING_PROBES`]: for each it sets WCR (and CHCW for the cached probe),
-/// writes 0 to the VSU's stop register (`0x01000580`, a no-op mark the VSU
-/// write log shows with its tick), runs [`TIMING_PASSES`] passes of `ld.b`,
-/// `add -1`, `bne` reading the probe's address, writes the mark again and
-/// goes on; then it halts forever. The ticks between a probe's two marks
-/// are its loop's clocks over 4.
+/// [`TIMING_PROBES`]: for each it sets WCR (and CHCW when the probe's cache
+/// setting differs from the last), writes 0 to the VSU's stop register
+/// (`0x01000580`, a no-op mark the VSU write log shows with its tick), runs
+/// the probe's passes ([`TimingProbe::passes`]) of its loop, writes the mark
+/// again and goes on; then it halts forever. The ticks between a probe's
+/// two marks are its loop's clocks over 4.
 #[must_use]
 pub fn timing(len: usize) -> Vec<u8> {
     use crate::asm::{Asm, cond};
@@ -553,23 +582,43 @@ pub fn timing(len: usize) -> Vec<u8> {
     let (vsu, hw, addr, n, t, v) = (10, 14, 11, 13, 15, 12);
     let mut a = Asm::new(start);
     a.movhi(0x0200, 0, hw).movhi(0x0100, 0, vsu);
+    let mut cache = false;
     for p in &TIMING_PROBES {
-        if p.cache {
-            a.movea(2, 0, v).ldsr(v, 24);
+        if p.cache != cache {
+            a.movea(if p.cache { 2 } else { 0 }, 0, v).ldsr(v, 24);
+            cache = p.cache;
         }
         a.li(p.addr, addr)
             .movea(u16::from(p.wcr), 0, v)
             .st_b(v, 0x24, hw)
-            .movea(TIMING_PASSES, 0, n)
+            .movea(p.passes(), 0, n)
             .st_b(0, 0x580, vsu);
         let pass = a.here();
-        a.ld_b(0, addr, t).add_i(-1, n).b(cond::NE, pass);
+        probe_pass(&mut a, p, addr, t).b(cond::NE, pass);
         a.st_b(0, 0x580, vsu);
     }
     let wait = a.here();
     a.halt().b(cond::R, wait);
     a.place(&mut r);
     r
+}
+
+/// One pass of `p`'s loop up to its branch, reading or writing at `addr`
+/// with scratch register `t`; the pass counter is r13.
+fn probe_pass<'a>(
+    a: &'a mut crate::asm::Asm,
+    p: &TimingProbe,
+    addr: u16,
+    t: u16,
+) -> &'a mut crate::asm::Asm {
+    if p.stores {
+        a.st_b(t, 0, addr)
+            .st_b(t, 1, addr)
+            .add_i(-1, 13)
+            .mov_i(0, t)
+    } else {
+        a.ld_b(0, addr, t).add_i(-1, 13)
+    }
 }
 
 /// Passes of each loop of [`timing_hw`]: enough that the timer's 20 us
@@ -616,10 +665,12 @@ pub fn timing_hw(len: usize) -> Vec<u8> {
         .st_b(v, 0x1C, hw)
         .movea(0x11, 0, v)
         .st_b(v, 0x20, hw);
+    let mut cache = false;
     for (i, p) in TIMING_PROBES.iter().enumerate() {
         let at = |k: usize| (2 * (4 + 4 * i + k)) as i16;
-        if p.cache {
-            a.movea(2, 0, v).ldsr(v, 24);
+        if p.cache != cache {
+            a.movea(if p.cache { 2 } else { 0 }, 0, v).ldsr(v, 24);
+            cache = p.cache;
         }
         a.li(p.addr, addr)
             .movea(u16::from(p.wcr), 0, v)
@@ -630,7 +681,7 @@ pub fn timing_hw(len: usize) -> Vec<u8> {
             .ld_b(0x1C, hw, t)
             .st_b(t, at(1), sram);
         let pass = a.here();
-        a.ld_b(0, addr, t).add_i(-1, n).b(cond::NE, pass);
+        probe_pass(&mut a, p, addr, t).b(cond::NE, pass);
         a.ld_b(0x18, hw, t)
             .st_b(t, at(2), sram)
             .ld_b(0x1C, hw, t)

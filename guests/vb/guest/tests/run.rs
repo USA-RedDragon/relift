@@ -269,8 +269,15 @@ fn the_vsu_cases_lift_and_play() {
 /// off a pass is `ld.b` 5 (2 to fetch its second halfword, 1, then 2 after a
 /// branch), `add` 1 and `bne` 3 (1 on the last), and the mark's `st.b` adds
 /// 3 before its write: 136 clocks, 34 ticks, whatever the address or WCR
-/// (no wait or access clocks). With the cache on the fetch is free: 104
-/// clocks, 26 ticks. The cart, its probes and the program's path are kept in
+/// (no wait or access clocks). With the cache on the run-time cache model
+/// charges the misses' line fills and the alignment clock of each taken
+/// branch to the loop, whose first instruction has bit 1 set: 32 ticks,
+/// where Mednafen's accurate timing reads 31 only because its LDSR to CHCW
+/// takes 1 clock against the Sacred Tech Scroll's 8, which moves the marks'
+/// phase in the 4-clock ticks (with LDSR at 1 every mark through this probe
+/// lands on Mednafen's tick). The pairs of stores take 11 clocks a pass, the
+/// second store 1 after exactly one store (NEC's note 3): 144 clocks, 36 ticks.
+/// The cart, its probes and the program's path are kept in
 /// the test's `vb-timing-cart` directory for `check/oracle/mednafen`'s
 /// `vsu-compare.py --timing-relift`.
 #[test]
@@ -285,14 +292,15 @@ fn the_timing_cart_pins_fetch_wait_and_access_clocks() {
     let keep = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vb-timing-cart");
     let _ = std::fs::remove_dir_all(&keep);
     std::fs::create_dir_all(&keep).expect("mkdir");
-    let mut tsv = String::from("name\taddr\twcr\tcache\n");
+    let mut tsv = String::from("name\taddr\twcr\tcache\tstores\n");
     for p in &synth::TIMING_PROBES {
         tsv.push_str(&format!(
-            "{}\t{:08x}\t{}\t{}\n",
+            "{}\t{:08x}\t{}\t{}\t{}\n",
             p.name,
             p.addr,
             p.wcr,
-            u8::from(p.cache)
+            u8::from(p.cache),
+            u8::from(p.stores)
         ));
     }
     relift_cache::write_if_changed(&keep.join("probes.tsv"), tsv.as_bytes()).expect("writes");
@@ -334,15 +342,25 @@ fn the_timing_cart_pins_fetch_wait_and_access_clocks() {
         .collect();
     let want: Vec<(&str, u64)> = synth::TIMING_PROBES
         .iter()
-        .map(|p| (p.name, if p.cache { 26 } else { 34 }))
+        .map(|p| {
+            let ticks = if p.stores {
+                36
+            } else if p.cache {
+                32
+            } else {
+                34
+            };
+            (p.name, ticks)
+        })
         .collect();
     assert_eq!(got, want);
 }
 
 /// The console form of the timing cart (`synth::timing_hw`), which measures
 /// each probe with the timer and leaves the counts in cartridge RAM: run
-/// with a save file, the counts read back from it give the same clocks per
-/// pass as the write-log cart, 9 with the cache off and 7 with it on, each
+/// with a save file, the counts read back from it give the clocks per pass:
+/// 9 with the cache off, 8 with it on (the taken branch's alignment clock:
+/// the loop starts at an address with bit 1 set) and 11 for the stores, each
 /// within two timer counts (the counter's phase and the reads around the
 /// loop).
 #[test]
@@ -371,7 +389,13 @@ fn the_console_timing_cart_measures_its_probes_with_the_timer() {
     let counts = synth::timing_hw_counts(&sram).expect("the cart finished");
     let passes = i64::from(synth::TIMING_HW_PASSES);
     for (p, c) in synth::TIMING_PROBES.iter().zip(&counts) {
-        let per_pass = if p.cache { 7 } else { 9 };
+        let per_pass = if p.stores {
+            11
+        } else if p.cache {
+            8
+        } else {
+            9
+        };
         let off = i64::from(*c) * 400 - passes * per_pass;
         assert!(off.abs() <= 800, "{}: {c} counts, {off} clocks off", p.name);
     }

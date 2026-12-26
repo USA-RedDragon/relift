@@ -155,6 +155,8 @@ typedef struct rl_vb {
     /** @brief The other hardware registers as written (link port, WCR, SCR) and the pad bits. */
     uint8_t ccr, ccsr, cdtr, cdrr, wcr, scr;
     uint16_t pad;
+    /** @brief The CPU's instruction cache model (its tags and valid bits). */
+    rl_v810_icache icache;
     /** @brief The sound unit and the tick it has run to. */
     vb_vsu vsu;
     uint64_t vsu_tick;

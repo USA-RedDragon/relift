@@ -16,8 +16,8 @@ pub mod regs;
 pub use decode::{Encoding, decode, encodings};
 pub use frontend::V810;
 pub use lift::{
-    Bus, ENTRY, Entry, FATAL_STOP, HALT, ILLEGAL, IN, IoSpace, LiftError, Lifted, OUT, Options,
-    SyncPolicy, entry, has_template, lift_bytes,
+    Bus, CACHE, ENTRY, Entry, FATAL_STOP, FETCH, HALT, ILLEGAL, IN, IoSpace, LiftError, Lifted,
+    OUT, Options, SyncPolicy, entry, has_template, lift_bytes,
 };
 
 /// A V810 core: which model files its decode table and templates come

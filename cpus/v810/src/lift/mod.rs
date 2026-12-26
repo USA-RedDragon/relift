@@ -54,6 +54,21 @@ pub const HALT: &str = "v810_halt";
 /// and the PC: `()`. The CPU runs nothing until reset.
 pub const FATAL_STOP: &str = "v810_fatal";
 
+/// The intrinsic every instruction calls before it runs, for its fetch:
+/// `(pc, len, fill, chcw)`, the instruction's address and length (2 or 4),
+/// the clocks a cache miss's subblock fill takes on the machine's bus and
+/// CHCW as it stands. With the cache off (`chcw` bit 1 clear) it charges 2
+/// for a 4-byte instruction; with it on the per-CPU layer looks each
+/// halfword up in its model of the instruction cache and charges `fill`
+/// for each subblock that misses.
+pub const FETCH: &str = "v810_fetch";
+
+/// The intrinsic a write to CHCW calls after storing it: `(value, halves)`.
+/// The per-CPU layer clears, dumps or restores the instruction cache as the
+/// value asks; a dump's or restore's word takes 2 clocks, 4 when the
+/// machine's bus takes it in two halves (`halves` 1).
+pub const CACHE: &str = "v810_cache";
+
 /// The intrinsic `IN` calls with [`IoSpace::Separate`]: `(addr, size)` gives
 /// the `size` bytes (1, 2 or 4) of the I/O space at `addr`.
 pub const IN: &str = "v810_in";

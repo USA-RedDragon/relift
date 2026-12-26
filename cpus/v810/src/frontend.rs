@@ -6,11 +6,12 @@
 //! has them (Z bit 0, S 1, OV 2, CY 3, ID 12, AE 13, EP 14, NP 15); `fpf`
 //! and `il` are fields of their own.
 
-use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
+use relift_guest::{BUDGET, Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
 use crate::{
-    Bus, FATAL_STOP, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant, lift_bytes, regs,
+    Bus, CACHE, FATAL_STOP, FETCH, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant,
+    lift_bytes, regs,
 };
 
 /// The V810 frontend for a machine whose address space is classified by
@@ -120,14 +121,24 @@ impl Frontend for V810 {
             (FATAL_STOP, []) => "rl_v810_fatal(c, mem)".to_string(),
             (IN, [a, n]) => format!("rl_v810_in(c, mem, {a}, {n})"),
             (OUT, [a, n, v]) => format!("rl_v810_out(c, mem, {a}, {n}, {v})"),
+            (FETCH, [pc, n, fill, chcw]) => format!(
+                "{BUDGET} -= (int64_t)rl_v810_fetch(c, (uint32_t)({pc}), (uint32_t)({n}), (uint32_t)({fill}), (uint32_t)({chcw}))"
+            ),
+            (CACHE, [v, halves]) => {
+                format!("rl_v810_cache(c, mem, &{BUDGET}, (uint32_t)({v}), (uint32_t)({halves}))")
+            }
             _ => return None,
         })
     }
 
     fn wasm_intrinsic(&self, name: &str) -> Option<WasmIntrinsic> {
-        [HALT, FATAL_STOP, IN, OUT]
+        [HALT, FATAL_STOP, IN, OUT, FETCH, CACHE]
             .contains(&name)
             .then_some(WasmIntrinsic::Import)
+    }
+
+    fn clocked_intrinsic(&self, name: &str) -> bool {
+        matches!(name, FETCH | CACHE)
     }
 
     fn clock(&self) -> Option<&'static str> {

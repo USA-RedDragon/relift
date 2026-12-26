@@ -29,7 +29,8 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
 
 use relift_cpu_v810::{
-    Encoding, Entry, FATAL_STOP, HALT, Options, Variant, decode, encodings, entry, lift_bytes, regs,
+    CACHE, Encoding, Entry, FATAL_STOP, FETCH, HALT, Options, Variant, decode, encodings, entry,
+    lift_bytes, regs,
 };
 use relift_ir::interp::{self, Devices, Error, Fault, GuestMemory, Intrinsics, State};
 use relift_ir::{Block, IoMap, Konst, Next, Op};
@@ -110,6 +111,7 @@ struct Dev {
 struct Flags {
     halt: Cell<bool>,
     halted: Cell<bool>,
+    fetch: Cell<u64>,
 }
 
 impl Devices for Dev {
@@ -151,8 +153,16 @@ impl Devices for Dev {
 struct Calls<'a>(&'a Flags);
 
 impl Intrinsics for Calls<'_> {
-    fn call(&mut self, name: &'static str, _args: &[u128]) -> Result<u128, Error> {
+    fn call(&mut self, name: &'static str, args: &[u128]) -> Result<u128, Error> {
         match name {
+            FETCH => {
+                if let [_, 4, _, chcw] = args
+                    && chcw & 2 == 0
+                {
+                    self.0.fetch.set(self.0.fetch.get() + 2);
+                }
+            }
+            CACHE => {}
             HALT => self.0.halt.set(true),
             FATAL_STOP => self.0.halted.set(true),
             _ => return Err(Error::UnknownIntrinsic(name)),
@@ -522,7 +532,7 @@ fn relift(c: &Case, mutate_blocks: bool) -> Out {
         pc: pc as u32,
         sys,
         r,
-        cycles: dev.clock as u32,
+        cycles: (dev.clock + flags.fetch.get()) as u32,
         halt: flags.halt.get(),
         halted: flags.halted.get(),
         writes: mem.borrow().writes.clone(),

@@ -6,8 +6,10 @@
  * and NP are clear), an interrupt entered at a sync point and RETI's return
  * through EIPC, the NMI's through FEPC, a handler that returns elsewhere,
  * a pending fatal exception, HALT woken by a timed request and HALT that can
- * never end, and IN and OUT. This binary links the core and the V810 layer
- * only.
+ * never end, IN and OUT, and the instruction cache model: the fetch charge
+ * with the cache off and on, misses, subblocks and a conflicting tag, and
+ * CHCW's clear, dump and restore. This binary links the core and the V810
+ * layer only.
  */
 #include "v810.h"
 #include "runner.h"
@@ -72,7 +74,25 @@ static void mc_out(void *o, uint32_t addr, unsigned size, uint32_t value)
     mc.io_value = value;
 }
 
-static const rl_v810_ints ints = {.level = mc_level, .nmi = mc_nmi, .ack = mc_ack, .in = mc_in, .out = mc_out};
+static uint32_t mc_mem_read(void *o, uint32_t addr)
+{
+    (void)o;
+    return rl_ld32(ram, addr & 0xFFCu);
+}
+
+static void mc_mem_write(void *o, uint32_t addr, uint32_t value)
+{
+    (void)o;
+    rl_st32(ram, addr & 0xFFCu, value);
+}
+
+static const rl_v810_ints ints = {.level = mc_level,
+                                  .nmi = mc_nmi,
+                                  .ack = mc_ack,
+                                  .in = mc_in,
+                                  .out = mc_out,
+                                  .mem_read = mc_mem_read,
+                                  .mem_write = mc_mem_write};
 
 /** @brief An interrupt entry block as the lifted one behaves, then a handler that runs RETI. */
 static uint64_t entry_int(rl_ctx *c, uint8_t *mem)
@@ -176,7 +196,7 @@ TEST(v810_descriptor_matches_the_context)
     CHECK_EQ(d->time_offset, offsetof(rl_ctx, time));
     CHECK_EQ(d->code_shift, 0);
     CHECK(!d->big_endian);
-    CHECK_EQ(RL_V810_ABI_VERSION, 2);
+    CHECK_EQ(RL_V810_ABI_VERSION, 3);
     CHECK(rl_core_init(&test_guest, d) == 0);
     struct rl_thread *t = rl_thread_alloc();
     CHECK(t != NULL);
@@ -370,4 +390,148 @@ TEST(v810_in_and_out_reach_the_machine)
     CHECK_EQ(mc.io_size, 4);
     CHECK_EQ(mc.io_value, 0xDEADBEEFu);
     done(&b);
+}
+
+TEST(v810_a_fetch_with_the_cache_off_charges_the_second_halfword)
+{
+    static rl_ctx c;
+    static rl_v810_icache k;
+    memset(&c, 0, sizeof c);
+    c.icache = &k;
+    int64_t budget = 100;
+    budget -= rl_v810_fetch(&c, 0x07000000u, 2, 3, 0);
+    CHECK_EQ(budget, 100);
+    budget -= rl_v810_fetch(&c, 0x07000002u, 4, 3, 0);
+    CHECK_EQ(budget, 98);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 0);
+}
+
+TEST(v810_the_cache_fills_each_subblock_once_and_a_conflict_evicts_the_block)
+{
+    static rl_ctx c;
+    static rl_v810_icache k;
+    memset(&c, 0, sizeof c);
+    memset(&k, 0, sizeof k);
+    int64_t budget = 100;
+    budget -= rl_v810_fetch(&c, 0x07000000u, 4, 3, 2);
+    CHECK_EQ(budget, 100);
+    c.icache = &k;
+    budget -= rl_v810_fetch(&c, 0x07000000u, 4, 3, 2);
+    CHECK_EQ(budget, 97);
+    budget -= rl_v810_fetch(&c, 0x07000002u, 2, 3, 2);
+    CHECK_EQ(budget, 97);
+    budget -= rl_v810_fetch(&c, 0x07000006u, 4, 3, 2);
+    CHECK_EQ(budget, 91);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 3);
+    CHECK_EQ(rl_v810_icache_valid(&k, 1), 1);
+    CHECK_EQ(k.tag[0], 0x07000000u >> 10);
+    budget -= rl_v810_fetch(&c, 0x07000400u, 2, 2, 2);
+    CHECK_EQ(budget, 89);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 1);
+    CHECK_EQ(k.tag[0], 0x07000400u >> 10);
+    budget -= rl_v810_fetch(&c, 0x07000004u, 2, 3, 2);
+    CHECK_EQ(budget, 86);
+}
+
+TEST(v810_chcw_clears_dumps_and_restores_the_cache)
+{
+    boot_t b;
+    CHECK_EQ(boot(&b), 0);
+    rl_ctx *c = b.c;
+    static rl_v810_icache k;
+    memset(&k, 0, sizeof k);
+    c->icache = &k;
+    for (uint32_t i = 0; i < 0x40u; i++)
+        ram[i] = (uint8_t)(0x40u + i);
+    int64_t budget = 10000;
+    budget -= rl_v810_fetch(c, 0x00000000u, 4, 3, 2);
+    budget -= rl_v810_fetch(c, 0x0000001Cu, 2, 3, 2);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 1);
+    CHECK_EQ(rl_v810_icache_valid(&k, 3), 2);
+    budget = 10000;
+    rl_v810_cache(c, ram, &budget, 0x400u | 0x10u, 1);
+    CHECK_EQ(budget, 10000 - 384 * 4);
+    CHECK_EQ(rl_ld32(ram, 0x400u), rl_ld32(ram, 0));
+    CHECK_EQ(rl_ld32(ram, 0x404u), 0u);
+    CHECK_EQ(rl_ld32(ram, 0x41Cu), rl_ld32(ram, 0x1Cu));
+    CHECK_EQ(rl_ld32(ram, 0x800u), 1u << 22);
+    CHECK_EQ(rl_ld32(ram, 0x80Cu), 2u << 22);
+    budget = 0;
+    rl_v810_cache(c, ram, &budget, 0x00000000u | 0x00080000u | 0x00300000u | 0x01u, 0);
+    CHECK_EQ(budget, 0);
+    CHECK_EQ(rl_v810_icache_valid(&k, 3), 0);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 1);
+    rl_v810_cache(c, ram, &budget, (0u << 20) | (200u << 8) | 0x01u, 0);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 0);
+    rl_v810_cache(c, ram, &budget, 0x400u | 0x20u, 0);
+    CHECK_EQ(budget, -384 * 2);
+    CHECK_EQ(rl_v810_icache_valid(&k, 0), 1);
+    CHECK_EQ(rl_v810_icache_valid(&k, 3), 2);
+    CHECK_EQ(k.tag[3], 0u);
+    budget = 0;
+    rl_v810_cache(c, ram, &budget, 0x400u | 0x30u, 0);
+    CHECK_EQ(budget, 0);
+    done(&b);
+}
+
+static uint32_t ref_tag[RL_V810_ICACHE_BLOCKS];
+static uint8_t ref_valid[RL_V810_ICACHE_BLOCKS];
+
+static uint32_t ref_half(uint32_t a, uint32_t fill)
+{
+    unsigned i = (a >> 3) & (RL_V810_ICACHE_BLOCKS - 1u);
+    uint8_t sub = (uint8_t)(1u << ((a >> 2) & 1u));
+    if (ref_tag[i] != a >> 10) {
+        ref_tag[i] = a >> 10;
+        ref_valid[i] = 0;
+    }
+    if (ref_valid[i] & sub)
+        return 0;
+    ref_valid[i] |= sub;
+    return fill;
+}
+
+static uint32_t ref_fetch(uint32_t pc, uint32_t len, uint32_t fill)
+{
+    uint32_t n = ref_half(pc, fill);
+    if (len == 4u)
+        n += ref_half(pc + 2u, fill);
+    return n;
+}
+
+TEST(v810_the_fast_fetch_charges_what_every_halfword_lookup_charges_on_the_nec_tags)
+{
+    static rl_ctx c;
+    static rl_v810_icache k;
+    memset(&c, 0, sizeof c);
+    memset(&k, 0, sizeof k);
+    memset(ref_tag, 0, sizeof ref_tag);
+    memset(ref_valid, 0, sizeof ref_valid);
+    c.icache = &k;
+    static const uint16_t lens[] = {2, 4, 2, 2, 4, 4, 2, 4, 2, 2, 4, 2};
+    uint32_t paths[][3] = {{0x07000000u, 40, 0}, {0x07000006u, 12, 0}, {0x0700000Au, 20, 0},
+                           {0x07000400u, 10, 0}, {0x07000002u, 30, 0}, {0x0700040Eu, 8, 0},
+                           {0x07000FFAu, 16, 0}, {0x07000006u, 6, 0}};
+    uint64_t fast = 0, ref = 0;
+    unsigned steps = 0, misses = 0;
+    for (int round = 0; round < 3; round++)
+        for (size_t p = 0; p < sizeof paths / sizeof paths[0]; p++) {
+            uint32_t pc = paths[p][0];
+            for (uint32_t n = 0; n < paths[p][1]; n++, steps++) {
+                uint32_t len = lens[(pc >> 1) % (sizeof lens / sizeof lens[0])];
+                uint32_t a = rl_v810_fetch(&c, pc, len, 3, 2), b = ref_fetch(pc, len, 3);
+                CHECK_EQ(a, b);
+                fast += a;
+                ref += b;
+                misses += b != 0;
+                pc += len;
+            }
+        }
+    CHECK_EQ(fast, ref);
+    CHECK(steps > 400);
+    CHECK(misses > 20);
+    for (unsigned i = 0; i < RL_V810_ICACHE_BLOCKS; i++) {
+        CHECK_EQ(k.tag[i], ref_tag[i]);
+        CHECK_EQ(rl_v810_icache_valid(&k, i), ref_valid[i]);
+    }
 }

@@ -355,6 +355,18 @@ static void dev_write(rl_device *d, uint64_t addr, uint32_t size, uint64_t value
 
 static int ints_level(void *o) { return rl_vb_level(o); }
 
+static uint32_t ints_mem_read(void *o, uint32_t addr)
+{
+    rl_vb *h = o;
+    return rl_vb_read(h, addr, 4, rl_sched_now(h->cpu));
+}
+
+static void ints_mem_write(void *o, uint32_t addr, uint32_t value)
+{
+    rl_vb *h = o;
+    rl_vb_write(h, addr, 4, value, rl_sched_now(h->cpu));
+}
+
 static void ints_ack(void *o, unsigned kind, unsigned level)
 {
     rl_vb *h = o;
@@ -429,12 +441,14 @@ int rl_vb_init(rl_vb *h, const uint8_t *rom, size_t len)
         goto fail;
     h->thread->guest = h;
     h->cpu = rl_sched_add_cpu(h->sched, 1);
-    h->ints = (rl_v810_ints){.opaque = h, .level = ints_level, .ack = ints_ack};
+    h->ints = (rl_v810_ints){
+        .opaque = h, .level = ints_level, .ack = ints_ack, .mem_read = ints_mem_read, .mem_write = ints_mem_write};
     if (!h->cpu || rl_v810_attach(h->cpu, h->thread, &h->ints) != 0)
         goto fail;
     rl_sched_set_irq(h->cpu, irq_hook);
     h->ctx = h->thread->ctx;
     rl_v810_reset(h->ctx, VB_PIR);
+    h->ctx->icache = &h->icache;
     h->dev = (rl_device){.name = "vb", .read = dev_read, .write = dev_write, .opaque = h, .line = RL_LINE_NONE};
     if (rl_sched_add_device(h->sched, &h->dev) != 0 || map_ranges(h) != 0)
         goto fail;
