@@ -479,7 +479,7 @@ const SPECIAL64: [u64; 18] = [
 /// random bits.
 pub fn fp_vec(r: &mut dyn FnMut() -> u64) -> u128 {
     let mut v = 0u128;
-    if r() % 2 == 0 {
+    if r().is_multiple_of(2) {
         for k in 0..4 {
             let x = r();
             let e = match x % 6 {
@@ -513,9 +513,9 @@ pub fn str_vec(r: &mut dyn FnMut() -> u64) -> u128 {
     let zero_odds = 4 + r() % 28;
     for k in 0..16 {
         let x = r();
-        let b = if x % zero_odds == 0 {
+        let b = if x.is_multiple_of(zero_odds) {
             0
-        } else if x % 5 == 0 {
+        } else if x.is_multiple_of(5) {
             (x >> 8) as u8
         } else {
             ALPHA[(x >> 16) as usize % ALPHA.len()]
@@ -677,8 +677,8 @@ pub fn run(
                 }
                 "sse42-str" => {
                     let mut nx = || rng.next();
-                    for k in 0..8 {
-                        fx.xmm[k] = str_vec(&mut nx);
+                    for lane in &mut fx.xmm {
+                        *lane = str_vec(&mut nx);
                     }
                     for c in mem.chunks_mut(16) {
                         c.copy_from_slice(&str_vec(&mut nx).to_le_bytes());

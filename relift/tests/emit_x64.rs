@@ -22,7 +22,7 @@ const FLAGS: u64 = 0xCD5;
 /// The guest address of the first case; each case gets its own page.
 const CODE: u64 = 0x2000_0000;
 
-const HARNESS: &str = r#"
+const COMMON: &str = r#"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +45,9 @@ uint64_t rl_x64_strv(uint8_t *mem, uint32_t spec, uint64_t rsi, uint64_t rdi, ui
 void rl_preempt(rl_ctx *c) { c->time.budget = INT64_MAX; }
 _Noreturn void rl_bad_resume(rl_ctx *c, uint8_t *mem, uint64_t fn) { (void)c; (void)mem; (void)fn; abort(); }
 
+"#;
+
+const HARNESS: &str = r#"
 #define MEM_BASE 0x10000000u
 
 int main(void)
@@ -206,82 +209,8 @@ fn emitted_c_matches_the_native_cpu() {
             });
         }
     }
-    let fns: Vec<Function<'_>> = cases
-        .iter()
-        .enumerate()
-        .map(|(k, (pc, code, b))| {
-            let mut raw = [0u8; 8];
-            let n = code.len().min(8);
-            raw[..n].copy_from_slice(&code[..n]);
-            Function {
-                entry: *pc,
-                name: format!("F_{k}"),
-                guest_name: None,
-                span: u64::from(b.len),
-                insts: BTreeMap::from([(
-                    *pc,
-                    Insn::Lifted {
-                        block: b,
-                        raw: u64::from_be_bytes(raw),
-                    },
-                )]),
-                tables: BTreeMap::new(),
-                pads: Default::default(),
-                guesses: Default::default(),
-                entries: Default::default(),
-            }
-        })
-        .collect();
-    let out = emit(&fe, &fns, &[], &Options::default());
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("scratch dir");
-    let rt = root.join("runtime");
-    let flags: Vec<String> = [
-        "-std=c11".to_string(),
-        "-O2".into(),
-        "-ffp-contract=off".into(),
-        "-w".into(),
-        "-D_GNU_SOURCE".into(),
-        format!("-I{}", rt.join("core/include").display()),
-        format!("-I{}", rt.join("cpus/x64/include").display()),
-    ]
-    .to_vec();
-    let mut objs = Vec::new();
-    let mut table = String::from("#include <relift/x64/abi.h>\n");
-    for f in &fns {
-        let _ = writeln!(table, "RL_LIFTED({});", f.name);
-    }
-    table.push_str("const rl_fn cases[] = {\n");
-    for f in &fns {
-        let _ = writeln!(table, "    {},", f.name);
-    }
-    let _ = writeln!(table, "}};\nconst unsigned case_count = {}u;", fns.len());
-    let mut sources = vec![
-        ("harness.c".to_string(), HARNESS.to_string()),
-        ("cases.c".to_string(), table),
-    ];
-    sources.extend(out.files.into_iter().map(|f| (f.name, f.text)));
-    for (name, text) in &sources {
-        let p = dir.join(name);
-        relift_cache::write_if_changed(&p, text.as_bytes()).expect("write source");
-        if name.ends_with(".c") {
-            let o = dir.join(format!("{name}.o"));
-            let mut a = flags.clone();
-            a.extend([
-                "-c".into(),
-                p.display().to_string(),
-                "-o".into(),
-                o.display().to_string(),
-            ]);
-            clang(&cc, &a);
-            objs.push(o.display().to_string());
-        }
-    }
-    let exe = dir.join("harness");
-    let mut a = objs;
-    a.extend(["-o".into(), exe.display().to_string()]);
-    clang(&cc, &a);
+    let exe = compile(&cc, &fe, &cases, &dir, HARNESS, false);
     let input: String = vectors.iter().map(|v| v.line.as_str()).collect();
     let in_path = dir.join("in.txt");
     relift_cache::write_if_changed(&in_path, input.as_bytes()).expect("write input");
@@ -327,3 +256,156 @@ fn emitted_c_matches_the_native_cpu() {
     );
     assert!(vectors.len() > 5000, "only {} vectors", vectors.len());
 }
+fn compile(
+    cc: &Path,
+    fe: &X64,
+    cases: &[(u64, Vec<u8>, Block)],
+    dir: &Path,
+    harness: &str,
+    fp: bool,
+) -> PathBuf {
+    let fns: Vec<Function<'_>> = cases
+        .iter()
+        .enumerate()
+        .map(|(k, (pc, code, b))| {
+            let mut raw = [0u8; 8];
+            let n = code.len().min(8);
+            raw[..n].copy_from_slice(&code[..n]);
+            Function {
+                entry: *pc,
+                name: format!("F_{k}"),
+                guest_name: None,
+                span: u64::from(b.len),
+                insts: BTreeMap::from([(
+                    *pc,
+                    Insn::Lifted {
+                        block: b,
+                        raw: u64::from_be_bytes(raw),
+                    },
+                )]),
+                tables: BTreeMap::new(),
+                pads: Default::default(),
+                guesses: Default::default(),
+                entries: Default::default(),
+            }
+        })
+        .collect();
+    let out = emit(fe, &fns, &[], &Options::default());
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir).expect("scratch dir");
+    let rt = Path::new(env!("CARGO_MANIFEST_DIR")).join("../runtime");
+    let flags: Vec<String> = [
+        "-std=c11".to_string(),
+        "-O2".into(),
+        "-ffp-contract=off".into(),
+        "-w".into(),
+        "-D_GNU_SOURCE".into(),
+        format!("-I{}", rt.join("core/include").display()),
+        format!("-I{}", rt.join("cpus/x64/include").display()),
+    ]
+    .to_vec();
+    let mut objs = Vec::new();
+    let mut table = String::from("#include <relift/x64/abi.h>\n");
+    for f in &fns {
+        let _ = writeln!(table, "RL_LIFTED({});", f.name);
+    }
+    table.push_str("const rl_fn cases[] = {\n");
+    for f in &fns {
+        let _ = writeln!(table, "    {},", f.name);
+    }
+    let _ = writeln!(table, "}};\nconst unsigned case_count = {}u;", fns.len());
+    let mut sources = vec![
+        ("harness.c".to_string(), format!("{COMMON}{harness}")),
+        ("cases.c".to_string(), table),
+    ];
+    sources.extend(out.files.into_iter().map(|f| (f.name, f.text)));
+    for (name, text) in &sources {
+        let p = dir.join(name);
+        relift_cache::write_if_changed(&p, text.as_bytes()).expect("write source");
+        if name.ends_with(".c") {
+            let o = dir.join(format!("{name}.o"));
+            let mut a = flags.clone();
+            a.extend([
+                "-c".into(),
+                p.display().to_string(),
+                "-o".into(),
+                o.display().to_string(),
+            ]);
+            clang(cc, &a);
+            objs.push(o.display().to_string());
+        }
+    }
+    let exe = dir.join("harness");
+    let mut a = objs;
+    if fp {
+        a.extend(flags);
+        a.push(rt.join("cpus/x64/fp.c").display().to_string());
+        a.push("-lm".into());
+    }
+    a.extend(["-o".into(), exe.display().to_string()]);
+    clang(cc, &a);
+    exe
+}
+
+/// With p = 23 or 52, (1+2^-p)*(1-2^-p)-1 is exactly -2^(-2p).
+/// Rounding the product before adding instead gives zero and sets PE.
+#[test]
+fn zen2_scalar_fma_rounds_once() {
+    let Some(cc) = relift_build::find_tool("clang") else {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    };
+    let fe = X64::zen2();
+    let mut cases = Vec::new();
+    for w in [0x71, 0xf1] {
+        for op in [0x99, 0xa9, 0xb9] {
+            let code = vec![0xc4, 0xe2, w, op, 0xc2];
+            let pc = CODE + cases.len() as u64 * 0x1000;
+            assert!(X64::jaguar().lift(&code, pc).is_err());
+            let block = fe.lift(&code, pc).expect("Zen 2 scalar FMA3");
+            cases.push((pc, code, block));
+        }
+    }
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("emit-x64-fma");
+    let exe = compile(&cc, &fe, &cases, &dir, FMA, true);
+    let out = relift_proc::command(exe)
+        .output()
+        .expect("FMA harness runs");
+    eprint!("{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "FMA harness {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+const FMA: &str = r#"
+int main(void)
+{
+    static const uint64_t values[][4] = {
+        {0x3f800001, 0x3f7ffffe, 0xbf800000, 0xa8800000},
+        {0x3ff0000000000001, 0x3feffffffffffffe, 0xbff0000000000000, 0xb970000000000000}
+    };
+    static const unsigned order[][3] = {{0,2,1}, {0,1,2}, {2,0,1}};
+    uint8_t mem[1] = {0};
+    for (unsigned k = 0; k < case_count; ++k) {
+        rl_ctx c = {0};
+        c.time.budget = INT64_MAX;
+        c.mxcsr = 0x1f80;
+        const uint64_t *v = values[k / 3];
+        for (unsigned i = 0; i < 3; ++i)
+            c.xmm[i] = v[order[k % 3][i]];
+        rl_u128 keep = ~(rl_u128)0 << (k < 3 ? 32 : 64);
+        c.xmm[0] |= keep;
+        c.ymmh[0] = ~(rl_u128)0;
+        cases[k](&c, mem);
+        if (c.xmm[0] != (keep | v[3]) || c.ymmh[0] || c.mxcsr != 0x1f80 || c.pend.kind != RL_PEND_NONE) {
+            fprintf(stderr, "case %u: low=%llx mxcsr=%x\n", k, (unsigned long long)c.xmm[0], c.mxcsr);
+            return 1;
+        }
+        printf("FMA3 case %u: %016llx mxcsr=%x\n", k, (unsigned long long)c.xmm[0], c.mxcsr);
+    }
+    return 0;
+}
+"#;

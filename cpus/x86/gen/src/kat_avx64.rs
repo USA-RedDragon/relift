@@ -187,8 +187,8 @@ pub fn run(
                 }
                 "sse42-str" => {
                     let mut nx = || rng.next();
-                    for k in 0..16 {
-                        xmm[k] = kat_avx::str_vec(&mut nx);
+                    for lane in &mut xmm {
+                        *lane = kat_avx::str_vec(&mut nx);
                     }
                     for c in mem.chunks_mut(16) {
                         c.copy_from_slice(&kat_avx::str_vec(&mut nx).to_le_bytes());
