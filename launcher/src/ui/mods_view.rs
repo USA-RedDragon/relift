@@ -227,7 +227,7 @@ fn nds_bundled_only() {
     for phone in [false, true] {
         let out = ctx.run_ui(Default::default(), |ui| {
             ui.set_max_width(if phone { 330. } else { 720. });
-            view.show(ui, phone, &[Some(dir.path().join("external.ips"))]);
+            view.show(ui, phone, &[dir.path().join("external.ips")]);
         });
         assert!(
             view.note.is_empty(),
@@ -549,7 +549,7 @@ fn order_arrow(ui: &Ui, c: egui::Pos2, up: bool, enabled: bool) {
 }
 
 fn order_action(ui: &mut Ui, label: &str, up: bool) -> bool {
-    let id = egui::Id::new(label);
+    let id = egui::IdSalt::new(label);
     let icon = egui::Atom::custom(id, Vec2::splat(10.));
     let text = RichText::new(label)
         .font(typography::compact_action())
@@ -1354,7 +1354,7 @@ impl ModsView {
         Ok(())
     }
 
-    pub fn show(&mut self, ui: &mut Ui, phone: bool, dropped: &[Option<PathBuf>]) {
+    pub fn show(&mut self, ui: &mut Ui, phone: bool, dropped: &[PathBuf]) {
         if let Some(id) = self.restore.take() {
             super::navigation::restore(ui.ctx(), id);
         }
@@ -1389,7 +1389,7 @@ impl ModsView {
             .small()
             .color(tone_mut()),
         );
-        if let [Some(path)] = dropped {
+        if let [path] = dropped {
             self.import(path);
         }
         self.pick(ui);

@@ -122,7 +122,7 @@ impl Entry {
                 vec![(name, url.into())]
             }
             Self::Font(i) => vec![("Font source", format!(
-                "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/{}", FONTS[i].2
+                "https://raw.githubusercontent.com/emilk/egui/4c9460b644b27168d16fdadf646f4390aab2250f/crates/epaint_default_fonts/fonts/{}", FONTS[i].2
             ))],
             Self::Game(i) => game_notices()[i].links.iter().map(|(name, url)| (name.as_str(), url.clone())).collect(),
         }
@@ -210,7 +210,7 @@ impl Reader {
 }
 
 pub(super) fn tile_id() -> Id {
-    Id::new("licenses-settings-tile")
+    Id::unique("licenses-settings-tile")
 }
 
 impl Page {
@@ -296,10 +296,10 @@ impl Page {
             pos2(left + if phone { 73. } else { 128. }, mid),
             vec2(66., 40.),
         );
-        let back_res = ui.interact(back, ui.id().with("licenses-back"), Sense::click());
+        let back_res = ui.interact(back, ui.scope_id().with("licenses-back"), Sense::click());
         back_res.register(Role::Header);
         back_res.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, back_res.enabled(), "Back")
+            egui::WidgetInfo::labeled(egui::Role::Button, back_res.enabled(), "Back")
         });
         if back_res.hovered() {
             ui.painter().rect_filled(back, 8, tone_soft());
@@ -519,11 +519,10 @@ fn choice(ui: &mut Ui, entry: Entry, phone: bool) -> egui::Response {
         ui.allocate_exact_size(vec2(width + 3., (text_h + 14.).max(55.)), Sense::hover());
     let rect = area.translate(vec2(3., 0.));
     let rect = Rect::from_min_size(rect.min, vec2(width, rect.height()));
-    let response = ui.interact(rect, ui.id().with(entry), Sense::click());
+    let response = ui.interact(rect, ui.scope_id().with(entry), Sense::click());
     response.register(Role::LicenseRow);
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), name)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), name));
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
         let focused = ui.memory(|m| m.has_focus(response.id));
@@ -577,7 +576,7 @@ fn source_link(ui: &mut Ui, label: &str, url: &str, inset: f32) {
     let text_width = galley.size().x;
     let (r, res) = ui.allocate_exact_size(vec2(text_width + inset + 20., 44.), Sense::click());
     let res = res.nav().on_hover_cursor(egui::CursorIcon::PointingHand);
-    res.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Link, res.enabled(), label));
+    res.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Link, res.enabled(), label));
     let p = ui.painter();
     let at = pos2(r.left() + inset, r.center().y - galley.size().y / 2.);
     let bottom = at.y + galley.size().y - 1.;
@@ -621,7 +620,7 @@ fn show_reader(ui: &mut Ui, reader: &mut Reader, session: u64, phone: bool) {
     }
     let body = ui.available_rect_before_wrap();
     let body = Rect::from_min_max(body.min, body.max - vec2(0., if phone { 8. } else { 14. }));
-    let focus_id = reader_focus(ui.id(), session, reader.entry);
+    let focus_id = reader_focus(ui.scope_id(), session, reader.entry);
     let focus = ui.interact(body, focus_id, Sense::click());
     focus.register(Role::LicenseReader);
     if std::mem::take(&mut reader.wants_focus) {
@@ -715,7 +714,7 @@ struct ScrollPosition {
 impl ScrollPosition {
     fn from_output(out: &egui::scroll_area::ScrollAreaOutput<impl Sized>) -> Self {
         Self {
-            offset: out.state.offset.y,
+            offset: out.state.clamped_offset().y,
             max: (out.content_size.y - out.inner_rect.height()).max(0.),
         }
     }

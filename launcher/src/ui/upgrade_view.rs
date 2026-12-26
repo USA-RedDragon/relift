@@ -160,7 +160,7 @@ fn updates_copy(ui: &mut Ui, text: &str, size: f32, line: f32, color: egui::Colo
 }
 
 pub(super) fn automatic_update_control() -> egui::Id {
-    egui::Id::new("automatic-launcher-updates")
+    egui::Id::unique("automatic-launcher-updates")
 }
 
 pub(super) fn focus_automatic_update(ctx: &egui::Context) {
@@ -180,7 +180,7 @@ fn automatic_checkbox(ui: &mut Ui, on: bool) -> egui::Response {
     }
     response.register(Role::Toggle);
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), on, label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), on, label)
     });
     let p = ui.painter();
     if response.has_focus() && super::navigation::active(ui.ctx()) {
@@ -271,7 +271,7 @@ pub(super) fn has_actionable_component_offer(
         }) {
             return matches!(item.state, DownloadState::Failed(_));
         }
-        let deferred = egui::Id::new(("deferred", &id, version));
+        let deferred = egui::Id::unique(("deferred", &id, version));
         !updates.hidden(&id, version)
             && !ctx
                 .data(|data| data.get_temp::<bool>(deferred))
@@ -290,7 +290,7 @@ fn component_rows(
         let title = component.title();
         let name = title.split_once(" · ").map_or(title.as_str(), |p| p.0);
         let new = &component.version;
-        let key = egui::Id::new(("deferred", &id, new));
+        let key = egui::Id::unique(("deferred", &id, new));
         let deferred = ui
             .ctx()
             .data(|d| d.get_temp::<bool>(key))

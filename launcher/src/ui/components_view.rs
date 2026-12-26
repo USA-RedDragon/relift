@@ -11,7 +11,7 @@ use egui::{pos2, vec2, Rect, Sense, Stroke};
 use std::time::Duration;
 
 /// The three Activity tabs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Hash, PartialEq, Eq)]
 pub(super) enum Tab {
     #[default]
     Queue,
@@ -415,7 +415,7 @@ pub(super) fn check_box(ui: &mut egui::Ui, on: &mut bool, label: &str, width: f3
         *on = !*on;
     }
     response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, label)
     });
     paint_checkbox(ui, rect, &response, *on);
     ui.painter().text(
@@ -603,7 +603,7 @@ fn screenfx_row(
     let checked = selection.offer.is_some() || status == ScreenFxStatus::Installed;
     response.widget_info(|| {
         egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
+            egui::Role::CheckBox,
             available && ui.is_enabled(),
             checked,
             tool.label(),

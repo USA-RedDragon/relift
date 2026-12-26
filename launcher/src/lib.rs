@@ -8,6 +8,33 @@ fn fixture_file(
     relift_cache::write_if_changed(path.as_ref(), bytes.as_ref())
 }
 
+#[cfg(test)]
+fn fixture_drop(path: std::path::PathBuf) -> egui::DroppedFileHandle {
+    #[derive(Debug)]
+    struct File(std::path::PathBuf);
+
+    impl egui::DroppedFile for File {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|error| error.to_string())
+        }
+
+        #[cfg(target_arch = "wasm32")]
+        fn bytes_async(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Vec<u8>, String>> + '_>>
+        {
+            Box::pin(async { Err("fixture has no browser file data".into()) })
+        }
+    }
+
+    std::sync::Arc::new(File(path))
+}
+
 #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "android"))))]
 fn test_without_path(name: &str) -> bool {
     if std::env::var_os("RELIFT_TEST_NO_PATH").is_some_and(|value| value == name) {

@@ -1286,7 +1286,7 @@ pub(crate) mod tests {
             badge(&mut app),
             "an installed component update needs review even without a Launcher update"
         );
-        let deferred = egui::Id::new(("deferred", "relift-cli-linux-x64", "1.0.1"));
+        let deferred = egui::Id::unique(("deferred", "relift-cli-linux-x64", "1.0.1"));
         ctx.data_mut(|data| data.insert_temp(deferred, true));
         assert!(
             !badge(&mut app),

@@ -672,7 +672,7 @@ impl Review {
         ui: &mut Ui,
         phone: bool,
         cli: Option<&Path>,
-        dropped: &[Option<PathBuf>],
+        dropped: &[PathBuf],
     ) {
         let project = self.request.library.as_ref().unwrap();
         let view = self.library_mods.get_or_insert_with(|| {

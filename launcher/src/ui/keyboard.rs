@@ -11,7 +11,7 @@ struct Editor {
     cancelled: bool,
 }
 fn id() -> Id {
-    Id::new("pad-text-entry")
+    Id::unique("pad-text-entry")
 }
 
 pub(super) fn open(ctx: &Context, owner: Id) {

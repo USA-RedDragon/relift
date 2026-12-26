@@ -3,7 +3,7 @@ use super::{
 };
 use egui::{
     pos2, vec2, Align2, Color32, Context, Event, FocusDirection, FontId, Id, Key, Painter, Pos2,
-    Rect, Sense, Stroke, StrokeKind, WidgetInfo, WidgetType,
+    Rect, Role, Sense, Stroke, StrokeKind, WidgetInfo,
 };
 
 const TITLE: &str = "Check for launcher updates?";
@@ -148,7 +148,7 @@ pub(super) fn show(ctx: &Context, save_failed: bool) -> Option<bool> {
     let phone = body.width() <= PHONE;
     let padding = if phone { 16. } else { 24. };
     let width = (body.width() - 28.).clamp(1., 510.);
-    let id = Id::new("launcher-update-consent");
+    let id = Id::unique("launcher-update-consent");
     let area = egui::Modal::default_area(id)
         .anchor(Align2::CENTER_CENTER, vec2(0., -footer.height() / 2.))
         .fade_in(false);
@@ -213,7 +213,7 @@ pub(super) fn show(ctx: &Context, save_failed: bool) -> Option<bool> {
             let help_pos = pos2(content.left(), y);
             let help_rect = Rect::from_min_size(help_pos, help.size());
             ui.interact(help_rect, id.with("help"), Sense::hover())
-                .widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, SETTINGS));
+                .widget_info(|| WidgetInfo::labeled(Role::Label, true, SETTINGS));
             paint_settings_arrow(&p, help_pos, &help);
             y += help.size().y + 20.;
             p.galley(help_pos, help, tone_mut());
@@ -242,7 +242,7 @@ pub(super) fn show(ctx: &Context, save_failed: bool) -> Option<bool> {
                 let response = ui
                     .interact(rect, ids[index], Sense::click())
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
-                response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, label));
+                response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
                 let outline = if primary {
                     Stroke::NONE
                 } else {

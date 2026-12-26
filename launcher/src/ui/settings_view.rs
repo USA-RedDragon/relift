@@ -1181,7 +1181,7 @@ fn row(
                 }
                 response.widget_info(|| {
                     egui::WidgetInfo::selected(
-                        egui::WidgetType::Checkbox,
+                        egui::Role::CheckBox,
                         ui.is_enabled(),
                         *on,
                         &control.title,

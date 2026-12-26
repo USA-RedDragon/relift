@@ -227,7 +227,7 @@ impl Launcher {
                         .color(tone_mut()),
                 );
                 if let Some(dir) =
-                    ui.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+                    ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
                 {
                     a.select(Some(dir));
                 }
@@ -387,7 +387,7 @@ impl Launcher {
                     let item=&a.rows[index];
                     let title=format!("Remove {}?",item.name);
                     let body="Move the add-on files to a Removed subfolder. Games will stop using them on next launch. The project and mods will be kept.";
-                    match confirm_modal(ui,egui::Id::new("remove-addon"),ui.available_width().clamp(220.,400.)-40.,grab,&title,body,["Cancel","Remove from folder"]) {
+                    match confirm_modal(ui,egui::Id::unique("remove-addon"),ui.available_width().clamp(220.,400.)-40.,grab,&title,body,["Cancel","Remove from folder"]) {
                       Choice::Open=>{},Choice::Keep=>a.remove=None,
                       Choice::Stop=>{
                        a.remove=None;

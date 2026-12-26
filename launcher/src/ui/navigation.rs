@@ -28,7 +28,7 @@ struct Stop {
 }
 
 fn stops() -> Id {
-    Id::new("launcher-navigation")
+    Id::unique("launcher-navigation")
 }
 
 pub trait Navigate: Sized {

@@ -440,7 +440,7 @@ fn paint_cover(ui: &egui::Ui, cover: egui::Rect, lib: &dyn LibrarySource, id: &s
     });
     let texture =
         cached.unwrap_or_else(|| ctx.load_texture(id, image.clone(), egui::TextureOptions::LINEAR));
-    let size = texture.size_vec2();
+    let size = texture.resolution_vec2();
     let scaled = size * (cover.size() / size).min_elem();
     let fitted = egui::Rect::from_center_size(cover.center(), scaled);
     let radius = if fitted.size() == cover.size() { 8 } else { 0 };
@@ -681,7 +681,7 @@ impl Launcher {
             .then(|| queue.late_archive(&mut self.components, None))
             .flatten();
         if let Some((id, offer)) = &late_archive {
-            egui::Modal::new(egui::Id::new(("late-archive", id.0))).show(ctx, |ui| {
+            egui::Modal::new(egui::Id::unique(("late-archive", id.0))).show(ctx, |ui| {
                 ui.heading("Download build tools");
                 ui.label(format!(
                     "{} · relift {} · {}",
@@ -986,7 +986,7 @@ impl Launcher {
                     } else if self.addons.back() {
                         if !self.addons.open {
                             if let Some(id) =
-                                ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::new("addon-tile")))
+                                ctx.data(|d| d.get_temp::<egui::Id>(egui::Id::unique("addon-tile")))
                             {
                                 navigation::restore(ctx, id);
                             }
@@ -1282,7 +1282,7 @@ impl Launcher {
                 .put(
                     input,
                     egui::TextEdit::singleline(&mut self.search)
-                        .vertical_align(Align::Center)
+                        .align(egui::Align2::LEFT_CENTER)
                         .desired_width(input.width())
                         .hint_text(RichText::new("Search library").color(tone_mut()))
                         .margin(egui::Margin::symmetric(11, 0)),
@@ -1664,9 +1664,7 @@ impl Launcher {
                 let (rect, tile) =
                     ui.allocate_exact_size(Vec2::new(width, thumb.y + 10.), Sense::click());
                 let tile = tile.on_hover_cursor(egui::CursorIcon::PointingHand);
-                tile.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &e.title)
-                });
+                tile.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &e.title));
                 let p = ui.painter();
                 if tile.has_focus() || tile.hovered() || self.expanded.as_ref() == Some(&e.id) {
                     p.rect_filled(rect, 8., tone_soft());
@@ -1972,8 +1970,9 @@ mod tests {
             frame
                 .textures_delta
                 .set
-                .iter()
-                .any(|(_, d)| d.image.size() == [64, 64])
+                .values()
+                .flatten()
+                .any(|d| d.image.resolution() == [64, 64])
         };
         assert!(uploaded(&first));
         assert!(!uploaded(&render(&lib)));
@@ -2118,7 +2117,7 @@ mod tests {
         draw(vec![]);
         draw(vec![key(Key::PageUp)]);
         assert!(draw(vec![]).contains(&"Choose a source".to_string()));
-        egui::Popup::open_id(&ctx, egui::Id::new("settings-choice"));
+        egui::Popup::open_id(&ctx, egui::Id::unique("settings-choice"));
         assert!(draw(vec![key(Key::Escape)]).contains(&"Choose a source".to_string()));
         egui::Popup::close_all(&ctx);
         draw(vec![key(Key::Escape)]);
@@ -2659,10 +2658,7 @@ mod tests {
             let _ = ctx.run_ui(
                 egui::RawInput {
                     screen_rect: Some(body),
-                    dropped_files: vec![egui::DroppedFile {
-                        path: Some(picked.to_owned()),
-                        ..Default::default()
-                    }],
+                    dropped_files: vec![crate::fixture_drop(picked.to_owned())],
                     ..Default::default()
                 },
                 |ui| source.show(ui, body, &mut sink, &launcher.components),

@@ -143,7 +143,7 @@ impl Close {
         let frame = egui::Frame::popup(&ctx.global_style())
             .inner_margin(20)
             .corner_radius(12);
-        let response = egui::Modal::new(egui::Id::new("stop-builds"))
+        let response = egui::Modal::new(egui::Id::unique("stop-builds"))
             .frame(frame)
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 72.).clamp(260., 380.));
@@ -307,8 +307,10 @@ impl App {
                 g.last_game_paint = None;
             }
         }
-        for (id, delta) in &out.textures_delta.set {
-            g.renderer.update_texture(&g.device, &g.queue, *id, delta);
+        for (id, deltas) in &out.textures_delta.set {
+            for delta in deltas {
+                g.renderer.update_texture(&g.device, &g.queue, *id, delta);
+            }
         }
         let mut prims = self.ctx.tessellate(out.shapes, out.pixels_per_point);
         let sd = ScreenDescriptor {
@@ -386,7 +388,7 @@ impl App {
             b
         });
         g.queue.submit(extra.into_iter().chain(Some(enc.finish())));
-        frame.present();
+        g.queue.present(frame);
         if launcher.presented() {
             el.exit();
             return;
@@ -401,7 +403,7 @@ impl App {
             g.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .expect("poll");
-            let data = slice.get_mapped_range();
+            let data = slice.get_mapped_range().expect("mapped screenshot");
             let mut rgba = Vec::with_capacity((w * h * 4) as usize);
             for y in 0..h as usize {
                 for px in data[y * bpr as usize..][..w as usize * 4]

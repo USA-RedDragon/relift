@@ -275,12 +275,12 @@ impl RunView {
         );
         if whole {
             match slot_ref {
-                Some(t) if t.size() == size => t.set(image, TextureOptions::LINEAR),
+                Some(t) if t.resolution() == size => t.set(image, TextureOptions::LINEAR),
                 slot => *slot = Some(ctx.load_texture("overlay", image, TextureOptions::LINEAR)),
             }
             return;
         }
-        if slot_ref.as_ref().is_none_or(|t| t.size() != size) {
+        if slot_ref.as_ref().is_none_or(|t| t.resolution() != size) {
             let clear = ColorImage::filled(size, Color32::TRANSPARENT);
             *slot_ref = Some(ctx.load_texture("overlay", clear, TextureOptions::LINEAR));
         }
@@ -308,7 +308,10 @@ impl RunView {
         while let Some(frame) = playing.frame() {
             let image = ColorImage::from_rgb([frame.width, frame.height], &frame.rgb);
             match &mut self.texture {
-                Some(t) if crate::platform::picture::REUSE_TEXTURE && t.size() == image.size => {
+                Some(t)
+                    if crate::platform::picture::REUSE_TEXTURE
+                        && t.resolution() == image.resolution() =>
+                {
                     t.set_partial([0, 0], image, TextureOptions::NEAREST);
                 }
                 Some(t) => t.set(image, TextureOptions::NEAREST),
@@ -340,13 +343,13 @@ impl RunView {
                     Rect::from_min_size(room.min + vec2(x, y) / ppp, vec2(w, h) / ppp)
                 }
                 None => {
-                    let (size, at) = fit(t.size_vec2(), room);
+                    let (size, at) = fit(t.resolution_vec2(), room);
                     Rect::from_center_size(at.center(), size)
                 }
             };
             let picture = snap(picture, ppp);
             let mut target = picture;
-            if t.size() == [256, 384] {
+            if t.resolution() == [256, 384] {
                 target.max.y = picture.center().y;
                 let screen = Rect::from_min_max(pos2(picture.left(), target.bottom()), picture.max);
                 if self.overlay.is_none() {
@@ -381,7 +384,7 @@ impl RunView {
             if !game_only {
                 display.fullscreen_targets(&[target]);
                 if ui
-                    .interact(target, ui.id().with("picture"), egui::Sense::click())
+                    .interact(target, ui.scope_id().with("picture"), egui::Sense::click())
                     .clicked()
                 {
                     display.toggle_fullscreen();
@@ -1388,6 +1391,6 @@ mod tests {
             rgba: vec![255; 16],
         };
         RunView::apply_overlay(&mut slot, &ctx, &part);
-        assert_eq!(slot.as_ref().unwrap().size(), [8, 8]);
+        assert_eq!(slot.as_ref().unwrap().resolution(), [8, 8]);
     }
 }

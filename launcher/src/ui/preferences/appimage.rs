@@ -251,7 +251,7 @@ impl AppImage {
                 let body = "Remove the installed AppImage, icon and menu entry. Your projects and components will stay on this device.";
                 match confirm_modal(
                     ui,
-                    "remove-launcher".into(),
+                    egui::Id::unique("remove-launcher"),
                     width,
                     ask,
                     "Uninstall launcher?",

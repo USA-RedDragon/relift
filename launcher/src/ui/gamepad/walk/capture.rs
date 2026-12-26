@@ -116,7 +116,7 @@ fn capture_license_pages() {
                     &path("licenses-llvm"),
                 );
                 let initial = w.text(egui::Rect::EVERYTHING);
-                let stick = egui::Id::new("launcher-right-stick-y");
+                let stick = egui::Id::unique("launcher-right-stick-y");
                 w.ctx.data_mut(|d| d.insert_temp(stick, -1f32));
                 for _ in 0..30 {
                     w.draw(egui::RawInput::default());
@@ -234,8 +234,10 @@ fn screenshot(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    for (id, delta) in w.textures.set.drain(..) {
-        renderer.update_texture(device, queue, id, &delta);
+    for (id, deltas) in w.textures.set.drain() {
+        for delta in deltas {
+            renderer.update_texture(device, queue, id, &delta);
+        }
     }
     let mut enc = device.create_command_encoder(&Default::default());
     let screen = egui_wgpu::ScreenDescriptor {
@@ -287,7 +289,7 @@ fn screenshot(
     let slice = buffer.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = slice.get_mapped_range();
+    let data = slice.get_mapped_range().expect("mapped screenshot");
     let mut rgb = Vec::with_capacity((width * height * 3) as usize);
     for row in data.chunks_exact(bpr as usize) {
         for bgra in row[..width as usize * 4].as_chunks::<4>().0 {

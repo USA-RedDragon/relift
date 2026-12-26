@@ -183,7 +183,7 @@ pub(in crate::ui) fn cancel_modal(
 ) -> bool {
     match confirm_modal(
         ui,
-        egui::Id::new(("cancel", id.0)),
+        egui::Id::unique(("cancel", id.0)),
         width,
         grab_focus,
         "Cancel this build?",
@@ -236,7 +236,11 @@ fn tab_bar(ui: &mut egui::Ui, tab: &mut Tab, labels: &[String; 3], shift: f32) {
             vec2(galley.size().x + 2. * pad, row.height()),
         );
         let response = ui
-            .interact(hit, egui::Id::new(("activity-tab", label)), Sense::click())
+            .interact(
+                hit,
+                ui.make_persistent_id(("activity-tab", which)),
+                Sense::click(),
+            )
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         response.register(Role::Tab(which == *tab));
         if response.clicked() {
@@ -438,7 +442,7 @@ impl QueueView {
             let fresh = !had_question;
             let (key, title, body, keep, stop) = match &question {
                 Confirm::Download(id) => (
-                    egui::Id::new(("cancel-download", id.0)),
+                    egui::Id::unique(("cancel-download", id.0)),
                     "Cancel this download?".to_string(),
                     "What it has downloaded so far is deleted. Other downloads continue."
                         .to_string(),
@@ -446,7 +450,7 @@ impl QueueView {
                     "Cancel download",
                 ),
                 Confirm::Remove { id, version } => (
-                    egui::Id::new(("remove", id, version)),
+                    egui::Id::unique(("remove", id, version)),
                     format!("Remove version {version}?"),
                     "Its files are deleted from this device. Games pinned to it go back to the newest installed version."
                         .to_string(),

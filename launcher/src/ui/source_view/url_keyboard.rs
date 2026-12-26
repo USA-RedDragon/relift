@@ -40,7 +40,7 @@ impl Draft {
 }
 
 fn id() -> Id {
-    Id::new("source-url-keyboard")
+    Id::unique("source-url-keyboard")
 }
 
 pub(super) fn active(ctx: &Context) -> bool {
@@ -159,7 +159,7 @@ mod tests {
             crate::ui::install_fonts(&ctx);
             navigation::install(&ctx);
             navigation::gamepad(&ctx, crate::ui::gamepad::Family::Xbox);
-            let owner = Id::new("url-input");
+            let owner = Id::unique("url-input");
             let mut value = String::new();
             let mut frame = |key: Option<Key>| {
                 let _ = ctx.run_ui(

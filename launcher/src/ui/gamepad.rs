@@ -207,7 +207,7 @@ impl Gamepads {
     /// One action per frame so a fast direction + accept lands on the new control.
     pub fn poll(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput, captured: bool) {
         let now = self.since.elapsed();
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("launcher-right-stick-y"), 0f32));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("launcher-right-stick-y"), 0f32));
         if let Some(family) = self.preset.take() {
             super::navigation::gamepad(ctx, family);
         }
@@ -252,7 +252,7 @@ impl Gamepads {
             .map(|(_, pad)| pad.value(Axis::RightStickY))
             .max_by(|a, b| a.abs().total_cmp(&b.abs()))
             .unwrap_or_default();
-        ctx.data_mut(|d| d.insert_temp(egui::Id::new("launcher-right-stick-y"), right_y));
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("launcher-right-stick-y"), right_y));
         if injected {
             return;
         }
@@ -307,7 +307,7 @@ pub(super) fn right_scroll(ctx: &egui::Context) -> f32 {
         return 0.;
     }
     let axis = ctx
-        .data(|d| d.get_temp::<f32>(egui::Id::new("launcher-right-stick-y")))
+        .data(|d| d.get_temp::<f32>(egui::Id::unique("launcher-right-stick-y")))
         .unwrap_or_default();
     let magnitude = ((axis.abs() - 0.19) / 0.81).clamp(0., 1.);
     if magnitude <= 0. {

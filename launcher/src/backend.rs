@@ -1636,11 +1636,11 @@ impl Catalog {
 /// missing art empty. Match the generator’s complete cell geometry and
 /// palette, not just dimensions or a pair of colors.
 fn legacy_identicon(image: &ColorImage) -> bool {
-    if image.size != [128, 128] {
+    if image.resolution() != [128, 128] {
         return false;
     }
     let paper = egui::Color32::from_gray(240);
-    let Some(&ink) = image.pixels.iter().find(|&&p| p != paper) else {
+    let Some(&ink) = image.pixels().iter().find(|&&p| p != paper) else {
         return false;
     };
     if ink.a() != 255
@@ -1650,14 +1650,14 @@ fn legacy_identicon(image: &ColorImage) -> bool {
     {
         return false;
     }
-    image.pixels.iter().enumerate().all(|(i, &pixel)| {
+    image.pixels().iter().enumerate().all(|(i, &pixel)| {
         let (x, y) = (i % 128, i / 128);
         if !(14..114).contains(&x) || !(14..114).contains(&y) {
             return pixel == paper;
         }
         let cell = (x - 14) / 20;
         let sample = (14 + (y - 14) / 20 * 20) * 128 + 14 + cell.min(4 - cell) * 20;
-        (pixel == paper || pixel == ink) && pixel == image.pixels[sample]
+        (pixel == paper || pixel == ink) && pixel == image.pixels()[sample]
     })
 }
 
@@ -2331,9 +2331,9 @@ library:None,
     fn artwork_checks_png_dimensions_even_when_metadata_omits_them() {
         let mut icon = gray_icon(1024);
         let image = decode_icon(&icon).unwrap();
-        assert_eq!(image.size, [1024, 1]);
+        assert_eq!(image.resolution(), [1024, 1]);
         assert_eq!(
-            image.pixels[0],
+            image.pixels()[0],
             egui::Color32::from_rgba_unmultiplied(120, 120, 120, 80)
         );
         assert!(decode_icon(&gray_icon(1025)).is_none());
@@ -2379,10 +2379,10 @@ library:None,
             "{} {} {:?} pixels={}",
             entry.title,
             entry.detail,
-            image.size,
-            image.pixels.len()
+            image.resolution(),
+            image.pixels().len()
         );
-        assert_eq!(image.pixels.len(), image.width() * image.height());
+        assert_eq!(image.pixels().len(), image.width() * image.height());
         assert!(Arc::ptr_eq(&image, &backend.artwork(&entry.id).unwrap()));
     }
 
@@ -3175,7 +3175,7 @@ library:None,
         let snapshot = backend.entries_snapshot();
         assert_eq!(snapshot.0[0].title, "old");
         let art = snapshot.artwork("demo").expect("embedded browser icon");
-        assert_eq!(art.size, [2, 1]);
+        assert_eq!(art.resolution(), [2, 1]);
         assert!(Arc::ptr_eq(&art, &backend.artwork("demo").unwrap()));
         program.push(0);
         files.write(&path, &program).unwrap();

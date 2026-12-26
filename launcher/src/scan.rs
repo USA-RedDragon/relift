@@ -636,8 +636,8 @@ mod tests {
         let snapshot = backend.entries_snapshot();
         let id = &snapshot.entries()[0].id;
         let art = snapshot.artwork(id).expect("embedded PNG");
-        assert_eq!(art.size, [1, 1]);
-        assert_eq!(art.pixels, [egui::Color32::from_rgb(30, 60, 90)]);
+        assert_eq!(art.resolution(), [1, 1]);
+        assert_eq!(art.pixels(), [egui::Color32::from_rgb(30, 60, 90)]);
         assert!(Arc::ptr_eq(&art, &backend.artwork(id).unwrap()));
         assert!(snapshot.artwork("unknown").is_none());
         info.identity.icon = None;

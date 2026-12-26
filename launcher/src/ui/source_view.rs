@@ -723,7 +723,7 @@ impl SourceView {
         &mut self,
         ui: &mut Ui,
         body: Rect,
-        dropped: &[Option<PathBuf>],
+        dropped: &[PathBuf],
         components: &crate::Manager,
     ) {
         let Some(Ok(view)) = &mut self.mods else {
@@ -1442,7 +1442,7 @@ impl SourceView {
             i.raw
                 .dropped_files
                 .iter()
-                .map(|d| d.path.clone())
+                .map(|d| d.path().to_owned())
                 .collect::<Vec<_>>()
         });
         if self.standalone {
@@ -1499,7 +1499,7 @@ impl SourceView {
                 && self.review.is_none()
             {
                 match dropped.as_slice() {
-                    [Some(path)] => self.pick_original(path.clone()),
+                    [path] => self.pick_original(path.clone()),
                     _ => self.error = Some("Drop one project input.".into()),
                 }
             } else if original.take_settings_request() {
@@ -1517,7 +1517,7 @@ impl SourceView {
             self.reset_source();
             self.replacement = target;
             match dropped.as_slice() {
-                [Some(path)] => self.select(path.clone()),
+                [path] => self.select(path.clone()),
                 _ => self.error = Some("Drop one file or folder from this device.".into()),
             }
         }
@@ -2417,7 +2417,7 @@ impl SourceView {
                 .id(id)
                 // egui 0.35 ignores min_size.y; pad the 18-point line to a 44-point target.
                 .margin(egui::Margin::same(13))
-                .vertical_align(Align::Center)
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(f32::INFINITY)
                 .font(egui::FontId::proportional(16.))
                 .hint_text("https://example.org/project.git"),
@@ -2531,7 +2531,7 @@ impl SourceView {
             egui::TextEdit::singleline(&mut self.input)
                 .id_salt("source-path")
                 .min_size(vec2(0., 44.))
-                .vertical_align(Align::Center)
+                .align(egui::Align2::LEFT_CENTER)
                 .desired_width(f32::INFINITY)
                 .hint_text("Type a path or drop a file or folder"),
         );
@@ -2716,9 +2716,8 @@ fn source_choice(ui: &mut Ui, kind: Option<Kind>, label: &str, phone: bool, focu
     };
     let (r, response) = ui.allocate_exact_size(vec2(width, 44.), egui::Sense::click());
     let response = response.nav();
-    response.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
-    });
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, response.enabled(), label));
     crate::platform::test_run_target(label, response.interact_rect);
     if focus {
         response.request_focus();
@@ -2807,7 +2806,10 @@ fn dashed(ui: &Ui, r: Rect) {
         tone_line()
     };
     let mut outline = Vec::new();
-    egui::epaint::tessellator::path::rounded_rectangle(&mut outline, r, 10.0.into());
+    egui::epaint::tessellator::path::rounded_rectangle(
+        &mut outline,
+        egui::epaint::RoundedRect::new(r, 10.0),
+    );
     outline.push(outline[0]);
     ui.painter().extend(egui::Shape::dashed_line(
         &outline,
@@ -3124,6 +3126,7 @@ mod tests {
             egui::Event::PointerMoved(from),
             egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
+                source: egui::MouseWheelSource::Unknown,
                 delta: vec2(0., -10_000.),
                 phase: egui::TouchPhase::Move,
                 modifiers: Default::default(),
@@ -3952,13 +3955,14 @@ mod tests {
             let art = out
                 .textures_delta
                 .set
-                .iter()
-                .find(|(_, d)| d.image.size() == [32, 32]);
+                .values()
+                .flatten()
+                .find(|d| d.image.resolution() == [32, 32]);
             assert_eq!(art.is_some(), valid);
-            if let Some((_, delta)) = art {
+            if let Some(delta) = art {
                 let egui::ImageData::Color(image) = &delta.image;
-                assert_eq!(image.pixels[0], egui::Color32::RED);
-                assert_eq!(image.pixels[1], egui::Color32::TRANSPARENT);
+                assert_eq!(image.pixels()[0], egui::Color32::RED);
+                assert_eq!(image.pixels()[1], egui::Color32::TRANSPARENT);
             }
             let title = if valid { "Long Title" } else { "SHORT" };
             assert!(out
@@ -4014,8 +4018,9 @@ mod tests {
             assert!(out
                 .textures_delta
                 .set
-                .iter()
-                .any(|(_, d)| d.image.size() == [8, 8]));
+                .values()
+                .flatten()
+                .any(|d| d.image.resolution() == [8, 8]));
         }
     }
     #[test]
@@ -4819,10 +4824,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             })
         };
         assert!(!draw(vec![]));
-        draw(vec![egui::DroppedFile {
-            path: Some(std::env::current_exe().unwrap()),
-            ..Default::default()
-        }]);
+        draw(vec![crate::fixture_drop(std::env::current_exe().unwrap())]);
         assert!(draw(vec![]));
     }
 
@@ -4989,7 +4991,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
         let mut backend = crate::Backend::new(vec![lib.clone()], Some("/usr/bin/false".into()));
         let queue = backend.queue();
         let executable_only = std::cell::Cell::new(false);
-        let mut frame = |files: Vec<egui::DroppedFile>, events: Vec<egui::Event>| {
+        let mut frame = |files: Vec<egui::DroppedFileHandle>, events: Vec<egui::Event>| {
             if executable_only.take() {
                 launcher.source.as_mut().unwrap().choose_executable_only();
             }
@@ -5047,13 +5049,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             click(if left { back } else { next }.expect("visible wizard footer control"))
         };
         frame(vec![], vec![]);
-        frame(
-            vec![egui::DroppedFile {
-                path: Some(exe.clone()),
-                ..Default::default()
-            }],
-            vec![],
-        );
+        frame(vec![crate::fixture_drop(exe.clone())], vec![]);
         frame(vec![], footer(false));
         let settings = frame(vec![], vec![]);
         assert!(settings.contains("Build settings"), "{settings}");
@@ -5312,7 +5308,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             library_root: Some(lib.clone()),
             ..Default::default()
         };
-        let mut frame = |files: Vec<egui::DroppedFile>, events: Vec<egui::Event>| {
+        let mut frame = |files: Vec<egui::DroppedFileHandle>, events: Vec<egui::Event>| {
             let raw = egui::RawInput {
                 dropped_files: files,
                 events,
@@ -5322,13 +5318,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
             ctx.run_ui(raw, |ui| launcher.show(ui, &(), &mut Recorder::default()))
         };
         frame(vec![], vec![]);
-        frame(
-            vec![egui::DroppedFile {
-                path: Some(source),
-                ..Default::default()
-            }],
-            vec![],
-        );
+        frame(vec![crate::fixture_drop(source)], vec![]);
         let at = visible_text_center(&frame(vec![], vec![]), "Continue").unwrap();
         let press = |pressed| egui::Event::PointerButton {
             pos: at,
@@ -5369,10 +5359,7 @@ printf '[library]\nnamespace="%s"\nguest="linux"\nroot="%s"\nabi="%s"\n' "$names
                 )),
                 dropped_files: paths
                     .iter()
-                    .map(|path| egui::DroppedFile {
-                        path: Some(path.clone()),
-                        ..Default::default()
-                    })
+                    .map(|path| crate::fixture_drop(path.clone()))
                     .collect(),
                 ..Default::default()
             };

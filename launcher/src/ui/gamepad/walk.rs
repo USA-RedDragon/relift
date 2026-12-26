@@ -703,10 +703,7 @@ fn builder_steps_and_confirmation() {
         w.check("path-return", "Type a path");
         w.press(East);
         w.check("source-again", "Choose file");
-        let file = egui::DroppedFile {
-            path: Some(std::env::var_os("RELIFT_GBC").unwrap().into()),
-            ..Default::default()
-        };
+        let file = crate::fixture_drop(std::env::var_os("RELIFT_GBC").unwrap().into());
         w.draw(RawInput {
             dropped_files: vec![file],
             ..Default::default()

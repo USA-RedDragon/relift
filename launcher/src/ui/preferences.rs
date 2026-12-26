@@ -181,7 +181,7 @@ fn tile(ui: &mut Ui, phone: bool, label: &str, description: &str) -> bool {
     );
     if label == "Upscalers and add-ons" {
         ui.ctx()
-            .data_mut(|d| d.insert_temp(egui::Id::new("addon-tile"), response.id));
+            .data_mut(|d| d.insert_temp(egui::Id::unique("addon-tile"), response.id));
     }
     if label == "Licenses" {
         ui.ctx()

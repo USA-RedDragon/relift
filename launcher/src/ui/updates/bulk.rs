@@ -74,9 +74,8 @@ impl Launcher {
                 Sense::click(),
             )
             .nav();
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Review updates")
-        });
+        response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Review updates"));
         ui.painter().rect_stroke(
             button,
             8,
@@ -291,7 +290,7 @@ impl Row {
         response.register(Role::Toggle);
         self.selected ^= response.clicked();
         response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, self.selected, &label)
+            egui::WidgetInfo::selected(egui::Role::CheckBox, true, self.selected, &label)
         });
         let painter = ui.painter();
         let mark =
