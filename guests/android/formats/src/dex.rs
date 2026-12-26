@@ -257,6 +257,25 @@ pub struct Class {
     pub instance_fields: Vec<Field>,
     pub direct_methods: Vec<Method>,
     pub virtual_methods: Vec<Method>,
+    /// The initial values of the first static fields, in declaration
+    /// order (`static_values_off`); fields past the end start as zero.
+    pub static_values: Vec<CallSiteArg>,
+}
+
+/// A `field_id_item`: the declaring class, name and type descriptors.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldRef {
+    pub class: String,
+    pub name: String,
+    pub type_descriptor: String,
+}
+
+/// A `method_id_item`: the class descriptor, name and prototype.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MethodRef {
+    pub class: String,
+    pub name: String,
+    pub proto: Proto,
 }
 
 impl Class {
@@ -280,8 +299,9 @@ pub struct MethodHandle {
     pub target: HandleTarget,
 }
 
-/// One encoded value of a call site's linkage array.
-#[derive(Debug, Clone, PartialEq)]
+/// One encoded value of a call site's linkage array or of a class's
+/// static values.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallSiteArg {
     Int(i64),
     Float(u32),
@@ -310,6 +330,12 @@ pub struct CallSite {
 pub struct DexFile {
     pub header: Header,
     pub strings: Vec<String>,
+    /// The type descriptors, by `type_idx`.
+    pub types: Vec<String>,
+    /// The field references, by `field_idx`.
+    pub field_refs: Vec<FieldRef>,
+    /// The method references, by `method_idx`.
+    pub method_refs: Vec<MethodRef>,
     pub classes: Vec<Class>,
     pub method_handles: Vec<MethodHandle>,
     pub call_sites: Vec<CallSite>,
@@ -830,6 +856,7 @@ impl<'a> Reader<'a> {
         let interfaces_off = self.raw.u32(e + 12)?;
         let source_idx = self.raw.u32(e + 16)?;
         let class_data_off = self.raw.u32(e + 24)?;
+        let static_values_off = self.raw.u32(e + 28)?;
         let descriptor = self.type_desc(e, "class_idx", class_idx)?;
         let superclass = if super_idx == NO_INDEX {
             None
@@ -849,6 +876,19 @@ impl<'a> Reader<'a> {
                 self.check_file_offset(e + 24, "class_data", class_data_off)?;
                 self.class_members(class_data_off)?
             };
+        let static_values = if static_values_off == 0 {
+            Vec::new()
+        } else {
+            self.check_file_offset(e + 28, "static_values", static_values_off)?;
+            let mut pos = static_values_off as usize;
+            let n = self.raw.uleb(&mut pos)? as usize;
+            self.raw.slice(pos, n)?;
+            let mut v = Vec::with_capacity(n);
+            for _ in 0..n {
+                v.push(self.encoded_value(&mut pos, 0)?);
+            }
+            v
+        };
         Ok(Class {
             descriptor,
             access_flags,
@@ -859,6 +899,29 @@ impl<'a> Reader<'a> {
             instance_fields,
             direct_methods,
             virtual_methods,
+            static_values,
+        })
+    }
+
+    fn field_ref(&self, idx: u32) -> Result<FieldRef, DexError> {
+        let e = self.t.field_ids.0 + idx as usize * 8;
+        Ok(FieldRef {
+            class: self.type_desc(e, "field class", u32::from(self.raw.u16(e)?))?,
+            type_descriptor: self.type_desc(
+                e + 2,
+                "field type",
+                u32::from(self.raw.u16(e + 2)?),
+            )?,
+            name: self.string(e + 4, "field name", self.raw.u32(e + 4)?)?,
+        })
+    }
+
+    fn method_ref(&self, idx: u32) -> Result<MethodRef, DexError> {
+        let e = self.t.method_ids.0 + idx as usize * 8;
+        Ok(MethodRef {
+            class: self.type_desc(e, "method class", u32::from(self.raw.u16(e)?))?,
+            proto: self.proto(e + 2, u32::from(self.raw.u16(e + 2)?))?,
+            name: self.string(e + 4, "method name", self.raw.u32(e + 4)?)?,
         })
     }
 }
@@ -970,6 +1033,15 @@ impl DexFile {
         let strings = (0..r.t.string_ids.1)
             .map(|i| r.string(r.t.string_ids.0 + i as usize * 4, "string", i))
             .collect::<Result<Vec<_>, _>>()?;
+        let types = (0..r.t.type_ids.1)
+            .map(|i| r.type_desc(r.t.type_ids.0, "type", i))
+            .collect::<Result<Vec<_>, _>>()?;
+        let field_refs = (0..r.t.field_ids.1)
+            .map(|i| r.field_ref(i))
+            .collect::<Result<Vec<_>, _>>()?;
+        let method_refs = (0..r.t.method_ids.1)
+            .map(|i| r.method_ref(i))
+            .collect::<Result<Vec<_>, _>>()?;
 
         let mut seen: HashMap<String, usize> = HashMap::new();
         let mut classes = Vec::with_capacity(r.t.class_defs.1 as usize);
@@ -1040,6 +1112,9 @@ impl DexFile {
         Ok(DexFile {
             header,
             strings,
+            types,
+            field_refs,
+            method_refs,
             classes,
             method_handles,
             call_sites,

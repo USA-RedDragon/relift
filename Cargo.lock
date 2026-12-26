@@ -2321,6 +2321,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "relift-android"
+version = "0.0.0"
+dependencies = [
+ "relift-android-formats",
+ "relift-cache",
+ "relift-cpu-dalvik",
+ "relift-cpu-jvm",
+ "relift-emit",
+ "relift-guest",
+ "relift-ir",
+ "relift-jlink",
+ "relift-proc",
+]
+
+[[package]]
 name = "relift-android-formats"
 version = "0.0.0"
 dependencies = [

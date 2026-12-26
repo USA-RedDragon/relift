@@ -133,6 +133,7 @@ guests/apple2/formats	apple2	Disk and ROM images
 guests/apple2/tools	-		command line tool over the formats crate
 guests/android/formats	android	DEX files	
 guests/android/formats	android	Native ABIs	
+guests/android/guest	android	Dalvik bytecode	wraps cpus/dalvik
 guests/atarist/analyze	-		function discovery tool for lifting, no platform part
 guests/atarist/formats	atarist	Boot, file system and program formats	
 guests/atarist/tools	-		command line tool over the formats crate

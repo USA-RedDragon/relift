@@ -79,6 +79,7 @@ relift-saturn-formats = { path = "guests/saturn/formats" }
 relift-wasm = { path = "guests/wasm/guest" }
 relift-java-formats = { path = "guests/java/formats" }
 relift-java = { path = "guests/java/guest" }
+relift-android-formats = { path = "guests/android/formats" }
 relift-jlink = { path = "core/jlink" }
 relift-java-stage = { path = "guests/java/stage" }
 relift-wasm-formats = { path = "guests/wasm/formats" }

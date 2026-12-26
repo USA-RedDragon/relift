@@ -1,0 +1,30 @@
+[package]
+name = "relift-android"
+description = "The Android guest's whole-DEX build: DEX classes linked by the shared Java object model linker, every method lifted by cpus/dalvik with no interpreter fallback, emitted as C with the program's tables for the runtime's Java layer; not wired into relift yet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-android-formats = { workspace = true }
+relift-cpu-dalvik = { workspace = true }
+relift-cpu-jvm = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-ir = { workspace = true }
+relift-jlink = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
