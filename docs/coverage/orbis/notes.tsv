@@ -3,3 +3,9 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 syscalls	n/a	537 589	the wiki says these always return ENOSYS on retail consoles (devkit only at most)
+syscalls	partial	5	only the read-only /app0 folder opens; every other absolute path is refused
+syscalls	partial	54	every request on an open descriptor returns ENOTTY
+syscalls	partial	75	the range and advice are checked, the advice itself has no effect
+syscalls	partial	209	open descriptors always report the requested events ready, without waiting
+syscalls	partial	416	handlers run only for signals the program raises itself
+syscalls	partial	477	a shared writable file mapping is refused
