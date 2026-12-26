@@ -6,18 +6,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use relift_analyze::{Analysis, EntryKind, Insn};
-use relift_cpu_x86::X86;
+use relift_cpu_x86::{X86, X86Sys};
 use relift_emit::{Head, Options, Output};
 use relift_guest::{Module, Root, RootKind};
 use relift_ir::{Block, Flow, Next, Op, Value};
 
 use crate::program::Program;
 
-/// The frontend every lift of an XBE goes through; its memory accesses
-/// x86-TSO ordered when `ordered`, for a weakly ordered host
+/// The frontend every lift of an XBE goes through: titles run at CPL 0
+/// on a Pentium III, so the system templates ([`X86::system`]) whose
+/// privileged instructions call the runtime's Xbox layer; its memory
+/// accesses x86-TSO ordered when `ordered`, for a weakly ordered host
 /// ([`relift_cpu_x86::lift::tso`]).
-pub fn frontend(ordered: bool) -> X86 {
-    X86.ordered(ordered)
+pub fn frontend(ordered: bool) -> X86Sys {
+    X86::system().ordered(ordered)
 }
 
 /// An instruction that did not lift.

@@ -2146,6 +2146,7 @@ dependencies = [
  "relift-wasm",
  "relift-wasm-stage",
  "relift-windows",
+ "relift-xbox-stage",
  "rsa",
  "rustix",
  "serde",
@@ -5357,6 +5358,20 @@ dependencies = [
 [[package]]
 name = "relift-xbox360-formats"
 version = "0.0.0"
+
+[[package]]
+name = "relift-xbox-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-emit",
+ "relift-guest",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "relift-xbox",
+ "toml",
+]
 
 [[package]]
 name = "relift-zx-formats"

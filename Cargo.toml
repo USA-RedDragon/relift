@@ -194,7 +194,9 @@ relift-macos = { path = "guests/macos/guest" }
 relift-macos-formats = { path = "guests/macos/formats" }
 relift-macos-stage = { path = "guests/macos/stage" }
 relift-windows = { path = "guests/windows/guest" }
+relift-xbox = { path = "guests/xbox/guest" }
 relift-xbox-formats = { path = "guests/xbox/formats" }
+relift-xbox-stage = { path = "guests/xbox/stage" }
 relift-wince-formats = { path = "guests/wince/formats" }
 relift-n64 = { path = "guests/n64/guest" }
 relift-n64-analyze = { path = "guests/n64/analyze" }

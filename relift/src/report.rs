@@ -858,7 +858,7 @@ fn module_root(
 }
 
 /// A Game Boy report's target as a line of the learned file.
-pub(crate) fn gb_root(
+pub(crate) fn learned_file_root(
     r: &Report,
     target: &Place,
     _: &Path,

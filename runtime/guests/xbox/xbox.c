@@ -93,6 +93,7 @@ rl_xbox *rl_xbox_create(void)
     xb_m = m;
     rl_set_mem_base(m->vm.base);
     xb_kernel_init(m);
+    xb_sys_install(m);
     return m;
 }
 
@@ -103,10 +104,12 @@ void rl_xbox_destroy(rl_xbox *m)
     if (xb_m == m) {
         xb_m = NULL;
         rl_set_mem_base(NULL);
+        xb_sys_remove();
     }
     xb_sched_destroy(m);
     rl_vm_destroy(&m->vm);
     rl_shm_destroy(&m->ram);
+    free(m->msrs);
     free(m);
 }
 

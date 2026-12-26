@@ -9,6 +9,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -46,7 +47,8 @@ static void put_string(uint8_t *mem, uint32_t at, uint32_t text, const char *s, 
 
 void xb_kernel_init(rl_xbox *m)
 {
-    const xb_impl_row *groups[] = {xb_rtl_impls, xb_mm_impls, xb_ke_impls, xb_hal_impls, xb_ps_impls};
+    const xb_impl_row *groups[] = {xb_rtl_impls, xb_mm_impls, xb_ke_impls, xb_hal_impls, xb_ps_impls,
+                                    xb_interrupt_impls};
     for (size_t g = 0; g < sizeof groups / sizeof groups[0]; g++)
         for (const xb_impl_row *r = groups[g]; r->fn; r++)
             if (r->ordinal <= RL_XBOX_ORDINALS)
@@ -166,8 +168,14 @@ uint64_t rl_xbox_kcall(rl_ctx *c, uint8_t *mem, uint32_t ordinal)
     if (!impls[ordinal])
         return (uint64_t)xb_stop(&k, "kernel export %u (%s) is not implemented", ordinal, e->name ? e->name : "unused");
     xb_time_refresh(k.m);
+    static int trace = -1;
+    if (trace < 0)
+        trace = getenv("RELIFT_XBOX_TRACE") != NULL;
+    uint32_t ret = rl_ld32(mem, k.esp);
     if (impls[ordinal](&k) != RL_OK)
         return RL_PENDING;
+    if (trace)
+        fprintf(stderr, "xbox: %s (%u) from 0x%08x -> 0x%08x\n", e->name, ordinal, ret, k.eax);
     c->r[0] = k.eax;
     c->r[2] = k.edx;
     xb_dispatch_point(k.m);

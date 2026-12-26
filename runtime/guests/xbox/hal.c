@@ -46,7 +46,7 @@ static void smc_reset(rl_xbox *m)
     m->smc[SMC_BOARDTEMP] = 35;
 }
 
-static int smbus_byte(rl_xbox *m, uint8_t addr, uint8_t cmd, bool write, uint32_t *v)
+int xb_smbus_byte(rl_xbox *m, uint8_t addr, uint8_t cmd, bool write, uint32_t *v)
 {
     smc_reset(m);
     switch (addr) {
@@ -88,8 +88,8 @@ static int smbus(xb_call *k, bool write)
     uint8_t addr = (uint8_t)(A(0) >> 1), cmd = (uint8_t)A(1);
     bool word = (uint8_t)A(2) != 0;
     uint32_t v = write ? A(3) : 0, hi = write ? (v >> 8) & 0xFFu : 0, lo = v & 0xFFu;
-    if (smbus_byte(k->m, addr, cmd, write, &lo) != 0 ||
-        (word && smbus_byte(k->m, addr, (uint8_t)(cmd + 1u), write, &hi) != 0)) {
+    if (xb_smbus_byte(k->m, addr, cmd, write, &lo) != 0 ||
+        (word && xb_smbus_byte(k->m, addr, (uint8_t)(cmd + 1u), write, &hi) != 0)) {
         xb_ret(k, XB_STATUS_UNSUCCESSFUL);
         return RL_OK;
     }
@@ -180,6 +180,25 @@ static int nv_setting(xb_call *k)
 {
     uint32_t index = A(0), type = A(1), value = A(2), len = A(3), out_len = A(4);
     uint32_t v = 0, n = 4;
+    if (index == 0xFFFF) {
+        uint8_t *e = k->m->eeprom;
+        if (!e[0x58] && !e[0x59] && !e[0x5A] && !e[0x5B]) {
+            e[0x59] = 0x01;
+            e[0x5A] = 0x40;
+        }
+        if (type)
+            rl_st32(MEM, type, 3);
+        if (out_len)
+            rl_st32(MEM, out_len, 256);
+        if (len < 256) {
+            xb_ret(k, XB_STATUS_BUFFER_TOO_SMALL);
+            return RL_OK;
+        }
+        for (uint32_t i = 0; i < 256; i++)
+            rl_st8(MEM, value + i, e[i]);
+        xb_ret(k, XB_STATUS_SUCCESS);
+        return RL_OK;
+    }
     if (index == 0x103)
         v = 0x00400100u;
     else if (index == 0x104)
@@ -208,6 +227,7 @@ const xb_impl_row xb_hal_impls[] = {
     {9, tray_state},
     {24, nv_setting},
     {45, read_smbus},
+    {46, xb_pci_space},
     {47, nothing},
     {49, return_to_firmware},
     {50, write_smbus},

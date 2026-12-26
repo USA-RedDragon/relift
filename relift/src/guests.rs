@@ -491,7 +491,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_orbis_stage::STAGE),
     Guest::stage(&relift_ps3_stage::STAGE),
     Guest {
-        report_root: Some(crate::report::gb_root),
+        report_root: Some(crate::report::learned_file_root),
         ..Guest::stage(&relift_gb_stage::STAGE)
     },
     Guest::stage(&relift_nds_stage::STAGE),
@@ -509,6 +509,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_linux_stage::STAGE),
     Guest::stage(&relift_macos_stage::STAGE),
     Guest::stage(&relift_n64_stage::STAGE),
+    Guest::stage(&relift_xbox_stage::STAGE),
     Guest {
         key: "windows",
         label: "Windows",

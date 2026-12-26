@@ -224,6 +224,25 @@ static void drop_thread(rl_xbox *m, xb_thread *t)
     free(t);
 }
 
+/**
+ * @brief The thread's KPCR in its KTHREAD's page (FS points there): NT_TIB with
+ * no exception handler and the thread's stack, SelfPcr, Prcb, and the PRCB's
+ * CurrentThread at 0x28 (xboxkrnl.h KPCR, KPRCB).
+ */
+static void init_kpcr(uint8_t *mem, uint32_t kt, uint32_t stack_base, uint32_t stack_limit)
+{
+    uint32_t pcr = kt + XB_KPCR_OFF;
+    for (uint32_t o = 0; o < XB_KPCR_SIZE; o += 4u)
+        wr(mem, pcr + o, 0);
+    wr(mem, pcr + 0x00u, 0xFFFFFFFFu);
+    wr(mem, pcr + 0x04u, stack_base);
+    wr(mem, pcr + 0x08u, stack_limit);
+    wr(mem, pcr + 0x18u, pcr);
+    wr(mem, pcr + 0x1Cu, pcr);
+    wr(mem, pcr + 0x20u, pcr + 0x28u);
+    wr(mem, pcr + 0x28u, kt);
+}
+
 static uint32_t alloc_kthread(rl_xbox *m, uint32_t stack_base, uint32_t stack_limit, uint32_t tls, int prio, uint32_t id,
                               uint32_t start)
 {
@@ -238,6 +257,7 @@ static uint32_t alloc_kthread(rl_xbox *m, uint32_t stack_base, uint32_t stack_li
     wr(mem, kt + KT_STACK_BASE, stack_base);
     wr(mem, kt + KT_STACK_LIMIT, stack_limit);
     wr(mem, kt + KT_TLS, tls);
+    init_kpcr(mem, kt, stack_base, stack_limit);
     rl_st8(mem, kt + KT_STATE, 2);
     rl_st8(mem, kt + KT_PRIORITY, (uint8_t)prio);
     wr(mem, kt + ET_UNIQUE_THREAD, id);
@@ -262,9 +282,25 @@ static xb_thread *adopt(rl_xbox *m)
     t->prio = XB_PRIO_NORMAL;
     t->state = XT_RUNNING;
     t->kthread = alloc_kthread(m, 0, 0, 0, t->prio, t->id, 0);
+    if (t->kthread && t->rt && t->rt->ctx)
+        t->rt->ctx->fs_base = t->kthread + XB_KPCR_OFF;
     snprintf(t->fiber.label, sizeof t->fiber.label, "xbox thread %u", t->id);
     s->cur = t;
     return t;
+}
+
+uint32_t xb_main_thread(rl_xbox *m, uint32_t stack_base, uint32_t stack_limit, uint32_t tls)
+{
+    xb_thread *t = adopt(m);
+    if (!t || !t->kthread)
+        return 0;
+    uint8_t *mem = m->vm.base;
+    wr(mem, t->kthread + KT_STACK_BASE, stack_base);
+    wr(mem, t->kthread + KT_STACK_LIMIT, stack_limit);
+    wr(mem, t->kthread + KT_TLS, tls);
+    init_kpcr(mem, t->kthread, stack_base, stack_limit);
+    t->rt->ctx->fs_base = t->kthread + XB_KPCR_OFF;
+    return t->kthread;
 }
 
 uint32_t xb_current_kthread(rl_xbox *m)
@@ -923,6 +959,12 @@ static void ready_check(rl_xbox *m)
         reschedule(m, why, sizeof why);
 }
 
+void xb_halt(rl_xbox *m)
+{
+    adopt(m);
+    xb_dispatch_point(m);
+}
+
 void xb_dispatch_point(rl_xbox *m)
 {
     if (!m->sched)
@@ -943,6 +985,13 @@ static void thread_end(rl_xbox *m, xb_thread *t)
     if (!reschedule(m, why, sizeof why))
         rl_stop("xbox", "every xbox thread has ended or waits forever: %s", why);
     rl_stop("xbox", "xbox thread %u ran again after it ended", t->id);
+}
+
+void xb_first_thread_returned(rl_xbox *m)
+{
+    xb_thread *t = adopt(m);
+    if (t)
+        thread_end(m, t);
 }
 
 static void fiber_main(void *arg)
@@ -1018,7 +1067,7 @@ static int ps_create(xb_call *k)
     }
     t->rt->ctx->time.budget = INT64_MAX / 2;
     t->rt->ctx->r[4] = (tls ? tls_at : top) - 16u;
-    t->rt->ctx->fs_base = k->c->fs_base;
+    t->rt->ctx->fs_base = t->kthread + XB_KPCR_OFF;
     t->rt->ctx->seg[4] = k->c->seg[4];
     ref_add(m, t->kthread, false);
     if (handle_out)

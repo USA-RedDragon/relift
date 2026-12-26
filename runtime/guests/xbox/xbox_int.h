@@ -91,9 +91,15 @@ extern const xb_impl_row xb_mm_impls[];
 extern const xb_impl_row xb_ke_impls[];
 extern const xb_impl_row xb_hal_impls[];
 extern const xb_impl_row xb_ps_impls[];
+extern const xb_impl_row xb_interrupt_impls[];
 
 /** @brief The dispatcher's state (ps.c). */
 typedef struct xb_sched xb_sched;
+
+typedef struct xb_msr {
+    uint32_t id;
+    uint64_t value;
+} xb_msr;
 
 /** @brief The machine. */
 struct rl_xbox {
@@ -117,6 +123,20 @@ struct rl_xbox {
     uint8_t smc[256];
     uint8_t smc_ver;
     uint8_t eeprom[256];
+    /** @brief CR0 to CR4 as the title last wrote them. */
+    uint32_t cr[5];
+    /** @brief GDTR base and limit, IDTR base and limit, LDTR and TR. */
+    uint32_t dt[6];
+    /** @brief The PCI configuration address (port 0xCF8). */
+    uint32_t pci_addr;
+    /** @brief The SMBus controller's registers at 0xC000 (status, control, address, command, data). */
+    uint8_t smb[16];
+    /** @brief Ports already logged once. */
+    uint8_t port_seen[8192];
+    bool pci_space_write_logged;
+    /** @brief The MSRs the title wrote, including the MTRRs. */
+    xb_msr *msrs;
+    size_t msr_n, msr_cap;
 };
 
 /** @brief The current machine. */
@@ -149,6 +169,18 @@ static inline uint32_t xb_page_of(uint32_t va) { return (va & RL_XBOX_PHYS_MASK)
 
 /** @brief Fills the export table's implementations and the kernel data page. */
 void xb_kernel_init(rl_xbox *m);
+int xb_smbus_byte(rl_xbox *m, uint8_t addr, uint8_t cmd, bool write, uint32_t *v);
+
+/** @brief Where a thread's KPCR lies in the page of its KTHREAD: FS points there. */
+#define XB_KPCR_OFF 0x400u
+/** @brief The bytes of a KPCR with its PRCB (xboxkrnl.h). */
+#define XB_KPCR_SIZE 0x360u
+void xb_sys_install(rl_xbox *m);
+int xb_pci_space(xb_call *k);
+void xb_sys_remove(void);
+uint32_t xb_main_thread(rl_xbox *m, uint32_t stack_base, uint32_t stack_limit, uint32_t tls);
+void xb_halt(rl_xbox *m);
+void xb_first_thread_returned(rl_xbox *m);
 /** @brief Refreshes KeTickCount, KeSystemTime and KeInterruptTime in the data page. */
 void xb_time_refresh(rl_xbox *m);
 /** @brief The 100 ns intervals since the machine booted. */

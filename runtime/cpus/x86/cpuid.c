@@ -11,6 +11,7 @@
 #include "../x64/x64.h"
 #else
 #include <relift/x86/abi.h>
+#include "x86.h"
 #endif
 
 #include "core.h"
@@ -94,10 +95,12 @@ static uint32_t base_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t e
     return model_cpuid(leaf, reg, edx1, ecx1);
 }
 
-#ifdef RL_CPUID_X64
 static uint32_t (*g_cpuid_hook)(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t value);
 
+#ifdef RL_CPUID_X64
 void rl_x64_set_cpuid_hook(uint32_t (*hook)(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t value)) { g_cpuid_hook = hook; }
+#else
+void rl_x86_set_cpuid_hook(uint32_t (*hook)(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t value)) { g_cpuid_hook = hook; }
 #endif
 
 uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, uint32_t ecx1)
@@ -110,9 +113,9 @@ uint32_t rl_x86_cpuid(uint32_t leaf, uint32_t sub, unsigned reg, uint32_t edx1, 
         v = 0x80000001u;
     if (leaf == 0x80000001u && reg == 3)
         v |= CPUID_EXT_EDX_LONG;
+#endif
     if (g_cpuid_hook)
         v = g_cpuid_hook(leaf, sub, reg, v);
-#endif
     return v;
 }
 

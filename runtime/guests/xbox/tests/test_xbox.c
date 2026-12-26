@@ -860,3 +860,143 @@ TEST(a_wait_no_thread_can_end_stops_with_a_deadlock_report)
     c->pend.kind = RL_PEND_NONE;
     rl_xbox_destroy(m);
 }
+
+static uint32_t cpuid(uint32_t leaf, unsigned reg) { return rl_x86_cpuid(leaf, 0, reg, 0xFFFFFFFFu, 0xFFFFFFFFu); }
+
+TEST(cpuid_answers_as_the_consoles_pentium_iii)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    CHECK_EQ(cpuid(0, 0), 2u);
+    CHECK_EQ(cpuid(0, 1), 0x756e6547u);
+    CHECK_EQ(cpuid(0, 3), 0x49656e69u);
+    CHECK_EQ(cpuid(0, 2), 0x6c65746eu);
+    CHECK_EQ(cpuid(1, 0), 0x0000068Au);
+    CHECK_EQ(cpuid(1, 2), 0u);
+    CHECK_EQ(cpuid(1, 3) & (1u << 25), 1u << 25);
+    CHECK_EQ(cpuid(1, 3) & (1u << 26), 0u);
+    CHECK_EQ(cpuid(1, 3) & (1u << 15), 1u << 15);
+    CHECK_EQ(cpuid(2, 0), 0x03020101u);
+    CHECK_EQ(cpuid(7, 3), cpuid(2, 3));
+    CHECK_EQ(cpuid(0x80000000u, 0), 0x80000000u);
+    CHECK_EQ(cpuid(0x80000001u, 3), 0x0C040841u);
+    rl_xbox_destroy(m);
+    CHECK_EQ(cpuid(1, 0) == 0x0000068Au && cpuid(0, 0) == 2u, 0);
+}
+
+TEST(ring0_instructions_reach_the_pci_smbus_msr_and_cr_models)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    rl_x86_port_out(c, 0xCF8, 0x80000000u, 32);
+    CHECK_EQ(rl_x86_port_in(c, 0xCFC, 32), 0x02A510DEu);
+    rl_x86_port_out(c, 0xCF8, 0x80010000u, 32);
+    CHECK_EQ(rl_x86_port_in(c, 0xCFC, 32), 0x02A010DEu);
+    rl_x86_port_out(c, 0xCF8, 0x80000000u | (31u << 11), 32);
+    CHECK_EQ(rl_x86_port_in(c, 0xCFC, 32), 0xFFFFFFFFu);
+    rl_x86_port_out(c, 0x21, 0xFF, 8);
+    rl_x86_port_out(c, 0xC004, (0x10u << 1) | 1u, 8);
+    rl_x86_port_out(c, 0xC008, 0x04, 8);
+    rl_x86_port_out(c, 0xC002, 0x0A, 8);
+    CHECK_EQ(rl_x86_port_in(c, 0xC000, 8) & 0x10u, 0x10u);
+    CHECK_EQ(rl_x86_port_in(c, 0xC006, 8), 1u);
+    rl_x86_wrmsr(c, 0x200, 0x12345678abcdull);
+    CHECK_EQ(rl_x86_rdmsr(c, 0x200), 0x12345678abcdull);
+    rl_x86_sys(c, mem, RL_X86_SYS_WRITE_CR, 3, 0x0000F000u);
+    CHECK_EQ(rl_x86_sys(c, mem, RL_X86_SYS_READ_CR, 3, 0), 0x0000F000u);
+    CHECK_EQ(rl_x86_sys(c, mem, RL_X86_SYS_READ_CR, 0, 0) & 0x80000001u, 0x80000001u);
+    rl_x86_sys(c, mem, RL_X86_SYS_WRITE_DT, 2, 0x8000F000u);
+    CHECK_EQ(rl_x86_sys(c, mem, RL_X86_SYS_READ_DT, 2, 0), 0x8000F000u);
+    CHECK_EQ(rl_x86_sys(c, mem, RL_X86_SYS_INVLPG, 0x1000, 0), 0u);
+    CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    rl_x86_port_in(c, 0x1F0, 8);
+    CHECK(c->pend.kind != RL_PEND_NONE);
+    c->pend.kind = RL_PEND_NONE;
+    rl_xbox_destroy(m);
+}
+
+TEST(fs_points_at_a_kpcr_whose_prcb_names_the_thread)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    uint32_t kt = xb_main_thread(m, 0x80100000u, 0x800F0000u, 0x80100010u);
+    CHECK(kt != 0);
+    uint32_t pcr = c->fs_base;
+    CHECK_EQ(pcr, kt + XB_KPCR_OFF);
+    CHECK_EQ(rl_ld32(mem, pcr + 0x18u), pcr);
+    CHECK_EQ(rl_ld32(mem, pcr + 0x04u), 0x80100000u);
+    CHECK_EQ(rl_ld32(mem, pcr + 0x28u), kt);
+    CHECK_EQ(rl_ld32(mem, rl_ld32(mem, pcr + 0x28u) + 0x28u), 0x80100010u);
+    CHECK_EQ(rl_x86_load_seg(c, 4, 0x28), pcr);
+    rl_xbox_destroy(m);
+}
+
+TEST(the_whole_eeprom_reads_as_binary_with_the_video_standard)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint32_t type = BUF, out_len = BUF + 4u, value = BUF + 0x100u;
+    const uint32_t args[] = {0xFFFF, type, value, 256, out_len};
+    call(c, 24, args, 5);
+    CHECK_EQ(c->r[0], 0u);
+    CHECK_EQ(rl_ld32(mem, type), 3u);
+    CHECK_EQ(rl_ld32(mem, out_len), 256u);
+    CHECK_EQ(rl_ld32(mem, value + 0x58u), 0x00400100u);
+    rl_xbox_destroy(m);
+}
+
+TEST(hal_pci_space_reads_the_nv2a_ids_and_its_window)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    const uint32_t a[] = {1, 0, 0, BUF, 4, 0};
+    call(c, 46, a, 6);
+    CHECK_EQ(rl_ld32(mem, BUF), 0x02A010DEu);
+    const uint32_t b[] = {1, 0, 0x10, BUF, 4, 0};
+    call(c, 46, b, 6);
+    CHECK_EQ(rl_ld32(mem, BUF), RL_XBOX_NV2A);
+    rl_xbox_destroy(m);
+}
+
+static int unsupported_pci_write(const char *arg)
+{
+    (void)arg;
+    rl_ctx *c = boot();
+    if (!c)
+        return 1;
+    rl_st32(mem, BUF, 0x12345678u);
+    const uint32_t write[] = {1, 0, 0x10, BUF, 4, 1};
+    const uint32_t read[] = {1, 0, 0x10, BUF, 4, 0};
+    uint64_t first = call(c, 46, write, 6), second = call(c, 46, write, 6);
+    uint64_t read_ret = call(c, 46, read, 6);
+    bool ok = first == RET && second == RET && read_ret == RET && rl_ld32(mem, BUF) == RL_XBOX_NV2A;
+    rl_xbox_destroy(m);
+    return ok ? 0 : 1;
+}
+
+TEST(hal_pci_space_reports_unmodeled_writes_once)
+{
+    char error[4096] = {0};
+    int status = t_child(unsupported_pci_write, "", error, sizeof error);
+    T_CHECK_CHILD(status, "PCI write fixture");
+    const char *mark = "HalReadWritePCISpace write to bus 1 slot 0x0 register 0x10 (4 bytes) is not emulated";
+    const char *line = strstr(error, mark);
+    CHECK(line);
+    CHECK(!strstr(line + strlen(mark), mark));
+}
+
+TEST(more_than_64_written_msrs_are_read_back)
+{
+    rl_ctx *c = boot();
+    CHECK(c);
+    for (uint32_t i = 0; i < 129u; i++) {
+        rl_x86_wrmsr(c, 0x300u + i, 0x0123456789ABCDEFull ^ i);
+        CHECK_EQ(c->pend.kind, RL_PEND_NONE);
+    }
+    rl_x86_wrmsr(c, 0x380u, 0xF0E1D2C3B4A59687ull);
+    for (uint32_t i = 0; i < 128u; i++)
+        CHECK_EQ(rl_x86_rdmsr(c, 0x300u + i), 0x0123456789ABCDEFull ^ i);
+    CHECK_EQ(rl_x86_rdmsr(c, 0x380u), 0xF0E1D2C3B4A59687ull);
+    CHECK_EQ(rl_x86_rdmsr(c, 0xFE), 0x508u);
+    rl_xbox_destroy(m);
+}
