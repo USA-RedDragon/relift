@@ -1,9 +1,10 @@
 /** @file draw.c
  * @brief Synchronous offscreen GFX10 draw on the core device. Load and
- * store the actual guest rows, including their original padding. No guest
+ * store active pixels without touching row or tile padding. No guest
  * memory pointer or device resource survives a completed submission.
  */
 #include "draw.h"
+#include "surface_gfx10.h"
 #include "vkdev.h"
 #include "vkg_types.h"
 #include <stdlib.h>
@@ -34,6 +35,7 @@ typedef struct draw_job {
     VkCommandPool pool;
     rlvk_handle fence;
     rlvk_buf staging;
+    uint8_t *before, *after;
 } draw_job;
 
 bool rl_orbis_draw_require(void)
@@ -75,6 +77,8 @@ static void destroy(rlvk_retired *entry)
     if (j->memory)
         v->vkFreeMemory(dev, (rlvk_handle)j->memory, NULL);
     rl_vkdev_buf_free(v, &j->staging);
+    free(j->before);
+    free(j->after);
     free(j);
 }
 
@@ -173,7 +177,7 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         return false;
     VkCommandBuffer cmd = *out;
     const rl_orbis_attachment *a = &d->color[0].image;
-    VkBufferImageCopy region = { .bufferRowLength = a->pitch / 4, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+    VkBufferImageCopy region = { .bufferRowLength = a->width, .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
         .imageExtent = { a->width, a->height, 1 } };
     transition(j, cmd, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT,
                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -196,6 +200,45 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     return !rl_vkdev_result(j->EndCommandBuffer(cmd));
 }
 
+/** @brief Each R_X row starts with four adjacent 32-bit elements. Guest
+ * accesses are outside the Vulkan read guard and omit unchanged bytes. */
+static bool transfer(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_attachment *a, bool pack)
+{
+    for (uint32_t y = 0; y < a->height; y++) {
+        for (uint32_t x = 0; x < a->width;) {
+            uint64_t offset = (uint64_t)y * a->pitch + x * 4;
+            uint32_t n = a->width - x;
+            if (a->mode) {
+                if (!rl_orbis_gfx10_offset(a->mode, 4, a->pitch / 4, x, y, a->pipe_bank_xor, &offset))
+                    return false;
+                if (n > 4)
+                    n = 4;
+            }
+            size_t i = ((size_t)y * a->width + x) * 4;
+            uint32_t bytes = n * 4;
+            if (!pack) {
+                if (!p->read(a->address + offset, j->before + i, bytes))
+                    return false;
+            } else {
+                for (uint32_t start = 0; start < bytes;) {
+                    if (j->before[i + start] == j->after[i + start]) {
+                        start++;
+                        continue;
+                    }
+                    uint32_t end = start + 1;
+                    while (end < bytes && j->before[i + end] != j->after[i + end])
+                        end++;
+                    if (!p->write(a->address + offset + start, j->after + i + start, end - start))
+                        return false;
+                    start = end;
+                }
+            }
+            x += n;
+        }
+    }
+    return true;
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -206,8 +249,14 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
 #undef LOAD
     if (!rl_vkdev_buf_make(v, &j->staging, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, true, true))
         return false;
-    if (!p->read(d->color[0].image.address, j->staging.map, bytes))
+    const rl_orbis_attachment *a = &d->color[0].image;
+    j->before = malloc(bytes);
+    j->after = malloc(bytes);
+    if (!j->before || !j->after)
+        return rl_orbis_pm4_fail(p, k, "out of memory staging color target");
+    if (!transfer(j, p, a, false))
         return rl_orbis_pm4_fail(p, k, "guest color target read failed");
+    memcpy(j->staging.map, j->before, bytes);
     if (!j->staging.coherent) {
         rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->staging.memory, .size = UINT64_MAX };
         if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(v->device, 1, &range)))
@@ -258,7 +307,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     if (!j)
         return rl_orbis_pm4_fail(p, k, "out of memory allocating Vulkan draw");
     j->v = v;
-    size_t bytes = (size_t)a->pitch * a->height;
+    size_t bytes = (size_t)a->width * a->height * 4;
     VkCommandBuffer cmd;
     bool ok = false;
     const char *reason = "Vulkan draw preparation failed";
@@ -277,9 +326,10 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
             }
             reason = "Vulkan draw readback failed";
             if (!rl_vkdev_read_begin(v, &j->staging)) {
-                reason = "guest color target write failed";
-                ok = p->write(a->address, j->staging.map, bytes);
+                memcpy(j->after, j->staging.map, bytes);
                 rl_vkdev_read_end();
+                reason = "guest color target write failed";
+                ok = transfer(j, p, a, true);
             }
         }
     }

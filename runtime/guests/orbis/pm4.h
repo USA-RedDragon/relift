@@ -99,6 +99,7 @@ typedef struct rl_orbis_raster {
 typedef struct rl_orbis_attachment {
     uint64_t address;
     uint32_t width, height, pitch, bytes_per_pixel;
+    uint32_t mode, pipe_bank_xor, storage_rows;
 } rl_orbis_attachment;
 
 /** @brief GFX10 BlendOp factors and CombFunc equation. */
@@ -115,7 +116,7 @@ typedef struct rl_orbis_color {
 
 typedef struct rl_orbis_depth {
     rl_orbis_attachment image;
-    bool test, write;
+    bool test, write, zrange_precision;
     unsigned compare;
 } rl_orbis_depth;
 

@@ -8,13 +8,14 @@
  * Guest memory is a host buffer behind the front end's read hook.
  */
 #include "pm4.h"
+#include "surface_gfx10.h"
 #include "draw.h"
 #include "vkdev.h"
 #include "runner.h"
 
 #include <string.h>
 
-enum { BASE = 0x10000, WORDS = 0x1000 };
+enum { BASE = 0x10000, WORDS = 0x8000 };
 
 static uint32_t g_mem[WORDS];
 
@@ -328,6 +329,28 @@ TEST(pm4_gfx10_raster_state_at_draw)
     rl_orbis_pm4_free(p);
 }
 
+TEST(pm4_gfx10_zrange_precision)
+{
+    seen s = { 0 };
+    rl_orbis_pm4 *p = make(&rl_orbis_pm4_gfx10, &s);
+    CHECK(p != NULL);
+    uint32_t words[] = {
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x200, 2,
+        hdr(RL_PM4_SET_CONTEXT_REG, 2), 0x10, 0x80000183u,
+        hdr(RL_PM4_DRAW_INDEX_AUTO, 2), 3, 2,
+    };
+    memcpy(g_mem, words, sizeof words);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(s.draw.depth.zrange_precision);
+    g_mem[5] &= ~(1u << 31);
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(!s.draw.depth.zrange_precision);
+    g_mem[5] |= 1u << 29;
+    CHECK(!rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    CHECK(strstr(p->error, "HTILE") != NULL);
+    rl_orbis_pm4_free(p);
+}
+
 TEST(pm4_gfx10_attachment_state_at_draw)
 {
     seen s = { 0 };
@@ -369,8 +392,9 @@ TEST(pm4_gfx10_attachment_state_at_draw)
         unsigned offset, bit;
         const char *field;
     } bad[] = {
-        { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
-        { 20, 14, "COLOR_SW_MODE" }, { 23, 4, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
+        { 14, 15, "INFO[15]" }, { 14, 28, "DCC_ENABLE" }, { 14, 13, "FAST_CLEAR" }, { 14, 14, "COMPRESSION" },
+        { 20, 14, "COLOR_SW_MODE" }, { 20, 31, "ATTRIB3[31]" }, { 14, 31, "INFO[31]" },
+        { 2, 1, "CB_COLOR_CONTROL[1]" }, { 23, 4, "COLOR_SRCBLEND" }, { 26, 0, "STENCIL_ENABLE" },
         { 29, 29, "HTILE" }, { 29, 2, "NUM_SAMPLES" }, { 38, 2, "DB_Z_WRITE_BASE" },
     };
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
@@ -393,6 +417,23 @@ TEST(pm4_gfx10_attachment_state_at_draw)
     CHECK_EQ(c->alpha.source, 1);
     CHECK_EQ(c->alpha.destination, 0);
     CHECK_EQ(s.draw.depth.image.bytes_per_pixel, 2);
+    g_mem[8] = 0x123456CF;
+    g_mem[20] |= 27 << 14;
+    g_mem[29] |= (24 << 4) | (1u << 31);
+    CHECK(rl_orbis_pm4_run(p, BASE, count));
+    CHECK_EQ(c->image.address, UINT64_C(0x651234560000));
+    CHECK_EQ(c->image.pipe_bank_xor, 0xCF);
+    CHECK_EQ(c->image.storage_rows, 128);
+    CHECK(s.draw.depth.zrange_precision);
+    g_mem[29] = 0x80000183u;
+    CHECK(rl_orbis_pm4_run(p, BASE, count));
+    CHECK_EQ(s.draw.depth.image.bytes_per_pixel, 4);
+    CHECK_EQ(c->image.pitch, 512);
+    CHECK_EQ(s.draw.depth.image.pitch, 512);
+    g_mem[8] |= 0x10;
+    CHECK(!rl_orbis_pm4_run(p, BASE, count));
+    CHECK(strstr(p->error, "pipe/bank") != NULL);
+    g_mem[20] = 1 << 24;
     g_mem[8] = UINT32_MAX;
     g_mem[11] = 255;
     CHECK(!rl_orbis_pm4_run(p, BASE, count));
@@ -404,6 +445,13 @@ static bool write_mem(uint64_t addr, const void *src, size_t n)
 {
     if (addr < BASE || addr - BASE > sizeof g_mem || n > sizeof g_mem - (addr - BASE))
         return false;
+    if (addr < BASE + 65536 && ((addr - BASE) % 256 + n > 64))
+        return false;
+    if (addr >= BASE + 65536 && n > 64)
+        return false;
+    for (size_t i = 0; i < n; i++)
+        if (((uint8_t *)g_mem)[addr - BASE + i] == ((const uint8_t *)src)[i])
+            return false;
     memcpy((uint8_t *)g_mem + (addr - BASE), src, n);
     return true;
 }
@@ -505,6 +553,30 @@ static const uint32_t fullscreen[] = {
             if (covered)
                 expected = 0xFF000000u | ((255 - red) << 16) | (green << 8) | red;
             CHECK_EQ(g_mem[1024 + y * 64 + x], expected);
+        }
+    }
+    programs.device = rl_vkdev();
+    for (unsigned i = 0; i < 16384; i++)
+        g_mem[16384 + i] = 0xFF200000u | i;
+    for (unsigned i = 0; i + 2 < sizeof words / 4; i++) {
+        if (words[i] != hdr(RL_PM4_SET_CONTEXT_REG, 2))
+            continue;
+        if (words[i + 1] == 0x318)
+            g_mem[i + 2] = 0x2CF;
+        if (words[i + 1] == 0x3B8)
+            g_mem[i + 2] |= 27 << 14;
+    }
+    CHECK(rl_orbis_pm4_run(p, BASE, sizeof words / 4));
+    for (unsigned y = 0; y < 128; y++) {
+        for (unsigned x = 0; x < 128; x++) {
+            uint64_t offset;
+            CHECK(rl_orbis_gfx10_offset(27, 4, 128, x, y, 0xCF, &offset));
+            unsigned red = ((2 * x + 1) * 255 + 16) / 32;
+            unsigned green = ((2 * y + 1) * 255 + 16) / 32;
+            uint32_t expected = 0xFF200000u | (uint32_t)(offset / 4);
+            if (x >= 2 && x < 14 && y >= 3 && y < 13)
+                expected = 0xFF000000u | ((255 - red) << 16) | (green << 8) | red;
+            CHECK_EQ(g_mem[16384 + offset / 4], expected);
         }
     }
     rl_orbis_pm4_free(p);
