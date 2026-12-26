@@ -38,6 +38,8 @@ enum { FB_POLLIN = 1, FB_POLLPRI = 2, FB_POLLOUT = 4, FB_POLLRDNORM = 0x40, FB_P
 typedef struct fd_slot {
     int host;
     bool used;
+    void *data;
+    void (*drop)(void *data);
 } fd_slot;
 
 static fd_slot g_fds[MAX_FDS];
@@ -82,24 +84,36 @@ uint64_t rl_orbis_fail(int e)
 
 uint64_t rl_orbis_fail_host(int host_errno) { return rl_orbis_fail(rl_orbis_errno_from_host(host_errno)); }
 
+static int drop_slot(fd_slot s, int fd)
+{
+    if (!s.used)
+        return RL_ORBIS_EBADF;
+    if (s.drop)
+        s.drop(s.data);
+    return fd >= 3 && close(s.host) ? rl_orbis_errno_from_host(errno) : 0;
+}
+
 int rl_orbis_fs_init(const char *app0)
 {
+    rl_orbis_sce_fs_mount(app0);
     pthread_mutex_lock(&g_lock);
     free(g_app0);
     g_app0 = app0 ? strdup(app0) : NULL;
-    for (int i = 0; i < MAX_FDS; i++)
-        g_fds[i] = (fd_slot){ i < 3 ? i : -1, i < 3 };
+    for (int i = 0; i < MAX_FDS; i++) {
+        (void)drop_slot(g_fds[i], i);
+        g_fds[i] = (fd_slot){ .host = i < 3 ? i : -1, .used = i < 3 };
+    }
     pthread_mutex_unlock(&g_lock);
     return 0;
 }
 
 void rl_orbis_fs_reset(void)
 {
+    rl_orbis_sce_fs_mount(NULL);
     pthread_mutex_lock(&g_lock);
     for (int i = 3; i < MAX_FDS; i++) {
-        if (g_fds[i].used)
-            close(g_fds[i].host);
-        g_fds[i] = (fd_slot){ -1, false };
+        (void)drop_slot(g_fds[i], i);
+        g_fds[i] = (fd_slot){ .host = -1 };
     }
     pthread_mutex_unlock(&g_lock);
 }
@@ -112,6 +126,53 @@ static int host_fd(int fd)
     int h = g_fds[fd].used ? g_fds[fd].host : -1;
     pthread_mutex_unlock(&g_lock);
     return h;
+}
+
+int rl_orbis_fd_dup(int fd)
+{
+    if (fd < 0 || fd >= MAX_FDS) {
+        errno = EBADF;
+        return -1;
+    }
+    pthread_mutex_lock(&g_lock);
+    int h = -1;
+    if (g_fds[fd].used) {
+#ifdef _WIN32
+        h = dup(g_fds[fd].host);
+#else
+        h = fcntl(g_fds[fd].host, F_DUPFD_CLOEXEC, 0);
+#endif
+    } else
+        errno = EBADF;
+    int saved = errno;
+    pthread_mutex_unlock(&g_lock);
+    errno = saved;
+    return h;
+}
+
+int rl_orbis_fd_install(int h, void *data, void (*drop)(void *))
+{
+    pthread_mutex_lock(&g_lock);
+    int fd = -1;
+    for (int i = 3; i < MAX_FDS; i++)
+        if (!g_fds[i].used) {
+            g_fds[i] = (fd_slot){ h, true, data, drop };
+            fd = i;
+            break;
+        }
+    pthread_mutex_unlock(&g_lock);
+    return fd;
+}
+
+int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg)
+{
+    if (fd < 0 || fd >= MAX_FDS)
+        return -RL_ORBIS_EBADF;
+    pthread_mutex_lock(&g_lock);
+    fd_slot s = g_fds[fd];
+    int64_t result = s.used ? visit(s.host, s.data, arg) : -RL_ORBIS_EBADF;
+    pthread_mutex_unlock(&g_lock);
+    return result;
 }
 
 /** @brief Maps a guest path to a host path under the /app0 folder; 0 or a FreeBSD errno. */
@@ -172,15 +233,7 @@ uint64_t h_open(rl_orbis_call *k)
     int h = open(host, hf, (int)k->a[2] & 0777);
     if (h < 0)
         return rl_orbis_fail_host(errno);
-    pthread_mutex_lock(&g_lock);
-    int fd = -1;
-    for (int i = 3; i < MAX_FDS; i++)
-        if (!g_fds[i].used) {
-            g_fds[i] = (fd_slot){ h, true };
-            fd = i;
-            break;
-        }
-    pthread_mutex_unlock(&g_lock);
+    int fd = rl_orbis_fd_install(h, NULL, NULL);
     if (fd < 0) {
         close(h);
         return rl_orbis_fail(RL_ORBIS_EMFILE);
@@ -188,21 +241,22 @@ uint64_t h_open(rl_orbis_call *k)
     return (uint64_t)fd;
 }
 
-uint64_t h_close(rl_orbis_call *k)
+int rl_orbis_fd_close(int fd)
 {
-    int fd = (int)k->a[0];
     if (fd < 0 || fd >= MAX_FDS)
-        return rl_orbis_fail(RL_ORBIS_EBADF);
+        return RL_ORBIS_EBADF;
     pthread_mutex_lock(&g_lock);
     fd_slot s = g_fds[fd];
     if (s.used)
-        g_fds[fd] = (fd_slot){ -1, false };
+        g_fds[fd] = (fd_slot){ .host = -1 };
     pthread_mutex_unlock(&g_lock);
-    if (!s.used)
-        return rl_orbis_fail(RL_ORBIS_EBADF);
-    if (fd >= 3 && close(s.host) != 0)
-        return rl_orbis_fail_host(errno);
-    return 0;
+    return drop_slot(s, fd);
+}
+
+uint64_t h_close(rl_orbis_call *k)
+{
+    int e = rl_orbis_fd_close((int)k->a[0]);
+    return e ? rl_orbis_fail(e) : 0;
 }
 
 static int64_t write_all(int h, const void *buf, size_t n)

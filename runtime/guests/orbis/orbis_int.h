@@ -15,6 +15,17 @@
 /** @brief The value a failing POSIX wrapper returns after it set errno. */
 #define RL_ORBIS_FAIL ((uint64_t)-1)
 
+/** Mounts the SCE read-only app0 view, independently of legacy POSIX resolution. */
+void rl_orbis_sce_fs_mount(const char *app0);
+/** Installs a host descriptor and optional owned state, or returns -1. */
+int rl_orbis_fd_install(int host, void *data, void (*drop)(void *));
+/** Visits a descriptor under its table lock. The callback must not reenter the table. */
+int64_t rl_orbis_fd_visit(int fd, int64_t (*visit)(int, void *, void *), void *arg);
+/** Takes a private reference to the current descriptor; caller closes it. */
+int rl_orbis_fd_dup(int fd);
+/** Releases a guest descriptor, returning a FreeBSD errno or zero. */
+int rl_orbis_fd_close(int fd);
+
 /** @brief Sets errno and gives the value of a failed POSIX wrapper. */
 uint64_t rl_orbis_fail(int e);
 /** @brief Sets errno from a host errno value and gives the failed wrapper's value. */

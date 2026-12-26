@@ -122,3 +122,10 @@ sceKernelMprotect
 sceKernelMunmap
 sceKernelQueryMemoryProtection
 sceKernelVirtualQuery
+sceKernelOpen
+sceKernelClose
+sceKernelStat
+sceKernelFstat
+sceKernelRead
+sceKernelGetdents
+sceKernelPread

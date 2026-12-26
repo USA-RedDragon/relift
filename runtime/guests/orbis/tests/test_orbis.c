@@ -51,6 +51,7 @@ static const char *const g_imports[] = {
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState", "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
+    "sceKernelOpen", "sceKernelClose", "sceKernelStat", "sceKernelFstat", "sceKernelRead", "sceKernelGetdents", "sceKernelPread",
     "sceKernelUsleep", "sysconf", "open", "__error", "mmap", "sigprocmask", "fstat", "close", "_writev", "_write", "_ioctl", "nanosleep",
     "lseek", "sigaction", "_exit", "pthread_cond_broadcast", "pthread_rwlock_wrlock", "pthread_cond_destroy", "pthread_rwlock_rdlock",
     "pthread_setspecific", "pthread_equal", "pthread_mutex_unlock", "pthread_cond_timedwait", "poll", "pthread_rwlock_unlock",
@@ -1801,7 +1802,168 @@ TEST(orbis_files_read_only_under_app0_with_freebsd_stat_and_flags)
     CHECK_EQ(rl_orbis_errno(), RL_ORBIS_ENOENT);
 }
 
+TEST(orbis_sce_fs_reads_app0_without_writing_input)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-sceXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/a.txt", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abcdef", 1, 6, f), 6);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t p = scratch(), st = p + 128, out = p + 256;
+    CHECK(rl_orbis_write(p, "/app0/a.txt", sizeof "/app0/a.txt"));
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 72), 6);
+    uint64_t fd = H3("sceKernelOpen", p, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H2("sceKernelFstat", fd, st), 0);
+    CHECK_EQ(rl_orbis_ld64(st + 72), 6);
+    CHECK_EQ(H3("sceKernelRead", fd, CODE, 4), 0x8002000e);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 4), 4);
+    CHECK_EQ(H3("sceKernelRead", fd, out + 4, 4), 2);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 4), 0);
+    char got[6];
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "abcdef", sizeof got));
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H1("sceKernelClose", fd), 0x80020009);
+    CHECK_EQ(H3("sceKernelOpen", p, 0x401, 0), 0x8002001e);
+    memset(got, 0, sizeof got);
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    CHECK_EQ(fread(got, 1, sizeof got, f), sizeof got);
+    CHECK_EQ(fclose(f), 0);
+    CHECK(!memcmp(got, "abcdef", sizeof got));
+    CHECK(rl_orbis_write(p, "/download0/a.txt", sizeof "/download0/a.txt"));
+    CHECK_EQ(H3("sceKernelOpen", p, 0x201, 0600), 0x80020002);
+    CHECK(rl_orbis_write(p, "/temp0/a.txt", sizeof "/temp0/a.txt"));
+    CHECK_EQ(H3("sceKernelOpen", p, 0, 0), 0x80020002);
+}
+
+TEST(orbis_sce_pread_preserves_position_and_reports_file_boundaries)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-preadXXXXXX"));
+    char path[PATH_MAX + 32];
+    snprintf(path, sizeof path, "%s/data", dir.path);
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fwrite("abcdef", 1, 6, f), 6);
+    CHECK_EQ(fclose(f), 0);
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t p = scratch(), out = p + 128;
+    CHECK(rl_orbis_write(p, "/app0/data", sizeof "/app0/data"));
+    uint64_t fd = H3("sceKernelOpen", p, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 1), 1);
+    CHECK_EQ(H6("sceKernelPread", fd, out, 4, 4, 0, 0), 2);
+    char got[2];
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "ef", sizeof got));
+    CHECK_EQ(H6("sceKernelPread", fd, out, 2, 7, 0, 0), 0);
+    CHECK_EQ(H6("sceKernelPread", fd, out, 2, UINT64_MAX, 0, 0), 0x80020016u);
+    CHECK_EQ(H3("sceKernelRead", fd, out, 2), 2);
+    CHECK(rl_orbis_read(out, got, sizeof got));
+    CHECK(!memcmp(got, "bc", sizeof got));
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK(rl_orbis_write(p, "/app0", sizeof "/app0"));
+    fd = H3("sceKernelOpen", p, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H6("sceKernelPread", fd, out, 1, 0, 0, 0), 0x80020015u);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+}
+
+TEST(orbis_sce_getdents_packs_bsd_records_and_keeps_directory_position)
+{
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbis-sceXXXXXX"));
+    for (unsigned i = 0; i < 2; i++) {
+        char path[PATH_MAX + 32];
+        snprintf(path, sizeof path, "%s/%s", dir.path, i ? "beta" : "alfa");
+        FILE *f = fopen(path, "wb");
+        CHECK(f != NULL);
+        CHECK_EQ(fclose(f), 0);
+    }
+    g_c = boot(dir.path);
+    CHECK(g_c != NULL);
+    uint64_t p = scratch(), out = p + 128, st = p + 256;
+    CHECK(rl_orbis_write(p, "/app0", sizeof "/app0"));
+    uint64_t fd = H3("sceKernelOpen", p, 0x20000, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 8), 0x80020016);
+    CHECK_EQ(H3("sceKernelGetdents", fd, CODE, 16), 0x8002000e);
+    unsigned seen = 0;
+    for (unsigned i = 0; i < 2; i++) {
+        CHECK_EQ(H3("sceKernelGetdents", fd, out, 16), 16);
+        uint8_t b[16];
+        CHECK(rl_orbis_read(out, b, sizeof b));
+        CHECK_EQ(b[4], 16);
+        CHECK_EQ(b[5], 0);
+        CHECK_EQ(b[6], 8);
+        CHECK_EQ(b[7], 4);
+        CHECK_EQ(b[12], 0);
+        CHECK_EQ(b[15], 0);
+        unsigned entry = !memcmp(b + 8, "alfa", 4) ? 1 : !memcmp(b + 8, "beta", 4) ? 2 : 0;
+        CHECK(entry && !(seen & entry));
+        seen |= entry;
+        CHECK(rl_orbis_write(p, entry == 1 ? "/app0/alfa" : "/app0/beta", sizeof "/app0/alfa"));
+        CHECK_EQ(H2("sceKernelStat", p, st), 0);
+        uint8_t inode[4];
+        CHECK(rl_orbis_read(st + 4, inode, sizeof inode));
+        CHECK(!memcmp(inode, b, sizeof inode));
+    }
+    CHECK_EQ(seen, 3);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 16), 0);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 16), 0x80020009);
+    fd = H3("sceKernelOpen", p, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H3("sceKernelGetdents", fd, out, 16), 0x80020014);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+}
+
 #ifndef _WIN32
+
+TEST(orbis_sce_fs_refuses_symlinks_but_accepts_hard_links)
+{
+    T_SCOPED_DIR(root);
+    T_SCOPED_DIR(outside);
+    CHECK(t_scoped_dir_make(&root, "orbis-appXXXXXX"));
+    CHECK(t_scoped_dir_make(&outside, "orbis-otherXXXXXX"));
+    char target[PATH_MAX + 32], host[PATH_MAX + 32];
+    snprintf(target, sizeof target, "%s/fixture", outside.path);
+    FILE *f = fopen(target, "wb");
+    CHECK(f != NULL);
+    CHECK_EQ(fclose(f), 0);
+    snprintf(host, sizeof host, "%s/link", root.path);
+    CHECK_EQ(symlink(target, host), 0);
+    snprintf(host, sizeof host, "%s/dir", root.path);
+    CHECK_EQ(symlink(outside.path, host), 0);
+    snprintf(host, sizeof host, "%s/hard", root.path);
+    CHECK_EQ(link(target, host), 0);
+
+    g_c = boot(root.path);
+    CHECK(g_c != NULL);
+    uint64_t p = scratch(), st = p + 128;
+    CHECK(rl_orbis_write(p, "/app0/link", sizeof "/app0/link"));
+    CHECK_EQ(H3("sceKernelOpen", p, 0, 0), 0x8002003e);
+    CHECK_EQ(H2("sceKernelStat", p, st), 0x8002003e);
+    CHECK(rl_orbis_write(p, "/app0/dir/fixture", sizeof "/app0/dir/fixture"));
+    CHECK((H3("sceKernelOpen", p, 0, 0) & 0x80020000) == 0x80020000);
+    CHECK((H2("sceKernelStat", p, st) & 0x80020000) == 0x80020000);
+    CHECK(rl_orbis_write(p, "/app0/hard", sizeof "/app0/hard"));
+    uint64_t fd = H3("sceKernelOpen", p, 0, 0);
+    CHECK(fd >= 3 && fd < 1024);
+    CHECK_EQ(H1("sceKernelClose", fd), 0);
+    CHECK_EQ(H2("sceKernelStat", p, st), 0);
+    CHECK(rl_orbis_write(p, "/app0/../fixture", sizeof "/app0/../fixture"));
+    CHECK_EQ(H3("sceKernelOpen", p, 0, 0), 0x8002000d);
+}
 
 typedef struct capture {
     int saved, rd;

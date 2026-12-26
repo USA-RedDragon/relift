@@ -31,3 +31,10 @@ sceVideoOutSetBufferAttribute2	libSceVideoOut	ps5
 sceVideoOutSubmitFlip	libSceVideoOut	ps5
 sceVideoOutWaitVblank	libSceVideoOut	ps5
 scePadGetControllerInformation	libScePad	ps5
+sceKernelClose	libkernel	ps5
+sceKernelFstat	libkernel	ps5
+sceKernelGetdents	libkernel	ps5
+sceKernelOpen	libkernel	ps5
+sceKernelPread	libkernel	ps5
+sceKernelRead	libkernel	ps5
+sceKernelStat	libkernel	ps5
