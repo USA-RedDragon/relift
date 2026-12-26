@@ -1,0 +1,9 @@
+MIDlet-Name: Hello Fixture
+MIDlet-Version: 1.0.0
+MIDlet-Vendor: relift
+MIDlet-Jar-URL: hello.jar
+MIDlet-Jar-Size: 1618
+MIDlet-1: Hello, , fx.hello.Hello
+MicroEdition-Profile: MIDP-2.0
+MicroEdition-Configuration: CLDC-1.1
+Fixture-Greeting: Hello from the JAD

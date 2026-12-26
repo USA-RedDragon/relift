@@ -46,3 +46,4 @@ java/lang/Thread	setPriority0	(I)V	rljn_Thread_setPriority0
 java/lang/Thread	sleep	(J)V	rljn_Thread_sleep
 java/lang/Thread	start	()V	rljn_Thread_start
 java/lang/Thread	yield	()V	rljn_Thread_yield
+javax/microedition/midlet/MIDlet	attribute	(I)Ljava/lang/String;	rljn_MIDlet_attribute

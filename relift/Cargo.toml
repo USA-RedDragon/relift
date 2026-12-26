@@ -72,6 +72,7 @@ relift-odyssey2-stage = { workspace = true }
 relift-channelf-stage = { workspace = true }
 relift-supervision-stage = { workspace = true }
 relift-vb-stage = { workspace = true }
+relift-java-stage = { workspace = true }
 relift-sms-stage = { workspace = true }
 relift-switch = { workspace = true }
 relift-switch-fonts = { workspace = true }

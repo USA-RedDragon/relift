@@ -1,0 +1,7 @@
+constructed fx.hello.Hello
+startApp 1
+name Hello Fixture
+greeting Hello from the JAD
+missing null
+worker ran after start 1
+destroying

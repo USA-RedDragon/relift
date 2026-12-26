@@ -561,3 +561,18 @@ RL_LIFTED(rljn_Thread_yield)
     rl_j_thread_yield(e);
     return RL_OK;
 }
+
+RL_LIFTED(rljn_MIDlet_attribute)
+{
+    uint32_t *a = c->fp;
+    rl_j_env *e = c->env;
+    (void)a;
+    (void)e;
+    (void)mem;
+    const char *const *p = rl_jvm_properties;
+    uint32_t i = 0;
+    while (p && p[i] && i < a[0])
+        i++;
+    c->res = p && p[i] ? rl_j_string_mutf8(e, p[i], (uint32_t)strlen(p[i])) : 0;
+    return RL_OK;
+}

@@ -7,7 +7,7 @@
  */
 #include "natives_gen.h"
 
-const rl_jvm_native rl_jvm_natives[47] = {
+const rl_jvm_native rl_jvm_natives[48] = {
     { "java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", rljn_Class_forName },
     { "java/lang/Class", "getName", "()Ljava/lang/String;", rljn_Class_getName },
     { "java/lang/Class", "isArray", "()Z", rljn_Class_isArray },
@@ -55,4 +55,5 @@ const rl_jvm_native rl_jvm_natives[47] = {
     { "java/lang/Thread", "sleep", "(J)V", rljn_Thread_sleep },
     { "java/lang/Thread", "start", "()V", rljn_Thread_start },
     { "java/lang/Thread", "yield", "()V", rljn_Thread_yield },
+    { "javax/microedition/midlet/MIDlet", "attribute", "(I)Ljava/lang/String;", rljn_MIDlet_attribute },
 };

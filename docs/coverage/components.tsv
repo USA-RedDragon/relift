@@ -183,6 +183,7 @@ guests/jaguar/tools	-		command line tool over the formats crate
 guests/ios/formats	ios	App platforms	
 guests/java/formats	java	Program formats: JAR, JAD and class files	
 guests/java/guest	java	JVM bytecode	wraps cpus/jvm
+guests/java/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/ios/guest	-		the closure resolver: it lifts and runs nothing yet, so no spec table measures it
 guests/intv/analyze	-		function discovery tool for lifting, no platform part
 guests/intv/formats	intv	Cartridge image	

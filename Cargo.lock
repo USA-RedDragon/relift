@@ -2066,6 +2066,7 @@ dependencies = [
  "relift-info",
  "relift-input",
  "relift-ir",
+ "relift-java-stage",
  "relift-liftcache",
  "relift-linux",
  "relift-linux-stage",
@@ -3750,6 +3751,21 @@ version = "0.0.0"
 dependencies = [
  "relift-proc",
  "zip",
+]
+
+[[package]]
+name = "relift-java-stage"
+version = "0.0.0"
+dependencies = [
+ "relift-cache",
+ "relift-guest",
+ "relift-input",
+ "relift-java",
+ "relift-java-formats",
+ "relift-proc",
+ "relift-progress",
+ "relift-stage",
+ "toml",
 ]
 
 [[package]]

@@ -19,7 +19,7 @@ typedef struct rl_jvm_native {
 } rl_jvm_native;
 
 /** @brief Every native method, in table order. */
-extern const rl_jvm_native rl_jvm_natives[47];
+extern const rl_jvm_native rl_jvm_natives[48];
 
 RL_LIFTED(rljn_Class_forName);
 RL_LIFTED(rljn_Class_getName);
@@ -68,5 +68,6 @@ RL_LIFTED(rljn_Thread_setPriority0);
 RL_LIFTED(rljn_Thread_sleep);
 RL_LIFTED(rljn_Thread_start);
 RL_LIFTED(rljn_Thread_yield);
+RL_LIFTED(rljn_MIDlet_attribute);
 
 #endif

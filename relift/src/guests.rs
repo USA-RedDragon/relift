@@ -438,6 +438,7 @@ pub const GUESTS: &[Guest] = &[
     Guest::stage(&relift_channelf_stage::STAGE),
     Guest::stage(&relift_supervision_stage::STAGE),
     Guest::stage(&relift_vb_stage::STAGE),
+    Guest::stage(&relift_java_stage::STAGE),
     Guest::stage(&relift_linux_stage::STAGE),
     Guest::stage(&relift_macos_stage::STAGE),
     Guest::stage(&relift_n64_stage::STAGE),

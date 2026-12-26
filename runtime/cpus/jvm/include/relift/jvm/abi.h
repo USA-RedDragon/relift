@@ -27,7 +27,7 @@
 #include <string.h>
 
 /** @brief Version of this header's contract; any change to a type, layout, signature or constant bumps it. */
-#define RL_JVM_ABI_VERSION 2u
+#define RL_JVM_ABI_VERSION 3u
 
 /** @brief A Java thread's CPU context. */
 struct rl_ctx {
@@ -156,15 +156,15 @@ RL_RUNTIME_API uint64_t rl_jvm_invoke(rl_j_env *e, rl_fn fn, const uint32_t *arg
 RL_RUNTIME_API void rl_jvm_thread_body(rl_j_env *e, rl_j_ref thread, uint32_t run_slot);
 
 /**
- * @brief Nonzero under jobj.sched=deterministic: every check is a safepoint, since the scheduler sets e->poll only when
- * it is at a safepoint already, not when another thread becomes runnable.
+ * @brief The application's properties as name, value pairs ending in NULL (a MIDlet suite's merged JAD and manifest
+ * attributes), which MIDlet.getAppProperty reads; NULL when the program has none. Set before rl_jvm_main.
  */
-extern RL_RUNTIME_API uint32_t rl_jvm_poll_always;
+extern RL_RUNTIME_API const char *const *rl_jvm_properties;
 
 /** @brief The check lifted code makes at loop back edges and method entries: a safepoint when jobj asked for one. */
 static inline void rl_jvm_poll(rl_j_env *e)
 {
-    if (RL_UNLIKELY(__atomic_load_n(&e->poll, __ATOMIC_RELAXED) | rl_jvm_poll_always))
+    if (RL_UNLIKELY(__atomic_load_n(&e->poll, __ATOMIC_RELAXED)))
         rl_j_safepoint(e);
 }
 

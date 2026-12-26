@@ -34,7 +34,7 @@ static void scan_frames(rl_j_env *e, void (*mark)(rl_j_ref r))
 
 rl_jvm_state rl_jvm_g;
 
-uint32_t rl_jvm_poll_always;
+const char *const *rl_jvm_properties;
 
 static const rl_guest_desc jvm_guest = {
     .name = "java",
@@ -86,10 +86,11 @@ void rl_jvm_thread_body(rl_j_env *e, rl_j_ref thread, uint32_t run_slot)
 }
 
 /**
- * @brief Takes the `--relift-set key=value` arguments out of argv (into the game's defaults, which a start-time setting
- * jobj declares in rl_j_init still takes) and returns how many arguments are left.
+ * @brief Takes the `--relift-set key=value` arguments out of argv and returns how many arguments are left: jobj.sched
+ * and jobj.epoch_ms go into cfg (an explicit mode wins over the runtime setting), every other key into the game's
+ * defaults.
  */
-static int take_settings(int argc, char **argv)
+static int take_settings(int argc, char **argv, rl_j_config *cfg)
 {
     int n = 1;
     for (int i = 1; i < argc; i++) {
@@ -111,6 +112,26 @@ static int take_settings(int argc, char **argv)
         }
         memcpy(key, v, kn);
         key[kn] = 0;
+        if (!strcmp(key, "jobj.sched")) {
+            if (!strcmp(eq + 1, "deterministic"))
+                cfg->sched = RL_J_SCHED_DETERMINISTIC;
+            else if (!strcmp(eq + 1, "free"))
+                cfg->sched = RL_J_SCHED_FREE;
+            else
+                fprintf(stderr, "relift jvm: jobj.sched is free or deterministic\n");
+            continue;
+        }
+        if (!strcmp(key, "jobj.epoch_ms")) {
+            char *end = NULL;
+            long long ms = strtoll(eq + 1, &end, 10);
+            if (end == eq + 1 || *end) {
+                fprintf(stderr, "relift jvm: jobj.epoch_ms expects milliseconds\n");
+                continue;
+            }
+            cfg->epoch_set = true;
+            cfg->epoch_ms = (int64_t)ms;
+            continue;
+        }
         const char *pair[2] = { key, eq + 1 };
         rl_settings_game_defaults(pair, 1);
     }
@@ -193,15 +214,13 @@ int rl_jvm_main(const rl_jvm_image *img, uint64_t heap_limit, int argc, char **a
     };
     rl_jvm_g.img = img;
     rl_jvm_g.slots = img->slots;
-    argc = take_settings(argc, argv);
+    argc = take_settings(argc, argv, &cfg);
     if (rl_core_init(&jvm_guest, &jvm_cpu) != 0)
         return 1;
     if (rl_j_init(img->prog, &cfg) != 0) {
         fprintf(stderr, "relift jvm: the heap of %llu bytes cannot be had\n", (unsigned long long)heap_limit);
         return 1;
     }
-    rl_jvm_poll_always = rl_setting_choice("jobj.sched", "deterministic") >= 0 &&
-                         rl_setting_enum("jobj.sched") == (uint32_t)rl_setting_choice("jobj.sched", "deterministic");
     rl_j_env *e = rl_j_main_env();
     static rl_ctx ctx;
     if (!stack_new(&ctx, e))
