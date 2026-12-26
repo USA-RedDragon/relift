@@ -1,0 +1,320 @@
+//! The Watara Supervision stage: `relift import` of a cartridge image,
+//! `relift build` of a native program from it, and `relift run`.
+//!
+//! An image has no header (`relift-supervision-formats`): whole 16 KiB banks
+//! or a smaller power of two. The import copies it into the project's import
+//! directory and writes `relift.toml` with `guest = "supervision"`. The
+//! console has no BIOS. The build discovers the cartridge's code as banked
+//! space (`relift-supervision-analyze`), lifts it per bank
+//! (`relift-supervision`) on the 65SC02 and links it with the runtime's core,
+//! 6502 and Supervision layers. Discovery misses are written to
+//! `unresolved.txt`; the program stops with a report if it reaches one,
+//! never interprets.
+
+use std::path::{Path, PathBuf};
+
+use relift_progress::{Line, Paint, duration, noun};
+use relift_stage::{BoxError, Built, Layers, Package, Stage, Toolkit, Ui};
+use relift_supervision::program;
+use relift_supervision_analyze::{Config, Image};
+use relift_supervision_formats::Cartridge;
+
+/// The stage of the guest table.
+pub const STAGE: Stage = Stage {
+    key: "supervision",
+    label: "Supervision",
+    input: "a cartridge image",
+    dev_build: true,
+    package: Package::Always,
+    sysroot: false,
+    commands: false,
+    companion: false,
+    is_input: is_rom,
+    import: |tk, p, _, ui| import(tk, p, ui),
+    build: |tk, mods, release, ui| {
+        if !mods.is_empty() {
+            return Err("mods are not supported for Supervision cartridges yet".into());
+        }
+        build(tk, release, ui)
+    },
+    run: |tk, args, ui| run(tk, args, ui),
+    check_original: Some(|tk| check_original(tk)),
+    wasi: None,
+    root_module: None,
+    rom_patches: None,
+    runtime_settings: None,
+    learned_file: None,
+    rom_len: None,
+    system_data: None,
+    program_check: None,
+};
+
+/// The image's file name in the import directory.
+const ROM_FILE: &str = "rom.bin";
+
+/// The runtime directories the program compiles, below the runtime root.
+const LAYERS: [&str; 4] = [
+    "core",
+    "cpus/mos6502",
+    "guests/supervision",
+    "guests/supervision/run",
+];
+
+const SV_LAYERS: Layers = Layers {
+    dirs: &LAYERS,
+    lifted_inc: &["core/include", "cpus/mos6502/include"],
+    rt_inc: &[
+        "core/include",
+        "core",
+        "cpus/mos6502/include",
+        "cpus/mos6502",
+        "guests/supervision",
+        "guests/supervision/run",
+    ],
+    lifted_opt: "-O1",
+    cache: "supervision-runtime",
+    ..Layers::BASE
+};
+
+/// The extension of the cartridge images the import takes on its own.
+const EXTENSION: &str = "sv";
+
+/// Whether `path` is a Supervision cartridge image: a `.sv` file whose size
+/// the format takes.
+#[must_use]
+pub fn is_rom(path: &Path) -> bool {
+    let named = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION));
+    named
+        && std::fs::metadata(path).is_ok_and(|m| m.len() <= 0x80000)
+        && std::fs::read(path).is_ok_and(|rom| Cartridge::parse(&rom).is_ok())
+}
+
+fn quote(s: &str) -> String {
+    toml::Value::String(s.into()).to_string()
+}
+
+/// `relift import` of the image at `path` into the project in the working
+/// directory.
+///
+/// # Errors
+///
+/// The image cannot be read or has no Supervision size, or the import
+/// directory or `relift.toml` cannot be written.
+pub fn import(tk: &mut dyn Toolkit, path: &Path, ui: &mut Ui) -> Result<(), BoxError> {
+    let rom = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let cart = Cartridge::parse(&rom).map_err(|e| format!("{}: {e}", path.display()))?;
+    let out = tk.import_dir(Path::new("."))?;
+    std::fs::create_dir_all(&out)?;
+    relift_cache::write_if_changed(&out.join(ROM_FILE), &rom)?;
+    let source = relift_stage::canonical(path)?;
+    let sha = relift_stage::hex(&relift_stage::sha256(&rom));
+    let title = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("game")
+        .to_string();
+    let text = format!(
+        "# The project file, written by relift import.\n\n[game]\nguest = \"supervision\"\ntitle = {}\nimport_dir = {}\nrom = {}\nrom_sha256 = \"{sha}\"\n",
+        quote(&title),
+        quote(&out.display().to_string()),
+        quote(&source.display().to_string()),
+    );
+    let wrote = tk.write_stub(Path::new("relift.toml"), &text)?;
+    ui.summary(&Line::new().paint(Paint::Green, "imported").text(format!(
+        " {title} ({} bytes, {} banks), into {}{}, {}",
+        rom.len(),
+        cart.banks,
+        out.display(),
+        if wrote { "; wrote relift.toml" } else { "" },
+        duration(ui.elapsed())
+    )));
+    Ok(())
+}
+
+struct Project {
+    rom: Vec<u8>,
+    banks: usize,
+    title: String,
+}
+
+fn check_original(tk: &mut dyn Toolkit) -> Result<(), BoxError> {
+    project(tk).map(drop)
+}
+
+fn project(tk: &dyn Toolkit) -> Result<Project, BoxError> {
+    let t = tk.manifest()?;
+    let g = t.get("game").ok_or("relift.toml has no [game]")?;
+    let input = tk.cartridge(g, ROM_FILE, None)?;
+    tk.verify(&input, &input.bytes)?;
+    let rom = input.bytes;
+    let cart = Cartridge::parse(&rom).map_err(|e| format!("game.rom: {e}"))?;
+    Ok(Project {
+        rom,
+        banks: cart.banks,
+        title: g
+            .get("title")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
+    })
+}
+
+/// `relift build` of the project in the working directory, for this host
+/// or the toolkit's cross target; a `release` build for this host takes
+/// the release compiler.
+///
+/// # Errors
+///
+/// No import, a target whose tools are missing, or a failed compile or
+/// link.
+pub fn build(tk: &mut dyn Toolkit, release: bool, ui: &mut Ui) -> Result<Built, BoxError> {
+    let p = project(tk)?;
+    let (name, host_out) = tk.project_out()?;
+    tk.prepare_cross(&name, 0)?;
+    let out = match tk.cross_name() {
+        Some(c) => host_out.with_file_name(c),
+        None => host_out,
+    };
+    let cdir = out.join("c");
+    std::fs::create_dir_all(&cdir)?;
+    ui.title(&format!(
+        "relift build: {name} ({}, {} bytes, {} banks, {})",
+        p.title,
+        p.rom.len(),
+        p.banks,
+        tk.cross_name().map_or_else(
+            || format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+            str::to_string
+        )
+    ));
+    let row = ui.row("code");
+    ui.begin(row, "lift");
+    let img = Image::new(&p.rom);
+    let report = relift_supervision_analyze::analyze(&img, &[], Config::default());
+    let lifted = program::lift(&report.code, relift_stage::sha256(&p.rom));
+    let mut files = Vec::new();
+    for u in std::iter::once(&lifted.entries).chain(&lifted.code) {
+        let udir = cdir.join(&u.dir);
+        std::fs::create_dir_all(&udir)?;
+        for f in &u.output.files {
+            let path = udir.join(&f.name);
+            relift_cache::write_if_changed(&path, f.text.as_bytes())?;
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
+        }
+        relift_cache::write_if_changed(
+            &udir.join(relift_emit::PRELUDE_NAME),
+            relift_emit::PRELUDE.as_bytes(),
+        )?;
+    }
+    let mut list = String::new();
+    for u in &lifted.unlifted {
+        list.push_str(&format!(
+            "{:02x}:{:04x}  {}\n",
+            u.at.src, u.at.addr, u.failure.message
+        ));
+    }
+    relift_cache::write_if_changed(&out.join("unlifted.txt"), list.as_bytes())?;
+    let mut misses = String::new();
+    if report.truncated {
+        misses.push_str("discovery stopped at its step budget\n");
+    }
+    for (a, kinds) in &report.unresolved {
+        misses.push_str(&format!("{:02x}:{:04x}  {kinds:?}\n", a.src, a.addr));
+    }
+    relift_cache::write_if_changed(&out.join("unresolved.txt"), misses.as_bytes())?;
+    ui.done(
+        row,
+        Line::new().text(format!(
+            "{}, {} banks, {} targets in every bank, {} not lifted, {} unresolved",
+            noun(report.code.len() as u64, "instruction"),
+            report.banks.len(),
+            report.all_banks.len(),
+            lifted.unlifted.len(),
+            report.unresolved.len()
+        )),
+    );
+    let desc = program::Program {
+        title: &p.title,
+        entry: tk.entry(),
+    };
+    relift_cache::write_if_changed(&cdir.join("rom.bin"), &p.rom)?;
+    let mut prog = Vec::new();
+    for (n, text) in [
+        ("rom.c", program::rom_c(&p.rom)),
+        ("program.c", program::program_c(&desc, &lifted)),
+    ] {
+        let path = cdir.join(n);
+        relift_cache::write_if_changed(&path, text.as_bytes())?;
+        prog.push(path);
+    }
+    let game_settings = tk.game_settings()?;
+    let mut doc = tk.document(
+        &p.title,
+        "supervision",
+        game_settings.clone(),
+        &relift_input::PortSet::default(),
+    );
+    let defaults = tk.take_defaults(&mut doc.settings.runtime)?;
+    tk.stamp(&mut doc)?;
+    prog.push(tk.write_info(&cdir, &doc)?);
+    let label = doc.identity.title(&[]).unwrap_or(&p.title).to_string();
+    prog.extend(tk.winres(&cdir, &label, doc.identity.icon.as_ref())?);
+    let settings_c = cdir.join("game_settings.c");
+    relift_cache::write_if_changed(
+        &settings_c,
+        tk.settings_c(&game_settings, &defaults).as_bytes(),
+    )?;
+    prog.push(settings_c);
+    let screenfx_llvm = tk.compile((&out, &cdir), (&files, &prog), &SV_LAYERS, release, ui)?;
+    let exe = out.join(tk.program());
+    ui.summary(&Line::new().paint(Paint::Green, "built").text(format!(
+        " {} instructions, {} not lifted, {} transfers unresolved, {} in all",
+        report.code.len(),
+        lifted.unlifted.len(),
+        report.unresolved.len(),
+        duration(ui.elapsed())
+    )));
+    ui.summary(&Line::new().text(format!("  output: {}", exe.display())));
+    Ok(Built {
+        exe,
+        source: PathBuf::new(),
+        title: label,
+        screenfx_llvm,
+    })
+}
+
+/// `relift run`: builds, then runs the program with `args`. Returns the
+/// exit code.
+///
+/// # Errors
+///
+/// As [`build`], or the program cannot start.
+pub fn run(tk: &mut dyn Toolkit, args: &[String], ui: &mut Ui) -> Result<i32, BoxError> {
+    let built = build(tk, false, ui)?;
+    let status = relift_proc::command(&built.exe).args(args).status()?;
+    Ok(status.code().unwrap_or(128))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn an_sv_file_of_a_cartridge_size_is_an_input() {
+        let dir = std::env::temp_dir().join(format!("relift-sv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let good = dir.join("a.sv");
+        relift_cache::write_if_changed(&good, &[0u8; 0x8000]).unwrap();
+        let bad = dir.join("b.sv");
+        relift_cache::write_if_changed(&bad, &[0u8; 0x4100]).unwrap();
+        let other = dir.join("c.bin");
+        relift_cache::write_if_changed(&other, &[0u8; 0x8000]).unwrap();
+        assert!(super::is_rom(&good));
+        assert!(!super::is_rom(&bad));
+        assert!(!super::is_rom(&other));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
