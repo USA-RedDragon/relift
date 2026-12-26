@@ -5,11 +5,15 @@
 #define RELIFT_ORBIS_DRAW_H
 
 #include "pm4.h"
+#include "orbis.h"
+
+bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d);
 
 typedef struct rl_orbis_draw_programs {
     const uint32_t *vertex, *pixel;
     size_t vertex_bytes, pixel_bytes;
     const struct rlvk_dev *device;
+    const uint32_t (*abi)[36];
 } rl_orbis_draw_programs;
 
 bool rl_orbis_draw_require(void);

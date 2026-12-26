@@ -18,6 +18,7 @@
 #include "orbis_int.h"
 #include "equeue.h"
 #include "compute.h"
+#include "draw.h"
 #include <relift/finish.h>
 #include <relift/window.h>
 #include "hle_handlers.h"
@@ -104,6 +105,12 @@ static bool agc_dispatch(void *user, const rl_orbis_pm4 *p, const rl_orbis_pm4_d
     return rl_orbis_compute_dispatch(&bound_kernel, p, d);
 }
 
+static bool agc_draw(void *user, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    (void)user;
+    return rl_orbis_draw_catalog(g_agc, p, k, d);
+}
+
 /** @brief Single DCB, observed zero control byte only. The local caller adjusts
  * the address by bytes and the count by rounded-up dwords. Mihawk's MIT
  * PS5_Mesa 25771336, radv_ps5_platform.c:radv_ps5_submit, independently
@@ -127,7 +134,7 @@ uint64_t h_sceAgcDriverSubmitDcb(rl_orbis_call *k)
     pthread_mutex_lock(&g_submit);
     if (!g_agc)
         rl_orbis_stop("orbis-agc", "submission outside a gfx10 program");
-    rl_orbis_pm4_callbacks cb = { .dispatch = agc_dispatch };
+    rl_orbis_pm4_callbacks cb = { .dispatch = agc_dispatch, .draw = agc_draw };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     if (!p)
         rl_orbis_stop("orbis-agc", "cannot allocate command processor");
@@ -357,7 +364,7 @@ static uint64_t push_string(uint64_t *top, const char *s)
 
 static int start(const rl_orbis_program *p)
 {
-    if (p->gfx10 && !rl_orbis_compute_require())
+    if (p->gfx10 && (!rl_orbis_compute_require() || !rl_orbis_draw_require()))
         return 64 + 9;
     if (rl_orbis_init(p->app0) != 0)
         return 64 + 1;

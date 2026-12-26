@@ -504,7 +504,7 @@ static const uint32_t fullscreen[] = {
     CHECK(rl_orbis_draw_require());
     if (!T_NEED_VK(rl_vkdev_probe()))
         return;
-    rl_orbis_draw_programs programs = { fullscreen, position, sizeof fullscreen, sizeof position, rl_vkdev() };
+    rl_orbis_draw_programs programs = { fullscreen, position, sizeof fullscreen, sizeof position, rl_vkdev(), NULL };
     rl_orbis_pm4_callbacks cb = { .user = &programs, .draw = rl_orbis_draw_execute };
     rl_orbis_pm4 *p = rl_orbis_pm4_new(&rl_orbis_pm4_gfx10, cb);
     CHECK(p != NULL);

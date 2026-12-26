@@ -351,6 +351,16 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
     c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
     CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
     bool done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678 && rl_ld32(mem, OUTPUT) == 0x76543210;
+    if (rl_ld32(mem, DATA + 0x4C)) {
+        done = c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+        for (unsigned y = 0; y < 16; y++) {
+            for (unsigned x = 0; x < 64; x++) {
+                uint32_t value = rl_ld32(mem, DATA + 0x1000 + y * 256 + x * 4);
+                if (value != (x < 16 ? 0xFFFF00FFu : 0))
+                    done = false;
+            }
+        }
+    }
     c->r[RL_X64_RDI] = done ? 33 : 34;
     CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -902,6 +912,72 @@ TEST(orbis_gfx10_submit_dcb_import)
         (void)T_NEED_VK(rc == 35 ? 0 : -1);
         return;
     }
+    CHECK_EQ(rc, 33);
+}
+
+/** @brief Synthetic stages and SPIR-V from cargo run -p relift-gpu-amdgpu --example orbis_graphics. */
+TEST(orbis_gfx10_submit_graphics)
+{
+#include "graphics_spv.inc"
+    static const uint32_t vs[] = {
+        0x36020081, 0x2c040081, 0x4c020280, 0x4c040480, 0x360202ff, 0xffc00000, 0x360404ff, 0xffc00000,
+        0x3a0202f3, 0x3a0404f3, 0x7e060280, 0x7e0802f2, 0xf80008cf, 0x04030201, 0xbf810000,
+    };
+    static const uint32_t ps[] = { 0x7e000200, 0x7e020201, 0x7e040202, 0x7e060203, 0xf800180f, 0x03020100, 0xbf810000 };
+    static const rl_orbis_graphics catalog[] = {
+        { vs, Vertex, sizeof vs, sizeof Vertex, 3, 0, 0x8F0000, 0, 0, 32, SHADER },
+        { ps, Pixel, sizeof ps, sizeof Pixel, 1, 4, 0x8F0000, 0, 9, 32, SHADER + 0x200 },
+    };
+    static const uint32_t commands[] = {
+        0xC0002F00, 1, 0xC0017A00, 0x10000242, 4,
+        0xC0047600, 0x48, SHADER >> 8, 0, 0x8F0000, 0,
+        0xC0047600, 8, (SHADER + 0x200) >> 8, 0, 0x8F0000, 8,
+        0xC0047600, 0x0C, 0x3F800000, 0, 0x3F800000, 0x3F800000,
+        0xC0016900, 0x2D5, 1u << 23, 0xC0016900, 0x1B6, 1u << 15, 0xC0016900, 0x1C5, 9,
+        0xC0036900, 0x204, 1u << 19, 0, 0x43F,
+        0xC0066900, 0x10F, 0x41000000, 0x41000000, 0x41000000, 0x41000000, 0x3F800000, 0,
+        0xC0026900, 0x0C, 0, 0x00100010, 0xC0026900, 0x81, 0x80000000, 0x00100010,
+        0xC0026900, 0x90, 0x80000000, 0x00100010, 0xC0016900, 0x202, 0xCC0010,
+        0xC0026900, 0x8E, 15, 15, 0xC0016900, 0x318, (DATA + 0x1000) >> 8,
+        0xC0016900, 0x31C, 10 << 2, 0xC0016900, 0x3B0, (15 << 14) | 15,
+        0xC0016900, 0x3B8, 1 << 24, 0xC0012D00, 3, 2,
+        0xC0064900, 0x514, 1u << 29, FENCE, 0, 0x12345678, 0, 0,
+    };
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    uint64_t nid;
+    CHECK(rl_orbis_nid_parse("UglJIZjGssM", &nid));
+    rl_orbis_import imports[] = { { SLOT_MISSING, nid, "libSceAgcDriver", "libSceAgcDriver" },
+                                  { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" } };
+    rl_orbis_program p = make_program(segs, imports, 2, NULL, 0);
+    p.entry = CODE + 0x500;
+    p.gfx10 = true;
+    p.graphics = catalog;
+    p.graphics_count = 2;
+    T_SCOPED_DIR(dir);
+    CHECK(t_scoped_dir_make(&dir, "orbisXXXXXX"));
+    run_args a = { &p, dir.path };
+    char out[4096];
+    const uint64_t addr = WORDS, record = DCB;
+    const uint32_t count = sizeof commands / 4;
+    memcpy(g_data + 0x40, &record, 8);
+    memcpy(g_data + (DCB - DATA), &addr, 8);
+    memcpy(g_data + (DCB - DATA) + 8, &count, 4);
+    memcpy(g_data + (WORDS - DATA), commands, sizeof commands);
+    memcpy(g_data + (SHADER - DATA), vs, sizeof vs);
+    memcpy(g_data + (SHADER - DATA) + 0x200, ps, sizeof ps);
+    g_data[0x4C] = 1;
+    g_data[SHADER - DATA] ^= 1;
+    CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "no AOT code match: vertex"));
+    g_data[SHADER - DATA] ^= 1;
+    g_data[0x48] = 1;
+    int rc = in_child(run_it, &a, out, sizeof out);
+    if (rc == 35 || rc == 36) {
+        (void)T_NEED_VK(rc == 35 ? 0 : -1);
+        return;
+    }
+    if (rc != 33)
+        fprintf(stderr, "%s", out);
     CHECK_EQ(rc, 33);
 }
 

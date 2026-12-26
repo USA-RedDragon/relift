@@ -4,6 +4,7 @@
  * memory pointer or device resource survives a completed submission.
  */
 #include "draw.h"
+#include "graphics.h"
 #include "surface_gfx10.h"
 #include "vkdev.h"
 #include "vkg_types.h"
@@ -34,15 +35,23 @@ typedef struct draw_job {
     VkPipeline pipeline;
     VkCommandPool pool;
     rlvk_handle fence;
-    rlvk_buf staging, indices;
+    rlvk_buf staging, indices, storage[3];
+    rlvk_handle sets[2], descriptors, bindings[2];
     uint8_t *before, *after;
 } draw_job;
+
+static bool writable_stages;
 
 static bool draw_features(void *user, rl_vkdev_build *b)
 {
     (void)user;
     size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
     b->want[full] = b->have[full];
+    size_t vs = offsetof(VkPhysicalDeviceFeatures, vertexPipelineStoresAndAtomics) / sizeof(uint32_t);
+    size_t ps = offsetof(VkPhysicalDeviceFeatures, fragmentStoresAndAtomics) / sizeof(uint32_t);
+    writable_stages = b->have[vs] && b->have[ps];
+    if (writable_stages)
+        b->want[vs] = b->want[ps] = 1;
     return true;
 }
 
@@ -74,6 +83,13 @@ static void destroy(rlvk_retired *entry)
     for (unsigned i = 0; i < 2; i++)
         if (j->shader[i])
             v->vkDestroyShaderModule(dev, (rlvk_handle)j->shader[i], NULL);
+    if (j->descriptors)
+        v->vkDestroyDescriptorPool(dev, j->descriptors, NULL);
+    for (unsigned i = 0; i < 2; i++)
+        if (j->bindings[i])
+            v->vkDestroyDescriptorSetLayout(dev, j->bindings[i], NULL);
+    for (unsigned i = 0; i < 3; i++)
+        rl_vkdev_buf_free(v, &j->storage[i]);
     if (j->frame)
         j->DestroyFramebuffer(j->device, j->frame, NULL);
     if (j->pass)
@@ -128,6 +144,56 @@ static bool target(draw_job *j, const rl_orbis_color *c)
     return !rl_vkdev_result(j->CreateFramebuffer(j->device, &frame, NULL, &j->frame));
 }
 
+/** @brief The bitwise stages declare binding one but never access guest memory. */
+static bool bind_stages(draw_job *j, const uint32_t abi[2][36])
+{
+    const rlvk_dev *v = j->v;
+    rlvk_handle dev = v->device;
+    const uint32_t empty = 0;
+    for (unsigned i = 0; i < 3; i++) {
+        size_t n = i == 2 ? sizeof empty : sizeof abi[i];
+        rlvk_buf *b = &j->storage[i];
+        if (!rl_vkdev_buf_make(v, b, n, RLVK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true, true))
+            return false;
+        memcpy(b->map, i == 2 ? &empty : abi[i], n);
+        if (!b->coherent) {
+            rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = b->memory, .size = UINT64_MAX };
+            if (rl_vkdev_result(v->vkFlushMappedMemoryRanges(dev, 1, &range)))
+                return false;
+        }
+    }
+    for (unsigned i = 0; i < 2; i++) {
+        rlvk_descriptor_set_layout_binding binds[2];
+        for (unsigned b = 0; b < 2; b++)
+            binds[b] = (rlvk_descriptor_set_layout_binding){ .binding = b, .descriptorCount = 1,
+                .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                .stageFlags = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT };
+        rlvk_descriptor_set_layout_create_info sl = { .sType = RLVK_ST_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+            .bindingCount = 2, .pBindings = binds };
+        if (rl_vkdev_result(v->vkCreateDescriptorSetLayout(dev, &sl, NULL, &j->bindings[i])))
+            return false;
+    }
+    rlvk_descriptor_pool_size ps = { .type = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 4 };
+    rlvk_descriptor_pool_create_info dp = { .sType = RLVK_ST_DESCRIPTOR_POOL_CREATE_INFO,
+        .maxSets = 2, .poolSizeCount = 1, .pPoolSizes = &ps };
+    if (rl_vkdev_result(v->vkCreateDescriptorPool(dev, &dp, NULL, &j->descriptors)))
+        return false;
+    rlvk_descriptor_set_allocate_info da = { .sType = RLVK_ST_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = j->descriptors, .descriptorSetCount = 2, .pSetLayouts = j->bindings };
+    if (rl_vkdev_result(v->vkAllocateDescriptorSets(dev, &da, j->sets)))
+        return false;
+    for (unsigned i = 0; i < 2; i++) {
+        for (unsigned b = 0; b < 2; b++) {
+            const rlvk_buf *buf = &j->storage[b ? 2 : i];
+            rlvk_descriptor_buffer_info info = { .buffer = buf->buffer, .range = buf->size };
+            rlvk_write_descriptor_set w = { .sType = RLVK_ST_WRITE_DESCRIPTOR_SET, .dstSet = j->sets[i],
+                .dstBinding = b, .descriptorType = RLVK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1, .pBufferInfo = &info };
+            v->vkUpdateDescriptorSets(dev, 1, &w, 0, NULL);
+        }
+    }
+    return true;
+}
+
 static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs)
 {
     VkPipelineShaderStageCreateInfo stages[2];
@@ -140,7 +206,11 @@ static bool pipeline(draw_job *j, const rl_orbis_pm4_draw *d, const rl_orbis_dra
         stages[i] = (VkPipelineShaderStageCreateInfo){ .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
             .stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT, .module = j->shader[i], .pName = "main" };
     }
-    VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO };
+    if (programs->abi && !bind_stages(j, programs->abi))
+        return false;
+    VkDescriptorSetLayout layouts[2] = { (VkDescriptorSetLayout)j->bindings[0], (VkDescriptorSetLayout)j->bindings[1] };
+    VkPipelineLayoutCreateInfo layout = { .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = programs->abi ? 2 : 0, .pSetLayouts = layouts };
     if (rl_vkdev_result(j->CreatePipelineLayout(j->device, &layout, NULL, &j->layout)))
         return false;
     const rl_orbis_raster *r = &d->raster;
@@ -198,6 +268,8 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         .renderArea = { { 0, 0 }, { a->width, a->height } } };
     j->CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, j->pipeline);
+    if (j->descriptors)
+        j->v->vkCmdBindDescriptorSets((uintptr_t)cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, (rlvk_handle)j->layout, 0, 2, j->sets, 0, NULL);
     if (d->index_stride) {
         j->CmdBindIndexBuffer(cmd, (VkBuffer)j->indices.buffer, 0, d->index_stride == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
         j->CmdDrawIndexed(cmd, d->count, d->instances, 0, 0, 0);
@@ -208,9 +280,10 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
     transition(j, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
     j->CmdCopyImageToBuffer(cmd, j->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, (VkBuffer)j->staging.buffer, 1, &region);
-    VkMemoryBarrier host = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+    VkMemoryBarrier host = { .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
         .dstAccessMask = VK_ACCESS_HOST_READ_BIT };
-    j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
+    j->CmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     return !rl_vkdev_result(j->EndCommandBuffer(cmd));
 }
 
@@ -308,6 +381,29 @@ static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, 
            !rl_vkdev_result(v->vkCreateFence(v->device, &fi, NULL, &j->fence));
 }
 
+bool rl_orbis_draw_catalog(const rl_orbis_program *program, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
+{
+    rl_orbis_graphics_pair pair;
+    const char *error = rl_orbis_graphics_select(program, p, &pair);
+    if (error)
+        return rl_orbis_pm4_fail(p, k, "%s", error);
+    if (pair.vertex->stage != 3)
+        return rl_orbis_pm4_fail(p, k, "unsupported NGG launch ABI");
+    if (pair.pixel->color_format != 9 || rl_orbis_pm4_reg(p, 0xA08F) != 15)
+        return rl_orbis_pm4_fail(p, k, "unsupported SPI_SHADER_COL_FORMAT or CB_SHADER_MASK");
+    if (pair.pixel->ps_input_addr)
+        return rl_orbis_pm4_fail(p, k, "unsupported pixel input ABI");
+    uint32_t abi[2][36] = { 0 };
+    for (unsigned i = 0; i < pair.vertex->user_sgprs; i++)
+        abi[0][i] = rl_orbis_pm4_reg(p, 0x2C4C + i);
+    for (unsigned i = 0; i < pair.pixel->user_sgprs; i++)
+        abi[1][i] = rl_orbis_pm4_reg(p, 0x2C0C + i);
+    rl_orbis_draw_programs modules = { pair.vertex->spv, pair.pixel->spv, pair.vertex->spv_bytes, pair.pixel->spv_bytes, rl_vkdev(), abi };
+    if (!writable_stages)
+        return rl_orbis_pm4_fail(p, k, "graphics ABI requires Vulkan vertex and fragment stores");
+    return rl_orbis_draw_execute(&modules, p, k, d);
+}
+
 bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d)
 {
     const rl_orbis_raster *r = &d->raster;
@@ -367,6 +463,18 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
                 return rl_orbis_pm4_fail(p, k, "Vulkan vkWaitForFences failed");
             }
             reason = "Vulkan draw readback failed";
+            for (unsigned i = 0; j->descriptors && i < 2; i++) {
+                if (rl_vkdev_read_begin(v, &j->storage[i])) {
+                    destroy(&j->retired);
+                    return rl_orbis_pm4_fail(p, k, "graphics ABI readback failed");
+                }
+                uint32_t fault = ((const uint32_t *)j->storage[i].map)[33];
+                rl_vkdev_read_end();
+                if (fault) {
+                    destroy(&j->retired);
+                    return rl_orbis_pm4_fail(p, k, "%s shader fault %#x", i ? "pixel" : "vertex", fault);
+                }
+            }
             if (!rl_vkdev_read_begin(v, &j->staging)) {
                 memcpy(j->after, j->staging.map, bytes);
                 rl_vkdev_read_end();
