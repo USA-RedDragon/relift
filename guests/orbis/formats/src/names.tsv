@@ -4569,6 +4569,14 @@ scePthreadSetaffinity	relift
 scePthreadSetprio	relift
 scePthreadYield	relift
 sceRandomGetRandomNumber	orbdata
+sceRtcFormatRFC3339	relift
+sceRtcGetCurrentClock	relift
+sceRtcGetCurrentClockLocalTime	relift
+sceRtcGetCurrentTick	relift
+sceRtcGetTick	relift
+sceRtcGetTime_t	relift
+sceRtcSetTick	relift
+sceRtcSetTime_t	relift
 sceSystemServiceGetStatus	relift
 sceSystemServiceReceiveEvent	relift
 sceUserServiceGetAccessibilityChatTranscription	relift

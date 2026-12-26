@@ -117,6 +117,14 @@ sceNetCtlGetState
 sceNetCtlRegisterCallback
 sceNetCtlUnregisterCallback
 sceNpGetAccountIdA
+sceRtcFormatRFC3339
+sceRtcGetCurrentClock
+sceRtcGetCurrentClockLocalTime
+sceRtcGetCurrentTick
+sceRtcGetTick
+sceRtcGetTime_t
+sceRtcSetTick
+sceRtcSetTime_t
 sceSystemServiceGetStatus
 sceSystemServiceReceiveEvent
 sceKernelCreateEqueue

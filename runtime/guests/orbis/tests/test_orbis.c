@@ -58,6 +58,9 @@ static const char *const g_imports[] = {
     "sceUserServiceGetAccessibilityChatTranscription", "sceUserServiceGetAccessibilityPressAndHoldDelay",
     "sceUserServiceGetAccessibilityTriggerEffect", "sceUserServiceGetAccessibilityVibration",
     "sceUserServiceGetAccessibilityZoomEnabled", "sceUserServiceGetUserName",
+    "sceRtcFormatRFC3339", "sceRtcGetCurrentClock", "sceRtcGetCurrentClockLocalTime",
+    "sceRtcGetCurrentTick", "sceRtcGetTick", "sceRtcGetTime_t",
+    "sceRtcSetTick", "sceRtcSetTime_t",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
@@ -395,6 +398,134 @@ TEST(orbis_system_service_empty_queue_preserves_the_output)
     CHECK_EQ(rl_orbis_ld64(DATA), guard);
     k.a[0] = 0;
     CHECK_EQ(h->fn(&k), 0x80a10004u);
+}
+
+TEST(orbis_rtc_date_to_ticks)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcGetTick"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t dt[] = { 0xea, 7, 10, 0, 12, 0, 12, 0, 34, 0, 56, 0, 0x14, 0x0a, 0x0c, 0 };
+    CHECK(rl_orbis_write(DATA, dt, sizeof dt));
+    rl_orbis_call k = { .a = { DATA, DATA + 32 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 32), UINT64_C(0xe31da2ec20a614));
+    dt[2] = 13;
+    CHECK(rl_orbis_write(DATA, dt, sizeof dt));
+    CHECK_EQ(h->fn(&k), 0x80b50009u);
+    CHECK_EQ(rl_orbis_ld64(DATA + 32), UINT64_C(0xe31da2ec20a614));
+    k.a[0] = 0;
+    CHECK_EQ(h->fn(&k), 0x80b50002u);
+}
+
+TEST(orbis_rtc_ticks_to_date)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcSetTick"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    uint8_t dt[18];
+    memset(dt, 0xa5, sizeof dt);
+    CHECK(rl_orbis_write(DATA, dt, sizeof dt));
+    const uint64_t tick = UINT64_C(0xe31da2ec20a614);
+    CHECK(rl_orbis_write(DATA + 32, &tick, sizeof tick));
+    rl_orbis_call k = { .a = { DATA + 1, DATA + 32 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK(rl_orbis_read(DATA, dt, sizeof dt));
+    const uint8_t expected[] = { 0xa5, 0xea, 7, 10, 0, 12, 0, 12, 0, 34, 0, 56, 0, 0x14, 0x0a, 0x0c, 0, 0xa5 };
+    CHECK_EQ(memcmp(dt, expected, sizeof dt), 0);
+    k.a[1] = 0;
+    CHECK_EQ(h->fn(&k), 0x80b50002u);
+}
+
+TEST(orbis_rtc_current_clock_uses_the_explicit_offset)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcGetCurrentClock"));
+    const rl_orbis_hle *convert = rl_orbis_hle_find(table_nid("sceRtcGetTick"));
+    CHECK(h != NULL && convert != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t epoch = UINT64_C(62135596800000000);
+    const uint64_t before = epoch + ((uint64_t)time(NULL) + 3600) * UINT64_C(1000000);
+    rl_orbis_call k = { .a = { DATA, 60 } };
+    CHECK_EQ(h->fn(&k), 0);
+    k.a[1] = DATA + 32;
+    CHECK_EQ(convert->fn(&k), 0);
+    const uint64_t after = epoch + ((uint64_t)time(NULL) + 3601) * UINT64_C(1000000);
+    CHECK(rl_orbis_ld64(DATA + 32) >= before && rl_orbis_ld64(DATA + 32) < after);
+}
+
+TEST(orbis_rtc_current_local_clock_uses_the_host_timezone)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcGetCurrentClockLocalTime"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const time_t before = time(NULL);
+    rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(h->fn(&k), 0);
+    const time_t after = time(NULL);
+    const struct tm earliest = *localtime(&before);
+    const struct tm latest = *localtime(&after);
+    uint16_t fields[6];
+    CHECK(rl_orbis_read(DATA, fields, sizeof fields));
+    const uint16_t first[] = { earliest.tm_year + 1900, earliest.tm_mon + 1,
+        earliest.tm_mday, earliest.tm_hour, earliest.tm_min, earliest.tm_sec };
+    const uint16_t last[] = { latest.tm_year + 1900, latest.tm_mon + 1,
+        latest.tm_mday, latest.tm_hour, latest.tm_min, latest.tm_sec };
+    CHECK(memcmp(fields, first, sizeof fields) == 0 || memcmp(fields, last, sizeof fields) == 0);
+}
+
+TEST(orbis_rtc_get_time_t_writes_unix_seconds)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcGetTime_t"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint16_t date[] = { 1970, 1, 2, 0, 0, 1, 123, 0 };
+    CHECK(rl_orbis_write(DATA, date, sizeof date));
+    rl_orbis_call k = { .a = { DATA, DATA + 32 } };
+    CHECK_EQ(h->fn(&k), 0);
+    CHECK_EQ(rl_orbis_ld64(DATA + 32), UINT64_C(86401));
+    const uint16_t pre_epoch[] = { 1969, 12, 31, 23, 59, 59, 0, 0 };
+    CHECK(rl_orbis_write(DATA, pre_epoch, sizeof pre_epoch));
+    CHECK_EQ(h->fn(&k), 0x80b50008u);
+    CHECK_EQ(rl_orbis_ld64(DATA + 32), 0);
+}
+
+TEST(orbis_rtc_set_time_t_rejects_negative_seconds_without_writing)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcSetTime_t"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t sentinel[] = { UINT64_C(0xcccccccccccccccc), UINT64_C(0xcccccccccccccccc) };
+    CHECK(rl_orbis_write(DATA, sentinel, sizeof sentinel));
+    rl_orbis_call k = { .a = { DATA, UINT64_MAX } };
+    CHECK_EQ(h->fn(&k), 0x80b50003u);
+    CHECK_EQ(rl_orbis_ld64(DATA), sentinel[0]);
+    CHECK_EQ(rl_orbis_ld64(DATA + 8), sentinel[1]);
+}
+
+TEST(orbis_rtc_formats_rfc3339_with_hundredths_and_offset)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceRtcFormatRFC3339"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t tick = UINT64_C(0xe31da2ec20a614);
+    CHECK(rl_orbis_write(DATA + 64, &tick, sizeof tick));
+    rl_orbis_call k = { .a = { DATA, DATA + 64, 540 } };
+    CHECK_EQ(h->fn(&k), 0);
+    const char expected[] = "2026-10-12T21:34:56.78+09:00";
+    char out[sizeof expected];
+    CHECK(rl_orbis_read(DATA, out, sizeof out));
+    CHECK_EQ(memcmp(out, expected, sizeof out), 0);
+    k.a[2] = 1440;
+    CHECK_EQ(h->fn(&k), 0x80b50003u);
+    CHECK(rl_orbis_read(DATA, out, sizeof out));
+    CHECK_EQ(memcmp(out, expected, sizeof out), 0);
 }
 
 TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)
