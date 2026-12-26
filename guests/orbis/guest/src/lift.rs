@@ -290,7 +290,7 @@ impl Discovered {
                 entry: o.entry,
                 name: host_name(o.entry),
                 guest_name: o.name.clone(),
-                span: 0,
+                span: o.span(),
                 pads: o.pads.clone(),
             })
             .collect();

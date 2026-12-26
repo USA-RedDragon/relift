@@ -177,6 +177,25 @@ fn prelude_shards_and_unit_are_streamed_in_order() {
     }
 }
 
+#[test]
+fn function_maps_cover_the_code_after_the_entry() {
+    for ps5 in [false, true] {
+        let p = Program::parse(&synth::build(&Spec {
+            code: vec![0x90, 0xc3],
+            ps5_tags: ps5,
+            ..Spec::default()
+        }))
+        .unwrap();
+        let l = lift(&p);
+        let expected = format!(
+            "{{ UINT64_C({:#x}), UINT64_C({:#x}), 2u,",
+            p.entry(),
+            p.entry()
+        );
+        assert!(c_of(&l).contains(&expected), "{}", c_of(&l));
+    }
+}
+
 fn c_of(l: &relift_orbis::Lifted) -> String {
     l.output.files.iter().map(|f| f.text.as_str()).collect()
 }
