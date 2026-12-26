@@ -368,8 +368,118 @@ static uint64_t bt_trap_call(rl_ctx *c, uint8_t *mem, uint32_t nr, uint64_t a0, 
 #endif
 }
 
+/** @brief An event source the drivers keep on the workqueue's kqueue or a workloop, as libdispatch's dispatch_source:
+ * its knote (an EV_DISPATCH read on fd, its udata this record), handler and state. */
+typedef struct bt_src {
+    void (*fn)(void *, int64_t);
+    void *arg;
+    int64_t fd;
+    int64_t wfd;
+    uint64_t wl;
+    bool reads;
+    int cancelled;
+    int running;
+} bt_src;
+
+enum { BT_WLS = 16, BT_WL_ITEMS = 2048 };
+
+/** @brief A workloop as libdispatch keeps one: a queue of items, whether a thread request is out for it, and its id. */
+typedef struct bt_wl {
+    uint64_t id;
+    void (*fn[BT_WL_ITEMS])(void *);
+    void *arg[BT_WL_ITEMS];
+    int head, tail;
+    int lock;
+    int armed;
+} bt_wl;
+
+static bt_wl bt_wls[BT_WLS];
+static int bt_nwls;
+static bt_src bt_srcs[64];
+static int bt_nsrcs;
+static int bt_kq_bad;
+static _Thread_local uint64_t bt_cur_kqid;
+
+static void bt_wl_lock(bt_wl *w)
+{
+    while (__atomic_exchange_n(&w->lock, 1, __ATOMIC_ACQUIRE))
+        ;
+}
+
+static void bt_wl_unlock(bt_wl *w) { __atomic_store_n(&w->lock, 0, __ATOMIC_RELEASE); }
+
+/** @brief Fires workloop w's thread request (NOTE_WL_THREAD_REQUEST at default QoS, overcommit, as libdispatch). */
+static void bt_wl_arm(bt_env *e, bt_wl *w)
+{
+    bt_kev c = bt_wlev(w->id, BT_EV_ADD | BT_EV_ENABLE, (int32_t)0x800008ffu, BT_NOTE_WL_THREAD_REQUEST);
+    c.udata = (uint64_t)(uintptr_t)w;
+    if (bt_kid(e, w->id, &c, 1, NULL, 0, BT_WL | BT_KF_ERROR_EVENTS) != 0)
+        __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+}
+
+/** @brief Runs workloop w's queued items in order, then drops the thread request, taking it again for an item that
+ * came while it was dropping. */
+static void bt_wl_drain(bt_wl *w)
+{
+    for (;;) {
+        bt_wl_lock(w);
+        if (w->head == w->tail) {
+            __atomic_store_n(&w->armed, 0, __ATOMIC_SEQ_CST);
+            bt_wl_unlock(w);
+            return;
+        }
+        int h = w->head++;
+        bt_wl_unlock(w);
+        w->fn[h % BT_WL_ITEMS](w->arg[h % BT_WL_ITEMS]);
+    }
+}
+
+/** @brief A kevent or workloop worker as libdispatch's handlers are: each event's source handler (a thread request
+ * drains its workloop), then WQOPS_THREAD_KEVENT_RETURN or WORKLOOP_RETURN with the EV_ENABLE of every source still
+ * alive, written at the low end of the worker's stack. */
+static uint64_t bt_kevent_worker(rl_ctx *c, uint8_t *mem, const uint64_t got[8])
+{
+    uint32_t flags = (uint32_t)got[4];
+    bool wl = (flags & 0x400000u) != 0;
+    int n = (int)got[5];
+    uint64_t changes = got[2] + 0x1000;
+    int nch = 0;
+    bt_cur_kqid = 0;
+    if (wl)
+        memcpy(&bt_cur_kqid, mac_host(got[3] - 8), 8);
+    for (int i = 0; i < n && i < 16; i++) {
+        bt_kev k;
+        memcpy(&k, mac_host(got[3] + 72 * (uint64_t)i), 72);
+        if (k.flags & BT_EV_ERROR)
+            continue;
+        if (k.filter == -17) {
+            bt_wl *w = (bt_wl *)(uintptr_t)k.udata;
+            if (!wl || w->id != bt_cur_kqid || k.ident != bt_cur_kqid)
+                __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+            bt_wl_drain(w);
+            continue;
+        }
+        bt_src *s = (bt_src *)(uintptr_t)k.udata;
+        if (wl != (s->wl != 0) || (wl && s->wl != bt_cur_kqid))
+            __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&s->running, 1, __ATOMIC_SEQ_CST);
+        if (!__atomic_load_n(&s->cancelled, __ATOMIC_SEQ_CST)) {
+            if (s->reads && bt_pthread_env->sys(3, (uint64_t)s->fd, got[2] + 0x100, 1, 0, 0, 0) != 1)
+                __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+            s->fn(s->arg, k.data);
+            bt_kev en = bt_ev(k.ident, k.filter, BT_EV_ENABLE | BT_EV_UDATA_SPECIFIC, 0, 0, k.udata);
+            en.qos = k.qos;
+            memcpy(mac_host(changes + 72 * (uint64_t)nch), &en, 72);
+            nch++;
+        }
+        __atomic_sub_fetch(&s->running, 1, __ATOMIC_SEQ_CST);
+    }
+    return bt_trap_call(c, mem, 368, wl ? 0x100 : 0x40, nch ? changes : 0, (uint64_t)nch, 0);
+}
+
 /** @brief The registered workqueue start, as libpthread's _pthread_wqthread uses it: logs what it got, ends the thread
- * for the kevent count -1, else runs queued items until none is left and parks with WQOPS_THREAD_RETURN. */
+ * for the kevent count -1, serves the events of a kevent or workloop start, else runs queued items until none is left
+ * and parks with WQOPS_THREAD_RETURN. */
 static uint64_t bt_wq_start(rl_ctx *c, uint8_t *mem)
 {
 #if defined(RL_MAC_X64)
@@ -387,6 +497,8 @@ static uint64_t bt_wq_start(rl_ctx *c, uint8_t *mem)
     bt_my_port = (uint32_t)got[1];
     if ((int64_t)got[5] == -1)
         return bt_trap_call(c, mem, 361, 0, 0, got[1], 0);
+    if (got[4] & 0x80000u)
+        return bt_kevent_worker(c, mem, got);
     for (;;) {
         int h = __atomic_load_n(&bt_wq_head, __ATOMIC_SEQ_CST);
         if (h >= __atomic_load_n(&bt_wq_tail, __ATOMIC_SEQ_CST))
@@ -572,4 +684,164 @@ static int bt_code_register(void)
 #endif
 }
 
+/** @brief The drivers' wq_read: an EV_DISPATCH read knote on the workqueue's kqueue at utility QoS. */
+static int64_t bt_k_wq_read(int64_t fd, void (*fn)(void *, int64_t), void *arg)
+{
+    bt_env *e = bt_pthread_env;
+    if (e->sys(367, 0, 0, 0, 0, 0, 0) != 0 || bt_nsrcs >= 64)
+        return -1;
+    int h = bt_nsrcs++;
+    bt_src *s = &bt_srcs[h];
+    memset(s, 0, sizeof *s);
+    s->fn = fn;
+    s->arg = arg;
+    s->fd = fd;
+    bt_kev c = bt_ev((uint64_t)fd, BT_EVFILT_READ, BT_EV_ADD | BT_EV_ENABLE | BT_EV_DISPATCH | BT_EV_UDATA_SPECIFIC, 0, 0,
+                     (uint64_t)(uintptr_t)s);
+    c.qos = 0x4ff;
+    uint64_t cl = e->mem(72);
+    e->put(cl, &c, 72);
+    const uint64_t a[8] = { 0, cl, 1, 0, 0, 0, 0, 0x22 };
+    return e->sys8(374, a) == 0 ? h : -1;
+}
+
+/** @brief The drivers' src_cancel: deletes the source's knote and waits until its handler no longer runs. */
+static void bt_k_cancel(int64_t h)
+{
+    bt_env *e = bt_pthread_env;
+    bt_src *s = &bt_srcs[h];
+    __atomic_store_n(&s->cancelled, 1, __ATOMIC_SEQ_CST);
+    bt_kev c = bt_ev((uint64_t)s->fd, BT_EVFILT_READ, BT_EV_DELETE | BT_EV_UDATA_SPECIFIC, 0, 0, (uint64_t)(uintptr_t)s);
+    if (s->wl) {
+        bt_kid(e, s->wl, &c, 1, NULL, 0, BT_WL);
+    } else {
+        uint64_t cl = e->mem(72);
+        e->put(cl, &c, 72);
+        const uint64_t a[8] = { 0, cl, 1, 0, 0, 0, 0, 0x20 };
+        e->sys8(374, a);
+    }
+    for (int i = 0; i < 5000 && __atomic_load_n(&s->running, __ATOMIC_SEQ_CST); i++)
+        bt_nap();
+    if (s->wfd) {
+        e->sys(6, (uint64_t)s->fd, 0, 0, 0, 0, 0);
+        e->sys(6, (uint64_t)s->wfd, 0, 0, 0, 0, 0);
+    }
+}
+
+static int64_t bt_k_wl_new(void)
+{
+    if (bt_pthread_env->sys(367, 0, 0, 0, 0, 0, 0) != 0 || bt_nwls >= BT_WLS)
+        return -1;
+    int h = bt_nwls++;
+    bt_wl *w = &bt_wls[h];
+    memset(w, 0, sizeof *w);
+    w->id = (uint64_t)(uintptr_t)w;
+    return h;
+}
+
+static uint64_t bt_k_wl_id(int64_t h) { return bt_wls[h].id; }
+
+static void bt_k_wl_async(int64_t h, void (*fn)(void *), void *arg)
+{
+    bt_wl *w = &bt_wls[h];
+    bt_wl_lock(w);
+    int t = w->tail++;
+    w->fn[t % BT_WL_ITEMS] = fn;
+    w->arg[t % BT_WL_ITEMS] = arg;
+    bt_wl_unlock(w);
+    if (!__atomic_exchange_n(&w->armed, 1, __ATOMIC_SEQ_CST))
+        bt_wl_arm(bt_pthread_env, w);
+}
+
+static void bt_k_mark(void *p) { __atomic_store_n((int *)p, 1, __ATOMIC_SEQ_CST); }
+
+static void bt_k_wl_wait(int64_t h)
+{
+    int done = 0;
+    bt_k_wl_async(h, bt_k_mark, &done);
+    for (int i = 0; i < 10000 && !__atomic_load_n(&done, __ATOMIC_SEQ_CST); i++)
+        bt_nap();
+    if (!done)
+        __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+}
+
+/** @brief The drivers' wl_user: a pipe whose read end has an EV_DISPATCH read knote on the workloop. */
+static int64_t bt_k_wl_user(int64_t h, void (*fn)(void *, int64_t), void *arg)
+{
+    bt_env *e = bt_pthread_env;
+    int64_t p[2];
+    if (bt_nsrcs >= 64 || e->pair(false, p) != 0)
+        return -1;
+    int k = bt_nsrcs++;
+    bt_src *s = &bt_srcs[k];
+    memset(s, 0, sizeof *s);
+    s->fn = fn;
+    s->arg = arg;
+    s->fd = p[0];
+    s->wfd = p[1];
+    s->wl = bt_wls[h].id;
+    s->reads = true;
+    bt_kev c = bt_ev((uint64_t)p[0], BT_EVFILT_READ, BT_EV_ADD | BT_EV_ENABLE | BT_EV_DISPATCH | BT_EV_UDATA_SPECIFIC, 0,
+                     0, (uint64_t)(uintptr_t)s);
+    c.qos = (int32_t)0x800008ffu;
+    return bt_kid(e, s->wl, &c, 1, NULL, 0, BT_WL) == 0 ? k : -1;
+}
+
+static void bt_k_wl_trigger(int64_t k)
+{
+    if (bt_write(bt_pthread_env, bt_srcs[k].wfd, "t") != 1)
+        __atomic_add_fetch(&bt_kq_bad, 1, __ATOMIC_SEQ_CST);
+}
+
+static uint64_t bt_k_wl_current(void) { return bt_cur_kqid; }
+
+/** @brief The drivers' wl_free: deletes the workloop's thread request knote, as libdispatch's dispose does. */
+static void bt_k_wl_free(int64_t h)
+{
+    bt_wl *w = &bt_wls[h];
+    bt_kev c = bt_wlev(w->id, BT_EV_DELETE, (int32_t)0x800008ffu, BT_NOTE_WL_THREAD_REQUEST);
+    c.udata = (uint64_t)(uintptr_t)w;
+    bt_kid(bt_pthread_env, w->id, &c, 1, NULL, 0, BT_WL);
+}
+
+static void bt_kq_reset(void)
+{
+    bt_nwls = bt_nsrcs = 0;
+    bt_kq_bad = 0;
+}
+
+/**
+ * @brief The register contract of kevent and workloop workers that only the layer shows (read on Mac14,3, macOS
+ * 26.4.1 with lldb at _pthread_wqthread, sys_b_kworkloop.c): after a pipe read source on the workqueue's kqueue and a
+ * workloop deliver, every kevent start has the kevent list 16 kevent_qos_s below the pthread in the fourth register,
+ * 0 to 16 events in the sixth, sp at the list (16 bytes lower for a workloop, whose id is in the 8 bytes below the
+ * list), and the upcall flags NEWSPI, KEVENT, PRIO_QOS and OVERCOMMIT with the source's QoS (utility, 3) or, for the
+ * workloop, WORKLOOP and its default QoS (4); a worker parks and is reused after the last return; no request is left.
+ */
+static void bt_kwl_contract(bt_env *e)
+{
+    BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), 0);
+    bt_wq_nlog = 0;
+    bt_kwq_read(e);
+    bt_wl_deliver(e);
+    BT_EQ(e, bt_kq_bad, 0);
+    int nlog = __atomic_load_n(&bt_wq_nlog, __ATOMIC_SEQ_CST), kev = 0, wls = 0;
+    BT_EXPECT(e, nlog > 0 && nlog < BT_WQ_LOG);
+    for (int i = 0; i < nlog && i < BT_WQ_LOG; i++) {
+        const uint64_t *r = bt_wq_log[i].r;
+        uint32_t f = (uint32_t)r[4];
+        if (!(f & 0x80000u) || (int64_t)r[5] == -1)
+            continue;
+        bool wl = (f & 0x400000u) != 0;
+        kev++;
+        wls += wl;
+        BT_EQ(e, r[0] - r[2], 512 * 1024 + BT_PTHREAD_T_OFFSET);
+        BT_EQ(e, r[3], r[0] - 16 * 72);
+        BT_EXPECT(e, (int64_t)r[5] >= 0 && r[5] <= 16);
+        BT_EQ(e, r[6], (r[3] - (wl ? 8 : 0)) & ~15ull);
+        BT_EQ(e, r[7], r[0] + BT_TSD_OFFSET);
+        BT_EQ(e, f & 0x5dffffu, wl ? 0x4d4004u : 0x0d4003u);
+    }
+    BT_EXPECT(e, kev > 0 && wls > 0 && kev > wls);
+}
 #endif

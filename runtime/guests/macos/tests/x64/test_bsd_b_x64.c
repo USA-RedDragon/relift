@@ -171,8 +171,9 @@ static void run_with(void (*scenario)(bt_env *), int threads)
     bt_threads_reset();
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true, bt_wq_run, bt_pair, bt_child, bt_reap, trap_trap8 };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true, bt_wq_run, bt_pair, bt_child, bt_reap, trap_trap8, bt_k_wq_read, bt_k_cancel, bt_k_wl_new, bt_k_wl_id, bt_k_wl_async, bt_k_wl_wait, bt_k_wl_user, bt_k_wl_trigger, bt_k_wl_current, bt_k_wl_free };
     bt_pthread_env = &e;
+    bt_kq_reset();
     if (threads) {
         CHECK_EQ(bt_code_register(), 0);
         if (threads == 2)
@@ -209,3 +210,8 @@ TEST(bsd_b_kq_calls_answer_as_the_mac_kernel_through_syscall) { run(bt_kq_calls)
 TEST(bsd_b_kq_filters_answer_as_the_mac_kernel_through_syscall) { run(bt_kq_filters); }
 TEST(bsd_b_kq_machport_answers_as_the_mac_kernel_through_syscall) { run(bt_kq_machport); }
 TEST(bsd_b_kq_waits_lose_no_wake_under_contention_through_syscall) { run(bt_kq_threads); }
+TEST(bsd_b_kwl_kevent_id_and_workloop_ctl_answer_as_the_mac_kernel_through_syscall) { run(bt_kwl_calls); }
+TEST(bsd_b_kwl_workq_read_source_delivers_each_event_once_through_syscall) { run_with(bt_kwq_read, 2); }
+TEST(bsd_b_kwl_workloop_runs_items_and_events_on_its_thread_through_syscall) { run_with(bt_wl_deliver, 2); }
+TEST(bsd_b_kwl_workloops_lose_nothing_under_contention_through_syscall) { run_with(bt_wl_contention, 2); }
+TEST(bsd_b_kwl_kevent_workers_keep_the_mac_register_contract_through_syscall) { run_with(bt_kwl_contract, 2); }

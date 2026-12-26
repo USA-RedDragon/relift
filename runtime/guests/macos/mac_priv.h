@@ -205,6 +205,50 @@ uint32_t mac_workq_workers(void);
 /** @brief The signals BSDTHREAD_CTL_WORKQ_ALLOW_SIGMASK let workers keep blocked across a park (tests). */
 uint32_t mac_workq_allowed_sigmask(void);
 
+/** @brief A kqueue's thread request (xnu's workq_threadreq_s for the workqueue's kqueue, one per QoS bucket, or for
+ * a workloop): idle, posted to the workqueue, or bound to the worker serving it (its thread object). prio orders requests (1 to 6, 7 the
+ * event manager); manager, overcommit and workloop say what kind of worker it wants. */
+typedef struct mac_kreq {
+    struct kq *q;
+    struct mac_kreq *next;
+    uint64_t thread;
+    uint8_t bucket;
+    uint8_t state;
+    uint8_t prio;
+    bool manager;
+    bool overcommit;
+    bool workloop;
+} mac_kreq;
+
+/** @brief Queues thread request r for a worker (sys_b_workq.c); mac_workq_redrive then serves it. False when the
+ * workqueue is not open (no thread will come, as xnu drops the request). Takes only the workqueue's lock. */
+bool mac_workq_post(mac_kreq *r);
+
+/** @brief Hands queued requests to parked workers and makes workers for the rest; called with no lock held. */
+void mac_workq_redrive(void);
+
+/** @brief The thread request the calling worker is bound to, or NULL. */
+mac_kreq *mac_workq_self_kreq(void);
+
+/** @brief Binds request r to the worker (Mach thread object thread) starting with its pthread at self: writes the events it serves to the kevent
+ * list below the pthread (and a workloop's id just below the list), sets the upcall flags it adds (KEVENT, WORKLOOP,
+ * EVENT_MANAGER, OVERCOMMIT and the QoS) in *upcall; the event count. */
+int64_t mac_kevent_bind(mac_kreq *r, uint64_t thread, uint64_t self, uint32_t *upcall);
+
+/** @brief The worker bound to r returns (WQOPS_THREAD_KEVENT_RETURN or WORKLOOP_RETURN) with n changes at changes:
+ * applies them, then fills the list below self with the events still to serve (*out, with *upcall as for a bind);
+ * *out 0 means r was unbound. 0, or the errno the call returns to the worker. */
+int mac_kevent_return(mac_kreq *r, uint64_t changes, int64_t n, uint64_t self, int64_t *out, uint32_t *upcall);
+
+/** @brief Unbinds the workqueue kqueue request r from its worker (BSDTHREAD_CTL_SET_SELF with KEVENT_UNBIND). */
+void mac_kevent_unbind(mac_kreq *r);
+
+/** @brief Forgets every thread request as idle, as a new workqueue has none in flight (tests). */
+void mac_kevent_workq_reset(void);
+
+/** @brief kevent_id and kqueue_workloop_ctl (sys_b_kworkloop.c): 78 for a number it does not take. */
+int mac_sys_b_kworkloop(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2]);
+
 /** @brief Waits until every thread bsdthread_create or the workqueue started has ended (the main thread returned). */
 int mac_thread_main_wait(void);
 

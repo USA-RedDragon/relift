@@ -940,6 +940,9 @@ int mac_bsd(rl_ctx *c, uint8_t *mem, uint32_t nr, const uint64_t a[8], uint64_t 
     case 374:
     case 443:
         return mac_sys_b_kevent(c, nr, a, r);
+    case 375:
+    case 530:
+        return mac_sys_b_kworkloop(c, nr, a, r);
     case 515:
     case 516:
     case 544:

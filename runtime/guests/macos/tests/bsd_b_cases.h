@@ -65,6 +65,29 @@ typedef struct bt_env {
     void (*reap)(int64_t pid);
     /** @brief A Mach trap by its positive number with eight arguments: its return value. */
     uint64_t (*trap8)(uint32_t nr, const uint64_t a[8]);
+    /** @brief Watches descriptor fd for reading on the workqueue's kqueue at utility QoS (a libdispatch read source on
+     * a global queue on the Mac): fn(arg, data) runs on a kevent worker for each event with the bytes readable; a
+     * source handle, negative when none. */
+    int64_t (*wq_read)(int64_t fd, void (*fn)(void *, int64_t), void *arg);
+    /** @brief Stops source src and waits until its handler no longer runs. */
+    void (*src_cancel)(int64_t src);
+    /** @brief A new workloop (dispatch_workloop_create on the Mac): a handle, negative when none. */
+    int64_t (*wl_new)(void);
+    /** @brief The workloop's kqueue id, as a workloop thread finds it below its kevent list. */
+    uint64_t (*wl_id)(int64_t wl);
+    /** @brief Runs fn(arg) on workloop wl after everything queued on it before. */
+    void (*wl_async)(int64_t wl, void (*fn)(void *), void *arg);
+    /** @brief Waits until everything queued on wl so far has run. */
+    void (*wl_wait)(int64_t wl);
+    /** @brief An event source of workloop wl that wl_trigger fires (a kernel knote on the workloop): fn(arg, 1) runs on
+     * the workloop's thread for each delivery; a source handle. */
+    int64_t (*wl_user)(int64_t wl, void (*fn)(void *, int64_t), void *arg);
+    /** @brief Fires source src once. */
+    void (*wl_trigger)(int64_t src);
+    /** @brief The kqueue id in the 8 bytes below the calling workqueue thread's kevent list (its pthread less 1160). */
+    uint64_t (*wl_current)(void);
+    /** @brief Releases workloop wl once nothing is queued on it. */
+    void (*wl_free)(int64_t wl);
 } bt_env;
 
 enum {
@@ -2275,6 +2298,496 @@ static inline void bt_kq_threads(bt_env *e)
     }
     BT_EQ(e, timeouts, 0);
     BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
+}
+
+/** @brief kevent_id (375) with changes ch and room for nout events: the result or the negated errno; events in out. */
+static inline int64_t bt_kid(bt_env *e, uint64_t id, const bt_kev *ch, int nch, bt_kev *out, int nout, uint32_t flags)
+{
+    uint64_t chl = nch > 0 ? e->mem(72 * (uint64_t)nch) : 0, evl = nout > 0 ? e->mem(72 * (uint64_t)nout) : 0;
+    for (int i = 0; i < nch; i++)
+        e->put(chl + 72 * (uint64_t)i, &ch[i], 72);
+    const uint64_t a[8] = { id, chl, (uint64_t)nch, evl, (uint64_t)nout, 0, 0, flags };
+    int64_t rc = e->sys8(375, a);
+    for (int i = 0; i < rc && i < nout; i++)
+        e->get(&out[i], evl + 72 * (uint64_t)i, 72);
+    return rc;
+}
+
+static inline bt_kev bt_wlev(uint64_t ident, uint16_t flags, int32_t qos, uint32_t fflags)
+{
+    bt_kev k = bt_ev(ident, -17, flags, fflags, 0, 0);
+    k.qos = qos;
+    return k;
+}
+
+/** @brief kqueue_workloop_ctl (530) with the 36-byte parameters (version = sz unless given). */
+static inline int64_t bt_wlctl(bt_env *e, uint64_t cmd, int version, int flags, uint64_t id, int pri, int pol, int cpu,
+                               int refill, uint64_t sz)
+{
+    uint8_t p[40];
+    memset(p, 0, sizeof p);
+    memcpy(p, &version, 4);
+    memcpy(p + 4, &flags, 4);
+    memcpy(p + 8, &id, 8);
+    memcpy(p + 16, &pri, 4);
+    memcpy(p + 20, &pol, 4);
+    memcpy(p + 24, &cpu, 4);
+    memcpy(p + 28, &refill, 4);
+    uint64_t at = e->mem(40);
+    e->put(at, p, 40);
+    const uint64_t a[8] = { cmd, 0, at, sz, 0, 0, 0, 0 };
+    return e->sys8(530, a);
+}
+
+enum {
+    BT_WL = 0x400,
+    BT_MUST = 0x20000,
+    BT_MUSTNOT = 0x40000,
+    BT_ESTALE = 70,
+    BT_EXDEV = 18,
+    BT_NOTE_WL_THREAD_REQUEST = 0x1,
+    BT_NOTE_WL_SYNC_WAIT = 0x4,
+    BT_NOTE_WL_SYNC_WAKE = 0x8,
+    BT_NOTE_WL_END_OWNERSHIP = 0x20,
+    BT_NOTE_WL_DISCOVER_OWNER = 0x80,
+    BT_NOTE_WL_IGNORE_ESTALE = 0x100,
+};
+
+#define BT_NOTE_WL_SYNC_IPC 0x80000000u
+#define BT_WLID 0x5eed0001ull
+
+typedef struct bt_wlw {
+    bt_env *e;
+    uint64_t ident;
+    int64_t rc;
+    int64_t data;
+    int done;
+} bt_wlw;
+
+static inline void bt_wl_waiter(void *p)
+{
+    bt_wlw *w = p;
+    bt_kev c = bt_wlev(w->ident, BT_EV_ADD | BT_EV_DISABLE, 0x8ff, BT_NOTE_WL_SYNC_WAIT), o[2];
+    w->rc = bt_kid(w->e, BT_WLID, &c, 1, o, 2, BT_WL | BT_KF_ERROR_EVENTS);
+    w->data = w->rc == 1 ? o[0].data : -1;
+    __atomic_store_n(&w->done, 1, __ATOMIC_SEQ_CST);
+}
+
+/**
+ * @brief kevent_id, EVFILT_WORKLOOP and kqueue_workloop_ctl where no event fires (Mac14,3, macOS 26.4.1, raw calls in
+ * a process whose libdispatch owns the workqueue): kevent_id needs KEVENT_FLAG_WORKLOOP without WORKQ; ids 0 and -1 are
+ * EINVAL; events from a thread no workloop is bound to are EXDEV (before the id is checked); a workloop with nothing
+ * in it ends with the call, so MUST_EXIST finds none and MUST_NOT_EXIST always makes one; a knote keeps it (EEXIST,
+ * found) until deleted; an enabled knote with no QoS is ERANGE; EV_ADD|EV_DELETE of no knote is no error. The
+ * workloop filter's commands and their errors, the debounce word (ESTALE with the value read back, hidden by
+ * NOTE_WL_IGNORE_ESTALE), owner discovery (EOWNERDEAD), a sync wait that blocks until woken or deleted and that is
+ * ENOTSUP without room for its result, and kqueue_workloop_ctl's parameter checks, EEXIST, ENOENT and EINVAL. The
+ * workqueue's kqueue takes changes only.
+ */
+static inline void bt_kwl_calls(bt_env *e)
+{
+    bt_kev o[4], c;
+    const uint64_t ID = BT_WLID;
+    BT_EQ(e, bt_kid(e, 1, NULL, 0, NULL, 0, 0), -BT_EINVAL);
+    BT_EQ(e, bt_kid(e, 1, NULL, 0, NULL, 0, 0x20), -BT_EINVAL);
+    BT_EQ(e, bt_kid(e, 1, NULL, 0, NULL, 0, 0x420), -BT_EINVAL);
+    BT_EQ(e, bt_kid(e, 0, NULL, 0, NULL, 0, BT_WL), -BT_EINVAL);
+    BT_EQ(e, bt_kid(e, ~0ull, NULL, 0, NULL, 0, BT_WL), -BT_EINVAL);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUSTNOT), 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, o, 4, BT_WL), -BT_EXDEV);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 0);
+    BT_EQ(e, bt_kid(e, 0, NULL, 0, o, 4, BT_WL), -BT_EXDEV);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, o, 4, BT_WL | BT_MUST), -BT_EXDEV);
+    c = bt_ev(1, BT_EVFILT_USER, BT_EV_ADD, 0, 0, 0);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_ERROR, 0, BT_ERANGE);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), -BT_ERANGE);
+    c.flags = BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_KEV(e, o[0], 1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT | BT_EV_ERROR, 0, 0);
+    BT_EQ(e, o[0].qos, 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUSTNOT), -BT_EEXIST);
+    c = bt_ev(1, BT_EVFILT_USER, BT_EV_DELETE, 0, 0, 0);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), -BT_ENOENT);
+    c.flags = BT_EV_ADD | BT_EV_DELETE;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+
+    c = bt_wlev(9, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_THREAD_REQUEST);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c = bt_wlev(ID, BT_EV_ADD | BT_EV_RECEIPT, 0, BT_NOTE_WL_THREAD_REQUEST);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_ERANGE);
+    c = bt_wlev(ID, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, 2);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c = bt_wlev(3, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_SYNC_WAIT);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c = bt_wlev(3, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_SYNC_WAIT | BT_NOTE_WL_END_OWNERSHIP);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c = bt_wlev(3, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_SYNC_IPC);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_ENOENT);
+    BT_EQ(e, o[0].fflags, BT_NOTE_WL_SYNC_IPC);
+    uint64_t word = e->mem(8), v = 0x1234;
+    e->put(word, &v, 8);
+    c = bt_wlev(3, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_SYNC_WAKE);
+    c.ext[1] = word;
+    c.ext[2] = ~0ull;
+    c.ext[3] = 0x1235;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_KEV(e, o[0], 3, -17, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT | BT_EV_ERROR, BT_NOTE_WL_SYNC_WAKE, BT_ESTALE);
+    BT_EQ(e, o[0].ext[1], word);
+    BT_EQ(e, o[0].ext[3], 0x1234);
+    c.fflags = BT_NOTE_WL_SYNC_WAKE | BT_NOTE_WL_IGNORE_ESTALE;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    BT_EQ(e, o[0].ext[3], 0x1234);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    c.fflags = BT_NOTE_WL_SYNC_WAKE;
+    c.ext[3] = 0x1234;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), 0);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    c = bt_wlev(3, BT_EV_ADD | BT_EV_ENABLE | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_SYNC_WAKE);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c = bt_wlev(3, BT_EV_DELETE | BT_EV_RECEIPT, 0x8ff, 0);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EINVAL);
+    c.fflags = BT_NOTE_WL_SYNC_WAKE;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_KEV(e, o[0], 3, -17, BT_EV_DELETE | BT_EV_RECEIPT | BT_EV_ERROR, BT_NOTE_WL_SYNC_WAKE, 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+
+    uint64_t me = e->self_port(), at = e->mem(8), bad = e->mem(8), junk = 0x1234;
+    e->put(at, &me, 8);
+    e->put(bad, &junk, 8);
+    c = bt_wlev(ID, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_THREAD_REQUEST | BT_NOTE_WL_DISCOVER_OWNER);
+    c.ext[1] = at;
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    BT_EQ(e, o[0].ext[3], me);
+    c = bt_wlev(ID + 1, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_THREAD_REQUEST | BT_NOTE_WL_DISCOVER_OWNER);
+    c.ext[1] = bad;
+    BT_EQ(e, bt_kid(e, ID + 1, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, BT_EOWNERDEAD);
+    BT_EQ(e, bt_kid(e, ID + 1, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    c = bt_wlev(ID, BT_EV_ADD | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_THREAD_REQUEST);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    c = bt_wlev(ID, BT_EV_DELETE | BT_EV_RECEIPT, 0x8ff, BT_NOTE_WL_THREAD_REQUEST);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 4, BT_WL | BT_KF_ERROR_EVENTS), 1);
+    BT_EQ(e, o[0].data, 0);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+
+    c = bt_wlev(0x77, BT_EV_ADD | BT_EV_DISABLE, 0x8ff, BT_NOTE_WL_SYNC_WAIT);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, o, 0, BT_WL | BT_KF_ERROR_EVENTS), -BT_ENOTSUP);
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), 0);
+    bt_wlw w = { .e = e, .ident = 0x77 };
+    int h = e->spawn(bt_wl_waiter, &w);
+    e->join(h);
+    BT_EQ(e, w.rc, 1);
+    BT_EQ(e, w.data, BT_EXDEV);
+    c = bt_wlev(0x77, BT_EV_DELETE, 0x8ff, BT_NOTE_WL_SYNC_WAIT);
+    BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+    for (int round = 0; round < 2; round++) {
+        bt_wlw x = { .e = e, .ident = 0x78 };
+        h = e->spawn(bt_wl_waiter, &x);
+        for (int i = 0; i < 100 && bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST) != 0; i++)
+            e->nap();
+        for (int i = 0; i < 50; i++)
+            e->nap();
+        BT_EQ(e, __atomic_load_n(&x.done, __ATOMIC_SEQ_CST), 0);
+        if (round == 0) {
+            c = bt_wlev(0x78, BT_EV_ADD | BT_EV_DISABLE, 0x8ff, BT_NOTE_WL_SYNC_WAKE);
+            BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+            e->join(h);
+            c.flags = BT_EV_DELETE;
+            BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+        } else {
+            c = bt_wlev(0x78, BT_EV_DELETE, 0x8ff, BT_NOTE_WL_SYNC_WAIT);
+            BT_EQ(e, bt_kid(e, ID, &c, 1, NULL, 0, BT_WL), 0);
+            e->join(h);
+        }
+        BT_EQ(e, x.rc, 0);
+        BT_EQ(e, x.done, 1);
+    }
+    BT_EQ(e, bt_kid(e, ID, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+
+    const uint64_t L = ID + 5;
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 31, 0, 0, 0, 3), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 0, L, 31, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 0, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 64, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 20, 1, L, 63, 0, 0, 0, 24), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 20, 1, L, 63, 0, 0, 0, 20), 0);
+    BT_EQ(e, bt_wlctl(e, 1, 40, 1, L, 63, 0, 0, 0, 40), -BT_EEXIST);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 0, L, 0, 0, 0, 0, 36), 0);
+    const uint64_t na[8] = { 1, 0, 0, 36, 0, 0, 0, 0 };
+    BT_EQ(e, e->sys8(530, na), -BT_EFAULT);
+    static const int pols[6] = { -BT_EINVAL, 0, 0, -BT_EINVAL, 0, -BT_EINVAL };
+    for (int pol = 0; pol < 6; pol++) {
+        BT_EQ(e, bt_wlctl(e, 1, 36, 2, L, 0, pol, 0, 0, 36), pols[pol]);
+        if (pols[pol] == 0)
+            BT_EQ(e, bt_wlctl(e, 2, 36, 0, L, 0, 0, 0, 0, 36), 0);
+    }
+    BT_EQ(e, bt_wlctl(e, 1, 36, 4, L, 0, 0, 0, 10, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 4, L, 0, 0, 101, 10, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 4, L, 0, 0, 50, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 4, L, 0, 0, 50, 0x1000000, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 4, L, 0, 0, 50, 0xffffff, 36), 0);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 0, L, 0, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 8, L, 0, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 0x20, L, 0, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, 0, 31, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 31, 0, 0, 0, 36), -BT_EEXIST);
+    BT_EQ(e, bt_kid(e, L, NULL, 0, NULL, 0, BT_WL | BT_MUST), 0);
+    BT_EQ(e, bt_kid(e, L, NULL, 0, NULL, 0, BT_WL | BT_MUSTNOT), -BT_EEXIST);
+    BT_EQ(e, bt_wlctl(e, 3, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_wlctl(e, 0, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_kid(e, L, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 1, L, 31, 0, 0, 0, 36), -BT_ENOENT);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    c = bt_ev(1, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISABLE, 0, 0, 0);
+    BT_EQ(e, bt_kid(e, L, &c, 1, NULL, 0, BT_WL), 0);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 1, L, 31, 0, 0, 0, 36), 0);
+    BT_EQ(e, bt_kid(e, L, NULL, 0, NULL, 0, BT_WL | BT_MUST), 0);
+    BT_EQ(e, bt_wlctl(e, 2, 36, 1, L, 31, 0, 0, 0, 36), -BT_EINVAL);
+    BT_EQ(e, bt_wlctl(e, 1, 36, 1, L, 31, 0, 0, 0, 36), -BT_EEXIST);
+    c.flags = BT_EV_DELETE;
+    BT_EQ(e, bt_kid(e, L, &c, 1, NULL, 0, BT_WL), 0);
+    BT_EQ(e, bt_kid(e, L, NULL, 0, NULL, 0, BT_WL | BT_MUST), -BT_ENOENT);
+
+    c = bt_ev(0x5eedf00d, BT_EVFILT_USER, BT_EV_ADD, 0, 0, 0);
+    c.qos = 0x8ff;
+    const uint64_t cl = e->mem(72), ol = e->mem(4 * 72);
+    e->put(cl, &c, 72);
+    const uint64_t q1[8] = { 0, cl, 1, ol, 4, 0, 0, 0x20 };
+    BT_EQ(e, e->sys8(374, q1), -BT_EINVAL);
+    c.flags = BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT;
+    e->put(cl, &c, 72);
+    const uint64_t q2[8] = { 0, cl, 1, ol, 4, 0, 0, 0x22 };
+    BT_EQ(e, e->sys8(374, q2), 1);
+    e->get(o, ol, 72);
+    BT_KEV(e, o[0], 0x5eedf00d, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DISABLE | BT_EV_RECEIPT | BT_EV_ERROR, 0, 0);
+    BT_EQ(e, o[0].qos, 0x8ff);
+    const uint64_t q3[8] = { 0, 0, 0, ol, 4, 0, 0, 0x20 };
+    BT_EQ(e, e->sys8(374, q3), -BT_EINVAL);
+    c.flags = BT_EV_DELETE;
+    e->put(cl, &c, 72);
+    const uint64_t q4[8] = { 0, cl, 1, 0, 0, 0, 0, 0x20 };
+    BT_EQ(e, e->sys8(374, q4), 0);
+    BT_EQ(e, e->sys8(374, q4), -BT_ENOENT);
+}
+
+typedef struct bt_kws {
+    bt_env *e;
+    int64_t fd;
+    uint64_t wl;
+    int count;
+    int bad;
+    int inside;
+    uint32_t round;
+    uint32_t ack;
+} bt_kws;
+
+static inline void bt_kws_read(void *p, int64_t data)
+{
+    bt_kws *s = p;
+    char b[16];
+    int64_t got = s->e->sys(3, (uint64_t)s->fd, s->e->mem(16), sizeof b, 0, 0, 0);
+    if (data != 1 || got != 1)
+        __atomic_add_fetch(&s->bad, 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&s->count, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s->ack, __atomic_load_n(&s->round, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
+}
+
+static inline bool bt_kws_wait(bt_env *e, const uint32_t *ack, uint32_t want)
+{
+    for (int i = 0; i < 10000 && __atomic_load_n(ack, __ATOMIC_SEQ_CST) != want; i++) {
+        if (i > 50)
+            e->nap();
+    }
+    return __atomic_load_n(ack, __ATOMIC_SEQ_CST) == want;
+}
+
+/** @brief A read source on the workqueue's kqueue (the kqworkq): each byte written to a pipe is delivered once to a
+ * kevent worker with one byte readable, 200 times in turn, and never again after the source is cancelled. */
+static inline void bt_kwq_read(bt_env *e)
+{
+    int64_t p[2];
+    BT_EQ(e, e->pair(false, p), 0);
+    bt_kws s = { .e = e, .fd = p[0] };
+    int64_t src = e->wq_read(p[0], bt_kws_read, &s);
+    BT_EXPECT(e, src >= 0);
+    if (src < 0)
+        return;
+    enum { ROUNDS = 200 };
+    for (uint32_t r = 1; r <= ROUNDS; r++) {
+        __atomic_store_n(&s.round, r, __ATOMIC_SEQ_CST);
+        BT_EQ(e, bt_write(e, p[1], "x"), 1);
+        if (!bt_kws_wait(e, &s.ack, r)) {
+            BT_EQ(e, s.ack, r);
+            break;
+        }
+    }
+    e->src_cancel(src);
+    BT_EQ(e, bt_write(e, p[1], "y"), 1);
+    for (int i = 0; i < 50; i++)
+        e->nap();
+    BT_EQ(e, s.count, ROUNDS);
+    BT_EQ(e, s.bad, 0);
+    e->sys(6, (uint64_t)p[0], 0, 0, 0, 0, 0);
+    e->sys(6, (uint64_t)p[1], 0, 0, 0, 0, 0);
+}
+
+typedef struct bt_wli {
+    bt_kws *s;
+    int idx;
+    int ran;
+} bt_wli;
+
+static inline void bt_wl_enter(bt_kws *s)
+{
+    if (__atomic_add_fetch(&s->inside, 1, __ATOMIC_SEQ_CST) != 1 || s->e->wl_current() != s->wl)
+        __atomic_add_fetch(&s->bad, 1, __ATOMIC_SEQ_CST);
+}
+
+static inline void bt_wl_leave(bt_kws *s) { __atomic_sub_fetch(&s->inside, 1, __ATOMIC_SEQ_CST); }
+
+static inline void bt_wl_item(void *p)
+{
+    bt_wli *it = p;
+    bt_wl_enter(it->s);
+    __atomic_add_fetch(&it->ran, 1, __ATOMIC_SEQ_CST);
+    if (it->idx != it->s->count)
+        __atomic_add_fetch(&it->s->bad, 1, __ATOMIC_SEQ_CST);
+    it->s->count++;
+    bt_wl_leave(it->s);
+}
+
+static inline void bt_wl_fired(void *p, int64_t n)
+{
+    bt_kws *s = p;
+    bt_wl_enter(s);
+    if (n != 1)
+        __atomic_add_fetch(&s->bad, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s->ack, __atomic_load_n(&s->round, __ATOMIC_SEQ_CST), __ATOMIC_SEQ_CST);
+    bt_wl_leave(s);
+}
+
+/** @brief A workloop: 300 items queued on it all run once, in order, one at a time, on a thread that finds the
+ * workloop's id below its kevent list; an event source on it fires its handler once per trigger on such a thread. */
+static inline void bt_wl_deliver(bt_env *e)
+{
+    int64_t wl = e->wl_new();
+    BT_EXPECT(e, wl >= 0);
+    if (wl < 0)
+        return;
+    bt_kws s = { .e = e, .wl = e->wl_id(wl) };
+    enum { N = 300, ROUNDS = 100 };
+    static bt_wli items[N];
+    for (int i = 0; i < N; i++) {
+        items[i] = (bt_wli){ &s, i, 0 };
+        e->wl_async(wl, bt_wl_item, &items[i]);
+    }
+    e->wl_wait(wl);
+    for (int i = 0; i < N; i++)
+        BT_EQ(e, items[i].ran, 1);
+    BT_EQ(e, s.count, N);
+    int64_t src = e->wl_user(wl, bt_wl_fired, &s);
+    BT_EXPECT(e, src >= 0);
+    for (uint32_t r = 1; src >= 0 && r <= ROUNDS; r++) {
+        __atomic_store_n(&s.round, r, __ATOMIC_SEQ_CST);
+        e->wl_trigger(src);
+        if (!bt_kws_wait(e, &s.ack, r)) {
+            BT_EQ(e, s.ack, r);
+            break;
+        }
+    }
+    if (src >= 0)
+        e->src_cancel(src);
+    BT_EQ(e, s.bad, 0);
+    e->wl_free(wl);
+}
+
+typedef struct bt_wlp {
+    bt_env *e;
+    bt_kws *s;
+    int64_t *wls;
+    int64_t src;
+    bt_wli *items;
+    int rounds;
+    int failed;
+} bt_wlp;
+
+static inline void bt_wl_producer(void *p)
+{
+    bt_wlp *w = p;
+    for (int r = 1; r <= w->rounds; r++) {
+        __atomic_store_n(&w->s->round, (uint32_t)r, __ATOMIC_SEQ_CST);
+        w->e->wl_trigger(w->src);
+        if (!bt_kws_wait(w->e, &w->s->ack, (uint32_t)r)) {
+            w->failed = 1;
+            return;
+        }
+    }
+}
+
+/** @brief Four workloops, each with its own event source fired by its own thread 300 times in turn while the main
+ * thread queues 200 items on each: every trigger delivered once, every item run once and in order, never two threads
+ * in one workloop. */
+static inline void bt_wl_contention(bt_env *e)
+{
+    enum { W = 4, ROUNDS = 300, N = 200 };
+    int64_t wl[W], src[W];
+    static bt_kws s[W];
+    static bt_wli items[W][N];
+    bt_wlp pr[W];
+    int hs[W];
+    for (int i = 0; i < W; i++) {
+        wl[i] = e->wl_new();
+        BT_EXPECT(e, wl[i] >= 0);
+        if (wl[i] < 0)
+            return;
+        s[i] = (bt_kws){ .e = e, .wl = e->wl_id(wl[i]) };
+        src[i] = e->wl_user(wl[i], bt_wl_fired, &s[i]);
+        BT_EXPECT(e, src[i] >= 0);
+    }
+    for (int i = 0; i < W; i++) {
+        pr[i] = (bt_wlp){ .e = e, .s = &s[i], .src = src[i], .rounds = ROUNDS };
+        hs[i] = e->spawn(bt_wl_producer, &pr[i]);
+        BT_EXPECT(e, hs[i] >= 0);
+    }
+    for (int k = 0; k < N; k++)
+        for (int i = 0; i < W; i++) {
+            items[i][k] = (bt_wli){ &s[i], k, 0 };
+            e->wl_async(wl[i], bt_wl_item, &items[i][k]);
+        }
+    for (int i = 0; i < W; i++) {
+        e->join(hs[i]);
+        BT_EQ(e, pr[i].failed, 0);
+        BT_EQ(e, s[i].ack, ROUNDS);
+        e->wl_wait(wl[i]);
+        BT_EQ(e, s[i].count, N);
+        for (int k = 0; k < N; k++)
+            BT_EQ(e, items[i][k].ran, 1);
+        e->src_cancel(src[i]);
+        BT_EQ(e, s[i].bad, 0);
+        e->wl_free(wl[i]);
+    }
 }
 
 #endif

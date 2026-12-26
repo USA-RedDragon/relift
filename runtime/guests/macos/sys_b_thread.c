@@ -94,6 +94,7 @@ void mac_thread_b_reset(void)
     g_live = 0;
     mac_lock_drop(&g_lock);
     mac_workq_reset();
+    mac_kevent_workq_reset();
 }
 
 bool mac_thread_b_registered(uint64_t *wqthread, uint32_t *tsd_offset, uint32_t *pthsize)

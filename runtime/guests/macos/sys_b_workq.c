@@ -16,9 +16,13 @@
  * frees it. Requests are served highest QoS first, overcommit before constrained at one QoS.
  *
  * The answers to calls that do not need a kqueue are the Mac's, read on Mac14,3, macOS 26.4.1 (arm64 and x86_64
- * under Rosetta give the same; tests/bsd_b_cases.h). Kevent and workloop delivery need a kqueue the layer does not
- * have: a worker never gets WQ_FLAG_THREAD_KEVENT, and returning events with WQOPS_THREAD_KEVENT_RETURN is EINVAL, as
- * xnu answers it from a thread no kqueue request is bound to.
+ * under Rosetta give the same; tests/bsd_b_cases.h). A kqueue's thread request (sys_b_kworkloop.c) is served like an
+ * anonymous one, before anonymous ones of its QoS and the event manager's before all: its worker is bound to it and
+ * enters the workqueue start with the kevent list below the pthread in the fourth register, the event count in the
+ * sixth and sp below the list (and below a workloop's id). WQOPS_THREAD_KEVENT_RETURN and WORKLOOP_RETURN from a bound
+ * worker apply its changes and start it again at once with the next events, or unbind and park it; from an unbound
+ * one, events are EINVAL as xnu answers them. SET_SELF with KEVENT_UNBIND unbinds a workqueue kqueue request (EINVAL
+ * for a workloop's or the event manager's, EALREADY when unbound).
  */
 #include "bsync.h"
 #include "mac_priv.h"
@@ -49,7 +53,10 @@ enum {
     D_WQ_FLAG_THREAD_OVERCOMMIT = 0x00010000,
     D_WQ_FLAG_THREAD_REUSE = 0x00020000,
     D_WQ_FLAG_THREAD_NEWSPI = 0x00040000,
+    D_WQ_FLAG_THREAD_KEVENT = 0x00080000,
     D_WQ_FLAG_THREAD_TSD_BASE_SET = 0x00200000,
+    D_WQ_FLAG_THREAD_WORKLOOP = 0x00400000,
+    D_KEVENT_LIST = 16 * 72,
     D_WQ_FLAG_THREAD_COOPERATIVE = 0x01000000,
     D_PP_OVERCOMMIT = (int)0x80000000u,
     D_PP_SCHED_PRI = 0x20000000,
@@ -103,6 +110,11 @@ enum {
 /** @brief One worker: its stack allocation and pthread, port, record, QoS and kind, and where it stands: running,
  * returning to park (THREAD_RETURN), parked, handed a request, or told to end. */
 typedef struct mac_worker {
+    mac_kreq *kreq;
+    mac_kreq *give;
+    bool again;
+    int64_t again_n;
+    uint32_t again_upcall;
     bool used;
     bool returning;
     bool parked;
@@ -129,6 +141,7 @@ static uint32_t g_mgr_priority;
 static uint32_t g_allow_sigmask;
 static uint32_t g_pending[D_QOS_LAST][3];
 static worker g_w[WORKERS];
+static mac_kreq *g_kreqs;
 static int64_t g_idle_ns = 5000000000ll;
 
 void mac_workq_reset(void)
@@ -140,6 +153,7 @@ void mac_workq_reset(void)
     g_allow_sigmask = 0;
     memset(g_pending, 0, sizeof g_pending);
     memset(g_w, 0, sizeof g_w);
+    g_kreqs = NULL;
     g_idle_ns = 5000000000ll;
     mac_lock_drop(&g_lock);
 }
@@ -186,20 +200,73 @@ static int kind_of(uint64_t pp, bool cooperative)
     return (pp & (uint32_t)D_PP_OVERCOMMIT) ? 1 : 0;
 }
 
-/** @brief Takes the most urgent pending request (the lock held): its QoS and kind; false when none is pending. */
-static bool take_locked(uint32_t *qos, int *kind)
+/** @brief A request a worker takes: an anonymous one (QoS and kind) or a kqueue's thread request. */
+typedef struct job {
+    uint32_t qos;
+    int kind;
+    mac_kreq *k;
+} job;
+
+/** @brief Takes the most urgent pending request (the lock held), a kqueue's before an anonymous one of the same QoS
+ * and the event manager's first; false when none is pending. */
+static bool take_locked(job *j)
 {
-    for (int q = D_QOS_LAST - 1; q >= 1; q--)
-        for (int k = 1; k <= 3; k++) {
-            int kk = k % 3;
-            if (g_pending[q][kk]) {
-                g_pending[q][kk]--;
-                *qos = (uint32_t)q;
-                *kind = kk;
-                return true;
-            }
+    mac_kreq **best = NULL;
+    for (mac_kreq **pp = &g_kreqs; *pp; pp = &(*pp)->next)
+        if (!best || (*pp)->prio > (*best)->prio)
+            best = pp;
+    int top = 0;
+    for (int q = D_QOS_LAST - 1; q >= 1 && !top; q--)
+        if (g_pending[q][0] || g_pending[q][1] || g_pending[q][2])
+            top = q;
+    if (best && (*best)->prio >= top) {
+        j->k = *best;
+        *best = j->k->next;
+        j->k->next = NULL;
+        j->qos = j->k->manager ? D_QOS_LAST - 1 : j->k->prio;
+        j->kind = j->k->overcommit ? 1 : 0;
+        return true;
+    }
+    if (!top)
+        return false;
+    for (int k = 1; k <= 3; k++) {
+        int kk = k % 3;
+        if (g_pending[top][kk]) {
+            g_pending[top][kk]--;
+            j->qos = (uint32_t)top;
+            j->kind = kk;
+            j->k = NULL;
+            return true;
         }
+    }
     return false;
+}
+
+/** @brief Puts job j back to be taken again (no worker could be made for it). */
+static void untake_locked(const job *j)
+{
+    if (j->k) {
+        j->k->next = g_kreqs;
+        g_kreqs = j->k;
+    } else {
+        g_pending[j->qos][j->kind]++;
+    }
+}
+
+bool mac_workq_post(mac_kreq *r)
+{
+    mac_lock_take(&g_lock);
+    if (!g_open) {
+        mac_lock_drop(&g_lock);
+        return false;
+    }
+    r->next = NULL;
+    mac_kreq **pp = &g_kreqs;
+    while (*pp)
+        pp = &(*pp)->next;
+    *pp = r;
+    mac_lock_drop(&g_lock);
+    return true;
 }
 
 static void assign(worker *w, uint32_t qos, int kind)
@@ -220,22 +287,39 @@ static uint32_t upcall_of(const worker *w)
     return f;
 }
 
-/** @brief Sets the worker's registers to enter the workqueue start with upcall flags and kevent count n. */
+/** @brief Sets the worker's registers to enter the workqueue start with upcall flags and kevent count n: a kevent
+ * worker's list lies below its pthread and its stack below the list (and below a workloop's id). */
 static void set_entry(rl_ctx *c, const worker *w, uint64_t wqthread, uint32_t upcall, int64_t n, uint64_t tsd)
 {
-    uint64_t bottom = w->stackaddr + guard_size();
-    const uint64_t a[6] = { w->self, w->port, bottom, 0, upcall, (uint64_t)n };
-    mac_thread_b_entry(c, wqthread, a, w->self & ~15ull, tsd);
+    uint64_t bottom = w->stackaddr + guard_size(), list = 0, sp = w->self & ~15ull;
+    if (upcall & D_WQ_FLAG_THREAD_KEVENT) {
+        list = w->self - D_KEVENT_LIST;
+        sp = (list - ((upcall & D_WQ_FLAG_THREAD_WORKLOOP) ? 8 : 0)) & ~15ull;
+    }
+    const uint64_t a[6] = { w->self, w->port, bottom, list, upcall, (uint64_t)n };
+    mac_thread_b_entry(c, wqthread, a, sp, tsd);
 }
 
-/** @brief A new worker for a request of qos and kind: its stack, port, record and host thread; false when it cannot
- * be made (the request then waits for a worker to park). */
-static bool spawn(uint32_t qos, int kind)
+/** @brief Binds worker w to kqueue request k: the events it gets and the upcall flags for them. */
+static uint32_t bind_kreq(worker *w, mac_kreq *k, int64_t *n)
 {
+    uint32_t kf = 0;
+    w->kreq = k;
+    *n = mac_kevent_bind(k, w->object ? w->object : UINT64_MAX, w->self, &kf);
+    return D_WQ_FLAG_THREAD_NEWSPI | kf;
+}
+
+/** @brief A new worker for job j: its stack, port, record and host thread. 1 when made; 0 when it cannot be made
+ * (the request then waits for a worker to park); -1 when a kqueue's request was bound and given back to its kqueue,
+ * which asks again on its own. */
+static int spawn(const job *j)
+{
+    uint32_t qos = j->qos;
+    int kind = j->kind;
     uint64_t wqthread = 0;
     uint32_t tsd_offset = 0, pthsize = 0;
     if (!mac_thread_b_registered(&wqthread, &tsd_offset, &pthsize))
-        return false;
+        return 0;
     mac_lock_take(&g_lock);
     worker *w = NULL;
     for (int i = 0; i < WORKERS && !w; i++)
@@ -246,7 +330,8 @@ static bool spawn(uint32_t qos, int kind)
         }
     mac_lock_drop(&g_lock);
     if (!w)
-        return false;
+        return 0;
+    int given = 0;
     uint64_t size = alloc_size(pthsize), at = 0;
     struct rl_thread *rt = NULL;
     if (mac_vm_map(&at, size, MAC_PAGE - 1, 1 | (D_VM_MEMORY_STACK << 24), MAC_VM_NO_OBJECT, 0, false, 3, 7, 1) != 0)
@@ -259,21 +344,27 @@ static bool spawn(uint32_t qos, int kind)
     if (!rt || !mac_thread_adopt(rt, false, &w->port, &w->object))
         goto fail;
     assign(w, qos, kind);
-    uint32_t upcall = upcall_of(w);
+    int64_t n = 0;
+    uint32_t upcall = j->k ? bind_kreq(w, j->k, &n) : upcall_of(w);
     uint64_t tsd = 0;
     if (tsd_offset) {
         tsd = w->self + tsd_offset;
         upcall |= D_WQ_FLAG_THREAD_TSD_BASE_SET;
     }
     w->ran = true;
-    set_entry(rt->ctx, w, wqthread, upcall, 0, tsd);
+    set_entry(rt->ctx, w, wqthread, upcall, n, tsd);
     if (mac_thread_b_start(rt, w->object, w->port, wqthread, qos, w) != 0) {
         mac_ipc_deallocate(w->port);
         mac_thread_release(w->object);
         goto fail;
     }
-    return true;
+    return 1;
 fail:
+    if (w->kreq) {
+        mac_kevent_unbind(w->kreq);
+        w->kreq = NULL;
+        given = -1;
+    }
     if (rt)
         rl_thread_free(rt);
     if (at)
@@ -281,37 +372,53 @@ fail:
     mac_lock_take(&g_lock);
     w->used = false;
     mac_lock_drop(&g_lock);
-    return false;
+    return given;
 }
 
-/** @brief Hands pending requests to parked workers, then makes workers for the rest (as many as can be made). */
+static _Thread_local int t_dispatching;
+
+/** @brief Hands pending requests to parked workers, then makes workers for the rest (as many as can be made). Not
+ * entered again from a worker's failed start on the same thread. */
 static void dispatch_requests(void)
 {
+    if (t_dispatching)
+        return;
+    t_dispatching = 1;
     mac_lock_take(&g_lock);
     for (int i = 0; i < WORKERS; i++) {
         worker *w = &g_w[i];
-        uint32_t qos;
-        int kind;
-        if (w->used && w->parked && !w->handed && take_locked(&qos, &kind)) {
-            assign(w, qos, kind);
+        job j;
+        if (w->used && w->parked && !w->handed && take_locked(&j)) {
+            assign(w, j.qos, j.kind);
+            w->give = j.k;
             w->handed = true;
         }
     }
     mac_cond_wake(&g_cond);
     for (;;) {
-        uint32_t qos;
-        int kind;
-        if (!take_locked(&qos, &kind))
+        job j;
+        if (!take_locked(&j))
             break;
         mac_lock_drop(&g_lock);
-        bool made = spawn(qos, kind);
+        int made = spawn(&j);
         mac_lock_take(&g_lock);
-        if (!made) {
-            g_pending[qos][kind]++;
+        if (made <= 0) {
+            if (made == 0)
+                untake_locked(&j);
             break;
         }
     }
     mac_lock_drop(&g_lock);
+    t_dispatching = 0;
+}
+
+void mac_workq_redrive(void) { dispatch_requests(); }
+
+mac_kreq *mac_workq_self_kreq(void)
+{
+    mac_bthread *bt = mac_bthread_self();
+    worker *w = bt ? bt->worker : NULL;
+    return w ? w->kreq : NULL;
 }
 
 bool mac_workq_park(rl_ctx *c, mac_bthread *bt, uint64_t *pc)
@@ -328,15 +435,26 @@ bool mac_workq_park(rl_ctx *c, mac_bthread *bt, uint64_t *pc)
     }
     w->returning = false;
     int64_t n = 0;
+    mac_kreq *give = NULL;
+    uint32_t upcall = 0;
+    if (w->again) {
+        w->again = false;
+        n = w->again_n;
+        upcall = D_WQ_FLAG_THREAD_NEWSPI | w->again_upcall | D_WQ_FLAG_THREAD_REUSE;
+        mac_lock_drop(&g_lock);
+        goto enter;
+    }
     for (;;) {
-        uint32_t qos;
-        int kind;
+        job j;
         if (w->handed) {
             w->handed = false;
+            give = w->give;
+            w->give = NULL;
             break;
         }
-        if (take_locked(&qos, &kind)) {
-            assign(w, qos, kind);
+        if (take_locked(&j)) {
+            assign(w, j.qos, j.kind);
+            give = j.k;
             break;
         }
         w->parked = true;
@@ -351,8 +469,11 @@ bool mac_workq_park(rl_ctx *c, mac_bthread *bt, uint64_t *pc)
             break;
         }
     }
-    uint32_t upcall = upcall_of(w) | D_WQ_FLAG_THREAD_REUSE;
+    upcall = upcall_of(w) | D_WQ_FLAG_THREAD_REUSE;
     mac_lock_drop(&g_lock);
+    if (give)
+        upcall = bind_kreq(w, give, &n) | D_WQ_FLAG_THREAD_REUSE;
+enter:;
 #if defined(RL_MAC_X64)
     rl_x64_regs x;
     rl_x64_regs_get(c, &x);
@@ -404,8 +525,22 @@ static int thread_return(rl_ctx *c, uint64_t events, int64_t n, int *pend)
     worker *w = self_worker();
     if (!w || !c)
         return D_EINVAL;
-    if (events && n)
+    if (events && n && !w->kreq)
         return D_EINVAL;
+    if (w->kreq) {
+        int64_t more = 0;
+        uint32_t kf = 0;
+        int err = mac_kevent_return(w->kreq, events, events ? n : 0, w->self, &more, &kf);
+        if (err)
+            return err;
+        if (more) {
+            w->again = true;
+            w->again_n = more;
+            w->again_upcall = kf;
+        } else {
+            w->kreq = NULL;
+        }
+    }
     mac_lock_take(&g_lock);
     w->returning = true;
     mac_lock_drop(&g_lock);
@@ -504,8 +639,18 @@ static int set_self(uint64_t pp, uint32_t voucher, uint32_t flags)
 {
     worker *w = self_worker();
     int unbind = 0, qos_rv = 0, voucher_rv = 0, fixed = 0;
-    if (flags & D_SET_SELF_KEVENT_UNBIND)
-        unbind = w ? D_EALREADY : D_EINVAL;
+    if (flags & D_SET_SELF_KEVENT_UNBIND) {
+        if (!w || (w->kreq && w->kreq->manager))
+            unbind = D_EINVAL;
+        else if (!w->kreq)
+            unbind = D_EALREADY;
+        else if (w->kreq->workloop)
+            unbind = D_EINVAL;
+        else {
+            mac_kevent_unbind(w->kreq);
+            w->kreq = NULL;
+        }
+    }
     if (flags & (D_SET_SELF_QOS | D_SET_SELF_QOS_OVERRIDE)) {
         bool coop = pp & D_PP_COOPERATIVE, over = pp & (uint32_t)D_PP_OVERCOMMIT;
         if (!mac_pp_policy_ok(pp))

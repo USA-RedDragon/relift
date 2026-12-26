@@ -20,193 +20,23 @@
  * descriptor itself when it reports, so counts are the moment's.
  */
 #include "bsync.h"
-#include "mac_priv.h"
+#include "kq_priv.h"
 #include "mach_ipc.h"
-#include "mhost.h"
 
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/time.h>
 
-enum {
-    D_EPERM = 1,
-    D_ENOENT = 2,
-    D_ESRCH = 3,
-    D_EINTR = 4,
-    D_EBADF = 9,
-    D_ENOMEM = 12,
-    D_EFAULT = 14,
-    D_EINVAL = 22,
-    D_EMFILE = 24,
-    D_ERANGE = 34,
-    D_EINPROGRESS = 36,
-    D_ENOTSUP = 45,
-    D_ENOSYS = 78,
-    D_EV_ADD = 0x1,
-    D_EV_DELETE = 0x2,
-    D_EV_ENABLE = 0x4,
-    D_EV_DISABLE = 0x8,
-    D_EV_ONESHOT = 0x10,
-    D_EV_CLEAR = 0x20,
-    D_EV_RECEIPT = 0x40,
-    D_EV_DISPATCH = 0x80,
-    D_EV_UDATA_SPECIFIC = 0x100,
-    D_EV_DISPATCH2 = 0x180,
-    D_EV_VANISHED = 0x200,
-    D_EV_SYSFLAGS = 0xf000,
-    D_EV_ERROR = 0x4000,
-    D_EV_EOF = 0x8000,
-    D_EVFILT_READ = -1,
-    D_EVFILT_WRITE = -2,
-    D_EVFILT_AIO = -3,
-    D_EVFILT_VNODE = -4,
-    D_EVFILT_PROC = -5,
-    D_EVFILT_SIGNAL = -6,
-    D_EVFILT_TIMER = -7,
-    D_EVFILT_MACHPORT = -8,
-    D_EVFILT_FS = -9,
-    D_EVFILT_USER = -10,
-    D_EVFILT_UNUSED_11 = -11,
-    D_EVFILT_VM = -12,
-    D_EVFILT_SOCK = -13,
-    D_EVFILT_MEMORYSTATUS = -14,
-    D_EVFILT_EXCEPT = -15,
-    D_EVFILT_NW_CHANNEL = -16,
-    D_EVFILT_WORKLOOP = -17,
-    D_EVFILT_EXCLAVES = -18,
-    D_EVFILT_SYSCOUNT = 18,
-    D_NOTE_TRIGGER = 0x01000000,
-    D_NOTE_FFCTRLMASK = (int)0xc0000000,
-    D_NOTE_FFLAGSMASK = 0x00ffffff,
-    D_NOTE_FFAND = 0x40000000,
-    D_NOTE_LOWAT = 0x1,
-    D_NOTE_SECONDS = 0x1,
-    D_NOTE_USECONDS = 0x2,
-    D_NOTE_NSECONDS = 0x4,
-    D_NOTE_ABSOLUTE = 0x8,
-    D_NOTE_LEEWAY = 0x10,
-    D_NOTE_MACHTIME = 0x100,
-    D_NOTE_TRACK = 0x1,
-    D_NOTE_TRACKERR = 0x2,
-    D_NOTE_CHILD = 0x4,
-    D_NOTE_REAP = 0x10000000,
-    D_NOTE_EXITSTATUS = 0x04000000,
-    D_NOTE_EXIT_DETAIL = 0x02000000,
-    D_NOTE_PDATAMASK = 0x000fffff,
-    D_MACH_RCV_MSG = 0x2,
-    D_MACH_RCV_SYNC_PEEK = 0x8000,
-    D_KEVENT_FLAG_IMMEDIATE = 0x1,
-    D_KEVENT_FLAG_ERROR_EVENTS = 0x2,
-    D_KEVENT_FLAG_STACK_DATA = 0x8,
-    D_KEVENT_FLAG_WORKQ = 0x20,
-    D_KEVENT_FLAG_LEGACY32 = 0x40,
-    D_KEVENT_FLAG_LEGACY64 = 0x80,
-    D_KEVENT_FLAG_WORKLOOP = 0x400,
-    D_KEVENT_FLAG_MUST_EXIST = 0x20000,
-    D_KEVENT_FLAG_MUST_NOT_EXIST = 0x40000,
-    D_KEVENT_ID_FLAG_USER = D_KEVENT_FLAG_WORKLOOP | D_KEVENT_FLAG_MUST_EXIST | D_KEVENT_FLAG_MUST_NOT_EXIST,
-    D_KEVENT_FLAG_USER = D_KEVENT_FLAG_IMMEDIATE | D_KEVENT_FLAG_ERROR_EVENTS | D_KEVENT_FLAG_STACK_DATA |
-                         D_KEVENT_FLAG_WORKQ | D_KEVENT_ID_FLAG_USER,
-    D_GUARD_CLOSE = 0x1,
-    D_GUARD_DUP = 0x2,
-    D_GUARD_ALL = 0xf,
-    D_MAX_NESTED_KQ = 10,
-    KN_ACTIVE = 0x1,
-    KN_QUEUED = 0x2,
-    KN_DISABLED = 0x4,
-    KN_SUPPRESSED = 0x8,
-    KN_DEFERDELETE = 0x10,
-    KN_REQVANISH = 0x20,
-    KN_VANISHED = 0x40,
-    MODE_KEV32 = 1,
-    MODE_KEV64 = 2,
-    MODE_QOS = 3,
-    POLL_SYNC = 1,
-    POLL_ASYNC = 2,
-    NSIG_MAC = 32,
-};
-
-#define D_NOTE_EXIT 0x80000000u
-#define NSEC_PER_SEC 1000000000ull
-
-/** @brief struct kevent_qos_s (72 bytes), the form every change and event takes inside the layer. */
-typedef struct kev {
-    uint64_t ident;
-    int16_t filter;
-    uint16_t flags;
-    int32_t qos;
-    uint64_t udata;
-    uint32_t fflags;
-    uint32_t xflags;
-    int64_t data;
-    uint64_t ext[4];
-} kev;
-
-typedef struct knote knote;
-typedef struct kq kq;
-
-/** @brief A filter: whether its ident is a descriptor, and its steps as xnu's filterops name them; poll checks a
- * knote that is not queued (POLL_ASYNC filters also from the poller thread), host takes a host change. */
-typedef struct filt {
-    bool isfd;
-    int async;
-    int (*attach)(knote *kn, kev *k);
-    void (*detach)(knote *kn);
-    int (*touch)(knote *kn, kev *k);
-    int (*process)(knote *kn, kev *k);
-    bool (*poll)(knote *kn);
-    void (*host)(knote *kn, const mh_kev *e);
-} filt;
-
-struct knote {
-    knote *next, *prev;
-    knote *qnext, *qprev;
-    kq *q;
-    const filt *f;
-    uint64_t ident;
-    int16_t filter;
-    uint16_t flags;
-    uint64_t udata;
-    uint32_t sfflags;
-    uint32_t fflags;
-    int64_t sdata;
-    uint64_t ext[4];
-    uint32_t status;
-    uint64_t key;
-    int hkind;
-    int64_t htarget;
-    kq *child;
-    uint64_t hook;
-    int64_t seen;
-    bool seen_ready;
-    bool armed;
-    bool fired;
-    uint64_t deadline;
-};
-
-struct kq {
-    kq *next;
-    knote *head, *tail;
-    knote *qhead, *qtail;
-    knote *shead, *stail;
-    uint32_t count;
-    uint32_t mode;
-    uint32_t users;
-    bool draining;
-    uint16_t level;
-    uint64_t guard;
-    uint32_t guardflags;
-};
-
 static mac_lock g_lock = MAC_LOCK_INIT;
 static mac_cond g_cond;
 static bool g_ready;
-static kq *g_kqs;
+kq *kq_list;
 static mh_kset *_Atomic g_set;
 static uint64_t g_next_key = 16;
 static atomic_uint g_sigcount[NSIG_MAC];
 static atomic_bool g_used;
+static atomic_bool g_redrive;
 
 static uint64_t now_abs(void) { return mac_abs_now(); }
 
@@ -231,21 +61,55 @@ static void kick(void)
         mh_kset_wake(s, 1);
 }
 
-static void wake_all(void) { mac_cond_wake(&g_cond); }
+void kq_wake_all(void) { mac_cond_wake(&g_cond); }
 
-static void enqueue(knote *kn);
+static void ensure(void);
+
+void kq_lock(void)
+{
+    mac_lock_take(&g_lock);
+    ensure();
+}
+
+void kq_redrive(void) { atomic_store(&g_redrive, true); }
+
+void kq_wait_ns(int64_t ns) { mac_cond_wait(&g_cond, &g_lock, ns); }
+
+static void drop(knote *kn);
+
+/** @brief Frees the workloops nothing holds: no knote, call, thread request or creation parameters. */
+static void collect(void)
+{
+    for (kq **pp = &kq_list; *pp;) {
+        kq *q = *pp;
+        if (q->type == KQ_WL && q->refs == 0 && !q->head && !q->shead && !q->qhead) {
+            *pp = q->next;
+            free(q);
+        } else {
+            pp = &q->next;
+        }
+    }
+}
+
+void kq_unlock(void)
+{
+    collect();
+    mac_lock_drop(&g_lock);
+    if (atomic_exchange(&g_redrive, false))
+        mac_workq_redrive();
+}
 
 static void notify_parents(kq *q)
 {
-    for (kq *p = g_kqs; p; p = p->next)
+    for (kq *p = kq_list; p; p = p->next)
         for (knote *kn = p->head; kn; kn = kn->next)
             if (kn->child == q) {
                 kn->status |= KN_ACTIVE;
-                enqueue(kn);
+                kq_enqueue(kn);
             }
 }
 
-static void enqueue(knote *kn)
+void kq_enqueue(knote *kn)
 {
     if (!(kn->status & KN_ACTIVE) || (kn->status & (KN_DISABLED | KN_SUPPRESSED | KN_QUEUED)))
         return;
@@ -259,9 +123,11 @@ static void enqueue(knote *kn)
     q->qtail = kn;
     kn->status |= KN_QUEUED;
     if (q->count++ == 0) {
-        wake_all();
+        kq_wake_all();
         notify_parents(q);
     }
+    if (q->type != KQ_FILE)
+        kq_wakeup(kn);
 }
 
 static void dequeue(knote *kn)
@@ -281,10 +147,10 @@ static void dequeue(knote *kn)
     q->count--;
 }
 
-static void activate(knote *kn)
+void kq_activate(knote *kn)
 {
     kn->status |= KN_ACTIVE;
-    enqueue(kn);
+    kq_enqueue(kn);
 }
 
 static void suppress(knote *kn)
@@ -317,18 +183,18 @@ static void unsuppress_noqueue(knote *kn)
     kn->status &= ~KN_SUPPRESSED;
 }
 
-static void unsuppress(knote *kn)
+void kq_unsuppress(knote *kn)
 {
     unsuppress_noqueue(kn);
-    enqueue(kn);
+    kq_enqueue(kn);
 }
 
-static void fill(knote *kn, kev *k, int64_t data)
+void kq_fill(knote *kn, kev *k, int64_t data)
 {
     k->ident = kn->ident;
     k->filter = kn->filter;
     k->flags = kn->flags;
-    k->qos = 0;
+    k->qos = kq_out_qos(kn);
     k->udata = kn->udata;
     k->fflags = kn->fflags;
     k->xflags = 0;
@@ -441,7 +307,7 @@ static int rw_process(knote *kn, kev *k)
         kn->fflags = st.error;
     kn->seen = st.data;
     kn->seen_ready = true;
-    fill(kn, k, st.data);
+    kq_fill(kn, k, st.data);
     return 1;
 }
 
@@ -460,7 +326,7 @@ static bool rw_poll(knote *kn)
 static void host_activate(knote *kn, const mh_kev *e)
 {
     (void)e;
-    activate(kn);
+    kq_activate(kn);
 }
 
 static void rw_detach(knote *kn) { host_unwatch(kn); }
@@ -475,7 +341,7 @@ static int kqread_process(knote *kn, kev *k)
 {
     if (!kn->child->count)
         return 0;
-    fill(kn, k, kn->child->count);
+    kq_fill(kn, k, kn->child->count);
     return 1;
 }
 
@@ -487,7 +353,7 @@ static bool kqread_poll(knote *kn)
     return kn->child->count > 0;
 }
 
-static const filt f_kqread = { true, POLL_SYNC, NULL, no_detach, kqread_touch, kqread_process, kqread_poll, NULL };
+static const filt f_kqread = { true, POLL_SYNC, NULL, no_detach, kqread_touch, kqread_process, kqread_poll, NULL, NULL };
 
 static int kqread_attach(knote *kn, kq *child)
 {
@@ -531,7 +397,7 @@ static int rw_attach(knote *kn, kev *k)
     return st.ready;
 }
 
-static const filt f_rw = { true, POLL_SYNC, rw_attach, rw_detach, rw_touch, rw_process, rw_poll, host_activate };
+static const filt f_rw = { true, POLL_SYNC, rw_attach, rw_detach, rw_touch, rw_process, rw_poll, host_activate, NULL };
 
 static int vnode_attach(knote *kn, kev *k)
 {
@@ -550,7 +416,7 @@ static void vnode_host(knote *kn, const mh_kev *e)
     if (kn->sfflags & e->fflags)
         kn->fflags |= kn->sfflags & e->fflags;
     if (kn->fflags)
-        activate(kn);
+        kq_activate(kn);
 }
 
 static int vnode_touch(knote *kn, kev *k)
@@ -563,11 +429,11 @@ static int vnode_process(knote *kn, kev *k)
 {
     if (!kn->fflags)
         return 0;
-    fill(kn, k, 0);
+    kq_fill(kn, k, 0);
     return 1;
 }
 
-static const filt f_vnode = { true, 0, vnode_attach, rw_detach, vnode_touch, vnode_process, NULL, vnode_host };
+static const filt f_vnode = { true, 0, vnode_attach, rw_detach, vnode_touch, vnode_process, NULL, vnode_host, NULL };
 
 static int proc_attach(knote *kn, kev *k)
 {
@@ -600,7 +466,7 @@ static void proc_host(knote *kn, const mh_kev *e)
             kn->fflags |= D_NOTE_EXIT_DETAIL;
     }
     if (kn->fflags)
-        activate(kn);
+        kq_activate(kn);
 }
 
 static int proc_touch(knote *kn, kev *k)
@@ -613,12 +479,12 @@ static int proc_process(knote *kn, kev *k)
 {
     if (!kn->fflags)
         return 0;
-    fill(kn, k, (int64_t)kn->hook);
+    kq_fill(kn, k, (int64_t)kn->hook);
     kn->hook = 0;
     return 1;
 }
 
-static const filt f_proc = { false, 0, proc_attach, rw_detach, proc_touch, proc_process, NULL, proc_host };
+static const filt f_proc = { false, 0, proc_attach, rw_detach, proc_touch, proc_process, NULL, proc_host, NULL };
 
 static int sig_attach(knote *kn, kev *k)
 {
@@ -651,12 +517,12 @@ static int sig_process(knote *kn, kev *k)
     sig_poll(kn);
     if (!kn->hook)
         return 0;
-    fill(kn, k, (int64_t)kn->hook);
+    kq_fill(kn, k, (int64_t)kn->hook);
     kn->hook = 0;
     return 1;
 }
 
-static const filt f_signal = { false, POLL_ASYNC, sig_attach, no_detach, sig_touch, sig_process, sig_poll, NULL };
+static const filt f_signal = { false, POLL_ASYNC, sig_attach, no_detach, sig_touch, sig_process, sig_poll, NULL, NULL };
 
 /** @brief A timer's parameters from a change as filt_timervalidate makes them: deadline (0 fires at once), leeway and
  * interval (0: no repeat) in mach_absolute_time units; EINVAL or ERANGE. */
@@ -796,7 +662,7 @@ static int timer_process(knote *kn, kev *k)
     if (!kn->fired)
         return 0;
     kn->fired = false;
-    fill(kn, k, 1);
+    kq_fill(kn, k, 1);
     k->ext[0] = 0;
     uint64_t interval = (uint64_t)kn->sdata;
     if (interval) {
@@ -815,7 +681,7 @@ static int timer_process(knote *kn, kev *k)
     return 1;
 }
 
-static const filt f_timer = { false, POLL_ASYNC, timer_attach, no_detach, timer_touch, timer_process, timer_poll, NULL };
+static const filt f_timer = { false, POLL_ASYNC, timer_attach, no_detach, timer_touch, timer_process, timer_poll, NULL, NULL };
 
 static int user_attach(knote *kn, kev *k)
 {
@@ -850,14 +716,14 @@ static int user_process(knote *kn, kev *k)
 {
     if (!kn->hook)
         return 0;
-    fill(kn, k, kn->sdata);
+    kq_fill(kn, k, kn->sdata);
     k->fflags = kn->sfflags;
     if (kn->flags & D_EV_CLEAR)
         kn->hook = 0;
     return 1;
 }
 
-static const filt f_user = { false, 0, user_attach, no_detach, user_touch, user_process, NULL, NULL };
+static const filt f_user = { false, 0, user_attach, no_detach, user_touch, user_process, NULL, NULL, NULL };
 
 /** @brief The name of the port holding the first message for a machport knote (a member's for a port set), 0 for
  * none; *gone when the name no longer denotes the receive right or set. */
@@ -939,7 +805,7 @@ static int port_process(knote *kn, kev *k)
     uint32_t r = port_ready(kn, &gone);
     if (gone && !(kn->flags & D_EV_EOF))
         kn->flags |= D_EV_EOF | D_EV_ONESHOT;
-    fill(kn, k, 0);
+    kq_fill(kn, k, 0);
     k->ext[3] = 0;
     if (kn->flags & D_EV_EOF)
         return 1;
@@ -950,7 +816,7 @@ static int port_process(knote *kn, kev *k)
     return 1;
 }
 
-static const filt f_port = { false, POLL_ASYNC, port_attach, no_detach, port_touch, port_process, port_poll, NULL };
+static const filt f_port = { false, POLL_ASYNC, port_attach, no_detach, port_touch, port_process, port_poll, NULL, NULL };
 
 static int sockonly_attach(knote *kn, kev *k)
 {
@@ -965,7 +831,7 @@ static int sockonly_attach(knote *kn, kev *k)
     return 0;
 }
 
-static const filt f_sockonly = { true, 0, sockonly_attach, no_detach, never_touch, never_process, NULL, NULL };
+static const filt f_sockonly = { true, 0, sockonly_attach, no_detach, never_touch, never_process, NULL, NULL, NULL };
 
 static int quiet_attach(knote *kn, kev *k)
 {
@@ -974,7 +840,7 @@ static int quiet_attach(knote *kn, kev *k)
     return 0;
 }
 
-static const filt f_quiet = { false, 0, quiet_attach, no_detach, never_touch, never_process, NULL, NULL };
+static const filt f_quiet = { false, 0, quiet_attach, no_detach, never_touch, never_process, NULL, NULL, NULL };
 
 static int notsup_attach(knote *kn, kev *k)
 {
@@ -982,7 +848,7 @@ static int notsup_attach(knote *kn, kev *k)
     return attach_error(kn, kn->filter == D_EVFILT_AIO ? D_EPERM : D_ENOTSUP);
 }
 
-static const filt f_notsup = { false, 0, notsup_attach, no_detach, never_touch, never_process, NULL, NULL };
+static const filt f_notsup = { false, 0, notsup_attach, no_detach, never_touch, never_process, NULL, NULL, NULL };
 
 static const filt *filter_of(int16_t filter)
 {
@@ -1009,6 +875,8 @@ static const filt *filter_of(int16_t filter)
     case D_EVFILT_EXCEPT:
     case D_EVFILT_NW_CHANNEL:
         return &f_sockonly;
+    case D_EVFILT_WORKLOOP:
+        return &kq_f_workloop;
     default:
         return &f_notsup;
     }
@@ -1019,7 +887,7 @@ static void poll_kq(kq *q, int which)
     for (knote *kn = q->head; kn; kn = kn->next)
         if (!(kn->status & (KN_QUEUED | KN_DISABLED | KN_SUPPRESSED)) && kn->f->poll &&
             (which == POLL_SYNC || kn->f->async == POLL_ASYNC) && kn->f->poll(kn))
-            activate(kn);
+            kq_activate(kn);
 }
 
 static void unlink_knote(knote *kn)
@@ -1044,7 +912,10 @@ static void drop(knote *kn)
         dequeue(kn);
     if (!(kn->status & KN_VANISHED))
         kn->f->detach(kn);
+    kq *q = kn->q;
     unlink_knote(kn);
+    if (q->type == KQ_WL)
+        kq_hold(q, -1);
 }
 
 static knote *find(kq *q, const kev *k)
@@ -1068,15 +939,16 @@ static void apply_touch(knote *kn, const kev *k, int result)
         unsuppress_noqueue(kn);
     }
     if (result)
-        activate(kn);
+        kq_activate(kn);
     else
-        enqueue(kn);
+        kq_enqueue(kn);
 }
 
 /** @brief kevent_register: applies change k to q; an error comes back in k as EV_ERROR with the errno in data. */
-static void reg(kq *q, kev *k)
+void kq_reg(kq *q, kev *k)
 {
     int err = 0;
+    uint16_t asked = k->flags;
     if (!(k->filter < 0 && k->filter + D_EVFILT_SYSCOUNT >= 0)) {
         err = D_EINVAL;
         goto out;
@@ -1091,8 +963,13 @@ static void reg(kq *q, kev *k)
         k->flags &= (uint16_t)~D_EV_ENABLE;
     const filt *f = filter_of(k->filter);
     knote *kn = find(q, k);
+    if (kq_bad_qos(q, kn, k)) {
+        err = D_ERANGE;
+        goto out;
+    }
     if (!kn && !(k->flags & D_EV_ADD)) {
-        err = D_ENOENT;
+        if (!(q->type == KQ_WL && (asked & (D_EV_ADD | D_EV_DELETE)) == (D_EV_ADD | D_EV_DELETE)))
+            err = D_ENOENT;
         goto out;
     }
     if (!kn) {
@@ -1126,16 +1003,24 @@ static void reg(kq *q, kev *k)
         else
             q->head = kn;
         q->tail = kn;
+        kq_knote_qos(q, kn, k->qos);
         int result = f->attach(kn, k);
         if (kn->flags & D_EV_ERROR) {
             err = (int)kn->sdata;
             unlink_knote(kn);
             goto out;
         }
+        if (q->type == KQ_WL) {
+            kq_hold(q, 1);
+            if (kn->qos & (int32_t)0x80000000u)
+                q->overcommit = true;
+        }
         apply_touch(kn, k, result);
         goto out;
     }
     if (k->flags & D_EV_DELETE) {
+        if (kn->f->allow_drop && !kn->f->allow_drop(kn, k))
+            return;
         if (!(k->flags & D_EV_ENABLE) && (kn->flags & D_EV_DISPATCH2) == D_EV_DISPATCH2 && (kn->status & KN_DISABLED)) {
             kn->status |= KN_DEFERDELETE;
             err = D_EINPROGRESS;
@@ -1165,12 +1050,12 @@ out:
     }
 }
 
-static size_t kev_size(uint32_t mode) { return mode == MODE_KEV32 ? 32 : mode == MODE_KEV64 ? 48 : 72; }
+size_t kq_kev_size(uint32_t mode) { return mode == MODE_KEV32 ? 32 : mode == MODE_KEV64 ? 48 : 72; }
 
-static int copyin_kev(uint32_t mode, uint64_t at, kev *k)
+int kq_copyin(uint32_t mode, uint64_t at, kev *k)
 {
     uint8_t b[72];
-    if (!mac_copyin(b, at, kev_size(mode)))
+    if (!mac_copyin(b, at, kq_kev_size(mode)))
         return D_EFAULT;
     memset(k, 0, sizeof *k);
     if (mode == MODE_QOS) {
@@ -1189,7 +1074,7 @@ static int copyin_kev(uint32_t mode, uint64_t at, kev *k)
     return 0;
 }
 
-static int copyout_kev(uint32_t mode, uint64_t at, const kev *k)
+int kq_copyout(uint32_t mode, uint64_t at, const kev *k)
 {
     uint8_t b[72];
     memset(b, 0, sizeof b);
@@ -1205,20 +1090,33 @@ static int copyout_kev(uint32_t mode, uint64_t at, const kev *k)
         if (mode == MODE_KEV64)
             memcpy(b + 32, k->ext, 16);
     }
-    return mac_copyout(at, b, kev_size(mode)) ? 0 : D_EFAULT;
+    return mac_copyout(at, b, kq_kev_size(mode)) ? 0 : D_EFAULT;
 }
 
-/** @brief kqueue_process: takes q's queued knotes in order into the event list at out (room for max); the count in
- * *n; 0 or EFAULT. */
 static void take_host(void);
 
-static int process(kq *q, uint32_t mode, uint64_t out, int max, int *n)
+/** @brief The next queued knote of q that bucket selects (kq_process), or NULL. */
+static knote *next_queued(kq *q, int bucket)
+{
+    if (bucket == 0)
+        return q->qhead;
+    knote *best = NULL;
+    for (knote *kn = q->qhead; kn; kn = kn->qnext) {
+        if (bucket > 0 && kn->qidx == bucket)
+            return kn;
+        if (bucket < 0 && (!best || kn->qidx > best->qidx))
+            best = kn;
+    }
+    return best;
+}
+
+int kq_process(kq *q, uint32_t mode, uint64_t out, int max, int *n, int bucket, bool keep)
 {
     int err = 0;
     take_host();
     poll_kq(q, POLL_SYNC);
-    while (q->qhead && *n < max) {
-        knote *kn = q->qhead;
+    knote *kn;
+    while (*n < max && (kn = next_queued(q, bucket)) != NULL) {
         suppress(kn);
         kev k;
         memset(&k, 0, sizeof k);
@@ -1233,9 +1131,11 @@ static int process(kq *q, uint32_t mode, uint64_t out, int max, int *n)
             res = kn->f->process(kn, &k);
         }
         if (!res) {
-            unsuppress(kn);
+            if (!(kn->status & KN_ACTIVE))
+                kq_unsuppress(kn);
             continue;
         }
+        k.qos = kq_out_qos(kn);
         bool dropping = false;
         if (k.flags & D_EV_ONESHOT) {
             if ((kn->flags & D_EV_DISPATCH2) == D_EV_DISPATCH2 && !(kn->status & KN_DEFERDELETE))
@@ -1249,13 +1149,13 @@ static int process(kq *q, uint32_t mode, uint64_t out, int max, int *n)
         }
         if (dropping)
             drop(kn);
-        err = copyout_kev(mode, out + (uint64_t)*n * kev_size(mode), &k);
+        err = kq_copyout(mode, out + (uint64_t)*n * kq_kev_size(mode), &k);
         if (err)
             break;
         (*n)++;
     }
-    while (q->shead)
-        unsuppress(q->shead);
+    while (!keep && q->shead)
+        kq_unsuppress(q->shead);
     return err;
 }
 
@@ -1280,7 +1180,7 @@ static int scan(kq *q, uint32_t mode, uint64_t out, int max, bool immediate, uin
     for (;;) {
         if (q->draining)
             return D_EBADF;
-        int err = process(q, mode, out, max, n);
+        int err = kq_process(q, mode, out, max, n, 0, false);
         if (err || *n || immediate)
             return err;
         if (mac_signal_ready())
@@ -1302,7 +1202,7 @@ static int scan(kq *q, uint32_t mode, uint64_t out, int max, bool immediate, uin
 
 static knote *find_key(uint64_t key)
 {
-    for (kq *q = g_kqs; q; q = q->next)
+    for (kq *q = kq_list; q; q = q->next)
         for (knote *kn = q->head; kn; kn = kn->next)
             if (kn->key == key)
                 return kn;
@@ -1331,21 +1231,21 @@ static void poller(void *arg)
 {
     mh_kset *s = arg;
     for (;;) {
-        mac_lock_take(&g_lock);
+        kq_lock();
         uint64_t until = UINT64_MAX, now = now_abs();
-        for (kq *q = g_kqs; q; q = q->next) {
+        for (kq *q = kq_list; q; q = q->next) {
             uint64_t t = next_timer(q);
             if (t < until)
                 until = t;
         }
-        mac_lock_drop(&g_lock);
+        kq_unlock();
         mh_kset_wait(s, until == UINT64_MAX ? -1 : until <= now ? 0 : (int64_t)abs_ns(until - now));
-        mac_lock_take(&g_lock);
+        kq_lock();
         take_host();
-        for (kq *q = g_kqs; q; q = q->next)
+        for (kq *q = kq_list; q; q = q->next)
             poll_kq(q, POLL_ASYNC);
-        wake_all();
-        mac_lock_drop(&g_lock);
+        kq_wake_all();
+        kq_unlock();
     }
 }
 
@@ -1378,21 +1278,20 @@ static int new_fd(void)
 
 static int do_kqueue(uint64_t guard, uint32_t guardflags, uint64_t r[2])
 {
-    mac_lock_take(&g_lock);
-    ensure();
+    kq_lock();
     kq *q = calloc(1, sizeof *q);
     int g = q ? new_fd() : -1;
     if (g < 0) {
         free(q);
-        mac_lock_drop(&g_lock);
+        kq_unlock();
         return q ? D_EMFILE : D_ENOMEM;
     }
     q->guard = guard;
     q->guardflags = guardflags;
-    q->next = g_kqs;
-    g_kqs = q;
+    q->next = kq_list;
+    kq_list = q;
     mac.fds[g].kq = q;
-    mac_lock_drop(&g_lock);
+    kq_unlock();
     r[0] = (uint64_t)g;
     return 0;
 }
@@ -1400,10 +1299,10 @@ static int do_kqueue(uint64_t guard, uint32_t guardflags, uint64_t r[2])
 static void destroy(kq *q)
 {
     q->draining = true;
-    wake_all();
+    kq_wake_all();
     while (q->users)
         mac_cond_wait(&g_cond, &g_lock, -1);
-    for (kq *p = g_kqs; p; p = p->next) {
+    for (kq *p = kq_list; p; p = p->next) {
         knote *kn = p->head;
         while (kn) {
             knote *next = kn->next;
@@ -1414,7 +1313,7 @@ static void destroy(kq *q)
     }
     while (q->head)
         drop(q->head);
-    for (kq **pp = &g_kqs; *pp; pp = &(*pp)->next)
+    for (kq **pp = &kq_list; *pp; pp = &(*pp)->next)
         if (*pp == q) {
             *pp = q->next;
             break;
@@ -1426,16 +1325,16 @@ int mac_kevent_close(uint64_t fd)
 {
     if (!atomic_load(&g_used))
         return 0;
-    mac_lock_take(&g_lock);
+    kq_lock();
     mac_fd *f = mac_fd_of(fd);
     if (f && f->kq && (f->kq->guardflags & D_GUARD_CLOSE)) {
-        mac_lock_drop(&g_lock);
+        kq_unlock();
         rl_report_unknown(0x4b51475541524400ull, "macos",
                           "close of guarded kqueue %llu: EPERM without the EXC_GUARD exception the Mac raises",
                           (unsigned long long)fd);
         return D_EPERM;
     }
-    for (kq *q = g_kqs; q; q = q->next) {
+    for (kq *q = kq_list; q; q = q->next) {
         knote *kn = q->head;
         while (kn) {
             knote *next = kn->next;
@@ -1443,7 +1342,7 @@ int mac_kevent_close(uint64_t fd)
                 if (kn->status & KN_REQVANISH) {
                     kn->status |= KN_VANISHED;
                     kn->f->detach(kn);
-                    activate(kn);
+                    kq_activate(kn);
                 } else {
                     drop(kn);
                 }
@@ -1460,7 +1359,7 @@ int mac_kevent_close(uint64_t fd)
         if (!shared)
             destroy(q);
     }
-    mac_lock_drop(&g_lock);
+    kq_unlock();
     return 0;
 }
 
@@ -1490,34 +1389,34 @@ void mac_kevent_kick(void)
 static int run(uint64_t fd, uint32_t mode, uint64_t changelist, int nchanges, uint64_t eventlist, int nevents,
                uint32_t flags, bool timed, uint64_t deadline, uint64_t r[2])
 {
-    mac_lock_take(&g_lock);
+    kq_lock();
     mac_fd *f = mac_fd_of(fd);
     kq *q = f ? f->kq : NULL;
     if (!q) {
-        mac_lock_drop(&g_lock);
+        kq_unlock();
         return D_EBADF;
     }
     if (!q->mode)
         q->mode = mode;
     if ((mode == MODE_KEV32) != (q->mode == MODE_KEV32)) {
-        mac_lock_drop(&g_lock);
+        kq_unlock();
         return D_EINVAL;
     }
     q->users++;
     int err = 0, n = 0;
     while (nchanges > 0 && !err) {
         kev k;
-        err = copyin_kev(mode, changelist, &k);
+        err = kq_copyin(mode, changelist, &k);
         if (err)
             break;
-        changelist += kev_size(mode);
-        reg(q, &k);
+        changelist += kq_kev_size(mode);
+        kq_reg(q, &k);
         if (n < nevents && (k.flags & (D_EV_ERROR | D_EV_RECEIPT))) {
             if (!(k.flags & D_EV_ERROR)) {
                 k.flags |= D_EV_ERROR;
                 k.data = 0;
             }
-            err = copyout_kev(mode, eventlist + (uint64_t)n * kev_size(mode), &k);
+            err = kq_copyout(mode, eventlist + (uint64_t)n * kq_kev_size(mode), &k);
             if (!err)
                 n++;
         } else if (k.flags & D_EV_ERROR) {
@@ -1529,23 +1428,16 @@ static int run(uint64_t fd, uint32_t mode, uint64_t changelist, int nchanges, ui
         err = scan(q, mode, eventlist, nevents, (flags & D_KEVENT_FLAG_IMMEDIATE) != 0, timed ? deadline : 0, &n);
     q->users--;
     if (q->draining)
-        wake_all();
-    mac_lock_drop(&g_lock);
+        kq_wake_all();
+    kq_unlock();
     r[0] = (uint64_t)n;
     return err;
-}
-
-static int workq_unanswered(uint32_t nr)
-{
-    rl_report_unknown(0x4b51574f524b5100ull | nr, "macos",
-                      "kevent call %u on the workqueue's kqueue (KEVENT_FLAG_WORKQ) is not answered (ENOTSUP)", nr);
-    return D_ENOTSUP;
 }
 
 static int legacy(const uint64_t a[8], uint32_t flags, uint64_t timeout, uint64_t r[2])
 {
     if (flags & D_KEVENT_FLAG_WORKQ)
-        return workq_unanswered(flags & D_KEVENT_FLAG_LEGACY32 ? 363 : 369);
+        return kq_workq_call(MODE_KEV64, a[1], (int)a[2], a[3], (int)a[4], flags, r);
     uint64_t deadline = 0;
     bool timed = false;
     if (timeout && !(flags & D_KEVENT_FLAG_IMMEDIATE)) {
@@ -1600,15 +1492,8 @@ int mac_sys_b_kevent(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
             if (!mac_copyin(&avail, a[6], 8))
                 return D_EFAULT;
         }
-        if (flags & D_KEVENT_FLAG_WORKQ) {
-            if (!(flags & D_KEVENT_FLAG_ERROR_EVENTS) && (int)a[4] > 0)
-                return D_EINVAL;
-            if ((int)a[2] <= 0) {
-                r[0] = 0;
-                return 0;
-            }
-            return workq_unanswered(374);
-        }
+        if (flags & D_KEVENT_FLAG_WORKQ)
+            return kq_workq_call(MODE_QOS, a[1], (int)a[2], a[3], (int)a[4], flags, r);
         return run(a[0], MODE_QOS, a[1], (int)a[2], a[3], (int)a[4], flags, false, 0, r);
     }
     default:

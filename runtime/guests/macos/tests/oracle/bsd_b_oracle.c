@@ -161,6 +161,99 @@ static int64_t child(int code, int ms)
 
 static void reap(int64_t pid) { waitpid((pid_t)pid, NULL, 0); }
 
+typedef struct osrc {
+    dispatch_source_t ds;
+    dispatch_semaphore_t gone;
+    void (*fn)(void *, int64_t);
+    void *arg;
+    int rfd, wfd;
+} osrc;
+
+static osrc g_srcs[64];
+static int g_nsrcs;
+static dispatch_workloop_t g_wls[16];
+static int g_nwls;
+
+static int64_t src_on(dispatch_queue_t q, int fd, int wfd, void (*fn)(void *, int64_t), void *arg)
+{
+    if (g_nsrcs >= 64)
+        return -1;
+    int h = g_nsrcs++;
+    osrc *s = &g_srcs[h];
+    s->fn = fn;
+    s->arg = arg;
+    s->rfd = fd;
+    s->wfd = wfd;
+    s->gone = dispatch_semaphore_create(0);
+    s->ds = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, (uintptr_t)fd, 0, q);
+    dispatch_source_set_event_handler(s->ds, ^{
+        int64_t n = (int64_t)dispatch_source_get_data(s->ds);
+        if (s->wfd >= 0) {
+            char b[8];
+            read(s->rfd, b, 1);
+        }
+        s->fn(s->arg, n);
+    });
+    dispatch_source_set_cancel_handler(s->ds, ^{
+        dispatch_semaphore_signal(s->gone);
+    });
+    dispatch_activate(s->ds);
+    return h;
+}
+
+static int64_t wq_read(int64_t fd, void (*fn)(void *, int64_t), void *arg)
+{
+    return src_on(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), (int)fd, -1, fn, arg);
+}
+
+static void src_cancel(int64_t h)
+{
+    osrc *s = &g_srcs[h];
+    dispatch_source_cancel(s->ds);
+    dispatch_semaphore_wait(s->gone, DISPATCH_TIME_FOREVER);
+    dispatch_release(s->ds);
+    if (s->wfd >= 0) {
+        close(s->rfd);
+        close(s->wfd);
+    }
+}
+
+static int64_t wl_new(void)
+{
+    if (g_nwls >= 16)
+        return -1;
+    int h = g_nwls++;
+    g_wls[h] = dispatch_workloop_create("bsd_b_oracle.wl");
+    return h;
+}
+
+static uint64_t wl_id(int64_t h) { return (uint64_t)(uintptr_t)g_wls[h]; }
+
+static void wl_async(int64_t h, void (*fn)(void *), void *arg) { dispatch_async_f(g_wls[h], arg, fn); }
+
+static void nop(void *p) { (void)p; }
+
+static void wl_wait(int64_t h) { dispatch_async_and_wait_f(g_wls[h], NULL, nop); }
+
+static int64_t wl_user(int64_t h, void (*fn)(void *, int64_t), void *arg)
+{
+    int f[2];
+    if (pipe(f) != 0)
+        return -1;
+    return src_on(g_wls[h], f[0], f[1], fn, arg);
+}
+
+static void wl_trigger(int64_t h) { write(g_srcs[h].wfd, "t", 1); }
+
+static uint64_t wl_current(void)
+{
+    uint64_t v;
+    memcpy(&v, (const char *)pthread_self() - 16 * 72 - 8, 8);
+    return v;
+}
+
+static void wl_free(int64_t h) { dispatch_release(g_wls[h]); }
+
 static uint64_t mem(uint64_t n)
 {
     void *p = calloc(1, (size_t)n + 16);
@@ -178,7 +271,7 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run, pair, child, reap, trap8 };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run, pair, child, reap, trap8, wq_read, src_cancel, wl_new, wl_id, wl_async, wl_wait, wl_user, wl_trigger, wl_current, wl_free };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);
@@ -190,6 +283,7 @@ int main(void)
     bt_kq_calls(&e);
     bt_kq_filters(&e);
     bt_kq_machport(&e);
+    bt_kwl_calls(&e);
     int rounds = getenv("BT_ROUNDS") ? atoi(getenv("BT_ROUNDS")) : 1;
     for (int i = 0; i < rounds && !e.failures; i++) {
         g_nthreads = 0;
@@ -206,6 +300,11 @@ int main(void)
         bt_psynch_rwlock(&e);
         g_nthreads = 0;
         bt_kq_threads(&e);
+        g_nsrcs = g_nwls = 0;
+        bt_kwq_read(&e);
+        bt_wl_deliver(&e);
+        g_nthreads = 0;
+        bt_wl_contention(&e);
     }
     rmdir(dir);
     printf("%s: %d failure(s)\n", e.failures ? "FAIL" : "ok", e.failures);
