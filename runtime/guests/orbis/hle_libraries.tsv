@@ -12,6 +12,7 @@ sceImeDialogGetStatus	libSceImeDialog	ps5
 sceImeDialogInit	libSceImeDialog	ps5
 sceImeDialogTerm	libSceImeDialog	ps5
 sceSystemServiceGetStatus	libSceSystemService	ps5
+sceSystemServiceReceiveEvent	libSceSystemService	ps5
 sceUserServiceGetEvent	libSceUserService	ps5
 sceUserServiceGetInitialUser	libSceUserService	ps5
 sceUserServiceGetLoginUserIdList	libSceUserService	ps5

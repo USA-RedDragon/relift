@@ -48,7 +48,7 @@ static const char *const g_imports[] = {
     "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
-    "sceSystemServiceGetStatus",
+    "sceSystemServiceGetStatus", "sceSystemServiceReceiveEvent",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
     "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
@@ -225,6 +225,21 @@ TEST(orbis_dialog_calls_distinguish_initialized_and_idle_state)
     bytes[15] = 1;
     CHECK(rl_orbis_write(DATA, bytes, sizeof bytes));
     CHECK_EQ(result->fn(&k), 0x80bc0032u);
+}
+
+TEST(orbis_system_service_empty_queue_preserves_the_output)
+{
+    const rl_orbis_hle *h = rl_orbis_hle_find(table_nid("sceSystemServiceReceiveEvent"));
+    CHECK(h != NULL);
+    CHECK_EQ(rl_orbis_init(NULL), 0);
+    CHECK_EQ(rl_orbis_map_fixed(DATA, 0x4000, RL_ORBIS_PROT_READ | RL_ORBIS_PROT_WRITE), 0);
+    const uint64_t guard = UINT64_C(0xa5a5a5a5a5a5a5a5);
+    CHECK(rl_orbis_write(DATA, &guard, sizeof guard));
+    rl_orbis_call k = { .a = { DATA } };
+    CHECK_EQ(h->fn(&k), 0x80a10004u);
+    CHECK_EQ(rl_orbis_ld64(DATA), guard);
+    k.a[0] = 0;
+    CHECK_EQ(h->fn(&k), 0x80a10004u);
 }
 
 TEST(orbis_jaguar_cpuid_hides_avx2_bmi2_adx_sha_and_xsavec)

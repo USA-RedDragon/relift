@@ -4544,6 +4544,7 @@ scePthreadSetprio	relift
 scePthreadYield	relift
 sceRandomGetRandomNumber	orbdata
 sceSystemServiceGetStatus	relift
+sceSystemServiceReceiveEvent	relift
 sceUserServiceGetEvent	relift
 sceUserServiceGetInitialUser	relift
 sceUserServiceGetLoginUserIdList	relift

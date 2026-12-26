@@ -22,7 +22,6 @@ syscalls	partial	538 549	private FIFO objects only; priority, shared names and n
 input	partial	pad-open	one standard local user and port; other types and users are not modeled
 input	partial	pad-read-state	latest shared-input snapshot only; no physical touch coordinates, orientation fusion, device identity or extension data
 input	partial	connection	the virtual first pad stays connected across host hotplug; no host disconnects reported to the guest; guest monotonic sample time, not controller hardware time
-libraries	partial	libSceSystemService	GetStatus writes the native PS5 record for a foreground guest with no shell overlay or pending system events. Receiving live events, display and power settings, and system parameters are not implemented.
 libraries	partial	libSceCommonDialog	Implements process-local initialization and repeat-initialization error, not a shared shell dialogue service.
 libraries	partial	libSceImeDialog	Implements idle status, result validation, and idle termination. Opening text entry requires a window integration and stops instead of returning invented input.
 input	partial	pad-info	standard local DualSense profile only; no special device classes, remote sessions or extension capabilities
@@ -30,3 +29,4 @@ libraries	partial	libSceVideoOut	primary PS5 output for the system user, uncompr
 syscalls	partial	116	libkernel timeval wrapper only; the obsolete timezone output is not exposed
 syscalls	partial	232	only realtime and monotonic clock IDs are supported; elapsed libkernel clocks share the guest monotonic clock and stop when it is frozen. GetProcessTime instead measures host process CPU time, including relift service threads, so it can run ahead of console CPU time; orbdata derives this interpretation from libkernel without identifying firmware/profile, and no console sleep test verifies it
 syscalls	partial	240	guest signals do not interrupt the host sleep
+libraries	partial	libSceSystemService	GetStatus reports no pending system events; ReceiveEvent returns NO_EVENT without writing the output, matching PS5 12.40 (project-oops/obSCEne de5efc406319ade18df00654025494804405a7fb, MIT OR Apache-2.0, report-20261013-172400.log lines 26541-26567). Live events, display and power settings, and system parameters are not implemented.

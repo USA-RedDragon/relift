@@ -1,6 +1,14 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
+#define RL_ORBIS_SYSTEM_SERVICE_NO_EVENT UINT32_C(0x80a10004)
+
+uint64_t h_sceSystemServiceReceiveEvent(rl_orbis_call *k)
+{
+    (void)k;
+    return RL_ORBIS_SYSTEM_SERVICE_NO_EVENT;
+}
+
 uint64_t h_sceSystemServiceGetStatus(rl_orbis_call *k)
 {
     const uint8_t foreground[136] = { 0 };
