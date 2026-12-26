@@ -13,6 +13,8 @@
 
 #include <relift/abi_core.h>
 
+#include "machine.h"
+
 /** @brief A unit of lifted code of one source: a window bank, SV_SRC_FIXED or SV_SRC_RAM. */
 typedef struct rl_sv_banked {
     uint32_t src;
