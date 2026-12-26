@@ -8,6 +8,8 @@ use std::path::{Component, Path};
 /// no-follow open.
 pub(super) fn regular_file(root: &Path, path: &Path) -> Option<File> {
     let full = std::path::absolute(root).ok()?.join(path);
+    #[cfg(target_os = "macos")]
+    let full = crate::platform::resolve_system_alias(&full);
     let mut parts = full.components();
     let anchor = match parts.next()? {
         Component::RootDir => Path::new("/"),
@@ -179,5 +181,104 @@ mod platform {
         }
         // SAFETY: successful NtCreateFile transfers ownership of this handle.
         checked(unsafe { File::from_raw_handle(handle) }, directory)
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::*;
+    use crate::platform::{Disk, Files};
+    use std::os::unix::fs::symlink;
+
+    fn check_input(root: &Path, accepted: bool) {
+        let leaf = Path::new("notice.txt");
+        let path = root.join(leaf);
+        assert_eq!(
+            (
+                Disk::ambient().safe_input(&path),
+                regular_file(root, leaf).is_some()
+            ),
+            (accepted, accepted),
+            "{path:?}",
+        );
+    }
+
+    fn write_notice(root: &Path) {
+        relift_cache::write_if_changed(&root.join("notice.txt"), b"notice").unwrap();
+    }
+
+    #[test]
+    fn accepts_the_default_temp_path() {
+        let temp = tempfile::tempdir().unwrap();
+        write_notice(temp.path());
+        check_input(temp.path(), true);
+    }
+
+    #[test]
+    fn accepts_the_system_tmp_alias() {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        write_notice(temp.path());
+        check_input(temp.path(), true);
+    }
+
+    #[test]
+    fn rejects_user_symlink_ancestors() {
+        let temp = tempfile::tempdir_in("/private/tmp").unwrap();
+        write_notice(temp.path());
+        let alias = temp.path().join("var");
+        symlink(temp.path(), &alias).unwrap();
+        check_input(&alias, false);
+    }
+
+    #[test]
+    fn rejects_symlink_with_trailing_separator_or_dot() {
+        let temp = tempfile::tempdir_in("/private/var/tmp").unwrap();
+        let alias = temp.path().join("linked");
+        symlink(temp.path(), &alias).unwrap();
+        let disk = Disk::ambient();
+        assert_eq!(
+            (
+                disk.safe_input(&alias.join("")),
+                disk.safe_input(&alias.join("."))
+            ),
+            (false, false),
+        );
+    }
+
+    #[test]
+    fn accepts_regular_files_with_inner_separators_or_dots() {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        let inner = temp.path().join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        write_notice(&inner);
+        let disk = Disk::ambient();
+        for spelling in ["inner//notice.txt", "inner/./notice.txt"] {
+            let path = temp.path().join(spelling);
+            assert!(disk.safe_input(&path), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn rejects_a_regular_file_with_a_directory_suffix() {
+        let temp = tempfile::tempdir_in("/tmp").unwrap();
+        write_notice(temp.path());
+        let path = temp.path().join("notice.txt");
+        let disk = Disk::ambient();
+        assert!(disk.safe_input(&path));
+        assert!(!disk.safe_input(&path.join("")));
+        assert!(!disk.safe_input(&path.join(".")));
+    }
+
+    #[test]
+    fn rejects_symlinks_below_private_var() {
+        let temp = tempfile::tempdir_in("/private/var/tmp").unwrap();
+        write_notice(temp.path());
+        let alias = temp.path().join("linked");
+        symlink(temp.path(), &alias).unwrap();
+        check_input(&alias, false);
+        check_input(
+            &Path::new("/").join(alias.strip_prefix("/private").unwrap()),
+            false,
+        );
     }
 }

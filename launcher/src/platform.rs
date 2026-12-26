@@ -50,7 +50,11 @@ pub(crate) fn test_run_target(name: &str, rect: egui::Rect) {
 #[cfg_attr(target_arch = "wasm32", path = "platform/font_web.rs")]
 #[cfg_attr(not(target_arch = "wasm32"), path = "platform/font_native.rs")]
 mod font;
+#[cfg(target_os = "macos")]
+mod macos_path;
 mod native;
+#[cfg(target_os = "macos")]
+pub(crate) use macos_path::resolve_system_alias;
 pub(crate) mod notice;
 pub(crate) use font::face as font_face;
 pub mod picture;

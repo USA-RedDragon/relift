@@ -56,13 +56,24 @@ impl Files for Disk {
         let Ok(full) = self.at(path) else {
             return false;
         };
+        #[cfg(target_os = "macos")]
+        let directory_only = {
+            let spelling = full.as_os_str().as_encoded_bytes();
+            spelling.ends_with(b"/") || spelling.ends_with(b"/.")
+        };
+        #[cfg(not(target_os = "macos"))]
+        let directory_only = false;
+        #[cfg(target_os = "macos")]
+        let full = super::resolve_system_alias(&full);
+        #[cfg(target_os = "macos")]
+        let full = full.components().as_path();
         // Check parents first: don't even stat a child through a link.
         for part in full.ancestors().collect::<Vec<_>>().into_iter().rev() {
             if part.as_os_str().is_empty() {
                 continue;
             }
             match std::fs::symlink_metadata(part) {
-                Ok(m) if m.is_file() || m.is_dir() => (),
+                Ok(m) if m.is_dir() || m.is_file() && (!directory_only || part != full) => (),
                 Err(e) if e.kind() == io::ErrorKind::NotFound => break,
                 _ => return false,
             }

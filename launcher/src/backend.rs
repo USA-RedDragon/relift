@@ -779,7 +779,16 @@ impl Backend {
                             }
                             if let Some(output) = line.strip_prefix("output: ").filter(|_| local) {
                                 let path = PathBuf::from(output);
-                                if host.is_some() && path.parent() == host.as_deref() {
+                                if path.parent().zip(host.as_deref()).is_some_and(
+                                    |(parent, host)| {
+                                        #[cfg(target_os = "macos")]
+                                        let (parent, host) = (
+                                            crate::platform::resolve_system_alias(parent),
+                                            crate::platform::resolve_system_alias(host),
+                                        );
+                                        parent == host
+                                    },
+                                ) {
                                     progress.executable = Some(path);
                                 }
                             }
