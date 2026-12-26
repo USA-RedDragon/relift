@@ -16,6 +16,7 @@ struct Pixel {
     inputs: u32,
     colour: u32,
     wave: u32,
+    requirements: u32,
 }
 
 #[derive(Default)]
@@ -59,7 +60,8 @@ fn table(
 
 /// No arithmetic, lane masks, or initial VGPRs. Independent of wave
 /// width, float mode and pixel interpolation; retain all three in the key.
-fn independent(program: &[Inst], users: u32, colour: u32) -> Result<(), String> {
+fn independent(program: &[Inst], users: u32, colour: u32) -> Result<u32, String> {
+    const PROVEN_NO_LIVE_INPUT: u32 = 4;
     let [moves @ .., export, end] = program else {
         return Err("missing export".into());
     };
@@ -105,7 +107,7 @@ fn independent(program: &[Inst], users: u32, colour: u32) -> Result<(), String> 
             return Err("EXP reads an undefined VGPR".into());
         }
     }
-    Ok(())
+    Ok(PROVEN_NO_LIVE_INPUT)
 }
 
 impl Catalog {
@@ -142,7 +144,7 @@ impl Catalog {
         };
         let mode = sh.get(&10).ok_or("SPI_SHADER_PGM_RSRC1_PS")? & 0x8ff000;
         let (code, program) = reachable(data)?;
-        independent(&program, users, colour)?;
+        let requirements = independent(&program, users, colour)?;
         let key = Pixel {
             code,
             users,
@@ -150,6 +152,7 @@ impl Catalog {
             inputs,
             colour,
             wave,
+            requirements,
         };
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(Stage::Pixel, users, 0);
@@ -199,8 +202,8 @@ impl Catalog {
             }
             writeln!(
                 rows,
-                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = 1, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull }},",
-                key.users, key.mode, key.inputs, key.colour, key.wave
+                "    {{ .code = ps_code{i}, .code_bytes = sizeof ps_code{i}, .spv = ps_spv{i}, .spv_bytes = sizeof ps_spv{i}, .stage = 1, .user_sgprs = {}, .rsrc1_mode = {:#x}, .ps_input_addr = {:#x}, .color_format = {}, .wave_size = {}, .source = {source:#x}ull, .requirements = {} }},",
+                key.users, key.mode, key.inputs, key.colour, key.wave, key.requirements
             )?;
         }
         writeln!(

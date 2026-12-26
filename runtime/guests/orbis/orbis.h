@@ -255,6 +255,8 @@ typedef struct rl_orbis_graphics {
     /** @brief Stage 1 is pixel. Match RSRC1 bits 0x8ff000 and wave size 32 or 64. */
     uint32_t stage, user_sgprs, rsrc1_mode, ps_input_addr, color_format, wave_size;
     uint64_t source;
+    /** @brief PS bits: 0 position XY, 1 textures, 2 proven free of live VGPR inputs. */
+    uint32_t requirements;
 } rl_orbis_graphics;
 
 /** @brief Everything the start needs of a lifted program. */

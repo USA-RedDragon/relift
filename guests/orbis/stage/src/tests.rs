@@ -95,7 +95,14 @@ fn a_graphics_call_binds_its_header_and_program() {
     compressed[332] = 4;
     compressed[529] = 0x1c;
     compressed[534..536].fill(0xff);
-    assert!(emit(compressed.clone()).contains(".color_format = 4"));
+    let packed = emit(compressed.clone());
+    assert!(packed.contains(".color_format = 4"));
+    for row in [&text, &packed] {
+        assert!(row.contains(".requirements = 4"));
+    }
+    let mut live = image.clone();
+    live[513] |= 1;
+    assert!(!emit(live).contains(".requirements = 4"));
     compressed[528] = 1;
     assert!(emit(compressed).contains(".graphics_count = 0"));
     assert!(!text.contains("0xfeedface,"));
