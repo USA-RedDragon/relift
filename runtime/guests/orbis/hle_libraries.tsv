@@ -22,6 +22,7 @@ sceVideoOutGetEventCount	libSceVideoOut	ps5
 sceVideoOutGetEventData	libSceVideoOut	ps5
 sceVideoOutGetEventId	libSceVideoOut	ps5
 sceVideoOutGetFlipStatus	libSceVideoOut	ps5
+sceVideoOutGetOutputStatus	libSceVideoOut	ps5
 sceVideoOutOpen	libSceVideoOut	ps5
 scePadInit	libScePad	ps5
 scePadOpen	libScePad	ps5

@@ -49,7 +49,7 @@ static const char *const g_imports[] = {
     "sceSystemServiceGetStatus",
     "scePadInit", "scePadOpen", "scePadClose", "scePadReadState",
     "sceCommonDialogInitialize", "sceImeDialogGetStatus", "sceImeDialogTerm", "sceImeDialogGetResult", "sceImeDialogInit",
-    "sceVideoOutGetFlipStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
+    "sceVideoOutGetFlipStatus", "sceVideoOutGetOutputStatus", "sceVideoOutRegisterBuffers2", "sceVideoOutSetBufferAttribute2",
     "sceVideoOutSubmitFlip", "sceVideoOutWaitVblank",
     "scePadGetControllerInformation",
     "sceVideoOutAddFlipEvent", "sceVideoOutDeleteFlipEvent", "sceVideoOutGetEventCount", "sceVideoOutGetEventData", "sceVideoOutGetEventId",
@@ -436,6 +436,46 @@ static uint64_t video_open_fn(rl_ctx *c, uint8_t *mem)
     uint32_t reopened = (uint32_t)c->r[RL_X64_RAX];
     c->r[RL_X64_RDI] = handle && handle <= INT32_MAX && reopened && reopened <= INT32_MAX ? 37 : 38;
     CALL_SLOT(SLOT_EXIT, CODE + 0x640, CODE + 0x630);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
+enum { SLOT_VIDEO_OUTPUT_STATUS = DATA + 0xf8, OUTPUT_STATUS = DATA + 0x480 };
+
+static uint64_t video_output_status_fn(rl_ctx *c, uint8_t *mem)
+{
+    c->r[RL_X64_RDI] = 0xff;
+    c->r[RL_X64_RSI] = 0;
+    c->r[RL_X64_RDX] = 0;
+    c->r[RL_X64_RCX] = 0;
+    CALL_SLOT(SLOT_VIDEO_OPEN, CODE + 0xa10, CODE + 0xa00);
+    uint32_t handle = c->r[RL_X64_RAX];
+    if (!handle || handle > INT32_MAX)
+        return rl_guest_fatal(c, "test", "could not open the video output");
+    for (unsigned i = 0; i < 13; ++i)
+        rl_st32(mem, OUTPUT_STATUS + i * 4, 0x7bc45a29);
+    c->r[RL_X64_RDI] = UINT32_MAX;
+    c->r[RL_X64_RSI] = OUTPUT_STATUS;
+    CALL_SLOT(SLOT_VIDEO_OUTPUT_STATUS, CODE + 0xa20, CODE + 0xa10);
+    if ((uint32_t)c->r[RL_X64_RAX] != 0x8029000b || rl_ld32(mem, OUTPUT_STATUS) != 0x7bc45a29)
+        return rl_guest_fatal(c, "test", "wrong VideoOut output status for an invalid handle");
+    c->r[RL_X64_RDI] = handle;
+    c->r[RL_X64_RSI] = 0;
+    CALL_SLOT(SLOT_VIDEO_OUTPUT_STATUS, CODE + 0xa30, CODE + 0xa20);
+    if ((uint32_t)c->r[RL_X64_RAX] != 0x80290002)
+        return rl_guest_fatal(c, "test", "wrong VideoOut output status for a null record");
+    c->r[RL_X64_RDI] = handle;
+    c->r[RL_X64_RSI] = OUTPUT_STATUS;
+    CALL_SLOT(SLOT_VIDEO_OUTPUT_STATUS, CODE + 0xa40, CODE + 0xa30);
+    if (c->r[RL_X64_RAX])
+        return rl_guest_fatal(c, "test", "could not query the initial output status");
+    uint32_t expected[12] = { 2, 1, 3 };
+    for (unsigned i = 0; i < 12; ++i)
+        if (rl_ld32(mem, OUTPUT_STATUS + i * 4) != expected[i])
+            return rl_guest_fatal(c, "test", "wrong initial output status record");
+    if (rl_ld32(mem, OUTPUT_STATUS + 48) != 0x7bc45a29)
+        return rl_guest_fatal(c, "test", "oversized output status write");
+    c->r[RL_X64_RDI] = 41;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xa50, CODE + 0xa40);
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
@@ -895,6 +935,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0x600, 0x50, 0, video_open_fn },
     { CODE + 0x700, 0x80, 0, video_scanout_fn },
     { CODE + 0x900, 0x30, 0, tls_lookup_fn },
+    { CODE + 0xa00, 0x60, 0, video_output_status_fn },
 };
 
 static rl_unit g_unit;
@@ -1023,6 +1064,26 @@ TEST(orbis_ps5_video_open_can_close_and_reopen_primary_output)
     p.gfx10 = true;
     imports[0].library = "libSceUnknown";
     CHECK(in_child(run_it, &a, out, sizeof out) > 0 && strstr(out, "orbis-nid"));
+}
+
+TEST(orbis_ps5_video_reports_the_initial_output_status)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    rl_orbis_import imports[] = {
+        { SLOT_VIDEO_OPEN, UINT64_C(0x529dfa3d393af3b1), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_VIDEO_OUTPUT_STATUS, UINT64_C(0xbad3eb55dc62a3ff), "libSceVideoOut", "libSceVideoOut" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xa00;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 41)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 41);
 }
 
 typedef struct scan_run {

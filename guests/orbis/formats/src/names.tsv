@@ -4554,6 +4554,7 @@ sceVideoOutGetEventCount	relift
 sceVideoOutGetEventData	relift
 sceVideoOutGetEventId	relift
 sceVideoOutGetFlipStatus	relift
+sceVideoOutGetOutputStatus	relift
 sceVideoOutOpen	relift
 sceVideoOutRegisterBuffers2	relift
 sceVideoOutSetBufferAttribute2	relift

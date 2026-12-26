@@ -408,6 +408,22 @@ uint64_t h_sceVideoOutSubmitFlip(rl_orbis_call *k)
     return queue_flip(k->a[0], (uint32_t)k->a[1], k->a[3], false);
 }
 
+uint64_t h_sceVideoOutGetOutputStatus(rl_orbis_call *k)
+{
+    pthread_mutex_lock(&port_lock);
+    bool open = active_handle(k->a[0]);
+    bool registered = port.registered;
+    pthread_mutex_unlock(&port_lock);
+    if (!open)
+        return 0x8029000bu;
+    uint32_t status[12] = { 2, 1, 3 };
+    if (!k->a[1] || !rl_orbis_guest_accessible(k->a[1], sizeof status, RL_VM_W))
+        return 0x80290002u;
+    if (registered)
+        rl_orbis_stop("orbis-videoout", "sceVideoOutGetOutputStatus: status after buffer registration is not implemented");
+    return rl_orbis_write(k->a[1], status, sizeof status) ? 0 : 0x80290002u;
+}
+
 uint64_t h_sceVideoOutGetFlipStatus(rl_orbis_call *k)
 {
     uint8_t status[64] = { 0 };
