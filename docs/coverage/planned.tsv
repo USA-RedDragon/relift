@@ -1,9 +1,13 @@
 # title: The planned guests that have no folder on this branch yet
-# source: Guest plan (GAPS.md, "New guests"), 2026-12-07
-# scope: One row per planned guest; `branch` names the branch that holds code for it (empty when none), and the README shows such a guest as on a branch instead of planned. A guest with a spec table has a folder of the same name here, and its coverage is derived like any other (every entry reads missing until code lands); a guest whose row says no public spec table yet has no folder until a source is chosen. When a guest's folder lands on this branch, drop its row and write guests/<guest>/STATE.md.
+# source: Guest plan (GAPS.md, "New guests"), 2026-12-07; active guest lanes, 2026-12-25
+# scope: One row per planned guest or guest in progress that has no guest folder on this branch; `cpu` lists its CPUs separated by `|` and is read for the README subline only when the guest has no docs/coverage folder, otherwise the `# cpus:` line of its areas.tsv is. `branch` names the branch that holds code for it (empty when none), and the README shows such a guest as on a branch instead of planned. A guest with a spec table has a folder of the same name here, and its coverage is derived like any other; a guest whose row says no public spec table yet has no folder until a source is chosen. When a guest's folder lands on this branch, drop its row and write guests/<guest>/STATE.md.
 guest	name	cpu	state	branch
-xbox360	Xbox 360	Xenon (PowerPC, 3 cores), Xenos	Planned; not on main.	
-ps4	PlayStation 4	x86-64 (Jaguar), GCN	Planned; not on main.	
-ps5	PlayStation 5	x86-64 (Zen 2), RDNA 2	Planned; not on main. Library functions and the AGC graphics API have no public spec yet.	
-xboxone	Xbox One	x86-64 (Jaguar), GCN	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
-xboxseries	Xbox Series X and S	x86-64 (Zen 2), RDNA 2	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
+xbox360	Xbox 360	Xenon	In progress; not on main yet. The Xenon CPU frontend (`cpus/ppc`, VMX128) is on main and fills its CPU bar; the file formats, Xenos shader decoder and guest crate are written and in review.	
+ps5	PlayStation 5	Zen 2	In progress; not on main yet as its own guest. PS5 files read through the shared `guests/orbis` formats, and the RDNA 2 decoder, disassembler and SPIR-V lowering are on main in `gpus/amdgpu`; no PS5 kernel, library or graphics layer yet. Library functions and the AGC graphics API have no public spec yet.	
+xboxone	Xbox One	Jaguar	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
+xboxseries	Xbox Series X and S	Zen 2	Planned; not on main. Only the CPU and GPU ISAs are tabled; the OS and graphics have no public spec yet.	
+mac68k	Classic Macintosh (68k)	M68000|M68020|M68030|M68040	In progress; not on main yet. The classic Mac container formats (resource forks, MacBinary, HFS, Disk Copy) are written and in review; no CPU model, machine or Toolbox yet.	
+cpc	Amstrad CPC	Z80	In progress; not on main as its own guest. The CPC tape and disk formats are read by `guests/zx` (the Spectrum guest, one lane for both machines); the Z80 frontend is on main in `cpus/z80`, with no CPC machine yet.	
+fmtowns	FM Towns	i386	In progress; not on main yet. The IPL, executable and disc formats are written and in review; no CPU mode, machine or runtime yet.	
+x68k	Sharp X68000	M68000	In progress; not on main yet. The disk formats are written and in review; the shared MFP is on main in `runtime/chips/mfp68901`, with no machine yet.	
+cdi	Philips CD-i	SCC68070	In progress; not on main yet. The SCC68070 variant of the 68000 frontend is on main in `cpus/m68k`; the CD-i formats and machine are next.	
