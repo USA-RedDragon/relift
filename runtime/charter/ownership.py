@@ -78,6 +78,7 @@ def compiler(unit):
         "channelf": "f8",
         "supervision": "mos6502",
         "apple2": "mos6502",
+        "nes": "mos6502",
         "vb": "v810",
         "gb": "sm83",
         "linux": "x64",
