@@ -15,8 +15,10 @@
  * O_APPEND and O_NONBLOCK are kept beside it (shared by its duplicates); a
  * read of an empty pipe with O_NONBLOCK answers EAGAIN, and a positioned read
  * or write leaves the file position where it was. A pipe's two ends share an
- * inode number of their own. An epoll instance polls its watches, as
- * Windows has no readiness queue for files and anonymous pipes.
+ * inode number of their own. An epoll wait sleeps on Windows objects: an
+ * event relift sets when it writes to, reads from or closes a pipe end, the
+ * Winsock event of each socket and each console handle; only a pipe made
+ * outside relift and a nested epoll instance are looked at again in slices.
  */
 #if defined(_WIN32)
 
@@ -266,12 +268,21 @@ int64_t hio_open(int dir, const char *path, uint32_t lf, uint32_t mode)
 }
 
 static void ep_forget(int fd);
+static void ep_kick_pipe(uint32_t id);
 
 int64_t hio_close(int fd)
 {
     ep_forget(fd);
-    if (fd >= 0 && fd < WFD_MAX)
+    uint32_t pipe = 0;
+    if (fd >= 0 && fd < WFD_MAX) {
+        pipe = g_wfd[fd].pipe;
         g_wfd[fd] = (wfd){ 0 };
+    }
+    if (pipe) {
+        int rc = _close(fd);
+        ep_kick_pipe(pipe);
+        return rc < 0 ? -L_EBADF : 0;
+    }
     return _close(fd) < 0 ? -L_EBADF : 0;
 }
 
@@ -299,12 +310,17 @@ int64_t hio_read(int fd, void *buf, size_t n)
             return 0;
         return map_error(e);
     }
+    if (got && f && f->pipe)
+        ep_kick_pipe(f->pipe);
     return got;
 }
 
 int64_t hio_write(int fd, const void *buf, size_t n)
 {
     int r = _write(fd, buf, (unsigned)(n > 0x7fffffffu ? 0x7fffffffu : n));
+    wfd *f = wfd_of(fd);
+    if (r > 0 && f && f->pipe)
+        ep_kick_pipe(f->pipe);
     return r < 0 ? last_error() : r;
 }
 
@@ -1079,26 +1095,45 @@ uint32_t hio_umask(uint32_t mask)
     return (uint32_t)old;
 }
 
-enum { EP_MAX = 64, EP_WATCH = 256 };
+enum { EP_MAX = 64, EP_WATCH = 256, EP_SOCKS = 256, EP_SLICE_MS = 10 };
 
 enum { EP_IN = 0x1, EP_OUT = 0x4, EP_ERR = 0x8, EP_HUP = 0x10, EP_RDHUP = 0x2000, EP_ONESHOT = 1u << 30, EP_ET = 1u << 31 };
 
-/** @brief One watched descriptor of an epoll instance: the Linux events asked for, the data word, and for edge-triggered watches the events last seen ready. */
+/** @brief One watched descriptor of an epoll instance: the Linux events asked for, the data word, the events last seen ready (for edge-triggered watches), the pipe the descriptor is an end of, and its socket. */
 typedef struct ep_watch {
     int fd;
     uint32_t events;
     uint32_t seen;
+    uint32_t pipe;
     uint64_t data;
+    uintptr_t sock;
+    bool is_sock;
 } ep_watch;
 
-/** @brief An epoll instance: Windows has no readiness queue for files and pipes, so its descriptor is the NUL device's and its watches are polled. */
+/**
+ * @brief An epoll instance. Its descriptor is the NUL device's. A wait sleeps
+ * in WaitForMultipleObjects on the instance's own event, which relift sets when
+ * it writes to, reads from or closes a watched pipe end, on the Winsock event of
+ * each watched socket and on each watched console handle; a pipe relift did not
+ * make, or a nested epoll instance, is looked at again every few milliseconds.
+ */
 typedef struct ep_set {
     int fd;
     int n;
+    HANDLE ev;
     ep_watch w[EP_WATCH];
 } ep_set;
 
+/** @brief The Winsock event of a socket some instance watches, shared by every instance that watches it, as WSAEventSelect allows one event per socket. */
+typedef struct ep_sock {
+    uintptr_t sock;
+    WSAEVENT ev;
+    int refs;
+} ep_sock;
+
 static ep_set *g_eps[EP_MAX];
+static ep_sock g_socks[EP_SOCKS];
+static volatile LONG g_ep_count;
 static SRWLOCK g_ep_lock = SRWLOCK_INIT;
 
 static ep_set *ep_find(int ep)
@@ -1109,22 +1144,105 @@ static ep_set *ep_find(int ep)
     return NULL;
 }
 
+/** @brief The shared Winsock event of sock, made and selected on first use: NULL when none can be made. Under the lock. */
+static WSAEVENT ep_sock_ref(uintptr_t sock)
+{
+    ep_sock *free_slot = NULL;
+    for (int i = 0; i < EP_SOCKS; i++) {
+        if (g_socks[i].refs && g_socks[i].sock == sock) {
+            g_socks[i].refs++;
+            return g_socks[i].ev;
+        }
+        if (!g_socks[i].refs && !free_slot)
+            free_slot = &g_socks[i];
+    }
+    if (!free_slot)
+        return NULL;
+    WSAEVENT ev = WSACreateEvent();
+    if (ev == WSA_INVALID_EVENT)
+        return NULL;
+    if (WSAEventSelect((SOCKET)sock, ev, FD_READ | FD_WRITE | FD_ACCEPT | FD_CONNECT | FD_CLOSE | FD_OOB) != 0) {
+        WSACloseEvent(ev);
+        return NULL;
+    }
+    *free_slot = (ep_sock){ .sock = sock, .ev = ev, .refs = 1 };
+    return ev;
+}
+
+/** @brief Drops one use of sock's shared event; the last one deselects it. Under the lock. */
+static void ep_sock_unref(uintptr_t sock)
+{
+    for (int i = 0; i < EP_SOCKS; i++)
+        if (g_socks[i].refs && g_socks[i].sock == sock) {
+            if (--g_socks[i].refs == 0) {
+                WSAEventSelect((SOCKET)sock, NULL, 0);
+                WSACloseEvent(g_socks[i].ev);
+                g_socks[i] = (ep_sock){ 0 };
+            }
+            return;
+        }
+}
+
+static WSAEVENT ep_sock_event(uintptr_t sock)
+{
+    for (int i = 0; i < EP_SOCKS; i++)
+        if (g_socks[i].refs && g_socks[i].sock == sock)
+            return g_socks[i].ev;
+    return NULL;
+}
+
+/** @brief Removes watch k of instance e. Under the lock. */
+static void ep_drop(ep_set *e, int k)
+{
+    if (e->w[k].is_sock)
+        ep_sock_unref(e->w[k].sock);
+    e->w[k] = e->w[--e->n];
+}
+
 /** @brief Drops a closed descriptor: from every instance's watches, as the kernel drops a file's last reference, and the instance itself when it is one. */
 static void ep_forget(int fd)
 {
+    if (!g_ep_count)
+        return;
     AcquireSRWLockExclusive(&g_ep_lock);
     for (int i = 0; i < EP_MAX; i++) {
         ep_set *e = g_eps[i];
         if (!e)
             continue;
         if (e->fd == fd) {
+            while (e->n)
+                ep_drop(e, e->n - 1);
+            CloseHandle(e->ev);
             free(e);
             g_eps[i] = NULL;
+            InterlockedDecrement(&g_ep_count);
             continue;
         }
         for (int k = 0; k < e->n; k++)
             if (e->w[k].fd == fd)
-                e->w[k--] = e->w[--e->n];
+                ep_drop(e, k--);
+    }
+    ReleaseSRWLockExclusive(&g_ep_lock);
+}
+
+/** @brief Something happened to pipe id (bytes written or read, an end closed): every instance that watches an end of it wakes, and its edge-triggered watches there count it as a new edge. */
+static void ep_kick_pipe(uint32_t id)
+{
+    if (!id || !g_ep_count)
+        return;
+    AcquireSRWLockExclusive(&g_ep_lock);
+    for (int i = 0; i < EP_MAX; i++) {
+        ep_set *e = g_eps[i];
+        if (!e)
+            continue;
+        bool hit = false;
+        for (int k = 0; k < e->n; k++)
+            if (e->w[k].pipe == id) {
+                e->w[k].seen = 0;
+                hit = true;
+            }
+        if (hit)
+            SetEvent(e->ev);
     }
     ReleaseSRWLockExclusive(&g_ep_lock);
 }
@@ -1140,17 +1258,22 @@ int64_t hio_epoll_create(void)
         return -L_EMFILE;
     }
     ep_set *e = calloc(1, sizeof *e);
-    int64_t rc = e ? -L_EMFILE : -L_ENOMEM;
+    HANDLE ev = e ? CreateEventW(NULL, FALSE, FALSE, NULL) : NULL;
+    int64_t rc = !e ? -L_ENOMEM : !ev ? -L_ENOMEM : -L_EMFILE;
     AcquireSRWLockExclusive(&g_ep_lock);
-    for (int i = 0; e && i < EP_MAX; i++)
+    for (int i = 0; ev && i < EP_MAX; i++)
         if (!g_eps[i]) {
             e->fd = fd;
+            e->ev = ev;
             g_eps[i] = e;
+            InterlockedIncrement(&g_ep_count);
             rc = fd;
             break;
         }
     ReleaseSRWLockExclusive(&g_ep_lock);
     if (rc < 0) {
+        if (ev)
+            CloseHandle(ev);
         free(e);
         _close(fd);
         return rc;
@@ -1163,6 +1286,9 @@ int64_t hio_epoll_ctl(int ep, int op, int fd, uint32_t events, uint64_t data)
 {
     if (handle_of(fd) == INVALID_HANDLE_VALUE)
         return -L_EBADF;
+    uintptr_t sock = 0;
+    bool is_sock = hio_win_socket(fd, &sock);
+    wfd *f = wfd_of(fd);
     AcquireSRWLockExclusive(&g_ep_lock);
     ep_set *e = ep_find(ep);
     int64_t rc = 0;
@@ -1172,7 +1298,7 @@ int64_t hio_epoll_ctl(int ep, int op, int fd, uint32_t events, uint64_t data)
             k++;
     if (!e || ep == fd)
         rc = -L_EINVAL;
-    else if (GetFileType(handle_of(fd)) == FILE_TYPE_DISK && !ep_find(fd))
+    else if (!is_sock && GetFileType(handle_of(fd)) == FILE_TYPE_DISK && !ep_find(fd))
         rc = -L_EPERM;
     else if (op == 1 && k < e->n)
         rc = -L_EEXIST;
@@ -1180,12 +1306,16 @@ int64_t hio_epoll_ctl(int ep, int op, int fd, uint32_t events, uint64_t data)
         rc = -L_ENOENT;
     else if (op == 1 && e->n == EP_WATCH)
         rc = -L_ENOSPC;
+    else if (op == 1 && is_sock && !ep_sock_ref(sock))
+        rc = -L_ENOMEM;
     else if (op == 1 || op == 3)
-        e->w[op == 1 ? e->n++ : k] = (ep_watch){ .fd = fd, .events = events | EP_ERR | EP_HUP, .data = data };
+        e->w[op == 1 ? e->n++ : k] = (ep_watch){ .fd = fd, .events = events | EP_ERR | EP_HUP, .data = data, .pipe = f ? f->pipe : 0, .sock = sock, .is_sock = is_sock };
     else if (op == 2)
-        e->w[k] = e->w[--e->n];
+        ep_drop(e, k);
     else
         rc = -L_EINVAL;
+    if (rc == 0 && op != 2)
+        SetEvent(e->ev);
     ReleaseSRWLockExclusive(&g_ep_lock);
     return rc;
 }
@@ -1222,14 +1352,64 @@ static int ep_scan(ep_set *e, hio_epoll_event *out, int max)
     return got;
 }
 
+/** @brief The handles a wait on e sleeps on (its event first, then sockets and consoles) in hs, and whether some watch has none and must be looked at again in slices. Under the lock. */
+static DWORD ep_handles(ep_set *e, HANDLE *hs, DWORD cap, bool *slice)
+{
+    DWORD n = 0;
+    hs[n++] = e->ev;
+    *slice = false;
+    for (int k = 0; k < e->n; k++) {
+        ep_watch *w = &e->w[k];
+        HANDLE h = NULL;
+        if (w->is_sock)
+            h = ep_sock_event(w->sock);
+        else if (w->pipe)
+            continue;
+        else if (ep_find(w->fd))
+            *slice = true;
+        else if (GetFileType(handle_of(w->fd)) == FILE_TYPE_CHAR && (w->events & (EP_IN | EP_RDHUP)))
+            h = handle_of(w->fd);
+        else if (GetFileType(handle_of(w->fd)) == FILE_TYPE_PIPE)
+            *slice = true;
+        if (!h)
+            continue;
+        bool dup = false;
+        for (DWORD i = 1; i < n && !dup; i++)
+            dup = hs[i] == h;
+        if (dup)
+            continue;
+        if (n == cap) {
+            *slice = true;
+            continue;
+        }
+        hs[n++] = h;
+    }
+    return n;
+}
+
+/** @brief After handle hs[i] woke a wait on e: a socket's event is reset and its watches count it as a new edge. Under the lock. */
+static void ep_woke(ep_set *e, HANDLE h)
+{
+    for (int k = 0; k < e->n; k++)
+        if (e->w[k].is_sock && ep_sock_event(e->w[k].sock) == h)
+            e->w[k].seen = 0;
+    for (int i = 0; i < EP_SOCKS; i++)
+        if (g_socks[i].refs && g_socks[i].ev == h)
+            WSAResetEvent(h);
+}
+
 int64_t hio_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns, void *waker)
 {
     HANDLE ev = (HANDLE)waker;
     ULONGLONG end = timeout_ns < 0 ? 0 : GetTickCount64() + (ULONGLONG)((timeout_ns + 999999) / 1000000);
     for (;;) {
+        HANDLE hs[MAXIMUM_WAIT_OBJECTS];
+        DWORD cap = ev ? MAXIMUM_WAIT_OBJECTS - 1 : MAXIMUM_WAIT_OBJECTS;
+        bool slice = false;
         AcquireSRWLockExclusive(&g_ep_lock);
         ep_set *e = ep_find(ep);
         int got = e ? ep_scan(e, out, max) : -1;
+        DWORD n = got == 0 ? ep_handles(e, hs, cap, &slice) : 0;
         ReleaseSRWLockExclusive(&g_ep_lock);
         if (got < 0)
             return -L_EINVAL;
@@ -1237,12 +1417,26 @@ int64_t hio_epoll_wait(int ep, hio_epoll_event *out, int max, int64_t timeout_ns
             return got;
         if (ev && WaitForSingleObject(ev, 0) == WAIT_OBJECT_0)
             return -L_EINTR;
-        if (timeout_ns >= 0 && GetTickCount64() >= end)
-            return 0;
+        DWORD ms = INFINITE;
+        if (timeout_ns >= 0) {
+            ULONGLONG now = GetTickCount64();
+            if (now >= end)
+                return 0;
+            ms = (DWORD)(end - now);
+        }
+        if (slice && ms > EP_SLICE_MS)
+            ms = EP_SLICE_MS;
         if (ev)
-            WaitForSingleObject(ev, 1);
-        else
-            Sleep(1);
+            hs[n++] = ev;
+        DWORD r = WaitForMultipleObjects(n, hs, FALSE, ms);
+        if (ev && r == WAIT_OBJECT_0 + n - 1)
+            return -L_EINTR;
+        if (r > WAIT_OBJECT_0 && r < WAIT_OBJECT_0 + n) {
+            AcquireSRWLockExclusive(&g_ep_lock);
+            if ((e = ep_find(ep)) != NULL)
+                ep_woke(e, hs[r - WAIT_OBJECT_0]);
+            ReleaseSRWLockExclusive(&g_ep_lock);
+        }
     }
 }
 

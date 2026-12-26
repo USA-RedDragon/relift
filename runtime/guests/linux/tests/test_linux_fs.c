@@ -17,6 +17,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <pthread.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <sys/stat.h>
@@ -754,6 +755,66 @@ TEST(epoll_pwait2_takes_a_timespec_and_both_waits_apply_their_signal_mask)
     memcpy(&still, at(M + 0x70), 8);
     CHECK(still & usr1);
 }
+/** @brief Writes one byte to the host descriptor *arg after 50 ms, from a thread of its own. */
+static void *write_later(void *arg)
+{
+    usleep(50000);
+    hio_write(*(int *)arg, "w", 1);
+    return NULL;
+}
+
+TEST(epoll_wakes_on_a_write_from_another_thread_and_reports_each_edge)
+{
+    T_SCOPED_DIR(d);
+    rl_ctx *c = boot(&d);
+    CHECK(c != NULL);
+    int64_t ep = S1(c, NR_epoll_create1, 0);
+    CHECK(ep >= 3);
+    int32_t p[2], q[2];
+    two_pipes(c, p, q);
+    uint32_t et[4] = { 1u | (1u << 31), 0, 5, 0 }, lt[4] = { 1, 0, 6, 0 };
+    memcpy(at(M), et, 16);
+    memcpy(at(M + 0x10), lt, 16);
+    CHECK_EQ(S4(c, NR_epoll_ctl, ep, 1, p[0], M), 0);
+    CHECK_EQ(S4(c, NR_epoll_ctl, ep, 1, q[0], M + 0x10), 0);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 0);
+    CHECK_EQ(sys(c, NR_write, p[1], str(M + 0x80, "a"), 1, 0, 0), 1);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 1);
+    CHECK_EQ(*(uint64_t *)at(M + 0x108), 5);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 0);
+    CHECK_EQ(sys(c, NR_write, p[1], M + 0x80, 1, 0, 0), 1);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 1);
+    CHECK_EQ(sys(c, NR_read, p[0], M + 0x200, 8, 0, 0), 2);
+    int qw = lx_host_fd(q[1]);
+    pthread_t th;
+    uint64_t t0 = rl_clock_ns();
+    CHECK_EQ(pthread_create(&th, NULL, write_later, &qw), 0);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, (uint64_t)-1, 0, 8), 1);
+    uint64_t took = rl_clock_ns() - t0;
+    pthread_join(th, NULL);
+    CHECK_EQ(*(uint64_t *)at(M + 0x108), 6);
+    CHECK(took >= 40000000ull && took < 2000000000ull);
+    CHECK_EQ(sys(c, NR_read, q[0], M + 0x200, 8, 0, 0), 1);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 0);
+    int64_t sp = S4(c, NR_socketpair, 1, 1, 0, M + 0x300);
+    if (sp == -L_EAFNOSUPPORT) {
+        t_note("the host makes no socket pairs");
+        return;
+    }
+    CHECK_EQ(sp, 0);
+    int32_t sv[2];
+    memcpy(sv, at(M + 0x300), 8);
+    uint32_t sk[4] = { 1, 0, 7, 0 };
+    memcpy(at(M + 0x20), sk, 16);
+    CHECK_EQ(S4(c, NR_epoll_ctl, ep, 1, sv[0], M + 0x20), 0);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 0);
+    CHECK_EQ(sys(c, NR_write, sv[1], M + 0x80, 1, 0, 0), 1);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 1000, 0, 8), 1);
+    CHECK_EQ(*(uint64_t *)at(M + 0x108), 7);
+    CHECK_EQ(S4(c, NR_epoll_ctl, ep, 2, sv[0], 0), 0);
+    CHECK_EQ(sys6(c, NR_epoll_pwait, ep, M + 0x100, 4, 0, 0, 8), 0);
+}
+
 static void put_iocb(uint64_t where, uint64_t data, uint16_t op, uint32_t fd, uint64_t buf, uint64_t n, int64_t off, uint32_t flags, uint32_t resfd)
 {
     uint8_t b[64];
