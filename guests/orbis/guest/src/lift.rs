@@ -24,11 +24,12 @@ use relift_ir::{BinOp, Block, Flow, Next, Op, Value};
 
 use crate::program::{Import, Program};
 
-/// The frontend every lift goes through: x86-64 for the PS4's AMD Jaguar,
+/// The program's x86-64 frontend: PS4 AMD Jaguar or PS5 AMD Zen 2,
 /// its memory accesses x86-TSO ordered when `ordered`, for a weakly
 /// ordered host ([`relift_cpu_x86::lift::tso`]).
-pub fn frontend(ordered: bool) -> X64 {
-    X64::jaguar().ordered(ordered)
+pub fn frontend(p: &Program, ordered: bool) -> X64 {
+    let cpu = if p.ps5 { X64::zen2() } else { X64::jaguar() };
+    cpu.ordered(ordered)
 }
 
 /// An instruction that did not lift.
@@ -121,7 +122,7 @@ pub fn discover(p: &Program) -> Discovered {
 
 /// Runs discovery over `p`, its blocks x86-TSO ordered when `ordered`.
 pub fn discover_ordered(p: &Program, ordered: bool) -> Discovered {
-    let fe = frontend(ordered);
+    let fe = frontend(p, ordered);
     let mut roots = p.named_roots();
     let mut known: BTreeSet<u64> = roots.iter().map(|r| r.addr).collect();
     for &a in &p.unwind_roots() {
@@ -251,7 +252,7 @@ pub fn lift(p: &Program) -> Lifted {
 /// Discovers and emits `p` as C, its memory accesses x86-TSO ordered when
 /// `ordered`.
 pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
-    let fe = frontend(ordered);
+    let fe = frontend(p, ordered);
     let found = discover_ordered(p, ordered);
     let outlines: Vec<&relift_analyze::Outline> = found.layout.functions.values().collect();
     let lifted = relift_analyze::lift_all(&fe, &found.module, &outlines);

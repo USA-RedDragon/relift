@@ -66,6 +66,33 @@ fn instructions_jaguar_lacks_are_reported() {
 }
 
 #[test]
+fn ps5_tags_or_container_select_zen2_through_emission() {
+    let mut s = Spec {
+        layout: relift_orbis_formats::Layout::Standard,
+        ..spec()
+    };
+    s.code[0x34..0x3a].copy_from_slice(&[0xC4, 0xE2, 0x73, 0xF6, 0xC1, 0xC3]);
+    let plain = synth::build(&s);
+    let wrapped = synth::ps5_self(&plain, 0, 0);
+    s.ps5_tags = true;
+    let tagged = synth::build(&s);
+    for bytes in [&wrapped, &tagged] {
+        let p = Program::parse(bytes).unwrap();
+        for ordered in [false, true] {
+            let l = lift_ordered(&p, ordered);
+            assert!(l.found.unlifted.is_empty(), "{:?}", l.found.unlifted);
+            assert_eq!(l.found.instructions, 8);
+            assert_eq!(l.output.undefined, 0);
+        }
+    }
+    for bytes in [&plain, &synth::fake_self(&tagged, 0, 0)] {
+        let l = lift(&Program::parse(bytes).unwrap());
+        assert_eq!(l.found.unlifted[0].at, at(0x30));
+        assert_eq!(l.output.undefined, 1);
+    }
+}
+
+#[test]
 fn a_fake_self_gives_the_same_program() {
     let s = synth::fake_self(&synth::build(&spec()), 0x3800_0000_0000_0011, 0);
     let a = Program::parse(&s).expect("program from fake SELF");

@@ -10,8 +10,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use relift_guest::{Module, Pad, Root, RootKind, Section, SectionKind};
 use relift_objfile::unwind;
-use relift_orbis_formats::elf::{PT_GNU_EH_FRAME, PT_LOAD, PT_SCE_RELRO, r};
-use relift_orbis_formats::{NidName, SonyElf, to_elf};
+use relift_orbis_formats::elf::{PT_GNU_EH_FRAME, PT_LOAD, PT_SCE_RELRO, dt, r};
+use relift_orbis_formats::{Container, NidName, SonyElf, container, to_elf};
 
 /// Where a relocatable executable or module is loaded for analysis.
 pub const LOAD_BASE: u64 = 0x40_0000;
@@ -59,6 +59,8 @@ impl std::error::Error for ProgramError {}
 /// A Sony ELF ready for discovery.
 #[derive(Clone, Debug)]
 pub struct Program {
+    /// Whether to target the PS5's Zen 2 rather than the PS4's Jaguar.
+    pub ps5: bool,
     /// The parsed file.
     pub elf: SonyElf,
     /// What is added to every file address: [`LOAD_BASE`] for a
@@ -86,7 +88,8 @@ fn segment_kind(flags: u32) -> SectionKind {
 }
 
 impl Program {
-    /// Reads `bytes`: a decrypted Sony ELF, or a PS4 fake SELF around one.
+    /// Reads `bytes`: a decrypted Sony ELF, or a PS4 or PS5 fake SELF around one.
+    /// A container identifies the console even without dynamic tags.
     ///
     /// # Errors
     ///
@@ -95,7 +98,13 @@ impl Program {
     pub fn parse(bytes: &[u8]) -> Result<Program, ProgramError> {
         let raw = to_elf(bytes).map_err(|e| ProgramError::Format(e.to_string()))?;
         let elf = SonyElf::parse(&raw).map_err(|e| ProgramError::Format(e.to_string()))?;
-        Program::load(elf, &raw)
+        let mut p = Program::load(elf, &raw)?;
+        match container(bytes) {
+            Container::SelfPs5 => p.ps5 = true,
+            Container::SelfPs4 => p.ps5 = false,
+            _ => {}
+        }
+        Ok(p)
     }
 
     /// The program of a parsed `elf` whose file bytes are `raw`.
@@ -138,7 +147,20 @@ impl Program {
             let at = (s.vaddr - lo) as usize;
             image[at..at + n].copy_from_slice(src);
         }
+        let ps5 = elf.dynamic.as_ref().is_some_and(|d| {
+            d.entries.iter().any(|&(tag, _)| {
+                matches!(
+                    tag,
+                    dt::SCE_ORIGINAL_FILENAME_PS5
+                        | dt::SCE_MODULE_INFO_PS5
+                        | dt::SCE_NEEDED_MODULE_PS5
+                        | dt::SCE_EXPORT_LIB_PS5
+                        | dt::SCE_IMPORT_LIB_PS5
+                )
+            })
+        });
         let mut p = Program {
+            ps5,
             elf,
             bias,
             base: lo + bias,
