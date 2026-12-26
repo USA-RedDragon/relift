@@ -387,6 +387,12 @@ static inline uint32_t rl_v810_fetch(rl_ctx *c, uint32_t pc, uint32_t len, uint3
     return n;
 }
 
+/** @brief Select the straight run for the current instruction cache mode. */
+static inline int rl_v810_icache_run(uint32_t chcw)
+{
+    return (chcw & 2u) != 0;
+}
+
 /**
  * @brief A CHCW write of v: with ICC alone it clears CEC blocks from CEN
  * (bits 8 to 19 and 20 to 31, as far as block 127), with ICD alone it dumps

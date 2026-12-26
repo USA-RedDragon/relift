@@ -7,7 +7,7 @@
 //! and `il` are fields of their own.
 
 use relift_guest::{BUDGET, Frontend, Home, LiftFailure, WasmIntrinsic};
-use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
+use relift_ir::{Block, CryptoOp, FpOp, IoMap, Op, Reg, RegFile, Value, Width};
 
 use crate::{
     Bus, CACHE, FATAL_STOP, FETCH, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant,
@@ -141,6 +141,41 @@ impl Frontend for V810 {
         matches!(name, FETCH | CACHE)
     }
 
+    fn run_intrinsic(&self, name: &str) -> bool {
+        name == FETCH
+    }
+
+    fn run_guard(&self, run: &[&Block], local: fn(Reg) -> String) -> Option<String> {
+        if !run.iter().all(|b| self.has_fetch(b)) {
+            return None;
+        }
+        Some(format!(
+            "rl_v810_icache_run((uint32_t)({}))",
+            local(regs::CHCW)
+        ))
+    }
+
+    fn run_statement(&self, b: &Block, enabled: bool, continued: bool) -> Option<String> {
+        if !enabled {
+            return Some(if b.len == 4 {
+                format!("{BUDGET} -= 2;")
+            } else {
+                String::new()
+            });
+        }
+        if !continued || b.pc & 2 == 0 {
+            return None;
+        }
+        if b.len == 2 {
+            return Some(String::new());
+        }
+        let fill = self.fill();
+        Some(format!(
+            "{BUDGET} -= (int64_t)rl_v810_fetch(c, {}u, 2u, {fill}u, 2u);",
+            b.pc + 2
+        ))
+    }
+
     fn clock(&self) -> Option<&'static str> {
         Some("c->time")
     }
@@ -182,6 +217,49 @@ impl Frontend for V810 {
 
     fn guard_slow(&self, _code: u32, _pc: u64, _insn: u64) -> Option<String> {
         None
+    }
+}
+
+impl V810 {
+    fn fill(&self) -> u64 {
+        if self.bus == Bus::Halves { 3 } else { 2 }
+    }
+
+    /// Require one unconditional fetch per instruction and constant ICE.
+    /// On fallthrough to the high halfword the immediately preceding fetch
+    /// touched the same subblock last. No other fetch or sync intervenes,
+    /// so even an index wrap cannot evict it. A straddling instruction
+    /// still fetches the next subblock. Other entries use ordinary code.
+    fn has_fetch(&self, b: &Block) -> bool {
+        if !matches!(b.len, 2 | 4) || b.pc & 1 != 0 || b.pc + u64::from(b.len) > 1 << 32 {
+            return false;
+        }
+        let konst = |v: Value| match &b.insts[v.index()].op {
+            Op::Const(k) => u64::try_from(k.get()).ok(),
+            _ => None,
+        };
+        let mut seen = false;
+        for i in &b.insts {
+            match &i.op {
+                Op::Set(r, _) if *r == regs::CHCW => return false,
+                Op::Intrinsic(c) if c.name == FETCH => {
+                    let [pc, len, fill, reg] = c.args.as_slice() else {
+                        return false;
+                    };
+                    if seen
+                        || konst(*pc) != Some(b.pc)
+                        || konst(*len) != Some(u64::from(b.len))
+                        || konst(*fill) != Some(self.fill())
+                        || !matches!(b.insts[reg.index()].op, Op::Get(regs::CHCW))
+                    {
+                        return false;
+                    }
+                    seen = true;
+                }
+                _ => {}
+            }
+        }
+        seen
     }
 }
 

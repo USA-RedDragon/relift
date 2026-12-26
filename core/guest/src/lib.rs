@@ -408,6 +408,27 @@ pub trait Frontend {
         false
     }
 
+    /// Whether `name` is a statement that can be specialized in a straight run.
+    fn run_intrinsic(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// A side-effect-free C selector for two specializations of a straight
+    /// run, returning 0 or 1, or another integer to use the ordinary code.
+    /// Only the last block may sync or leave the run. No hook, call or
+    /// intrinsic other than a run intrinsic may intervene. `local` names a
+    /// register read at entry. None disables specialization.
+    fn run_guard(&self, _run: &[&Block], _local: fn(Reg) -> String) -> Option<String> {
+        None
+    }
+
+    /// Replacement C statement for a run intrinsic in `block`, given the
+    /// selector and whether execution came from the preceding block in
+    /// this very copy. None keeps the ordinary statement.
+    fn run_statement(&self, _block: &Block, _mode: bool, _continued: bool) -> Option<String> {
+        None
+    }
+
     /// The locals that [`Frontend::clocked_intrinsic`] expressions keep
     /// beside the budget, as their C declarations with initial values and
     /// the statements that reset them: the function declares them with the
