@@ -93,6 +93,19 @@ void rl_screens_compose(const rl_screens_picture *plan, const rl_screens_frame f
                 memcpy(dst, src, (size_t)p->w * 3u);
                 continue;
             }
+            if (f->width > p->w) {
+                for (uint32_t x = 0; x < p->w; x++) {
+                    uint32_t a = xmap[x], b = x + 1u < p->w ? xmap[x + 1u] : f->width;
+                    b = b > a ? b : a + 1u;
+                    for (uint32_t k = 0; k < 3; k++) {
+                        uint32_t sum = 0;
+                        for (uint32_t sx = a; sx < b; sx++)
+                            sum += src[(size_t)sx * 3u + k];
+                        dst[x * 3u + k] = (uint8_t)((sum + (b - a) / 2u) / (b - a));
+                    }
+                }
+                continue;
+            }
             for (uint32_t x = 0; x < p->w; x++) {
                 const uint8_t *px = src + (size_t)xmap[x] * 3u;
                 dst[x * 3u] = px[0];

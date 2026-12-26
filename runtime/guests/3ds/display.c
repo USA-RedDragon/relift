@@ -7,7 +7,11 @@
  * VBlank0 and VBlank1, then both screens go to the window through the
  * two-screen layout the DS guest uses (the top one above the bottom one by
  * default, a second display when there is one), or headless to PNG dumps
- * of the stacked screens (400 x 480, the bottom one centred). --png is the
+ * of the stacked screens (400 x 480, the bottom one centred). The top
+ * screen's wide mode (800 columns at twice the panel's horizontal density)
+ * is shown in the same 400-column place, so it keeps the console's shape:
+ * the layout scales its 800 columns to the window, each picture pixel the
+ * average of the columns it covers. --png is the
  * screens as they show when the run ends or, when both are dark then (a
  * program blanks them and frees its framebuffers on the way out), as they
  * last showed a picture.
@@ -40,11 +44,14 @@ typedef struct run {
     uint32_t code;
     int status;
     rl_window *win;
-    uint8_t top[CTR_TOP_W * CTR_SCREEN_H * 3];
+    uint8_t top[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
     uint8_t bottom[CTR_BOTTOM_W * CTR_SCREEN_H * 3];
+    /** @brief The top screen's columns now (CTR_TOP_W, or CTR_TOP_WIDE_W in wide mode). */
+    uint32_t top_w;
     /** @brief The screens at the last refresh that showed a picture, for --png. */
-    uint8_t lit_top[CTR_TOP_W * CTR_SCREEN_H * 3];
+    uint8_t lit_top[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
     uint8_t lit_bottom[CTR_BOTTOM_W * CTR_SCREEN_H * 3];
+    uint32_t lit_top_w;
     bool lit;
     rl_screens_picture plan;
     uint8_t *picture;
@@ -81,7 +88,7 @@ static bool ended_within(uint64_t ns)
 
 static void frames_of(run *r, rl_screens_frame frames[RL_SCREENS])
 {
-    frames[0] = (rl_screens_frame){ r->top, CTR_TOP_W, CTR_SCREEN_H };
+    frames[0] = (rl_screens_frame){ r->top, r->top_w ? r->top_w : CTR_TOP_W, CTR_SCREEN_H };
     frames[1] = (rl_screens_frame){ r->bottom, CTR_BOTTOM_W, CTR_SCREEN_H };
 }
 
@@ -100,12 +107,13 @@ static void frame(run *r, uint64_t n)
     ctr_lock();
     ctr_shared_page_update();
     ctr_gsp_vblank();
-    bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
-    lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom) || lit;
+    bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
+    lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
     ctr_unlock();
     if (lit) {
         memcpy(r->lit_top, r->top, sizeof r->top);
         memcpy(r->lit_bottom, r->bottom, sizeof r->bottom);
+        r->lit_top_w = r->top_w;
         r->lit = true;
     }
     rl_frame_presented();
@@ -159,12 +167,13 @@ static int body(void *arg)
     }
     if (r->o->png) {
         ctr_lock();
-        bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top);
-        lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom) || lit;
+        bool lit = ctr_lcd_frame(0, CTR_EYE_LEFT, r->top, &r->top_w);
+        lit = ctr_lcd_frame(1, CTR_EYE_LEFT, r->bottom, NULL) || lit;
         ctr_unlock();
         if (!lit && r->lit) {
             memcpy(r->top, r->lit_top, sizeof r->top);
             memcpy(r->bottom, r->lit_bottom, sizeof r->bottom);
+            r->top_w = r->lit_top_w;
         }
         dump(r, r->o->png);
     }

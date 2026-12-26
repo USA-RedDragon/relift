@@ -3,8 +3,12 @@
  * @brief The two LCDs: gsp::Lcd (3dbrew, GSP Services; libctru gsplcd.c)
  * keeps each screen's backlight and brightness, SetLcdForceBlack blanks
  * both, and a screen's picture is its framebuffer as PDC0 or PDC1 sets it
- * up (format, stride, the selected buffer, the stereo pair of the top one),
- * turned from the LCD's column scan-out to screen rows.
+ * up (format, stride, the selected buffer, the stereo pair of the top one,
+ * its wide mode), turned from the LCD's column scan-out to screen rows. In
+ * wide mode the top screen's framebuffer holds 800 lines, each one column
+ * of the panel at its full horizontal density, and the frame is 800 wide
+ * (400, as in 2D mode, when the 800 lines are not all mapped: relift's
+ * choice for a program that clears the mode bits with a 400-line buffer).
  */
 #include "gsp.h"
 #include "services.h"
@@ -41,16 +45,22 @@ void ctr_lcd_reset(void)
     L.brightness[0] = L.brightness[1] = DEFAULT_BRIGHTNESS;
 }
 
-bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb)
+bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb, uint32_t *width)
 {
-    uint32_t w = screen ? CTR_BOTTOM_W : CTR_TOP_W, h = CTR_SCREEN_H;
-    size_t size = (size_t)w * h * 3u;
     ctr_gsp_screen s;
     ctr_gsp_screen_get(screen, &s);
+    uint32_t w = screen ? CTR_BOTTOM_W : s.wide ? CTR_TOP_WIDE_W : CTR_TOP_W, h = CTR_SCREEN_H;
     uint32_t bpp = ctr_px_bytes(s.format), stride = s.stride ? s.stride : h * bpp;
     uint32_t pa = screen == 0 && s.stereo && eye == CTR_EYE_RIGHT ? s.right : s.left;
     uint32_t va = ctr_gsp_to_virt(pa);
     uint64_t need = (uint64_t)(w - 1u) * stride + (uint64_t)h * bpp;
+    if (w == CTR_TOP_WIDE_W && va && !ctr_mem_ok(va, (uint32_t)need, false)) {
+        w = CTR_TOP_W;
+        need = (uint64_t)(w - 1u) * stride + (uint64_t)h * bpp;
+    }
+    size_t size = (size_t)w * h * 3u;
+    if (width)
+        *width = w;
     if (L.black || L.off[screen & 1u] || !va || !ctr_mem_ok(va, (uint32_t)need, false)) {
         memset(rgb, 0, size);
         return false;

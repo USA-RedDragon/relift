@@ -288,6 +288,7 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out)
     out->left = *reg(base + (b ? 0x6Cu : 0x68u));
     out->right = *reg(base + (b ? 0x98u : 0x94u));
     out->stereo = !screen && (fmt & 1u << 5);
+    out->wide = !screen && !(fmt & 0x70u);
 }
 
 void ctr_gsp_vblank(void)

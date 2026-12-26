@@ -119,7 +119,11 @@ RL_RUNTIME_API void rl_screens_plan(const uint32_t sizes[RL_SCREENS][2], rl_scre
  */
 RL_RUNTIME_API rl_screens_layout rl_screens_resolve(const uint32_t sizes[RL_SCREENS][2], rl_screens_layout layout,
                                                     uint32_t width, uint32_t height, bool controller);
-/** @brief Draws frames into rgb (plan->width by plan->height RGB888) on black, each screen scaled by whole multiples. */
+/**
+ * @brief Draws frames into rgb (plan->width by plan->height RGB888) on black, each screen scaled to its place: up by
+ * repeating pixels, and a frame wider than its place (a screen with more columns than its declared size, such as the
+ * 3DS top screen's 800-column wide mode) down by averaging the columns each picture pixel covers.
+ */
 RL_RUNTIME_API void rl_screens_compose(const rl_screens_picture *plan, const rl_screens_frame frames[RL_SCREENS],
                                        uint8_t *rgb);
 /**

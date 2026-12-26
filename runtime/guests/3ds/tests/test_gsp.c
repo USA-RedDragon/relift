@@ -347,16 +347,70 @@ TEST(set_buffer_swap_points_the_top_screen_at_a_framebuffer)
     CHECK_EQ(s.left, ctr_gsp_to_phys(fb));
     CHECK_EQ(s.format, CTR_PX_RGB8);
     CHECK_EQ(s.stride, 720);
-    static uint8_t rgb[CTR_TOP_W * CTR_SCREEN_H * 3];
-    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb));
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    uint32_t w = 0;
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, &w));
+    CHECK_EQ(w, CTR_TOP_W);
+    CHECK(!s.wide);
     const uint8_t *p = rgb + 3u * (20u * CTR_TOP_W + 10u);
     CHECK_EQ(p[0], 0xFF);
     CHECK_EQ(p[2], 0);
     CHECK_EQ(rgb[2], 0xFF);
     uint32_t black[] = { 0x000B0040u, 1 };
     CHECK_EQ(request(c, gpu, black, 2, out), RL_OK);
-    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb));
+    CHECK(!ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
     CHECK_EQ(rgb[2], 0);
+}
+
+TEST(a_wide_top_framebuffer_is_read_at_800_columns)
+{
+    if (!T_FIXTURE(boot()))
+        return;
+    rl_ctx *c = caller();
+    uint32_t gpu = session(&ctr_srv_gsp_gpu), out[12];
+    static uint8_t img[CTR_TOP_WIDE_W * CTR_SCREEN_H * 2];
+    for (uint32_t x = 0; x < CTR_TOP_WIDE_W; x++)
+        for (uint32_t y = 0; y < CTR_SCREEN_H; y++) {
+            uint16_t v = x == 799u && y == 5u ? 0x001Fu : x >= 400u ? 0x07E0u : 0xF800u;
+            uint8_t *p = img + 2u * (x * CTR_SCREEN_H + (CTR_SCREEN_H - 1u - y));
+            p[0] = (uint8_t)v;
+            p[1] = (uint8_t)(v >> 8);
+        }
+    uint32_t fb = linear(0x5E000);
+    ctr_write(fb, img, sizeof img);
+    uint32_t swap[] = { 0x00050200u, 0, 0, fb, fb, 240u * 2u, CTR_PX_RGB565 | 1u << 8, 0, 0 };
+    CHECK_EQ(request(c, gpu, swap, 9, out), RL_OK);
+    ctr_gsp_screen s;
+    ctr_gsp_screen_get(0, &s);
+    CHECK(s.wide);
+    CHECK(!s.stereo);
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    uint32_t w = 0;
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, &w));
+    CHECK_EQ(w, CTR_TOP_WIDE_W);
+    const uint8_t *left = rgb + 3u * (100u * CTR_TOP_WIDE_W + 10u);
+    const uint8_t *right = rgb + 3u * (100u * CTR_TOP_WIDE_W + 600u);
+    const uint8_t *corner = rgb + 3u * (5u * CTR_TOP_WIDE_W + 799u);
+    CHECK_EQ(left[0], 0xFF);
+    CHECK_EQ(right[1], 0xFF);
+    CHECK_EQ(right[0], 0);
+    CHECK_EQ(corner[2], 0xFF);
+    CHECK_EQ(corner[1], 0);
+    uint32_t small = linear(0x2F000);
+    uint32_t narrow[] = { 0x00050200u, 0, 0, small, small, 240u * 2u, CTR_PX_RGB565, 0, 0 };
+    CHECK_EQ(request(c, gpu, narrow, 9, out), RL_OK);
+    ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, &w);
+    CHECK_EQ(w, CTR_TOP_W);
+    uint32_t two_d[] = { 0x00050200u, 0, 1, fb, fb, 240u * 2u, CTR_PX_RGB565 | 1u << 6, 0, 0 };
+    CHECK_EQ(request(c, gpu, two_d, 9, out), RL_OK);
+    ctr_gsp_screen_get(0, &s);
+    CHECK(!s.wide);
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, &w));
+    CHECK_EQ(w, CTR_TOP_W);
+    uint32_t bottom[] = { 0x00050200u, 1, 0, fb, fb, 240u * 2u, CTR_PX_RGB565, 0, 0 };
+    CHECK_EQ(request(c, gpu, bottom, 9, out), RL_OK);
+    ctr_gsp_screen_get(1, &s);
+    CHECK(!s.wide);
 }
 
 TEST(the_shared_framebuffer_info_takes_effect_at_vblank)
@@ -398,11 +452,11 @@ TEST(the_top_screen_in_stereo_keeps_both_eyes)
     ctr_gsp_screen_get(0, &s);
     CHECK(s.stereo);
     CHECK_EQ(s.right, ctr_gsp_to_phys(right));
-    static uint8_t rgb[CTR_TOP_W * CTR_SCREEN_H * 3];
-    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb));
+    static uint8_t rgb[CTR_TOP_WIDE_W * CTR_SCREEN_H * 3];
+    CHECK(ctr_lcd_frame(0, CTR_EYE_LEFT, rgb, NULL));
     CHECK_EQ(rgb[0], 0xFF);
     CHECK_EQ(rgb[3], 0);
-    CHECK(ctr_lcd_frame(0, CTR_EYE_RIGHT, rgb));
+    CHECK(ctr_lcd_frame(0, CTR_EYE_RIGHT, rgb, NULL));
     CHECK_EQ(rgb[0], 0);
     CHECK_EQ(rgb[3], 0xFF);
 }
@@ -425,13 +479,13 @@ TEST(gsp_lcd_keeps_brightness_and_backlights)
     uint32_t swap[] = { 0x00050200u, 1, 0, fb, fb, 240u * 2u, CTR_PX_RGB565, 0, 0 };
     CHECK_EQ(request(c, gpu, swap, 9, out), RL_OK);
     static uint8_t rgb[CTR_BOTTOM_W * CTR_SCREEN_H * 3];
-    CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb));
+    CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
     uint32_t off[] = { 0x00120040u, 2 };
     CHECK_EQ(request(c, lcd, off, 2, out), RL_OK);
-    CHECK(!ctr_lcd_frame(1, CTR_EYE_LEFT, rgb));
+    CHECK(!ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
     uint32_t on[] = { 0x000F0000u };
     CHECK_EQ(request(c, lcd, on, 1, out), RL_OK);
-    CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb));
+    CHECK(ctr_lcd_frame(1, CTR_EYE_LEFT, rgb, NULL));
 }
 
 TEST(rights_capture_info_and_vram_save_answer)

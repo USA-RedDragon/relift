@@ -129,6 +129,39 @@ TEST(composition_scales_each_screen_by_whole_multiples)
     free(rgb);
 }
 
+TEST(a_frame_wider_than_its_place_averages_the_columns_each_pixel_covers)
+{
+    static const uint32_t sizes[RL_SCREENS][2] = { { 400, 240 }, { 320, 240 } };
+    static uint8_t top[800 * 240 * 3], bottom[320 * 240 * 3];
+    for (uint32_t y = 0; y < 240; y++)
+        for (uint32_t x = 0; x < 800; x++) {
+            uint8_t *px = top + ((size_t)y * 800 + x) * 3;
+            px[0] = x & 1u ? 200 : 100;
+            px[1] = x < 400 ? 0 : 255;
+            px[2] = (uint8_t)(x / 4);
+        }
+    rl_screens_frame f[RL_SCREENS] = { { top, 800, 240 }, { bottom, 320, 240 } };
+    rl_screens_picture p;
+    rl_screens_plan(sizes, RL_SCREENS_STACKED, -1, false, &p);
+    uint8_t *rgb = malloc((size_t)p.width * p.height * 3);
+    rl_screens_compose(&p, f, rgb);
+    const uint8_t *px = rgb + ((size_t)10 * p.width + 7) * 3;
+    CHECK_EQ(px[0], 150);
+    CHECK_EQ(px[1], 0);
+    CHECK_EQ(px[2], 3);
+    px = rgb + ((size_t)10 * p.width + 399) * 3;
+    CHECK_EQ(px[1], 255);
+    CHECK_EQ(px[2], 199);
+    free(rgb);
+    rl_screens_plan(sizes, RL_SCREENS_LARGE_TOP, -1, false, &p);
+    rgb = malloc((size_t)p.width * p.height * 3);
+    rl_screens_compose(&p, f, rgb);
+    CHECK_EQ(p.place[0].w, 800);
+    CHECK_EQ(rgb[0], 100);
+    CHECK_EQ(rgb[3], 200);
+    free(rgb);
+}
+
 TEST(auto_stacks_a_tall_window_and_takes_no_room_for_the_controller)
 {
     CHECK_EQ(rl_screens_resolve(g_sizes, RL_SCREENS_AUTO, 1080, 2400, false), RL_SCREENS_STACKED);

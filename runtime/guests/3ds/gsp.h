@@ -136,6 +136,11 @@ typedef struct ctr_gsp_screen {
     uint32_t left, right;
     /** @brief The top screen is in stereoscopic mode (format bit 5). */
     bool stereo;
+    /**
+     * @brief The top screen is in wide mode: format bits 4-6 clear, so each stored line is one column of the panel's
+     * 800 (libctru's gfxSetWide; its 2D mode sets bit 6 and every line shows twice, 3D sets bit 5).
+     */
+    bool wide;
 } ctr_gsp_screen;
 /** @brief Screen 0 (top) or 1 (bottom) as the registers set it up. */
 void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out);
@@ -143,6 +148,8 @@ void ctr_gsp_screen_get(uint32_t screen, ctr_gsp_screen *out);
 /** @name The screens (lcd.c). */
 /** @{ */
 #define CTR_TOP_W 400u
+/** @brief The top screen's columns in wide mode: the panel's full horizontal density. */
+#define CTR_TOP_WIDE_W 800u
 #define CTR_BOTTOM_W 320u
 #define CTR_SCREEN_H 240u
 /** @brief Which framebuffer of the top screen's stereo pair the viewer sees. */
@@ -152,10 +159,11 @@ void ctr_lcd_force_black(bool on);
 /** @brief The LCDs as at power on: backlights on, the default brightness, not forced black. */
 void ctr_lcd_reset(void);
 /**
- * @brief Screen 0 (CTR_TOP_W wide) or 1 (CTR_BOTTOM_W) as RGB888 rows in rgb, eye picking the top screen's
- * framebuffer in stereo. False, with rgb black, when the screen is off, forced black or shows unmapped memory.
+ * @brief Screen 0 (CTR_TOP_W wide, CTR_TOP_WIDE_W in wide mode) or 1 (CTR_BOTTOM_W) as RGB888 rows in rgb (room for
+ * CTR_TOP_WIDE_W columns on the top screen), eye picking the top screen's framebuffer in stereo; width (may be NULL)
+ * gets the columns written. False, with rgb black, when the screen is off, forced black or shows unmapped memory.
  */
-bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb);
+bool ctr_lcd_frame(uint32_t screen, uint32_t eye, uint8_t *rgb, uint32_t *width);
 /** @} */
 
 #endif
