@@ -108,6 +108,13 @@ impl Options {
         }
     }
 
+    /// A single 1x1x1 group with one active lane, no system SGPRs and
+    /// only the X local ID. Uses the runtime ABI and memory bindings.
+    /// The submitter must check those constraints against dispatch state.
+    pub fn compute_one(user_sgprs: u32) -> Options {
+        Self::graphics(Stage::Compute, user_sgprs, 0)
+    }
+
     /// The graphics form of a wave32 vertex or pixel program with the
     /// float mode of [`Options::known_answer_compute`].
     pub fn graphics(stage: Stage, user_sgprs: u32, ps_input_addr: u32) -> Options {

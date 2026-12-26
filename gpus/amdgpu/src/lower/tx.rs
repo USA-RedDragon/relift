@@ -787,8 +787,8 @@ impl Tx {
         inst(&mut self.m.head, op::MEMORY_MODEL, &[0, 1]);
         let model = match (self.kat, self.stage) {
             (false, Stage::Vertex) => MODEL_VERTEX,
-            (false, _) => MODEL_FRAGMENT,
-            (true, _) => MODEL_GL_COMPUTE,
+            (false, Stage::Pixel) => MODEL_FRAGMENT,
+            _ => MODEL_GL_COMPUTE,
         };
         let mut ep = vec![model, main];
         ep.extend(str_words("main"));
@@ -855,6 +855,11 @@ impl Tx {
                 Ok(())
             }
             Stage::Pixel => self.pixel_inputs(o.ps_input_addr),
+            Stage::Compute => {
+                let zero = self.cu(0);
+                self.set_vreg(0, zero, zero);
+                Ok(())
+            }
             _ => form("gfx10_3: the graphics form runs vertex and pixel programs".into()),
         }
     }
@@ -901,10 +906,29 @@ fn target(p: &[Inst], starts: &[usize], len: usize, k: usize) -> Res<usize> {
 
 pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let form = |why: &str| Err(LowerError::Unsupported(why.to_string()));
-    if !o.known_answer && !matches!(o.stage, Stage::Vertex | Stage::Pixel) {
-        return form("gfx10_3: the graphics form runs vertex and pixel programs");
+    if !o.known_answer && o.stage == Stage::Compute {
+        if o.user_sgprs > 16 || p.last().map(Inst::name) != Some("S_ENDPGM") {
+            return form(
+                "gfx10_3: expected a terminated single-work-item kernel with at most 16 user SGPRs",
+            );
+        }
+        for i in &p[..p.len() - 1] {
+            match i.name() {
+                "V_MOV_B32"
+                    if i.encoding().name == "ENC_VOP1"
+                        && i.field("SRC0").is_some_and(|src| {
+                            src < o.user_sgprs || matches!(src, 128..=208 | 240..=248 | 255..=511)
+                        }) => {}
+                "GLOBAL_STORE_DWORD" | "GLOBAL_LOAD_DWORD"
+                    if i.field("SADDR").is_some_and(|s| {
+                        s == NULL || (s.is_multiple_of(2) && s + 1 < o.user_sgprs)
+                    }) => {}
+                "S_WAITCNT" => (),
+                _ => return unsupported(i, "single-work-item compute"),
+            }
+        }
     }
-    if o.known_answer && !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
+    if !matches!(o.stage, Stage::Compute | Stage::Vertex | Stage::Pixel) {
         return form("gfx10_3: only compute, vertex and pixel programs");
     }
     if o.wave64 {

@@ -311,6 +311,34 @@ fn abi(user: &[u32], base: u64) -> [u32; ABI_WORDS as usize] {
     a
 }
 
+/// A single work-item uses the runtime's two-buffer ABI, not the oracle wave.
+#[test]
+fn compute_one_invocation_stores_through_user_sgprs() {
+    let base = 0x1_0000_4000u64;
+    let code = prog(&[vop1(1, 4, 2), global(28, 0, 0, 4, 0, 0)]);
+    let o = Options::compute_one(3);
+    assert!(lower_with(&prog(&[vop1(2, 1, v(0))]), &o).is_err());
+    assert!(lower_with(&code, &Options::compute_one(17)).is_err());
+    for (offset, ok) in [(4, true), (16, false)] {
+        let inv = Invocation {
+            abi: abi(&[base as u32 + offset, 1, 0x7654_3210], base),
+            mem: vec![0xdead_beef; 4],
+            inputs: vec![],
+            outputs: vec![],
+        };
+        let r = run_graphics(&code, &o, &inv);
+        let mut want = inv.mem;
+        if ok {
+            want[1] = 0x7654_3210;
+        }
+        assert_eq!(r.mem, want);
+        assert_eq!(
+            r.abi[ABI_FAULT as usize],
+            if ok { 0 } else { fault::OUTSIDE }
+        );
+    }
+}
+
 /// Graphics form: one vertex per invocation; VertexIndex in v0,
 /// InstanceIndex less the ABI's base instance in v3, user SGPRs from the
 /// ABI buffer, guest memory from 0x1_0000 in the memory window; POS0 is
@@ -412,9 +440,17 @@ fn graphics_form_refusals() {
             Ok(_) => panic!("{why} lowered"),
         }
     }
-    let cs = Options {
-        known_answer: false,
-        ..options()
-    };
-    assert!(lower_with(&prog(&[]), &cs).is_err());
+    let cs = Options::compute_one(0);
+    let cross_lane = prog(&[vop3(0x360, 1, [v(0), int(1), 0])]);
+    assert!(lower_with(&cross_lane, &cs).is_err());
+    for op in [
+        sop1(3, EXEC_LO, int(3)),
+        vop1(1, 4, EXEC_LO),
+        vop1(1, 4, 0),
+        global(28, 0, 0, 4, 0, 0),
+    ] {
+        assert!(lower_with(&prog(&[op]), &cs).is_err());
+    }
+    assert!(lower_with(&prog(&[vop1(1, 126, int(1))]), &cs).is_ok());
+    assert!(lower_with(&[], &cs).is_err());
 }
