@@ -4275,6 +4275,46 @@ mod tests {
         assert_eq!(tool(&t.appimagetool, "appimagetool"), Some(t.appimagetool));
     }
 
+    #[cfg(unix)]
+    fn spawn_when_not_busy(
+        cmd: &mut std::process::Command,
+    ) -> std::io::Result<std::process::Child> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            match cmd.spawn() {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::ExecutableFileBusy
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                other => return other,
+            }
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_executable_still_open_for_writing_spawns_once_it_is_closed() {
+        let dir = std::env::temp_dir().join(format!("relift-busy-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = std::env::current_exe().unwrap();
+        let bin = dir.join("copy");
+        relift_cache::write_if_changed(&bin, &std::fs::read(&exe).unwrap()).unwrap();
+        std::fs::set_permissions(&bin, std::fs::metadata(&exe).unwrap().permissions()).unwrap();
+        let writer = std::fs::OpenOptions::new().append(true).open(&bin).unwrap();
+        let closer = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            drop(writer);
+        });
+        let mut child =
+            spawn_when_not_busy(relift_proc::command(&bin).args(["--exact", "no::such::test"]))
+                .unwrap();
+        assert!(child.wait().unwrap().success());
+        closer.join().unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     /// A compiler or updater may replace the executable between startup and the lift.
     #[cfg(target_os = "linux")]
     #[test]
@@ -4303,17 +4343,18 @@ mod tests {
         fs::set_permissions(&bin, fs::metadata(exe).unwrap().permissions()).unwrap();
         relift_cache::write_if_changed(&dir.join("relift.toml"), b"# test\n").unwrap();
         relift_cache::write_if_changed(&dir.join("replacement"), b"not the original").unwrap();
-        let mut child = relift_proc::command(&bin)
-            .args([
-                "--exact",
-                "build::tests::lift_child_survives_binary_replacement",
-            ])
-            .env(CHILD, "1")
-            .env_remove(EMIT_RECORD)
-            .current_dir(&dir)
-            .stdin(Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = spawn_when_not_busy(
+            relift_proc::command(&bin)
+                .args([
+                    "--exact",
+                    "build::tests::lift_child_survives_binary_replacement",
+                ])
+                .env(CHILD, "1")
+                .env_remove(EMIT_RECORD)
+                .current_dir(&dir)
+                .stdin(Stdio::piped()),
+        )
+        .unwrap();
         fs::rename(dir.join("replacement"), bin).unwrap();
         drop(child.stdin.take());
         let status = child.wait().unwrap();
