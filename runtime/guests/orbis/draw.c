@@ -15,7 +15,7 @@
     X(CreateRenderPass) X(CreateFramebuffer) X(CreateShaderModule) X(CreatePipelineLayout) X(CreateGraphicsPipelines) \
     X(CreateCommandPool) X(AllocateCommandBuffers) X(BeginCommandBuffer) X(CmdPipelineBarrier) X(CmdCopyBufferToImage) \
     X(CmdBeginRenderPass) X(CmdBindPipeline) X(CmdDraw) X(CmdEndRenderPass) X(CmdCopyImageToBuffer) X(EndCommandBuffer) \
-    X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
+    X(CmdBindIndexBuffer) X(CmdDrawIndexed) X(DestroyRenderPass) X(DestroyFramebuffer) X(DestroyImageView)
 
 typedef struct draw_job {
     rlvk_retired retired;
@@ -34,9 +34,17 @@ typedef struct draw_job {
     VkPipeline pipeline;
     VkCommandPool pool;
     rlvk_handle fence;
-    rlvk_buf staging;
+    rlvk_buf staging, indices;
     uint8_t *before, *after;
 } draw_job;
+
+static bool draw_features(void *user, rl_vkdev_build *b)
+{
+    (void)user;
+    size_t full = offsetof(VkPhysicalDeviceFeatures, fullDrawIndexUint32) / sizeof(uint32_t);
+    b->want[full] = b->have[full];
+    return true;
+}
 
 bool rl_orbis_draw_require(void)
 {
@@ -44,7 +52,7 @@ bool rl_orbis_draw_require(void)
     if (!registered) {
         if (rl_vkdev_made())
             return false;
-        rl_vkdev_require("Orbis GFX10 draw", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, NULL, NULL);
+        rl_vkdev_require("Orbis GFX10 draw", RLVK_API_VERSION_1_1, RLVK_QUEUE_GRAPHICS_BIT, draw_features, NULL);
         registered = true;
     }
     return true;
@@ -76,6 +84,7 @@ static void destroy(rlvk_retired *entry)
         v->vkDestroyImage(dev, (rlvk_handle)j->image, NULL);
     if (j->memory)
         v->vkFreeMemory(dev, (rlvk_handle)j->memory, NULL);
+    rl_vkdev_buf_free(v, &j->indices);
     rl_vkdev_buf_free(v, &j->staging);
     free(j->before);
     free(j->after);
@@ -189,7 +198,12 @@ static bool record(draw_job *j, const rl_orbis_pm4_draw *d, VkCommandBuffer *out
         .renderArea = { { 0, 0 }, { a->width, a->height } } };
     j->CmdBeginRenderPass(cmd, &pass, VK_SUBPASS_CONTENTS_INLINE);
     j->CmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, j->pipeline);
-    j->CmdDraw(cmd, d->count, d->instances, 0, 0);
+    if (d->index_stride) {
+        j->CmdBindIndexBuffer(cmd, (VkBuffer)j->indices.buffer, 0, d->index_stride == 4 ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+        j->CmdDrawIndexed(cmd, d->count, d->instances, 0, 0, 0);
+    } else {
+        j->CmdDraw(cmd, d->count, d->instances, 0, 0);
+    }
     j->CmdEndRenderPass(cmd);
     transition(j, cmd, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -239,6 +253,33 @@ static bool transfer(draw_job *j, const rl_orbis_pm4 *p, const rl_orbis_attachme
     return true;
 }
 
+static bool upload_indices(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, uint32_t limit)
+{
+    size_t stride = d->index_stride == 4 ? 4 : 2;
+    if (d->count > SIZE_MAX / stride || !rl_vkdev_buf_make(j->v, &j->indices, d->count * stride, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, true, true))
+        return rl_orbis_pm4_fail(p, k, "index buffer allocation failed");
+    if (!p->read(d->index_addr, j->indices.map, (size_t)d->count * d->index_stride))
+        return rl_orbis_pm4_fail(p, k, "guest index buffer read failed");
+    if (d->index_stride == 1) {
+        uint8_t *bytes = j->indices.map;
+        for (size_t i = d->count; i--;) {
+            bytes[i * 2] = bytes[i];
+            bytes[i * 2 + 1] = 0;
+        }
+    } else if (d->index_stride == 4 && limit != UINT32_MAX) {
+        const uint32_t *values = j->indices.map;
+        for (size_t i = 0; i < d->count; i++)
+            if (values[i] > limit)
+                return rl_orbis_pm4_fail(p, k, "index exceeds maxDrawIndexedIndexValue");
+    }
+    if (!j->indices.coherent) {
+        rlvk_mapped_memory_range range = { .sType = RLVK_ST_MAPPED_MEMORY_RANGE, .memory = j->indices.memory, .size = UINT64_MAX };
+        if (rl_vkdev_result(j->v->vkFlushMappedMemoryRanges(j->v->device, 1, &range)))
+            return rl_orbis_pm4_fail(p, k, "index buffer flush failed");
+    }
+    return true;
+}
+
 static bool prepare(draw_job *j, rl_orbis_pm4 *p, const rl_orbis_pm4_packet *k, const rl_orbis_pm4_draw *d, const rl_orbis_draw_programs *programs,
                     size_t bytes, VkCommandBuffer *cmd)
 {
@@ -273,8 +314,9 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     const rl_orbis_attachment *a = &d->color[0].image;
     if (!programs || p->profile != &rl_orbis_pm4_gfx10)
         return rl_orbis_pm4_fail(p, k, "missing GFX10 draw programs or wrong profile");
-    if (d->opcode != RL_PM4_DRAW_INDEX_AUTO)
-        return rl_orbis_pm4_fail(p, k, "unsupported indexed draw opcode %#x", d->opcode);
+    if (!((d->opcode == RL_PM4_DRAW_INDEX_AUTO && !d->index_stride) ||
+          (d->opcode == RL_PM4_DRAW_INDEX_2 && (d->index_stride == 1 || d->index_stride == 2 || d->index_stride == 4))))
+        return rl_orbis_pm4_fail(p, k, "unsupported draw opcode %#x or index stride %u", d->opcode, d->index_stride);
     if (d->primitive != RL_ORBIS_PRIM_TRIANGLES)
         return rl_orbis_pm4_fail(p, k, "unsupported primitive %u", d->primitive);
     if (!d->color[0].write_mask || d->color[0].blend)
@@ -311,7 +353,7 @@ bool rl_orbis_draw_execute(void *programs, rl_orbis_pm4 *p, const rl_orbis_pm4_p
     VkCommandBuffer cmd;
     bool ok = false;
     const char *reason = "Vulkan draw preparation failed";
-    if (prepare(j, p, k, d, programs, bytes, &cmd)) {
+    if ((!d->index_stride || upload_indices(j, p, k, d, l->maxDrawIndexedIndexValue)) && prepare(j, p, k, d, programs, bytes, &cmd)) {
         rlvk_handle handle = (uintptr_t)cmd;
         rlvk_submit_info submit = { .sType = RLVK_ST_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &handle };
         rl_vkdev_guest_queue_lock();
