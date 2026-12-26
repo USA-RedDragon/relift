@@ -6,14 +6,16 @@
  * request with ZCLR, the stand-in frame schedule's VIP flags and level 4
  * request, HALT woken by the timer, the shadow stack of the sync point, a
  * stop that ends a HALT, the sound unit reached through its mirrors and run
- * up to the tick of an access, and the sound unit's power-on state. Synthetic
- * images only.
+ * up to the tick of an access, the sound unit's power-on state, and the
+ * cartridge RAM's 64 KiB, its mirrors and its save file. Synthetic images only.
  */
 #include "vbrun.h"
+#include "vbsave.h"
 #include "runner.h"
 
 #include <relift/vb/run.h>
 
+#include <stdio.h>
 #include <stdlib.h>
 
 static uint8_t rom[0x400];
@@ -170,4 +172,84 @@ TEST(vb_the_sound_unit_starts_from_its_power_on_state)
     rl_vb_sound_sync(&h, 2u * VB_VSU_CLOCKS);
     CHECK_EQ(h.vsu.raw[0], (63u * 29u) >> 4);
     rl_vb_free(&h);
+}
+
+static void save_path(char *out, size_t n, const char *name)
+{
+    const char *dir = getenv("TMPDIR");
+    snprintf(out, n, "%s/%s", dir ? dir : ".", name);
+    remove(out);
+}
+
+TEST(vb_the_cartridge_ram_is_64_kib_mirrored_through_its_window)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(VB_SRAM_SIZE, 0x10000u);
+    rl_vb_write(&h, 0x0600FFFEu, 2, 0xA55Au, 0);
+    CHECK_EQ(rl_ld16(h.mem, VB_SRAM + 0xFFFEu), 0xA55Au);
+    CHECK_EQ(rl_vb_read(&h, 0x06FFFFFEu, 2, 0), 0xA55Au);
+    rl_vb_write(&h, 0x06012000u, 1, 0x42, 0);
+    CHECK_EQ(h.mem[VB_SRAM + 0x2000u], 0x42u);
+    CHECK_EQ(h.sram_writes, 3u);
+    rl_vb_write(&h, 0x06002000u, 1, 0x42, 0);
+    CHECK_EQ(h.sram_writes, 3u);
+    rl_vb_free(&h);
+}
+
+TEST(vb_the_cartridge_ram_saves_and_loads_back)
+{
+    char path[512];
+    save_path(path, sizeof path, "vb-save-test.sav");
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(rl_vb_save_load(&h, path), 1);
+    CHECK_EQ(rl_vb_save_store(&h, path), 1);
+    FILE *f = fopen(path, "rb");
+    CHECK(f == NULL);
+    rl_vb_write(&h, 0x06000010u, 1, 0x5A, 0);
+    rl_vb_write(&h, 0x0600FFFFu, 1, 0xC3, 0);
+    CHECK_EQ(rl_vb_save_store(&h, path), 0);
+    CHECK_EQ(rl_vb_save_store(&h, path), 1);
+    f = fopen(path, "rb");
+    CHECK(f != NULL);
+    CHECK_EQ(fseek(f, 0, SEEK_END), 0);
+    CHECK_EQ(ftell(f), (long)VB_SRAM_SIZE);
+    fclose(f);
+    rl_vb_free(&h);
+
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(h.mem[VB_SRAM + 0x10u], 0u);
+    CHECK_EQ(rl_vb_save_load(&h, path), 0);
+    CHECK_EQ(h.mem[VB_SRAM + 0x10u], 0x5Au);
+    CHECK_EQ(rl_vb_read(&h, 0x06FFFFFFu, 1, 0), 0xC3u);
+    CHECK_EQ(rl_vb_save_store(&h, path), 1);
+    rl_vb_write(&h, 0x06000010u, 1, 0, 0);
+    rl_vb_write(&h, 0x0600FFFFu, 1, 0, 0);
+    CHECK_EQ(rl_vb_save_store(&h, path), 0);
+    rl_vb_free(&h);
+
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(rl_vb_save_load(&h, path), 0);
+    CHECK_EQ(h.mem[VB_SRAM + 0x10u], 0u);
+    rl_vb_free(&h);
+    remove(path);
+}
+
+TEST(vb_a_save_of_the_wrong_size_is_refused)
+{
+    char path[512];
+    save_path(path, sizeof path, "vb-save-short.sav");
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    for (unsigned i = 0; i < 0x2000u; i++)
+        fputc(0x77, f);
+    fclose(f);
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    CHECK_EQ(rl_vb_save_load(&h, path), -1);
+    CHECK_EQ(h.mem[VB_SRAM], 0u);
+    CHECK(!h.sram_loaded);
+    rl_vb_free(&h);
+    remove(path);
 }

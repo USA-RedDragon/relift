@@ -46,8 +46,9 @@
 #define VB_WRAM_SIZE 0x10000u
 /** @brief Cartridge RAM. */
 #define VB_SRAM 0x06000000u
-/** @brief Cartridge RAM size the stub keeps. */
-#define VB_SRAM_SIZE 0x2000u
+/** @brief Cartridge RAM size: 64 KiB for every cartridge, mirrored through
+ * its 16 MiB window (vbsave.h says why). */
+#define VB_SRAM_SIZE 0x10000u
 /** @brief The ROM window. */
 #define VB_ROM 0x07000000u
 /** @brief The ROM window size. */
@@ -162,6 +163,10 @@ typedef struct rl_vb {
     /** @brief Runs at each frame start once the sound unit has caught up, with user. */
     void (*on_frame)(struct rl_vb *h);
     void *user;
+    /** @brief Cartridge RAM writes that changed a byte since power on, the count at the last load or save,
+     * and whether a save file was loaded or written. */
+    uint64_t sram_writes, sram_saved;
+    bool sram_loaded;
     /** @brief Stop at the start of this frame (0: never), and the stop request. */
     uint64_t stop_frames;
     bool stop;

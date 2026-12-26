@@ -8,11 +8,13 @@
 //! words of work RAM and its hash, and the sound unit's stream: 2500 silent
 //! stereo frames by the fourth frame start) is pinned. A second image jumps into
 //! work RAM, where no code was found, and stops with the shared stop
-//! report. Skipped with a note when clang is not on `PATH`.
+//! report. A third image counts its boots in cartridge RAM: run twice on one
+//! `--save` file it counts 1 then 2, and with `--no-save` it writes no file.
+//! Skipped with a note when clang is not on `PATH`.
 
 mod tiny;
 
-use relift_vb_formats::asm::Asm;
+use relift_vb_formats::asm::{Asm, cond};
 use relift_vb_formats::synth::{self, Spec};
 
 const LEN: usize = 0x1_0000;
@@ -28,6 +30,27 @@ fn stray() -> Vec<u8> {
     });
     let mut a = Asm::new(0xFFFF_FFF0);
     a.li(0x0500_0100, 10).jmp(10);
+    a.place(&mut rom);
+    rom
+}
+
+/// Adds 1 to the first byte of cartridge RAM, copies it to work RAM's first
+/// byte and waits.
+fn counter() -> Vec<u8> {
+    let mut rom = synth::rom(&Spec {
+        len: LEN,
+        ..Spec::default()
+    });
+    let start = (0x1_0000_0000u64 - LEN as u64) as u32;
+    let mut a = Asm::new(start);
+    a.movhi(0x0600, 0, 10)
+        .ld_b(0, 10, 11)
+        .add_i(1, 11)
+        .st_b(11, 0, 10)
+        .movhi(0x0500, 0, 12)
+        .st_b(11, 0, 12);
+    let wait = a.here();
+    a.halt().b(cond::R, wait);
     a.place(&mut rom);
     rom
 }
@@ -56,8 +79,17 @@ fn build(name: &str, rom: &[u8]) -> (std::path::PathBuf, std::path::PathBuf, Str
 }
 
 fn run(root: &std::path::Path, host: &std::path::Path) -> std::process::Output {
+    run_with(root, host, &["--no-save"])
+}
+
+fn run_with(
+    root: &std::path::Path,
+    host: &std::path::Path,
+    extra: &[&str],
+) -> std::process::Output {
     relift_proc::command(host.join("sample"))
         .args(["--headless", "--frames", "3", "--no-audio"])
+        .args(extra)
         .env("RELIFT_REPORT_DIR", root)
         .output()
         .expect("the program runs")
@@ -101,5 +133,37 @@ fn a_jump_to_code_discovery_did_not_find_stops_with_the_report() {
     assert!(!out.status.success(), "{stderr}");
     assert!(stderr.contains("missed code"), "{stderr}");
     assert!(stderr.contains("guest 0x05000100 (work RAM"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn the_cartridge_ram_is_saved_and_loaded_back() {
+    if relift_build::find_tool("clang").is_none() {
+        relift_build::skip_test("no clang on PATH");
+        return;
+    }
+    let (root, host, stderr) = build("e2e-vb-save", &counter());
+    assert!(stderr.contains("0 not lifted"), "{stderr}");
+    let save = root.join("cart.sav");
+    let path = save.display().to_string();
+    for boots in 1u8..=2 {
+        let out = run_with(&root, &host, &["--save", &path]);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(stdout.contains(&format!(" wram {boots:08x} ")), "{stdout}");
+        let got = std::fs::read(&save).expect("the run writes the save");
+        assert_eq!(got.len(), 0x1_0000);
+        assert_eq!(got[0], boots);
+        assert!(got[1..].iter().all(|b| *b == 0));
+    }
+    let _ = std::fs::remove_file(&save);
+    let out = run_with(&root, &host, &["--no-save"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains(" wram 00000001 "), "{stdout}");
+    assert!(!save.exists());
     let _ = std::fs::remove_dir_all(&root);
 }

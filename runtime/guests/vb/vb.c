@@ -299,8 +299,11 @@ static void write8(rl_vb *h, uint32_t a, uint8_t v, uint64_t now)
     if (a >= VB_ROM)
         return;
     uint8_t *p = plain(h, a);
-    if (p)
-        *p = v;
+    if (!p || *p == v)
+        return;
+    if (a >= VB_SRAM)
+        h->sram_writes++;
+    *p = v;
 }
 
 static bool vip_reg(uint32_t a)
