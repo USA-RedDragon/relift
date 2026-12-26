@@ -10,7 +10,7 @@
 #define PIN_GPIP 0u
 #define PIN_TBI 1u
 #define STATE_MAGIC 0x54534C52u
-#define STATE_VERSION 3u
+#define STATE_VERSION 4u
 
 #define IO_BASE 0xFF8000u
 #define VBL_CYCLE 64u
@@ -157,9 +157,13 @@ static void on_intrq(void *user, uint64_t ns, bool level)
     rl_st_pin_event(m, ns, PIN_GPIP, RL_ST_GPIP_FDC, !level);
 }
 
+/// coverage: atarist/hardware ym.ports
 static void on_ym_port(void *user, uint64_t ns, unsigned port, uint8_t pins)
 {
     rl_st *m = user;
+    if (m->ym_pins[port & 1u] == pins)
+        return;
+    m->ym_pins[port & 1u] = pins;
     if (port == 0)
         rl_st_floppy_select(m, ns, pins);
     if (m->hooks.ym_port)
@@ -388,7 +392,7 @@ static void advance_to(rl_st *m, uint64_t t)
     glue_run(m, rl_st_cycle(m, t));
     rl_ikbd_run(&m->ikbd, t, m->kbd);
     rl_st_fdc_run(m, t);
-    rl_ym_catch_up(&m->ym, t);
+    rl_ay_catch_up(&m->ym, t);
     pins_flush(m);
     rl_mfp_run(m->mfp, t);
     m->now = t;
@@ -668,7 +672,7 @@ static rl_st_status io_read8(rl_st *m, uint32_t a, uint64_t ns, uint8_t *v)
     }
     if (a >= 0xFF8800u && a < 0xFF8900u) {
         if (!(a & 3u))
-            *v = rl_ym_read(&m->ym, ns);
+            *v = rl_ay_read(&m->ym, ns);
         return RL_ST_OK;
     }
     if (a >= 0xFF8600u && a < 0xFF8610u) {
@@ -727,9 +731,9 @@ static rl_st_status io_write8(rl_st *m, uint32_t a, uint64_t ns, uint8_t v)
     if (a >= 0xFF8800u && a < 0xFF8900u) {
         if (!(a & 1u)) {
             if (a & 2u)
-                rl_ym_write(&m->ym, ns, v);
+                rl_ay_write(&m->ym, ns, v);
             else
-                rl_ym_select(&m->ym, ns, v);
+                rl_ay_select(&m->ym, ns, v);
         }
         return RL_ST_OK;
     }
@@ -914,7 +918,8 @@ bool rl_st_init(rl_st *m, const rl_st_config *cfg)
     m->kbd = rl_acia_new(RL_ST_ACIA_HZ);
     m->midi = rl_acia_new(RL_ST_ACIA_HZ);
     m->wd = rl_wd_new(RL_WD_WD1772, RL_ST_FDC_HZ, 0x57A7u);
-    if (!m->ram || !m->mfp || !m->kbd || !m->midi || !m->wd ||
+    rl_ay_config yc = {.variant = RL_AY_YM2149, .ports = 2, .clock_num = RL_ST_YM_HZ, .clock_den = 1};
+    if (!m->ram || !m->mfp || !m->kbd || !m->midi || !m->wd || !rl_ay_init(&m->ym, &yc, NULL, on_ym_port, m) ||
         !rl_shifter_init(&m->shifter, cfg->mono, cfg->model == RL_ST_MODEL_STE)) {
         rl_st_free(m);
         return false;
@@ -933,7 +938,6 @@ bool rl_st_init(rl_st *m, const rl_st_config *cfg)
         rl_floppy_drive_init(&m->drives[i], &rl_floppy_35_dd, 0x5700u + i);
     m->drive_sel = -1;
     rl_wd_set_drive(m->wd, 0, NULL);
-    rl_ym_set_port_hook(&m->ym, on_ym_port, m);
     m->gpip_pins = (uint8_t)(cfg->mono ? 0x7Fu : 0xFFu);
     rl_st_reset(m, 0);
     return true;
@@ -984,7 +988,8 @@ void rl_st_reset(rl_st *m, uint64_t ns)
     rl_acia_reset(m->midi, ns);
     rl_wd_reset(m->wd, ns);
     rl_ikbd_reset(&m->ikbd, ns);
-    rl_ym_reset(&m->ym);
+    rl_ay_reset(&m->ym);
+    m->ym_pins[0] = m->ym_pins[1] = 0xFFu;
     rl_st_dma_reset(m);
     rl_st_floppy_select(m, ns, 0xFFu);
     apply_gpip(m, ns);
@@ -1093,9 +1098,9 @@ void rl_st_midi_in(rl_st *m, uint64_t ns, uint8_t byte)
     rl_acia_rx_byte(m->midi, byte);
 }
 
-size_t rl_st_audio_drain(rl_st *m, rl_ym_sample *out, size_t max)
+size_t rl_st_audio_drain(rl_st *m, rl_ay_sample *out, size_t max)
 {
-    return rl_ym_drain(&m->ym, out, max);
+    return rl_ay_drain(&m->ym, out, max);
 }
 
 static uint8_t *reserve(rl_stw *w, size_t n)
@@ -1109,6 +1114,115 @@ static uint8_t *reserve(rl_stw *w, size_t n)
     }
     w->n += n;
     return p;
+}
+
+/// coverage: atarist/hardware ym.regs
+static void ym_save(const rl_ay *y, rl_stw *w)
+{
+    rl_ay_state s;
+    rl_ay_save(y, &s);
+    const PSG *p = &s.psg;
+    stw_bytes(w, p->reg, sizeof p->reg);
+    stw_u32(w, (uint32_t)p->out);
+    stw_u32(w, p->clk);
+    stw_u32(w, p->rate);
+    stw_u32(w, p->base_incr);
+    stw_u8(w, p->quality);
+    stw_u8(w, p->clk_div);
+    for (unsigned i = 0; i < 3; i++) {
+        stw_u16(w, p->count[i]);
+        stw_u8(w, p->volume[i]);
+        stw_u16(w, p->freq[i]);
+        stw_u8(w, p->edge[i]);
+        stw_u8(w, p->tmask[i]);
+        stw_u8(w, p->nmask[i]);
+        stw_u16(w, (uint16_t)p->ch_out[i]);
+    }
+    stw_u32(w, p->mask);
+    stw_u32(w, p->base_count);
+    stw_u8(w, p->env_ptr);
+    stw_u8(w, p->env_face);
+    stw_u8(w, p->env_continue);
+    stw_u8(w, p->env_attack);
+    stw_u8(w, p->env_alternate);
+    stw_u8(w, p->env_hold);
+    stw_u8(w, p->env_pause);
+    stw_u16(w, p->env_freq);
+    stw_u32(w, p->env_count);
+    stw_u32(w, p->noise_seed);
+    stw_u8(w, p->noise_scaler);
+    stw_u8(w, p->noise_count);
+    stw_u8(w, p->noise_freq);
+    stw_u32(w, p->realstep);
+    stw_u32(w, p->psgtime);
+    stw_u32(w, p->psgstep);
+    stw_u32(w, p->freq_limit);
+    stw_u8(w, p->adr);
+    stw_bytes(w, s.regs, sizeof s.regs);
+    stw_u8(w, s.reg);
+    stw_u8(w, s.pins[0]);
+    stw_u8(w, s.pins[1]);
+    stw_u8(w, s.divided);
+    stw_u64(w, s.samples);
+    stw_u64(w, s.next_ns);
+    stw_u64(w, s.frac);
+}
+
+static bool ym_load(rl_st *m, rl_str *r)
+{
+    rl_ay_state s;
+    rl_ay_save(&m->ym, &s);
+    PSG *p = &s.psg;
+    str_bytes(r, p->reg, sizeof p->reg);
+    p->out = (int32_t)str_u32(r);
+    p->clk = str_u32(r);
+    p->rate = str_u32(r);
+    p->base_incr = str_u32(r);
+    p->quality = str_u8(r);
+    p->clk_div = str_u8(r);
+    for (unsigned i = 0; i < 3; i++) {
+        p->count[i] = str_u16(r);
+        p->volume[i] = str_u8(r);
+        p->freq[i] = str_u16(r);
+        p->edge[i] = str_u8(r);
+        p->tmask[i] = str_u8(r);
+        p->nmask[i] = str_u8(r);
+        p->ch_out[i] = (int16_t)str_u16(r);
+    }
+    p->mask = str_u32(r);
+    p->base_count = str_u32(r);
+    p->env_ptr = str_u8(r);
+    p->env_face = str_u8(r);
+    p->env_continue = str_u8(r);
+    p->env_attack = str_u8(r);
+    p->env_alternate = str_u8(r);
+    p->env_hold = str_u8(r);
+    p->env_pause = str_u8(r);
+    p->env_freq = str_u16(r);
+    p->env_count = str_u32(r);
+    p->noise_seed = str_u32(r);
+    p->noise_scaler = str_u8(r);
+    p->noise_count = str_u8(r);
+    p->noise_freq = str_u8(r);
+    p->realstep = str_u32(r);
+    p->psgtime = str_u32(r);
+    p->psgstep = str_u32(r);
+    p->freq_limit = str_u32(r);
+    p->adr = str_u8(r);
+    str_bytes(r, s.regs, sizeof s.regs);
+    s.reg = str_u8(r) & 15u;
+    s.pins[0] = str_u8(r);
+    s.pins[1] = str_u8(r);
+    s.divided = str_u8(r) != 0;
+    s.samples = str_u64(r);
+    s.next_ns = str_u64(r);
+    s.frac = str_u64(r);
+    if (r->bad || s.frac >= s.cfg.clock_num)
+        return false;
+    rl_ay_restore(&m->ym, &s);
+    m->ym_pins[0] = s.pins[0];
+    m->ym_pins[1] = s.pins[1];
+    return true;
 }
 
 static void save_all(const rl_st *m, rl_stw *w)
@@ -1173,7 +1287,7 @@ static void save_all(const rl_st *m, rl_stw *w)
         stw_u8(w, m->pins[i].pin);
         stw_u8(w, m->pins[i].level);
     }
-    rl_ym_save(&m->ym, w);
+    ym_save(&m->ym, w);
     rl_ikbd_save(&m->ikbd, w);
     size_t n = rl_mfp_state_size();
     stw_u32(w, (uint32_t)n);
@@ -1310,7 +1424,7 @@ bool rl_st_load(rl_st *m, const uint8_t *in, size_t len)
         m->pins[i].pin = str_u8(&r) & 7u;
         m->pins[i].level = str_u8(&r) != 0;
     }
-    if (!rl_ym_load(&m->ym, &r) || !rl_ikbd_load(&m->ikbd, &r))
+    if (!ym_load(m, &r) || !rl_ikbd_load(&m->ikbd, &r))
         return false;
     const uint8_t *p;
     size_t n = str_u32(&r);

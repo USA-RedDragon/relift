@@ -217,7 +217,7 @@ MC6845_CHIPS_INC := $(CORE_INC) -Ichips/mc6845
 BBC_INC := $(CORE_INC) -Iguests/bbc -Ichips/via6522 -Ichips/mc6845 -Iguests/sms -Icpus/mos6502/include -Ichips/floppy -Ichips/wd -Icpus/mos6502
 VIC2_CHIPS_INC := $(CORE_INC) -Ichips/vic2
 MFP_CHIPS_INC := $(CORE_INC) -Ichips/mfp68901
-ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ithird_party/emu2149
+ATARIST_INC := $(CORE_INC) -Iguests/atarist -Ichips/mfp68901 -Ichips/acia6850 -Ichips/floppy -Ichips/wd -Ichips/ay8910 -Ithird_party/emu2149
 SEGACD_INC := $(CORE_INC) -Iguests/segacd -Iguests/genesis -Icpus/m68k/include -Icpus/m68k
 X86_INC := $(CORE_INC) -Icpus/x86/include -Icpus/x86
 X64_INC := $(CORE_INC) -Icpus/x64/include -Icpus/x64
@@ -298,7 +298,7 @@ MC6845_CHIPS_SRCS := $(wildcard chips/mc6845/*.c)
 BBC_SRCS := $(wildcard guests/bbc/*.c)
 VIC2_CHIPS_SRCS := $(wildcard chips/vic2/*.c)
 MFP_CHIPS_SRCS := $(wildcard chips/mfp68901/*.c)
-ATARIST_SRCS := $(wildcard guests/atarist/*.c) third_party/emu2149/emu2149.c
+ATARIST_SRCS := $(wildcard guests/atarist/*.c)
 SEGACD_SRCS := $(wildcard guests/segacd/*.c)
 X86_SRCS := $(wildcard cpus/x86/*.c)
 X64_SRCS := $(wildcard cpus/x64/*.c)
@@ -352,7 +352,7 @@ MC6845_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mc6845/*.h)
 BBC_HDRS := $(CORE_HDRS) $(wildcard guests/bbc/*.h) chips/via6522/via6522.h chips/mc6845/mc6845.h guests/sms/psg.h $(wildcard chips/floppy/*.h chips/wd/*.h) $(MOS6502_HDRS)
 VIC2_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/vic2/*.h)
 MFP_CHIPS_HDRS := $(CORE_HDRS) $(wildcard chips/mfp68901/*.h)
-ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h third_party/emu2149/*.h)
+ATARIST_HDRS := $(CORE_HDRS) $(wildcard guests/atarist/*.h chips/mfp68901/*.h chips/acia6850/*.h chips/floppy/*.h chips/wd/*.h chips/ay8910/*.h third_party/emu2149/*.h)
 SEGACD_HDRS := $(CORE_HDRS) $(wildcard guests/segacd/*.h) guests/genesis/bus.h $(M68K_HDRS)
 X86_HDRS := $(CORE_HDRS) $(wildcard cpus/x86/include/relift/x86/*.h cpus/x86/*.h)
 X64_HDRS := $(CORE_HDRS) $(wildcard cpus/x64/include/relift/x64/*.h cpus/x64/*.h)
@@ -1334,7 +1334,7 @@ $(VIC2_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(VIC2_CHIPS_HDRS)
 $(MFP_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(MFP_CHIPS_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(MFP_CHIPS_INC) $(CFLAGS) -c $< -o $@
-$(filter-out $(BUILD)/obj/third_party/%,$(ATARIST_OBJS)): $(BUILD)/obj/%.o: %.c $(ATARIST_HDRS)
+$(ATARIST_OBJS): $(BUILD)/obj/%.o: %.c $(ATARIST_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS_BASE) $(ATARIST_INC) $(CFLAGS) -c $< -o $@
 $(ATARI_CHIPS_OBJS): $(BUILD)/obj/%.o: %.c $(ATARI_CHIPS_HDRS)
@@ -1980,7 +1980,7 @@ $(BBC_LIB): $(BBC_OBJS)
 $(MFP_CHIPS_LIB): $(MFP_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
-$(ATARIST_LIB): $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
+$(ATARIST_LIB): $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS) $(AY_CHIPS_OBJS)
 	@rm -f $@
 	$(AR) rcs $@ $^
 $(VIC2_CHIPS_LIB): $(VIC2_CHIPS_OBJS)
@@ -2140,7 +2140,7 @@ $(MC6845_CHIPS_TESTS): $(MC6845_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(M
 $(BBC_TESTS): $(BBC_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(BBC_OBJS) $(FLOPPY_CHIPS_OBJS) $(MOS6502_OBJS) $(call obj,chips/via6522/via6522.c chips/mc6845/mc6845.c guests/sms/psg.c)
 $(VIC2_CHIPS_TESTS): $(VIC2_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(VIC2_CHIPS_OBJS)
 $(MFP_CHIPS_TESTS): $(MFP_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(MFP_CHIPS_OBJS)
-$(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS)
+$(ATARIST_TESTS): $(ATARIST_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARIST_OBJS) $(MFP_CHIPS_OBJS) $(ACIA_CHIPS_OBJS) $(FLOPPY_CHIPS_OBJS) $(AY_CHIPS_OBJS)
 $(ATARI_CHIPS_TESTS): $(ATARI_CHIPS_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(ATARI_CHIPS_OBJS)
 $(A8_TESTS): $(A8_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(A8_OBJS) $(ATARI_CHIPS_OBJS) $(MOS6502_OBJS)
 $(SV_TESTS): $(SV_TEST_OBJS) $(RUNNER_OBJS) $(CORE_OBJS) $(SV_OBJS) $(MOS6502_OBJS)

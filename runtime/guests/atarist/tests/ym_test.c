@@ -1,8 +1,9 @@
 /**
  * @file ym_test.c
- * @brief The YM2149 through $FF8800/$FF8802: register select and masks,
- * read-back, sample production at 250 kHz, port A as outputs and inputs and
- * the drive and side select it feeds to the floppy wiring.
+ * @brief The YM2149 (runtime/chips/ay8910) through $FF8800/$FF8802:
+ * register select, 8-bit read-back, sample production at 250 kHz, port A
+ * as outputs and inputs and the drive and side select it feeds to the
+ * floppy wiring.
  */
 #include "fixture.h"
 
@@ -49,10 +50,10 @@ TEST(register_write_read_and_masks)
     ym_w(8, 0xFF, 100);
     ym_w(13, 0xFF, 100);
     CHECK_EQ(ym_r(0, 200), 0x34);
-    CHECK_EQ(ym_r(1, 200), 0x0F);
-    CHECK_EQ(ym_r(6, 200), 0x1F);
-    CHECK_EQ(ym_r(8, 200), 0x1F);
-    CHECK_EQ(ym_r(13, 200), 0x0F);
+    CHECK_EQ(ym_r(1, 200), 0xFF);
+    CHECK_EQ(ym_r(6, 200), 0xFF);
+    CHECK_EQ(ym_r(8, 200), 0xFF);
+    CHECK_EQ(ym_r(13, 200), 0xFF);
     wr8(&m, YM_SELECT, 0x1F, 300);
     wr8(&m, YM_DATA, 0xAB, 300);
     CHECK_EQ(rd8(&m, YM_SELECT, 400), 0xFF);
@@ -78,7 +79,7 @@ TEST(tone_channel_makes_samples_at_250khz)
     ym_w(1, 0x00, 0);
     ym_w(8, 0x0F, 0);
     rl_st_run(&m, MS);
-    rl_ym_sample s[300];
+    rl_ay_sample s[300];
     size_t n = rl_st_audio_drain(&m, s, 300);
     CHECK_EQ(n, 250u);
     unsigned lo = 0, hi = 0;
@@ -100,7 +101,7 @@ TEST(silent_when_volume_is_zero)
     ym_w(7, 0x3E, 0);
     ym_w(0, 0x10, 0);
     rl_st_run(&m, MS);
-    rl_ym_sample s[300];
+    rl_ay_sample s[300];
     size_t n = rl_st_audio_drain(&m, s, 300);
     CHECK_EQ(n, 250u);
     for (size_t i = 0; i < n; i++)

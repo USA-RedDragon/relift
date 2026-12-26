@@ -56,17 +56,18 @@
 #include <stdint.h>
 
 #include "acia6850.h"
+#include "ay8910.h"
 #include "floppy.h"
 #include "ikbd.h"
 #include "mfp68901.h"
 #include "shifter.h"
 #include "ser.h"
 #include "wd.h"
-#include "ym.h"
 
 #define RL_ST_CPU_HZ_PAL 8021247u
 #define RL_ST_CPU_HZ_NTSC 8010600u
 #define RL_ST_MFP_HZ 2457600u
+#define RL_ST_YM_HZ 2000000u
 #define RL_ST_ACIA_HZ 500000u
 #define RL_ST_FDC_HZ 8000000u
 #define RL_ST_DRIVES 2
@@ -177,7 +178,8 @@ typedef struct rl_st {
     rl_mfp *mfp;
     rl_acia *kbd, *midi;
     rl_ikbd ikbd;
-    rl_ym ym;
+    rl_ay ym;
+    uint8_t ym_pins[2];
     rl_wd *wd;
     rl_floppy_drive drives[RL_ST_DRIVES];
     rl_floppy_image *disks[RL_ST_DRIVES];
@@ -249,8 +251,8 @@ void rl_st_joystick(rl_st *m, uint64_t ns, unsigned port, uint8_t bits);
 /** A byte arrives on the MIDI input at ns. */
 void rl_st_midi_in(rl_st *m, uint64_t ns, uint8_t byte);
 
-/** Drains up to max YM samples (4000 ns apart). */
-size_t rl_st_audio_drain(rl_st *m, rl_ym_sample *out, size_t max);
+/** Drains up to max YM2149 samples (runtime/chips/ay8910, 4000 ns apart). */
+size_t rl_st_audio_drain(rl_st *m, rl_ay_sample *out, size_t max);
 
 size_t rl_st_state_size(const rl_st *m);
 /** Writes the state to out (rl_st_state_size bytes); returns the length written, 0 when out is short. */

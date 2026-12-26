@@ -86,7 +86,7 @@ TEST(save_load_round_trip_resumes_identically)
     CHECK_EQ(rl_st_video_counter(&a, 2500 * MS), rl_st_video_counter(&b, 2500 * MS));
     CHECK_EQ(a.dma.addr, b.dma.addr);
 
-    rl_ym_sample sa[2000], sb[2000];
+    rl_ay_sample sa[2000], sb[2000];
     size_t na = rl_st_audio_drain(&a, sa, 2000);
     size_t nb = rl_st_audio_drain(&b, sb, 2000);
     CHECK_EQ(na, 2000u);
