@@ -713,19 +713,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("docs/coverage/neo")).unwrap();
         std::fs::create_dir_all(root.join("docs/coverage/bare")).unwrap();
-        std::fs::write(
-            root.join("docs/coverage/neo/areas.tsv"),
-            "# class: console\n# cpus: M68000|Z80\narea\tkind\ttable\tgroups\n",
+        relift_cache::write_if_changed(
+            &root.join("docs/coverage/neo/areas.tsv"),
+            "# class: console\n# cpus: M68000|Z80\narea\tkind\ttable\tgroups\n".as_bytes(),
         )
         .unwrap();
-        std::fs::write(
-            root.join("docs/coverage/bare/areas.tsv"),
-            "# class: console\narea\tkind\ttable\tgroups\n",
+        relift_cache::write_if_changed(
+            &root.join("docs/coverage/bare/areas.tsv"),
+            "# class: console\narea\tkind\ttable\tgroups\n".as_bytes(),
         )
         .unwrap();
-        std::fs::write(
-            root.join(PLANNED),
-            "guest\tname\tcpu\tstate\tbranch\nfuture\tFuture\tSH-4|ARM7\tPlanned.\t\n",
+        relift_cache::write_if_changed(
+            &root.join(PLANNED),
+            "guest\tname\tcpu\tstate\tbranch\nfuture\tFuture\tSH-4|ARM7\tPlanned.\t\n".as_bytes(),
         )
         .unwrap();
         assert_eq!(cpu_line(&root, "neo").unwrap(), "M68000, Z80");
