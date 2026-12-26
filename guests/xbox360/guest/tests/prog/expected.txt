@@ -1,0 +1,8 @@
+x360 hello
+switch 143af3bf
+pointers 9faa9051
+fib 00001a6d
+divide 00001641
+saved 0013b887
+fp 400e0000
+vmx 00000044

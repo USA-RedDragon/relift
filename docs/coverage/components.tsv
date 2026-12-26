@@ -322,6 +322,7 @@ guests/ws/guest	ws	V30MZ instructions
 guests/xbox/formats	-		XBE and XDVDFS readers: the xbox spec tables list kernel exports, devices and NV2A methods only
 guests/xbox/guest	xbox	x86 opcodes	
 guests/xbox360/formats	-		XEX2 and PE readers: the xbox360 spec tables list kernel and xam exports, Xenos registers and devices only
+guests/xbox360/guest	-		lift driver over cpus/ppc's Xenon profile: no xbox360 table lists CPU instructions (cpus/ppc is measured by wiiu and ps3)
 guests/zx/formats	zx	Tapes, snapshots and disks	
 guests/zx/tools	-		command line tool over the formats crate
 runtime/chips/ay8910	-		AY-3-8910, AY-3-8912, AY-3-8913 and YM2149 shared chip: no guest has a spec table that measures it yet
@@ -534,3 +535,4 @@ runtime/guests/windows	windows	ntdll syscalls
 runtime/guests/ps2	ps2	Hardware: DMAC, SIF	
 runtime/guests/ps2	ps2	Registers: DMAC, timers, CDVD, IOP	
 runtime/guests/xbox	xbox	Kernel exports	
+runtime/guests/xbox360	xbox360	Kernel exports	

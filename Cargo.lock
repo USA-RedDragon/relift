@@ -5256,6 +5256,19 @@ name = "relift-xbox-formats"
 version = "0.0.0"
 
 [[package]]
+name = "relift-xbox360"
+version = "0.0.0"
+dependencies = [
+ "relift-analyze",
+ "relift-cache",
+ "relift-cpu-ppc",
+ "relift-emit",
+ "relift-guest",
+ "relift-proc",
+ "relift-xbox360-formats",
+]
+
+[[package]]
 name = "relift-xbox360-formats"
 version = "0.0.0"
 

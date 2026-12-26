@@ -170,6 +170,9 @@ pub struct Spec {
     pub encryption: Option<u16>,
     /// Write this compression type and no block list, whatever `basic` says.
     pub compression: Option<u16>,
+    /// Imports whose record words the given sections already hold, at these
+    /// absolute addresses (a thunk a test program links in its own code).
+    pub placed: Vec<(ImportSpec, u32)>,
 }
 
 impl Default for Spec {
@@ -195,6 +198,7 @@ impl Default for Spec {
             extra_headers: Vec::new(),
             encryption: None,
             compression: None,
+            placed: Vec::new(),
         }
     }
 }
@@ -303,7 +307,11 @@ fn build_pe(spec: &Spec) -> Result<PeParts> {
     }
     let mut addresses = vec![0u32; spec.imports.len()];
     let mut libs: Vec<&str> = Vec::new();
-    for i in &spec.imports {
+    for i in spec
+        .imports
+        .iter()
+        .chain(spec.placed.iter().map(|(i, _)| i))
+    {
         if !libs.contains(&i.library.as_str()) {
             libs.push(&i.library);
         }
@@ -448,9 +456,9 @@ fn inline(key: u32, value: u32) -> RawHeader {
     }
 }
 
-fn libraries_block(spec: &Spec, addrs: &[u32]) -> RawHeader {
+fn libraries_block(all: &[(&ImportSpec, u32)]) -> RawHeader {
     let mut libs: Vec<&str> = Vec::new();
-    for i in &spec.imports {
+    for (i, _) in all {
         if !libs.contains(&i.library.as_str()) {
             libs.push(&i.library);
         }
@@ -468,12 +476,10 @@ fn libraries_block(spec: &Spec, addrs: &[u32]) -> RawHeader {
     put32(&mut d, libs.len() as u32);
     d.extend(strings);
     for (li, l) in libs.iter().enumerate() {
-        let recs: Vec<u32> = spec
-            .imports
+        let recs: Vec<u32> = all
             .iter()
-            .zip(addrs)
             .filter(|(i, _)| i.library == *l)
-            .map(|(_, a)| *a)
+            .map(|&(_, a)| a)
             .collect();
         put32(&mut d, (40 + 4 * recs.len()) as u32);
         d.extend([0u8; 20]);
@@ -572,8 +578,14 @@ pub fn build(spec: &Spec) -> Result<Built> {
         }
         hs.push(block(KEY_RESOURCE_INFO, d));
     }
-    if !spec.imports.is_empty() {
-        hs.push(libraries_block(spec, &addresses));
+    let all: Vec<(&ImportSpec, u32)> = spec
+        .imports
+        .iter()
+        .zip(addresses.iter().copied())
+        .chain(spec.placed.iter().map(|(i, a)| (i, *a)))
+        .collect();
+    if !all.is_empty() {
+        hs.push(libraries_block(&all));
     }
     if let Some(s) = &spec.original_pe_name {
         hs.push(string_block(KEY_ORIGINAL_PE_NAME, s));
@@ -760,4 +772,117 @@ pub fn from_elf(elf: &[u8], descriptor: bool) -> Result<Spec> {
     };
     spec.entry = entry as u32;
     Ok(spec)
+}
+
+/// One symbol of an ELF symbol table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElfSymbol {
+    /// The name.
+    pub name: String,
+    /// The value: an address for a defined symbol.
+    pub value: u64,
+    /// The size in bytes.
+    pub size: u64,
+    /// `st_info`: the type in the low four bits, the binding above.
+    pub info: u8,
+}
+
+struct ElfSection {
+    kind: u32,
+    name: u32,
+    addr: u64,
+    off: usize,
+    size: usize,
+    link: usize,
+    entsize: usize,
+}
+
+fn elf_sections(elf: &[u8]) -> Result<Vec<ElfSection>> {
+    let shoff = rd64(elf, 40)? as usize;
+    let shentsize = rd16(elf, 58)? as usize;
+    let shnum = rd16(elf, 60)? as usize;
+    if shnum > 0 && shentsize < 64 {
+        return format("section header size is below 64");
+    }
+    (0..shnum)
+        .map(|i| {
+            let at = shoff + i * shentsize;
+            Ok(ElfSection {
+                name: rd32(elf, at)?,
+                kind: rd32(elf, at + 4)?,
+                addr: rd64(elf, at + 16)?,
+                off: rd64(elf, at + 24)? as usize,
+                size: rd64(elf, at + 32)? as usize,
+                link: rd32(elf, at + 40)? as usize,
+                entsize: rd64(elf, at + 56)? as usize,
+            })
+        })
+        .collect()
+}
+
+fn cstr(b: &[u8], at: usize) -> String {
+    let tail = b.get(at..).unwrap_or(&[]);
+    let n = tail.iter().position(|&c| c == 0).unwrap_or(tail.len());
+    String::from_utf8_lossy(&tail[..n]).into_owned()
+}
+
+/// The symbols of every symbol table of a big-endian ppc64 ELF.
+pub fn elf_symbols(elf: &[u8]) -> Result<Vec<ElfSymbol>> {
+    let secs = elf_sections(elf)?;
+    let mut out = Vec::new();
+    for t in secs.iter().filter(|s| s.kind == 2) {
+        let strtab = secs
+            .get(t.link)
+            .map(|s| crate::bytes::slice(elf, s.off, s.size, "string table"))
+            .transpose()?
+            .unwrap_or(&[]);
+        let entsize = t.entsize.max(24);
+        for k in 0..t.size / entsize {
+            let s = t.off + k * entsize;
+            out.push(ElfSymbol {
+                name: cstr(strtab, rd32(elf, s)? as usize),
+                info: crate::bytes::slice(elf, s + 4, 1, "symbol info")?[0],
+                value: rd64(elf, s + 8)?,
+                size: rd64(elf, s + 16)?,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The address of the ELF section named `name`, when there is one.
+pub fn elf_section_addr(elf: &[u8], name: &str) -> Result<Option<u64>> {
+    let rd = rd16(elf, 62)? as usize;
+    let secs = elf_sections(elf)?;
+    let Some(names) = secs.get(rd) else {
+        return Ok(None);
+    };
+    let names = crate::bytes::slice(elf, names.off, names.size, "section names")?;
+    Ok(secs
+        .iter()
+        .find(|s| cstr(names, s.name as usize) == name)
+        .map(|s| s.addr))
+}
+
+/// The `.pdata` entries of the function symbols of a big-endian ppc64 ELF:
+/// every `STT_FUNC` symbol with a size below 4 GiB, as a 32-bit function
+/// whose length is its size in instructions, in address order, leaving out
+/// the symbols at the addresses of `skip` (import thunks a program links
+/// itself).
+pub fn elf_functions(elf: &[u8], skip: &[u32]) -> Result<Vec<RuntimeFunction>> {
+    let mut out: Vec<RuntimeFunction> = elf_symbols(elf)?
+        .into_iter()
+        .filter(|s| s.info & 15 == 2 && s.size > 0 && s.value < 0x1_0000_0000)
+        .filter(|s| !skip.contains(&(s.value as u32)))
+        .map(|s| RuntimeFunction {
+            begin: s.value as u32,
+            prolog_len: 0,
+            length: s.size.div_ceil(4) as u32,
+            is_32bit: true,
+            has_exception: false,
+        })
+        .collect();
+    out.sort_by_key(|f| f.begin);
+    out.dedup_by_key(|f| f.begin);
+    Ok(out)
 }

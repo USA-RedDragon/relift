@@ -1,0 +1,29 @@
+[package]
+name = "relift-xbox360"
+description = "The Xbox 360 guest: decrypted XEX2 programs over relift-xbox360-formats and relift-cpu-ppc's Xenon profile, discovered ahead of time and lifted to C"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+relift-analyze = { workspace = true }
+relift-cpu-ppc = { workspace = true }
+relift-emit = { workspace = true }
+relift-guest = { workspace = true }
+relift-xbox360-formats = { workspace = true }
+
+[dev-dependencies]
+relift-cache = { workspace = true }
+relift-proc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

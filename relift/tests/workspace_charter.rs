@@ -240,6 +240,7 @@ const STANDALONE: &[&str] = &[
     "relift-wiiu",
     "relift-wiiu-formats",
     "relift-windows-thunkgen",
+    "relift-xbox360",
 ];
 
 const CHARTERS: &[Charter] = &[
@@ -1093,6 +1094,19 @@ const CHARTERS: &[Charter] = &[
             "relift-wiiu-formats",
         ],
         dev: &["png", "relift-cache", "relift-proc"],
+        build: NONE,
+    },
+    Charter {
+        member: "relift-xbox360",
+        why: "the Xbox 360 guest: a decrypted XEX discovered ahead of time and emitted as C over the XEX reader, discovery, the C emitter and the PowerPC frontend (Xenon, MSR[SF] = 0); not yet reached from the relift binary",
+        normal: &[
+            "relift-analyze",
+            "relift-cpu-ppc",
+            "relift-emit",
+            "relift-guest",
+            "relift-xbox360-formats",
+        ],
+        dev: &["relift-cache", "relift-proc"],
         build: NONE,
     },
     Charter {
