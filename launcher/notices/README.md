@@ -41,11 +41,11 @@ packages declare their license but do not ship a separate notice file. This is
 not coverage of system libraries, separate relift components/web packs, or user
 game content.
 
-The egui 0.35.0 workspace archive manifests refer to top-level license files
-which the crates.io archives omit. The files in `egui-0.35.0/` are verbatim
-[Apache](https://github.com/emilk/egui/blob/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/LICENSE-APACHE)
-and [MIT](https://github.com/emilk/egui/blob/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/LICENSE-MIT)
-texts from revision `6f15dc0e16b26edce1fc2a05212eaf7e749c1d05`. The generator
+The egui 0.38.1 workspace's crates.io archives omit the top-level license files.
+The files in `egui-0.38.1/` are verbatim
+[Apache](https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-APACHE)
+and [MIT](https://github.com/emilk/egui/blob/4c9460b644b27168d16fdadf646f4390aab2250f/LICENSE-MIT)
+texts from revision `4c9460b644b27168d16fdadf646f4390aab2250f`. The generator
 only uses these files for explicitly reviewed egui packages whose
 checksum-verified archive contains that exact clean Git revision and matching
 workspace path in `.cargo_vcs_info.json`. Both texts' SHA-256 digests are checked

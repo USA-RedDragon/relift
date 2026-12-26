@@ -20,9 +20,9 @@ EXPECTED = {
 
 def check_collection(directory):
     manifest = json.loads((directory / 'manifest.json').read_text())
-    if manifest['version'] != 1 or manifest['crate']['version'] != '0.35.0':
+    if manifest['version'] != 1 or manifest['crate']['version'] != '0.38.1':
         raise ValueError('unexpected manifest or font crate version')
-    if manifest['crate']['sha256'] != '13ee4e1f553a3584c301f3a56ff1a775f1384781396cea301c8d952e9b93f560':
+    if manifest['crate']['sha256'] != 'ce0a6abdf4287d0cf22a9f1e0e7397e1a8cf7ac7210c5161e82db904e7fdafe4':
         raise ValueError('unexpected pinned crate checksum')
     files = manifest['files']
     if len(files) != len(EXPECTED):
@@ -37,7 +37,7 @@ def check_collection(directory):
         if entry['sha256'] != EXPECTED[path.name] or hashlib.sha256(data).hexdigest() != EXPECTED[path.name]:
             raise ValueError('font text differs from pinned original')
         expected_url = ('https://raw.githubusercontent.com/emilk/egui/'
-                        '6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/'
+                        '4c9460b644b27168d16fdadf646f4390aab2250f/'
                         'crates/epaint_default_fonts/fonts/' + path.name)
         if entry['source_url'] != expected_url:
             raise ValueError('unpinned font text source')
@@ -48,7 +48,8 @@ def check_collection(directory):
         if attribution not in notices:
             raise ValueError('missing font copyright: ' + attribution)
     if {font['file'] for font in manifest['fonts']} != {
-            'Ubuntu-Light.ttf', 'NotoEmoji-Regular.ttf', 'Hack-Regular.ttf', 'emoji-icon-font.ttf'}:
+            'Ubuntu-Light.ttf', 'NotoEmoji-Regular.ttf', 'Hack-Regular.ttf', 'emoji-icon-font.ttf',
+            'egui-icons.ttf'}:
         raise ValueError('incomplete font inventory')
 
 

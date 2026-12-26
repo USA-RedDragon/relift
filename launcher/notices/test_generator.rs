@@ -787,26 +787,37 @@ fn egui_supplement_requires_pinned_archive_vcs_identity() {
     let launcher = dir.path();
     let cache = launcher.join("registry/cache/a-cache");
     fs::create_dir_all(&cache).unwrap();
-    let rev = "6f15dc0e16b26edce1fc2a05212eaf7e749c1d05";
-    for (vcs, expected) in [(rev, 2), ("unreviewed", 0)] {
+    let version = "0.38.1";
+    let label = format!("egui-{version}");
+    let rev = "4c9460b644b27168d16fdadf646f4390aab2250f";
+    for (git, path_in_vcs, expected) in [
+        (json!({"sha1": rev}), "crates/egui", 2),
+        (
+            json!({"sha1": "6f15dc0e16b26edce1fc2a05212eaf7e749c1d05"}),
+            "crates/egui",
+            0,
+        ),
+        (json!({"sha1": rev, "dirty": true}), "crates/egui", 0),
+        (json!({"sha1": rev}), "crates/egui-wgpu", 0),
+    ] {
         let raw = archive(
-            "egui-0.35.0",
+            &label,
             &[
                 (
                     "Cargo.toml",
-                    "[package]\nname = 'egui'\nversion = '0.35.0'\nlicense = 'MIT OR Apache-2.0'\n",
+                    &format!("[package]\nname = 'egui'\nversion = '{version}'\nlicense = 'MIT OR Apache-2.0'\n"),
                 ),
                 (
                     ".cargo_vcs_info.json",
-                    &json!({"git":{"sha1":vcs}, "path_in_vcs":"crates/egui"}).to_string(),
+                    &json!({"git":git, "path_in_vcs":path_in_vcs}).to_string(),
                 ),
             ],
         );
         let checksum = checksum(&raw);
-        write_fixture(cache.join("egui-0.35.0.crate"), raw).unwrap();
+        write_fixture(cache.join(format!("{label}.crate")), raw).unwrap();
         write_fixture(
             launcher.join("Cargo.lock"),
-            format!("version = 4\n{}", lock_entry("egui", "0.35.0", &checksum)),
+            format!("version = 4\n{}", lock_entry("egui", version, &checksum)),
         )
         .unwrap();
         let rows: Value =
@@ -816,9 +827,9 @@ fn egui_supplement_requires_pinned_archive_vcs_identity() {
         assert_eq!(files.len(), expected);
         if expected > 0 {
             assert_eq!(files[0]["path"], "upstream/LICENSE-APACHE");
-            assert_eq!(files[0]["text"], include_str!("egui-0.35.0/LICENSE-APACHE"));
+            assert_eq!(files[0]["text"], include_str!("egui-0.38.1/LICENSE-APACHE"));
             assert_eq!(files[1]["path"], "upstream/LICENSE-MIT");
-            assert_eq!(files[1]["text"], include_str!("egui-0.35.0/LICENSE-MIT"));
+            assert_eq!(files[1]["text"], include_str!("egui-0.38.1/LICENSE-MIT"));
         }
     }
 }

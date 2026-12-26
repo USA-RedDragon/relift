@@ -104,7 +104,7 @@ fn licenses_prints_complete_embedded_notices_without_initializing_the_launcher()
             "missing {package} from the shared native/browser inventory"
         );
     }
-    let pinned = include_str!("../notices/egui-0.35.0/LICENSE-MIT").trim_end();
+    let pinned = include_str!("../notices/egui-0.38.1/LICENSE-MIT").trim_end();
     assert!(
         text.contains(pinned),
         "the dependency text must ship verbatim"

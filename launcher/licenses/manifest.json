@@ -3,30 +3,30 @@
   "scope": "launcher-default-fonts; not a complete dependency inventory or legal clearance",
   "crate": {
     "name": "epaint_default_fonts",
-    "version": "0.35.0",
-    "source_url": "https://static.crates.io/crates/epaint_default_fonts/epaint_default_fonts-0.35.0.crate",
-    "sha256": "13ee4e1f553a3584c301f3a56ff1a775f1384781396cea301c8d952e9b93f560"
+    "version": "0.38.1",
+    "source_url": "https://static.crates.io/crates/epaint_default_fonts/epaint_default_fonts-0.38.1.crate",
+    "sha256": "ce0a6abdf4287d0cf22a9f1e0e7397e1a8cf7ac7210c5161e82db904e7fdafe4"
   },
   "files": [
     {
       "path": "verbatimfonttexts/UFL.txt",
       "sha256": "2f0015108d68627bd788d313f529c21ff4da2c2c42a5e1f3883acc83480f9002",
-      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/UFL.txt"
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/4c9460b644b27168d16fdadf646f4390aab2250f/crates/epaint_default_fonts/fonts/UFL.txt"
     },
     {
       "path": "verbatimfonttexts/OFL.txt",
       "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2",
-      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/OFL.txt"
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/4c9460b644b27168d16fdadf646f4390aab2250f/crates/epaint_default_fonts/fonts/OFL.txt"
     },
     {
       "path": "verbatimfonttexts/Hack-Regular.txt",
       "sha256": "47c0cccbeec7e8614548cc485588b28149e7874188df5f41b36efebcee285c87",
-      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/Hack-Regular.txt"
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/4c9460b644b27168d16fdadf646f4390aab2250f/crates/epaint_default_fonts/fonts/Hack-Regular.txt"
     },
     {
       "path": "verbatimfonttexts/emoji-icon-font-mit-license.txt",
       "sha256": "b9d2c1d909aa149996fd4c91dcb92b2362a04431640c1d200959da94caf8cde1",
-      "source_url": "https://raw.githubusercontent.com/emilk/egui/6f15dc0e16b26edce1fc2a05212eaf7e749c1d05/crates/epaint_default_fonts/fonts/emoji-icon-font-mit-license.txt"
+      "source_url": "https://raw.githubusercontent.com/emilk/egui/4c9460b644b27168d16fdadf646f4390aab2250f/crates/epaint_default_fonts/fonts/emoji-icon-font-mit-license.txt"
     }
   ],
   "fonts": [
@@ -56,6 +56,14 @@
     },
     {
       "file": "emoji-icon-font.ttf",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2014 John Slegers",
+      "texts": [
+        "verbatimfonttexts/emoji-icon-font-mit-license.txt"
+      ]
+    },
+    {
+      "file": "egui-icons.ttf",
       "license": "MIT",
       "copyright": "Copyright (c) 2014 John Slegers",
       "texts": [

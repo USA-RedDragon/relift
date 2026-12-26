@@ -14,7 +14,7 @@ fn main() {
         "COPYING",
         "notices/generate.rs",
         "src/notices/markdown.rs",
-        "notices/egui-0.35.0",
+        "notices/egui-0.38.1",
     ] {
         println!("cargo:rerun-if-changed={}", launcher.join(path).display());
     }

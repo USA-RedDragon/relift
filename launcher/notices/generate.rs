@@ -21,16 +21,16 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 const UNCACHED: &str = "Unavailable (locked source archive not cached)";
 const NO_NPM_INTEGRITY: &str = "Unavailable (no locked npm SHA-512 integrity)";
-const EGUI_REVISION: &str = "6f15dc0e16b26edce1fc2a05212eaf7e749c1d05";
+const EGUI_REVISION: &str = "4c9460b644b27168d16fdadf646f4390aab2250f";
 const EGUI_FILES: [(&str, &[u8], &str); 2] = [
     (
         "upstream/LICENSE-APACHE",
-        include_bytes!("egui-0.35.0/LICENSE-APACHE"),
+        include_bytes!("egui-0.38.1/LICENSE-APACHE"),
         "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90",
     ),
     (
         "upstream/LICENSE-MIT",
-        include_bytes!("egui-0.35.0/LICENSE-MIT"),
+        include_bytes!("egui-0.38.1/LICENSE-MIT"),
         "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c",
     ),
 ];
@@ -163,7 +163,7 @@ fn read_files(
 }
 
 fn is_egui(name: &str, version: &str) -> bool {
-    version == "0.35.0"
+    version == "0.38.1"
         && matches!(
             name,
             "ecolor"
