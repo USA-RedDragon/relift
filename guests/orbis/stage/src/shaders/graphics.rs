@@ -154,7 +154,7 @@ impl Catalog {
         if let std::collections::btree_map::Entry::Vacant(slot) = self.entries.entry(key) {
             let mut options = Options::graphics(Stage::Pixel, users, 0);
             options.color_format = colour;
-            let spv = Isa::Gfx10_3
+            let spv = Isa::Ps5
                 .lower(&program, &options)
                 .map_err(|e| e.to_string())?;
             slot.insert((pc, spv));

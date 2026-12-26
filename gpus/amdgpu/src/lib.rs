@@ -15,6 +15,7 @@ pub mod decode;
 pub mod disasm;
 pub mod gfx10_3;
 pub mod lower;
+mod ps5;
 pub mod table;
 
 pub use decode::{Decode, Error, Inst};
@@ -24,8 +25,10 @@ pub use table::Table;
 /// A GPU ISA generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Isa {
-    /// RDNA 2: gfx1030 and its relatives (the PlayStation 5 and Xbox Series
-    /// GPUs run this ISA).
+    /// PS5 compute shows GFX10.1 MAC/MAD, not a plain GFX10.3 target.
+    /// Shared encodings plus verified differences, not a claim of gfx1013 parity.
+    Ps5,
+    /// RDNA 2: gfx1030 and its relatives.
     Gfx10_3,
 }
 
@@ -33,6 +36,7 @@ impl Isa {
     /// The generated table.
     pub fn table(self) -> &'static Table {
         match self {
+            Isa::Ps5 => ps5::table(),
             Isa::Gfx10_3 => &gfx10_3::table::TABLE,
         }
     }
@@ -40,6 +44,7 @@ impl Isa {
     /// The `-mcpu` LLVM's AMDGPU tools take for this generation.
     pub fn llvm_mcpu(self) -> &'static str {
         match self {
+            Isa::Ps5 => "gfx1010",
             Isa::Gfx10_3 => "gfx1030",
         }
     }
@@ -47,6 +52,7 @@ impl Isa {
     /// The name of the neutral table under `gen/` (`gfx10_3`).
     pub fn name(self) -> &'static str {
         match self {
+            Isa::Ps5 => "ps5",
             Isa::Gfx10_3 => "gfx10_3",
         }
     }

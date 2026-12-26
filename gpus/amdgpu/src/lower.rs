@@ -183,9 +183,28 @@ pub trait Lower {
 
 impl Lower for Isa {
     fn lower(&self, program: &[Inst], options: &Options) -> Result<Vec<u32>, LowerError> {
-        match self {
-            Isa::Gfx10_3 => tx::lower(program, options),
+        if program.iter().any(|i| i.isa != *self) {
+            return Err(LowerError::Unsupported(
+                "mixed AMD instruction targets".into(),
+            ));
         }
+        if *self == Isa::Ps5 {
+            for i in program {
+                if crate::ps5::unverified(i.name()) {
+                    return Err(LowerError::Unsupported(format!(
+                        "{}: not established for PS5",
+                        i.name()
+                    )));
+                }
+            }
+        }
+        tx::lower(program, options).map_err(|LowerError::Unsupported(why)| {
+            if let Some(reason) = why.strip_prefix("gfx10_3:") {
+                LowerError::Unsupported(format!("{}:{reason}", self.name()))
+            } else {
+                LowerError::Unsupported(why)
+            }
+        })
     }
 }
 

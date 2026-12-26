@@ -106,7 +106,7 @@ fn family(name: &str) -> Family {
 fn forms(table: &'static Table) -> &'static HashMap<&'static str, u8> {
     static CACHE: OnceLock<Vec<(usize, HashMap<&'static str, u8>)>> = OnceLock::new();
     let all = CACHE.get_or_init(|| {
-        [Isa::Gfx10_3]
+        [Isa::Gfx10_3, Isa::Ps5]
             .iter()
             .map(|isa| {
                 let t = isa.table();
@@ -1117,13 +1117,13 @@ fn vaddr_tuple(n: u32) -> u32 {
 
 fn buffer_format(isa: Isa, n: u32) -> Option<&'static str> {
     match isa {
-        Isa::Gfx10_3 => crate::gfx10_3::BUFFER_FORMATS.get(n as usize).copied(),
+        Isa::Gfx10_3 | Isa::Ps5 => crate::gfx10_3::BUFFER_FORMATS.get(n as usize).copied(),
     }
 }
 
 fn hwreg_name(isa: Isa, id: u32) -> Option<&'static str> {
     match isa {
-        Isa::Gfx10_3 => crate::gfx10_3::HWREGS
+        Isa::Gfx10_3 | Isa::Ps5 => crate::gfx10_3::HWREGS
             .iter()
             .find(|(i, _)| *i == id)
             .map(|(_, n)| *n),
@@ -1132,7 +1132,7 @@ fn hwreg_name(isa: Isa, id: u32) -> Option<&'static str> {
 
 fn sendmsg_name(isa: Isa, msg: u32) -> Option<&'static str> {
     match isa {
-        Isa::Gfx10_3 => crate::gfx10_3::MESSAGES
+        Isa::Gfx10_3 | Isa::Ps5 => crate::gfx10_3::MESSAGES
             .iter()
             .find(|(i, _)| *i == msg)
             .map(|(_, n)| *n),
@@ -1141,7 +1141,7 @@ fn sendmsg_name(isa: Isa, msg: u32) -> Option<&'static str> {
 
 fn image_dim(isa: Isa, n: u32) -> &'static str {
     match isa {
-        Isa::Gfx10_3 => crate::gfx10_3::IMAGE_DIMS[n as usize & 7],
+        Isa::Gfx10_3 | Isa::Ps5 => crate::gfx10_3::IMAGE_DIMS[n as usize & 7],
     }
 }
 

@@ -36,6 +36,26 @@ enum Out {
 const QUIET: u32 = 0x40_0000;
 
 impl Tx {
+    /// AMD RDNA §12.12 specifies flushing for MAD. Mesa d31140da86c6
+    /// aco_ir.h:140 extends it to MAC and both literal variants. Preserve sign.
+    fn mad_flush(&mut self, bits: u32) -> u32 {
+        let exponent = self.opk(op::BITWISE_AND, bits, 0x7f800000);
+        let tiny = self.testk(op::I_EQUAL, exponent, 0);
+        let sign = self.opk(op::BITWISE_AND, bits, 0x80000000);
+        self.sel(tiny, sign, bits)
+    }
+
+    /// LLVM ISDOpcodes.h FMAD requires separately rounded operations;
+    /// AMDGPU VOP3Instructions.td and SIInstructions.td select MAD and MAC.
+    /// Mesa aco_optimizer.cpp:1117 substitutes MADMK and MADAK for MAD.
+    fn mad(&mut self, a: u32, b: u32, c: u32) -> u32 {
+        let [a, b, c] = [a, b, c].map(|x| self.mad_flush(x));
+        let product = self.farith(op::F_MUL, a, b);
+        let product = self.mad_flush(product);
+        let sum = self.farith(op::F_ADD, product, c);
+        self.mad_flush(sum)
+    }
+
     fn vsrc(&mut self, i: &Inst, code: u32) -> Res<Src> {
         if code >= 256 {
             return Ok(Src::Vgpr(code - 256));
@@ -316,6 +336,11 @@ impl Tx {
                 let p = self.farith(op::F_MUL, a, b);
                 let z = self.legacy_zero(a, b);
                 self.selk_keep(z, 0, p)
+            }
+            "V_MAC_F32" => self.mad(a, b, d),
+            "V_MAD_F32" | "V_MADMK_F32" | "V_MADAK_F32" => {
+                need(3)?;
+                self.mad(a, b, c)
             }
             "V_FMA_F32" | "V_FMAMK_F32" | "V_FMAAK_F32" => {
                 need(3)?;
@@ -616,6 +641,9 @@ impl Tx {
         if vop3 && get("OP_SEL") != 0 {
             return unsupported(i, "OP_SEL");
         }
+        if matches!(name, "V_MAC_F32" | "V_MAD_F32") && get("OMOD") != 0 {
+            return unsupported(i, "OMOD");
+        }
         let is_cmp = name.starts_with("V_CMP");
         if vop3 && get("CLAMP") != 0 && !is_cmp {
             return unsupported(i, "CLAMP");
@@ -710,7 +738,7 @@ impl Tx {
             let x: Vec<u32> = args.iter().map(|&a| t.arg(a, lane)).collect();
             let bit = match out {
                 Out::Value => {
-                    let d = if name == "V_FMAC_F32" || name == "V_FMAC_LEGACY_F32" {
+                    let d = if matches!(name, "V_FMAC_F32" | "V_FMAC_LEGACY_F32" | "V_MAC_F32") {
                         t.vreg(vdst, lane)
                     } else {
                         zero

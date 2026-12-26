@@ -1,6 +1,7 @@
-# title: PlayStation 5 GPU shader instruction set (AMD RDNA 2)
+# title: PlayStation 5 GPU shader instruction profile
 # source: AMD machine-readable GPU ISA, amdgpu_isa_rdna2.xml (AMD RDNA 2, release date 2026-02-20, schema 1.1.1, license MIT), https://gpuopen.com/machine-readable-isa/ (zip from https://gpuopen.com/download/machine-readable-isa/latest/ = AMD_GPU_MR_ISA_XML_2026_08_06.zip, retrieved 2026-12-07); the same instruction set as the RDNA 2 Shader Instruction Set Architecture reference guide, https://docs.amd.com/v/u/en-US/rdna2-shader-instruction-set-architecture
-# scope: Every RDNA 2 shader instruction in AMD's XML, one row per base encoding and opcode (id <encoding>:<opcode hex>, group rdna2.<encoding>; VOP3b (SDST) forms are vop3; flat, global and scratch are the three FLAT segments; the XML's literal, DPP, SDWA and NSA variant encodings are forms of these rows and not repeated; vop3 includes the VOP3 forms of VOPC, VOP1 and VOP2 opcodes as the XML lists them). The PS5 GPU is a gfx10.3 part; whether it matches this document exactly is not confirmed by a public Sony source. An instruction counts when gpus/amdgpu lowers it (the marks in docs/coverage/marks.tsv, kept current by gpus/amdgpu's lower test).
+# source: AMD RDNA ISA, September 2020, §§12.7, 12.12, chapter 13, https://gpuopen.com/download/RDNA_Shader_ISA_25September2020.pdf; LLVM 23.1.1 gfx1010 and gfx1013 disassembly.
+# scope: GFX10.1 profile, not a claim that PS5 equals a specific LLVM CPU. Shared XML base IDs retain rdna2 groups; legacy MAC/MAD replace their fused aliases. Excludes unverified DOT, packed image, BVH, MSAA, CSUB and ADDTID extensions. Includes S_ATC_PROBE and S_ATC_PROBE_BUFFER as unimplemented. Variants count once. LLVM ISDOpcodes.h FMAD specifies separate rounding; Mesa d31140da86c68e665afb20119f9248beab56c65b aco_ir.h:140 specifies flushing for all four MAD/MAC forms; AMD specifies flushing explicitly for MAD. CLAMP and OMOD are refused.
 id	name	group
 sop2:0x00	S_ADD_U32	rdna2.sop2
 sop2:0x01	S_SUB_U32	rdna2.sop2
@@ -214,18 +215,16 @@ smem:0x20	S_DCACHE_INV	rdna2.smem
 smem:0x24	S_MEMTIME	rdna2.smem
 smem:0x25	S_MEMREALTIME	rdna2.smem
 vop2:0x01	V_CNDMASK_B32	rdna2.vop2
-vop2:0x02	V_DOT2C_F32_F16	rdna2.vop2
 vop2:0x03	V_ADD_F32	rdna2.vop2
 vop2:0x04	V_SUB_F32	rdna2.vop2
 vop2:0x05	V_SUBREV_F32	rdna2.vop2
-vop2:0x06	V_FMAC_LEGACY_F32	rdna2.vop2
+vop2:0x06	V_MAC_LEGACY_F32	rdna2.vop2
 vop2:0x07	V_MUL_LEGACY_F32	rdna2.vop2
 vop2:0x08	V_MUL_F32	rdna2.vop2
 vop2:0x09	V_MUL_I32_I24	rdna2.vop2
 vop2:0x0a	V_MUL_HI_I32_I24	rdna2.vop2
 vop2:0x0b	V_MUL_U32_U24	rdna2.vop2
 vop2:0x0c	V_MUL_HI_U32_U24	rdna2.vop2
-vop2:0x0d	V_DOT4C_I32_I8	rdna2.vop2
 vop2:0x0f	V_MIN_F32	rdna2.vop2
 vop2:0x10	V_MAX_F32	rdna2.vop2
 vop2:0x11	V_MIN_I32	rdna2.vop2
@@ -725,7 +724,7 @@ vop3:0x101	V_CNDMASK_B32	rdna2.vop3
 vop3:0x103	V_ADD_F32	rdna2.vop3
 vop3:0x104	V_SUB_F32	rdna2.vop3
 vop3:0x105	V_SUBREV_F32	rdna2.vop3
-vop3:0x106	V_FMAC_LEGACY_F32	rdna2.vop3
+vop3:0x106	V_MAC_LEGACY_F32	rdna2.vop3
 vop3:0x107	V_MUL_LEGACY_F32	rdna2.vop3
 vop3:0x108	V_MUL_F32	rdna2.vop3
 vop3:0x109	V_MUL_I32_I24	rdna2.vop3
@@ -761,7 +760,7 @@ vop3:0x136	V_FMAC_F16	rdna2.vop3
 vop3:0x139	V_MAX_F16	rdna2.vop3
 vop3:0x13a	V_MIN_F16	rdna2.vop3
 vop3:0x13b	V_LDEXP_F16	rdna2.vop3
-vop3:0x140	V_FMA_LEGACY_F32	rdna2.vop3
+vop3:0x140	V_MAD_LEGACY_F32	rdna2.vop3
 vop3:0x142	V_MAD_I32_I24	rdna2.vop3
 vop3:0x143	V_MAD_U32_U24	rdna2.vop3
 vop3:0x144	V_CUBEID_F32	rdna2.vop3
@@ -976,13 +975,6 @@ vop3p:0x0f	V_PK_ADD_F16	rdna2.vop3p
 vop3p:0x10	V_PK_MUL_F16	rdna2.vop3p
 vop3p:0x11	V_PK_MIN_F16	rdna2.vop3p
 vop3p:0x12	V_PK_MAX_F16	rdna2.vop3p
-vop3p:0x13	V_DOT2_F32_F16	rdna2.vop3p
-vop3p:0x14	V_DOT2_I32_I16	rdna2.vop3p
-vop3p:0x15	V_DOT2_U32_U16	rdna2.vop3p
-vop3p:0x16	V_DOT4_I32_I8	rdna2.vop3p
-vop3p:0x17	V_DOT4_U32_U8	rdna2.vop3p
-vop3p:0x18	V_DOT8_I32_I4	rdna2.vop3p
-vop3p:0x19	V_DOT8_U32_U4	rdna2.vop3p
 vop3p:0x20	V_FMA_MIX_F32	rdna2.vop3p
 vop3p:0x21	V_FMA_MIXLO_F16	rdna2.vop3p
 vop3p:0x22	V_FMA_MIXHI_F16	rdna2.vop3p
@@ -1148,7 +1140,6 @@ mubuf:0x30	BUFFER_ATOMIC_SWAP	rdna2.mubuf
 mubuf:0x31	BUFFER_ATOMIC_CMPSWAP	rdna2.mubuf
 mubuf:0x32	BUFFER_ATOMIC_ADD	rdna2.mubuf
 mubuf:0x33	BUFFER_ATOMIC_SUB	rdna2.mubuf
-mubuf:0x34	BUFFER_ATOMIC_CSUB	rdna2.mubuf
 mubuf:0x35	BUFFER_ATOMIC_SMIN	rdna2.mubuf
 mubuf:0x36	BUFFER_ATOMIC_UMIN	rdna2.mubuf
 mubuf:0x37	BUFFER_ATOMIC_SMAX	rdna2.mubuf
@@ -1264,40 +1255,30 @@ mimg:0x3e	IMAGE_SAMPLE_C_B_CL_O	rdna2.mimg
 mimg:0x3f	IMAGE_SAMPLE_C_LZ_O	rdna2.mimg
 mimg:0x40	IMAGE_GATHER4	rdna2.mimg
 mimg:0x41	IMAGE_GATHER4_CL	rdna2.mimg
-mimg:0x42	IMAGE_LOAD_BY2	rdna2.mimg
-mimg:0x43	IMAGE_LOAD_BY4	rdna2.mimg
 mimg:0x44	IMAGE_GATHER4_L	rdna2.mimg
 mimg:0x45	IMAGE_GATHER4_B	rdna2.mimg
 mimg:0x46	IMAGE_GATHER4_B_CL	rdna2.mimg
 mimg:0x47	IMAGE_GATHER4_LZ	rdna2.mimg
 mimg:0x48	IMAGE_GATHER4_C	rdna2.mimg
 mimg:0x49	IMAGE_GATHER4_C_CL	rdna2.mimg
-mimg:0x4a	IMAGE_LOAD_MIP_BY2	rdna2.mimg
-mimg:0x4b	IMAGE_LOAD_MIP_BY4	rdna2.mimg
 mimg:0x4c	IMAGE_GATHER4_C_L	rdna2.mimg
 mimg:0x4d	IMAGE_GATHER4_C_B	rdna2.mimg
 mimg:0x4e	IMAGE_GATHER4_C_B_CL	rdna2.mimg
 mimg:0x4f	IMAGE_GATHER4_C_LZ	rdna2.mimg
 mimg:0x50	IMAGE_GATHER4_O	rdna2.mimg
 mimg:0x51	IMAGE_GATHER4_CL_O	rdna2.mimg
-mimg:0x52	IMAGE_STORE_BY2	rdna2.mimg
-mimg:0x53	IMAGE_STORE_BY4	rdna2.mimg
 mimg:0x54	IMAGE_GATHER4_L_O	rdna2.mimg
 mimg:0x55	IMAGE_GATHER4_B_O	rdna2.mimg
 mimg:0x56	IMAGE_GATHER4_B_CL_O	rdna2.mimg
 mimg:0x57	IMAGE_GATHER4_LZ_O	rdna2.mimg
 mimg:0x58	IMAGE_GATHER4_C_O	rdna2.mimg
 mimg:0x59	IMAGE_GATHER4_C_CL_O	rdna2.mimg
-mimg:0x5a	IMAGE_STORE_MIP_BY2	rdna2.mimg
-mimg:0x5b	IMAGE_STORE_MIP_BY4	rdna2.mimg
 mimg:0x5c	IMAGE_GATHER4_C_L_O	rdna2.mimg
 mimg:0x5d	IMAGE_GATHER4_C_B_O	rdna2.mimg
 mimg:0x5e	IMAGE_GATHER4_C_B_CL_O	rdna2.mimg
 mimg:0x5f	IMAGE_GATHER4_C_LZ_O	rdna2.mimg
 mimg:0x60	IMAGE_GET_LOD	rdna2.mimg
 mimg:0x61	IMAGE_GATHER4H	rdna2.mimg
-mimg:0x62	IMAGE_GATHER4H_PCK	rdna2.mimg
-mimg:0x63	IMAGE_GATHER8H_PCK	rdna2.mimg
 mimg:0x68	IMAGE_SAMPLE_CD	rdna2.mimg
 mimg:0x69	IMAGE_SAMPLE_CD_CL	rdna2.mimg
 mimg:0x6a	IMAGE_SAMPLE_C_CD	rdna2.mimg
@@ -1306,15 +1287,6 @@ mimg:0x6c	IMAGE_SAMPLE_CD_O	rdna2.mimg
 mimg:0x6d	IMAGE_SAMPLE_CD_CL_O	rdna2.mimg
 mimg:0x6e	IMAGE_SAMPLE_C_CD_O	rdna2.mimg
 mimg:0x6f	IMAGE_SAMPLE_C_CD_CL_O	rdna2.mimg
-mimg:0x70	IMAGE_LOAD_PCK2	rdna2.mimg
-mimg:0x71	IMAGE_LOAD_PCK4	rdna2.mimg
-mimg:0x73	IMAGE_LOAD_MIP_PCK2	rdna2.mimg
-mimg:0x74	IMAGE_LOAD_MIP_PCK4	rdna2.mimg
-mimg:0x76	IMAGE_STORE_PCK2	rdna2.mimg
-mimg:0x77	IMAGE_STORE_PCK4	rdna2.mimg
-mimg:0x79	IMAGE_STORE_MIP_PCK2	rdna2.mimg
-mimg:0x7a	IMAGE_STORE_MIP_PCK4	rdna2.mimg
-mimg:0x80	IMAGE_MSAA_LOAD	rdna2.mimg
 mimg:0xa2	IMAGE_SAMPLE_D_G16	rdna2.mimg
 mimg:0xa3	IMAGE_SAMPLE_D_CL_G16	rdna2.mimg
 mimg:0xaa	IMAGE_SAMPLE_C_D_G16	rdna2.mimg
@@ -1323,8 +1295,6 @@ mimg:0xb2	IMAGE_SAMPLE_D_O_G16	rdna2.mimg
 mimg:0xb3	IMAGE_SAMPLE_D_CL_O_G16	rdna2.mimg
 mimg:0xba	IMAGE_SAMPLE_C_D_O_G16	rdna2.mimg
 mimg:0xbb	IMAGE_SAMPLE_C_D_CL_O_G16	rdna2.mimg
-mimg:0xe6	IMAGE_BVH_INTERSECT_RAY	rdna2.mimg
-mimg:0xe7	IMAGE_BVH64_INTERSECT_RAY	rdna2.mimg
 mimg:0xe8	IMAGE_SAMPLE_CD_G16	rdna2.mimg
 mimg:0xe9	IMAGE_SAMPLE_CD_CL_G16	rdna2.mimg
 mimg:0xea	IMAGE_SAMPLE_C_CD_G16	rdna2.mimg
@@ -1396,8 +1366,6 @@ global:0x0c	GLOBAL_LOAD_DWORD	rdna2.global
 global:0x0d	GLOBAL_LOAD_DWORDX2	rdna2.global
 global:0x0e	GLOBAL_LOAD_DWORDX4	rdna2.global
 global:0x0f	GLOBAL_LOAD_DWORDX3	rdna2.global
-global:0x16	GLOBAL_LOAD_DWORD_ADDTID	rdna2.global
-global:0x17	GLOBAL_STORE_DWORD_ADDTID	rdna2.global
 global:0x18	GLOBAL_STORE_BYTE	rdna2.global
 global:0x19	GLOBAL_STORE_BYTE_D16_HI	rdna2.global
 global:0x1a	GLOBAL_STORE_SHORT	rdna2.global
@@ -1416,7 +1384,6 @@ global:0x30	GLOBAL_ATOMIC_SWAP	rdna2.global
 global:0x31	GLOBAL_ATOMIC_CMPSWAP	rdna2.global
 global:0x32	GLOBAL_ATOMIC_ADD	rdna2.global
 global:0x33	GLOBAL_ATOMIC_SUB	rdna2.global
-global:0x34	GLOBAL_ATOMIC_CSUB	rdna2.global
 global:0x35	GLOBAL_ATOMIC_SMIN	rdna2.global
 global:0x36	GLOBAL_ATOMIC_UMIN	rdna2.global
 global:0x37	GLOBAL_ATOMIC_SMAX	rdna2.global
@@ -1467,3 +1434,10 @@ scratch:0x22	SCRATCH_LOAD_SBYTE_D16	rdna2.scratch
 scratch:0x23	SCRATCH_LOAD_SBYTE_D16_HI	rdna2.scratch
 scratch:0x24	SCRATCH_LOAD_SHORT_D16	rdna2.scratch
 scratch:0x25	SCRATCH_LOAD_SHORT_D16_HI	rdna2.scratch
+smem:0x26	S_ATC_PROBE	rdna2.smem
+smem:0x27	S_ATC_PROBE_BUFFER	rdna2.smem
+vop2:0x1f	V_MAC_F32	rdna2.vop2
+vop2:0x20	V_MADMK_F32	rdna2.vop2
+vop2:0x21	V_MADAK_F32	rdna2.vop2
+vop3:0x11f	V_MAC_F32	rdna2.vop3
+vop3:0x141	V_MAD_F32	rdna2.vop3

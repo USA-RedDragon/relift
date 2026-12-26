@@ -10,7 +10,8 @@
 //! on a one-lane wave only: a lane mask result (compares, carries) or a
 //! lane read or write. `RELIFT_BLESS=1` rewrites both rows.
 
-use crate::common::{lower_with, options};
+use crate::common::options;
+use relift_gpu_amdgpu::lower::Lower;
 use relift_gpu_amdgpu::lower::LowerError;
 use relift_gpu_amdgpu::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,13 +57,24 @@ fn survey() -> Survey {
         ids: BTreeSet::new(),
         lane_bound: BTreeSet::new(),
     };
-    for line in text.lines().skip(1) {
-        let f: Vec<&str> = line.split('\t').collect();
-        let mut words: Vec<u32> = f[4]
+    let extra = [
+        "3e020702",
+        "d51f0001 02020702",
+        "d5410001 04120702",
+        "40020702 40400000",
+        "42020702 40400000",
+    ];
+    for encoded in text
+        .lines()
+        .skip(1)
+        .map(|line| line.split('\t').nth(4).expect("words"))
+        .chain(extra)
+    {
+        let mut words: Vec<u32> = encoded
             .split(' ')
             .map(|w| u32::from_str_radix(w, 16).expect("word"))
             .collect();
-        let Ok(inst) = Isa::Gfx10_3.decode(&words) else {
+        let Ok(inst) = Isa::Ps5.decode(&words) else {
             continue;
         };
         if inst.words() != words.len() {
@@ -74,7 +86,8 @@ fn survey() -> Survey {
             words[0] &= 0xffff_0000;
         }
         words.push(0xbf81_0000);
-        match lower_with(&words, &options()) {
+        let p = Isa::Ps5.decode_all(&words).expect("PS5 program");
+        match Isa::Ps5.lower(&p, &options()) {
             Ok(_) => {
                 s.lowered
                     .entry(inst.encoding().name.to_string())
@@ -155,4 +168,4 @@ fn the_ps5_coverage_rows_are_current() {
 }
 
 /// The instructions (by name) of which at least one form lowers.
-const LOWERED: usize = 381;
+const LOWERED: usize = 383;

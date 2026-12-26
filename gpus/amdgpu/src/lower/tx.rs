@@ -1182,8 +1182,22 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     let float_ops = p.iter().any(|i| {
         i.name().contains("_F32") || i.op().operands.iter().any(|arg| arg.format == "NUM_F32")
     });
+    let explicit_flush = p.iter().all(|i| {
+        matches!(
+            i.name(),
+            "V_MAC_F32"
+                | "V_MAD_F32"
+                | "V_MADAK_F32"
+                | "V_MADMK_F32"
+                | "V_MOV_B32"
+                | "GLOBAL_STORE_DWORD"
+                | "GLOBAL_LOAD_DWORD"
+                | "S_ENDPGM"
+                | "S_WAITCNT"
+        )
+    });
     if (float_ops || (t.m.has_f32() && !bitwise_exports))
-        && (o.float_mode & 3 != 0 || (o.float_mode >> 4) & 3 != 3)
+        && (o.float_mode & 3 != 0 || (!explicit_flush && (o.float_mode >> 4) & 3 != 3))
     {
         return form("gfx10_3: only round to nearest even with single-precision denormals kept");
     }

@@ -6,7 +6,7 @@
 //! except for the spellings its own module supplies.
 
 /// An encoding: a bit layout and the fixed bits that pick it.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Encoding {
     /// The source's name (`ENC_VOP3`, `VOP3_INST_LITERAL`).
     pub name: &'static str,
@@ -31,7 +31,7 @@ pub struct Field {
 }
 
 /// One opcode of one encoding.
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct Op {
     /// The instruction's name in capitals (`V_ADD_F32`).
     pub name: &'static str,

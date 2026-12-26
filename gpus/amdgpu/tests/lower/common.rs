@@ -353,7 +353,7 @@ pub fn builtin(class: u32, b: u32) -> (u32, u32) {
     io_key(class, b, true)
 }
 
-fn run_module(m: &Module, w: &Wave) -> Wave {
+pub fn run_module(m: &Module, w: &Wave) -> Wave {
     let mut words = vec![0u32; KAT_WORDS as usize];
     words[KAT_SGPR as usize..KAT_SGPR as usize + 128].copy_from_slice(&w.s);
     words[KAT_SCC as usize] = u32::from(w.scc);

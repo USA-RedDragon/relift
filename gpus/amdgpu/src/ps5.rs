@@ -1,0 +1,76 @@
+use crate::table::{Op, Table};
+use std::sync::LazyLock;
+
+/// AMD RDNA ISA (September 2020), §§12.7, 12.12 and chapter 13. The
+/// corresponding fused forms have the same operand layouts, not the same arithmetic.
+pub fn table() -> &'static Table {
+    static TABLE: LazyLock<Table> = LazyLock::new(|| {
+        let base = &crate::gfx10_3::table::TABLE;
+        let mut ops = base.ops.to_vec();
+        let mut encodings = base.encodings.to_vec();
+        for e in &mut encodings {
+            let mut entries = e.ops.to_vec();
+            for &(code, index) in e.ops {
+                let op = &mut ops[usize::from(index)];
+                let (opcode, name) = match op.name {
+                    "V_FMAC_LEGACY_F32" => {
+                        op.name = "V_MAC_LEGACY_F32";
+                        continue;
+                    }
+                    "V_FMA_LEGACY_F32" => {
+                        op.name = "V_MAD_LEGACY_F32";
+                        continue;
+                    }
+                    "V_FMAC_F32" if code == 43 => (31, "V_MAC_F32"),
+                    "V_FMAC_F32" if code == 299 => (287, "V_MAC_F32"),
+                    "V_FMA_F32" => (321, "V_MAD_F32"),
+                    "V_FMAMK_F32" => (32, "V_MADMK_F32"),
+                    "V_FMAAK_F32" => (33, "V_MADAK_F32"),
+                    _ => continue,
+                };
+                let extra = Op {
+                    opcode,
+                    name,
+                    ..*op
+                };
+                entries.push((opcode, u16::try_from(ops.len()).expect("AMD opcode index")));
+                ops.push(extra);
+            }
+            if entries.len() != e.ops.len() {
+                entries.sort_unstable();
+                assert!(entries.windows(2).all(|p| p[0].0 != p[1].0));
+                e.ops = entries.leak();
+            }
+        }
+        Table {
+            arch: "PS5",
+            encodings: encodings.leak(),
+            ops: ops.leak(),
+            ..*base
+        }
+    });
+    &TABLE
+}
+
+/// GFX10.3-only or unverified extensions. Keep their names for diagnostics.
+pub fn unverified(name: &str) -> bool {
+    matches!(
+        name,
+        "V_MAC_LEGACY_F32"
+            | "V_MAD_LEGACY_F32"
+            | "BUFFER_ATOMIC_CSUB"
+            | "GLOBAL_ATOMIC_CSUB"
+            | "GLOBAL_LOAD_DWORD_ADDTID"
+            | "GLOBAL_STORE_DWORD_ADDTID"
+            | "IMAGE_MSAA_LOAD"
+            | "IMAGE_BVH64_INTERSECT_RAY"
+            | "IMAGE_BVH_INTERSECT_RAY"
+            | "IMAGE_GATHER4H_PCK"
+            | "IMAGE_GATHER8H_PCK"
+    ) || name.starts_with("V_DOT")
+        || (name.starts_with("IMAGE_")
+            && (name.contains("_BY2")
+                || name.contains("_BY4")
+                || name.contains("_PCK2")
+                || name.contains("_PCK4")))
+}

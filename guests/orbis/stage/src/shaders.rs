@@ -63,7 +63,7 @@ type Catalog = BTreeMap<Compute, Kernel>;
 /// Follow both branch edges. Keep the original bytes for comparison, but
 /// substitute one-word stops for unreachable holes in the lowering input.
 fn reachable(data: &[u8]) -> Result<(Vec<u32>, Vec<Inst>), String> {
-    let isa = Isa::Gfx10_3;
+    let isa = Isa::Ps5;
     let mut pending = BTreeSet::from([0usize]);
     let mut program = Vec::new();
     let mut end = 0;
@@ -197,7 +197,7 @@ fn add(catalog: &mut Catalog, pc: u64, data: &[u8], users: u32, mode: u32) -> Re
         let mut options = Options::compute_one(users);
         options.float_mode = (mode >> 12) as u8;
         options.ieee = mode & 0x800000 != 0;
-        let spv = Isa::Gfx10_3
+        let spv = Isa::Ps5
             .lower(&program, &options)
             .map_err(|e| e.to_string())?;
         let (pair, first, bytes) = match buffer {
