@@ -292,6 +292,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cdrom-xa"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "48f0d8d8d360da07bd9ae8bc137bf67f31623768327a60322b07e61dcc875b6f"
+
+[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2440,6 +2446,25 @@ dependencies = [
 [[package]]
 name = "relift-cache"
 version = "0.0.0"
+
+[[package]]
+name = "relift-cdi-formats"
+version = "0.0.0"
+dependencies = [
+ "cdrom-xa",
+ "crc",
+]
+
+[[package]]
+name = "relift-cdi-tools"
+version = "0.0.0"
+dependencies = [
+ "clap",
+ "relift-cache",
+ "relift-cdi-formats",
+ "relift-proc",
+ "serde_json",
+]
 
 [[package]]
 name = "relift-channelf"

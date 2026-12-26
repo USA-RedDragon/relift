@@ -44,6 +44,11 @@ guests/3do/formats/src/aif.rs	coverage	3do/formats	aif.decompress aif.selfreloc 
 guests/3do/formats/src/image.rs	coverage	3do/formats	raw.sync raw.mode1
 guests/3do/formats/src/opera.rs	coverage	3do/formats	dir.next dir.prev dir.flags dir.firstfree dir.firstentry entry.flags entry.id entry.type entry.blocksize entry.bytes entry.blocks entry.burst entry.gap entry.name entry.copies entry.avatars kind.file kind.special kind.dir flag.lastinblock flag.lastindir
 guests/3do/formats/src/opera.rs	coverage	3do/formats	label.type label.sync label.version label.flags label.comment label.name label.id label.blocksize label.blockcount label.rootid label.rootblocks label.rootblocksize label.rootcopies label.rootavatars
+guests/cdi/formats/src/image.rs	coverage	cdi/formats	sec.sync sec.header sec.subheader sec.form1 sec.form2 sec.stripped sec.cooked
+guests/cdi/formats/src/volume.rs	coverage	cdi/formats	label.type label.id label.version label.flags label.system label.volume label.size label.charset label.album label.blocksize label.pathsize label.pathblock label.albumid label.publisher label.preparer label.application label.files label.dates label.fsversion label.appuse label.terminator label.location
+guests/cdi/formats/src/volume.rs	coverage	cdi/formats	path.namesize path.xa path.block path.parent path.name path.root
+guests/cdi/formats/src/volume.rs	coverage	cdi/formats	dir.length dir.xa dir.block dir.size dir.date dir.flags dir.interleave dir.album dir.name dir.owner dir.attributes dir.filenumber dir.self dir.sector
+guests/cdi/formats/src/module.rs	coverage	cdi/formats	mod.sync mod.sysrev mod.size mod.owner mod.name mod.access mod.type mod.lang mod.attr mod.rev mod.edition mod.usage mod.symbol mod.parity mod.exec mod.excpt mod.mem mod.stack mod.idata mod.irefs mod.trapinit mod.crc mod.sequence
 guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.disc di.fst
 guests/gc/formats/src/disc.rs	coverage	gc/modes	fmt.apploader
 guests/gc/formats/src/dol.rs	coverage	gc/modes	fmt.dol

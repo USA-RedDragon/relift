@@ -1,0 +1,34 @@
+[package]
+name = "relift-cdi-tools"
+description = "`relift-cdidisc`: prints the disc label, path table and directory tree of a CD-i image as text or JSON, extracts a file by path, and lists the OS-9 modules of a file with their parity and CRC checks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+clap = { workspace = true }
+relift-cache = { workspace = true }
+relift-cdi-formats = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+relift-cdi-formats = { workspace = true }
+relift-proc = { workspace = true }
+serde_json = { workspace = true }
+
+[lib]
+doctest = false
+test = false
+
+[[bin]]
+name = "relift-cdidisc"
+path = "src/bin/relift-cdidisc.rs"
+test = false

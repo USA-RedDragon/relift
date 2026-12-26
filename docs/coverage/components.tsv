@@ -153,6 +153,8 @@ guests/odyssey2/formats	odyssey2	Cartridge image
 guests/odyssey2/guest	odyssey2	8048 (MCS-48) instructions	
 guests/odyssey2/stage	-		the relift command's import, build and run of the guest, no platform part
 guests/odyssey2/tools	-		command line tool over the formats crate
+guests/cdi/formats	cdi	Disc and module formats	
+guests/cdi/tools	-		command line tool over the formats crate
 guests/channelf/analyze	-		function discovery tool for lifting, no platform part
 guests/channelf/formats	channelf	Cartridge image	
 guests/channelf/guest	channelf	F8 (3850) instructions	

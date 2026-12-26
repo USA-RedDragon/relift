@@ -1,0 +1,13 @@
+# title: cdi: the entries relift handles only in part (partial) and the spec entries that do not apply (n/a)
+# source: relift's code, read by hand; every other status is derived from the code by relift-coverage
+# scope: one row per table, status and reason, with the ids it applies to (space-separated)
+table	status	ids	note
+formats	partial	label.charset label.flags label.dates label.appuse	read and kept as raw bytes: the Green Book text is brief and no disc has been checked against it
+formats	partial	dir.date	read and kept as raw bytes
+formats	partial	dir.interleave	fixed file unit/gap placement is read; real-time channel selection is not implemented
+formats	partial	dir.album	sequence zero is read locally; files on other volumes are not read
+formats	partial	dir.xa	the blocks are skipped before the file's data; their contents are not read
+formats	partial	sec.form2	data and the optional code are checked; the 2324 bytes are only returned by sector(), file reads count 2048 as the Green Book says
+formats	partial	mod.usage mod.symbol mod.irefs mod.trapinit	the offsets are read; what they point at is not decoded
+formats	partial	label.type	the Shift-JIS record (type 2) is read as a label with its text bytes as they are, not decoded
+formats	n/a	path.order sec.labelsub	describe how a mastering tool lays the table and the label sectors out, which a reader does not need

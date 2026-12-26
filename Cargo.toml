@@ -64,6 +64,9 @@ relift-cpu-s1c88 = { path = "cpus/s1c88" }
 relift-cpu-x86-v30mz = { path = "cpus/x86/v30mz" }
 relift-cpu-m68k = { path = "cpus/m68k" }
 relift-3do-formats = { path = "guests/3do/formats" }
+relift-cdi-formats = { path = "guests/cdi/formats" }
+cdrom-xa = { version = "=0.1.0", default-features = false }
+crc = "=3.4.0"
 relift-gb = { path = "guests/gb/guest" }
 relift-gb-analyze = { path = "guests/gb/analyze" }
 relift-gb-formats = { path = "guests/gb/formats" }

@@ -1,0 +1,22 @@
+[package]
+name = "relift-cdi-formats"
+description = "Philips CD-i disc format: Green Book sector framing, disc label, path table and directory records over raw 2352, 2336 and 2048-byte images, file reads by path, and OS-9/68K modules with header parity and CRC checks; reads bytes only"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[dependencies]
+cdrom-xa = { workspace = true }
+crc = { workspace = true }
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+test = false

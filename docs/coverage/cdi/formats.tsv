@@ -1,0 +1,78 @@
+# title: CD-i disc and module formats: Green Book sectors, the disc label, the path table and directory records, and OS-9/68K module headers with parity and CRC
+# source: Philips CD-i Full Functional Specification (Green Book), May 1994 release, chapters II and III, https://www.theworldofcdi.com/wp-content/uploads/2022/02/Greenbook-May-1994.pdf (rendered 2026-12-25); Microware OS-9 Technical Manual (68K) v2.4, chapter 1 module header definitions, http://peripheraltech.com/OS9%20-%2068K%20V2.4%20Technical%20Manual.pdf; OS-9 System Programmer's Manual (F$CRC: polynomial $800063), https://www.roug.org/soren/6809/os9sysprog.html (rendered 2026-12-25)
+# scope: Every field of the sector, File Structure Volume Descriptor, terminator, path table entry and directory record figures of the Green Book chapters II and III, and every standard and program, driver, file manager and trap library header field of the OS-9 manual. Extended attribute record contents, the CD-RTOS file managers, real-time record formats, audio, video and the other module bodies are not tabled.
+id	name	group
+sec.sync	Sync pattern 00 FF*10 00 opens a raw sector	Sectors
+sec.header	Header: BCD minute, second, frame and mode byte 2	Sectors
+sec.subheader	Subheader: file, channel, submode, coding, stored twice	Sectors
+sec.form1	Form 1: 2048 data bytes, EDC and ECC	Sectors
+sec.form2	Form 2: 2324 data bytes, optional EDC	Sectors
+sec.stripped	Stripped 2336-byte sector, subheader first	Sectors
+sec.cooked	Cooked 2048-byte block	Sectors
+sec.labelsub	Disc label sectors: file 0, channel 0, EOR and data bits, EOF on the last	Sectors
+label.type	Record type: 1 standard, 2 Shift-JIS, 255 terminator	Disc label
+label.id	Volume structure standard id CD-I	Disc label
+label.version	Volume structure version	Disc label
+label.flags	Volume flags	Disc label
+label.system	System identifier, CD-RTOS	Disc label
+label.volume	Volume identifier	Disc label
+label.size	Volume space size in blocks	Disc label
+label.charset	Coded character set identifier	Disc label
+label.album	Number of volumes in album and album set sequence number	Disc label
+label.blocksize	Logical block size, 2048	Disc label
+label.pathsize	Path table size	Disc label
+label.pathblock	Address of path table	Disc label
+label.albumid	Album identifier	Disc label
+label.publisher	Publisher identifier	Disc label
+label.preparer	Data preparer identifier	Disc label
+label.application	Application identifier: the path of the startup program	Disc label
+label.files	Copyright, abstract and bibliographic file names	Disc label
+label.dates	Creation, modification, expiration and effective dates	Disc label
+label.fsversion	File structure standard version number	Disc label
+label.appuse	Application use, 512 bytes	Disc label
+label.terminator	Terminator record	Disc label
+label.location	Disc label starts at block 16	Disc label
+path.namesize	Name size	Path table
+path.xa	Extended attribute record length	Path table
+path.block	Directory block address	Path table
+path.parent	Parent directory number	Path table
+path.name	Directory file name, padded to even	Path table
+path.root	Root entry: parent 1, name 0	Path table
+path.order	Breadth first order	Path table
+dir.length	Record length	Directory records
+dir.xa	Extended attribute record length	Directory records
+dir.block	File beginning block	Directory records
+dir.size	File size in bytes	Directory records
+dir.date	Creation date, six binary bytes	Directory records
+dir.flags	File flags, bit 0 hidden	Directory records
+dir.interleave	Interleave	Directory records
+dir.album	Album set sequence number	Directory records
+dir.name	File name size and file name, pad byte after an even name	Directory records
+dir.owner	Owner id: group and user	Directory records
+dir.attributes	Attributes: permission bits, CD-DA bit 14, directory bit 15	Directory records
+dir.filenumber	File number	Directory records
+dir.self	First record describes the directory, second its parent	Directory records
+dir.sector	A record ends in the sector it begins in	Directory records
+mod.sync	Sync bytes 4AFC	OS-9 modules
+mod.sysrev	System revision id	OS-9 modules
+mod.size	Module size	OS-9 modules
+mod.owner	Owner id	OS-9 modules
+mod.name	Module name offset and name string, last character's high bit	OS-9 modules
+mod.access	Access permissions	OS-9 modules
+mod.type	Module type	OS-9 modules
+mod.lang	Module language	OS-9 modules
+mod.attr	Attributes	OS-9 modules
+mod.rev	Revision level	OS-9 modules
+mod.edition	Edition	OS-9 modules
+mod.usage	Usage comments offset	OS-9 modules
+mod.symbol	Symbol table offset	OS-9 modules
+mod.parity	Header parity check	OS-9 modules
+mod.exec	Execution offset	OS-9 modules
+mod.excpt	Default user trap entry point	OS-9 modules
+mod.mem	Memory size	OS-9 modules
+mod.stack	Stack size	OS-9 modules
+mod.idata	Initialized data offset	OS-9 modules
+mod.irefs	Initialized references offset	OS-9 modules
+mod.trapinit	Trap initialization and termination offsets	OS-9 modules
+mod.crc	24-bit CRC, polynomial 800063, last three bytes	OS-9 modules
+mod.sequence	Modules back to back in a file	OS-9 modules
