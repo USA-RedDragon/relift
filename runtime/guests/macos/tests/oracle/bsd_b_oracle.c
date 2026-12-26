@@ -271,7 +271,7 @@ int main(void)
     snprintf(dir, sizeof dir, "%s/bsd_b_oracle.XXXXXX", t ? t : ".");
     if (!mkdtemp(dir))
         return 2;
-    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run, pair, child, reap, trap8, wq_read, src_cancel, wl_new, wl_id, wl_async, wl_wait, wl_user, wl_trigger, wl_current, wl_free };
+    bt_env e = { raw, mem, put, get, dir, 0, true, trap, spawn, join, self_port, ptr, nap, BT_NATIVE_DEADLINE, raw8, spawn, join, BT_NATIVE_THREADS, wq_run, pair, child, reap, trap8, wq_read, src_cancel, wl_new, wl_id, wl_async, wl_wait, wl_user, wl_trigger, wl_current, wl_free, false, false, false, false };
     bt_at_calls(&e);
     bt_at_flags(&e);
     bt_proc(&e);

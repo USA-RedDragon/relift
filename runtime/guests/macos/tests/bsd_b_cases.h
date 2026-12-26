@@ -88,6 +88,14 @@ typedef struct bt_env {
     uint64_t (*wl_current)(void);
     /** @brief Releases workloop wl once nothing is queued on it. */
     void (*wl_free)(int64_t wl);
+    /** @brief Whether the host opens no directory as a descriptor (Windows hosts). */
+    bool no_dir_fds;
+    /** @brief Whether the host has no process 1 for EVFILT_PROC to be refused (Windows hosts answer ESRCH). */
+    bool no_pid1;
+    /** @brief Whether a file the process holds open cannot be removed (Windows hosts answer EACCES). */
+    bool no_open_unlink;
+    /** @brief Whether a chmod that changes nothing goes unrecorded, so EVFILT_VNODE sees no NOTE_ATTRIB (Windows). */
+    bool no_idle_chmod;
 } bt_env;
 
 enum {
@@ -1845,12 +1853,26 @@ static inline void bt_kq_calls(bt_env *e)
     BT_EQ(e, bt_write(e, f, "ab"), 2);
     BT_EQ(e, e->sys(467, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0600, 0, 0, 0), 0);
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
-    BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0xe, 0);
-    BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
-    BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
-    BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0x11, 0);
+    BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, e->no_idle_chmod ? 0x6 : 0xe, 0);
+    if (e->no_idle_chmod) {
+        BT_EQ(e, e->sys(467, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0400, 0, 0, 0), 0);
+        BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+        BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0x8, 0);
+        BT_EQ(e, e->sys(467, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0600, 0, 0, 0), 0);
+        BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+    }
+    if (e->no_open_unlink) {
+        BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), -BT_EACCES);
+        BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    } else {
+        BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
+        BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
+        BT_KEV(e, o[0], f, BT_EVFILT_VNODE, BT_EV_ADD | BT_EV_CLEAR, 0x11, 0);
+    }
     BT_EQ(e, e->sys(6, (uint64_t)f, 0, 0, 0, 0, 0), 0);
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
+    if (e->no_open_unlink)
+        BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
     BT_EQ(e, e->sys(6, (uint64_t)kq, 0, 0, 0, 0, 0), 0);
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), -BT_EBADF);
 
@@ -1960,7 +1982,10 @@ static inline void bt_kq_filters(bt_env *e)
         { 0, BT_EVFILT_USER, BT_EV_ENABLE, BT_ENOENT }, { 0, BT_EVFILT_USER, BT_EV_ADD | BT_EV_DELETE, BT_ENOENT },
         { 0, BT_EVFILT_USER, 0, BT_ENOENT },     { 0, BT_EVFILT_MACHPORT, BT_EV_ADD, BT_ENOENT },
     };
+    BT_EXPECT(e, d >= 0 || e->no_dir_fds);
     for (unsigned i = 0; i < sizeof errs / sizeof *errs; i++) {
+        if (errs[i].which == 3 && d < 0)
+            continue;
         uint64_t id = errs[i].which == 0 ? 0x9903 : errs[i].which == 1 ? (uint64_t)p[0] : errs[i].which == 2 ? (uint64_t)f : (uint64_t)d;
         int64_t rc = bt_kq1(e, kq, bt_ev(id, errs[i].filter, errs[i].flags, 0, 0, 0), o);
         uint16_t want = errs[i].flags & (errs[i].flags & BT_EV_DELETE ? ~BT_EV_ADD : 0xffff);
@@ -2022,7 +2047,8 @@ static inline void bt_kq_filters(bt_env *e)
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
     BT_EQ(e, bt_kq1(e, kq, bt_ev(9, BT_EVFILT_TIMER, BT_EV_ADD, 0x8, 1000, 0), o), 1);
     BT_KEV(e, o[0], 9, BT_EVFILT_TIMER, BT_EV_ADD | BT_EV_ERROR, 0x8, BT_EINVAL);
-    BT_EQ(e, bt_kq1(e, kq, bt_ev(10, BT_EVFILT_TIMER, BT_EV_ADD, 0x2, 10000, 5), o), 0);
+    bt_kev periodic = bt_ev(10, BT_EVFILT_TIMER, BT_EV_ADD, 0x2, 10000, 5);
+    BT_EQ(e, bt_kq(e, BT_KQ32, kq, &periodic, 1, NULL, 0, 0, 0), 0);
     for (int i = 0; i < 60; i++)
         e->nap();
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 1);
@@ -2059,7 +2085,7 @@ static inline void bt_kq_filters(bt_env *e)
     BT_EQ(e, bt_kq1(e, kq, bt_ev((uint64_t)me, BT_EVFILT_PROC, BT_EV_ADD, 0x1, 0, 0), o), 1);
     BT_KEV(e, o[0], me, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, 0x1, BT_ENOTSUP);
     BT_EQ(e, bt_kq1(e, kq, bt_ev(1, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT | 0x04000000u, 0, 0), o), 1);
-    BT_KEV(e, o[0], 1, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, BT_NOTE_EXIT | 0x04000000u, BT_EACCES);
+    BT_KEV(e, o[0], 1, BT_EVFILT_PROC, BT_EV_ADD | BT_EV_ERROR, BT_NOTE_EXIT | 0x04000000u, e->no_pid1 ? BT_ESRCH : BT_EACCES);
     int64_t c1 = e->child(3, 50);
     BT_EXPECT(e, c1 > 0);
     bt_kev pc = bt_ev((uint64_t)c1, BT_EVFILT_PROC, BT_EV_ADD, BT_NOTE_EXIT | 0x04000000u | 0x40000000u, 0, 7);
@@ -2110,7 +2136,8 @@ static inline void bt_kq_filters(bt_env *e)
     BT_EQ(e, o[0].data, BT_EINVAL);
     BT_EQ(e, e->sys(6, (uint64_t)k2, 0, 0, 0, 0, 0), 0);
     BT_EQ(e, bt_kq(e, BT_KQ32, kq, NULL, 0, o, 8, 0, 0), 0);
-    BT_EQ(e, e->sys(6, (uint64_t)d, 0, 0, 0, 0, 0), 0);
+    if (d >= 0)
+        BT_EQ(e, e->sys(6, (uint64_t)d, 0, 0, 0, 0, 0), 0);
     BT_EQ(e, e->sys(6, (uint64_t)f, 0, 0, 0, 0, 0), 0);
     BT_EQ(e, e->sys(472, (uint64_t)(int64_t)BT_AT_FDCWD, path, 0, 0, 0, 0), 0);
     for (int i = 0; i < 2; i++) {

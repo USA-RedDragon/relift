@@ -171,7 +171,7 @@ static void run_with(void (*scenario)(bt_env *), int threads)
     bt_threads_reset();
     char dir[1024];
     CHECK(t_mkdtemp(dir, sizeof dir, "bsd-b-x64-XXXXXX"));
-    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true, bt_wq_run, bt_pair, bt_child, bt_reap, trap_trap8, bt_k_wq_read, bt_k_cancel, bt_k_wl_new, bt_k_wl_id, bt_k_wl_async, bt_k_wl_wait, bt_k_wl_user, bt_k_wl_trigger, bt_k_wl_current, bt_k_wl_free };
+    bt_env e = { trap_sys, trap_mem, trap_put, trap_get, dir, 0, BT_LINK_MODES, trap_trap, bt_spawn, bt_join, bt_self_port, bt_ptr, bt_nap, true, trap_sys8, bt_pthread, bt_pjoin, true, bt_wq_run, bt_pair, bt_child, bt_reap, trap_trap8, bt_k_wq_read, bt_k_cancel, bt_k_wl_new, bt_k_wl_id, bt_k_wl_async, bt_k_wl_wait, bt_k_wl_user, bt_k_wl_trigger, bt_k_wl_current, bt_k_wl_free, false, false, false, false };
     bt_pthread_env = &e;
     bt_kq_reset();
     if (threads) {

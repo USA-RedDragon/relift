@@ -665,18 +665,16 @@ static int timer_process(knote *kn, kev *k)
     kq_fill(kn, k, 1);
     k->ext[0] = 0;
     uint64_t interval = (uint64_t)kn->sdata;
-    if (interval) {
+    if (interval && !(kn->flags & D_EV_ONESHOT)) {
         uint64_t now = now_abs(), first = kn->deadline, origin = first - interval;
         uint64_t fired = now > origin ? (now - origin) / interval : 1;
         if (!fired)
             fired = 1;
         k->data = (int64_t)fired;
-        if (!(kn->flags & D_EV_ONESHOT)) {
-            kn->deadline = sat_add(first, fired * interval);
-            kn->ext[0] = kn->deadline;
-            kn->armed = true;
-            kick();
-        }
+        kn->deadline = sat_add(first, fired * interval);
+        kn->ext[0] = kn->deadline;
+        kn->armed = true;
+        kick();
     }
     return 1;
 }

@@ -253,7 +253,7 @@ static void bt_nap_worker(void *p)
  * bsdthread_terminate frees its stack, drops its port and signals its joiner; a suspended thread runs only after
  * thread_resume; the main thread's end waits for the others.
  */
-static void bt_thread_contract(bt_env *e)
+static inline void bt_thread_contract(bt_env *e)
 {
     BT_EQ(e, e->sys(360, 0x5000, 0, 0x1000, 0x1000, 0x01000000u, 0), -BT_EINVAL);
     uint64_t data = 0;
@@ -572,7 +572,7 @@ static void bt_wq_barrier(void *p)
  * park), sp at the pthread and the TSD base at the pthread's TSD; the stack is tagged VM_MEMORY_STACK; a parked worker
  * past its idle time is started once more with the kevent count -1 at legacy QoS or below, ends, and its stack goes.
  */
-static void bt_workq_contract(bt_env *e)
+static inline void bt_workq_contract(bt_env *e)
 {
     BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), -BT_EINVAL);
     BT_EQ(e, e->sys(368, 0x10, 0, 0, 0, 0, 0), -BT_EINVAL);
@@ -818,7 +818,7 @@ static void bt_kq_reset(void)
  * list), and the upcall flags NEWSPI, KEVENT, PRIO_QOS and OVERCOMMIT with the source's QoS (utility, 3) or, for the
  * workloop, WORKLOOP and its default QoS (4); a worker parks and is reused after the last return; no request is left.
  */
-static void bt_kwl_contract(bt_env *e)
+static inline void bt_kwl_contract(bt_env *e)
 {
     BT_EQ(e, e->sys(367, 0, 0, 0, 0, 0, 0), 0);
     bt_wq_nlog = 0;
