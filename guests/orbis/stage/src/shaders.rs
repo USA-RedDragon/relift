@@ -1,4 +1,4 @@
-//! PS5 compute discovery from relocated, file-backed DCBs. Only the build
+//! PS5 compute discovery from relocated, file-backed DCBs and AGC headers. Only the build
 //! handles guest instructions; the runtime selects immutable byte matches.
 
 use super::{BoxError, Program, elf};
@@ -18,6 +18,7 @@ fn word(data: &[u8]) -> u32 {
 struct Compute {
     code: Vec<u32>,
     users: u32,
+    mode: u32,
 }
 
 struct Kernel {
@@ -127,16 +128,19 @@ fn window(program: &[Inst], users: u32) -> Result<(u32, i32, i32), String> {
     Ok((s, lo, hi - lo))
 }
 
-fn add(catalog: &mut Catalog, pc: u64, data: &[u8], users: u32) -> Result<(), String> {
+fn add(catalog: &mut Catalog, pc: u64, data: &[u8], users: u32, mode: u32) -> Result<(), String> {
     let (code, program) = reachable(data)?;
-    let key = Compute { code, users };
+    let key = Compute { code, users, mode };
     if let std::collections::btree_map::Entry::Vacant(slot) = catalog.entry(key) {
         if let Some(i) = program.iter().find(|i| i.field("SRSRC").is_some()) {
             let s = i.field("SRSRC").unwrap() * 4;
             return Err(format!("{}: unsupported V# in s[{s}:{}]", i.name(), s + 3));
         }
+        let mut options = Options::compute_one(users);
+        options.float_mode = (mode >> 12) as u8;
+        options.ieee = mode & 0x800000 != 0;
         let spv = Isa::Gfx10_3
-            .lower(&program, &Options::compute_one(users))
+            .lower(&program, &options)
             .map_err(|e| e.to_string())?;
         let (pair, first, bytes) = window(&program, users)?;
         slot.insert(Kernel {
@@ -157,7 +161,7 @@ fn at<'a>(loads: &[(u64, &'a [u8])], addr: u64) -> Option<&'a [u8]> {
     })
 }
 
-fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32)>) {
+fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32, u32)>) {
     let mut regs = [0u32; 0x400];
     while data.len() >= 8 {
         let h = word(data);
@@ -178,7 +182,7 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32)>) {
             }
             0xc0001502 if h == 0xc0031502 => {
                 if regs[0x20d] <= 255
-                    && regs[0x212] & 0x8ff000 == 0x8f0000
+                    && regs[0x228] == 0
                     && regs[0x213] & !0x3e == 0
                     && regs[0x213] <= 32
                     && regs[0x207..0x20a] == [1, 1, 1]
@@ -190,11 +194,83 @@ fn dcb(mut data: &[u8], entries: &mut BTreeSet<(u64, u32)>) {
                     && word(&packet[16..]) & !4 == 0x8001
                 {
                     let pc = (u64::from(regs[0x20d]) << 40) | (u64::from(regs[0x20c]) << 8);
-                    entries.insert((pc, regs[0x213] >> 1));
+                    entries.insert((pc, regs[0x213] >> 1, regs[0x212] & 0x8ff000));
                 }
             }
             0xc0004900 if h == 0xc0064900 => {}
             _ => return,
+        }
+    }
+}
+
+/// AGC v24 compute metadata: a self-relative SH table, byte extent and
+/// stage. The two zero PGM registers are patched at submission, so only a
+/// separate relocated code reference can supply the build-time entry.
+fn header(loads: &[(u64, &[u8])], addr: u64, pc: u64) -> Option<(usize, u32, u32)> {
+    let h = at(loads, addr)?.get(..96)?;
+    if &h[..8] != b"1234\x18\0\0\0" || h[90] != 0 || !pc.is_multiple_of(256) {
+        return None;
+    }
+    let len = word(&h[68..]) as usize;
+    if len == 0 || !len.is_multiple_of(4) || at(loads, pc)?.len() < len {
+        return None;
+    }
+    let offset = i64::from_le_bytes(h[32..40].try_into().ok()?);
+    let table = addr.checked_add(32)?.checked_add_signed(offset)?;
+    let count = usize::from(h[92]);
+    let data = at(loads, table)?.get(..count * 8)?;
+    let mut regs = BTreeMap::new();
+    for pair in data.as_chunks::<8>().0 {
+        let reg = word(pair);
+        if reg != 0x22a && regs.insert(reg, word(&pair[4..])).is_some() {
+            return None;
+        }
+    }
+    for (reg, value) in [
+        (0x207, 1),
+        (0x208, 1),
+        (0x209, 1),
+        (0x20c, 0),
+        (0x20d, 0),
+        (0x228, 0),
+    ] {
+        if regs.get(&reg) != Some(&value) {
+            return None;
+        }
+    }
+    let rsrc2 = *regs.get(&0x213)?;
+    if rsrc2 > 32 || rsrc2 & 1 != 0 {
+        return None;
+    }
+    Some((len, rsrc2 >> 1, regs.get(&0x212)? & 0x8ff000))
+}
+
+/// Resolve adjacent header and code pointer slots after ELF relocation.
+/// A marker alone, or even a complete unreferenced header, is insufficient.
+fn referenced(p: &Program, loads: &[(u64, &[u8])], catalog: &mut Catalog) {
+    let Some(dynamic) = &p.elf.dynamic else {
+        return;
+    };
+    let slots: BTreeSet<_> = dynamic
+        .rela
+        .iter()
+        .filter(|r| r.kind == elf::r::RELATIVE && r.sym == 0)
+        .filter_map(|r| r.offset.checked_add(p.bias))
+        .collect();
+    for slot in &slots {
+        let Some(pair) = at(loads, *slot).and_then(|d| d.get(..16)) else {
+            continue;
+        };
+        if !slots.contains(&(slot + 8)) {
+            continue;
+        }
+        let addr = u64::from_le_bytes(pair[..8].try_into().unwrap());
+        let pc = u64::from_le_bytes(pair[8..].try_into().unwrap());
+        if let Some((len, users, mode)) = header(loads, addr, pc)
+            && let Some(code) = at(loads, pc).and_then(|d| d.get(..len))
+            && let Err(e) = add(catalog, pc, code, users, mode)
+        {
+            eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
     }
 }
@@ -217,6 +293,7 @@ fn discover(p: &Program) -> Result<Catalog, BoxError> {
             loads.push((addr, data));
         }
     }
+    referenced(p, &loads, &mut catalog);
     let mut entries = BTreeSet::new();
     let mut seen = BTreeSet::new();
     for &(_, data) in &loads {
@@ -237,9 +314,9 @@ fn discover(p: &Program) -> Result<Catalog, BoxError> {
             }
         }
     }
-    for (pc, users) in entries {
+    for (pc, users, mode) in entries {
         if let Some(data) = at(&loads, pc)
-            && let Err(e) = add(&mut catalog, pc, data, users)
+            && let Err(e) = add(&mut catalog, pc, data, users, mode)
         {
             eprintln!("warning: PS5 gfx10.3 compute at {pc:#x} omitted: {e}");
         }
@@ -267,8 +344,9 @@ pub(super) fn emit(p: &Program, c: &mut String) -> Result<(&'static str, usize),
         }
         writeln!(
             rows,
-            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .source = {:#x}ull, .pointer_pair = {}, .displacement = {}, .bytes = {} }},",
+            "    {{ .code = code{i}, .code_bytes = sizeof code{i}, .spv = spv{i}, .spv_bytes = sizeof spv{i}, .user_sgprs = {}, .rsrc1_mode = {:#x}, .source = {:#x}ull, .pointer_pair = {}, .displacement = {}, .bytes = {} }},",
             key.users,
+            key.mode,
             k.source,
             k.pair + 1,
             k.first,

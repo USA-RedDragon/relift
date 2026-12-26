@@ -33,7 +33,7 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
     ]);
     let mut catalog = Catalog::new();
     for (pc, users) in [(256, 4), (512, 4), (512, 5)] {
-        add(&mut catalog, pc, &code, users).unwrap();
+        add(&mut catalog, pc, &code, users, 0x8f0000).unwrap();
     }
     assert_eq!(catalog.len(), 2);
     for k in catalog.values() {
@@ -47,7 +47,7 @@ fn code_and_abi_identify_the_kernel_not_its_address() {
             "single",
         ),
     ] {
-        let err = add(&mut catalog, 256, &bytes(&code), 4).unwrap_err();
+        let err = add(&mut catalog, 256, &bytes(&code), 4, 0x8f0000).unwrap_err();
         assert!(err.contains(reason), "{err}");
     }
 }

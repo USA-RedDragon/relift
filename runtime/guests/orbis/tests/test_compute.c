@@ -75,7 +75,7 @@ TEST(orbis_compute_one_vulkan)
 #include "compute_spv.inc"
     };
     rl_orbis_compute kernel = {
-        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .base = 16, .bytes = 16
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .rsrc1_mode = 0x8f0000, .base = 16, .bytes = 16
     };
     CHECK(rl_orbis_compute_require());
     if (!T_NEED_VK(rl_vkdev_probe()))

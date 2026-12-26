@@ -122,6 +122,11 @@ fn rela(out: &mut Vec<u8>, offset: u64, kind: u32, sym: u32, addend: i64) {
 
 /// Builds the file `spec` describes.
 pub fn build(spec: &Spec) -> Vec<u8> {
+    build_with_pointers(spec, &[])
+}
+
+/// Append RELATIVE relocations for (slot, target) offsets in the code image.
+pub fn build_with_pointers(spec: &Spec, pointers: &[(u64, u64)]) -> Vec<u8> {
     let mut strs = Strings(vec![0]);
     let mut syms = Vec::new();
     sym(&mut syms, 0, 0, 0, 0);
@@ -162,6 +167,17 @@ pub fn build(spec: &Spec) -> Vec<u8> {
     let data_ptr = BASE + image.len() as u64;
     image.extend_from_slice(&0u64.to_le_bytes());
     rela(&mut relas, data_ptr, r::RELATIVE, 0, spec.entry as i64);
+
+    for &(slot, target) in pointers {
+        assert!(slot + 8 <= spec.code.len() as u64 && target < spec.code.len() as u64);
+        rela(
+            &mut relas,
+            BASE + slot,
+            r::RELATIVE,
+            0,
+            (BASE + target) as i64,
+        );
+    }
 
     let proc_param = spec.sdk_version.map(|sdk| {
         align(&mut image, 8);

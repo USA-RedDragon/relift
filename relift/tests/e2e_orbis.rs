@@ -1,8 +1,21 @@
 mod tiny;
 
-fn compute_image(first: u32, change: bool, mixed: bool) -> Vec<u8> {
+fn compute_image(first: u32, change: bool, name: &str) -> Vec<u8> {
     let base = (synth::BASE * 2) as u32;
+    let mixed = name == "mixed";
+    let paired = name.starts_with("paired");
     let mut code = Vec::new();
+    if paired {
+        for (offset, value) in [
+            (0x80, base + 0x100),
+            (0x128, (base + 0x200) >> 8),
+            (0x154, 0xc0031502),
+        ] {
+            code.extend([0xc7, 0x04, 0x25]);
+            code.extend((base + offset).to_le_bytes());
+            code.extend(value.to_le_bytes());
+        }
+    }
     if change {
         code.extend([0xc6, 0x04, 0x25]);
         code.extend((base + 0x200).to_le_bytes());
@@ -34,18 +47,22 @@ fn compute_image(first: u32, change: bool, mixed: bool) -> Vec<u8> {
         1,
         0xc0027602,
         0x20c,
-        (base + 0x200) >> 8,
+        if paired { 0 } else { (base + 0x200) >> 8 },
         0,
         0xc0027602,
         0x212,
-        0x8f0000,
+        if paired && name != "paired_wrong_mode" {
+            0xc0000
+        } else {
+            0x8f0000
+        },
         6,
         0xc0037602,
         0x240,
         base + 0x240,
         0,
         0x76543210,
-        0xc0031502,
+        if paired { 0 } else { 0xc0031502 },
         1,
         1,
         1,
@@ -60,7 +77,14 @@ fn compute_image(first: u32, change: bool, mixed: bool) -> Vec<u8> {
         0,
     ];
     code.resize(0x80, 0);
-    code.extend(u64::from(base + 0x100).to_le_bytes());
+    code.extend(
+        if paired {
+            0u64
+        } else {
+            u64::from(base + 0x100)
+        }
+        .to_le_bytes(),
+    );
     code.extend((words.len() as u32).to_le_bytes());
     if mixed {
         code.resize(0x90, 0);
@@ -84,25 +108,61 @@ fn compute_image(first: u32, change: bool, mixed: bool) -> Vec<u8> {
         code.extend(0xbf921234_u32.to_le_bytes());
         code.extend(0xbf810000_u32.to_le_bytes());
     }
+    if paired {
+        code.resize(0x340, 0);
+        code.extend(*b"1234\x18\0\0\0");
+        code.resize(0x360, 0);
+        code.extend(64u64.to_le_bytes());
+        code.resize(0x384, 0);
+        code.extend(if name == "paired_short" { 20u32 } else { 24 }.to_le_bytes());
+        code.resize(0x39a, 0);
+        code.push(u8::from(name == "paired_graphics"));
+        code.resize(0x39c, 0);
+        code.extend(10u32.to_le_bytes());
+        for (r, v) in [
+            (0x207u32, 1u32),
+            (0x208, 1),
+            (0x209, 1),
+            (0x20c, 0),
+            (0x20d, 0),
+            (0x212, 0xc0000),
+            (0x213, 6),
+            (0x228, 0),
+            (0x22a, 1),
+            (0x22a, 2),
+        ] {
+            code.extend(r.to_le_bytes());
+            code.extend(v.to_le_bytes());
+        }
+    }
     code.resize(0x600, 0);
-    synth::build(&Spec {
-        code,
-        imports: [
-            (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
-            (2, "libkernel", "_exit"),
-        ]
-        .into_iter()
-        .map(|(id, lib, func)| ImportSpec {
-            library: lib.into(),
-            library_id: id,
-            module: lib.into(),
-            module_id: id,
-            funcs: vec![func.into()],
-        })
-        .collect(),
-        ps5_tags: true,
-        ..Spec::default()
-    })
+    synth::build_with_pointers(
+        &Spec {
+            code,
+            imports: [
+                (1, "libSceAgcDriver", "sceAgcDriverSubmitDcb"),
+                (2, "libkernel", "_exit"),
+            ]
+            .into_iter()
+            .map(|(id, lib, func)| ImportSpec {
+                library: lib.into(),
+                library_id: id,
+                module: lib.into(),
+                module_id: id,
+                funcs: vec![func.into()],
+            })
+            .collect(),
+            ps5_tags: true,
+            ..Spec::default()
+        },
+        if name == "paired_unlinked" {
+            &[(0x300, 0x340)]
+        } else if paired {
+            &[(0x300, 0x340), (0x308, 0x200)]
+        } else {
+            &[]
+        },
+    )
 }
 
 #[test]
@@ -110,6 +170,11 @@ fn gfx10_compute() {
     let root = tiny::scratch("orbis-compute");
     let cache = root.join("cache");
     for (name, first, change, warning) in [
+        ("paired", 0x7e080202, false, ""),
+        ("paired_short", 0x7e080202, false, ""),
+        ("paired_unlinked", 0x7e080202, false, ""),
+        ("paired_graphics", 0x7e080202, false, ""),
+        ("paired_wrong_mode", 0x7e080202, false, ""),
         ("unsupported", 0xbf921234, false, "0x800200"),
         ("changed", 0x7e080202, true, ""),
         ("mixed", 0x7e080202, false, "0x800500"),
@@ -118,8 +183,7 @@ fn gfx10_compute() {
         let project = root.join(name);
         std::fs::create_dir_all(&project).unwrap();
         let input = root.join("eboot.bin");
-        relift_cache::write_if_changed(&input, &compute_image(first, change, name == "mixed"))
-            .unwrap();
+        relift_cache::write_if_changed(&input, &compute_image(first, change, name)).unwrap();
         for args in [
             vec!["import", input.to_str().unwrap()],
             vec!["build"],
@@ -143,7 +207,8 @@ fn gfx10_compute() {
                     "{text}"
                 );
             }
-            if args[0] == "run" && (name == "unsupported" || change) {
+            if args[0] == "run" && (name == "unsupported" || name.starts_with("paired_") || change)
+            {
                 eprintln!("{name}: {text}");
                 assert!(
                     !out.status.success()

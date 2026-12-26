@@ -935,7 +935,22 @@ pub(super) fn lower(p: &[Inst], o: &Options) -> Res<Vec<u32>> {
     if o.wave64 {
         return form("gfx10_3: only wave32");
     }
-    if o.float_mode & 3 != 0 || (o.float_mode >> 4) & 3 != 3 {
+    let bitwise_compute = !o.known_answer
+        && o.stage == Stage::Compute
+        && p.iter().all(|i| {
+            matches!(
+                i.name(),
+                "V_MOV_B32"
+                    | "GLOBAL_STORE_DWORD"
+                    | "GLOBAL_LOAD_DWORD"
+                    | "S_WAITCNT"
+                    | "S_ENDPGM"
+                    | "S_BRANCH"
+                    | "S_CBRANCH_EXECZ"
+                    | "S_CBRANCH_EXECNZ"
+            )
+        });
+    if !bitwise_compute && (o.float_mode & 3 != 0 || (o.float_mode >> 4) & 3 != 3) {
         return form("gfx10_3: only round to nearest even with single-precision denormals kept");
     }
     let (starts, len) = layout(p);

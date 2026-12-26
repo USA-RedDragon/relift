@@ -54,7 +54,7 @@ static bool matches(const rl_orbis_compute *k, const rl_orbis_pm4 *p, const rl_o
         if (rl_orbis_pm4_reg(p, 0x2e04 + i) || rl_orbis_pm4_reg(p, 0x2e07 + i) != 1)
             return false;
     if (k->user_sgprs > 16 || rl_orbis_pm4_reg(p, 0x2e13) != k->user_sgprs * 2 ||
-        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != 0x8f0000u || rl_orbis_pm4_reg(p, 0x2e28))
+        (rl_orbis_pm4_reg(p, 0x2e12) & 0x8ff000u) != k->rsrc1_mode || rl_orbis_pm4_reg(p, 0x2e28))
         return false;
     uint32_t hi = rl_orbis_pm4_reg(p, 0x2e0d);
     if (hi > 255)

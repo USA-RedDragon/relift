@@ -347,7 +347,7 @@ TEST(orbis_gfx10_submit_dcb_import)
 #include "compute_spv.inc"
     };
     static const rl_orbis_compute kernel = {
-        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .base = OUTPUT, .bytes = 16
+        .code = code, .code_bytes = sizeof code, .spv = spv, .spv_bytes = sizeof spv, .user_sgprs = 3, .rsrc1_mode = 0x8f0000, .base = OUTPUT, .bytes = 16
     };
     static const uint32_t commands[] = {
         0xc0067602, 0x204, 0, 0, 0, 1, 1, 1,
