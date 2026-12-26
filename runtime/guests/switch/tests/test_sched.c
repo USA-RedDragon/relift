@@ -1093,15 +1093,36 @@ static long sleeps_of(long tid)
     return n;
 }
 
+/** @brief Whether host thread tid is asleep in the kernel (state S), from /proc. */
+static bool host_asleep(long tid)
+{
+    char path[64], line[512];
+    snprintf(path, sizeof path, "/proc/self/task/%ld/stat", tid);
+    FILE *f = fopen(path, "r");
+    if (!f)
+        return false;
+    bool r = false;
+    if (fgets(line, sizeof line, f)) {
+        const char *p = strrchr(line, ')');
+        r = p && p[1] == ' ' && p[2] == 'S';
+    }
+    fclose(f);
+    return r;
+}
+
+/**
+ * @brief Whether guest thread h waits in svcWaitSynchronization with its host thread asleep on its condition
+ * variable: past its park spin, so its voluntary context switch count no longer moves until a host wake.
+ */
 static bool waits_in_sync(uint32_t h)
 {
     hos_lock();
     hos_thread *t = hos_thread_get(h);
-    bool r = t && t->wait_kind == HW_SYNC && !t->woken;
+    bool r = t && t->wait_kind == HW_SYNC && !t->woken && __atomic_load_n(&t->sleeping, __ATOMIC_SEQ_CST);
     hos_unlock();
     if (t)
         hos_kobj_unref(&t->obj);
-    return r;
+    return r && S.tid[0] > 0 && host_asleep(S.tid[0]);
 }
 
 TEST(a_woken_thread_whose_core_is_held_sleeps_on_until_it_gets_the_core)
