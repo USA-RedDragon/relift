@@ -57,6 +57,26 @@ static rl_menu_model g = { .lock = PTHREAD_MUTEX_INITIALIZER, .cond = PTHREAD_CO
 /** @brief What draws the menu. */
 static const rl_menu_presenter *pr = &rl_menu_default_presenter;
 
+static uint64_t screen_open_ns, screen_total_ns;
+
+static void set_screen(int state)
+{
+    if (g.state == RL_MENU_CLOSED && state != RL_MENU_CLOSED)
+        screen_open_ns = rl_clock_ns();
+    else if (g.state != RL_MENU_CLOSED && state == RL_MENU_CLOSED)
+        screen_total_ns += rl_clock_ns() - screen_open_ns;
+    g.state = state;
+}
+
+uint64_t rl_menu_game_clock_ns(void)
+{
+    pthread_mutex_lock(&g.lock);
+    uint64_t now = g.state == RL_MENU_CLOSED ? rl_clock_ns() : screen_open_ns;
+    uint64_t active = now - screen_total_ns;
+    pthread_mutex_unlock(&g.lock);
+    return active;
+}
+
 static bool portrait(void) { return pr->portrait(&g); }
 
 static void wake(void);
@@ -1516,15 +1536,13 @@ static void close_screen(int next)
     g.disk_list = false;
     g.leave_armed = false;
     g.down = false;
-    g.state = RL_MENU_CLOSED;
+    set_screen(next == RL_MENU_NEXT_PAUSE ? RL_MENU_PAUSE : RL_MENU_CLOSED);
     g.dialog = false;
     g.compact = false;
     g.capture = false;
     view_changed();
     g.choice_key[0] = g.sub[0] = 0;
     g.scroll = 0;
-    if (next == RL_MENU_NEXT_PAUSE)
-        g.state = RL_MENU_PAUSE;
     wake();
 }
 
@@ -1888,7 +1906,7 @@ static void pause_choose(int id)
         close_screen(RL_MENU_NEXT_RESUME);
         break;
     case PI_SETTINGS:
-        g.state = RL_MENU_SETTINGS;
+        set_screen(RL_MENU_SETTINGS);
         g.from_pause = true;
         g.sidebar = false;
         g.focus = 0;
@@ -2148,7 +2166,7 @@ void rl_menu_open(int what, bool launcher)
     note_starts();
     if (!*g.name)
         snprintf(g.name, sizeof g.name, "This game");
-    g.state = what == RL_MENU_PAUSE ? RL_MENU_PAUSE : RL_MENU_SETTINGS;
+    set_screen(what == RL_MENU_PAUSE ? RL_MENU_PAUSE : RL_MENU_SETTINGS);
     g.down = false;
     g.launcher = launcher;
     g.from_pause = false;
@@ -2247,7 +2265,7 @@ static void back(void)
     } else if (!portrait() && !g.sidebar) {
         g.sidebar = true;
     } else if (g.from_pause) {
-        g.state = RL_MENU_PAUSE;
+        set_screen(RL_MENU_PAUSE);
         g.from_pause = false;
         g.pause_focus = 1;
     } else {
@@ -2979,7 +2997,7 @@ bool rl_menu_show_page(const char *title)
         if (!strcmp(page_title(names[i]), title) || !strcmp(names[i], title))
             at = i;
     if (at >= 0) {
-        g.state = RL_MENU_SETTINGS;
+        set_screen(RL_MENU_SETTINGS);
         g.page = at;
         g.home = false;
         g.sidebar = false;
@@ -3270,7 +3288,7 @@ void rl_menu_reset(void)
     g.w = g.h = 0;
     g.scale = 0;
     g.down = false;
-    g.state = RL_MENU_CLOSED;
+    set_screen(RL_MENU_CLOSED);
     g.launcher = g.from_pause = g.changed_start = false;
     g.armed_key = NULL;
     g.page = 0;

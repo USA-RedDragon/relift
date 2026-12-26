@@ -20,6 +20,20 @@ static inline uint64_t rl_pacing_audio_wait(bool quit, rl_audio_out *out, uint32
     return rl_pacing_audio_wait_ns(quit, quit ? 0 : rl_audio_queued(out), sample_rate_hz);
 }
 
+/** @brief Wait after the caller's deadline until only frames submitted since draining began remain. */
+static inline bool rl_pacing_audio_drained(rl_audio_out *out, uint64_t newer_frames)
+{
+    return rl_audio_queued(out) <= newer_frames;
+}
+
+/** @brief Budget a drain from the observed backlog and nominal time left, plus a device-stall margin. */
+static inline uint64_t rl_pacing_audio_drain_budget(rl_audio_out *out, uint32_t rate, uint64_t nominal_ns)
+{
+    uint64_t queued_ns = (UINT64_C(1000000000) * rl_audio_queued(out) + rate - 1) / rate;
+    uint64_t play_ns = queued_ns > nominal_ns ? queued_ns : nominal_ns;
+    return (play_ns > UINT64_C(2000000000) ? UINT64_C(2000000000) : play_ns) + UINT64_C(250000000);
+}
+
 #ifdef __SIZEOF_INT128__
 typedef rl_u128 rl_pacing_fraction;
 #else

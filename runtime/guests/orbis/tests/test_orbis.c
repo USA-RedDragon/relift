@@ -12,6 +12,7 @@
 #include "vkdev.h"
 #include "runner.h"
 #include <relift/audio.h>
+#include <relift/menu.h>
 #include "png.h"
 #include "present.h"
 #include <relift/settings.h>
@@ -1322,6 +1323,10 @@ static rl_audio_out g_pcm_output;
 static int16_t g_pcm[4096];
 static uint32_t g_pcm_frames;
 static unsigned g_pcm_pauses, g_pcm_closes;
+static uint32_t g_pcm_backlog;
+static pthread_mutex_t g_pcm_poll_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_pcm_poll = PTHREAD_COND_INITIALIZER;
+static bool g_pcm_observed;
 
 static rl_audio_out *pcm_open(uint32_t rate, uint32_t channels)
 {
@@ -1346,7 +1351,11 @@ static void pcm_write(rl_audio_out *out, const int16_t *pcm, uint32_t frames)
 static uint32_t pcm_queued(rl_audio_out *out)
 {
     (void)out;
-    return 0;
+    pthread_mutex_lock(&g_pcm_poll_lock);
+    g_pcm_observed = true;
+    pthread_cond_signal(&g_pcm_poll);
+    pthread_mutex_unlock(&g_pcm_poll_lock);
+    return g_pcm_backlog;
 }
 
 static void pcm_pause(rl_audio_out *out, bool paused)
@@ -1400,20 +1409,18 @@ TEST(orbis_audioout_writes_stereo_pcm_and_paces_each_port)
 }
 
 typedef struct pcm_waiter {
-    pthread_mutex_t lock;
-    pthread_cond_t signal;
     uint64_t port, address, result;
-    bool started;
+    bool entered;
     atomic_bool returned;
 } pcm_waiter;
 
 static void *pcm_wait_main(void *arg)
 {
     pcm_waiter *w = arg;
-    pthread_mutex_lock(&w->lock);
-    w->started = true;
-    pthread_cond_signal(&w->signal);
-    pthread_mutex_unlock(&w->lock);
+    pthread_mutex_lock(&g_pcm_poll_lock);
+    w->entered = true;
+    pthread_cond_signal(&g_pcm_poll);
+    pthread_mutex_unlock(&g_pcm_poll_lock);
     w->result = H2("sceAudioOutOutput", w->port, w->address);
     atomic_store(&w->returned, true);
     return NULL;
@@ -1432,56 +1439,118 @@ TEST(orbis_audioout_close_and_gain_do_not_wait_for_the_playback_deadline)
     int32_t mute = 0;
     CHECK(rl_orbis_write(gain, &mute, sizeof mute));
     CHECK_EQ(H2("sceAudioOutOutput", port, addr), 4096);
-    pcm_waiter w = { .lock = PTHREAD_MUTEX_INITIALIZER, .signal = PTHREAD_COND_INITIALIZER,
-                     .port = port, .address = addr };
+    pcm_waiter w = { .port = port, .address = addr };
     pthread_t thread;
     CHECK_EQ(pthread_create(&thread, NULL, pcm_wait_main, &w), 0);
-    pthread_mutex_lock(&w.lock);
-    while (!w.started)
-        pthread_cond_wait(&w.signal, &w.lock);
-    pthread_mutex_unlock(&w.lock);
+    pthread_mutex_lock(&g_pcm_poll_lock);
+    while (!w.entered)
+        pthread_cond_wait(&g_pcm_poll, &g_pcm_poll_lock);
+    pthread_mutex_unlock(&g_pcm_poll_lock);
     rl_sleep_ns(UINT64_C(8000000));
-    uint64_t before = rl_clock_ns();
     uint64_t volume = H3("sceAudioOutSetVolume", port, 1, gain);
-    uint64_t elapsed = rl_clock_ns() - before;
-    bool returned = atomic_load(&w.returned);
+    bool returned_on_gain = atomic_load(&w.returned);
     uint64_t closed = H1("sceAudioOutClose", port);
+    bool returned_on_close = atomic_load(&w.returned);
     uint64_t reopened = H6("sceAudioOutOpen", 255, 0, 0, 4096, 48000, 1);
     CHECK_EQ(pthread_join(thread, NULL), 0);
-    pthread_cond_destroy(&w.signal);
-    pthread_mutex_destroy(&w.lock);
     CHECK_EQ(volume, 0);
-    CHECK(elapsed < UINT64_C(55000000));
-    CHECK(!returned);
+    CHECK(!returned_on_gain);
     CHECK_EQ(closed, 0);
+    CHECK(!returned_on_close);
     CHECK_EQ(reopened, port);
     CHECK_EQ((uint32_t)w.result, UINT32_C(0x80260003));
     CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
     rl_audio_set_backend(NULL);
 }
 
-#ifndef _WIN32
-static int null_audio_buffer(void *unused)
+static uint64_t stalled_port(void)
 {
-    (void)unused;
-    g_c = boot(NULL);
-    if (!g_c)
-        return 40;
-    uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 1024, 48000, 1);
-    if ((int32_t)port <= 0)
-        return 41;
-    (void)H2("sceAudioOutOutput", port, 0);
-    return 42;
+    g_pcm_output.b = &g_pcm_backend;
+    g_pcm_frames = 0;
+    g_pcm_backlog = 1024;
+    rl_audio_set_backend(&g_pcm_backend);
+    return H6("sceAudioOutOpen", 255, 0, 0, 1024, 48000, 1);
 }
 
-TEST(orbis_audioout_names_the_unverified_null_buffer_mode)
+static void pcm_wait_until_polled(void)
 {
-    char out[512];
-    CHECK(in_child(null_audio_buffer, NULL, out, sizeof out) != 42);
-    CHECK(strstr(out, "orbis-audioout") != NULL);
-    CHECK(strstr(out, "null PCM buffer") != NULL);
+    pthread_mutex_lock(&g_pcm_poll_lock);
+    while (!g_pcm_observed)
+        pthread_cond_wait(&g_pcm_poll, &g_pcm_poll_lock);
+    pthread_mutex_unlock(&g_pcm_poll_lock);
 }
-#endif
+
+TEST(orbis_audioout_null_buffer_drains_only_previously_queued_frames)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    rl_audio_set_backend(rl_audio_null_backend());
+    uint64_t port = H6("sceAudioOutOpen", 255, 0, 0, 4096, 48000, 1);
+    CHECK((int32_t)port > 0);
+    CHECK_EQ(H2("sceAudioOutOutput", port, 0), 4096);
+    uint64_t addr = scratch();
+    uint64_t before = rl_clock_ns();
+    CHECK_EQ(H2("sceAudioOutOutput", port, addr), 4096);
+    CHECK_EQ(H2("sceAudioOutOutput", port, 0), 4096);
+    CHECK(rl_clock_ns() - before >= UINT64_C(84000000));
+    CHECK_EQ(H2("sceAudioOutOutput", port, 0), 4096);
+    CHECK_EQ(H1("sceAudioOutClose", port), 0);
+    rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_audioout_stalled_queue_times_out_after_the_menu_resumes)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t port = stalled_port();
+    CHECK((int32_t)port > 0);
+    CHECK_EQ(H2("sceAudioOutOutput", port, scratch()), 1024);
+    g_pcm_observed = false;
+    rl_menu_open(RL_MENU_PAUSE, false);
+    uint64_t frozen = rl_menu_game_clock_ns();
+    pcm_waiter w = { .port = port };
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, pcm_wait_main, &w), 0);
+    pcm_wait_until_polled();
+    rl_sleep_ns(UINT64_C(350000000));
+    bool returned = atomic_load(&w.returned);
+    CHECK_EQ(rl_menu_game_clock_ns(), frozen);
+    rl_menu_close();
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK(!returned);
+    CHECK_EQ(w.result, 1024);
+    CHECK_EQ(g_pcm_frames, 1024);
+    CHECK_EQ(H1("sceAudioOutClose", port), 0);
+    rl_audio_set_backend(NULL);
+}
+
+TEST(orbis_audioout_close_wakes_a_draining_thread_and_leaves_gain_accessible)
+{
+    g_c = boot(NULL);
+    CHECK(g_c != NULL);
+    uint64_t port = stalled_port();
+    CHECK((int32_t)port > 0);
+    CHECK_EQ(H2("sceAudioOutOutput", port, scratch()), 1024);
+    g_pcm_observed = false;
+    rl_menu_open(RL_MENU_PAUSE, false);
+    pcm_waiter w = { .port = port };
+    pthread_t thread;
+    CHECK_EQ(pthread_create(&thread, NULL, pcm_wait_main, &w), 0);
+    pcm_wait_until_polled();
+    uint64_t gain = scratch();
+    int32_t mute = 0;
+    CHECK(rl_orbis_write(gain, &mute, sizeof mute));
+    CHECK_EQ(H3("sceAudioOutSetVolume", port, 1, gain), 0);
+    CHECK(!atomic_load(&w.returned));
+    CHECK_EQ(H1("sceAudioOutClose", port), 0);
+    uint64_t reopened = H6("sceAudioOutOpen", 255, 0, 0, 1024, 48000, 1);
+    CHECK_EQ(reopened, port);
+    CHECK_EQ(pthread_join(thread, NULL), 0);
+    CHECK_EQ((uint32_t)w.result, UINT32_C(0x80260003));
+    rl_menu_close();
+    CHECK_EQ(H1("sceAudioOutClose", reopened), 0);
+    rl_audio_set_backend(NULL);
+}
 
 TEST(orbis_memory_allocates_page_aligned_zeroed_blocks_and_frees_them)
 {

@@ -6,10 +6,13 @@
 #include "orbis_int.h"
 #include "hle_handlers.h"
 
-#include <relift/audio.h>
+#include <relift/menu.h>
+#include <relift/pacing.h>
 
+#include <errno.h>
 #include <inttypes.h>
 #include <math.h>
+#include <time.h>
 
 #define AUDIO_INVALID_PORT UINT64_C(0x80260003)
 #define AUDIO_INVALID_POINTER UINT64_C(0x80260004)
@@ -20,8 +23,9 @@ enum { PORTS = 32, MAX_FRAMES = 4096, UNITY = 32768, AUDIO_RATE = 48000 };
 
 typedef struct audio_port {
     pthread_mutex_t lock;
+    pthread_cond_t closed;
     rl_audio_out *out;
-    uint64_t ready_ns, generation;
+    uint64_t ready_ns, generation, submitted;
     uint32_t frames, channels;
     int32_t volume[2];
     bool floating, playing;
@@ -33,8 +37,8 @@ static pthread_once_t g_once = PTHREAD_ONCE_INIT;
 static void setup_ports(void)
 {
     for (size_t i = 0; i < PORTS; i++)
-        if (pthread_mutex_init(&g_ports[i].lock, NULL))
-            rl_orbis_stop("orbis-audioout", "cannot initialize port locks");
+        if (pthread_mutex_init(&g_ports[i].lock, NULL) || pthread_cond_init(&g_ports[i].closed, NULL))
+            rl_orbis_stop("orbis-audioout", "cannot initialize port synchronization");
 }
 
 static audio_port *lock_port(uint32_t handle)
@@ -54,6 +58,8 @@ static void close_locked(audio_port *p)
 {
     rl_audio_out *out = p->out;
     p->out = NULL;
+    if (out)
+        pthread_cond_broadcast(&p->closed);
     pthread_mutex_unlock(&p->lock);
     rl_audio_close(out);
 }
@@ -90,6 +96,7 @@ uint64_t h_sceAudioOutOpen(rl_orbis_call *k)
         p->frames = frames;
         p->generation++;
         p->ready_ns = 0;
+        p->submitted = 0;
         p->volume[0] = UNITY;
         p->volume[1] = UNITY;
         p->playing = false;
@@ -119,10 +126,48 @@ static int16_t pcm_sample(double sample, int32_t volume)
     return isnan(scaled) ? 0 : (int16_t)(scaled + (scaled < 0 ? -0.5 : 0.5));
 }
 
+/** @brief Null output drains the current queue (PS5 Audio Output guide,
+ * drakmor/ps5-audio-decoding-research at 1772c938, Queue semantics).
+ * The grain count is the Kyty reference's return; native return is unverified.
+ */
+static uint64_t drain_locked(audio_port *p)
+{
+    uint64_t generation = p->generation, deadline = p->ready_ns, submitted = p->submitted;
+    uint64_t now = rl_clock_ns();
+    uint64_t started = rl_menu_game_clock_ns();
+    uint64_t budget = rl_pacing_audio_drain_budget(p->out, AUDIO_RATE, deadline > now ? deadline - now : 0);
+    for (;;) {
+        uint64_t newer = p->submitted - submitted;
+        if (rl_clock_ns() >= deadline && rl_pacing_audio_drained(p->out, newer))
+            return p->frames;
+        if (rl_menu_game_clock_ns() - started >= budget) {
+            rl_log(RL_LOG_WARN, "orbis-audioout", "host PCM queue did not drain before timeout");
+            return p->frames;
+        }
+        struct timespec until;
+        if (timespec_get(&until, TIME_UTC) != TIME_UTC) {
+            rl_log(RL_LOG_WARN, "orbis-audioout", "cannot read the clock while draining PCM");
+            return p->frames;
+        }
+        until.tv_nsec += 1000000L;
+        if (until.tv_nsec >= 1000000000L) {
+            until.tv_nsec -= 1000000000L;
+            until.tv_sec++;
+        }
+        int rc = pthread_cond_timedwait(&p->closed, &p->lock, &until);
+        if (!p->out || p->generation != generation)
+            return AUDIO_INVALID_PORT;
+        if (rc && rc != ETIMEDOUT) {
+            rl_log(RL_LOG_WARN, "orbis-audioout", "cannot wait for the PCM queue: %d", rc);
+            return p->frames;
+        }
+    }
+}
+
 static uint64_t output(audio_port *p, uint64_t data)
 {
     if (!data)
-        rl_orbis_stop("orbis-audioout", "sceAudioOutOutput null PCM buffer behavior is unverified");
+        return drain_locked(p);
     uint64_t interval = (UINT64_C(1000000000) * p->frames + AUDIO_RATE - 1) / AUDIO_RATE;
     union {
         float f32[MAX_FRAMES * 2];
@@ -151,6 +196,7 @@ static uint64_t output(audio_port *p, uint64_t data)
     uint64_t base = now - p->ready_ns >= interval ? now : p->ready_ns;
     p->ready_ns = base + interval;
     rl_audio_write(p->out, pcm, p->frames);
+    p->submitted += p->frames;
     if (!p->playing) {
         rl_audio_pause(p->out, false);
         p->playing = true;
