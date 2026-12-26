@@ -109,6 +109,7 @@ fn classes_are_sorted_then_primitives_then_arrays() {
             "J",
             "F",
             "D",
+            "V",
             "[B",
             "[C",
             "[D",

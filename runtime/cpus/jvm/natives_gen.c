@@ -7,12 +7,14 @@
  */
 #include "natives_gen.h"
 
-const rl_jvm_native rl_jvm_natives[48] = {
+const rl_jvm_native rl_jvm_natives[52] = {
     { "java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", rljn_Class_forName },
     { "java/lang/Class", "getName", "()Ljava/lang/String;", rljn_Class_getName },
+    { "java/lang/Class", "getPrimitiveClass", "(Ljava/lang/String;)Ljava/lang/Class;", rljn_Class_getPrimitiveClass },
     { "java/lang/Class", "isArray", "()Z", rljn_Class_isArray },
     { "java/lang/Class", "isInstance", "(Ljava/lang/Object;)Z", rljn_Class_isInstance },
     { "java/lang/Class", "isInterface", "()Z", rljn_Class_isInterface },
+    { "java/lang/Class", "isPrimitive", "()Z", rljn_Class_isPrimitive },
     { "java/lang/Class", "newInstance", "()Ljava/lang/Object;", rljn_Class_newInstance },
     { "java/lang/Double", "doubleToLongBits", "(D)J", rljn_Double_doubleToLongBits },
     { "java/lang/Double", "longBitsToDouble", "(J)D", rljn_Double_longBitsToDouble },
@@ -55,5 +57,7 @@ const rl_jvm_native rl_jvm_natives[48] = {
     { "java/lang/Thread", "sleep", "(J)V", rljn_Thread_sleep },
     { "java/lang/Thread", "start", "()V", rljn_Thread_start },
     { "java/lang/Thread", "yield", "()V", rljn_Thread_yield },
+    { "java/lang/reflect/Array", "length", "(Ljava/lang/Object;)I", rljn_Array_length },
+    { "java/lang/reflect/Array", "multiNewArray", "(Ljava/lang/Class;[I)Ljava/lang/Object;", rljn_Array_multiNewArray },
     { "javax/microedition/midlet/MIDlet", "attribute", "(I)Ljava/lang/String;", rljn_MIDlet_attribute },
 };

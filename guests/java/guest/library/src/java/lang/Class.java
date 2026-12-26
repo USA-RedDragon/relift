@@ -14,9 +14,13 @@ public final class Class {
 
     public native boolean isArray();
 
+    public native boolean isPrimitive();
+
+    static native Class getPrimitiveClass(String name);
+
     public native String getName();
 
     public String toString() {
-        return (isInterface() ? "interface " : "class ") + getName();
+        return (isInterface() ? "interface " : (isPrimitive() ? "" : "class ")) + getName();
     }
 }

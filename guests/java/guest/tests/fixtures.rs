@@ -219,6 +219,7 @@ const FIXTURES: &[&str] = &[
     "Collect",
     "Monitors",
     "Threads",
+    "MultiArrays",
 ];
 
 /// The fixtures that start threads, run again under the deterministic

@@ -1,6 +1,6 @@
 /**
  * @file support.c
- * @brief Helpers of the native methods: class names, output, Java's decimal form of floating-point values and its
+ * @brief Helpers of the native methods: class names and lookup, output, Java's decimal form of floating-point values and its
  * minimum and maximum.
  */
 #include "jvm.h"
@@ -8,8 +8,44 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+static const char *const primitive_names[][2] = {
+    {"Z", "boolean"}, {"B", "byte"}, {"C", "char"},   {"S", "short"}, {"I", "int"},
+    {"J", "long"},    {"F", "float"}, {"D", "double"}, {"V", "void"},
+};
+
+const char *rl_jvm_primitive_name(const rl_j_class *cls)
+{
+    for (size_t i = 0; i < sizeof primitive_names / sizeof primitive_names[0]; i++)
+        if (strcmp(cls->name, primitive_names[i][0]) == 0)
+            return primitive_names[i][1];
+    return cls->name;
+}
+
+const rl_j_class *rl_jvm_primitive_class(const char *keyword)
+{
+    for (size_t i = 0; i < sizeof primitive_names / sizeof primitive_names[0]; i++)
+        if (strcmp(keyword, primitive_names[i][1]) == 0) {
+            const rl_j_class *c = rl_jvm_find_class(primitive_names[i][0]);
+            return c && c->flags & RL_J_CLASS_PRIMITIVE ? c : NULL;
+        }
+    return NULL;
+}
+
+const rl_j_class *rl_jvm_find_class(const char *name)
+{
+    const rl_j_program *p = rl_jvm_g.img->prog;
+    for (uint32_t i = 0; i < p->class_count; i++)
+        if (strcmp(p->classes[i]->name, name) == 0)
+            return p->classes[i];
+    return NULL;
+}
+
 rl_j_ref rl_jvm_class_name(rl_j_env *e, const rl_j_class *cls)
 {
+    if (cls->flags & RL_J_CLASS_PRIMITIVE) {
+        const char *k = rl_jvm_primitive_name(cls);
+        return rl_j_string_mutf8(e, k, (uint32_t)strlen(k));
+    }
     size_t n = strlen(cls->name);
     char *buf = malloc(n + 1);
     if (!buf) {

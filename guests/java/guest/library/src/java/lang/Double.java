@@ -1,6 +1,7 @@
 package java.lang;
 
 public final class Double {
+    public static final Class TYPE = Class.getPrimitiveClass("double");
     public static final double POSITIVE_INFINITY = 1.0 / 0.0;
     public static final double NEGATIVE_INFINITY = -1.0 / 0.0;
     public static final double NaN = 0.0d / 0.0;

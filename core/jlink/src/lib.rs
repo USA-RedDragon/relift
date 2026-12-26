@@ -331,6 +331,10 @@ pub fn arrays_in(d: &str) -> Vec<&str> {
 /// The names of the primitive classes, in `newarray` order of the arrays.
 pub const PRIMITIVES: [&str; 8] = ["Z", "B", "C", "S", "I", "J", "F", "D"];
 
+/// The name of the primitive class of `void` (`Void.TYPE`), added after
+/// [`PRIMITIVES`]; no array class has it as its element.
+pub const VOID: &str = "V";
+
 impl Program {
     /// Links `inputs` (program and library classes) into a closed program.
     ///
@@ -363,7 +367,7 @@ impl Program {
                 ..Class::default()
             });
         }
-        for n in PRIMITIVES {
+        for n in PRIMITIVES.into_iter().chain([VOID]) {
             p.add(Class {
                 name: n.into(),
                 flags: flag::PRIMITIVE | flag::FINAL,

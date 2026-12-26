@@ -1081,6 +1081,13 @@ impl<'a> St<'a> {
         if kind == Invoke::Static {
             self.init(b, res.init(InitAt::InvokeStatic, i));
         }
+        if let (Target::Direct(_), false, Some(&obj)) =
+            (&target, kind == Invoke::Static, args.first())
+        {
+            let zero = b.konst(Width::W32, 0);
+            let null = b.cmp(CmpOp::Eq, obj, zero);
+            b.guard(null, TRAP_NULL);
+        }
         let next = match target {
             Target::Direct(a) => relift_ir::Next::Const(a),
             Target::Virtual(slot) => {

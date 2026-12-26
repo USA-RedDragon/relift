@@ -1,6 +1,7 @@
 package java.lang;
 
 public final class Boolean {
+    public static final Class TYPE = Class.getPrimitiveClass("boolean");
     public static final Boolean TRUE = new Boolean(true);
     public static final Boolean FALSE = new Boolean(false);
 
