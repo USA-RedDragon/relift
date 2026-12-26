@@ -2,6 +2,9 @@
 members = ["."]
 resolver = "2"
 
+[patch.crates-io]
+objc2-foundation = { path = "../vendor/objc2-foundation" }
+
 [workspace.dependencies]
 base64 = "=0.23.1"
 flate2 = { version = "=1.1.11", default-features = false, features = ["zlib-rs"] }
