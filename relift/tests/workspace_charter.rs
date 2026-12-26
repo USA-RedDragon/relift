@@ -3029,6 +3029,7 @@ const CHARTERS: &[Charter] = &[
         normal: &[
             "relift-cache",
             "relift-emit",
+            "relift-gpu-amdgpu",
             "relift-guest",
             "relift-info",
             "relift-input",
