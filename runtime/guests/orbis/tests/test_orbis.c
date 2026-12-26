@@ -46,6 +46,7 @@ static uint64_t table_nid(const char *name)
 }
 
 static const char *const g_imports[] = {
+    "sceAgcDcbSetNumInstances",
     "sceAgcDriverRegisterOwner", "sceAgcDriverRegisterResource", "sceAgcDriverSetHsOffchipParam", "sceAgcDriverSetTFRing",
     "sceAgcDriverSubmitDcb", "sceUserServiceInitialize", "sceUserServiceTerminate", "sceUserServiceGetInitialUser",
     "sceUserServiceGetLoginUserIdList", "sceUserServiceGetEvent", "sceVideoOutClose", "sceVideoOutOpen",
@@ -1115,6 +1116,30 @@ static uint64_t agc_resource_fn(rl_ctx *c, uint8_t *mem)
     return rl_guest_fatal(c, "test", "_exit returned");
 }
 
+enum { SLOT_DCB_INSTANCES = DATA + 0xd00, INSTANCE_DCB = DATA + 0xd20, INSTANCE_WORDS = DATA + 0xd80 };
+
+static uint64_t agc_dcb_instances_fn(rl_ctx *c, uint8_t *mem)
+{
+    rl_st64(mem, INSTANCE_DCB, INSTANCE_WORDS);
+    rl_st64(mem, INSTANCE_DCB + 8, INSTANCE_WORDS + 16);
+    rl_st64(mem, INSTANCE_DCB + 16, INSTANCE_WORDS + 4);
+    rl_st64(mem, INSTANCE_DCB + 24, INSTANCE_WORDS + 16);
+    for (unsigned i = 0; i < 4; ++i)
+        rl_st32(mem, INSTANCE_WORDS + i * 4, 0xace00ff0u + i);
+    c->r[RL_X64_RDI] = INSTANCE_DCB;
+    c->r[RL_X64_RSI] = 1;
+    CALL_SLOT(SLOT_DCB_INSTANCES, CODE + 0xd10, CODE + 0xd00);
+    if (c->r[RL_X64_RAX] != INSTANCE_WORDS + 4 || rl_ld64(mem, INSTANCE_DCB + 16) != INSTANCE_WORDS + 12 ||
+        rl_ld64(mem, INSTANCE_DCB) != INSTANCE_WORDS || rl_ld64(mem, INSTANCE_DCB + 8) != INSTANCE_WORDS + 16 ||
+        rl_ld64(mem, INSTANCE_DCB + 24) != INSTANCE_WORDS + 16 || rl_ld32(mem, INSTANCE_WORDS) != 0xace00ff0u ||
+        rl_ld32(mem, INSTANCE_WORDS + 4) != 0xc0002f00u || rl_ld32(mem, INSTANCE_WORDS + 8) != 1 ||
+        rl_ld32(mem, INSTANCE_WORDS + 12) != 0xace00ff3u)
+        return rl_guest_fatal(c, "test", "the DCB instance-count packet was written incorrectly");
+    c->r[RL_X64_RDI] = 46;
+    CALL_SLOT(SLOT_EXIT, CODE + 0xd20, CODE + 0xd10);
+    return rl_guest_fatal(c, "test", "_exit returned");
+}
+
 static const rl_fn_entry g_fns[] = {
     { CODE, 0x80, 0, start_fn },        { CODE + 0x100, 0x20, 0, missing_fn }, { CODE + 0x200, 0x30, 0, computed_fn },
     { CODE + 0x300, 8, 0, handler_fn }, { CODE + 0x340, 8, 0, once_fn },       { CODE + 0x380, 8, 0, counter_fn },
@@ -1127,6 +1152,7 @@ static const rl_fn_entry g_fns[] = {
     { CODE + 0xa00, 0x60, 0, video_output_status_fn },
     { CODE + 0xb00, 0x40, 0, tess_state_fn },
     { CODE + 0xc00, 0x40, 0, agc_resource_fn },
+    { CODE + 0xd00, 0x30, 0, agc_dcb_instances_fn },
 };
 
 static rl_unit g_unit;
@@ -1226,6 +1252,25 @@ static int run_it(void *a)
     if (r->reports)
         rl_report_set_dir(r->reports);
     return rl_orbis_run(r->p);
+}
+
+TEST(orbis_ps5_agc_appends_dcb_instance_count_at_the_cursor)
+{
+    rl_orbis_segment segs[2];
+    fill_segments(segs);
+    const rl_orbis_import imports[] = {
+        { SLOT_DCB_INSTANCES, UINT64_C(0xb520718403f2cad4), "libSceAgc", "libSceAgc" },
+        { SLOT_EXIT, table_nid("_exit"), "libkernel", "libkernel" },
+    };
+    rl_orbis_program p = make_program(segs, imports, sizeof imports / sizeof imports[0], NULL, 0);
+    p.entry = CODE + 0xd00;
+    p.gfx10 = true;
+    run_args a = { &p, NULL };
+    char out[4096];
+    int status = in_child(run_it, &a, out, sizeof out);
+    if (status != 46)
+        fprintf(stderr, "%s", out);
+    CHECK_EQ(status, 46);
 }
 
 TEST(orbis_ps5_agc_refuses_retail_resource_registration)

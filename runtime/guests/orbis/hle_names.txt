@@ -1,3 +1,4 @@
+sceAgcDcbSetNumInstances
 sceAgcDriverRegisterOwner
 sceAgcDriverRegisterResource
 sceAgcDriverSetHsOffchipParam
