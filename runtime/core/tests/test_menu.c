@@ -1437,7 +1437,6 @@ TEST(menu_change_disk_scrollbar_tracks_window_only_for_long_lists)
         int32_t dirty[4];
         const uint8_t *pixels = rl_menu_pixels(&w, &h, dirty);
         CHECK(pixels && w == 1080 && h == 2400);
-        /* Sample the scrollbar gutter beside the rows, never the buttons. */
         for (int j = 1; j <= 3; ++j) {
             int y = j == 1 ? 860 : j == 2 ? 1145 : 1430;
             CHECK_EQ(pixels[((size_t)y * w + 1000) * 4 + 2] == 255, i == j);

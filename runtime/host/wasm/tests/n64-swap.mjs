@@ -1,5 +1,3 @@
-// Run a lifted 64DD cartridge on the launcher's own run loop (runStream) and swap disks while it runs:
-// node runtime/host/wasm/tests/n64-swap.mjs program.wasm disk1.n64dd disk2.n64dd
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
