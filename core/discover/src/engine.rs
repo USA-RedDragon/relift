@@ -15,14 +15,14 @@ use crate::eval::{self, Done, Exit, Loc, Mem, State, Stop};
 use crate::val::{self, Tab, Val};
 
 /// The constant argument slots of a call context.
-pub(crate) type Sig = Rc<[(u16, u32)]>;
+pub type Sig = Rc<[(u16, u32)]>;
 
 /// A frame's index.
-pub(crate) type Fid = usize;
+pub type Fid = usize;
 
 /// A flow-insensitive memory cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum Key {
+pub enum Key {
     Ram(u32, u8),
     Fld(u32, u8),
     RTab(u32, u8),
@@ -49,7 +49,7 @@ impl Key {
 
 /// Where a value a frame stores comes from in each caller.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum ArgSrc {
+pub enum ArgSrc {
     /// The ROM long at a pointer slot plus an offset.
     Load(u16, u32),
     /// A slot's value.
@@ -60,13 +60,13 @@ pub(crate) enum ArgSrc {
 
 /// How an indirect transfer goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Via {
+pub enum Via {
     Jump,
     Call(u64),
 }
 
 /// A frame: entry, context and how it was found.
-pub(crate) struct Frame {
+pub struct Frame {
     pub entry: u32,
     pub sig: Sig,
 }
@@ -164,11 +164,11 @@ const DEPTHS: usize = 4;
 
 /// The tunable limits of a walk.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Limits {
+pub struct Limits {
     pub steps: u64,
 }
 
-pub(crate) struct Engine<'a> {
+pub struct Engine<'a> {
     pub arch: &'a dyn Arch,
     pub frames: Vec<Frame>,
     fids: HashMap<(u32, Sig), Fid>,
@@ -224,7 +224,7 @@ pub(crate) struct Engine<'a> {
 }
 
 impl<'a> Engine<'a> {
-    pub(crate) fn new(arch: &'a dyn Arch, datarefs: Vec<u32>, limits: Limits) -> Engine<'a> {
+    pub fn new(arch: &'a dyn Arch, datarefs: Vec<u32>, limits: Limits) -> Engine<'a> {
         Engine {
             arch,
             frames: Vec::new(),
@@ -283,14 +283,14 @@ impl<'a> Engine<'a> {
 
     /// Records accesses at constant addresses from `lo` up, and the frames
     /// of the instructions that write `wlo..=whi`.
-    pub(crate) fn watch_writes(&mut self, io_lo: u32, wlo: u32, whi: u32) {
+    pub fn watch_writes(&mut self, io_lo: u32, wlo: u32, whi: u32) {
         self.io_lo = io_lo;
         self.watch_lo = wlo;
         self.watch_hi = whi;
     }
 
     /// The frames that call `fid` and their call sites.
-    pub(crate) fn callers_of(&self, fid: Fid) -> Vec<(Fid, u32)> {
+    pub fn callers_of(&self, fid: Fid) -> Vec<(Fid, u32)> {
         let mut v: Vec<(Fid, u32)> = self
             .pending
             .get(&fid)
@@ -338,7 +338,7 @@ impl<'a> Engine<'a> {
         sig
     }
 
-    pub(crate) fn add_frame(&mut self, t: u32, kind: &str, sig: Sig) -> Fid {
+    pub fn add_frame(&mut self, t: u32, kind: &str, sig: Sig) -> Fid {
         self.funcs.entry(t).or_insert_with(|| kind.to_string());
         if let Some(f) = self.fids.get(&(t, sig.clone())) {
             return *f;
@@ -387,7 +387,7 @@ impl<'a> Engine<'a> {
         true
     }
 
-    pub(crate) fn run(&mut self) {
+    pub fn run(&mut self) {
         loop {
             self.drain();
             if self.truncated || !self.assume_returns() {
@@ -1530,7 +1530,7 @@ impl<'a> Engine<'a> {
         }
     }
 
-    pub(crate) fn is_code_ptr(&self, v: u32) -> bool {
+    pub fn is_code_ptr(&self, v: u32) -> bool {
         let m = self.mask();
         if v & !m != 0 && self.arch.aw() == 32 {
             return false;
@@ -1707,14 +1707,14 @@ impl<'a> Engine<'a> {
     }
 
     /// Adds the roots: `(address, kind)`.
-    pub(crate) fn root(&mut self, t: u32, kind: &str) {
+    pub fn root(&mut self, t: u32, kind: &str) {
         if self.is_code_ptr(t) || (self.arch.low() == 0 && self.arch.lift(u64::from(t)).is_some()) {
             self.add_frame(t, kind, Rc::from(Vec::new()));
         }
     }
 
     /// The ROM addresses this walk read as data, for the next round.
-    pub(crate) fn datarefs(&self) -> Vec<u32> {
+    pub fn datarefs(&self) -> Vec<u32> {
         let mut r: BTreeSet<u32> = self.new_refs.clone();
         r.extend(self.tab_bases.iter().copied());
         r.into_iter().collect()
@@ -1951,7 +1951,7 @@ fn eval_load(arch: &dyn Arch, st: &State, a: &Val, n: u8, mem: &mut dyn Mem) -> 
 }
 
 /// The name of a cell kind in the report.
-pub(crate) fn key_name(k: Key) -> &'static str {
+pub fn key_name(k: Key) -> &'static str {
     match k {
         Key::Ram(_, 0) => "ram-record",
         Key::Ram(..) => "ram",

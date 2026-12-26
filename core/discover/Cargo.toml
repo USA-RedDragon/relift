@@ -1,0 +1,20 @@
+[package]
+name = "relift-discover"
+description = "Build-time code discovery over abstract values of the lifted IR, generic over a CPU and its memory map: frames with constant contexts, ROM tables, pushed returns, RAM code pointers and halt stops"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lib]
+doctest = false
+
+[dependencies]
+relift-ir = { workspace = true }
+
+[lints]
+workspace = true

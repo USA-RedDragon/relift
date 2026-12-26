@@ -11,7 +11,7 @@ use crate::val::{self, Val};
 
 /// A byte the path knows: on the frame's stack or at a RAM address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum Loc {
+pub enum Loc {
     Sp(u32),
     Abs(u32),
 }
@@ -21,14 +21,14 @@ const ABS_MAX: usize = 64;
 
 /// The abstract state at an address of a frame.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct State {
+pub struct State {
     pub regs: Vec<Val>,
     pub mem: BTreeMap<Loc, Val>,
 }
 
 impl State {
     /// The least state both may be; `widen` drops sets that differ.
-    pub(crate) fn meet(&self, o: &State, widen: bool) -> State {
+    pub fn meet(&self, o: &State, widen: bool) -> State {
         let regs = self
             .regs
             .iter()
@@ -55,7 +55,7 @@ impl State {
 
 /// Where a block goes.
 #[derive(Clone, Debug)]
-pub(crate) enum Exit {
+pub enum Exit {
     To(u64),
     Select { taken: u64, not_taken: u64 },
     Dyn(Val),
@@ -91,7 +91,7 @@ impl Stop {
 }
 
 /// The run of one block.
-pub(crate) struct Done {
+pub struct Done {
     pub state: State,
     pub exit: Exit,
     pub flow: Flow,
@@ -99,7 +99,7 @@ pub(crate) struct Done {
 }
 
 /// Memory the path does not know itself.
-pub(crate) trait Mem {
+pub trait Mem {
     fn load(&mut self, addr: &Val, size: u8) -> Val;
     fn store(&mut self, addr: &Val, size: u8, v: &Val);
 }
@@ -118,7 +118,7 @@ fn bytes_of(v: &Val, n: u32, big: bool, aw: u32) -> Vec<Val> {
 }
 
 /// The value of bytes in memory order.
-pub(crate) fn join_bytes_pub(b: &[Val], big: bool, aw: u32) -> Val {
+pub fn join_bytes_pub(b: &[Val], big: bool, aw: u32) -> Val {
     join_bytes(b, big, aw)
 }
 
@@ -148,7 +148,7 @@ fn join_bytes(b: &[Val], big: bool, aw: u32) -> Val {
 }
 
 /// Runs `block` from `st`.
-pub(crate) fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Done {
+pub fn run(arch: &dyn Arch, block: &Block, st: &State, mem: &mut dyn Mem) -> Done {
     let aw = arch.aw();
     let big = arch.big();
     let aligned = |r: u8| arch.aligned(r);
@@ -310,7 +310,7 @@ fn array_at(arch: &dyn Arch, st: &State, x: u32, n: u8) -> Val {
 }
 
 /// The value of `n` bytes at `a` on the path of `st`.
-pub(crate) fn load_at(arch: &dyn Arch, st: &State, a: &Val, n: u8, mem: &mut dyn Mem) -> Val {
+pub fn load_at(arch: &dyn Arch, st: &State, a: &Val, n: u8, mem: &mut dyn Mem) -> Val {
     let aw = arch.aw();
     let big = arch.big();
     let m = val::mask(aw);

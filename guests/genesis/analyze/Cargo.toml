@@ -16,6 +16,7 @@ doctest = false
 [dependencies]
 relift-cpu-m68k = { workspace = true }
 relift-cpu-z80 = { workspace = true }
+relift-discover = { workspace = true }
 relift-genesis-formats = { workspace = true }
 relift-ir = { workspace = true }
 sha2 = { workspace = true }

@@ -9,7 +9,7 @@ use relift_ir::interp::{eval_bin, eval_cmp, eval_un};
 use relift_ir::{BinOp, CmpOp, ExtKind, UnOp, Width};
 
 /// The most constants a set holds before it is unknown.
-pub(crate) const SET_MAX: usize = 32;
+pub const SET_MAX: usize = 32;
 
 const PAIRS_MAX: usize = 1024;
 
@@ -18,7 +18,7 @@ const MASK_BITS: u32 = 6;
 /// A value loaded from a ROM table indexed by an unknown: entries of `size`
 /// bytes from `base`, read signed or not, plus `add`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct Tab {
+pub struct Tab {
     pub base: u32,
     pub size: u8,
     pub signed: bool,
@@ -27,7 +27,7 @@ pub(crate) struct Tab {
 
 /// An abstract value of up to 32 bits.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) enum Val {
+pub enum Val {
     /// A constant.
     K(u32),
     /// One of a few constants.
@@ -89,7 +89,7 @@ pub(crate) enum Val {
 }
 
 /// The bits of width `w`.
-pub(crate) fn mask(bits: u32) -> u32 {
+pub fn mask(bits: u32) -> u32 {
     if bits >= 32 {
         u32::MAX
     } else {
@@ -99,7 +99,7 @@ pub(crate) fn mask(bits: u32) -> u32 {
 
 impl Val {
     /// The value of a list of constants.
-    pub(crate) fn of(mut v: Vec<u32>) -> Val {
+    pub fn of(mut v: Vec<u32>) -> Val {
         v.sort_unstable();
         v.dedup();
         match v.len() {
@@ -111,7 +111,7 @@ impl Val {
     }
 
     /// The constants it may be, when it is constants.
-    pub(crate) fn elems(&self) -> Option<Vec<u32>> {
+    pub fn elems(&self) -> Option<Vec<u32>> {
         match self {
             Val::K(k) => Some(vec![*k]),
             Val::S(s) => Some(s.to_vec()),
@@ -120,7 +120,7 @@ impl Val {
     }
 
     /// The constant it is.
-    pub(crate) fn k(&self) -> Option<u32> {
+    pub fn k(&self) -> Option<u32> {
         match self {
             Val::K(k) => Some(*k),
             _ => None,
@@ -128,12 +128,12 @@ impl Val {
     }
 
     /// Whether it is a constant or a set of them.
-    pub(crate) fn konst(&self) -> bool {
+    pub fn konst(&self) -> bool {
         matches!(self, Val::K(_) | Val::S(_))
     }
 
     /// The least value that is both.
-    pub(crate) fn join(&self, o: &Val) -> Val {
+    pub fn join(&self, o: &Val) -> Val {
         if self == o {
             return self.clone();
         }
@@ -226,7 +226,7 @@ fn stride_join(a: &Val, b: &Val) -> Option<Val> {
 
 /// The widening of two different values: a strided index when both are
 /// RAM record pointers a stride apart, else unknown.
-pub(crate) fn widen(a: &Val, b: &Val) -> Val {
+pub fn widen(a: &Val, b: &Val) -> Val {
     if let (Some(x), Some(y)) = (a.elems(), b.elems()) {
         let mut v = x;
         v.extend(y);
@@ -252,7 +252,7 @@ fn m_aw(aw: u32) -> u32 {
 }
 
 /// Bits `lo..lo + bits` of `x`, with the parts that recombine joined.
-pub(crate) fn part(x: &Val, lo: u8, bits: u8, aw: u32) -> Val {
+pub fn part(x: &Val, lo: u8, bits: u8, aw: u32) -> Val {
     match x {
         Val::K(_) | Val::S(_) => extract(x, lo, u32::from(bits), aw),
         Val::Top => Val::Top,
@@ -301,7 +301,7 @@ fn width(bits: u32) -> Width {
 }
 
 /// A one-operand operation of width `w`.
-pub(crate) fn un(op: UnOp, a: &Val, w: u32) -> Val {
+pub fn un(op: UnOp, a: &Val, w: u32) -> Val {
     lift(&[a], &|v| {
         eval_un(op, u128::from(v[0]), width(w)) as u32 & mask(w)
     })
@@ -319,7 +319,7 @@ fn submasks(m: u32) -> Val {
 }
 
 /// A two-operand operation of width `w` on the same operand twice.
-pub(crate) fn bin_same(op: BinOp, a: &Val, w: u32, aw: u32) -> Val {
+pub fn bin_same(op: BinOp, a: &Val, w: u32, aw: u32) -> Val {
     if let Some(v) = lift(&[a], &|v| {
         eval_bin(op, u128::from(v[0]), u128::from(v[0]), width(w)) as u32 & mask(w)
     }) {
@@ -339,7 +339,7 @@ pub(crate) fn bin_same(op: BinOp, a: &Val, w: u32, aw: u32) -> Val {
 
 /// A two-operand operation of width `w`; `index` says the second operand
 /// is an index (a sign or zero extension), `aw` is the address width.
-pub(crate) fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32) -> Val {
+pub fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32) -> Val {
     let zero = Val::K(0);
     if op == BinOp::And && (*a == zero || *b == zero) {
         return zero;
@@ -433,7 +433,7 @@ pub(crate) fn bin(op: BinOp, a: &Val, b: &Val, w: u32, index: [bool; 2], aw: u32
 }
 
 /// A comparison of operands of width `w`.
-pub(crate) fn cmp(op: CmpOp, a: &Val, b: &Val, w: u32) -> Val {
+pub fn cmp(op: CmpOp, a: &Val, b: &Val, w: u32) -> Val {
     if let Some(v) = lift(&[a, b], &|v| {
         u32::from(eval_cmp(op, u128::from(v[0]), u128::from(v[1]), width(w)))
     }) {
@@ -454,7 +454,7 @@ pub(crate) fn cmp(op: CmpOp, a: &Val, b: &Val, w: u32) -> Val {
 }
 
 /// `if c { a } else { b }`.
-pub(crate) fn select(c: &Val, a: &Val, b: &Val) -> Val {
+pub fn select(c: &Val, a: &Val, b: &Val) -> Val {
     match c {
         Val::K(1) => a.clone(),
         Val::K(_) => b.clone(),
@@ -463,7 +463,7 @@ pub(crate) fn select(c: &Val, a: &Val, b: &Val) -> Val {
 }
 
 /// Extension of a `from`-bit value to `to` bits.
-pub(crate) fn ext(kind: ExtKind, a: &Val, from: u32, to: u32, aw: u32) -> Val {
+pub fn ext(kind: ExtKind, a: &Val, from: u32, to: u32, aw: u32) -> Val {
     if let Some(v) = lift(&[a], &|v| {
         let x = v[0] & mask(from);
         let r = match kind {
@@ -487,7 +487,7 @@ pub(crate) fn ext(kind: ExtKind, a: &Val, from: u32, to: u32, aw: u32) -> Val {
 
 /// Bits `lo..lo + w` of `a`; `aligned` says whether an entry slot holds an
 /// even pointer.
-pub(crate) fn extract_with(a: &Val, lo: u8, w: u32, aw: u32, aligned: &dyn Fn(u8) -> bool) -> Val {
+pub fn extract_with(a: &Val, lo: u8, w: u32, aw: u32, aligned: &dyn Fn(u8) -> bool) -> Val {
     if lo == 0 && w == 1 {
         let bit = match a {
             Val::In(r, o) if aligned(*r) => Some(o & 1),
@@ -503,7 +503,7 @@ pub(crate) fn extract_with(a: &Val, lo: u8, w: u32, aw: u32, aligned: &dyn Fn(u8
 }
 
 /// Bits `lo..lo + w` of `a`.
-pub(crate) fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
+pub fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
     if let Some(v) = lift(&[a], &|v| (v[0] >> lo) & mask(w)) {
         return v;
     }
@@ -531,7 +531,7 @@ pub(crate) fn extract(a: &Val, lo: u8, w: u32, aw: u32) -> Val {
 }
 
 /// `hi` above `lo`, whose width is `lb` bits, in `w` bits.
-pub(crate) fn concat(hi: &Val, lo: &Val, lb: u32, w: u32, aw: u32) -> Val {
+pub fn concat(hi: &Val, lo: &Val, lb: u32, w: u32, aw: u32) -> Val {
     if let Some(v) = lift(&[hi, lo], &|v| ((v[0] << lb) | (v[1] & mask(lb))) & mask(w)) {
         return v;
     }

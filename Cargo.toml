@@ -15,6 +15,7 @@ unsafe_code = "forbid"
 
 [workspace.dependencies]
 relift-analyze = { path = "core/analyze" }
+relift-discover = { path = "core/discover" }
 relift-build = { path = "core/build" }
 relift-cache = { path = "core/cache" }
 relift-cpu-arm64 = { path = "cpus/arm64" }

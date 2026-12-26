@@ -3224,6 +3224,13 @@ name = "relift-diff"
 version = "0.0.0"
 
 [[package]]
+name = "relift-discover"
+version = "0.0.0"
+dependencies = [
+ "relift-ir",
+]
+
+[[package]]
 name = "relift-diskimg"
 version = "0.0.0"
 dependencies = [
@@ -3477,6 +3484,7 @@ version = "0.0.0"
 dependencies = [
  "relift-cpu-m68k",
  "relift-cpu-z80",
+ "relift-discover",
  "relift-genesis-formats",
  "relift-ir",
  "sha2 0.11.3",
