@@ -117,3 +117,8 @@ sceImeDialogTerm
 sceImeDialogGetResult
 sceImeDialogInit
 scePadGetControllerInformation
+sceKernelMapFlexibleMemory
+sceKernelMprotect
+sceKernelMunmap
+sceKernelQueryMemoryProtection
+sceKernelVirtualQuery

@@ -35,7 +35,6 @@ enum { RL_ORBIS_THREAD_NAME = 32 };
 int rl_orbis_thread_spawn(rl_orbis_call *k, uint64_t stack_size, const char *name);
 /** @brief Copies a live thread's guest name to addr. */
 int rl_orbis_thread_getname(uint64_t handle, uint64_t addr);
-
 /** @brief Keys a process holds. */
 #define RL_ORBIS_KEYS 256u
 
@@ -92,5 +91,11 @@ void rl_orbis_dialogs_reset(void);
 
 /** @brief Closes the process's legacy audio output streams. */
 void rl_orbis_audio_out_reset(void);
+
+enum { RL_ORBIS_VQUERY_SIZE = 72 };
+int rl_orbis_flex_map(uint64_t out, uint64_t len, uint32_t prot, bool fixed, bool no_overwrite);
+int rl_orbis_flex_protect(uint64_t addr, uint64_t len, uint32_t prot);
+int rl_orbis_flex_vquery(uint64_t addr, uint64_t out);
+int rl_orbis_flex_query_protection(uint64_t addr, uint64_t start, uint64_t end, uint64_t prot);
 
 #endif

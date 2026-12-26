@@ -4469,9 +4469,12 @@ sceKernelGetDirectMemorySize	orbdata
 sceKernelGetProcessTime	orbdata
 sceKernelGetProcessTimeCounter	orbdata
 sceKernelGetProcessTimeCounterFrequency	orbdata
-sceKernelMunmap	orbdata
+sceKernelMapFlexibleMemory	relift
+sceKernelMprotect	relift
+sceKernelMunmap	orbdata,relift
 sceKernelPollEventFlag	relift
 sceKernelPollSema	relift
+sceKernelQueryMemoryProtection	relift
 sceKernelRename	orbdata
 sceKernelRmdir	orbdata
 sceKernelSetEventFlag	relift
@@ -4479,6 +4482,7 @@ sceKernelSignalSema	relift
 sceKernelStat	orbdata
 sceKernelUnlink	orbdata
 sceKernelUsleep	relift
+sceKernelVirtualQuery	relift
 sceKernelWaitEqueue	relift
 sceKernelWaitEventFlag	relift
 sceKernelWaitSema	relift
