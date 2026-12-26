@@ -20,6 +20,7 @@ guests/nes/NOTICE
 guests/ngp/NOTICE
 guests/ngp/NOTICE-machine
 guests/odyssey2/NOTICE
+guests/orbis/LICENSE-addrlib
 guests/pc98/NOTICE-neetan
 guests/pce/NOTICE
 guests/sms/NOTICE

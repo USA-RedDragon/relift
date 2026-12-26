@@ -5310,6 +5310,36 @@ Initial authors:
 2001-12-12
 
 
+===== AMD GFX10 addrlib swizzle equations =====
+Group: Other game notices
+License: MIT
+Source in relift: runtime/guests/orbis/LICENSE-addrlib
+
+surface_gfx10.c and the test offset folds use GFX10 address equations from
+Mesa src/amd/addrlib/src/gfx10/gfx10SwizzlePattern.h at
+https://gitlab.freedesktop.org/mesa/mesa/-/commit/d31140da86c68e665afb20119f9248beab56c65b
+
+Copyright (C) 2007-2026 Advanced Micro Devices, Inc. All rights reserved.
+SPDX-License-Identifier: MIT
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 ===== dav1d =====
 Group: Other game notices
 License: BSD 2-Clause

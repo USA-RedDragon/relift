@@ -216,6 +216,9 @@
       "vendor/aosp-libcore/LICENSE-W3C-2002": "b45b678dc4ad57c954154d79762a80580880bdbce73470ef94ae4c95cff60206",
       "vendor/aosp-libcore/xml/src/main/java/org/xmlpull/v1/LICENSE.txt": "4eeafa29d1d9a0cdbdad0f5178cd553527329b57b5808ffe912cb9c698343612"
     },
+    "AMD GFX10 addrlib swizzle equations": {
+      "runtime/guests/orbis/LICENSE-addrlib": "728027e1c35936498b410feb04d16e309eee005f1d4559407c604061dcba5a64"
+    },
     "dav1d": {
       "runtime/host/dav1d/NOTICE": "13049fd85513704df92b7db0f92f83e9d993fa0751c5bc4124a23b0b10027c09"
     },
