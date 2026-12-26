@@ -429,6 +429,36 @@ static uint64_t submit_fn(rl_ctx *c, uint8_t *mem)
             }
         }
     }
+    if (done && rl_ld32(mem, DATA + 0x4C) == 9 && rl_ld32(mem, DATA + 0x50)) {
+        uint64_t texture = rl_ld32(mem, DATA + 0x50);
+        for (unsigned y = 0; y < 8; y++)
+            for (unsigned x = 0; x < 8; x++)
+                rl_st32(mem, DATA + 0x2000 + y * 256 + x * 4, 0xFF880000u | (y << 13) | (x << 5));
+        for (unsigned pass = 0; pass < 2; pass++) {
+            if (pass) {
+                rl_st32(mem, texture, (DATA + 0x1000) >> 8);
+                rl_st32(mem, rl_ld32(mem, DATA + 0x54), (DATA + 0x3000) >> 8);
+            }
+            rl_st32(mem, FENCE, 0);
+            c->r[RL_X64_RDI] = rl_ld64(mem, DATA + 0x40);
+            CALL_SLOT(SLOT_MISSING, CODE + 0x510, CODE + 0x500);
+            done = done && c->r[RL_X64_RAX] == 0 && rl_ld32(mem, FENCE) == 0x12345678;
+            for (unsigned y = 0; y < 16; y++) {
+                for (unsigned x = 0; x < 64; x++) {
+                    unsigned u = !x ? 0 : x > 8 ? 7 : x - 1;
+                    unsigned v = !y ? 0 : y > 8 ? 7 : y - 1;
+                    if (pass) {
+                        u -= u != 0;
+                        v -= v != 0;
+                    }
+                    uint32_t expected = 0xFF880000u | (v << 13) | (u << 5);
+                    uint64_t at = DATA + (pass ? 0x3000 : 0x1000) + y * 256 + x * 4;
+                    if (rl_ld32(mem, at) != (x < 16 ? expected : 0))
+                        done = false;
+                }
+            }
+        }
+    }
     c->r[RL_X64_RDI] = done ? 33 : 34;
     CALL_SLOT(SLOT_EXIT, CODE + 0x520, CODE + 0x510);
     return rl_guest_fatal(c, "test", "_exit returned");
@@ -1654,6 +1684,16 @@ TEST(orbis_gfx10_submit_graphics)
         }
     }
     CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    uint32_t texture = DATA + (uint32_t)(tail - g_data) + 10 * 4;
+    uint32_t target_address = 0;
+    for (unsigned i = 0; i + 2 < prefix; i++)
+        if (commands[i] == 0xC0016900 && commands[i + 1] == 0x318)
+            target_address = WORDS + (i + 2) * 4;
+    CHECK(target_address);
+    memcpy(image + 0x50, &texture, 4);
+    memcpy(image + 0x54, &target_address, 4);
+    CHECK_EQ(in_child(run_it, &a, out, sizeof out), 33);
+    memset(image + 0x50, 0, 8);
     const struct { unsigned word; uint32_t value; const char *field; } invalid[] = {
         { 0, (DATA + 0x1000) >> 8, "texture overlaps" }, { 0, 0xFFFFFF, "texture read failed" },
         { 3, 0x90010FAC, "LAST_LEVEL" }, { 3, 0xA0000FAC, "texture TYPE" },
