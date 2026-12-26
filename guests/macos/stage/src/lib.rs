@@ -508,6 +508,7 @@ pub fn build_with_modules(
     let bound = tk.original("game.program").is_some();
     let (s, thin) = slice::thin(&p.bytes, slice::Host::this(), p.slice.as_deref())?;
     let x64 = s.cpu_type == macho::CPU_TYPE_X86_64;
+    let ordered = tk.weakly_ordered();
     let m = macho::parse_macho(&thin).map_err(|e| format!("{}: {e}", p.title))?;
     let cache = checked_cache(&p, x64, &s.arch_name(), (&m.dylibs, bound))?;
     if bound {
@@ -573,6 +574,9 @@ pub fn build_with_modules(
         all.extend_from_slice(path.as_bytes());
         all.push(0);
     }
+    if ordered {
+        all.extend_from_slice(b"x86-tso");
+    }
     let id = relift_stage::sha256(&all);
     let failed: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
     let write = |i: usize, f: relift_emit::File| {
@@ -596,7 +600,8 @@ pub fn build_with_modules(
         |send| {
             let on = |index, event| send((index, event));
             if x64 {
-                lift::lift_images_with(&lift::X64, &modules, id, &write, &on)
+                let fe = lift::X64.ordered(ordered);
+                lift::lift_images_with(&fe, &modules, id, &write, &on)
             } else {
                 let fe = relift_cpu_arm64::frontend::Arm64 {
                     cpu: cpu::apple_m2(),
