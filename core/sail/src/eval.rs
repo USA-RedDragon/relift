@@ -1249,6 +1249,14 @@ impl<'m, C: Cpu> Gen<'m, C> {
             self.out.truncate(save);
             return Ok((x + 1) as u32);
         }
+        if let Expr::Binop(o, x, y) = hi
+            && o == "+"
+            && x.as_ref() == lo
+            && let V::Int(y) = self.eval(y, None)?
+        {
+            self.out.truncate(save);
+            return Ok((y + 1) as u32);
+        }
         if let (Expr::Binop(o, a, b), _) = (hi, lo)
             && o == "-"
             && let Expr::Binop(p, x, y) = a.as_ref()
