@@ -69,7 +69,37 @@ static int dup_into(const mac_fd *from, int g)
     }
     *t = *from;
     t->host = (int)h;
+    t->cloexec = false;
     mac_sock_hold(t);
+    return 0;
+}
+
+int mac_fd_fcntl(mac_fd *f, uint32_t cmd, uint64_t arg, uint64_t r[2])
+{
+    if (f->kq && (cmd == 0 || cmd == 67 || (cmd == 2 && !(arg & 1))) && mac_kevent_is_guarded(f))
+        return E_INVAL;
+    if (cmd == 1) {
+        r[0] = f->cloexec;
+        return 0;
+    }
+    if (cmd == 2) {
+        f->cloexec = (arg & 1) != 0;
+        r[0] = 0;
+        return 0;
+    }
+    if ((f->host < 0 && !f->kq) || (cmd != 0 && cmd != 67))
+        return E_INVAL;
+    int32_t from = (int32_t)arg;
+    if (from < 0 || from >= mac_nofile())
+        return E_INVAL;
+    int g = mac_fd_alloc(from);
+    if (g < 0)
+        return E_MFILE;
+    int err = dup_into(f, g);
+    if (err)
+        return err;
+    mac.fds[g].cloexec = cmd == 67;
+    r[0] = (uint64_t)g;
     return 0;
 }
 

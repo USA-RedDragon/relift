@@ -1,5 +1,26 @@
 /** @file sys_a_expect.h
  * @brief What sys_a_cases.h prints run natively on the Mac: runtime/tools/macos/sysa_oracle.c on an Apple M2, macOS 26.4.1 (25E253). Regenerate with that program; never edit by hand. */
+static const char sc_expect_fd_flags[] =
+    "initial 0\n"
+    "set 0\n"
+    "read 1\n"
+    "duplicates 14 15\n"
+    "duplicate flags 0 1\n"
+    "dup2 same 3\n"
+    "same flags 1\n"
+    "dup2 over 15\n"
+    "replacement flags 0\n"
+    "bad minimum -22\n"
+    "write pipe flags 0\n"
+    "dup flags 0\n"
+    "kqueue initial flags 1\n"
+    "kqueue set 0\n"
+    "kqueue set flags 1\n"
+    "kqueue duplicates 16 17\n"
+    "kqueue duplicate flags 0 1\n"
+    "kqueue clear 0\n"
+    "kqueue cleared flags 0\n"
+    "";
 static const char sc_expect_signals[] =
     "kill self 0 0\n"
     "kill bad sig -22 -22\n"
@@ -343,6 +364,7 @@ static const char sc_expect_sock[] =
     "close 0 0 0 0 0\n"
     "";
 static const char sc_expect_tcp[] =
+    "socket initial flags 0\n"
     "reuseaddr set 0 get 4\n"
     "bind null -39 short -22 tiny -22 long -63 200 -22 17 -22\n"
     "bind family 99 -47 again 0\n"
@@ -356,6 +378,7 @@ static const char sc_expect_tcp[] =
     "connect 0 again -56 listen -22\n"
     "getpeername 0 len 16 family 2 port match 1\n"
     "accept 1 len 16 sa_len 16 family 2 addr 127.0.0.1 port match 1\n"
+    "accepted flags 0 listener flags 1\n"
     "accepted local port match 1\n"
     "accept short 1 len 16 bytes 10 02 ee\n"
     "accept noname 1\n"

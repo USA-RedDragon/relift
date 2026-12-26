@@ -17,6 +17,7 @@ static inline bool mac_fd_vnode(const mac_fd *f) { return f->dtype == MAC_DTYPE_
 int mac_sys_a(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2], int *pend);
 /** @brief The lowest free guest descriptor at or above from, below the descriptor limit; -1 (EMFILE) when none. */
 int mac_fd_alloc(int from);
+int mac_fd_fcntl(mac_fd *f, uint32_t cmd, uint64_t arg, uint64_t r[2]);
 /** @brief The number of descriptors the process may have open: MIN(RLIMIT_NOFILE, kern.maxfilesperproc). */
 int mac_nofile(void);
 /** @brief The soft limit of Darwin resource res (RLIMIT_CPU 0 to RLIMIT_NOFILE 8) the process has now. */

@@ -10,7 +10,7 @@ bsd-syscalls	partial	52	Pending signals are tracked for the whole process rather
 bsd-syscalls	partial	83 86	Virtual and profiling timers use process-wide host CPU accounting sampled by the runtime, rather than XNU guest-thread accounting.
 bsd-syscalls	partial	53	Accepted and dropped: no alternate stack is kept.
 bsd-syscalls	partial	54	Only one terminal request (0x40487413) is answered; every other request gives ENOTTY.
-bsd-syscalls	partial	92 406	Only the descriptor-flag commands and F_GETPATH are answered; the rest give EINVAL.
+bsd-syscalls	partial	92 406	Descriptor flags and duplication are supported for ordinary host-backed descriptors and unguarded kqueues. Close-on-exec is guest metadata only, not applied to a guest exec. For guarded kqueues, fcntl rejects clearing close-on-exec or duplication without emitting a guard exception. F_GETPATH and preexisting stub results are unchanged.
 bsd-syscalls	partial	169 170	Answers success and zeroes the buffer: no code-signing status is reported.
 bsd-syscalls	partial	197	Copies a file's bytes in at map time: no shared mapping, no write-back, no alignment or overlap checks.
 bsd-syscalls	partial	336	Only the dyld-images set call and PROC_PIDT_SHORTBSDINFO for the process itself are answered.

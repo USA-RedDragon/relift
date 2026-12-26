@@ -805,6 +805,8 @@ static void case_tcp(void)
     int64_t rc;
     char buf[80];
     int64_t l = S(97, 2, 1, 0, 0);
+    sc_line("socket initial flags %lld", (long long)S(92, (uint64_t)l, 1, 0, 0));
+    S(92, (uint64_t)l, 2, 1, 0);
     sc_line("reuseaddr set %lld get %lld", (long long)sc_seti(l, SC_SOL, 4, 1), (long long)sc_geti(l, SC_SOL, 4));
     sc_line("bind null %lld short %lld tiny %lld long %lld 200 %lld 17 %lld", (long long)S(104, (uint64_t)l, 0, 16, 0),
             (long long)S(104, (uint64_t)l, sc_sin(0x100, 2, any), 15, 0), (long long)S(104, (uint64_t)l, sc_at(0x100), 1, 0),
@@ -840,6 +842,8 @@ static void case_tcp(void)
     sc_get(sa, 0x210, 16);
     sc_line("accept %d len %u sa_len %u family %u addr %u.%u.%u.%u port match %d", a > c, len, sa[0], sa[1], sa[4], sa[5], sa[6], sa[7],
             memcmp(sa + 2, cport, 2) == 0);
+    sc_line("accepted flags %lld listener flags %lld", (long long)S(92, (uint64_t)a, 1, 0, 0),
+            (long long)S(92, (uint64_t)l, 1, 0, 0));
     sc_port(a, got);
     sc_line("accepted local port match %d", memcmp(got, port, 2) == 0);
     int64_t c2 = S(97, 2, 1, 0, 0), c3 = S(97, 2, 1, 0, 0);
@@ -1585,7 +1589,46 @@ static void case_signals(void)
     S(83, 0, sc_at(0x800), 0, 0);
 }
 
-#define SC_CASES(X) X(signals) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths) X(kqfd)
+static void case_fd_flags(void)
+{
+    uint64_t rd = (uint64_t)S(42, 0, 0, 0, 0), wr = sc_r1;
+    sc_line("initial %lld", (long long)S(92, rd, 1, 0, 0));
+    sc_line("set %lld", (long long)S(92, rd, 2, 1, 0));
+    sc_line("read %lld", (long long)S(406, rd, 1, 0, 0));
+    int64_t d = S(92, rd, 0, 14, 0);
+    int64_t e = S(406, rd, 67, 14, 0);
+    sc_line("duplicates %lld %lld", (long long)d, (long long)e);
+    sc_line("duplicate flags %lld %lld", (long long)S(92, (uint64_t)d, 1, 0, 0),
+            (long long)S(92, (uint64_t)e, 1, 0, 0));
+    sc_line("dup2 same %lld", (long long)S(90, rd, rd, 0, 0));
+    sc_line("same flags %lld", (long long)S(92, rd, 1, 0, 0));
+    sc_line("dup2 over %lld", (long long)S(90, rd, (uint64_t)e, 0, 0));
+    sc_line("replacement flags %lld", (long long)S(92, (uint64_t)e, 1, 0, 0));
+    sc_line("bad minimum %lld", (long long)S(92, rd, 0, UINT64_MAX, 0));
+    sc_line("write pipe flags %lld", (long long)S(92, wr, 1, 0, 0));
+    int64_t dup = S(41, rd, 0, 0, 0);
+    sc_line("dup flags %lld", (long long)S(92, (uint64_t)dup, 1, 0, 0));
+    S(6, (uint64_t)dup, 0, 0, 0);
+    uint64_t q = (uint64_t)S(362, 0, 0, 0, 0);
+    sc_line("kqueue initial flags %lld", (long long)S(92, q, 1, 0, 0));
+    sc_line("kqueue set %lld", (long long)S(92, q, 2, 1, 0));
+    sc_line("kqueue set flags %lld", (long long)S(92, q, 1, 0, 0));
+    int64_t qdup = S(92, q, 0, 16, 0), qc = S(92, q, 67, 16, 0);
+    sc_line("kqueue duplicates %lld %lld", (long long)qdup, (long long)qc);
+    sc_line("kqueue duplicate flags %lld %lld", (long long)S(92, (uint64_t)qdup, 1, 0, 0),
+            (long long)S(92, (uint64_t)qc, 1, 0, 0));
+    sc_line("kqueue clear %lld", (long long)S(92, q, 2, 0, 0));
+    sc_line("kqueue cleared flags %lld", (long long)S(92, q, 1, 0, 0));
+    S(6, q, 0, 0, 0);
+    S(6, (uint64_t)qdup, 0, 0, 0);
+    S(6, (uint64_t)qc, 0, 0, 0);
+    S(6, rd, 0, 0, 0);
+    S(6, wr, 0, 0, 0);
+    S(6, (uint64_t)d, 0, 0, 0);
+    S(6, (uint64_t)e, 0, 0, 0);
+}
+
+#define SC_CASES(X) X(fd_flags) X(signals) X(fds) X(pipe) X(files) X(proc) X(cred) X(sys) X(oldfs) X(olddir) X(mem) X(xattr) X(fattr) X(sock) X(tcp) X(udp) X(unix) X(poll) X(select) X(paths) X(kqfd)
 
 static const struct {
     const char *name;

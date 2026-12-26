@@ -144,6 +144,7 @@ static int do_open(int64_t dirfd, uint64_t path_at, uint64_t flags, uint64_t mod
         }
         f->host = (int)h;
     }
+    f->cloexec = (flags & D_O_CLOEXEC) != 0;
     r[0] = (uint64_t)g;
     return 0;
 }
@@ -459,8 +460,11 @@ static int do_fcntl(uint64_t fd, uint64_t cmd, uint64_t arg, uint64_t r[2])
     if (!f)
         return D_EBADF;
     switch (cmd) {
+    case 0:
     case 1:
     case 2:
+    case 67:
+        return mac_fd_fcntl(f, (uint32_t)cmd, arg, r);
     /* coverage: macos/bsd-syscalls 48 */
     case 48:
     case 97:

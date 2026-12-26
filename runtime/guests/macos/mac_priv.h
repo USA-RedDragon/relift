@@ -72,6 +72,7 @@ struct kq;
 /** @brief A guest file descriptor: a host one, a file held in memory (the executable), or a kqueue (sys_b_kevent.c). */
 typedef struct mac_fd {
     bool used;
+    bool cloexec;
     uint8_t dtype;
     int host;
     const uint8_t *mem;
@@ -288,6 +289,7 @@ int mac_sys_b_kevent(rl_ctx *c, uint32_t nr, const uint64_t a[8], uint64_t r[2])
  * kqueue it was the last descriptor of is closed, waking its waiters with EBADF. 0, or EPERM for a kqueue guarded
  * against close. */
 int mac_kevent_close(uint64_t fd);
+bool mac_kevent_is_guarded(const mac_fd *f);
 
 /** @brief Whether guest descriptor f is a kqueue. */
 bool mac_kevent_is_kq(const mac_fd *f);

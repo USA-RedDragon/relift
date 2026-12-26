@@ -1289,6 +1289,7 @@ static int do_kqueue(uint64_t guard, uint32_t guardflags, uint64_t r[2])
     q->next = kq_list;
     kq_list = q;
     mac.fds[g].kq = q;
+    mac.fds[g].cloexec = true;
     kq_unlock();
     r[0] = (uint64_t)g;
     return 0;
@@ -1317,6 +1318,14 @@ static void destroy(kq *q)
             break;
         }
     free(q);
+}
+
+bool mac_kevent_is_guarded(const mac_fd *f)
+{
+    kq_lock();
+    bool guarded = f->kq && f->kq->guardflags;
+    kq_unlock();
+    return guarded;
 }
 
 int mac_kevent_close(uint64_t fd)
