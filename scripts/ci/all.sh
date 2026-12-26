@@ -114,7 +114,7 @@ main() {
   jobs+=(mac-tests-workspace-cpus mac-tests-workspace-switch mac-tests-workspace-core mac-tests-workspace-handhelds mac-tests-workspace-gc mac-tests-workspace-gc-emitted mac-tests-workspace-gc-wii-1 mac-tests-workspace-gc-wii-2 mac-tests-workspace-wiiu-1 mac-tests-workspace-wiiu-2 mac-tests-workspace-wiiu-3 mac-tests-workspace-rest mac-tests-workspace-x86 mac-release-aarch64-apple-darwin mac-release-x86_64-apple-darwin mac-tests-relift-1 mac-tests-relift-2)
   jobs+=(mac-tests-relift-e2e-slow mac-tests-relift-e2e-gb-1 mac-tests-relift-e2e-gb-2 mac-tests-relift-e2e-tiny mac-tests-relift-e2e-tools mac-tests-relift-e2e-rest mac-tests-relift-e2e-linux-corpus-1 mac-tests-relift-e2e-linux-corpus-2 mac-tests-relift-e2e-linux-corpus-3 mac-tests-relift-e2e-linux-corpus-4 mac-tests-relift-e2e-linux-corpus-5 mac-tests-relift-e2e-linux-corpus-6 mac-tests-relift-e2e-linux-dynamic mac-tests-relift-e2e-linux-small mac-tests-relift-e2e-mods mac-cross-ios-arm64 mac-cross-gba-ios-arm64)
   jobs+=(mac-cross-n64-ios-arm64 mac-cross-sms-ios-arm64 mac-cross-macos-x64 mac-cross-gba-macos-x64)
-  jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests)
+  jobs+=(mac-cross-n64-macos-x64 mac-cross-sms-macos-x64 mac-runtime-tests mac-runtime-switch)
 
   if [ $# -gt 0 ]; then
     picked=()
@@ -250,7 +250,7 @@ EOF
       gb-corpus-*) wf=ci.yaml:gb-corpus ;;
       windows-corpus-*) wf=ci.yaml:windows-corpus ;;
       lint | tests-x86 | tests-gb-devices | tests-gpu-xlate | tests-gpu-flipperc | tests-gpuapi | tests-relift | mesh-kat | windows-lavapipe | windows-corpus | nds-timing-sdk | ps4 | docs | gb-cdev | z80-sst | z80-zexdoc | m68k-kat | generated | workflows | appimage) wf=ci.yaml:$1 ;;
-      mac-runtime-tests) wf=runtime.yaml:c-tests ;;
+      mac-runtime-tests | mac-runtime-switch) wf=runtime.yaml:c-tests ;;
       mac-tests-workspace-*) wf=ci.yaml:macos-workspace ;;
       mac-tests-relift-[12]) wf=ci.yaml:macos-relift ;;
       mac-tests-relift-e2e-gb-[12]) wf=ci.yaml:macos-relift-e2e-gb ;;
@@ -377,6 +377,7 @@ EOF
         [ "$mac_rc" -eq 0 ] || { echo "$mac_reason"; return "$mac_rc"; }
         case $1 in
           mac-runtime-tests) on_mac "$1" runtime "scripts/ci/runtime-tests.sh" ;;
+          mac-runtime-switch) on_mac "$1" runtime "scripts/ci/runtime-tests.sh switch" ;;
           mac-tests-workspace-*) on_mac "$1" debug "scripts/ci/tests.sh workspace ${1#mac-tests-workspace-}" ;;
           mac-tests-relift-[12]) on_mac "$1" debug "scripts/ci/tests.sh relift ${1#mac-tests-relift-}" ;;
           mac-tests-relift-e2e-slow) on_mac "$1" debug "scripts/ci/tests.sh e2e-slow" ;;

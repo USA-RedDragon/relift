@@ -9,8 +9,8 @@
 
 part=${1:-all}
 case $part in
-  default | pages16 | bits36 | all) ;;
-  *) echo "usage: runtime-tests.sh [default|pages16|bits36|all]" >&2; exit 2 ;;
+  default | pages16 | bits36 | switch | all) ;;
+  *) echo "usage: runtime-tests.sh [default|pages16|bits36|switch|all]" >&2; exit 2 ;;
 esac
 want() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 
@@ -23,6 +23,14 @@ if [ "$(uname -s)" = Darwin ]; then
 fi
 
 jobs=${CI_JOBS:-2}
+if [ "$part" = switch ]; then
+  make -C runtime ${flipperc[@]+"${flipperc[@]}"} -j"$jobs" CC=clang build/host/switch_tests
+  rc=0
+  for filter in nvn_ ""; do
+    (cd runtime && build/host/switch_tests $filter) || rc=1
+  done
+  exit $rc
+fi
 # all.sh runs the parts at once: pages16 and bits36 build in folders of their own, or their makes race on
 # build/host's archives with default's.
 build=()
