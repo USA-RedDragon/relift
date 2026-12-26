@@ -42,11 +42,20 @@ the pictures the harness reads back (`RELIFT_PSP_FRAMES`) pixel for pixel.
 `pad.c` prints the pad's samples at each vertical blank while `tests/run.rs`
 holds buttons and the stick through `RELIFT_INPUT_SCRIPT`, then the ring
 buffer and latch reads. Both link `-lpspdisplay -lpspctrl` before `-lpspuser`.
+`vsync.c` prints the timing and state around the vertical blank (foreground
+latch, waits inside the blank, sceDisplayWaitVblankStartMulti, the line
+counters, the vertical sync, the blank's length, a controller peek's cost,
+the idle cancel threshold, the RTC tick) and what a vertical blank
+sub-interrupt handler sees; it links `vsync-imports.S` (the SDK's stub
+library has no sceDisplayWaitVblankStartMulti, sceDisplayIsVsync,
+sceDisplayGetVblankRest, sceDisplayAdjustAccumulatedHcount or, by name,
+sceDisplayGetBrightness) after
+`vsync.c`, and `-lpspdisplay -lpspctrl -lpsprtc` before `-lpspuser`.
 
-`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx`, `callbacks.prx`, `dispatch.prx`, `frame.prx` and `pad.prx` are built the same way with
+`kernel.prx`, `files.prx`, `timeouts.prx`, `alarms.prx`, `callbacks.prx`, `dispatch.prx`, `frame.prx`, `pad.prx` and `vsync.prx` are built the same way with
 `-fno-builtin -fno-tree-loop-distribute-patterns` added (so the compiler emits
 no calls to the firmware's `strlen` or `memset`), with `kernel.c`, `files.c`,
-`timeouts.c`, `alarms.c`, `callbacks.c`, `dispatch.c`, `frame.c` or `pad.c` for `hello.c`; `callbacks.prx` also
+`timeouts.c`, `alarms.c`, `callbacks.c`, `dispatch.c`, `frame.c`, `pad.c` or `vsync.c` for `hello.c`; `callbacks.prx` also
 links `threadman-imports.S` (the SDK's stub libraries have no mutex calls)
 after `callbacks.c`.
 
@@ -61,3 +70,4 @@ SHA-256:
 - `dispatch.prx`: `5d985851f0f3e01e91025994e075a49abe7abba8810b6d476047a5bec1d8422a`
 - `frame.prx`: `57d950968c20be5ef90e2cd5cbde24f84aba235d60689004ce7be581c0015d65`
 - `pad.prx`: `76ea96616e1673682530eb9e988120f44a3d491095f513c0c539b59428f97dce`
+- `vsync.prx`: `c40a341e410e2d51706da02f8c3283a5e1c6192c8d854dc8595443f35be250f4`

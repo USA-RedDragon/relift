@@ -17,7 +17,7 @@
  * The behaviour and the error codes are the firmware's as pspsdk's headers
  * (BSD) and the pspautotests expected outputs show them.
  */
-#include "psp_int.h"
+#include "display.h"
 
 #include <relift/finish.h>
 
@@ -218,6 +218,27 @@ static rl_psp_obj *first_alarm(rl_psp *m)
 /** @brief What leaving an alarm handler costs, from its return to the interrupted code. */
 #define ALARM_EXIT 30u
 
+uint32_t rl_psp_intr_call(rl_psp *m, uint32_t fn, uint32_t a0, uint32_t a1)
+{
+    rl_ctx *c = m->cur->rt->ctx;
+    uint32_t keep[offsetof(rl_ctx, pc) / 4];
+    memcpy(keep, c, sizeof keep);
+    m->in_intr = true;
+    c->r[4] = a0;
+    c->r[5] = a1;
+    c->r[29] = ((keep[29] - 0x200u) & ~15u);
+    c->r[31] = CB_RET;
+    c->ll_bit = 0;
+    uint64_t r = rl_allegrex_call_guest(c, m->mem, fn, CB_RET);
+    if (r != RL_OK)
+        stopped(c);
+    uint32_t v = c->r[2];
+    memcpy(c, keep, sizeof keep);
+    c->ll_bit = 0;
+    m->in_intr = false;
+    return v;
+}
+
 /**
  * @brief Runs the handlers of the alarms that are due, as the timer
  * interrupt does: on the current thread's context with its registers kept,
@@ -228,27 +249,13 @@ static void run_alarms(rl_psp *m)
 {
     if (m->in_intr || m->intr_off || !m->cur || !m->cur->rt)
         return;
-    rl_ctx *c = m->cur->rt->ctx;
     for (;;) {
         rl_psp_obj *a = first_alarm(m);
         if (!a || a->at > m->now)
             return;
         uint32_t uid = a->uid, fn = a->fn, common = a->common;
-        uint32_t keep[offsetof(rl_ctx, pc) / 4];
-        memcpy(keep, c, sizeof keep);
-        m->in_intr = true;
         m->now += ALARM_ENTRY;
-        c->r[4] = common;
-        c->r[29] = ((keep[29] - 0x200u) & ~15u);
-        c->r[31] = CB_RET;
-        c->ll_bit = 0;
-        uint64_t r = rl_allegrex_call_guest(c, m->mem, fn, CB_RET);
-        if (r != RL_OK)
-            stopped(c);
-        uint32_t again = c->r[2];
-        memcpy(c, keep, sizeof keep);
-        c->ll_bit = 0;
-        m->in_intr = false;
+        uint32_t again = rl_psp_intr_call(m, fn, common, rl_psp_arg(m->cur->rt->ctx, 1));
         m->timer_woke = true;
         m->now += ALARM_EXIT;
         rl_psp_obj *o = obj(m, uid, PSP_OBJ_ALARM);
@@ -295,6 +302,14 @@ static void reschedule(rl_psp *m)
         }
         rl_psp_thread *t = first_timeout(m);
         rl_psp_obj *a = m->intr_off ? NULL : first_alarm(m);
+        uint64_t v = m->intr_off ? UINT64_MAX : rl_psp_display_intr_at(m);
+        if (v != UINT64_MAX && (!a || v < a->at) && (!t || v <= t->deadline)) {
+            if (v > m->now)
+                m->now = v;
+            rl_psp_display_intr(m);
+            expire(m);
+            continue;
+        }
         if (a && (!t || a->at <= t->deadline)) {
             if (a->at > m->now)
                 m->now = a->at;
@@ -357,6 +372,9 @@ void rl_psp_arm(rl_psp *m)
     rl_psp_obj *a = first_alarm(m);
     if (a && a->at > m->now && a->at - m->now < us)
         us = a->at - m->now;
+    uint64_t v = rl_psp_display_intr_at(m);
+    if (v != UINT64_MAX && v > m->now && v - m->now < us)
+        us = v - m->now;
     int64_t b = (int64_t)(us * INSNS_PER_US) - (int64_t)t->insn_frac;
     t->budget_set = t->rt->ctx->time.budget = b > 0 ? b : 1;
 }
@@ -365,6 +383,7 @@ void rl_psp_enter(rl_psp *m)
 {
     rl_psp_account(m);
     run_alarms(m);
+    rl_psp_display_intr(m);
     if (m->timer_woke && !m->dispatch_off && !m->intr_off && !m->in_intr) {
         m->timer_woke = false;
         reschedule(m);
@@ -1284,6 +1303,11 @@ static int32_t lw_unlock(rl_psp *m, uint32_t wa, int32_t n)
     return mutex_unlock(m, &v, n, true);
 }
 
+/** @brief The calendar time (Unix seconds, 2011-01-01) virtual time 0 stands for. */
+#define CLOCK_EPOCH 1293840000u
+/** @brief The Unix epoch in RTC ticks (microseconds since 0001-01-01). */
+#define RTC_UNIX_EPOCH 62135596800000000ull
+
 static uint64_t rd64(rl_psp *m, uint32_t va)
 {
     return rl_psp_rd32(m, va) | (uint64_t)rl_psp_rd32(m, va + 4) << 32;
@@ -1947,6 +1971,13 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_GET_SYSTEM_TIME_LOW:
         rl_psp_tick(m, 1);
         RET(m->now);
+    case RL_PSP_HLE_RTC_GET_CURRENT_TICK:
+        rl_psp_tick(m, 1);
+        wr64(m, a0, RTC_UNIX_EPOCH + (uint64_t)CLOCK_EPOCH * 1000000u + m->now);
+        RET(0);
+    case RL_PSP_HLE_DCACHE_WRITEBACK_ALL:
+    case RL_PSP_HLE_DCACHE_WRITEBACK_INVALIDATE_ALL:
+        RET(0);
     case RL_PSP_HLE_USEC2_SYS_CLOCK:
         wr64(m, a1, a0);
         RET(0);
@@ -1971,7 +2002,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(0);
     }
     case RL_PSP_HLE_LIBC_TIME: {
-        uint32_t t = (uint32_t)(1293840000u + m->now / 1000000u);
+        uint32_t t = (uint32_t)(CLOCK_EPOCH + m->now / 1000000u);
         if (a0)
             rl_psp_wr32(m, a0, t);
         RET(t);
@@ -1980,7 +2011,7 @@ bool rl_psp_kernel_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(m->now);
     case RL_PSP_HLE_LIBC_GETTIMEOFDAY:
         if (a0) {
-            rl_psp_wr32(m, a0, (uint32_t)(1293840000u + m->now / 1000000u));
+            rl_psp_wr32(m, a0, (uint32_t)(CLOCK_EPOCH + m->now / 1000000u));
             rl_psp_wr32(m, a0 + 4, (uint32_t)(m->now % 1000000u));
         }
         RET(0);

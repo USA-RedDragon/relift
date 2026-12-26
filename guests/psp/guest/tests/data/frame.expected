@@ -11,7 +11,7 @@ wait 0x00000000
 shown after vblank 0x04000000 0x00000200 0x00000003
 foreground 0x00000001
 vblank 0x00000001
-hcount 0x00000004
+hcount 0x00000003
 vcount after 3 waits 0x00000003
 vblank 2 ms later 0x00000000
 waitvblank outside the blank 0x00000001

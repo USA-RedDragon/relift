@@ -1,0 +1,60 @@
+foreground 0x00000001
+foreground after an immediate off 0x00000001
+foreground after the next vblank 0x00000000
+vsync early in the blank 0x00000000
+lines left early in the blank 0x0000000d
+waitvblank inside the blank 0x00000001
+vsync starts after (us) 0x0000020f
+blank ends after (us) 0x00000286
+lines left outside the blank 0xffffffff
+vcount stays 0x00000000
+multi 0 0x800001fe
+multi 3 from a vblank wait 0x00000003
+multi 1 called a frame late 0x00000005
+adjust -1 0x800001fe
+adjust 1000 0x00000000
+accumulated 0x000003e8
+accumulated after the wrap 0x00000001
+waitvblankstart with dispatch suspended 0x800201a7
+peek between clock reads (us) 0x00000009
+peek 64 at start 0x00000040
+idle threshold 0x00000000
+  reset 0xffffffff
+  back 0xffffffff
+set idle threshold 129 0x800001fe
+set idle threshold 0 -1 0x00000000
+  reset 0x00000000
+  back 0xffffffff
+bad pointer 0x80000023
+rtc tick high 0x00e158bc
+rtc ticks over a vblank wait above 1000 0x00000001
+register 0x00000000
+register bad 0x80020065
+handler runs before enable 0x00000000
+enable 0x00000000
+handler runs over 3 vblanks 0x00000003
+  vcount 0x00000003
+  hcount 0x00000000
+  vblank 0x00000001
+  arg + no 0x00000102
+handler runs while a thread spins 40 ms 0x00000002
+disable 0x00000000
+handler runs disabled 0x00000000
+release 0x00000000
+getframebuf NULL top 0x80000103
+getframebuf kernel stride 0x80000023
+  stride untouched 0x00000007
+getbrightness 0x00000000
+  unk 0x00000000
+setframebuf at 0x84000000
+  result 0x00000000
+setframebuf at 0x04600000
+  result 0x00000000
+setframebuf at 0x0c000000
+  result 0x00000000
+setframebuf at 0x24000000
+  result 0x80000103
+setframebuf at 0x04800000
+  result 0x80000103
+setframebuf at 0x10000000
+  result 0x80000103

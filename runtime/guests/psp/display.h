@@ -39,6 +39,10 @@ bool rl_psp_ctrl_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc);
 void rl_psp_display_sync(rl_psp *m);
 /** @brief The virtual time (microseconds) of the next vertical blank's start. */
 uint64_t rl_psp_display_next_vblank(rl_psp *m);
+/** @brief The virtual time of the next vertical blank interrupt to run, UINT64_MAX when no sub-interrupt handler is enabled. */
+uint64_t rl_psp_display_intr_at(rl_psp *m);
+/** @brief Runs the vertical blank interrupt's enabled sub-interrupt handlers when a blank started since they last ran. */
+void rl_psp_display_intr(rl_psp *m);
 /** @brief The controller's sample at a vertical blank that started at virtual time us. */
 void rl_psp_ctrl_vblank(rl_psp *m, uint64_t us);
 

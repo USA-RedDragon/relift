@@ -5,7 +5,9 @@
  * or every sampling cycle into a ring of the last 64 samples, with the
  * latch of presses and releases since the last sceCtrlReadLatch. In digital
  * mode the stick reads centred (128, 128). A sample is 16 bytes: time stamp
- * (microseconds), buttons, stick x and y, six reserved bytes of 0.
+ * (microseconds), buttons, stick x and y, six reserved bytes of 0. The
+ * ring starts full, as the firmware's has sampled since boot, with one
+ * sample not read yet.
  */
 #include "display.h"
 
@@ -18,7 +20,11 @@ enum {
     SCE_INVALID_SIZE = 0x80000104u,
     SCE_INVALID_MODE = 0x80000107u,
     SCE_INVALID_VALUE = 0x800001FEu,
+    SCE_INVALID_POINTER = 0x80000023u,
 };
+
+/** @brief What a controller call costs on the clock. */
+#define CALL_US 1u
 
 #define RING 64u
 #define BUTTONS 12u
@@ -37,6 +43,8 @@ typedef struct ctrl {
     sample ring[RING];
     uint64_t n, read_n, next_us;
     uint32_t prev, count, make, brk, press, release;
+    /** @brief sceCtrlSetIdleCancelThreshold's values, -1 for unset. */
+    int32_t idle_reset, idle_back;
     bool resolved;
     rl_control_ref ref[BUTTONS + 2];
 } ctrl;
@@ -56,7 +64,11 @@ static ctrl *state(rl_psp *m)
         rl_stop("host memory", "no host memory for the controller");
     memset(g_ctrl, 0, sizeof *g_ctrl);
     g_ctrl->owner = m;
-    g_ctrl->prev = 0;
+    g_ctrl->idle_reset = g_ctrl->idle_back = -1;
+    for (unsigned i = 0; i < RING; i++)
+        g_ctrl->ring[i] = (sample){.lx = 128, .ly = 128};
+    g_ctrl->n = RING;
+    g_ctrl->read_n = RING - 1;
     return g_ctrl;
 }
 
@@ -181,10 +193,33 @@ static int32_t latch(rl_psp *m, ctrl *k, uint32_t va, bool reset)
         return true;                                                                                                   \
     } while (0)
 
+static int32_t get_idle(rl_psp *m, ctrl *k, uint32_t a0, uint32_t a1)
+{
+    if ((a0 && !rl_psp_ptr(m, a0, 4)) || (a1 && !rl_psp_ptr(m, a1, 4)))
+        return (int32_t)SCE_INVALID_POINTER;
+    if (a0)
+        rl_psp_wr32(m, a0, (uint32_t)k->idle_reset);
+    if (a1)
+        rl_psp_wr32(m, a1, (uint32_t)k->idle_back);
+    return 0;
+}
+
+static int32_t set_idle(ctrl *k, int32_t reset, int32_t back)
+{
+    if (reset < -1 || reset > 128 || back < -1 || back > 128)
+        return (int32_t)SCE_INVALID_VALUE;
+    k->idle_reset = reset;
+    k->idle_back = back;
+    return 0;
+}
+
 bool rl_psp_ctrl_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
 {
     *rc = 0;
     uint32_t a0 = rl_psp_arg(c, 0), a1 = rl_psp_arg(c, 1);
+    if (id < RL_PSP_HLE_CTRL_SET_SAMPLING_CYCLE || id > RL_PSP_HLE_CTRL_SET_IDLE_CANCEL_THRESHOLD)
+        return false;
+    rl_psp_tick(m, CALL_US);
     switch (id) {
     case RL_PSP_HLE_CTRL_SET_SAMPLING_CYCLE: {
         ctrl *k = state(m);
@@ -221,6 +256,10 @@ bool rl_psp_ctrl_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(latch(m, state(m), a0, false));
     case RL_PSP_HLE_CTRL_READ_LATCH:
         RET(latch(m, state(m), a0, true));
+    case RL_PSP_HLE_CTRL_GET_IDLE_CANCEL_THRESHOLD:
+        RET(get_idle(m, state(m), a0, a1));
+    case RL_PSP_HLE_CTRL_SET_IDLE_CANCEL_THRESHOLD:
+        RET(set_idle(state(m), (int32_t)a0, (int32_t)a1));
     default:
         return false;
     }

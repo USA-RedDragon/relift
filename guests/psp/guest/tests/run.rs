@@ -259,6 +259,11 @@ fn a_thread_started_while_dispatch_is_suspended_runs_at_once() {
 }
 
 #[test]
+fn the_vertical_blank_times_waits_counters_and_its_interrupt_handler() {
+    check("vsync", None, 6);
+}
+
+#[test]
 fn files_read_list_and_write_on_the_mounted_tree() {
     let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("psprun-files-tree");
     let _ = std::fs::remove_dir_all(&root);

@@ -3,13 +3,15 @@
  * @brief sceDisplay (display.h). The refresh is 60000/1001 Hz: a frame is
  * 1001000/60 microseconds of virtual time and 286 lines of 3500/60
  * microseconds each, the first 818 microseconds of a frame are the vertical
- * blank, and a thread waiting for the blank's start runs again 81
- * microseconds after it, as the pspautotests display tests measured on a
- * PSP. The vertical blanks are run when the program next calls the display
- * or the controller: each one takes the framebuffer a latched
- * sceDisplaySetFrameBuf asked for, advances the input script's frame and
- * takes a controller sample, and the last one hands the picture to the
- * window and the sink.
+ * blank (its last two lines the vertical sync), and a thread waiting for the
+ * blank's start runs again 81 microseconds after it, as the pspautotests
+ * display tests measured on a PSP. The vertical blanks are run when the
+ * program next calls the display or the controller: each one takes the
+ * framebuffer a latched sceDisplaySetFrameBuf asked for, advances the input
+ * script's frame and takes a controller sample, and the last one hands the
+ * picture to the window and the sink. The sub-interrupt handlers of the
+ * vertical blank interrupt (PSP_VBLANK_INT) run at its start, as the
+ * kernel runs alarms, before that blank's controller sample.
  */
 #include "display.h"
 
@@ -25,7 +27,19 @@ enum {
     SCE_INVALID_SIZE = 0x80000104u,
     SCE_INVALID_MODE = 0x80000107u,
     SCE_INVALID_FORMAT = 0x80000108u,
+    SCE_INVALID_VALUE = 0x800001FEu,
+    SCE_PRIV_REQUIRED = 0x80000023u,
+    PSP_ILLEGAL_INTRCODE = 0x80020065u,
 };
+
+/** @brief The vertical blank's interrupt number (pspintrman.h's PSP_VBLANK_INT). */
+#define VBLANK_INT 30u
+/** @brief Its sub-interrupt handlers. */
+#define SUBS 16u
+/** @brief The span of VRAM and its mirrors a framebuffer may start in. */
+#define VRAM_MIRRORS 0x800000u
+/** @brief The end of the RAM span a framebuffer may start in. */
+#define RAM_SPAN_END 0x10000000u
 
 /** @brief A frame in sixtieths of a microsecond. */
 #define FRAME60 1001000ull
@@ -33,8 +47,18 @@ enum {
 #define LINE60 3500ull
 /** @brief The vertical blank's length in sixtieths of a microsecond. */
 #define VBLANK60 (818ull * 60ull)
+/** @brief Where the vertical sync starts, in sixtieths of a microsecond: the last two lines of the blank. */
+#define VSYNC60 (12ull * LINE60)
 /** @brief How long after the blank's start a thread waiting for it runs again. */
 #define WAKE_US 81u
+/** @brief The backlight level sceDisplayGetBrightness reports (of 0 to 100). */
+#define BRIGHTNESS 72u
+/** @brief What a display or controller call costs on the clock. */
+#define CALL_US 1u
+/** @brief From the blank's start to its sub-interrupt handlers' first instruction. */
+#define INTR_ENTRY 29u
+/** @brief From the handlers' return to the interrupted code. */
+#define INTR_EXIT 49u
 
 typedef struct fb {
     uint32_t addr;
@@ -42,11 +66,25 @@ typedef struct fb {
     uint32_t fmt;
 } fb;
 
+typedef struct sub {
+    uint32_t fn, arg;
+    bool on;
+} sub;
+
 typedef struct disp {
     rl_psp *owner;
     fb cur, next;
     bool pending;
+    /** @brief The framebuffer the last vertical blank showed was not NULL (sceDisplayIsForeground). */
+    bool fg;
     uint64_t done;
+    /** @brief What sceDisplayAdjustAccumulatedHcount added to the line count. */
+    int64_t hbase;
+    sub subs[SUBS];
+    /** @brief The last vertical blank whose interrupt ran. */
+    uint64_t intr_done;
+    /** @brief The handlers run: the blank they run in is not synced yet. */
+    bool holding;
     struct rl_window *win;
     rl_psp_frame_fn *fn;
     void *user;
@@ -146,6 +184,8 @@ void rl_psp_display_sync(rl_psp *m)
 {
     disp *d = state(m);
     uint64_t k = t60(m) / FRAME60;
+    if (d->holding && k)
+        k--;
     if (k <= d->done)
         return;
     while (d->done < k) {
@@ -154,6 +194,7 @@ void rl_psp_display_sync(rl_psp *m)
             d->cur = d->next;
             d->pending = false;
         }
+        d->fg = d->cur.addr != 0;
         rl_ports_script_frame(d->done);
         rl_psp_ctrl_vblank(m, (d->done * FRAME60 + 59) / 60);
     }
@@ -162,15 +203,81 @@ void rl_psp_display_sync(rl_psp *m)
 
 static bool in_vblank(rl_psp *m) { return t60(m) % FRAME60 < VBLANK60; }
 
+/** @brief A pointer into the kernel segments, which a user program's out pointer may not be. */
+static bool kernel_ptr(uint32_t va) { return (va & 0x80000000u) != 0; }
+
+static uint64_t vblank_at(uint64_t k) { return (k * FRAME60 + 59) / 60; }
+
+static bool any_sub(const disp *d)
+{
+    for (unsigned i = 0; i < SUBS; i++)
+        if (d->subs[i].on && d->subs[i].fn)
+            return true;
+    return false;
+}
+
+uint64_t rl_psp_display_intr_at(rl_psp *m)
+{
+    disp *d = g_disp;
+    return d && d->owner == m && any_sub(d) ? vblank_at(d->intr_done + 1) : UINT64_MAX;
+}
+
+void rl_psp_display_intr(rl_psp *m)
+{
+    disp *d = g_disp;
+    if (!d || d->owner != m || !any_sub(d))
+        return;
+    uint64_t k = t60(m) / FRAME60;
+    if (k <= d->intr_done || m->intr_off)
+        return;
+    d->intr_done = k;
+    if (m->in_intr || !m->cur || !m->cur->rt)
+        return;
+    d->holding = true;
+    rl_psp_display_sync(m);
+    m->now += INTR_ENTRY;
+    for (unsigned i = 0; i < SUBS; i++)
+        if (d->subs[i].on && d->subs[i].fn)
+            rl_psp_intr_call(m, d->subs[i].fn, i, d->subs[i].arg);
+    d->holding = false;
+    m->now += INTR_EXIT;
+    m->timer_woke = true;
+    rl_psp_display_sync(m);
+}
+
+static int32_t sub_intr(rl_psp *m, disp *d, uint32_t id, uint32_t intno, uint32_t no, uint32_t fn, uint32_t arg)
+{
+    if (intno != VBLANK_INT || no >= SUBS)
+        return (int32_t)PSP_ILLEGAL_INTRCODE;
+    sub *s = &d->subs[no];
+    switch (id) {
+    case RL_PSP_HLE_REGISTER_SUB_INTR_HANDLER:
+        s->fn = fn;
+        s->arg = arg;
+        return 0;
+    case RL_PSP_HLE_RELEASE_SUB_INTR_HANDLER:
+        *s = (sub){0};
+        return 0;
+    case RL_PSP_HLE_ENABLE_SUB_INTR:
+        if (!any_sub(d))
+            d->intr_done = t60(m) / FRAME60;
+        s->on = true;
+        return 0;
+    default:
+        s->on = false;
+        return 0;
+    }
+}
+
 static int32_t set_frame_buf(rl_psp *m, disp *d, uint32_t addr, int32_t stride, uint32_t fmt, uint32_t sync)
 {
     if (sync > 1)
         return (int32_t)SCE_INVALID_MODE;
     if (addr) {
-        uint32_t pa = addr & RL_PSP_PHYS_MASK;
-        bool vram = pa >= RL_PSP_VRAM && pa < RL_PSP_VRAM + RL_PSP_VRAM_SIZE;
-        bool ram = pa >= RL_PSP_RAM && pa < RL_PSP_RAM + RL_PSP_RAM_SIZE;
-        if ((addr & 15u) || !(vram || ram))
+        uint32_t pa = addr & RL_PSP_PHYS_MASK, seg = addr >> 29;
+        bool vram = pa >= RL_PSP_VRAM && pa < RL_PSP_VRAM + VRAM_MIRRORS;
+        bool ram = pa >= RL_PSP_RAM && pa < RAM_SPAN_END;
+        if ((addr & 15u) || seg == 1u || seg > 5u || !(vram || ram))
             return (int32_t)SCE_INVALID_POINTER;
         if (!stride || (stride & 63))
             return (int32_t)SCE_INVALID_SIZE;
@@ -191,11 +298,31 @@ static int32_t set_frame_buf(rl_psp *m, disp *d, uint32_t addr, int32_t stride, 
     return 0;
 }
 
-static int32_t wait_vblank(rl_psp *m, rl_ctx *c, bool cb)
+static int32_t wait_vblank_k(rl_psp *m, rl_ctx *c, uint64_t k, bool cb)
 {
-    int32_t r = rl_psp_wait_until(m, c, rl_psp_display_next_vblank(m) + WAKE_US, cb);
+    int32_t r = rl_psp_wait_until(m, c, vblank_at(k) + WAKE_US, cb);
     rl_psp_display_sync(m);
+    if (m->cur)
+        m->cur->vblank_seen = k;
     return r;
+}
+
+static int32_t wait_vblank(rl_psp *m, rl_ctx *c, bool cb) { return wait_vblank_k(m, c, t60(m) / FRAME60 + 1, cb); }
+
+/** @brief Why a vertical blank wait cannot block here, 0 when it can. */
+static int32_t no_wait(rl_psp *m)
+{
+    if (m->in_intr)
+        return (int32_t)PSP_ILLEGAL_CONTEXT;
+    if (m->dispatch_off || m->intr_off)
+        return (int32_t)PSP_CAN_NOT_WAIT;
+    return 0;
+}
+
+static int32_t vblank_rest(rl_psp *m)
+{
+    uint64_t at = t60(m) % FRAME60;
+    return at < VBLANK60 ? (int32_t)((VBLANK60 - at + LINE60 - 1) / LINE60) : -1;
 }
 
 #define RET(v)                                                                                                         \
@@ -225,11 +352,23 @@ bool rl_psp_display_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_CB:
     case RL_PSP_HLE_DISPLAY_GET_CURRENT_HCOUNT:
     case RL_PSP_HLE_DISPLAY_GET_ACCUMULATED_HCOUNT:
+    case RL_PSP_HLE_DISPLAY_GET_BRIGHTNESS:
+    case RL_PSP_HLE_DISPLAY_GET_RESUME_MODE:
+    case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_MULTI:
+    case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_MULTI_CB:
+    case RL_PSP_HLE_DISPLAY_ADJUST_ACCUMULATED_HCOUNT:
+    case RL_PSP_HLE_DISPLAY_GET_VBLANK_REST:
+    case RL_PSP_HLE_DISPLAY_IS_VSYNC:
+    case RL_PSP_HLE_REGISTER_SUB_INTR_HANDLER:
+    case RL_PSP_HLE_RELEASE_SUB_INTR_HANDLER:
+    case RL_PSP_HLE_ENABLE_SUB_INTR:
+    case RL_PSP_HLE_DISABLE_SUB_INTR:
         break;
     default:
         return false;
     }
     disp *d = state(m);
+    rl_psp_tick(m, CALL_US);
     rl_psp_display_sync(m);
     switch (id) {
     case RL_PSP_HLE_DISPLAY_SET_MODE:
@@ -239,9 +378,22 @@ bool rl_psp_display_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
             RET(SCE_INVALID_SIZE);
         RET(wait_vblank(m, c, false));
     case RL_PSP_HLE_DISPLAY_GET_MODE:
+        if (kernel_ptr(a0) || kernel_ptr(a1) || kernel_ptr(a2))
+            RET(SCE_PRIV_REQUIRED);
         rl_psp_wr32(m, a0, 0);
         rl_psp_wr32(m, a1, RL_PSP_LCD_W);
         rl_psp_wr32(m, a2, RL_PSP_LCD_H);
+        RET(0);
+    case RL_PSP_HLE_DISPLAY_GET_BRIGHTNESS:
+        if (kernel_ptr(a0) || kernel_ptr(a1))
+            RET(SCE_PRIV_REQUIRED);
+        rl_psp_wr32(m, a0, BRIGHTNESS);
+        rl_psp_wr32(m, a1, 0);
+        RET(0);
+    case RL_PSP_HLE_DISPLAY_GET_RESUME_MODE:
+        if (kernel_ptr(a0))
+            RET(SCE_PRIV_REQUIRED);
+        rl_psp_wr32(m, a0, 0);
         RET(0);
     case RL_PSP_HLE_DISPLAY_GET_FRAME_PER_SEC: {
         float fps = 59.94006f;
@@ -254,6 +406,10 @@ bool rl_psp_display_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
     case RL_PSP_HLE_DISPLAY_SET_FRAME_BUF:
         RET(set_frame_buf(m, d, a0, (int32_t)a1, a2, a3));
     case RL_PSP_HLE_DISPLAY_GET_FRAME_BUF: {
+        if (!a0)
+            RET(SCE_INVALID_POINTER);
+        if (kernel_ptr(a0) || kernel_ptr(a1) || kernel_ptr(a2))
+            RET(SCE_PRIV_REQUIRED);
         const fb *f = a3 == 1 && d->pending ? &d->next : &d->cur;
         rl_psp_wr32(m, a0, f->addr);
         rl_psp_wr32(m, a1, (uint32_t)f->stride);
@@ -261,22 +417,49 @@ bool rl_psp_display_hle(rl_psp *m, rl_ctx *c, uint32_t id, int *rc)
         RET(0);
     }
     case RL_PSP_HLE_DISPLAY_IS_FOREGROUND:
-        RET(d->cur.addr != 0);
+        RET(d->fg);
     case RL_PSP_HLE_DISPLAY_GET_VCOUNT:
         RET(t60(m) / FRAME60);
     case RL_PSP_HLE_DISPLAY_IS_VBLANK:
         RET(in_vblank(m));
     case RL_PSP_HLE_DISPLAY_WAIT_VBLANK:
     case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_CB:
-        if (in_vblank(m))
-            RET(0);
+        if (in_vblank(m)) {
+            if (m->cur && !m->in_intr)
+                m->cur->vblank_seen = t60(m) / FRAME60;
+            RET(1);
+        }
+        if (no_wait(m))
+            RET(no_wait(m));
         RET(wait_vblank(m, c, id == RL_PSP_HLE_DISPLAY_WAIT_VBLANK_CB));
     case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START:
     case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_CB:
+        if (no_wait(m))
+            RET(no_wait(m));
         RET(wait_vblank(m, c, id == RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_CB));
+    case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_MULTI:
+    case RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_MULTI_CB: {
+        if ((int32_t)a0 <= 0)
+            RET(SCE_INVALID_VALUE);
+        if (no_wait(m))
+            RET(no_wait(m));
+        uint64_t k = m->cur->vblank_seen + a0, next = t60(m) / FRAME60 + 1;
+        RET(wait_vblank_k(m, c, k > next ? k : next, id == RL_PSP_HLE_DISPLAY_WAIT_VBLANK_START_MULTI_CB));
+    }
     case RL_PSP_HLE_DISPLAY_GET_CURRENT_HCOUNT:
         RET(t60(m) % FRAME60 / LINE60);
+    case RL_PSP_HLE_DISPLAY_ADJUST_ACCUMULATED_HCOUNT:
+        if ((int32_t)a0 < 0)
+            RET(SCE_INVALID_VALUE);
+        d->hbase = (int64_t)a0 - (int64_t)(t60(m) / LINE60);
+        RET(0);
+    case RL_PSP_HLE_DISPLAY_GET_VBLANK_REST:
+        RET(vblank_rest(m));
+    case RL_PSP_HLE_DISPLAY_IS_VSYNC:
+        RET(in_vblank(m) && t60(m) % FRAME60 >= VSYNC60);
+    case RL_PSP_HLE_DISPLAY_GET_ACCUMULATED_HCOUNT:
+        RET((uint64_t)((int64_t)(t60(m) / LINE60) + d->hbase) & 0x7FFFFFFFu);
     default:
-        RET(t60(m) / LINE60);
+        RET(sub_intr(m, d, id, a0, a1, a2, a3));
     }
 }

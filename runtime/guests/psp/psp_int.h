@@ -161,6 +161,8 @@ typedef struct rl_psp_thread {
     int64_t budget_set;
     /** @brief Guest instructions run that make less than a microsecond. */
     uint64_t insn_frac;
+    /** @brief The vertical blank the thread's last vertical blank wait ended at (sceDisplayWaitVblankStartMulti counts from it). */
+    uint64_t vblank_seen;
 } rl_psp_thread;
 
 /** @brief A kernel object other than a thread. */
@@ -285,5 +287,11 @@ void rl_psp_tick(rl_psp *m, uint64_t us);
  * dispatch is suspended.
  */
 int32_t rl_psp_wait_until(rl_psp *m, rl_ctx *c, uint64_t at, bool cb);
+/**
+ * @brief Calls the guest function fn(a0, a1) as an interrupt handler: on the
+ * current thread's context with its registers kept and no thread switch
+ * while it runs; returns its v0. The current thread must have a context.
+ */
+uint32_t rl_psp_intr_call(rl_psp *m, uint32_t fn, uint32_t a0, uint32_t a1);
 
 #endif
