@@ -14,6 +14,7 @@ band = "2"
 relift-gpu-nv = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
+relift-cache = { workspace = true }
 relift-proc = { workspace = true }
 relift-gpu-spvi = { workspace = true }
 

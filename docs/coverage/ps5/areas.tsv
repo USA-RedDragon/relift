@@ -7,7 +7,7 @@ area	kind	table	groups
 x86-64 opcodes (Zen 2)	cpu	x86:cpus/x86/gen/missing64.txt	-
 Kernel calls: FreeBSD and Sony syscalls	os	syscalls	*	Kernel calls
 OS libraries: libSce modules	os	libraries	*	OS libraries and frameworks
-RDNA 2 shader instructions	gpu	-	-
+RDNA 2 shader instructions	gpu	isa	rdna2.
 Graphics API: AGC	gpu	-	-
 Audio	audio	-	-
 Input	input	-	-

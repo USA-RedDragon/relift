@@ -2,18 +2,60 @@
 //! (`tests/kat/gfx1030.tsv`) that decodes, alone and followed by
 //! S_ENDPGM, either lowers or answers `Unsupported` naming the
 //! instruction; the instructions that lower are counted by encoding.
+//!
+//! The same survey keeps the PS5 coverage current: the `ps5/isa` row of
+//! `docs/coverage/marks.tsv` lists the instructions that lower (by spec id,
+//! `<encoding>:<opcode>`), and the `isa` partial row of
+//! `docs/coverage/ps5/notes.tsv` lists those of them the graphics form runs
+//! on a one-lane wave only: a lane mask result (compares, carries) or a
+//! lane read or write. `RELIFT_BLESS=1` rewrites both rows.
 
 use crate::common::{lower_with, options};
 use relift_gpu_amdgpu::lower::LowerError;
-use relift_gpu_amdgpu::{Decode, Isa};
+use relift_gpu_amdgpu::{Decode, Inst, Isa};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[test]
-fn every_instruction_lowers_or_names_itself() {
+struct Survey {
+    lowered: BTreeMap<String, BTreeSet<String>>,
+    refused: BTreeSet<String>,
+    ids: BTreeSet<String>,
+    lane_bound: BTreeSet<String>,
+}
+
+fn spec_id(inst: &Inst) -> String {
+    let enc = inst.encoding().name;
+    let base = match enc {
+        "ENC_FLAT_GLBL" => "global".to_string(),
+        "ENC_FLAT_SCRATCH" => "scratch".to_string(),
+        _ if enc.starts_with("ENC_") => enc[4..].to_lowercase(),
+        _ if enc.starts_with("MIMG_NSA") => "mimg".to_string(),
+        _ => enc.split('_').next().unwrap_or(enc).to_lowercase(),
+    };
+    format!("{base}:{:#04x}", inst.op().opcode)
+}
+
+fn lane_bound(inst: &Inst) -> bool {
+    let name = inst.name();
+    matches!(
+        name,
+        "V_READFIRSTLANE_B32" | "V_READLANE_B32" | "V_WRITELANE_B32"
+    ) || (name.starts_with("V_")
+        && inst
+            .op()
+            .operands
+            .iter()
+            .any(|o| o.output && o.format == "NUM_M64"))
+}
+
+fn survey() -> Survey {
     let path = format!("{}/tests/kat/gfx1030.tsv", env!("CARGO_MANIFEST_DIR"));
     let text = std::fs::read_to_string(path).expect("known answers");
-    let mut lowered: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut refused: BTreeSet<String> = BTreeSet::new();
+    let mut s = Survey {
+        lowered: BTreeMap::new(),
+        refused: BTreeSet::new(),
+        ids: BTreeSet::new(),
+        lane_bound: BTreeSet::new(),
+    };
     for line in text.lines().skip(1) {
         let f: Vec<&str> = line.split('\t').collect();
         let mut words: Vec<u32> = f[4]
@@ -34,27 +76,81 @@ fn every_instruction_lowers_or_names_itself() {
         words.push(0xbf81_0000);
         match lower_with(&words, &options()) {
             Ok(_) => {
-                lowered
+                s.lowered
                     .entry(inst.encoding().name.to_string())
                     .or_default()
                     .insert(name);
+                let id = spec_id(&inst);
+                if lane_bound(&inst) {
+                    s.lane_bound.insert(id.clone());
+                }
+                s.ids.insert(id);
             }
             Err(LowerError::Unsupported(why)) => {
                 assert!(why.starts_with(&name), "{name}: {why}");
-                refused.insert(name);
+                s.refused.insert(name);
             }
         }
     }
-    let names: BTreeSet<&String> = lowered.values().flatten().collect();
-    for (enc, ops) in &lowered {
+    s
+}
+
+#[test]
+fn every_instruction_lowers_or_names_itself() {
+    let s = survey();
+    let names: BTreeSet<&String> = s.lowered.values().flatten().collect();
+    for (enc, ops) in &s.lowered {
         eprintln!("lowered {enc}: {}", ops.len());
     }
     eprintln!(
         "lowered {} instructions; {} refused at least one form",
         names.len(),
-        refused.len()
+        s.refused.len()
     );
     assert_eq!(names.len(), LOWERED, "lowered instruction count");
+}
+
+const MARKS: &str = "docs/coverage/marks.tsv";
+const MARK_ROW: &str = "gpus/amdgpu/src/lower.rs\tcoverage\tps5/isa\t";
+const NOTES: &str = "docs/coverage/ps5/notes.tsv";
+const NOTE_ROW: &str = "isa\tpartial\t";
+const NOTE: &str = "the graphics form runs each invocation as lane 0 of a one-lane wave, so a lane mask result (compares, carries, V_CMPX EXEC) holds lane 0's bit only and a lane read or write sees lane 0; the known-answer form runs the whole wave exactly. Wave-exact plan: gpus/amdgpu/README.md, Lowering";
+
+fn row(path: &str, head: &str, ids: &BTreeSet<String>, tail: &str) {
+    let full = format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"));
+    let text = std::fs::read_to_string(&full).expect(path);
+    let want = format!(
+        "{head}{}{tail}",
+        ids.iter().cloned().collect::<Vec<_>>().join(" ")
+    );
+    let have = text.lines().find(|l| l.starts_with(head));
+    if have == Some(want.as_str()) {
+        return;
+    }
+    if std::env::var_os("RELIFT_BLESS").is_some() {
+        let mut lines: Vec<String> = text
+            .lines()
+            .filter(|l| !l.starts_with(head))
+            .map(str::to_string)
+            .collect();
+        lines.push(want);
+        relift_cache::write_if_changed(
+            std::path::Path::new(&full),
+            (lines.join("\n") + "\n").as_bytes(),
+        )
+        .expect(path);
+        return;
+    }
+    panic!("{path}: the row starting {head:?} is stale; rerun with RELIFT_BLESS=1");
+}
+
+#[test]
+fn the_ps5_coverage_rows_are_current() {
+    let s = survey();
+    assert!(s.lane_bound.is_subset(&s.ids));
+    assert!(s.lane_bound.contains("vop3:0x360"), "V_READLANE_B32");
+    row(MARKS, MARK_ROW, &s.ids, "");
+    row(NOTES, NOTE_ROW, &s.lane_bound, &format!("\t{NOTE}"));
 }
 
 /// The instructions (by name) of which at least one form lowers.

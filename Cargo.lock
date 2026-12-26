@@ -3624,6 +3624,7 @@ dependencies = [
 name = "relift-gpu-amdgpu"
 version = "0.0.0"
 dependencies = [
+ "relift-cache",
  "relift-gpu-nv",
  "relift-gpu-spvi",
  "relift-proc",

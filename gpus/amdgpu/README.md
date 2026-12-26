@@ -133,6 +133,24 @@ and instructions that read another lane (V_READLANE, V_WRITELANE) answer
 scalar state depends on other lanes' vector data, or on scalar
 instructions in a block only other lanes enter, gives a different result
 than the wave would; the known-answer form runs the whole wave exactly.
+The PS5 coverage table counts the lowered instructions with a lane mask
+result or a lane read or write as partial for this reason
+(`docs/coverage/ps5/notes.tsv`, kept current by `tests/lower/coverage.rs`).
+
+The plan for a wave-exact graphics form:
+
+1. At lowering time, a program with no cross-lane instruction, no scalar
+   use of a lane mask and only uniform branches keeps the one-lane form.
+2. Any other program needs 32-wide subgroups (`VK_EXT_subgroup_size_control`,
+   required size 32, full subgroups): V_READFIRSTLANE and V_READLANE become
+   subgroup broadcasts, V_WRITELANE a per-lane select, lane masks from
+   compares and carries subgroup ballots, DPP8, DPP16, DS_SWIZZLE and
+   V_PERMLANE subgroup shuffles by the pattern's lane map.
+3. A host without 32-wide subgroups runs the stage as a compute pass over
+   whole waves (the known-answer form's model) and writes the attachments
+   from it.
+4. Oracle: every program the graphics form lowers gives, per lane, the
+   results the known-answer form gives on `relift-gpu-spvi`.
 
 ### The ABI the PS5 runtime binds (graphics form)
 
