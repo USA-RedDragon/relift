@@ -33,8 +33,9 @@ model plus an overlay, `cpus/z80/sail/NAME.sail`, loaded after it. The base
 model calls hooks whose bodies are the Z80's and fold away, so the base
 templates do not change; an overlay redefines them:
 
-    val MemAddr : bits(16) -> bits(16)
-    val FetchAddr : bits(16) -> bits(16)
+    type addr = bits(16)
+    val MemAddr : bits(16) -> addr
+    val FetchAddr : bits(16) -> addr
     val NextPC : (bits(16), int) -> bits(16)
     val ImmW : (int, int) -> bits(16)
     val PushW : (bits(16), int, int) -> unit
@@ -45,7 +46,10 @@ templates do not change; an overlay redefines them:
     val ReadI : int -> bits(8)
     val WriteI : (bits(8), int) -> unit
 
-`MemAddr` gives the bus address of every data access (stack and interrupt
+`addr` is the bus address type of `MemAddr`, `FetchAddr` and the cut
+line's `MemFetch`, `MemRead` and `MemWrite`; an overlay with wider addresses
+(the eZ80's 24 bits) redefines `type addr` and those `val`s. `MemAddr` gives
+the bus address of every data access (stack and interrupt
 vector included), `FetchAddr` that of every opcode and operand byte,
 `NextPC(pc, n)` the address `n` bytes after `pc`, `ImmW(width, t)` an
 immediate (every 16-bit immediate is `ImmW(16, t)`), `PushW(v, width, t)`

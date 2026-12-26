@@ -638,6 +638,7 @@ mod tests {
 
         let ld = var_code(&var, "7e");
         assert!(ld.contains("regs::ZB"), "{ld}");
+        assert!(ld.contains("Width::new(24)") || ld.contains("Width::W24") || ld.contains("concat"), "{ld}");
         assert!(!code(&base, "7e").contains("regs::ZB"));
         assert!(var_code(&var, "c5").contains("regs::ZB"));
         assert_eq!(code(&base, "3c"), var_code(&var, "3c"));

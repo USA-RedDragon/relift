@@ -1,5 +1,17 @@
 register ZB : bits(8)
 
+type addr = bits(24)
+
+val MemFetch : (addr, int) -> bits(8)
+
+val MemRead : (addr, int) -> bits(8)
+
+val MemWrite : (addr, bits(8), int) -> unit
+
+val MemAddr : bits(16) -> addr
+
+val FetchAddr : bits(16) -> addr
+
 val execute_FIXTURE_NOP : unit -> unit
 
 function execute_FIXTURE_NOP () = Done(5)
@@ -16,6 +28,6 @@ function clause __DecodeZ80_DD (0x09) = execute_FIXTURE_NOP()
 
 end __DecodeZ80_DD
 
-function MemAddr (a) = xor_vec(a, 0x00 @ ZB)
+function MemAddr (a) = ZB @ a
 
-function FetchAddr (pc) = pc
+function FetchAddr (pc) = ZeroExtend(pc, 24)

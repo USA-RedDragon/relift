@@ -78,11 +78,16 @@ register XYAddr : bits(16)
 
 enum BranchType = {BranchType_JMP, BranchType_CALL, BranchType_RET}
 
-val MemFetch : (bits(16), int) -> bits(8)
+/** A bus address: 16 bits on the Z80; an overlay redefines it (24 bits on
+    the eZ80) along with MemAddr and FetchAddr. */
 
-val MemRead : (bits(16), int) -> bits(8)
+type addr = bits(16)
 
-val MemWrite : (bits(16), bits(8), int) -> unit
+val MemFetch : (addr, int) -> bits(8)
+
+val MemRead : (addr, int) -> bits(8)
+
+val MemWrite : (addr, bits(8), int) -> unit
 
 val PortRead : (bits(16), int) -> bits(8)
 
@@ -113,11 +118,11 @@ function Bit (b) = if b then 0b1 else 0b0
    MemAddr is the bus address of a data access, FetchAddr of an opcode or
    operand byte, NextPC the address n bytes after pc. */
 
-val MemAddr : bits(16) -> bits(16)
+val MemAddr : bits(16) -> addr
 
 function MemAddr (a) = ZeroExtend(a, 16)
 
-val FetchAddr : bits(16) -> bits(16)
+val FetchAddr : bits(16) -> addr
 
 function FetchAddr (pc) = MemAddr(pc)
 
