@@ -1,6 +1,6 @@
 [package]
 name = "relift-macppc-tools"
-description = "`relift-macppcrom`: `info` prints a PEF container, `cfrg` resource, Old World ROM or New World `Mac OS ROM` file as text or JSON"
+description = "`relift-macppcrom`: `info` prints a PEF container, `cfrg` resource, Old World ROM or New World `Mac OS ROM` file as text or JSON; `hfsplus info`, `ls` and `cat` read an HFS+ or HFSX volume"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

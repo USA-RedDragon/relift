@@ -1,6 +1,6 @@
 [package]
 name = "relift-macppc-formats"
-description = "PowerPC Macintosh file formats: PEF containers (sections, pattern-initialized data, loader imports, relocations run to fixups, hashed exports), the 'cfrg' code fragment resource, data-fork containers, Old World ROM identification and the New World 'Mac OS ROM' boot script and parcels; reads bytes only"
+description = "PowerPC Macintosh file formats: PEF containers (sections, pattern-initialized data, loader imports, relocations run to fixups, hashed exports), the 'cfrg' code fragment resource, data-fork containers, Old World ROM identification, the New World 'Mac OS ROM' boot script and parcels, and HFS+ and HFSX volumes (catalog, extents overflow, forks, hard links, HFS wrapper); reads bytes only"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

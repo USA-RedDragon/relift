@@ -2,6 +2,8 @@
 //! builder writes the layout the readers expect from public format facts
 //! and fills code and data with plain counting patterns.
 
+pub mod hfsplus;
+
 use crate::oldworld;
 use crate::pef::hash::{hash_index, hash_word};
 

@@ -151,3 +151,84 @@ fn an_unknown_file_fails_with_one_line() {
     assert!(e.contains("unsupported"), "{e}");
     assert_eq!(e.lines().count(), 1);
 }
+
+fn hfs_image() -> Vec<u8> {
+    use relift_macppc_formats::synth::hfsplus::{Image, Item, pattern};
+    let mut img = Image::new("Tool Volume");
+    img.journal = true;
+    img.root = vec![
+        Item::file("Hello", b"hello\n"),
+        Item::folder(
+            "Apps",
+            vec![Item::forks("Tool", pattern(900, 2), b"RSRC".to_vec(), 1)],
+        ),
+        Item::link("alias", 200),
+    ];
+    img.inodes = vec![(200, b"linked\n".to_vec())];
+    img.bytes()
+}
+
+#[test]
+fn hfsplus_info_json() {
+    let d = dir("macppcrom-hfs-info");
+    let f = put(&d, "vol.img", &hfs_image());
+    let v = json(&tool(&d, &["hfsplus", "info", "--json", path(&f)]));
+    assert_eq!(v["kind"], "hfsplus");
+    assert_eq!(v["name"], "Tool Volume");
+    assert_eq!(v["name_order"], "case-folding");
+    assert_eq!(v["journal"]["replayed"], false);
+    assert_eq!(v["journal"]["header"]["empty"], true);
+    assert_eq!(v["catalog"]["node_size"], 512);
+    assert!(v["hard_links_folder"].is_u64());
+    let text = tool(&d, &["hfsplus", "info", path(&f)]);
+    assert!(text.status.success());
+    let s = String::from_utf8_lossy(&text.stdout);
+    assert!(s.contains("journal:"), "{s}");
+    assert!(s.contains("not replayed"), "{s}");
+}
+
+#[test]
+fn hfsplus_ls_and_cat() {
+    let d = dir("macppcrom-hfs-ls");
+    let f = put(&d, "vol.img", &hfs_image());
+    let v = json(&tool(&d, &["hfsplus", "ls", "/", "--json", path(&f)]));
+    let names: Vec<&str> = v["entries"]
+        .as_array()
+        .expect("entries")
+        .iter()
+        .map(|e| e["name"].as_str().expect("name"))
+        .collect();
+    assert_eq!(names, ["alias", "Apps", "Hello"]);
+    assert_eq!(v["entries"][0]["kind"], "link");
+    assert_eq!(v["entries"][0]["data_size"], 7);
+    let v = json(&tool(
+        &d,
+        &["hfsplus", "ls", "/apps/tool", "--json", path(&f)],
+    ));
+    assert_eq!(v["entries"][0]["data_size"], 900);
+    assert_eq!(v["entries"][0]["rsrc_size"], 4);
+    let out = tool(&d, &["hfsplus", "cat", "/Hello", path(&f)]);
+    assert!(out.status.success());
+    assert_eq!(out.stdout, b"hello\n");
+    let out = tool(&d, &["hfsplus", "cat", "/alias", path(&f)]);
+    assert_eq!(out.stdout, b"linked\n");
+    let out = tool(&d, &["hfsplus", "cat", "--rsrc", "/Apps/Tool", path(&f)]);
+    assert_eq!(out.stdout, b"RSRC");
+    let out = tool(&d, &["hfsplus", "cat", "/Apps/Tool", path(&f)]);
+    assert_eq!(out.stdout.len(), 900);
+}
+
+#[test]
+fn hfsplus_errors_are_one_line() {
+    let d = dir("macppcrom-hfs-err");
+    let f = put(&d, "vol.img", &hfs_image());
+    let out = tool(&d, &["hfsplus", "cat", "/missing", path(&f)]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("not found"), "{err}");
+    assert_eq!(err.trim_end().lines().count(), 1);
+    let g = put(&d, "zero.img", &[0u8; 4096]);
+    let out = tool(&d, &["hfsplus", "info", path(&g)]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unsupported"));
+}

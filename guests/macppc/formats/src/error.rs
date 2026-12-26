@@ -14,6 +14,8 @@ pub enum Error {
     Malformed(String),
     /// The input is not a layout this crate knows; the reason is attached.
     Unsupported(String),
+    /// A name looked up in the input is not there.
+    NotFound(String),
 }
 
 /// The result type of the readers.
@@ -26,6 +28,7 @@ impl fmt::Display for Error {
             Error::Truncated(what) => write!(f, "malformed: truncated {what}"),
             Error::Malformed(why) => write!(f, "malformed: {why}"),
             Error::Unsupported(why) => write!(f, "unsupported: {why}"),
+            Error::NotFound(what) => write!(f, "not found: {what}"),
         }
     }
 }

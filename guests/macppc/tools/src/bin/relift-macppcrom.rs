@@ -1,6 +1,6 @@
 //! `relift-macppcrom`: print the layout of a PowerPC Macintosh file: a PEF
 //! container, a `cfrg` resource, an Old World ROM image or a New World
-//! `Mac OS ROM` file.
+//! `Mac OS ROM` file; list and read HFS+ and HFSX volumes.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,6 +8,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use relift_macppc_formats::cfrg::Cfrg;
+use relift_macppc_formats::hfsplus::fork::ForkType;
+use relift_macppc_formats::hfsplus::{self, Entry, Item, Volume};
 use relift_macppc_formats::newworld::{BootInfo, Parcels, PayloadKind};
 use relift_macppc_formats::oldworld::OldWorldRom;
 use relift_macppc_formats::pef::loader::Loader;
@@ -40,6 +42,45 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Read an HFS+ or HFSX volume (bare, in a partition, or in an HFS
+    /// wrapper).
+    Hfsplus {
+        #[command(subcommand)]
+        command: HfsCommand,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum HfsCommand {
+    /// Print the volume header, the special files' B-trees, the journal and
+    /// the attributes.
+    Info {
+        /// The image, or - for stdin.
+        image: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List a folder, or describe a file.
+    Ls {
+        /// The path in the volume: `/`-separated, `:` for a `/` in a name.
+        path: String,
+        /// The image, or - for stdin.
+        image: PathBuf,
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write a file's data fork, or its resource fork, to stdout.
+    Cat {
+        /// The path in the volume.
+        path: String,
+        /// The image, or - for stdin.
+        image: PathBuf,
+        /// Write the resource fork.
+        #[arg(long)]
+        rsrc: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -49,7 +90,224 @@ fn main() -> ExitCode {
             let v = describe(&bytes, cfrg).map_err(|e| format!("{}: {e}", file.display()))?;
             if json { print_json(&v) } else { print_text(&v) }
         }
+        Command::Hfsplus { command } => hfs(command),
     })
+}
+
+fn hfs(command: HfsCommand) -> Result<(), BoxError> {
+    let image = match &command {
+        HfsCommand::Info { image, .. }
+        | HfsCommand::Ls { image, .. }
+        | HfsCommand::Cat { image, .. } => image.clone(),
+    };
+    let bytes = input(&image)?;
+    let at = |e: Error| format!("{}: {e}", image.display());
+    let v = Volume::open(&bytes).map_err(at)?;
+    match command {
+        HfsCommand::Info { json, .. } => {
+            let j = hfs_info(&v).map_err(at)?;
+            if json {
+                print_json(&j)
+            } else {
+                print_hfs_info(&j)
+            }
+        }
+        HfsCommand::Ls { path, json, .. } => {
+            let e = v.resolve(&path).map_err(at)?;
+            let items = match &e.item {
+                Item::Folder(f) => v.list(f.folder_id).map_err(at)?,
+                Item::File { .. } => vec![e.clone()],
+            };
+            let rows: Vec<Value> = items.iter().map(entry_json).collect();
+            if json {
+                print_json(&json!({ "path": path, "entries": rows }))
+            } else {
+                let mut out = std::io::stdout().lock();
+                for r in &rows {
+                    writeln!(
+                        out,
+                        "{:<6} {:>10} {:>10} {}",
+                        r["kind"].as_str().unwrap_or(""),
+                        r["data_size"],
+                        r["rsrc_size"],
+                        r["name"].as_str().unwrap_or("")
+                    )?;
+                }
+                Ok(())
+            }
+        }
+        HfsCommand::Cat { path, rsrc, .. } => {
+            let e = v.resolve(&path).map_err(at)?;
+            let fork = if rsrc {
+                ForkType::Resource
+            } else {
+                ForkType::Data
+            };
+            let data = v.read(&e, fork).map_err(at)?;
+            let mut out = std::io::stdout().lock();
+            out.write_all(&data)?;
+            out.flush()?;
+            Ok(())
+        }
+    }
+}
+
+fn entry_json(e: &Entry) -> Value {
+    let mut j = json!({
+        "name": hfsplus::path_component(&e.name),
+        "id": e.id(),
+        "parent_id": e.parent_id,
+    });
+    match &e.item {
+        Item::Folder(f) => {
+            j["kind"] = json!("folder");
+            j["valence"] = json!(f.valence);
+            j["data_size"] = json!(0);
+            j["rsrc_size"] = json!(0);
+        }
+        Item::File { file, target } => {
+            let c = target.as_deref().unwrap_or(file);
+            j["kind"] = json!(if file.link_reference().is_some() {
+                "link"
+            } else {
+                "file"
+            });
+            j["type"] = json!(String::from_utf8_lossy(&c.file_type));
+            j["creator"] = json!(String::from_utf8_lossy(&c.creator));
+            j["data_size"] = json!(c.data_fork.logical_size);
+            j["rsrc_size"] = json!(c.resource_fork.logical_size);
+            j["mode"] = json!(format!("{:o}", c.bsd.file_mode));
+            if let Some(r) = file.link_reference() {
+                j["link_reference"] = json!(r);
+                j["link_target"] = json!(target.as_ref().map(|t| t.file_id));
+            }
+        }
+    }
+    j
+}
+
+fn fork_json(f: &hfsplus::fork::ForkData) -> Value {
+    json!({
+        "logical_size": f.logical_size,
+        "total_blocks": f.total_blocks,
+        "extents": f.extents.len(),
+    })
+}
+
+fn tree_json(t: &hfsplus::btree::BTree) -> Value {
+    let h = &t.header;
+    json!({
+        "depth": h.tree_depth,
+        "root": h.root_node,
+        "leaf_records": h.leaf_records,
+        "node_size": h.node_size,
+        "total_nodes": h.total_nodes,
+        "free_nodes": h.free_nodes,
+        "max_key_length": h.max_key_length,
+        "key_compare_type": format!("{:#04x}", h.key_compare_type),
+        "attributes": hex(h.attributes),
+    })
+}
+
+fn hfs_info(v: &Volume<'_>) -> Result<Value, Error> {
+    let h = &v.header;
+    let journal = v.journal()?.map(|j| {
+        json!({
+            "info_block": j.info_block,
+            "flags": hex(j.flags),
+            "offset": j.offset,
+            "size": j.size,
+            "header": j.header.map(|jh| json!({
+                "big_endian": jh.big_endian,
+                "start": jh.start,
+                "end": jh.end,
+                "size": jh.size,
+                "empty": jh.is_empty(),
+            })),
+            "replayed": false,
+        })
+    });
+    let attrs = v
+        .attributes()?
+        .iter()
+        .map(|a| json!({ "file_id": a.file_id, "name": a.name, "kind": a.kind.name() }))
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "kind": h.flavor.name(),
+        "bytes": v.bytes().len(),
+        "wrapper": v.wrapper.map(|w| json!({ "offset": w.offset, "bytes": w.len, "block_size": w.block_size })),
+        "name": v.volume_name()?,
+        "version": h.version,
+        "attributes": h.attribute_names(),
+        "last_mounted_version": String::from_utf8_lossy(&h.last_mounted_version),
+        "block_size": h.block_size,
+        "total_blocks": h.total_blocks,
+        "free_blocks": h.free_blocks,
+        "file_count": h.file_count,
+        "folder_count": h.folder_count,
+        "next_catalog_id": h.next_catalog_id,
+        "name_order": v.order.name(),
+        "allocation_file": fork_json(&h.allocation_file),
+        "extents_file": fork_json(&h.extents_file),
+        "catalog_file": fork_json(&h.catalog_file),
+        "attributes_file": fork_json(&h.attributes_file),
+        "startup_file": fork_json(&h.startup_file),
+        "catalog": tree_json(v.catalog_tree()),
+        "extents": tree_json(v.extents_tree()),
+        "journal": journal,
+        "hard_links_folder": v.metadata_folder_id()?,
+        "attribute_records": attrs,
+    }))
+}
+
+fn print_hfs_info(v: &Value) -> Result<(), BoxError> {
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "kind: {} \"{}\" ({} bytes)",
+        v["kind"].as_str().unwrap_or(""),
+        v["name"].as_str().unwrap_or(""),
+        v["bytes"]
+    )?;
+    if let Some(w) = v["wrapper"].as_object() {
+        writeln!(out, "in an HFS wrapper at byte {}", w["offset"])?;
+    }
+    writeln!(
+        out,
+        "blocks: {} of {} bytes, {} free; {} files, {} folders; names {}",
+        v["total_blocks"],
+        v["block_size"],
+        v["free_blocks"],
+        v["file_count"],
+        v["folder_count"],
+        v["name_order"].as_str().unwrap_or("")
+    )?;
+    let attrs: Vec<&str> = v["attributes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    writeln!(out, "attributes: {}", attrs.join(", "))?;
+    for t in ["catalog", "extents"] {
+        let b = &v[t];
+        writeln!(
+            out,
+            "{t} B-tree: depth {}, {} leaf records, {} nodes of {}",
+            b["depth"], b["leaf_records"], b["total_nodes"], b["node_size"]
+        )?;
+    }
+    match v["journal"].as_object() {
+        Some(j) => writeln!(
+            out,
+            "journal: {} bytes at {} (detected only, not replayed)",
+            j["size"], j["offset"]
+        )?,
+        None => writeln!(out, "journal: none")?,
+    }
+    let n = v["attribute_records"].as_array().map_or(0, Vec::len);
+    writeln!(out, "attribute records: {n}")?;
+    Ok(())
 }
 
 fn hex(v: u32) -> String {

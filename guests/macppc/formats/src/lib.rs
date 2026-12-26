@@ -10,6 +10,9 @@
 //! - [`newworld`]: the New World `Mac OS ROM` bootinfo file: its
 //!   `<CHRP-BOOT>` script, constants, and `prcl` parcel chain, with
 //!   [`lzss`] for its compressed parcels.
+//! - [`hfsplus`]: HFS+ and HFSX volumes, bare or in an HFS wrapper: the
+//!   volume header, B-trees, the catalog, forks with the extents overflow
+//!   file, hard links, the attributes file listed and the journal detected.
 //!
 //! ROM files and system software are the user's own and are never shipped.
 //! relift only identifies them here. Every test builds its input with
@@ -19,6 +22,7 @@ pub(crate) mod be;
 pub mod cfrg;
 pub mod datafork;
 pub mod error;
+pub mod hfsplus;
 pub mod lzss;
 pub mod newworld;
 pub mod oldworld;

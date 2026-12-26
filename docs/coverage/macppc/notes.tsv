@@ -3,3 +3,4 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 formats	partial	rom.oldworld.configinfo	ConfigInfo is located and its first fields read; the page map, BAT and segment tables after them are not decoded yet
+formats	partial	hfsplus.journal	The journal info block and journal header are read to report a journal and whether it is empty; transactions are never replayed, so a dirty journaled volume is read as its main structures stand

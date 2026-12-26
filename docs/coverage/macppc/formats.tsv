@@ -1,6 +1,6 @@
 # title: PowerPC Macintosh program and ROM file formats
-# source: Apple, Mac OS Runtime Architectures for System 7 Through Mac OS 9 (1997), chapters 1 and 8, https://developer.apple.com/library/archive/documentation/mac/pdf/MacOS_RT_Architectures.pdf; Elliot Nunn, tbxi (MIT), https://github.com/elliotnunn/tbxi, master retrieved 2026-12-25 (facts only); Ghidra PEF loader (Apache-2.0), retrieved 2026-12-25 (facts only)
-# scope: The PEF container, its loader section and relocations, the cfrg resource, and identification of the user's own ROM files. Resource forks, HFS and the other 68k Mac containers belong to relift-mac68k-formats; HFS+ is a later stage. ROM contents are never shipped, patched or run.
+# source: Apple, Mac OS Runtime Architectures for System 7 Through Mac OS 9 (1997), chapters 1 and 8, https://developer.apple.com/library/archive/documentation/mac/pdf/MacOS_RT_Architectures.pdf; Elliot Nunn, tbxi (MIT), https://github.com/elliotnunn/tbxi, master retrieved 2026-12-25 (facts only); Ghidra PEF loader (Apache-2.0), retrieved 2026-12-25 (facts only); Apple, Technical Note TN1150 HFS Plus Volume Format, https://developer.apple.com/library/archive/technotes/tn/tn1150.html, retrieved 2026-12-26, with its FastUnicodeCompare.c downloadable for the case-folding table
+# scope: The PEF container, its loader section and relocations, the cfrg resource, and identification of the user's own ROM files. Resource forks, HFS and the other 68k Mac containers belong to relift-mac68k-formats; HFS+ and HFSX volumes are read here, with only the HFS wrapper fields that locate an embedded HFS+ volume. ROM contents are never shipped, patched or run.
 id	name	group
 pef.header	PEF container header: Joy!peff tags, architecture pwpc or m68k, format version 1, versions, section counts	PEF container
 pef.sections	28-byte section headers, section kinds 0 to 8, share kinds, alignment, the section name table	PEF container
@@ -19,3 +19,11 @@ rom.oldworld.configinfo	Old World ROM ConfigInfo: located by its own checksums; 
 rom.newworld.script	New World Mac OS ROM: the CHRP-BOOT script, its COMPATIBLE, DESCRIPTION, BOOT-SCRIPT and OS-BADGE-ICONS sections and constants	ROM files
 rom.newworld.parcels	New World Mac OS ROM: the prcl parcel chain, its nodes and children, CRC-32 checksums	ROM files
 rom.newworld.lzss	New World Mac OS ROM: LZSS-compressed parcels and payloads	ROM files
+hfsplus.header	HFS+ volume header at byte 1024: signature H+ version 4, attributes, blockSize, totalBlocks, counts, the five special-file fork data records	HFS+ volumes
+hfsplus.wrapper	HFS wrapper: an HFS master directory block (BD) whose drEmbedSigWord and drEmbedExtent locate an embedded HFS+ volume	HFS+ volumes
+hfsplus.btree	B-trees: header node and header record, node descriptors, record offset tables, index and leaf records, descent to a key, the leaf chain	HFS+ volumes
+hfsplus.catalog	Catalog: keys, folder, file, folder thread and file thread records, UTF-16 names, listing, path lookup, data and resource forks	HFS+ volumes
+hfsplus.extents	Fork data extents and the extents overflow file for forks with more than eight extents	HFS+ volumes
+hfsplus.hardlinks	Hard links: hlnk/hfs+ link files resolved to iNode files in the metadata directory	HFS+ volumes
+hfsplus.hfsx	HFSX (HX version 5) and name order: FastUnicodeCompare case folding with ignorable characters, keyCompareType 0xCF or binary 0xBC	HFS+ volumes
+hfsplus.journal	Journal: the journal info block, the journal header and replay of its transactions	HFS+ volumes
