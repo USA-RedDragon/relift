@@ -252,48 +252,81 @@ pub fn lift(p: &Program) -> Lifted {
 /// Discovers and emits `p` as C, its memory accesses x86-TSO ordered when
 /// `ordered`.
 pub fn lift_ordered(p: &Program, ordered: bool) -> Lifted {
-    let fe = frontend(p, ordered);
     let found = discover_ordered(p, ordered);
-    let outlines: Vec<&relift_analyze::Outline> = found.layout.functions.values().collect();
-    let lifted = relift_analyze::lift_all(&fe, &found.module, &outlines);
-    let funcs: Vec<relift_emit::Function<'_>> = lifted
-        .iter()
-        .map(|f| {
-            let mut ef = relift_emit::Function {
-                entry: f.entry,
-                name: host_name(f.entry),
-                guest_name: f.name.clone(),
-                span: 0,
-                insts: f
-                    .insts
-                    .iter()
-                    .map(|(&pc, i)| {
-                        let e = match i {
-                            Insn::Lifted(b) => relift_emit::Insn::Lifted {
-                                block: b,
-                                raw: raw_of(&found.module, pc),
-                            },
-                            Insn::Failed(e) => relift_emit::Insn::Failed(e),
-                        };
-                        (pc, e)
-                    })
-                    .collect(),
-                tables: f.tables.clone(),
-                pads: f.pads.clone(),
-                guesses: BTreeMap::new(),
-                entries: BTreeMap::new(),
-            };
-            ef.span = Head::of(&ef).span;
-            ef
-        })
-        .collect();
-    let opts = Options {
-        unit_name: "orbis".into(),
-        unit_symbol: "rl_unit_orbis".into(),
-        module_base: p.base,
-        ..Options::default()
-    };
-    let output = relift_emit::emit(&fe, &funcs, &[], &opts);
-    drop(funcs);
+    let mut files = Vec::new();
+    let undefined = found.emit_c(p, ordered, None, &mut |f| files.push(f));
+    let output = Output { files, undefined };
     Lifted { found, output }
+}
+
+impl Discovered {
+    /// Emits the outlines a group at a time, handing completed files to `sink`.
+    /// `p` and `ordered` must match discovery. Returns the number of emitted
+    /// undefined-instruction stops.
+    pub fn emit_c(
+        &self,
+        p: &Program,
+        ordered: bool,
+        store: Option<&dyn relift_emit::Store>,
+        sink: &mut dyn FnMut(relift_emit::File),
+    ) -> usize {
+        let fe = frontend(p, ordered);
+        let outlines: Vec<_> = self.layout.functions.values().collect();
+        let heads: Vec<_> = outlines
+            .iter()
+            .map(|o| Head {
+                entry: o.entry,
+                name: host_name(o.entry),
+                guest_name: o.name.clone(),
+                span: 0,
+                pads: o.pads.clone(),
+            })
+            .collect();
+        let lend = |ks: &[usize], each: &mut dyn FnMut(usize, &relift_emit::Function<'_>)| {
+            let group: Vec<_> = ks.iter().map(|&k| outlines[k]).collect();
+            let mut next = ks.iter();
+            relift_analyze::lift_each(&fe, &self.module, &group, &mut |_, f| {
+                let k = *next.next().expect("one index per outline");
+                each(
+                    k,
+                    &relift_emit::Function {
+                        entry: f.entry,
+                        name: heads[k].name.clone(),
+                        guest_name: f.name.clone(),
+                        span: heads[k].span,
+                        insts: f
+                            .insts
+                            .iter()
+                            .map(|(&pc, i)| {
+                                let e = match i {
+                                    Insn::Lifted(b) => relift_emit::Insn::Lifted {
+                                        block: b,
+                                        raw: raw_of(&self.module, pc),
+                                    },
+                                    Insn::Failed(e) => relift_emit::Insn::Failed(e),
+                                };
+                                (pc, e)
+                            })
+                            .collect(),
+                        tables: f.tables.clone(),
+                        pads: f.pads.clone(),
+                        guesses: BTreeMap::new(),
+                        entries: BTreeMap::new(),
+                    },
+                );
+            });
+        };
+        let opts = Options {
+            unit_name: "orbis".into(),
+            unit_symbol: "rl_unit_orbis".into(),
+            module_base: p.base,
+            ..Options::default()
+        };
+        let from = relift_emit::Stream {
+            heads: &heads,
+            lend: &lend,
+            store,
+        };
+        relift_emit::emit_reusing(&fe, &from, &[], &opts, &mut |_, _| {}, sink)
+    }
 }

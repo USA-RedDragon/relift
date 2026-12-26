@@ -162,9 +162,10 @@ fn build(
     std::fs::create_dir_all(&unit)?;
     ui.title(&format!("relift build: {name} ({title})"));
     let row = ui.row("lift");
-    let lifted = relift_orbis::lift_ordered(&program, tk.weakly_ordered());
+    let ordered = tk.weakly_ordered();
+    let found = relift_orbis::discover_ordered(&program, ordered);
     let mut notes = String::new();
-    for failure in &lifted.found.unlifted {
+    for failure in &found.unlifted {
         writeln!(
             notes,
             "{:#x}  {:016x}  {}",
@@ -175,27 +176,28 @@ fn build(
     ui.done(
         row,
         Line::new().text(format!(
-            "{}, {} instructions, {} not lifted",
-            noun(lifted.found.layout.functions.len() as u64, "function"),
-            lifted.found.instructions,
-            lifted.found.unlifted.len()
+            "{}, {} instructions, {} not lifted, {} unresolved transfers",
+            noun(found.layout.functions.len() as u64, "function"),
+            found.instructions,
+            found.unlifted.len(),
+            found.unresolved.len()
         )),
     );
+    let row = ui.row("emit");
     let mut files = Vec::new();
-    for f in lifted.output.files {
-        let path = unit.join(&f.name);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
+    let mut wrote = Ok(());
+    found.emit_c(&program, ordered, None, &mut |f: relift_emit::File| {
+        if wrote.is_ok() {
+            let path = unit.join(&f.name);
+            wrote = write_if_changed(&path, f.text.as_bytes()).map(drop);
+            if f.name.ends_with(".c") {
+                files.push(path);
+            }
         }
-        write_if_changed(&path, f.text.as_bytes())?;
-        if f.name.ends_with(".c") {
-            files.push(path);
-        }
-    }
-    write_if_changed(
-        &unit.join(relift_emit::PRELUDE_NAME),
-        relift_emit::PRELUDE.as_bytes(),
-    )?;
+    });
+    wrote?;
+    ui.done(row, Line::new().text(noun(files.len() as u64, "C file")));
+    drop(found);
     let segs = segments(&program)?;
     let mut data = String::new();
     for (i, s) in segs.iter().enumerate().filter(|(_, s)| !s.bytes.is_empty()) {

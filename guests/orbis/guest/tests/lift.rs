@@ -154,6 +154,29 @@ fn lifting_emits_c() {
     assert!(!l.output.files.is_empty());
 }
 
+#[test]
+fn prelude_shards_and_unit_are_streamed_in_order() {
+    for ps5 in [false, true] {
+        let p = Program::parse(&synth::build(&Spec {
+            ps5_tags: ps5,
+            ..spec()
+        }))
+        .unwrap();
+        let d = discover(&p);
+        let mut names = Vec::new();
+        let mut functions = Vec::new();
+        let undefined = d.emit_c(&p, false, None, &mut |f| {
+            assert!(!f.text.is_empty());
+            names.push(f.name);
+            functions.extend(f.fns.into_iter().map(|(pc, _)| pc));
+        });
+        assert_eq!(names.first().unwrap(), relift_emit::PRELUDE_NAME);
+        assert_eq!(names.last().unwrap(), "unit.c");
+        assert_eq!(functions, [at(0), at(0x10), at(0x20), at(0x30)]);
+        assert_eq!(undefined, usize::from(!ps5));
+    }
+}
+
 fn c_of(l: &relift_orbis::Lifted) -> String {
     l.output.files.iter().map(|f| f.text.as_str()).collect()
 }
