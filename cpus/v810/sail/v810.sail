@@ -8,9 +8,33 @@ The semantics follow the NEC V810 Family 32-bit Microprocessor
 Architecture user's manual, and MAME's V810 core (src/devices/cpu/v810,
 BSD-3-Clause, copyright Tomasz Slanina and Angelo Salese; see
 cpus/v810/NOTICE-mame), from which the flag rules, the floating-point
-exception order and the clock counts are ported. The clocks are MAME's
-counts without bus timing: an instruction fetch is free, a load 5, a store
-4, and a bit-string instruction 2 per word access plus a fixed part.
+exception order are ported. The clock counts are NEC's: the V810 Family
+architecture user's manual (U10082EJ1V0UM00), table 5-11, which gives the
+minimum clocks with a cache hit, no hazard and no wait; the rows it leaves
+out come from Planet Virtual Boy's Sacred Tech Scroll (LDSR and STSR 8, the
+NVC's CLI and SEI 12, XB 6, XH 1, REV 22, MPYHW 9), and the counts neither
+gives keep the model's earlier ones (HALT 1, an interrupt or NMI entry 14,
+the bit-string instructions MAME's 2 per word access plus a fixed part).
+The floating-point instructions take the least of the table's ranges
+(CVT.WS 5, CVT.SW 9, TRNC.SW 8, CMPF.S 7, ADDF.S 9, SUBF.S 12, MULF.S 8,
+DIVF.S 44): what the rest depends on is not given. The table's notes give
+the interlocks: a load takes 3 clocks alone, 2 after a load and 1 after an
+instruction that takes many clocks and does not use the bus (read here as
+a non-bus, non-transfer instruction that takes more than the 3 clocks of a
+lone load: MUL, MULU, DIV, DIVU, LDSR, STSR, the floating-point
+instructions and the NVC's CLI, SEI, XB, REV and MPYHW); a store or OUT
+takes 1, and 2 once two or more of its kind ran just before it; a word on a
+16-bit bus (WideBus) makes LD.W 5, 4 or 1, ST.W and OUT.W 1 or 4, IN.W 5
+and CAXI 26 instead of 22. Where neither document gives a count, the
+model takes Mednafen 1.32.1's accurate timing (vb.cpu_emulation accurate),
+written from its measured behaviour and marked unverified in
+cpus/v810/timing.tsv: with the instruction cache off (CHCW.ICE clear) the
+second halfword of a 32-bit instruction takes 2 clocks to fetch, before
+the instruction runs (FetchSecond), and the first halfword and every
+16-bit instruction take none; with the cache on a fetch is free (a hit;
+misses are not modelled); the ROM and expansion wait counts of WCR and
+the work RAM, VIP and VSU accesses take no clocks. The clocks of an instruction are charged where Cycles stands,
+so a device sees an access at the clock it happens on.
 
 The template word is 32 bits: the instruction's first halfword in bits 31
 to 16 and the halfword after it in bits 15 to 0. A 16-bit instruction
@@ -45,7 +69,7 @@ interrupts are taken between words, as on the CPU.
 
 Cut line (the functions declared with val and no body): rGPR and wGPR,
 MemRead8/16/32 and MemWrite8/16/32 (program space), IoRead8/16/32 and
-IoWrite8/16/32 (the I/O space of IN and OUT), Cycles, BranchTo, V810_Halt
+IoWrite8/16/32 (the I/O space of IN and OUT), Cycles, WideBus, BranchTo, V810_Halt
 for HALT, V810_Fatal for the fatal entry, Fatal, EntryReturn (the address an
 entry block saves), and the IEEE single and double primitives: F32 and F64
 (0 add, 1 subtract, 2 multiply, 3 divide; round to nearest even),
@@ -76,6 +100,12 @@ register PIR : bits(32)
 register TKCW : bits(32)
 register CHCW : bits(32)
 register ADTRE : bits(32)
+
+/** The kind of the instruction that ran before, for the interlocks of the
+   loads, stores and OUT: 0 any other, 1 a load, 2 one store, 6 the second
+   or a later store in a row, 3 an IN, 4 one OUT, 7 the second or a later
+   OUT in a row, 5 an instruction that takes many clocks without the bus. */
+register LastOp : bits(3)
 
 /** Lift-time values of the model. */
 register PC : bits(32)
@@ -111,6 +141,11 @@ val IoWrite16 : (bits(32), bits(16)) -> unit
 val IoWrite32 : (bits(32), bits(32)) -> unit
 
 val Cycles : int -> unit
+
+/** Whether the machine's bus takes a word at the address in one access
+   (0b1) or two halfword accesses (0b0); a property of the machine, not the
+   CPU. */
+val WideBus : bits(32) -> bits(1)
 
 val BranchTo : (bits(32), BranchType) -> unit
 
@@ -287,91 +322,115 @@ function Logic (v) = {
 }
 
 function execute_MOV (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, rGPR(r1));
     Cycles(1)
 }
 
 function execute_ADD (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, AddF(rGPR(r2), rGPR(r1)));
     Cycles(1)
 }
 
 function execute_SUB (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, SubF(rGPR(r2), rGPR(r1)));
     Cycles(1)
 }
 
 function execute_CMP (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     let _ = SubF(rGPR(r2), rGPR(r1));
     Cycles(1)
 }
 
 function execute_OR (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Logic(rGPR(r2) | rGPR(r1)));
     Cycles(1)
 }
 
 function execute_AND (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Logic(rGPR(r2) & rGPR(r1)));
     Cycles(1)
 }
 
 function execute_XOR (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Logic(xor_vec(rGPR(r2), rGPR(r1))));
     Cycles(1)
 }
 
 function execute_NOT (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Logic(not_vec(rGPR(r1))));
     Cycles(1)
 }
 
 function execute_MOV_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, SignExtend(i, 32));
     Cycles(1)
 }
 
 function execute_ADD_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, AddF(rGPR(r2), SignExtend(i, 32)));
     Cycles(1)
 }
 
 function execute_CMP_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     let _ = SubF(rGPR(r2), SignExtend(i, 32));
     Cycles(1)
 }
 
 function execute_SETF (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, if Cond(i[3 .. 0]) then 0x00000001 else 0x00000000);
     Cycles(1)
 }
 
 function execute_MOVEA (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, rGPR(r1) + Imm16S(i));
     Cycles(1)
 }
 
 function execute_ADDI (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, AddF(rGPR(r1), Imm16S(i)));
     Cycles(1)
 }
 
 function execute_MOVHI (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, rGPR(r1) + (i @ 0x0000));
     Cycles(1)
 }
 
 function execute_ORI (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, Logic(rGPR(r1) | Imm16U(i)));
     Cycles(1)
 }
 
 function execute_ANDI (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, Logic(rGPR(r1) & Imm16U(i)));
     Cycles(1)
 }
 
 function execute_XORI (r1 : bits(5), r2 : bits(5), i : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(r2, Logic(xor_vec(rGPR(r1), Imm16U(i))));
     Cycles(1)
 }
@@ -394,31 +453,37 @@ function Shift (k, v, n) = {
 }
 
 function execute_SHL (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b00, rGPR(r2), rGPR(r1)[4 .. 0]));
     Cycles(1)
 }
 
 function execute_SHR (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b01, rGPR(r2), rGPR(r1)[4 .. 0]));
     Cycles(1)
 }
 
 function execute_SAR (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b10, rGPR(r2), rGPR(r1)[4 .. 0]));
     Cycles(1)
 }
 
 function execute_SHL_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b00, rGPR(r2), i));
     Cycles(1)
 }
 
 function execute_SHR_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b01, rGPR(r2), i));
     Cycles(1)
 }
 
 function execute_SAR_imm (i : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b000;
     wGPR(r2, Shift(0b10, rGPR(r2), i));
     Cycles(1)
 }
@@ -428,6 +493,7 @@ function execute_SAR_imm (i : bits(5), r2 : bits(5)) -> unit = {
    fit 32 bits, Z and S follow the low word, CY is kept. */
 
 function execute_MUL (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let p : bits(64) = mult_bits(SignExtend(rGPR(r1), 64), SignExtend(rGPR(r2), 64));
     let lo = p[31 .. 0];
     wGPR(0b11110, p[63 .. 32]);
@@ -438,6 +504,7 @@ function execute_MUL (r1 : bits(5), r2 : bits(5)) -> unit = {
 }
 
 function execute_MULU (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let p : bits(64) = mult_bits(ZeroExtend(rGPR(r1), 64), ZeroExtend(rGPR(r2), 64));
     let lo = p[31 .. 0];
     wGPR(0b11110, p[63 .. 32]);
@@ -453,6 +520,7 @@ function execute_MULU (r1 : bits(5), r2 : bits(5)) -> unit = {
    0x80000000 / -1 gives 0x80000000 remainder 0 and sets OV. */
 
 function execute_DIV (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let d = rGPR(r1);
     let n = rGPR(r2);
     Cycles(38);
@@ -470,6 +538,7 @@ function execute_DIV (r1 : bits(5), r2 : bits(5)) -> unit = {
 }
 
 function execute_DIVU (r1 : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let d = rGPR(r1);
     let n = rGPR(r2);
     Cycles(36);
@@ -486,33 +555,41 @@ function execute_DIVU (r1 : bits(5), r2 : bits(5)) -> unit = {
 /** Control. */
 
 function execute_JMP (r1 : bits(5)) -> unit = {
+    LastOp = 0b000;
     let t = rGPR(r1) & 0xFFFFFFFE;
     Cycles(3);
     if r1 == 0b11111 then BranchTo(t, BranchType_RET) else BranchTo(t, BranchType_JMP)
 }
 
 function execute_JR (d : bits(26)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     Cycles(3);
     BranchTo(PC + (SignExtend(d, 32) & 0xFFFFFFFE), BranchType_JMP)
 }
 
 function execute_JAL (d : bits(26)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     wGPR(0b11111, PC + 0x00000004);
     Cycles(3);
     BranchTo((PC + SignExtend(d, 32)) & 0xFFFFFFFE, BranchType_CALL)
 }
 
-function execute_BCOND (c : bits(4), d : bits(9)) -> unit =
+function execute_BCOND (c : bits(4), d : bits(9)) -> unit = {
+    LastOp = 0b000;
     if Cond(c) then {
         BranchTo(PC + (SignExtend(d, 32) & 0xFFFFFFFE), BranchType_JMP);
         Cycles(3)
     } else Cycles(1)
+}
 
 /** TRAP: a software exception, codes 0xFFA0 to 0xFFBF, vectors 0 to 15 at
    0xFFFFFFA0 and 16 to 31 at 0xFFFFFFB0; it returns to the next
    instruction. */
 
 function execute_TRAP (v : bits(5)) -> unit = {
+    LastOp = 0b000;
     Cycles(15);
     TakeException(0xFFFFFF @ 0b101 @ [v[4]] @ 0x0, 0xFF @ 0b101 @ v, PC + 0x00000002)
 }
@@ -520,6 +597,7 @@ function execute_TRAP (v : bits(5)) -> unit = {
 /** RETI: from FEPC and FEPSW when NP is set, else from EIPC and EIPSW. */
 
 function execute_RETI () -> unit = {
+    LastOp = 0b000;
     let np = NP == 0b1;
     let pc = if np then FEPC else EIPC;
     let psw = if np then FEPSW else EIPSW;
@@ -529,6 +607,7 @@ function execute_RETI () -> unit = {
 }
 
 function execute_HALT () -> unit = {
+    LastOp = 0b000;
     Cycles(1);
     V810_Halt()
 }
@@ -539,6 +618,7 @@ function execute_HALT () -> unit = {
    change timing). */
 
 function execute_LDSR (id : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let v = rGPR(r2);
     let p = v & 0x000FF3FF;
     let e = v & 0xFFFFFFFE;
@@ -552,10 +632,11 @@ function execute_LDSR (id : bits(5), r2 : bits(5)) -> unit = {
         0b11001 => ADTRE = e,
         _ => ()
     };
-    Cycles(2)
+    Cycles(8)
 }
 
 function execute_STSR (id : bits(5), r2 : bits(5)) -> unit = {
+    LastOp = 0b101;
     let v : bits(32) = match id {
         0b00000 => EIPC,
         0b00001 => EIPSW,
@@ -570,71 +651,165 @@ function execute_STSR (id : bits(5), r2 : bits(5)) -> unit = {
         _ => 0x00000000
     };
     wGPR(r2, v);
-    Cycles(2)
+    Cycles(8)
 }
+
+/** The clocks a load takes after its access: 1 after a load, 2 after
+   anything but an instruction of many clocks, 2 more for a word in two
+   halves (table 5-11, notes 1 and 2). */
+
+val LoadInterlock : (bits(3), bool) -> unit
+
+function LoadInterlock (prev, halves) =
+    if prev == 0b001 then {
+        if halves then Cycles(3) else Cycles(1)
+    } else if prev != 0b101 then {
+        if halves then Cycles(4) else Cycles(2)
+    }
+
+/** The clocks a store or OUT takes after its access: 1 more once two or
+   more of its kind ran just before it (`again`), 3 for a word in two halves
+   (table 5-11, note 3). */
+
+val RepeatInterlock : (bits(3), bits(3), bool) -> unit
+
+function RepeatInterlock (prev, again, halves) =
+    if prev == again then {
+        if halves then Cycles(3) else Cycles(1)
+    }
+
+/** The kind a store (`one` 2, `again` 6) or OUT (4, 7) leaves after `prev`. */
+
+val RepeatKind : (bits(3), bits(3), bits(3)) -> bits(3)
+
+function RepeatKind (prev, one, again) =
+    if prev == one | prev == again then again else one
+
+/** The clocks of fetching the second halfword of a 32-bit instruction: 2
+   with the instruction cache off, none with it on (Mednafen 1.32.1's
+   accurate timing; no document gives fetch timing). */
+
+val FetchSecond : unit -> unit
+
+function FetchSecond () =
+    if CHCW[1 .. 1] == 0b0 then Cycles(2)
 
 /** Loads, stores and the I/O space: the address is reg1 plus the signed
    displacement, with its low bits cleared for a halfword or word. A load
    sign-extends, IN zero-extends. */
 
 function execute_LD_B (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, SignExtend(MemRead8(Addr(r1, d)), 32));
-    Cycles(5)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d);
+    Cycles(1);
+    wGPR(r2, SignExtend(MemRead8(a), 32));
+    LoadInterlock(prev, false);
+    LastOp = 0b001
 }
 
 function execute_LD_H (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, SignExtend(MemRead16(Addr(r1, d) & 0xFFFFFFFE), 32));
-    Cycles(5)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFE;
+    Cycles(1);
+    wGPR(r2, SignExtend(MemRead16(a), 32));
+    LoadInterlock(prev, false);
+    LastOp = 0b001
 }
 
 function execute_LD_W (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, MemRead32(Addr(r1, d) & 0xFFFFFFFC));
-    Cycles(5)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFC;
+    Cycles(1);
+    wGPR(r2, MemRead32(a));
+    LoadInterlock(prev, WideBus(a) == 0b0);
+    LastOp = 0b001
 }
 
 function execute_IN_B (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, ZeroExtend(IoRead8(Addr(r1, d)), 32));
-    Cycles(5)
+    FetchSecond();
+    let a = Addr(r1, d);
+    Cycles(3);
+    wGPR(r2, ZeroExtend(IoRead8(a), 32));
+    LastOp = 0b011
 }
 
 function execute_IN_H (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, ZeroExtend(IoRead16(Addr(r1, d) & 0xFFFFFFFE), 32));
-    Cycles(5)
+    FetchSecond();
+    let a = Addr(r1, d) & 0xFFFFFFFE;
+    Cycles(3);
+    wGPR(r2, ZeroExtend(IoRead16(a), 32));
+    LastOp = 0b011
 }
 
 function execute_IN_W (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    wGPR(r2, IoRead32(Addr(r1, d) & 0xFFFFFFFC));
-    Cycles(5)
+    FetchSecond();
+    let a = Addr(r1, d) & 0xFFFFFFFC;
+    if WideBus(a) == 0b1 then Cycles(3) else Cycles(5);
+    wGPR(r2, IoRead32(a));
+    LastOp = 0b011
 }
 
 function execute_ST_B (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    MemWrite8(Addr(r1, d), rGPR(r2)[7 .. 0]);
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d);
+    Cycles(1);
+    MemWrite8(a, rGPR(r2)[7 .. 0]);
+    RepeatInterlock(prev, 0b110, false);
+    LastOp = RepeatKind(prev, 0b010, 0b110)
 }
 
 function execute_ST_H (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    MemWrite16(Addr(r1, d) & 0xFFFFFFFE, rGPR(r2)[15 .. 0]);
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFE;
+    Cycles(1);
+    MemWrite16(a, rGPR(r2)[15 .. 0]);
+    RepeatInterlock(prev, 0b110, false);
+    LastOp = RepeatKind(prev, 0b010, 0b110)
 }
 
 function execute_ST_W (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    MemWrite32(Addr(r1, d) & 0xFFFFFFFC, rGPR(r2));
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFC;
+    Cycles(1);
+    MemWrite32(a, rGPR(r2));
+    RepeatInterlock(prev, 0b110, WideBus(a) == 0b0);
+    LastOp = RepeatKind(prev, 0b010, 0b110)
 }
 
 function execute_OUT_B (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    IoWrite8(Addr(r1, d), rGPR(r2)[7 .. 0]);
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d);
+    Cycles(1);
+    IoWrite8(a, rGPR(r2)[7 .. 0]);
+    RepeatInterlock(prev, 0b111, false);
+    LastOp = RepeatKind(prev, 0b100, 0b111)
 }
 
 function execute_OUT_H (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    IoWrite16(Addr(r1, d) & 0xFFFFFFFE, rGPR(r2)[15 .. 0]);
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFE;
+    Cycles(1);
+    IoWrite16(a, rGPR(r2)[15 .. 0]);
+    RepeatInterlock(prev, 0b111, false);
+    LastOp = RepeatKind(prev, 0b100, 0b111)
 }
 
 function execute_OUT_W (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
-    IoWrite32(Addr(r1, d) & 0xFFFFFFFC, rGPR(r2));
-    Cycles(4)
+    FetchSecond();
+    let prev = LastOp;
+    let a = Addr(r1, d) & 0xFFFFFFFC;
+    Cycles(1);
+    IoWrite32(a, rGPR(r2));
+    RepeatInterlock(prev, 0b111, WideBus(a) == 0b0);
+    LastOp = RepeatKind(prev, 0b100, 0b111)
 }
 
 /** CAXI: the flags of reg2 minus the lock word; the lock word becomes r30
@@ -642,13 +817,15 @@ function execute_OUT_W (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
    gets the lock word. */
 
 function execute_CAXI (r1 : bits(5), r2 : bits(5), d : bits(16)) -> unit = {
+    FetchSecond();
+    LastOp = 0b000;
     let a = Addr(r1, d) & 0xFFFFFFFC;
+    if WideBus(a) == 0b1 then Cycles(22) else Cycles(26);
     let lock = MemRead32(a);
     let v = rGPR(r2);
     let r = SubF(v, lock);
     MemWrite32(a, if r == 0x00000000 then rGPR(0b11110) else lock);
-    wGPR(r2, lock);
-    Cycles(22)
+    wGPR(r2, lock)
 }
 
 /** Bit strings. A search (sub-opcodes 0 to 3: bit 1 the bit looked for,
@@ -667,6 +844,7 @@ val Min32 : (bits(32), bits(32)) -> bits(32)
 function Min32 (a, b) = if unsigned(a) < unsigned(b) then a else b
 
 function execute_SEARCH (one : bits(1), down : bits(1)) -> unit = {
+    LastOp = 0b000;
     let len = rGPR(0b11100);
     let b = ZeroExtend(rGPR(0b11011)[4 .. 0], 32);
     let src = rGPR(0b11110) & 0xFFFFFFFC;
@@ -715,6 +893,7 @@ function execute_SEARCH (one : bits(1), down : bits(1)) -> unit = {
    the same word. A zero length only masks the offsets and addresses. */
 
 function execute_BITOP (inv : bits(1), op : bits(2)) -> unit = {
+    LastOp = 0b000;
     let len = rGPR(0b11100);
     let db = ZeroExtend(rGPR(0b11010)[4 .. 0], 32);
     let sb = ZeroExtend(rGPR(0b11011)[4 .. 0], 32);
@@ -871,21 +1050,29 @@ function FpArith (k, r1, r2) = {
 }
 
 function execute_ADDF (r1 : bits(5), r2 : bits(5)) -> unit = {
-    Cycles(24);
+    FetchSecond();
+    LastOp = 0b101;
+    Cycles(9);
     FpArith(0, r1, r2)
 }
 
 function execute_SUBF (r1 : bits(5), r2 : bits(5)) -> unit = {
-    Cycles(26);
+    FetchSecond();
+    LastOp = 0b101;
+    Cycles(12);
     FpArith(1, r1, r2)
 }
 
 function execute_MULF (r1 : bits(5), r2 : bits(5)) -> unit = {
-    Cycles(27);
+    FetchSecond();
+    LastOp = 0b101;
+    Cycles(8);
     FpArith(2, r1, r2)
 }
 
 function execute_DIVF (r1 : bits(5), r2 : bits(5)) -> unit = {
+    FetchSecond();
+    LastOp = 0b101;
     Cycles(44);
     FpArith(3, r1, r2)
 }
@@ -900,9 +1087,11 @@ function FpKey (x) =
     else xor_vec(x, 0x80000000)
 
 function execute_CMPF (r1 : bits(5), r2 : bits(5)) -> unit = {
+    FetchSecond();
+    LastOp = 0b101;
     let b = rGPR(r1);
     let a = rGPR(r2);
-    Cycles(10);
+    Cycles(7);
     if Reserved(a) | Reserved(b) then FpExc(0b100000, 0xFF60)
     else {
         let ka = FpKey(a);
@@ -918,12 +1107,14 @@ function execute_CMPF (r1 : bits(5), r2 : bits(5)) -> unit = {
 /** CVT.WS: the integer reg1 as a single, rounded to nearest. */
 
 function execute_CVTWS (r1 : bits(5), r2 : bits(5)) -> unit = {
+    FetchSecond();
+    LastOp = 0b101;
     let v = rGPR(r1);
     let r = I32toF32(v);
     if I32toF64(v) != F32to64(r) then FPF = FPF | 0b000001;
     wGPR(r2, r);
     FpFlags(r);
-    Cycles(16)
+    Cycles(5)
 }
 
 /** CVT.SW (rounded to nearest) and TRNC.SW (truncated): a value out of
@@ -934,7 +1125,7 @@ val FpToInt : (int, bits(5), bits(5)) -> unit
 
 function FpToInt (t, r1, r2) = {
     let a = rGPR(r1);
-    Cycles(14);
+    if t == 1 then Cycles(8) else Cycles(9);
     if Reserved(a) then FpExc(0b100000, 0xFF60)
     else if unsigned(FpExp(a)) >= 158 & a != 0xCF000000 then FpExc(0b010000, 0xFF70)
     else {
@@ -946,13 +1137,24 @@ function FpToInt (t, r1, r2) = {
     }
 }
 
-function execute_CVTSW (r1 : bits(5), r2 : bits(5)) -> unit = FpToInt(0, r1, r2)
+function execute_CVTSW (r1 : bits(5), r2 : bits(5)) -> unit = {
+    FetchSecond();
+    LastOp = 0b101;
+    FpToInt(0, r1, r2)
+}
 
-function execute_TRNCSW (r1 : bits(5), r2 : bits(5)) -> unit = FpToInt(1, r1, r2)
+function execute_TRNCSW (r1 : bits(5), r2 : bits(5)) -> unit = {
+    FetchSecond();
+    LastOp = 0b101;
+    FpToInt(1, r1, r2)
+}
 
 /** Exception processing for the entry blocks. */
 
-function execute_ENTRY_ILLEGAL () -> unit = Illegal()
+function execute_ENTRY_ILLEGAL () -> unit = {
+    LastOp = 0b000;
+    Illegal()
+}
 
 /** A maskable interrupt of level `l`: saved in EIPC and EIPSW, ECR's low
    half becomes 0xFE00 plus 16 times the level, the level in the PSW one
@@ -960,6 +1162,7 @@ function execute_ENTRY_ILLEGAL () -> unit = Illegal()
    the level. */
 
 function execute_ENTRY_INT (l : bits(4)) -> unit = {
+    LastOp = 0b000;
     let code = 0xFE @ l @ 0x0;
     EIPC = EntryReturn();
     EIPSW = GetPSW();
@@ -975,6 +1178,7 @@ function execute_ENTRY_INT (l : bits(4)) -> unit = {
 /** The NMI: saved in FEPC and FEPSW, ECR's high half 0xFFD0. */
 
 function execute_ENTRY_NMI () -> unit = {
+    LastOp = 0b000;
     FEPC = EntryReturn();
     FEPSW = GetPSW();
     ECR = 0xFFD0 @ ECR[15 .. 0];
@@ -989,6 +1193,7 @@ function execute_ENTRY_NMI () -> unit = {
    the CPU stops until reset. */
 
 function execute_ENTRY_FATAL (code : bits(16)) -> unit = {
+    LastOp = 0b000;
     MemWrite32(0x00000000, 0xFFFF @ code);
     MemWrite32(0x00000004, GetPSW());
     MemWrite32(0x00000008, EntryReturn());
@@ -998,6 +1203,7 @@ function execute_ENTRY_FATAL (code : bits(16)) -> unit = {
 /** The address trap, before the instruction at ADTRE, which it restarts. */
 
 function execute_ENTRY_TRAP () -> unit = {
+    LastOp = 0b000;
     Cycles(14);
     TakeException(0xFFFFFFC0, 0xFFC0, EntryReturn())
 }

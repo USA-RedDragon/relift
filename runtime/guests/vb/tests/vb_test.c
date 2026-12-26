@@ -6,8 +6,9 @@
  * request with ZCLR, the stand-in frame schedule's VIP flags and level 4
  * request, HALT woken by the timer, the shadow stack of the sync point, a
  * stop that ends a HALT, the sound unit reached through its mirrors and run
- * up to the tick of an access, the sound unit's power-on state, and the
- * cartridge RAM's 64 KiB, its mirrors and its save file. Synthetic images only.
+ * up to the tick of an access, the sound unit's power-on state, the cartridge
+ * RAM's 64 KiB, its mirrors and its save file, and a TCR write that clears the
+ * zero status. Synthetic images only.
  */
 #include "vbrun.h"
 #include "vbsave.h"
@@ -252,4 +253,21 @@ TEST(vb_a_save_of_the_wrong_size_is_refused)
     CHECK(!h.sram_loaded);
     rl_vb_free(&h);
     remove(path);
+}
+
+TEST(vb_a_tcr_write_without_the_interrupt_enable_clears_the_zero_status)
+{
+    static rl_vb h;
+    CHECK_EQ(boot(&h), 0);
+    rl_vb_write(&h, VB_HW + VB_HW_TLR, 1, 200, 0);
+    rl_vb_write(&h, VB_HW + VB_HW_THR, 1, 0, 0);
+    rl_vb_write(&h, VB_HW + VB_HW_TCR, 1, VB_TCR_ENABLE, 0);
+    uint64_t t = 7u;
+    h.tcr |= VB_TCR_ZSTAT;
+    CHECK(rl_vb_read(&h, VB_HW + VB_HW_TCR, 1, t) & VB_TCR_ZSTAT);
+    rl_vb_write(&h, VB_HW + VB_HW_TCR, 1, VB_TCR_ENABLE | VB_TCR_INT, t);
+    CHECK(rl_vb_read(&h, VB_HW + VB_HW_TCR, 1, t) & VB_TCR_ZSTAT);
+    rl_vb_write(&h, VB_HW + VB_HW_TCR, 1, VB_TCR_ENABLE, t);
+    CHECK(!(rl_vb_read(&h, VB_HW + VB_HW_TCR, 1, t) & VB_TCR_ZSTAT));
+    rl_vb_free(&h);
 }

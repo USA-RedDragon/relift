@@ -8,7 +8,10 @@
 //!   lift time.
 //! - BUS: `MemRead8/16/32` and `MemWrite8/16/32`, little-endian.
 //! - IO: `IoRead8/16/32` and `IoWrite8/16/32`, the I/O space.
-//! - TIME: `Cycles`, cycles added to the clock.
+//! - TIME: `Cycles`, cycles added to the clock where the model charges
+//!   them.
+//! - BUS: also `WideBus`, whether the machine's bus takes a word in one
+//!   access (`st.wide_bus`).
 //! - CTRL: `BranchTo`, the block's exit.
 //! - STOP: `V810_Halt` and `V810_Fatal`, the per-CPU layer, and `Fatal`, a
 //!   fatal exception the runtime finishes.
@@ -45,6 +48,7 @@ pub const SLOTS: &[(&str, &str, u32)] = &[
     ("TKCW", "TKCW", 32),
     ("CHCW", "CHCW", 32),
     ("ADTRE", "ADTRE", 32),
+    ("LastOp", "LASTOP", 3),
 ];
 
 /// Every cut function with its key in the template's doc line.
@@ -64,6 +68,7 @@ const CUT: &[(&str, &str)] = &[
     ("IoWrite16", "IO"),
     ("IoWrite32", "IO"),
     ("Cycles", "TIME"),
+    ("WideBus", "BUS"),
     ("BranchTo", "CTRL"),
     ("V810_Halt", "STOP"),
     ("V810_Fatal", "STOP"),
@@ -211,6 +216,10 @@ fn cut(g: &mut Gen<'_, V810>, name: &str, a: &[V]) -> R<Option<V>> {
             let gd = g.gd();
             g.effect(format!("st.cycles(b, {n}, {gd});"));
             V::Unit
+        }
+        "WideBus" => {
+            let x = operand(g, &a[0])?;
+            g.dy(K::Bits(1), format!("st.wide_bus(b, {x})"))
         }
         "BranchTo" => {
             let kind = match &a[1] {

@@ -1,12 +1,13 @@
 //! What the generated templates call: the guest state as the instruction
-//! sees it while it runs, its data accesses (little-endian), its clock,
+//! sees it while it runs, its data accesses (little-endian), its clock
+//! (charged where the template charges it) and the machine's bus width,
 //! its floating-point primitives and its exit. The hand-written side of
 //! the cut line (`cpus/v810/gen/src/cut.rs`); it holds no instruction
 //! semantics.
 
 use relift_ir::{Builder, Endian, Flow, FpOp, FpRound, IoKind, Next, Reg, Value, Width};
 
-use super::{FATAL_STOP, HALT, IN, IoSpace, OUT};
+use super::{Bus, FATAL_STOP, HALT, IN, IoSpace, OUT};
 use crate::regs;
 
 /// Where a branch goes.
@@ -32,11 +33,10 @@ pub enum Kind {
 /// The guest state of one instruction while its template runs.
 pub struct St {
     io: IoSpace,
+    bus: Bus,
     pc: u32,
     len: u32,
     cur: Vec<Option<Value>>,
-    cycles: u32,
-    guarded: Vec<(u32, Value)>,
     exits: Vec<(Target, Option<Value>, Kind)>,
     bad: Option<&'static str>,
     /// Whether the template called [`HALT`] or [`FATAL_STOP`], or may take
@@ -53,15 +53,15 @@ pub struct Finished {
 }
 
 impl St {
-    /// The state for the instruction of `len` bytes at `pc`.
-    pub fn new(io: IoSpace, pc: u32, len: u32) -> St {
+    /// The state for the instruction of `len` bytes at `pc` on a machine
+    /// whose bus takes a word as `bus` says.
+    pub fn new(io: IoSpace, bus: Bus, pc: u32, len: u32) -> St {
         St {
             io,
+            bus,
             pc,
             len,
             cur: Vec::new(),
-            cycles: 0,
-            guarded: Vec::new(),
             exits: Vec::new(),
             bad: None,
             stops: false,
@@ -174,12 +174,21 @@ impl St {
         }
     }
 
-    /// The instruction takes `n` cycles, when `g` holds.
-    pub fn cycles(&mut self, _b: &mut Builder, n: u32, g: Option<Value>) {
-        match g {
-            None => self.cycles += n,
-            Some(g) => self.guarded.push((n, g)),
+    /// The instruction takes `n` cycles here, when `g` holds: an access
+    /// after this happens `n` cycles later.
+    pub fn cycles(&mut self, b: &mut Builder, n: u32, g: Option<Value>) {
+        if n == 0 {
+            return;
         }
+        match g {
+            None => b.tick(n),
+            Some(g) => b.tick_if(g, n),
+        }
+    }
+
+    /// Whether the machine's bus takes a word at `addr` in one access.
+    pub fn wide_bus(&mut self, b: &mut Builder, _addr: Value) -> Value {
+        b.konst(Width::W1, u128::from(self.bus == Bus::Words))
     }
 
     /// Records a branch to `t`, taken when `g` is 1 (always without `g`).
@@ -260,27 +269,14 @@ impl St {
         b.fp(FpOp::ToSInt(r), &[x], Width::W32)
     }
 
-    /// Charges the clock and gives the exit.
+    /// Gives the exit.
     ///
     /// # Errors
     ///
     /// The template did something `St` cannot express.
-    pub fn finish(mut self, b: &mut Builder) -> Result<Finished, &'static str> {
+    pub fn finish(self, b: &mut Builder) -> Result<Finished, &'static str> {
         if let Some(e) = self.bad {
             return Err(e);
-        }
-        let mut n = self.cycles;
-        if !self.guarded.is_empty() {
-            let base = self.guarded.iter().map(|(n, _)| *n).min().unwrap_or(0);
-            n += base;
-            for (k, g) in std::mem::take(&mut self.guarded) {
-                if k > base {
-                    b.tick_if(g, k - base);
-                }
-            }
-        }
-        if n > 0 {
-            b.tick(n);
         }
         let after = u64::from(self.pc.wrapping_add(self.len));
         let (next, kind) = match self.exits.as_slice() {

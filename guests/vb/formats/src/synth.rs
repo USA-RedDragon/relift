@@ -402,7 +402,7 @@ pub fn vsu_program(cases: &[VsuCase]) -> (Vec<VsuStep>, Vec<(u64, u64)>) {
 }
 
 /// A synthetic image of `len` bytes (at least 64 KiB) that plays `steps`
-/// from power on and then waits forever. The program at ROM offset 0x110
+/// from power on and then waits forever. The program at ROM offset 0x120
 /// starts the timer (reload 200, 100 us periods, no interrupt) and walks a
 /// table at offset 0x1000 of 8-byte records (address, value as a halfword,
 /// wait as a halfword; address 0 ends it): it stores the value's low byte at
@@ -417,7 +417,7 @@ pub fn vsu(len: usize, steps: &[VsuStep]) -> Vec<u8> {
         ..Spec::default()
     });
     let at = |off: u32| 0x0700_0000 + off;
-    let (end, main, table) = (at(0x100), at(0x110), at(0x1000));
+    let (end, main, table) = (at(0x100), at(0x120), at(0x1000));
     for v in &VECTORS {
         let mut a = Asm::new(v.address);
         if v.address == 0xFFFF_FFF0 {
@@ -472,4 +472,200 @@ pub fn vsu(len: usize, steps: &[VsuStep]) -> Vec<u8> {
     tab.word(0).word(0);
     tab.place(&mut r);
     r
+}
+
+/// One probe of [`timing`]: the address its loop loads from, the WCR value
+/// it runs under and whether the instruction cache is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TimingProbe {
+    /// The probe's name.
+    pub name: &'static str,
+    /// The address each pass of the loop reads a byte from.
+    pub addr: u32,
+    /// The value written to WCR before the loop.
+    pub wcr: u8,
+    /// Whether CHCW's ICE is set for the loop.
+    pub cache: bool,
+}
+
+/// Passes of each [`timing`] loop: with 9 clocks a pass (7 with the
+/// cache on) and the marks around it, 15 passes make a whole number of VSU
+/// ticks, so a probe's length does not depend on the tick phase it starts at.
+pub const TIMING_PASSES: u16 = 15;
+
+/// The probes of [`timing`], in order: the ROM under both WCR settings,
+/// work RAM, VIP memory and the VSU with the cache off, then the ROM with
+/// the cache on.
+pub const TIMING_PROBES: [TimingProbe; 6] = [
+    TimingProbe {
+        name: "rom_wait2",
+        addr: 0x0700_0000,
+        wcr: 0,
+        cache: false,
+    },
+    TimingProbe {
+        name: "rom_wait1",
+        addr: 0x0700_0000,
+        wcr: 1,
+        cache: false,
+    },
+    TimingProbe {
+        name: "wram",
+        addr: 0x0500_0000,
+        wcr: 0,
+        cache: false,
+    },
+    TimingProbe {
+        name: "vip",
+        addr: 0x0000_0000,
+        wcr: 0,
+        cache: false,
+    },
+    TimingProbe {
+        name: "vsu",
+        addr: 0x0100_0000,
+        wcr: 0,
+        cache: false,
+    },
+    TimingProbe {
+        name: "rom_cached",
+        addr: 0x0700_0000,
+        wcr: 0,
+        cache: true,
+    },
+];
+
+/// A synthetic image of `len` bytes (at least 64 KiB) that times
+/// [`TIMING_PROBES`]: for each it sets WCR (and CHCW for the cached probe),
+/// writes 0 to the VSU's stop register (`0x01000580`, a no-op mark the VSU
+/// write log shows with its tick), runs [`TIMING_PASSES`] passes of `ld.b`,
+/// `add -1`, `bne` reading the probe's address, writes the mark again and
+/// goes on; then it halts forever. The ticks between a probe's two marks
+/// are its loop's clocks over 4.
+#[must_use]
+pub fn timing(len: usize) -> Vec<u8> {
+    use crate::asm::{Asm, cond};
+    let mut r = rom(&Spec {
+        len,
+        ..Spec::default()
+    });
+    let start = (0x1_0000_0000u64 - len as u64) as u32;
+    let (vsu, hw, addr, n, t, v) = (10, 14, 11, 13, 15, 12);
+    let mut a = Asm::new(start);
+    a.movhi(0x0200, 0, hw).movhi(0x0100, 0, vsu);
+    for p in &TIMING_PROBES {
+        if p.cache {
+            a.movea(2, 0, v).ldsr(v, 24);
+        }
+        a.li(p.addr, addr)
+            .movea(u16::from(p.wcr), 0, v)
+            .st_b(v, 0x24, hw)
+            .movea(TIMING_PASSES, 0, n)
+            .st_b(0, 0x580, vsu);
+        let pass = a.here();
+        a.ld_b(0, addr, t).add_i(-1, n).b(cond::NE, pass);
+        a.st_b(0, 0x580, vsu);
+    }
+    let wait = a.here();
+    a.halt().b(cond::R, wait);
+    a.place(&mut r);
+    r
+}
+
+/// Passes of each loop of [`timing_hw`]: enough that the timer's 20 us
+/// counts (400 CPU clocks) resolve a pass's clocks to about a fiftieth.
+pub const TIMING_HW_PASSES: u16 = 20_000;
+
+/// The bytes [`timing_hw`] writes at the start of cartridge RAM once every
+/// probe has run.
+pub const TIMING_HW_MAGIC: [u8; 4] = *b"VBT1";
+
+/// A synthetic image of `len` bytes (at least 64 KiB) for running
+/// [`TIMING_PROBES`] on a console, where no write log exists: it waits the
+/// 200 us work RAM needs and makes its 8 dummy reads, starts the timer at
+/// 0xFFFF counting every 20 us with no interrupt, and for each probe sets
+/// WCR (and CHCW), reads the timer's counter (TLR, then THR), runs
+/// [`TIMING_HW_PASSES`] passes of `ld.b`, `add -1`, `bne` reading the
+/// probe's address, and reads the counter again. The four counter bytes of
+/// probe `i` (before low, before high, after low, after high) go to
+/// cartridge RAM at `0x06000000 + 2 * (4 + 4 * i + k)`, one byte in each
+/// halfword so the layout holds whether the cartridge's RAM is on the low
+/// byte lane only or on both; [`TIMING_HW_MAGIC`] goes to bytes 0 to 3 the
+/// same way when every probe is done. Then it halts forever.
+#[must_use]
+pub fn timing_hw(len: usize) -> Vec<u8> {
+    use crate::asm::{Asm, cond};
+    let mut r = rom(&Spec {
+        len,
+        ..Spec::default()
+    });
+    let start = (0x1_0000_0000u64 - len as u64) as u32;
+    let (hw, sram, wram, addr, n, t, v) = (14, 16, 17, 11, 13, 15, 12);
+    let mut a = Asm::new(start);
+    a.movhi(0x0200, 0, hw)
+        .movhi(0x0600, 0, sram)
+        .movhi(0x0500, 0, wram)
+        .movea(1000, 0, n);
+    let delay = a.here();
+    a.add_i(-1, n).b(cond::NE, delay);
+    for k in 0..8 {
+        a.ld_b(k, wram, t);
+    }
+    a.movea(0xFF, 0, v)
+        .st_b(v, 0x18, hw)
+        .st_b(v, 0x1C, hw)
+        .movea(0x11, 0, v)
+        .st_b(v, 0x20, hw);
+    for (i, p) in TIMING_PROBES.iter().enumerate() {
+        let at = |k: usize| (2 * (4 + 4 * i + k)) as i16;
+        if p.cache {
+            a.movea(2, 0, v).ldsr(v, 24);
+        }
+        a.li(p.addr, addr)
+            .movea(u16::from(p.wcr), 0, v)
+            .st_b(v, 0x24, hw)
+            .movea(TIMING_HW_PASSES, 0, n)
+            .ld_b(0x18, hw, t)
+            .st_b(t, at(0), sram)
+            .ld_b(0x1C, hw, t)
+            .st_b(t, at(1), sram);
+        let pass = a.here();
+        a.ld_b(0, addr, t).add_i(-1, n).b(cond::NE, pass);
+        a.ld_b(0x18, hw, t)
+            .st_b(t, at(2), sram)
+            .ld_b(0x1C, hw, t)
+            .st_b(t, at(3), sram);
+    }
+    for (k, b) in TIMING_HW_MAGIC.iter().enumerate() {
+        a.movea(u16::from(*b), 0, v).st_b(v, (2 * k) as i16, sram);
+    }
+    let wait = a.here();
+    a.halt().b(cond::R, wait);
+    a.place(&mut r);
+    r
+}
+
+/// The timer counts each probe of [`timing_hw`] took, read from a copy of
+/// the cartridge RAM it ran with (a console's save file, or relift's), in
+/// [`TIMING_PROBES`] order; `None` when the magic is missing. The bytes sit
+/// at even offsets (both byte lanes) or packed (a RAM on the low lane only,
+/// saved without its gaps); both layouts are tried.
+#[must_use]
+pub fn timing_hw_counts(sram: &[u8]) -> Option<Vec<u16>> {
+    for stride in [2usize, 1] {
+        let byte = |k: usize| sram.get(stride * k).copied();
+        let magic: Option<Vec<u8>> = (0..4).map(byte).collect();
+        if magic.as_deref() != Some(&TIMING_HW_MAGIC[..]) {
+            continue;
+        }
+        return (0..TIMING_PROBES.len())
+            .map(|i| {
+                let b = |k: usize| byte(4 + 4 * i + k).map(u16::from);
+                let before = b(0)? | (b(1)? << 8);
+                let after = b(2)? | (b(3)? << 8);
+                Some(before.wrapping_sub(after))
+            })
+            .collect();
+    }
+    None
 }

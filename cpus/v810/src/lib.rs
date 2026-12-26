@@ -16,7 +16,7 @@ pub mod regs;
 pub use decode::{Encoding, decode, encodings};
 pub use frontend::V810;
 pub use lift::{
-    ENTRY, Entry, FATAL_STOP, HALT, ILLEGAL, IN, IoSpace, LiftError, Lifted, OUT, Options,
+    Bus, ENTRY, Entry, FATAL_STOP, HALT, ILLEGAL, IN, IoSpace, LiftError, Lifted, OUT, Options,
     SyncPolicy, entry, has_template, lift_bytes,
 };
 

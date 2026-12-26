@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 
-use relift_cpu_v810::{Options, SyncPolicy, Variant, lift_bytes};
+use relift_cpu_v810::{Bus, Options, SyncPolicy, Variant, lift_bytes};
 use relift_ir::Flow;
 
 use crate::eval::{self, Done, Exit, State};
@@ -29,11 +29,12 @@ impl Default for Config {
 }
 
 /// The lift options discovery and the guest share: the NVC under the
-/// console's address map.
+/// console's address map and its 16-bit bus.
 #[must_use]
 pub fn options() -> Options {
     let mut o = Options::new(io_map(), Variant::Nvc);
     o.sync = SyncPolicy::IoStores;
+    o.bus = Bus::Halves;
     o
 }
 

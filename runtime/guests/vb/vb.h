@@ -111,7 +111,9 @@
 #define VB_HW_WCR 0x24u
 #define VB_HW_SCR 0x28u
 
-/** @brief TCR bits. */
+/** @brief TCR bits. A write clears ZSTAT when it sets ZCLR or leaves INT
+ * clear (the second as Mednafen 1.32.1 does, measured with
+ * check/oracle/mednafen; the Sacred Tech Scroll has ZSTAT held until ZCLR). */
 #define VB_TCR_ENABLE 0x01u
 #define VB_TCR_ZSTAT 0x02u
 #define VB_TCR_ZCLR 0x04u

@@ -1908,8 +1908,8 @@ const CHARTERS: &[Charter] = &[
     },
     Charter {
         member: "relift-vb-tools",
-        why: "`relift-vbrom`: `info` prints a Virtual Boy cartridge's header, layout and vectors as text or JSON",
-        normal: &["clap", "relift-vb-formats", "serde_json"],
+        why: "`relift-vbrom`: `info` prints a Virtual Boy cartridge's header, layout and vectors as text or JSON; `timing-cart` writes the console timing cart through relift-cache and `timing-read` reads its results",
+        normal: &["clap", "relift-cache", "relift-vb-formats", "serde_json"],
         dev: &[
             "relift-cache",
             "relift-proc",

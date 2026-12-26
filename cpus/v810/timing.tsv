@@ -1,0 +1,45 @@
+# title: V810 and NVC clocks per instruction in relift's Sail model, with each count's source and the earlier MAME count
+# source: NEC V810 Family 32-bit Microprocessor Architecture user's manual U10082EJ1V0UM00 (table 5-11 and its notes); Planet Virtual Boy, Sacred Tech Scroll (instruction set tables) for the rows NEC leaves out; MAME src/devices/cpu/v810 (BSD-3-Clause) for the counts relift had before
+# scope: Every encoding of cpus/v810/sail, then the Virtual Boy's fetch, wait and access charges; rows marked "source: Mednafen accurate, unverified" fill gaps no document covers, each measured against Mednafen 1.32.1's accurate timing. Every encoding of cpus/v810/sail; the clocks are the minimum with a cache hit and no wait, as the manual gives them; "word16" is a word access on a 16-bit bus (the Virtual Boy); a range in the manual is charged at its least value; "open" marks a count no document gives; settle on hardware with check/oracle/vb-timing
+encoding	clocks	source	mame	note
+MOV ADD SUB CMP SHL SHR SAR OR AND XOR NOT (reg1, reg2)	1	NEC table 5-11 (1/3)	1	as MAME
+MOV ADD SETF CMP SHL SHR SAR (imm5, reg2)	1	NEC table 5-11 (1/3)	1	as MAME
+MOVEA ADDI ORI ANDI XORI MOVHI	1	NEC table 5-11 (1/3)	1	as MAME
+MUL MULU	13	NEC table 5-11 (1/3)	13	counts as an instruction of many clocks for the load interlock
+DIV	38	NEC table 5-11 (1/3)	38	counts as an instruction of many clocks
+DIVU	36	NEC table 5-11 (1/3)	36	counts as an instruction of many clocks
+TRAP	15	NEC table 5-11 (2/3)	15	as MAME
+RETI	10	NEC table 5-11 (2/3)	10	as MAME
+CAXI	22, word16 26	NEC table 5-11 (2/3)	22	as MAME
+JMP JR JAL	3	NEC table 5-11 (2/3)	3	as MAME
+Bcond	3 taken, 1 not	NEC table 5-11 (2/3)	3 / 1	as MAME
+LD.B LD.H, LD.W on a 32-bit bus	3 alone, 2 after a load, 1 after an instruction of many clocks	NEC table 5-11 (2/3) note 1	5	"many clocks" is not defined: read as a non-bus instruction of more than 3 clocks (open)
+LD.W word16	5 alone, 4 after a load, 1 after an instruction of many clocks	NEC table 5-11 (2/3) note 2	5	as MAME
+ST.B ST.H, ST.W on a 32-bit bus	1, 2 after two or more stores in a row	NEC table 5-11 (2/3) note 3	4	the Sacred Tech Scroll's store row reads 1 then 4; NEC's note gives 2 (4 is ST.W on a 16-bit bus); difference: Mednafen charges 1 more after any store, so a store right after exactly one store takes 2 there; with that rule the VSU cases match Mednafen accurate in every sample, without it 22 of 23 cases do (wave1)
+ST.W word16	1, 4 after two or more stores in a row	NEC table 5-11 (2/3) note 3	4	as MAME
+IN.B IN.H, IN.W on a 32-bit bus	3	NEC table 5-11 (2/3)	5	as MAME
+IN.W word16	5	NEC table 5-11 (2/3)	5	as MAME
+OUT.B OUT.H, OUT.W on a 32-bit bus	1, 2 after two or more OUTs in a row	NEC table 5-11 (2/3) note 3	4	as MAME
+OUT.W word16	1, 4 after two or more OUTs in a row	NEC table 5-11 (2/3) note 3	4	as MAME
+LDSR STSR	8	Sacred Tech Scroll (CPU control table)	2	NEC's table 5-11 has no row for them
+HALT	1	none	1	no document gives a count (open); kept from MAME
+CVT.WS	5	NEC table 5-11 (3/3), least of 5-16	16	what the rest of the range depends on is not given (open)
+CVT.SW	9	NEC table 5-11 (3/3), least of 9-14	14	open as above
+TRNC.SW	8	NEC table 5-11 (3/3), least of 8-14	14	open as above
+CMPF.S	7	NEC table 5-11 (3/3), least of 7-10	10	open as above
+ADDF.S	9	NEC table 5-11 (3/3), least of 9-28	24	open as above
+SUBF.S	12	NEC table 5-11 (3/3), least of 12-28	26	open as above
+MULF.S	8	NEC table 5-11 (3/3), least of 8-30	27	open as above
+DIVF.S	44	NEC table 5-11 (3/3)	44	as MAME
+SCH0BSU SCH0BSD SCH1BSU SCH1BSD	MAME's counts	none in use	MAME	NEC table 5-12 gives counts by boundary case and detection word; not yet modelled (open)
+MOVBSU NOTBSU ANDBSU ANDNBSU ORBSU ORNBSU XORBSU XORNBSU	MAME's counts	none in use	MAME	NEC table 5-13 gives counts by transfer type; not yet modelled (open)
+CLI SEI (NVC)	12	Sacred Tech Scroll (Nintendo table)	1	as MAME
+XB (NVC)	6	Sacred Tech Scroll (Nintendo table)	1	as MAME
+XH (NVC)	1	Sacred Tech Scroll (Nintendo table)	1	as MAME
+REV (NVC)	22	Sacred Tech Scroll (Nintendo table)	1	as MAME
+MPYHW (NVC)	9	Sacred Tech Scroll (Nintendo table)	9	as MAME
+interrupt or NMI entry	14	none	14	the Sacred Tech Scroll says the count needs research; kept from MAME (open)
+instruction fetch, cache off (CHCW.ICE clear)	2 for the second halfword of a 32-bit instruction, before it runs; 0 for 16-bit instructions	source: Mednafen accurate, unverified (partial)	0	measured: check/oracle/mednafen vsu-compare.py --timing-relift, probes rom_wait2, rom_wait1, wram, vip, vsu equal; the manual gives cache-hit counts only; settle on hardware with check/oracle/vb-timing
+instruction fetch, cache on	0 (every fetch a hit)	NEC table 5-11 (cache hit)	0	open difference: Mednafen accurate charges a line fill on a miss and 1 for a taken branch to a target with bit 1 set; probe rom_cached measures 20 clocks more there than relift (31 against 26 ticks); settle on hardware with check/oracle/vb-timing
+Virtual Boy ROM and expansion waits (WCR)	0 for either setting	source: Mednafen accurate, unverified (partial)	0	measured equal on probes rom_wait2 (WCR 0) and rom_wait1 (WCR 1); the Sacred Tech Scroll gives 1 or 2 waits but no clocks per access; settle on hardware with check/oracle/vb-timing
+Virtual Boy work RAM, VIP and VSU access	0	source: Mednafen accurate, unverified (partial)	0	measured equal on probes wram, vip and vsu; the Sacred Tech Scroll says the latencies need research; settle on hardware with check/oracle/vb-timing

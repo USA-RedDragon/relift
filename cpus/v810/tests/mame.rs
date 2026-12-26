@@ -2,9 +2,13 @@
 //! states and random words of every encoding of each variant, random
 //! words that decode to nothing, and the entry blocks, run once on
 //! `v810-step` and once lifted on the IR interpreter; the registers, the
-//! PSW, the system registers, the PC, the cycles, the halt state and every
-//! memory write in order must agree, outside the departures `departure`
-//! lists.
+//! PSW, the system registers, the PC, the halt state and every memory write
+//! in order must agree, outside the departures `departure` lists. The
+//! cycles are not compared with MAME's: relift's are NEC's (see
+//! `cpus/v810/timing.tsv`), so the test prints them as a table of
+//! departures, each form with MAME's count, relift's and how many cases
+//! gave them. With `RELIFT_V810_MUTATE=1` the cycles of the mutated blocks
+//! are compared with relift's own unmutated ones instead.
 //!
 //! It needs the stepper's answers, which `check/oracle/mame/build-step.sh`
 //! builds the stepper for; with neither variable set it does nothing. The
@@ -22,7 +26,7 @@
 //! it in at least 95% of the forms.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use relift_cpu_v810::{
     Encoding, Entry, FATAL_STOP, HALT, Options, Variant, decode, encodings, entry, lift_bytes, regs,
@@ -416,15 +420,15 @@ fn set_psw(st: &mut State, p: u32) {
 }
 
 /// Breaks `b` for the mutation check: every constant wider than one bit
-/// gets its low bit flipped, every tick one cycle more, and a constant
-/// exit address moves by 4.
+/// gets its low bit flipped, every tick (guarded or not) one cycle more,
+/// and a constant exit address moves by 4.
 fn mutate(b: &mut Block) {
     for i in &mut b.insts {
         match &mut i.op {
             Op::Const(k) if i.width.is_some_and(|w| w.bits() > 1) => {
                 *k = Konst::new(k.get() ^ 1);
             }
-            Op::Tick(n) => *n += 1,
+            Op::Tick(n) | Op::TickIf(_, n) => *n += 1,
             _ => {}
         }
     }
@@ -574,6 +578,7 @@ fn lifted_v810_matches_mame() {
     let mut forms: HashMap<String, bool> = HashMap::new();
     let mut known: HashMap<&str, usize> = HashMap::new();
     let mut bad: HashMap<String, (usize, String)> = HashMap::new();
+    let mut clocks: BTreeMap<(String, u32, u32), usize> = BTreeMap::new();
     for (c, m) in cases.iter().zip(&outs) {
         let mut ours = relift(c, mutate_blocks);
         let mut m = m.clone();
@@ -587,6 +592,17 @@ fn lifted_v810_matches_mame() {
             None if c.event == 0 => format!("{:?} illegal", c.variant),
             None => format!("{:?} event {}", c.variant, c.event),
         };
+        let expected = if mutate_blocks {
+            relift(c, false).cycles
+        } else {
+            *clocks
+                .entry((form.clone(), m.cycles, ours.cycles))
+                .or_default() += 1;
+            ours.cycles
+        };
+        if !m.halted {
+            m.cycles = expected;
+        }
         let caught = forms.entry(form).or_insert(false);
         if ours == m {
             equal += 1;
@@ -621,6 +637,14 @@ fn lifted_v810_matches_mame() {
     for k in keys.iter().take(40) {
         let (n, ex) = &bad[k];
         eprintln!("{k}: {n}\n{ex}");
+    }
+    if !mutate_blocks {
+        eprintln!("cycles, departures from MAME (form, MAME, relift, cases):");
+        for ((form, theirs, ours), n) in &clocks {
+            if theirs != ours {
+                eprintln!("  {form}\t{theirs}\t{ours}\t{n}");
+            }
+        }
     }
     if mutate_blocks {
         let caught = forms.values().filter(|c| **c).count();

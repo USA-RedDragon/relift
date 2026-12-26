@@ -10,7 +10,7 @@
 use std::cell::{Cell, RefCell};
 
 use relift_cpu_v810::{
-    Entry, HALT, Lifted, Options, V810, Variant, decode, encodings, entry, lift_bytes, regs,
+    Bus, Entry, HALT, Lifted, Options, V810, Variant, decode, encodings, entry, lift_bytes, regs,
 };
 use relift_guest::Frontend;
 use relift_ir::interp::{self, Devices, Error, Fault, FlatMemory, GuestMemory, Intrinsics, State};
@@ -192,9 +192,11 @@ fn bcond(c: u16, d: i32) -> u16 {
     (0b100 << 13) | (c << 9) | (d as u16 & 0x1FF)
 }
 
-/// Runs one instruction of `code` on `v` with registers `rs` set.
+/// Runs one instruction of `code` on `v` with registers `rs` set and the
+/// instruction cache on, so the clocks are the instruction's own.
 fn one(v: Variant, code: &[u16], rs: &[(u16, u32)]) -> Cpu {
     let mut c = Cpu::new(v, code);
+    c.set(regs::CHCW, 2);
     for (n, x) in rs {
         c.set(regs::r(*n), *x);
     }
@@ -448,44 +450,52 @@ fn divides() {
 #[test]
 fn loads_stores_and_io() {
     let mut c = Cpu::new(Variant::V810, &[f1(0x30, 1, 2), 0xFFFF]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2001);
     c.w32(0x2000, 0x8180_7F00);
     c.step();
     assert_eq!(c.r(2), 0);
-    assert_eq!(c.clock(), 5);
+    assert_eq!(c.clock(), 3);
     let mut c = Cpu::new(Variant::V810, &[f1(0x30, 1, 2), 0x0002]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.w32(0x2000, 0x8180_7F00);
     c.step();
     assert_eq!(c.r(2), 0xFFFF_FF80);
     let mut c = Cpu::new(Variant::V810, &[f1(0x31, 1, 2), 0x0003]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.w32(0x2000, 0x8180_7F00);
     c.step();
     assert_eq!(c.r(2), 0xFFFF_8180);
     let mut c = Cpu::new(Variant::V810, &[f1(0x33, 1, 2), 0x0003]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.w32(0x2000, 0x8180_7F00);
     c.step();
     assert_eq!(c.r(2), 0x8180_7F00);
     let mut c = Cpu::new(Variant::V810, &[f1(0x39, 1, 2), 0x0002]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.w32(0x2000, 0x8180_7F00);
     c.step();
     assert_eq!(c.r(2), 0x8180);
     let mut c = Cpu::new(Variant::V810, &[f1(0x37, 1, 2), 0x0007]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.set(regs::r(2), 0xDEAD_BEEF);
     c.step();
     assert_eq!(c.r32(0x2004), 0xDEAD_BEEF);
-    assert_eq!(c.clock(), 4);
+    assert_eq!(c.clock(), 1);
     let mut c = Cpu::new(Variant::V810, &[f1(0x34, 1, 2), 0x0001]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.set(regs::r(2), 0x1234_56AB);
     c.step();
     assert_eq!(c.r8(0x2001), 0xAB);
     assert_eq!(c.r8(0x2002), 0);
     let mut c = Cpu::new(Variant::V810, &[f1(0x3D, 1, 2), 0x0003]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.set(regs::r(2), 0x1234_56AB);
     c.step();
@@ -495,6 +505,7 @@ fn loads_stores_and_io() {
 #[test]
 fn caxi() {
     let mut c = Cpu::new(Variant::V810, &[f1(0x3A, 1, 2), 0x0000]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.set(regs::r(2), 5);
     c.set(regs::r(30), 9);
@@ -505,6 +516,7 @@ fn caxi() {
     assert_eq!(c.flags(), (1, 0, 0, 0));
     assert_eq!(c.clock(), 22);
     let mut c = Cpu::new(Variant::V810, &[f1(0x3A, 1, 2), 0x0000]);
+    c.set(regs::CHCW, 2);
     c.set(regs::r(1), 0x2000);
     c.set(regs::r(2), 4);
     c.set(regs::r(30), 9);
@@ -628,7 +640,7 @@ fn system_registers() {
         let mut c = c;
         c.step();
         assert_eq!(c.r(3), back, "id {id}");
-        assert_eq!(c.clock(), 4);
+        assert_eq!(c.clock(), 16);
     }
     let mut c = Cpu::new(Variant::V810, &[f1(0x1D, 6, 3)]);
     c.set(regs::PIR, 0x8100);
@@ -654,6 +666,7 @@ fn illegal_instructions() {
 #[test]
 fn nvc_additions() {
     let mut c = Cpu::new(Variant::Nvc, &[f1(0x1E, 0, 0), f1(0x16, 0, 0)]);
+    c.set(regs::CHCW, 2);
     c.step();
     assert_eq!(c.get(regs::ID), 1);
     c.step();
@@ -1003,7 +1016,7 @@ fn fp_ref(k: u32, a: u32, b: u32) -> (Option<u32>, u32, Option<u32>) {
 #[test]
 fn float_arithmetic_matches_ieee_single_with_the_v810_flags() {
     let mut rng = Rng(0xDEAD_BEEF_0BAD_F00D);
-    let cycles = [24, 26, 27, 44];
+    let cycles = [9, 12, 8, 44];
     for case in 0..20000 {
         let k = rng.next() % 4;
         let a = if case % 97 == 0 {
@@ -1017,6 +1030,7 @@ fn float_arithmetic_matches_ieee_single_with_the_v810_flags() {
             normal(&mut rng)
         };
         let mut c = Cpu::new(Variant::V810, &f7(1, 2, 4 + k as u16));
+        c.set(regs::CHCW, 2);
         c.set(regs::r(1), b);
         c.set(regs::r(2), a);
         c.step();
@@ -1055,13 +1069,13 @@ fn float_compare_and_conversions() {
     );
     assert_eq!(c.flags(), (0, 1, 0, 1));
     assert_eq!(c.r(2), (-2.0f32).to_bits());
-    assert_eq!(c.clock(), 10);
+    assert_eq!(c.clock(), 7);
     let c = one8(&f7(1, 2, 0), &[(1, 1), (2, 0)]);
     assert_eq!(c.pc, 0xFFFF_FF60);
     let c = one8(&f7(1, 2, 2), &[(1, 0x0100_0001)]);
     assert_eq!(c.r(2), (0x0100_0001 as f32).to_bits());
     assert_eq!(c.get(regs::FPF), 1);
-    assert_eq!(c.clock(), 16);
+    assert_eq!(c.clock(), 5);
     let c = one8(&f7(1, 2, 2), &[(1, 0xFFFF_FFFF)]);
     assert_eq!(c.r(2), (-1.0f32).to_bits());
     assert_eq!(c.flags(), (0, 1, 0, 1));
@@ -1072,6 +1086,7 @@ fn float_compare_and_conversions() {
         let x = f32::from_bits(a);
         for (sub, trunc) in [(3u16, false), (11, true)] {
             let mut c = Cpu::new(Variant::V810, &f7(1, 2, sub));
+            c.set(regs::CHCW, 2);
             c.set(regs::r(1), a);
             c.set(regs::r(2), 0x5555);
             c.set(regs::CY, 1);
@@ -1086,7 +1101,7 @@ fn float_compare_and_conversions() {
                 assert_eq!(c.r(2), i, "{a:#x}");
                 assert_eq!(c.get(regs::FPF), u32::from(v != x), "{a:#x}");
                 assert_eq!(c.flags(), (u32::from(i == 0), i >> 31, 0, 1));
-                assert_eq!(c.clock(), 14);
+                assert_eq!(c.clock(), if trunc { 8 } else { 9 });
             } else {
                 assert_eq!(c.r(2), 0x5555, "{a:#x}");
                 assert_eq!(c.pc, 0xFFFF_FF60);
@@ -1114,4 +1129,90 @@ fn float_underflow_and_overflow() {
         c.r(2),
         (((f64::from(f32::MAX) * 2.0) * 2f64.powi(-192)) as f32).to_bits()
     );
+}
+
+/// The table walk of the Virtual Boy's VSU cases (`ld.w`, `cmp`, `be` not
+/// taken, `ld.h`, `ld.h`, `st.b`, `add`, `cmp`, `be` taken) on the console's
+/// 16-bit bus takes NEC's clocks (table 5-11 of U10082EJ1V0UM00): a lone
+/// `ld.w` 5, then `ld.h` 3 and 2 after a load, a branch 3 taken and 1 not,
+/// the rest 1, so 18 per pass and its `st.b` writes 18 clocks apart. On a
+/// 32-bit bus the `ld.w` takes 2 clocks less. With the instruction cache off
+/// (CHCW.ICE clear, as after reset) each of the four 32-bit instructions takes
+/// 2 more to fetch its second halfword: 26.
+#[test]
+fn a_table_walk_takes_necs_clocks_per_pass() {
+    let pass = |bus: Bus, cache: bool| {
+        let code = [
+            f1(0x33, 10, 11),
+            0x0000,
+            f1(0x13, 0, 11),
+            bcond(0x2, 0x40),
+            f1(0x31, 10, 12),
+            0x0004,
+            f1(0x31, 10, 13),
+            0x0006,
+            f1(0x34, 11, 12),
+            0x0000,
+            f1(0x11, 8, 10),
+            f1(0x13, 0, 13),
+            bcond(0x2, -24),
+        ];
+        let mut c = Cpu::new(Variant::Nvc, &code);
+        c.opts.bus = bus;
+        c.set(regs::CHCW, if cache { 2 } else { 0 });
+        c.set(regs::r(10), 0x4000);
+        for k in 0..4u32 {
+            c.w32(0x4000 + 8 * k, 0x8000 + k);
+            c.w32(0x4004 + 8 * k, 0x0000_0055);
+        }
+        let mut writes = Vec::new();
+        for _ in 0..27 {
+            let at = c.pc;
+            c.step();
+            if at == BASE + 16 {
+                writes.push(c.clock());
+            }
+        }
+        assert_eq!(writes.len(), 3, "{writes:?}");
+        (writes[1] - writes[0], writes[2] - writes[1])
+    };
+    assert_eq!(pass(Bus::Halves, true), (18, 18));
+    assert_eq!(pass(Bus::Words, true), (16, 16));
+    assert_eq!(pass(Bus::Halves, false), (26, 26));
+}
+
+/// Table 5-11, note 3: a store takes 1 clock, and 2 once two or more stores
+/// ran just before it; a word on a 16-bit bus takes 4 then. OUT is the same.
+/// With the cache off each store takes 2 more to fetch its second halfword.
+#[test]
+fn a_run_of_stores_takes_one_clock_more_from_the_third() {
+    let run = |op: u16, bus: Bus, cache: bool| {
+        let code = [
+            f1(op, 1, 2),
+            0x0000,
+            f1(op, 1, 2),
+            0x0004,
+            f1(op, 1, 2),
+            0x0008,
+            f1(op, 1, 2),
+            0x000C,
+        ];
+        let mut c = Cpu::new(Variant::Nvc, &code);
+        c.opts.bus = bus;
+        c.set(regs::CHCW, if cache { 2 } else { 0 });
+        c.set(regs::r(1), 0x2000);
+        let mut ticks = Vec::new();
+        for _ in 0..4 {
+            let before = c.clock();
+            c.step();
+            ticks.push(c.clock() - before);
+        }
+        ticks
+    };
+    assert_eq!(run(0x34, Bus::Halves, true), [1, 1, 2, 2]);
+    assert_eq!(run(0x37, Bus::Halves, true), [1, 1, 4, 4]);
+    assert_eq!(run(0x37, Bus::Words, true), [1, 1, 2, 2]);
+    assert_eq!(run(0x3C, Bus::Halves, true), [1, 1, 2, 2]);
+    assert_eq!(run(0x3F, Bus::Halves, true), [1, 1, 4, 4]);
+    assert_eq!(run(0x34, Bus::Halves, false), [3, 3, 4, 4]);
 }

@@ -176,7 +176,7 @@ TEST(v810_descriptor_matches_the_context)
     CHECK_EQ(d->time_offset, offsetof(rl_ctx, time));
     CHECK_EQ(d->code_shift, 0);
     CHECK(!d->big_endian);
-    CHECK_EQ(RL_V810_ABI_VERSION, 1);
+    CHECK_EQ(RL_V810_ABI_VERSION, 2);
     CHECK(rl_core_init(&test_guest, d) == 0);
     struct rl_thread *t = rl_thread_alloc();
     CHECK(t != NULL);

@@ -4,15 +4,24 @@ The NEC V810 frontend: the decode table and lifting templates generated
 from our own Sail model of the V810 (uPD70732), `sail/v810.sail` (MIT), by
 `gen` (see `gen/README.md`). One table serves every `Variant`: the V810 of
 the PC-FX, and the Virtual Boy's NVC, whose overlay `sail/nvc.sail` adds
-CLI, SEI, XB, XH, REV and MPYHW. The semantics, flag rules,
-floating-point exception order and clock counts are ported from MAME's
-V810 core (BSD-3-Clause, `NOTICE-mame`).
+CLI, SEI, XB, XH, REV and MPYHW. The semantics, flag rules and
+floating-point exception order are ported from MAME's V810 core
+(BSD-3-Clause, `NOTICE-mame`). The clock counts are NEC's (table 5-11 of
+U10082EJ1V0UM00 and its interlock notes), the Sacred Tech Scroll's for the
+rows NEC leaves out, and, for what no document gives (the instruction
+fetch with the cache off), Mednafen 1.32.1's accurate timing as measured,
+marked unverified; `timing.tsv` gives each count with its source and
+MAME's earlier one. Whether the bus takes a word in one access or two is a
+property of the machine (`Options::bus`: the Virtual Boy's 16-bit bus,
+the PC-FX's 32-bit one), and an instruction's clocks are charged where the
+model spends them, so a device sees each access at its own clock.
 
 Registers (`src/regs.rs`): r0 to r31, the PSW split into Z, S, OV, CY, the
 six floating-point flags, ID, AE, EP, NP and the interrupt level, the
 system registers EIPC, EIPSW, FEPC, FEPSW, ECR, PIR, TKCW, CHCW and ADTRE,
-and the entry blocks' saved address (`ret`) and the fatal exception an
-instruction took (`fatal`).
+the entry blocks' saved address (`ret`), the fatal exception an
+instruction took (`fatal`) and the kind of the instruction before
+(`lastop`, for the load, store and OUT interlocks).
 
 Lifting (`src/lift`): a block is one instruction, 2 or 4 bytes. An illegal
 instruction lifts to the illegal instruction exception, a zero divisor and
@@ -29,16 +38,17 @@ Tests: `tests/census.rs` (every first halfword of each variant classified,
 every kind of instruction's state, memory, cycles and exit on the IR
 interpreter; MUL and DIV edge cases; the bit-string instructions against a
 bit-by-bit model; floating point against the host's IEEE single with the
-V810's flags) and `tests/mame.rs`, the differential against MAME's V810
-core (`check/oracle/mame`).
+V810's flags; the interlocks and the fetch charge) and `tests/mame.rs`,
+the differential against MAME's V810 core (`check/oracle/mame`), which
+compares everything but the cycles and prints the cycles as a table of
+departures from MAME's counts.
 
 ## Zero-length arithmetic bit strings
 
 The one departure from MAME's core (`check/oracle/mame/README.md`): with
 r28 = 0, ORBSU to NOTBSU read their words and write the destination word
 back unchanged here, while MAME masks r26, r27, r29 and r30 and makes no
-access (`opBSU`, its `if (!R28)` branch). Registers, flags and cycles
-agree.
+access (`opBSU`, its `if (!R28)` branch). Registers and flags agree.
 
 The documents do not settle which side matches the hardware:
 

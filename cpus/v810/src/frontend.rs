@@ -9,7 +9,9 @@
 use relift_guest::{Frontend, Home, LiftFailure, WasmIntrinsic};
 use relift_ir::{Block, CryptoOp, FpOp, IoMap, Reg, RegFile, Width};
 
-use crate::{FATAL_STOP, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant, lift_bytes, regs};
+use crate::{
+    Bus, FATAL_STOP, HALT, IN, IoSpace, OUT, Options, SyncPolicy, Variant, lift_bytes, regs,
+};
 
 /// The V810 frontend for a machine whose address space is classified by
 /// `map` (the guest's [`IoMap`]).
@@ -23,6 +25,8 @@ pub struct V810 {
     pub variant: Variant,
     /// Where `IN` and `OUT` go.
     pub io: IoSpace,
+    /// How the machine's bus takes a word.
+    pub bus: Bus,
 }
 
 impl V810 {
@@ -34,6 +38,7 @@ impl V810 {
             sync: SyncPolicy::default(),
             variant,
             io: IoSpace::default(),
+            bus: Bus::default(),
         }
     }
 }
@@ -81,6 +86,7 @@ impl Frontend for V810 {
             sync: self.sync,
             variant: self.variant,
             io: self.io,
+            bus: self.bus,
         };
         lift_bytes(bytes, pc, &opts)
             .map(|l| l.block)

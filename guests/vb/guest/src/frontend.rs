@@ -29,6 +29,7 @@ impl Vb {
         let mut inner = V810::new(o.map, o.variant);
         inner.sync = o.sync;
         inner.io = o.io;
+        inner.bus = o.bus;
         Vb { inner }
     }
 }

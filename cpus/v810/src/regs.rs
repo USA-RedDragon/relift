@@ -9,7 +9,9 @@
 //! `ret` is read only by the entry blocks (the address they save, which the
 //! runtime stores first); `fatal` is 0, or `0x10000` plus the exception
 //! code of a fatal exception an instruction took, for the runtime to run
-//! the fatal entry block at the block's sync point.
+//! the fatal entry block at the block's sync point. `lastop` is the kind of
+//! the instruction that ran before (the model's `LastOp`), for the load,
+//! store and OUT interlocks.
 
 use relift_ir::{Reg, RegDecl, RegFile, Width};
 
@@ -18,7 +20,7 @@ const fn d(name: &'static str, width: Width) -> RegDecl {
 }
 
 /// The slots: name and width.
-pub static DECLS: [RegDecl; 53] = [
+pub static DECLS: [RegDecl; 54] = [
     d("r0", Width::W32),
     d("r1", Width::W32),
     d("r2", Width::W32),
@@ -72,6 +74,7 @@ pub static DECLS: [RegDecl; 53] = [
     d("adtre", Width::W32),
     d("ret", Width::W32),
     d("fatal", Width::W32),
+    d("lastop", Width::new(3)),
 ];
 
 /// General register `n`, 0 to 31.
@@ -125,6 +128,11 @@ pub const ADTRE: Reg = Reg(50);
 pub const RET: Reg = Reg(51);
 /// A fatal exception taken: `0x10000` plus its code, or 0.
 pub const FATAL: Reg = Reg(52);
+/// The kind of the instruction that ran before: 0 any other, 1 a load, 2 one
+/// store, 3 an IN, 4 one OUT, 5 an instruction of many clocks that does not
+/// use the bus, 6 the second or a later store in a row, 7 the second or a
+/// later OUT in a row.
+pub const LASTOP: Reg = Reg(53);
 
 /// The V810 register file.
 pub fn regs() -> RegFile {
@@ -138,7 +146,7 @@ mod tests {
     #[test]
     fn layout() {
         let f = regs();
-        assert_eq!(f.len(), 53);
+        assert_eq!(f.len(), 54);
         assert_eq!(f.decls()[SP.index()].name, "r3");
         assert_eq!(f.decls()[IL.index()].name, "il");
         assert_eq!(f.decls()[FATAL.index()].name, "fatal");

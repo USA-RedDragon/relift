@@ -72,6 +72,17 @@ pub enum IoSpace {
     Separate,
 }
 
+/// How the machine's bus takes a word: the extra clocks of the loads,
+/// stores and I/O accesses of a word depend on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Bus {
+    /// A 32-bit bus: a word in one access.
+    #[default]
+    Words,
+    /// A 16-bit bus, as on the Virtual Boy: a word in two halfword accesses.
+    Halves,
+}
+
 /// The kind of an entry block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Entry {
@@ -116,6 +127,8 @@ pub struct Options {
     pub variant: Variant,
     /// Where `IN` and `OUT` go.
     pub io: IoSpace,
+    /// How the machine's bus takes a word.
+    pub bus: Bus,
 }
 
 impl Options {
@@ -127,6 +140,7 @@ impl Options {
             sync: SyncPolicy::default(),
             variant,
             io: IoSpace::default(),
+            bus: Bus::default(),
         }
     }
 }
@@ -187,7 +201,7 @@ fn half(bytes: &[u8], at: usize) -> Option<u16> {
 /// the block.
 fn run(f: GenFn, word: u32, pc: u32, len: u32, opts: &Options) -> Result<(Block, bool), LiftError> {
     let mut b = Builder::new(regs::regs(), Width::W32, u64::from(pc));
-    let mut st = St::new(opts.io, pc, len);
+    let mut st = St::new(opts.io, opts.bus, pc, len);
     f(word, &mut b, &mut st)?;
     let stops = st.stops;
     let fin = st.finish(&mut b).map_err(LiftError::Template)?;

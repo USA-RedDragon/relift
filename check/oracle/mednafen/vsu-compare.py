@@ -5,7 +5,9 @@ Usage: vsu-compare.py --mednafen FILE --relift FILE --dir DIR [--mode MODES]
                       [--seconds N] [--work DIR]
 
 MODES is a comma-separated list of replay, native and resampled (default all
-three).
+three). --cpu picks Mednafen's V810 timing: fast (its default, per-instruction
+clocks and the load and store interlocks) or accurate (also instruction
+fetch and the instruction cache).
 
 --dir is the folder relift-vb's tests leave (`cargo test -p relift-vb --test
 run the_vsu_cases_lift_and_play`): `vsu.vb` (a synthetic cartridge that plays fixed
@@ -53,6 +55,15 @@ largest absolute error and the RMS error as a share of relift's peak.
 A control case pairs a case of Mednafen with relift's control case (the same
 writes with one register changed) and must score clearly worse than the
 case itself, which shows the comparison can tell them apart.
+
+With --timing-relift PROG it runs the timing cart instead (timing.vb and
+probes.tsv in DIR, as guests/vb/guest's the_timing_cart test keeps them) on
+Mednafen and on PROG, and compares the VSU ticks between each probe's two
+marks; exit 0 when every probe is equal.
+
+Each of the replay and native modes also reports how many samples of the
+whole streams are equal from power on, with no alignment (the control case is
+in them); --whole fails on any difference.
 
 Exit 0 when every case of the replay and native modes is equal and every
 control scores worse, 1 otherwise, 2 when nothing could be compared.
@@ -247,7 +258,7 @@ def run_mednafen(args, rom, med_raw, med_wav, need, med_writes=None):
     if med_writes:
         env["RELIFT_VSU_WRITES"] = med_writes
     cmd = [args.mednafen, "-sound", "1", "-sound.driver", "sdl", "-sound.rate", "41667", "-nothrottle", "1",
-           "-video.driver", "softfb", "-video.fs", "0", "-cheats", "0"]
+           "-video.driver", "softfb", "-video.fs", "0", "-cheats", "0", "-vb.cpu_emulation", args.cpu]
     if med_wav:
         cmd += ["-soundrecord", med_wav]
     cmd.append(os.path.abspath(rom))
@@ -269,6 +280,42 @@ def run_mednafen(args, rom, med_raw, med_wav, need, med_writes=None):
                 p.wait()
 
 
+def marks(path):
+    """The ticks of the timing cart's marks (writes to the stop register 0x580) in a write log."""
+    with open(path) as f:
+        return [int(p[0]) for p in (l.split() for l in f) if len(p) == 3 and int(p[1], 16) == 0x580]
+
+
+def timing(args):
+    """Runs the timing cart (timing.vb and probes.tsv in --dir) on both and compares each probe's ticks."""
+    probes = read_tsv(os.path.join(args.dir, "probes.tsv"))
+    rom = os.path.join(args.dir, "timing.vb")
+    med_writes = os.path.abspath(os.path.join(args.work, "mednafen-timing.writes"))
+    rel_writes = os.path.abspath(os.path.join(args.work, "relift-timing.writes"))
+    for f in (med_writes, rel_writes):
+        if os.path.exists(f):
+            os.remove(f)
+    seconds, args.seconds = args.seconds, min(args.seconds, 10)
+    run_mednafen(args, rom, None, None, 0, med_writes)
+    args.seconds = seconds
+    env = dict(os.environ, RELIFT_VB_VSU_WRITES=rel_writes)
+    subprocess.run([args.timing_relift, "--headless", "--no-audio", "--no-save", "--frames", "2"], env=env,
+                   check=True, stdout=subprocess.DEVNULL)
+    med, rel = marks(med_writes), marks(rel_writes)
+    want = 2 * len(probes)
+    if len(med) < want or len(rel) < want:
+        print(f"timing: {len(med)} Mednafen marks and {len(rel)} relift marks, {want} needed")
+        return 1
+    bad = 0
+    for i, p in enumerate(probes):
+        m, r = med[2 * i + 1] - med[2 * i], rel[2 * i + 1] - rel[2 * i]
+        same = "equal" if m == r else f"differs by {r - m} ticks ({4 * (r - m)} CPU clocks)"
+        print(f"  {p['name']}: Mednafen {m} ticks, relift {r} ticks, {same}")
+        bad += m != r
+    print(f"timing: {len(probes) - bad}/{len(probes)} probes equal")
+    return 1 if bad else 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mednafen")
@@ -278,13 +325,19 @@ def main():
     ap.add_argument("--seconds", type=float, default=120)
     ap.add_argument("--search", type=int, default=48)
     ap.add_argument("--resampled-search", type=int, default=400)
+    ap.add_argument("--whole", action="store_true", help="also require the whole streams equal from power on")
+    ap.add_argument("--cpu", choices=("fast", "accurate"), default="fast",
+                    help="Mednafen's V810 timing (vb.cpu_emulation); accurate adds fetch and cache clocks")
     ap.add_argument("--work", default="vsu-compare-work")
+    ap.add_argument("--timing-relift", help="the relift build of the timing cart: compare its probes and nothing else")
     ap.add_argument("--med-raw", help="an existing Mednafen dump instead of running Mednafen")
     ap.add_argument("--med-wav", help="an existing Mednafen -soundrecord WAV instead of running Mednafen")
     ap.add_argument("--med-writes", help="an existing Mednafen write log instead of running Mednafen")
     ap.add_argument("--frames", type=int, default=0, help="relift frames to run (default: enough for every case)")
     args = ap.parse_args()
     os.makedirs(args.work, exist_ok=True)
+    if args.timing_relift:
+        return timing(args)
     rom = os.path.join(args.dir, "vsu.vb")
     cases = read_tsv(os.path.join(args.dir, "cases.tsv"))
     if not cases:
@@ -352,6 +405,13 @@ def main():
                 rel = read_raw(rep_raw)
             else:
                 rel = read_raw(rel_raw)
+        if mode != "resampled":
+            n = min(len(med[0]), len(rel[0]))
+            diff = [i for i in range(n) if med[0][i] != rel[0][i] or med[1][i] != rel[1][i]]
+            where = f", first difference at sample {diff[0]}" if diff else ""
+            print(f"  whole stream: {n - len(diff)}/{n} stereo samples equal from power on{where}")
+            if diff and args.whole:
+                bad += 1
         gap = min(int(c["gap"]) for c in cases) // 2
         if mode == "resampled" and dump_starts:
             sm = list(dump_starts)

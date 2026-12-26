@@ -11,7 +11,7 @@
  * bumps RL_V810_ABI_VERSION.
  *
  * The context holds one field per register slot of cpus/v810/src/regs.rs,
- * named as the slot: r0 to r31, the system registers, ret and fatal. The
+ * named as the slot: r0 to r31, the system registers, ret, fatal and lastop. The
  * one-bit PSW slots are the bits of psw as the CPU has them (Z bit 0, S 1,
  * OV 2, CY 3, ID 12, AE 13, EP 14, NP 15); fpf (PSW bits 4 to 9) and il (PSW
  * bits 16 to 19) are fields of their own, so the PSW the CPU shows is
@@ -42,7 +42,7 @@
 #include <string.h>
 
 /** @brief Version of this header's contract; any change to a type, layout, signature or constant bumps it. */
-#define RL_V810_ABI_VERSION 1u
+#define RL_V810_ABI_VERSION 2u
 
 /** @brief The address of the entry blocks: this plus the kind shifted left 16 plus the argument. */
 #define RL_V810_ENTRY UINT64_C(0x100000000)
@@ -59,6 +59,16 @@
 
 /** @brief Set in fatal with the exception code in the low 16 bits when an instruction took a fatal exception. */
 #define RL_V810_FATAL_TAG 0x10000u
+
+/** @brief The kinds of instruction lastop holds: any other, a load, one store, an IN, one OUT, an instruction of many clocks that does not use the bus, the second or a later store in a row, the second or a later OUT in a row. */
+#define RL_V810_LASTOP_OTHER 0u
+#define RL_V810_LASTOP_LOAD 1u
+#define RL_V810_LASTOP_STORE 2u
+#define RL_V810_LASTOP_IN 3u
+#define RL_V810_LASTOP_OUT 4u
+#define RL_V810_LASTOP_LONG 5u
+#define RL_V810_LASTOP_STORES 6u
+#define RL_V810_LASTOP_OUTS 7u
 
 /** @brief PSW.Z. */
 #define RL_V810_PSW_Z 0x0001u
@@ -202,8 +212,8 @@ struct rl_ctx {
     uint8_t depth;
     /** @brief Set by rl_v810_wake: a HALT ends at once. */
     uint8_t wake;
-    /** @brief Reserved, zero. */
-    uint8_t reserved0;
+    /** @brief The kind of the instruction that ran before, for the load, store and OUT interlocks (RL_V810_LASTOP_*). */
+    uint8_t lastop;
     /** @brief One bit per open entry from bit 0 (the outermost): 1 for the NMI, 0 for an interrupt. */
     uint32_t nmi_stack;
     /** @brief Target guest address of the current indirect call or jump; read by rl_dispatch_miss. */

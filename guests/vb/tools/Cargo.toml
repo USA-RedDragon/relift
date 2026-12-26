@@ -1,6 +1,6 @@
 [package]
 name = "relift-vb-tools"
-description = "`relift-vbrom`: `info` prints a Virtual Boy cartridge's header, ROM layout and vectors as text or JSON"
+description = "`relift-vbrom`: `info` prints a Virtual Boy cartridge's header, ROM layout and vectors as text or JSON; `timing-cart` and `timing-read` write the console timing cart and read its results"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ band = "2"
 
 [dependencies]
 clap = { workspace = true }
+relift-cache = { workspace = true }
 serde_json = { workspace = true }
 relift-vb-formats = { workspace = true }
 

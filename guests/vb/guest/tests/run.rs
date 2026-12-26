@@ -261,5 +261,118 @@ fn the_vsu_cases_lift_and_play() {
     let field = |k: &str| f[f.iter().position(|x| *x == k).expect(k) + 1];
     assert_eq!(field("misses"), "0", "{stdout}");
     let a = f.iter().position(|x| *x == "audio").expect("audio") + 1;
-    assert_eq!(f[a..a + 2].join(" "), "563334 61b3f010cab63535", "{stdout}");
+    assert_eq!(f[a..a + 2].join(" "), "563334 02bb9e1ac5e2de5d", "{stdout}");
+}
+
+/// The timing cart (`synth::timing`): the ticks between each probe's two
+/// marks in the VSU write log are its loop's clocks over 4. With the cache
+/// off a pass is `ld.b` 5 (2 to fetch its second halfword, 1, then 2 after a
+/// branch), `add` 1 and `bne` 3 (1 on the last), and the mark's `st.b` adds
+/// 3 before its write: 136 clocks, 34 ticks, whatever the address or WCR
+/// (no wait or access clocks). With the cache on the fetch is free: 104
+/// clocks, 26 ticks. The cart, its probes and the program's path are kept in
+/// the test's `vb-timing-cart` directory for `check/oracle/mednafen`'s
+/// `vsu-compare.py --timing-relift`.
+#[test]
+fn the_timing_cart_pins_fetch_wait_and_access_clocks() {
+    let rom = synth::timing(LEN);
+    let Some((exe, unresolved, undefined)) = build("vb-timing", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert!(unresolved.is_empty(), "{unresolved}");
+    assert_eq!(undefined, 0, "every instruction is expressed");
+    let keep = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vb-timing-cart");
+    let _ = std::fs::remove_dir_all(&keep);
+    std::fs::create_dir_all(&keep).expect("mkdir");
+    let mut tsv = String::from("name\taddr\twcr\tcache\n");
+    for p in &synth::TIMING_PROBES {
+        tsv.push_str(&format!(
+            "{}\t{:08x}\t{}\t{}\n",
+            p.name,
+            p.addr,
+            p.wcr,
+            u8::from(p.cache)
+        ));
+    }
+    relift_cache::write_if_changed(&keep.join("probes.tsv"), tsv.as_bytes()).expect("writes");
+    relift_cache::write_if_changed(&keep.join("timing.vb"), &rom).expect("writes");
+    relift_cache::write_if_changed(
+        &keep.join("prog-path"),
+        exe.display().to_string().as_bytes(),
+    )
+    .expect("writes");
+    let log = exe.with_file_name("writes.txt");
+    let out = relift_proc::command(&exe)
+        .args(["--headless", "--frames", "2", "--no-save"])
+        .env("RELIFT_REPORT_DIR", exe.parent().expect("dir"))
+        .env("RELIFT_VB_VSU_WRITES", &log)
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = std::fs::read_to_string(&log).expect("the write log");
+    let ticks: Vec<u64> = text
+        .lines()
+        .filter(|l| l.split_whitespace().nth(1) == Some("580"))
+        .map(|l| {
+            l.split_whitespace()
+                .next()
+                .expect("a tick")
+                .parse()
+                .expect("a number")
+        })
+        .collect();
+    assert_eq!(ticks.len(), 2 * synth::TIMING_PROBES.len(), "{text}");
+    let got: Vec<(&str, u64)> = synth::TIMING_PROBES
+        .iter()
+        .zip(ticks.chunks(2))
+        .map(|(p, m)| (p.name, m[1] - m[0]))
+        .collect();
+    let want: Vec<(&str, u64)> = synth::TIMING_PROBES
+        .iter()
+        .map(|p| (p.name, if p.cache { 26 } else { 34 }))
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// The console form of the timing cart (`synth::timing_hw`), which measures
+/// each probe with the timer and leaves the counts in cartridge RAM: run
+/// with a save file, the counts read back from it give the same clocks per
+/// pass as the write-log cart, 9 with the cache off and 7 with it on, each
+/// within two timer counts (the counter's phase and the reads around the
+/// loop).
+#[test]
+fn the_console_timing_cart_measures_its_probes_with_the_timer() {
+    let rom = synth::timing_hw(LEN);
+    let Some((exe, unresolved, undefined)) = build("vb-timing-hw", &rom) else {
+        relift_build::skip_test("no clang or zig on PATH");
+        return;
+    };
+    assert!(unresolved.is_empty(), "{unresolved}");
+    assert_eq!(undefined, 0, "every instruction is expressed");
+    let save = exe.with_file_name("timing.sav");
+    let _ = std::fs::remove_file(&save);
+    let out = relift_proc::command(&exe)
+        .args(["--headless", "--frames", "5", "--save"])
+        .arg(&save)
+        .env("RELIFT_REPORT_DIR", exe.parent().expect("dir"))
+        .output()
+        .expect("the program runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let sram = std::fs::read(&save).expect("the run writes the save");
+    let counts = synth::timing_hw_counts(&sram).expect("the cart finished");
+    let passes = i64::from(synth::TIMING_HW_PASSES);
+    for (p, c) in synth::TIMING_PROBES.iter().zip(&counts) {
+        let per_pass = if p.cache { 7 } else { 9 };
+        let off = i64::from(*c) * 400 - passes * per_pass;
+        assert!(off.abs() <= 800, "{}: {c} counts, {off} clocks off", p.name);
+    }
 }

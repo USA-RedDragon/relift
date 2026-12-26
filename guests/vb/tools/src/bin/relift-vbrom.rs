@@ -1,5 +1,6 @@
 //! `relift-vbrom`: print the header, ROM layout and vector table of a
-//! Virtual Boy cartridge image.
+//! Virtual Boy cartridge image; write the console timing cart
+//! (`check/oracle/vb-timing`) and read its results from a save file.
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,6 +9,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use relift_vb_formats::Header;
 use relift_vb_formats::header::VECTORS;
+use relift_vb_formats::synth;
 use relift_vb_tools::{BoxError, input, print_json, run};
 use serde_json::{Value, json};
 
@@ -29,6 +31,17 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Write the console timing cart (a synthetic 64 KiB image).
+    TimingCart {
+        /// The image to write.
+        out: PathBuf,
+    },
+    /// Print each timing cart probe's timer counts and clocks per pass
+    /// from the cartridge RAM it ran with.
+    TimingRead {
+        /// The save file (a copy of the cartridge RAM).
+        save: PathBuf,
+    },
 }
 
 fn main() -> ExitCode {
@@ -41,6 +54,24 @@ fn main() -> ExitCode {
             } else {
                 print_text(&h, &rom)
             }
+        }
+        Command::TimingCart { out } => {
+            let rom = synth::timing_hw(0x1_0000);
+            relift_cache::write_if_changed(&out, &rom)
+                .map_err(|e| format!("{}: {e}", out.display()))?;
+            Ok(())
+        }
+        Command::TimingRead { save } => {
+            let sram = input(&save)?;
+            let counts = synth::timing_hw_counts(&sram)
+                .ok_or_else(|| format!("{}: no finished timing cart run in it", save.display()))?;
+            let mut o = std::io::stdout().lock();
+            writeln!(o, "probe\tcounts\tclocks_per_pass")?;
+            for (p, c) in synth::TIMING_PROBES.iter().zip(counts) {
+                let per_pass = f64::from(c) * 400.0 / f64::from(synth::TIMING_HW_PASSES);
+                writeln!(o, "{}\t{c}\t{per_pass:.2}", p.name)?;
+            }
+            Ok(())
         }
     })
 }

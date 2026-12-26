@@ -3,8 +3,9 @@
 # scope: one row per table, status and reason, with the ids it applies to (space-separated)
 table	status	ids	note
 hardware	partial	hw.sdlr hw.sdhr hw.scr	the game pad reads its signature bit with no buttons held; no input is wired and the hardware read and its interrupt are not modelled
-hardware	partial	hw.wcr	the wait states are stored and read back but change no timing
+hardware	partial	hw.wcr	the wait states are stored and read back but charge no clocks for either setting: source: Mednafen accurate, unverified (the timing cart's rom_wait2 and rom_wait1 probes match it); no document gives clocks per wait (cpus/v810/timing.tsv); settle on hardware with check/oracle/vb-timing
 sound	partial	env.repeat	the Sacred Tech Scroll reloads Value after one frame at the end level; Mednafen 1.32.1 wraps (15 to 0 growing, 0 to 15 decaying) and relift follows Mednafen's measured output (check/oracle/mednafen/vsu-compare.py, case env_repeat); no hardware capture settles it
 sound	partial	sweep.overflow	the Sacred Tech Scroll stops channel 5 at the start of the frame whose computed value is above 2047, even with the function disabled; Mednafen 1.32.1 applies the check at the frame's end and only while the function is enabled, and relift follows Mednafen's measured output (cases sweep_up and sweep_down); no hardware capture settles it
 sound	partial	noise.reset	the Sacred Tech Scroll clears the shift register to all zeroes on an S6INT or S6EV1 write; Mednafen 1.32.1 sets it to 1, and relift follows Mednafen's measured output (cases noise0 to noise7); no hardware capture settles it
 sound	partial	mem.lock mod.interval_change	from the Sacred Tech Scroll only: no case of check/oracle/mednafen/vsu-compare.py writes wave or modulation memory while a channel plays or changes S5SWP mid-frame, and Mednafen 1.32.1 does neither lock nor shorten a frame
+hardware	partial	hw.tcr	the Sacred Tech Scroll holds Z-Stat until a write sets Z-Stat-Clr; Mednafen 1.32.1 also clears it on any TCR write that leaves Tim-Z-Int clear, and relift follows Mednafen's measured output (check/oracle/mednafen/vsu-compare.py, the wait loop of its cartridge); no hardware capture settles it

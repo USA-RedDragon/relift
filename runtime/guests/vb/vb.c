@@ -230,7 +230,7 @@ static void hw_write(rl_vb *h, uint32_t off, uint8_t v, uint64_t now)
         uint16_t count = timer_now(h, now);
         uint8_t old = h->tcr;
         uint8_t keep = (uint8_t)(h->tcr & VB_TCR_ZSTAT);
-        if (v & VB_TCR_ZCLR)
+        if (v & VB_TCR_ZCLR || !(v & VB_TCR_INT))
             keep = 0;
         h->tcr = (uint8_t)((v & (VB_TCR_ENABLE | VB_TCR_INT | VB_TCR_FAST)) | keep);
         bool on = (h->tcr & VB_TCR_ENABLE) != 0;
