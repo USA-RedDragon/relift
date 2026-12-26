@@ -60,6 +60,16 @@ RL_RUNTIME_API void rl_arm64_set_safepoint_hook(rl_arm64_safepoint_hook *hook);
 typedef int rl_arm64_brk_hook(rl_ctx *c, uint8_t *mem, uint32_t imm);
 /** @brief Sets the BRK hook; without one every BRK is a stop report. */
 RL_RUNTIME_API void rl_arm64_set_brk_hook(rl_arm64_brk_hook *hook);
+/** @brief The faults rl_arm64_fault_hook is asked about: an undefined instruction (rl_undefined) and a misaligned
+ * atomic, ordered or exclusive access (rl_align_fault). */
+enum { RL_ARM64_FAULT_UNDEFINED = 1, RL_ARM64_FAULT_ALIGN = 2 };
+/**
+ * @brief The guest layer's answer to a fault of kind at pc (the instruction word insn), for an OS that hands faults to
+ * the program: a status for the fault's call to return, or -1 to leave it to the stop report.
+ */
+typedef int rl_arm64_fault_hook(rl_ctx *c, uint8_t *mem, int kind, uint64_t pc, uint32_t insn);
+/** @brief Sets the fault hook; without one every such fault is a stop report. */
+RL_RUNTIME_API void rl_arm64_set_fault_hook(rl_arm64_fault_hook *hook);
 /** @brief Saves and clears the host FP flags at a runtime entry that may do host FP work, in flag mode. */
 static inline uint32_t rl_arm64_flags_enter(void)
 {

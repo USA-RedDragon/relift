@@ -258,6 +258,7 @@ typedef struct sendsig_args {
     int32_t code, pid, status;
     uint32_t uid;
     bool onstack_sig;
+    const mac_fault *fault;
 } sendsig_args;
 
 static uint64_t frame_stack(const sendsig_args *g, uint64_t sp, uint64_t *size)
@@ -278,10 +279,12 @@ static uint64_t frame_stack(const sendsig_args *g, uint64_t sp, uint64_t *size)
 
 #define MAC_TS_FLAGS_NO_PTRAUTH 1u
 
-static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t m[MAC_MCONTEXT_BYTES])
+static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t m[MAC_MCONTEXT_BYTES], const mac_fault *f)
 {
     memset(m, 0, MAC_MCONTEXT_BYTES);
-    wr32(m + 8, MAC_ESR_SVC80);
+    wr32(m + 8, f ? f->esr : MAC_ESR_SVC80);
+    if (f)
+        wr64(m, f->far);
     uint8_t *ss = m + 16;
     memcpy(ss, c->x, 31 * 8);
     wr64(ss + 31 * 8, c->sp);
@@ -310,9 +313,9 @@ static int sendsig(rl_ctx *c, const sendsig_args *g, uint64_t resume)
         return -1;
     uint8_t f[MAC_SIGFRAME_BYTES];
     uint64_t uctx = sp + MAC_SIGINFO_BYTES, mctx = uctx + MAC_UCONTEXT_BYTES;
-    fill_siginfo(f, g->sig, g->code, g->pid, g->uid, g->status, resume);
+    fill_siginfo(f, g->sig, g->code, g->pid, g->uid, g->status, g->fault ? g->fault->addr : resume);
     fill_ucontext(f + MAC_SIGINFO_BYTES, oonstack, g->mask, sp, size, MAC_MCONTEXT_BYTES, mctx);
-    mac_mcontext_get(c, resume, f + MAC_SIGINFO_BYTES + MAC_UCONTEXT_BYTES);
+    mac_mcontext_get(c, resume, f + MAC_SIGINFO_BYTES + MAC_UCONTEXT_BYTES, g->fault);
     rl_vm_kernel_write(&mac.vm, sp, f, sizeof f);
     if (!mac_sigframe_register(c, uctx, token))
         return -1;
@@ -335,10 +338,12 @@ static int sendsig(rl_ctx *c, const sendsig_args *g, uint64_t resume)
 #define MAC_X86_CS 0x2bu
 #define MAC_X86_TRAPNO 0xdeu
 
-static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t *m)
+static void mac_mcontext_get(const rl_ctx *c, uint64_t pc, uint8_t *m, const mac_fault *f)
 {
     memset(m, 0, MAC_MCONTEXT_AVX_BYTES);
-    m[0] = MAC_X86_TRAPNO;
+    m[0] = f ? (uint8_t)f->esr : MAC_X86_TRAPNO;
+    if (f)
+        wr64(m + 8, f->far);
     rl_x64_regs r;
     rl_x64_regs_get(c, &r);
     static const unsigned order[16] = {RL_X64_RAX, RL_X64_RBX, RL_X64_RCX, RL_X64_RDX, RL_X64_RDI, RL_X64_RSI,
@@ -377,8 +382,8 @@ static int sendsig(rl_ctx *c, const sendsig_args *g, uint64_t resume)
         return -1;
     uint8_t uc[MAC_UCONTEXT_BYTES], si[MAC_SIGINFO_BYTES], mc[MAC_MCONTEXT_AVX_BYTES];
     fill_ucontext(uc, oonstack, g->mask, fp, size, mcsize, mctx);
-    fill_siginfo(si, g->sig, g->code, g->pid, g->uid, g->status, resume);
-    mac_mcontext_get(c, resume, mc);
+    fill_siginfo(si, g->sig, g->code, g->pid, g->uid, g->status, g->fault ? g->fault->addr : resume);
+    mac_mcontext_get(c, resume, mc, g->fault);
     rl_vm_kernel_write(&mac.vm, uctx, uc, sizeof uc);
     rl_vm_kernel_write(&mac.vm, mctx, mc, mcsize);
     rl_vm_kernel_write(&mac.vm, sip, si, sizeof si);
@@ -407,6 +412,8 @@ static int die(rl_ctx *c, int sig)
     mac_die_by_signal(sig);
     return rl_pend_exit_process(c, 128u + (uint32_t)sig), RL_PENDING;
 }
+
+static const mac_fault *g_fault;
 
 static int deliver(rl_ctx *c, uint64_t resume)
 {
@@ -455,6 +462,14 @@ static int deliver(rl_ctx *c, uint64_t resume)
         g.uid = S.info_uid;
         g.code = S.info_code;
         g.status = (S.info_status >> 8) & 0xff;
+        if (g_fault && g_fault->sig == sig) {
+            g.fault = g_fault;
+            g.pid = 0;
+            g.uid = 0;
+            g.status = 0;
+            g.code = g_fault->code;
+            g_fault = NULL;
+        }
         S.info_pid = S.info_status = S.info_code = 0;
         S.info_uid = 0;
         ready_update();
@@ -476,6 +491,20 @@ static int deliver(rl_ctx *c, uint64_t resume)
         taken = true;
     }
     return taken ? redirect(c, resume) : RL_OK;
+}
+
+int mac_signal_fault(rl_ctx *c, const mac_fault *f)
+{
+    signal_init();
+    uint32_t m = bit(f->sig);
+    if (S.handler[f->sig] <= 1 || (S.ignore & m) || (mac.signal_mask & m))
+        return -1;
+    S.list |= m;
+    ready_update();
+    g_fault = f;
+    int rc = deliver(c, f->pc);
+    g_fault = NULL;
+    return rc;
 }
 
 int mac_signal_check(rl_ctx *c, uint64_t resume)

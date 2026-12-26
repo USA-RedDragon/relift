@@ -852,7 +852,7 @@ static uint32_t token_task_port(req *q)
 
 /**
  * @brief task_register_hardened_exception_handler (3465): the Mac takes a null handler with KERN_SUCCESS; a hardened
- * handler is only kept, never sent to, since no exception reaches a handler in this layer.
+ * handler is answered the same but not kept, so exceptions reach only the ports set with 3413 and 3613 (mach_exc.c).
  */
 /// coverage: macos/mig 3465
 static uint32_t hardened_handler(req *q) { return fail(q, 0); }
@@ -999,6 +999,21 @@ bool mac_state_flavor_valid(int32_t f)
 #endif
 }
 
+bool mac_task_exc_action(int type, mac_right *port, int32_t *behavior, int32_t *flavor)
+{
+    task_ready();
+    mac_right p = { 0, 0 };
+    if (T.exc.used && type > 0 && type < EXC_TYPES) {
+        p = T.exc.port[type];
+        *behavior = T.exc.behavior[type];
+        *flavor = T.exc.flavor[type];
+    }
+    *port = p.port ? mac_ipc_right_copy(p) : p;
+    return port->port != 0;
+}
+
+mac_right mac_task_id_token(void) { return kernel_right(MAC_KO_OPAQUE, OPAQUE_TOKEN); }
+
 /** @brief set_exception_ports_validation: the mask, the behavior (for a real port), the flavor, and the protected
  * and backtrace behaviors that need MACH_EXCEPTION_CODES. */
 static int32_t exc_validate(uint32_t mask, bool port, int32_t behavior, int32_t flavor)
@@ -1012,6 +1027,10 @@ static int32_t exc_validate(uint32_t mask, bool port, int32_t behavior, int32_t 
         return KERN_INVALID_ARGUMENT;
     if ((kind == 4 || (behavior & BEHAVIOR_BACKTRACE)) && !(behavior & BEHAVIOR_CODES))
         return KERN_INVALID_ARGUMENT;
+#if defined(RL_MAC_X64)
+    if (port && kind >= 4)
+        return KERN_INVALID_ARGUMENT;
+#endif
     return 0;
 }
 

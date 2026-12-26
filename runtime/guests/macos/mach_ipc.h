@@ -535,6 +535,74 @@ void mac_rr_forget(void);
  * call is doing it. */
 int32_t mac_thread_restart_ranges(void);
 
+/**
+ * @brief A routine the kernel calls on a user port and waits for, as mach_msg_rpc_from_kernel does (the exception
+ * upcalls): message id to the send right dest, carrying the send rights ports as port descriptors and blen bytes of
+ * body, with a send-once reply right to a port only the kernel receives on. It is queued like any message (a kevent
+ * watching the port sees it) and the calling thread waits for the reply. 0 with the reply's bytes after its header in
+ * reply (at most cap, *rlen the whole count); MAC_KERN_FAILURE when dest is no live port a task receives on;
+ * MIG_SERVER_DIED (-308) when the reply right was destroyed unanswered; MIG_REPLY_MISMATCH (-301) for a reply of
+ * another id. dest and ports are consumed.
+ */
+int32_t mac_ipc_kernel_rpc(mac_right dest, int32_t id, const mac_right *ports, uint32_t nports, const void *body,
+                           uint32_t blen, uint8_t *reply, uint32_t cap, uint32_t *rlen);
+
+/** @brief The calling thread's (or the task's) action for exception type: a new send right to its port (port 0 when
+ * none is set, a right to a dead port when its receiver went), its behavior and flavor; false for none. */
+bool mac_thread_exc_action(int type, mac_right *port, int32_t *behavior, int32_t *flavor);
+bool mac_task_exc_action(int type, mac_right *port, int32_t *behavior, int32_t *flavor);
+
+/** @brief A new send right to the calling thread's port, and its thread id (thread_identifier_info's). */
+mac_right mac_thread_self_port(uint64_t *tid);
+
+/** @brief A new send right to a task identity token of the task (task_create_identity_token's). */
+mac_right mac_task_id_token(void);
+
+/**
+ * @brief The calling thread's state of flavor as an exception message carries it (thread_getstatus_to_user), into w
+ * (room for 1296 words, zeroed) with *n words; or, with set, the state w of *n words a handler's reply gives back
+ * (thread_setstatus_from_user), a new pc taking effect when the thread leaves the exception. The thread must be inside
+ * mac_thread_enter, its pc there being where it resumes. A kern_return_t.
+ */
+int32_t mac_thread_exc_state(rl_ctx *c, bool set, int32_t flavor, uint32_t *w, uint32_t *n);
+
+/** @brief A fault the CPU raised in guest code, as the BSD signal xnu turns it into (ux_exception): the signal, its
+ * si_code and si_addr, the pc it happened at, and the exception state the signal frame's context carries (arm64: esr
+ * and far; x86_64: the trap number in esr, the fault address in far). */
+typedef struct mac_fault {
+    int sig;
+    int32_t code;
+    uint64_t addr;
+    uint64_t pc;
+    uint32_t esr;
+    uint64_t far;
+} mac_fault;
+
+/** @brief Delivers the signal of f to the handler the program installed for it (signal.c), resuming at f->pc after it;
+ * -1 when it has none, ignores it or blocks it. */
+int mac_signal_fault(rl_ctx *c, const mac_fault *f);
+
+/**
+ * @brief exception_triage for a fault of the calling thread (mach_exc.c): exception type with code and subcode goes to
+ * the thread's exception port, then the task's, each with its behavior; the first handler that answers KERN_SUCCESS
+ * resumes the thread (at the pc its state now holds). With none, the signal f goes to the program's handler. The
+ * status for lifted code (a redirect), or -1 when nothing took the fault (the caller's stop report ends the process).
+ */
+int mac_exc_raise(rl_ctx *c, int type, int64_t code, int64_t subcode, const mac_fault *f);
+
+#if defined(RL_MAC_X64)
+/** @brief A trap of lifted x86-64 code raised as the Mac raises it (mach_exc.c): INT3 (soft, vector 3) is
+ * EXC_BREAKPOINT with EXC_I386_BPT and SIGTRAP TRAP_BRKPT, #UD (6) EXC_BAD_INSTRUCTION with EXC_I386_INVOP and SIGILL
+ * ILL_ILLOPC, #DE (0) EXC_ARITHMETIC with EXC_I386_DIV and SIGFPE FPE_INTDIV; -1 for any other or when nothing took it. */
+int mac_x64_fault(rl_ctx *c, uint32_t vector, bool soft);
+#else
+/** @brief BRK #imm outside xnu's fatal range raised as the Mac raises it (mach_exc.c): EXC_BREAKPOINT with
+ * EXC_ARM_BREAKPOINT and the pc, SIGTRAP; -1 when nothing took it. */
+int mac_breakpoint(rl_ctx *c, uint32_t imm);
+/** @brief Installs the arm64 fault hook that raises UDF and misaligned accesses (mach_exc.c). */
+void mac_exc_install(void);
+#endif
+
 /** @brief How many threads the task has (task_threads' count). */
 uint32_t mac_thread_count(void);
 

@@ -129,6 +129,8 @@ enum {
     FLAVOR_SERVICE_THROTTLED = 9,
     COUNT_STATUS = 10,
     COUNT_INFO_EXT = 17,
+    MIG_REPLY_MISMATCH = -301,
+    MIG_SERVER_DIED = -308,
 };
 
 /** @brief A message queued on a port: the destination right it came with (the port and 17 or 18), the message and the
@@ -2891,3 +2893,69 @@ void mac_ipc_kernel_msg(mac_right r, int32_t id, const void *body, uint32_t blen
 }
 
 bool mac_ipc_right_same(mac_right a, mac_right b) { return a.port && a.port != PORT_DEAD && a.port == b.port; }
+
+int32_t mac_ipc_kernel_rpc(mac_right dest, int32_t id, const mac_right *ports, uint32_t nports, const void *body,
+                           uint32_t blen, uint8_t *reply, uint32_t cap, uint32_t *rlen)
+{
+    *rlen = 0;
+    lock();
+    bool live = g_p && dest.port && dest.port != PORT_DEAD && g_p[dest.port].active && g_p[dest.port].ko == MAC_KO_NONE;
+    kmsg *k = live ? calloc(1, sizeof *k) : NULL;
+    mac_kdesc *d = k && nports ? calloc(nports, sizeof *d) : NULL;
+    uint8_t *b = k && blen ? malloc(blen) : NULL;
+    uint32_t rp = k && (!nports || d) && (!blen || b) ? new_port() : 0;
+    if (!rp) {
+        free(k);
+        free(d);
+        free(b);
+        right_destroy(dest.port, dest.type);
+        for (uint32_t i = 0; i < nports; i++)
+            right_destroy(ports[i].port, ports[i].type);
+        unlock();
+        return MAC_KERN_FAILURE;
+    }
+    g_p[rp].refs = 2;
+    g_p[rp].sorights = 1;
+    for (uint32_t i = 0; i < nports; i++) {
+        d[i].type = MAC_DESC_PORT;
+        d[i].right = ports[i];
+    }
+    if (blen)
+        memcpy(b, body, blen);
+    k->dest = dest.port;
+    k->dest_type = dest.type;
+    k->kernel = true;
+    k->m.bits = nports ? 0x80000000u : 0;
+    k->m.size = 24 + (nports ? 4 + 12 * nports : 0) + blen;
+    k->m.id = id;
+    k->m.reply = (mac_right){ rp, MSGT_PORT_SEND_ONCE };
+    k->m.ndesc = nports;
+    k->m.desc = d;
+    k->m.body = b;
+    k->m.blen = blen;
+    enqueue(dest.port, k);
+    while (!g_p[rp].head) {
+        g_waiters++;
+        cond_wait(-1);
+        g_waiters--;
+    }
+    kmsg *r = g_p[rp].head;
+    dequeue(rp);
+    int32_t kr = 0;
+    if (r->kernel && r->m.id == NOTIFY_SEND_ONCE)
+        kr = MIG_SERVER_DIED;
+    else if (r->m.id != id + 100)
+        kr = MIG_REPLY_MISMATCH;
+    else {
+        *rlen = r->m.blen;
+        memcpy(reply, r->m.body, r->m.blen < cap ? r->m.blen : cap);
+    }
+    sonce_drop(rp);
+    msg_drop_rights(&r->m);
+    msg_free(&r->m);
+    free(r);
+    port_destroy(rp);
+    port_release(rp);
+    unlock();
+    return kr;
+}

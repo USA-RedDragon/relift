@@ -138,6 +138,13 @@ static int x64_trap(rl_ctx *c, uint8_t *mem, uint32_t code)
 {
     if (code == RL_X64_TRAP_SYSCALL)
         return x64_syscall(c, mem);
+    int h = -1;
+    if (code >= RL_X64_FAULT_BASE && code < RL_X64_FAULT_BASE + 0x20u)
+        h = mac_x64_fault(c, code - RL_X64_FAULT_BASE, false);
+    else if (code >= RL_X64_INT_BASE && code < RL_X64_INT_BASE + 0x100u)
+        h = mac_x64_fault(c, code - RL_X64_INT_BASE, true);
+    if (h >= 0)
+        return h;
     if (code >= RL_X64_FAULT_BASE && code < RL_X64_FAULT_BASE + 0x20u)
         return rl_guest_fatal(c, "trap", "exception %u at guest pc 0x%016llx", code - RL_X64_FAULT_BASE,
                               (unsigned long long)c->pc);

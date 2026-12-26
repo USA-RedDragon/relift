@@ -236,13 +236,23 @@ TEST(brk_in_xnus_fatal_range_kills_with_sigkill_like_the_mac)
     CHECK_EQ(WTERMSIG(last), SIGKILL);
 }
 
-TEST(brk_outside_the_range_is_left_to_the_stop_report)
+uint64_t mt_scratch(void);
+
+TEST(brk_outside_the_range_is_left_to_the_stop_report_with_no_handler)
 {
+    CHECK(mt_scratch() != 0);
+    mac_ipc_reset();
+    struct rl_thread *t = rl_thread_alloc();
+    CHECK(t != NULL);
+    rl_thread_bind(t);
     for (uint32_t imm = 0; imm < 0x10000; imm += 0x1111)
         if (imm < 0xB000 || imm > 0xBFFF)
-            CHECK_EQ(mac_brk(NULL, NULL, imm), -1);
-    CHECK_EQ(mac_brk(NULL, NULL, 0xAFFF), -1);
-    CHECK_EQ(mac_brk(NULL, NULL, 0xC000), -1);
+            CHECK_EQ(mac_brk(t->ctx, NULL, imm), -1);
+    CHECK_EQ(mac_brk(t->ctx, NULL, 0xAFFF), -1);
+    CHECK_EQ(mac_brk(t->ctx, NULL, 0xC000), -1);
+    mac_ipc_reset();
+    rl_thread_bind(NULL);
+    rl_thread_free(t);
 }
 
 #endif

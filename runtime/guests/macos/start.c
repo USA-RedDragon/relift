@@ -557,6 +557,7 @@ int rl_macos_main(const rl_macos_program *p, int argc, char **argv)
         return 1;
     mac_commpage();
     rl_arm64_set_brk_hook(mac_brk);
+    mac_exc_install();
 #endif
     for (int i = 0; i < 3; i++) {
         mac.fds[i].used = true;

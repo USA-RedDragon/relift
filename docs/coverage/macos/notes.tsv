@@ -40,12 +40,12 @@ mig	partial	3407 3436	A suspended task parks each thread at its next trap or saf
 mig	partial	3410	Only the bootstrap and debug-control ports can be set, as on the Mac; the name, inspect, read, access and debug ports are kernel ports that answer no routine yet.
 mig	partial	3411	The new thread exists with a zeroed state and can be read, written and terminated, but never starts: the layer creates no thread from a Mach request yet.
 mig	partial	3412	Arguments are checked as on the Mac; a valid request answers KERN_FAILURE and is named, as no thread can be started from a Mach request yet.
-mig	partial	3413 3414 3415 3460 3613 3614 3615 3630	Ports, behaviors and flavors are stored, grouped and returned as the Mac does; no exception is ever delivered to them.
+mig	partial	3413 3414 3415 3460 3613 3614 3615 3630	Exceptions are delivered (thread, then task, then the BSD signal) for the faults relift traps: BRK, UDF, misaligned atomic or exclusive accesses, x86-64 INT3, #UD and #DE. A guest memory fault (EXC_BAD_ACCESS for an unmapped or protected address) is still a stop report, and EXC_CRASH, EXC_GUARD, EXC_RESOURCE and EXC_CORPSE_NOTIFY are never raised.
 mig	partial	3442	Answers KERN_RESOURCE_SHORTAGE and is named: relift cannot build a corpse image (the Mac succeeds).
 mig	partial	3444 3445	The dyld image records are checked and accepted but not stored.
 mig	partial	3451	The instruction and cycle counts are 0.
 mig	partial	3456	Dyld notification ports are kept but never sent to.
-mig	partial	3465	The hardened exception handler is accepted and never used.
+mig	partial	3465	The hardened exception handler is accepted but not kept: exceptions go only to the ports set with 3413 and 3613.
 mig	partial	3601 3602 3603 3604	Another thread is read or written only once it is inside a trap or at a safe point (the caller waits); debug state is stored, not applied.
 mig	partial	3605 3606 3632 3633	Suspension is a count the thread honors at its next trap return or safe point, not an immediate stop.
 mig	partial	3612	CPU times are filled only for the calling thread; a thread inside a trap reports the waiting run state.

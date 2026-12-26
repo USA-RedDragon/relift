@@ -444,6 +444,7 @@ typedef struct treq {
     req q;
     thr *e;
     bool self;
+    bool exc;
     rl_ctx *c;
     uint32_t mr;
 } treq;
@@ -524,7 +525,7 @@ int32_t mac_thread_restart_ranges(void)
 /** @brief Where the thread resumes: the caller's trap return, or the pc it parked at. */
 static uint64_t resume_pc(const treq *r, const rl_ctx *c)
 {
-    if (!r->self && !r->e->created && (atomic_load(&r->e->in_trap) || r->e->parked))
+    if ((!r->self || r->exc) && !r->e->created && (atomic_load(&r->e->in_trap) || r->e->parked))
         return r->e->resume;
 #if defined(RL_MAC_X64)
     return c->pc;
@@ -830,6 +831,50 @@ static uint32_t thread_set_state(treq *r)
     wr32(&r->q, 0, ROSETTA_BITS);
 #endif
     return size;
+}
+
+bool mac_thread_exc_action(int type, mac_right *port, int32_t *behavior, int32_t *flavor)
+{
+    lock();
+    thr *e = self_locked();
+    mac_right p = { 0, 0 };
+    if (e && e->exc.used && type > 0 && type < EXC_TYPES) {
+        p = e->exc.port[type];
+        *behavior = e->exc.behavior[type];
+        *flavor = e->exc.flavor[type];
+    }
+    unlock();
+    *port = p.port ? mac_ipc_right_copy(p) : p;
+    return port->port != 0;
+}
+
+mac_right mac_thread_self_port(uint64_t *tid)
+{
+    lock();
+    thr *e = self_locked();
+    mac_right p = e ? e->port : (mac_right){ 0, 0 };
+    *tid = e ? e->tid : 0;
+    unlock();
+    return mac_ipc_right_copy(p);
+}
+
+int32_t mac_thread_exc_state(rl_ctx *c, bool set, int32_t flavor, uint32_t *w, uint32_t *n)
+{
+    treq r;
+    memset(&r, 0, sizeof r);
+    r.c = c;
+    r.self = true;
+    r.exc = true;
+    lock();
+    r.e = self_locked();
+    int32_t kr = KERN_FAILURE;
+    uint32_t need = 0;
+    if (r.e && set)
+        kr = set_state(&r, flavor, w, *n);
+    else if (r.e)
+        kr = get_state(&r, flavor, w, n, &need);
+    unlock();
+    return kr;
 }
 
 /**

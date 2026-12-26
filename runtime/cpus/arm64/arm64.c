@@ -569,9 +569,21 @@ int rl_brk(rl_ctx *c, uint8_t *mem, uint32_t imm)
     return r;
 }
 
+static rl_arm64_fault_hook *g_fault_hook;
+
+void rl_arm64_set_fault_hook(rl_arm64_fault_hook *hook) { __atomic_store_n(&g_fault_hook, hook, __ATOMIC_RELEASE); }
+
+static int fault_hook(rl_ctx *c, uint8_t *mem, int kind, uint64_t pc, uint32_t insn)
+{
+    rl_arm64_fault_hook *hook = __atomic_load_n(&g_fault_hook, __ATOMIC_ACQUIRE);
+    return hook ? hook(c, mem, kind, pc, insn) : -1;
+}
+
 int rl_align_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 {
-    (void)mem;
+    int h = fault_hook(c, mem, RL_ARM64_FAULT_ALIGN, pc, insn);
+    if (h >= 0)
+        return h;
     uint32_t rn = insn >> 5 & 31u;
     uint64_t base = rn == 31 ? c->sp : c->x[rn];
     char reg[8];
@@ -602,7 +614,9 @@ int rl_pac_fault(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 int rl_undefined(rl_ctx *c, uint8_t *mem, uint64_t pc, uint32_t insn)
 {
     char kind[32];
-    (void)mem;
+    int h = fault_hook(c, mem, RL_ARM64_FAULT_UNDEFINED, pc, insn);
+    if (h >= 0)
+        return h;
     uint32_t mode = rl_arm64_host_enter();
     int r = rl_guest_stop_at(c, "undefined instruction", pc, "undefined instruction 0x%08x (%s) at guest pc 0x%llx", insn,
                              rl_arm64_insn_kind(insn, kind, sizeof kind), (unsigned long long)pc);
