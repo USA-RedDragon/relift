@@ -1645,10 +1645,14 @@ static const rl_menu_host g_menu_host = {
  * program: only a game offers them (`game` in relift.toml, rl_app_is_game). An application keeps all its input. */
 static bool hotkeys_on(void) { return rl_app_is_game() != 0; }
 
-/** @brief Whether key k opens and closes the menu by menu.shortcut (F1 always; Insert, then Esc too). */
+/**
+ * @brief Whether key k opens and closes the menu by menu.shortcut (F1, with Insert, then Esc too; or F12 alone). An
+ * F12 that opens the menu is not the dev build's snapshot key: key_event sees only its release.
+ */
 static bool menu_key(SDL_Keycode k, bool open)
 {
     return (k == SDLK_F1 && rl_menu_opens_with(RL_MENU_KEY_F1, open)) ||
+           (k == SDLK_F12 && rl_menu_opens_with(RL_MENU_KEY_F12, open)) ||
            (k == SDLK_INSERT && rl_menu_opens_with(RL_MENU_KEY_INSERT, open)) ||
            (k == SDLK_ESCAPE && rl_menu_opens_with(RL_MENU_KEY_ESCAPE, open));
 }

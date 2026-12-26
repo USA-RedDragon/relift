@@ -53,6 +53,10 @@ static void test_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32
     (void)height;
 }
 
+static unsigned snapshot_requests;
+void count_snapshot_request(void);
+
+#define rl_snapshot_request count_snapshot_request
 #define rl_present_stats_get test_stats
 #define rl_present_snapshot test_snapshot
 #define rl_present_still test_still
@@ -61,6 +65,9 @@ static void test_still(rl_present *p, const uint8_t *rgb, uint32_t width, uint32
 #include "../window_sdl3.c"
 #undef SDL_RenderPresent
 #undef rl_clock_ns
+#undef rl_snapshot_request
+
+void count_snapshot_request(void) { snapshot_requests++; }
 
 static bool done_after_one(void *arg)
 {
@@ -368,6 +375,40 @@ static void fullscreen_monitor_and_shortcuts(void)
     assert(rl_settings_set("video.fullscreen_display", NULL) == RL_SETTING_OK);
 }
 
+static void f12_key(bool down)
+{
+    SDL_Event e = { .key = { .type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP, .scancode = SDL_SCANCODE_F12,
+                             .key = SDLK_F12, .down = down } };
+    handle(&e);
+}
+
+static void f12_opens_the_menu_of_a_full_keyboard_guest_before_the_snapshot_key(void)
+{
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    snapshot_requests = 0;
+    f12_key(true);
+    tick(6000);
+    f12_key(false);
+    tick(6100);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    assert(snapshot_requests == 1);
+    rl_menu_full_keyboard(true);
+    snapshot_requests = 0;
+    f12_key(true);
+    tick(6200);
+    assert(rl_menu_state() == RL_MENU_PAUSE);
+    assert(snapshot_requests == 0);
+    f12_key(false);
+    tick(6300);
+    f12_key(true);
+    tick(6400);
+    assert(rl_menu_state() == RL_MENU_CLOSED);
+    assert(snapshot_requests == 0);
+    f12_key(false);
+    tick(6500);
+    rl_menu_full_keyboard(false);
+}
+
 static void keyboard_without_a_background(void)
 {
     sdl_win window = { .w = SDL_CreateWindow("Keyboard", 320, 240, 0), .width = 320, .height = 240 };
@@ -416,6 +457,7 @@ int main(void)
     compile_card_survives_a_requested_pad_without_pixels();
     fullscreen_monitor_and_shortcuts();
     keyboard_without_a_background();
+    f12_opens_the_menu_of_a_full_keyboard_guest_before_the_snapshot_key();
     SDL_CloseGamepad(g_pads[0]);
     g_pads[0] = NULL;
     assert(SDL_DetachVirtualJoystick(id));

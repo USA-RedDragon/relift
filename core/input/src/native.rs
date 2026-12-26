@@ -275,9 +275,10 @@ fn cv_pad() -> Port {
 }
 
 /// The MSX keyboard in matrix order: control id, label and default binding of the key at row `i / 8`, column
-/// `i % 8` of the international layout (MSX Technical Handbook, keyboard matrix). The host's F2 to F6 are the
-/// MSX F1 to F5, because F1 opens the menu; Select is on End and Stop on Pause. A gamepad's Start is Space and
-/// its Back is Esc, as the pad of the Master System reaches its Pause and Reset.
+/// `i % 8` of the international layout (MSX Technical Handbook, keyboard matrix). Each key is on the host key
+/// with the same label (F1 to F5, Home, Ins, Del, BS, Tab, Esc, Return, Caps, the cursor keys); the menu opens with
+/// F12 (`rl_menu_full_keyboard`). Select, which a PC lacks, is on End beside Home, and Stop on Pause/Break. A
+/// gamepad's Start is Space and its Back is Esc, as the pad of the Master System reaches its Pause and Reset.
 const MSX_KEYS: [(&str, &str, &str); 88] = [
     ("0", "0", "key:0"),
     ("1", "1", "key:1"),
@@ -332,11 +333,11 @@ const MSX_KEYS: [(&str, &str, &str); 88] = [
     ("graph", "Graph", "key:left_alt"),
     ("caps", "Caps", "key:caps_lock"),
     ("code", "Code", "key:right_alt"),
-    ("f1", "F1", "key:f2"),
-    ("f2", "F2", "key:f3"),
-    ("f3", "F3", "key:f4"),
-    ("f4", "F4", "key:f5"),
-    ("f5", "F5", "key:f6"),
+    ("f1", "F1", "key:f1"),
+    ("f2", "F2", "key:f2"),
+    ("f3", "F3", "key:f3"),
+    ("f4", "F4", "key:f4"),
+    ("f5", "F5", "key:f5"),
     ("esc", "Esc", "gamepad1:back,key:escape"),
     ("tab", "Tab", "key:tab"),
     ("stop", "Stop", "key:pause"),

@@ -2228,6 +2228,55 @@ TEST(menu_opens_with_the_keys_and_button_the_settings_name)
     rl_settings_reset();
 }
 
+TEST(menu_f12_only_leaves_f1_insert_and_esc_to_the_game)
+{
+    rl_settings_reset();
+    rl_settings_declare_runtime();
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f12"), RL_SETTING_OK);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, true));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F1, true));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    const rl_setting_def *d = rl_settings_def("menu.shortcut");
+    CHECK(d && d->nchoices == 4);
+    CHECK(!strcmp(d->choices[0], "f1") && !strcmp(d->choices[1], "f1_insert") &&
+          !strcmp(d->choices[2], "f1_insert_escape") && !strcmp(d->choices[3], "f12"));
+    CHECK(!strcmp(d->choice_labels[0], "F1 only") && !strcmp(d->choice_labels[3], "F12 only"));
+    CHECK(!strcmp(rl_menu_key_shortcut(), "F12"));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f1_insert"), RL_SETTING_OK);
+    CHECK(!strcmp(rl_menu_key_shortcut(), "F1"));
+    rl_settings_reset();
+}
+
+TEST(menu_a_full_keyboard_guest_defaults_to_f12_and_a_saved_choice_wins)
+{
+    rl_settings_reset();
+    rl_menu_full_keyboard(true);
+    char text[32];
+    CHECK(rl_setting_text("menu.shortcut", RL_SOURCE_ENV, text, sizeof text));
+    CHECK(!strcmp(text, "f12"));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f1_insert"), RL_SETTING_OK);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    rl_settings_reset();
+    rl_menu_full_keyboard(true);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    rl_menu_full_keyboard(false);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    CHECK(rl_setting_text("menu.shortcut", RL_SOURCE_ENV, text, sizeof text));
+    CHECK(!strcmp(text, "f1"));
+    rl_settings_reset();
+}
+
 TEST(menu_names_the_current_controller_shortcuts_in_plain_words)
 {
     rl_settings_reset();

@@ -472,3 +472,24 @@ TEST(wire_two_fingers_hold_two_buttons_at_once)
     send(RL_WIRE_TOUCH, 2 << 2 | 0, (int32_t)bx, (int32_t)by, 2);
     CHECK(touch_value(0) > 0.5f && touch_value(1) > 0.5f);
 }
+
+TEST(wire_f12_opens_the_menu_of_a_full_keyboard_guest_and_f1_then_reaches_it)
+{
+    fresh("f12");
+    send(RL_WIRE_VIEW, 640, 480, 1000, 0);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 1, 0, 0);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 0, 0, 1);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    rl_menu_full_keyboard(true);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F1, 1, 0, 2);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F1, 0, 0, 3);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 1, 0, 4);
+    CHECK_EQ(rl_menu_state(), RL_MENU_PAUSE);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 0, 0, 5);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 1, 0, 6);
+    CHECK_EQ(rl_menu_state(), RL_MENU_CLOSED);
+    send(RL_WIRE_KEY, RL_WIRE_KEY_F12, 0, 0, 7);
+    rl_menu_full_keyboard(false);
+    rl_settings_reset();
+}

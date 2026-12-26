@@ -125,6 +125,11 @@ RL_RUNTIME_API void rl_sms_keys(sms_keys_fn *fn, void *user);
 const char *sms_pad_control(sms_system system, const char *start, unsigned bit);
 /** @brief The port of the control sms_pad_control names for bit: `p2` for the MSX1's second joystick (bits 8 to 13), else `p1`. */
 const char *sms_pad_port(sms_system system, unsigned bit);
+/**
+ * @brief Declares the ports of system's controls (the pad, or the MSX1's joysticks and keyboard) and, for the MSX1,
+ * its full keyboard (rl_menu_full_keyboard), so that its F1 to F5, Insert and Esc are the game's.
+ */
+void sms_declare_controls(sms_system system);
 /** @brief The counters of the current or last run. */
 RL_RUNTIME_API const rl_sms_stats *rl_sms_stats_get(void);
 

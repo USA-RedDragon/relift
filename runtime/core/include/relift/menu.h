@@ -242,12 +242,21 @@ enum rl_menu_opener {
     RL_MENU_PAD_HOME,
     RL_MENU_PAD_PADDLE_LEFT,
     RL_MENU_PAD_PADDLE_RIGHT,
+    RL_MENU_KEY_F12,
 };
 /**
  * @brief Whether a press of what opens and closes the menu by the settings menu.shortcut and menu.pad_button. Esc
  * opens it only while closed (open, it goes back a page); open says whether the menu is open now.
  */
 RL_RUNTIME_API bool rl_menu_opens_with(int what, bool open);
+/**
+ * @brief Says whether the guest has a full keyboard of its own (a home computer), whose keys F1, Insert and Esc are
+ * the game's: then the built-in default of menu.shortcut is `f12` (F12 alone opens the menu), else `f1`. A value the
+ * player or the game chose still wins. Declares the runtime settings when they are not yet.
+ */
+RL_RUNTIME_API void rl_menu_full_keyboard(bool on);
+/** @brief The keyboard key that opens the menu now by menu.shortcut, as its label: `F1` or `F12`. */
+RL_RUNTIME_API const char *rl_menu_key_shortcut(void);
 RL_RUNTIME_API char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n);
 
 #endif

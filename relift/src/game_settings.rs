@@ -291,7 +291,7 @@ pub fn runtime_ui(key: &str) -> SettingUi {
             &["desktop"],
             Scope::Game,
             "Which keys open and close this menu",
-            &["F1 only", "Insert or F1", "Insert, F1 or Esc"],
+            &["F1 only", "Insert or F1", "Insert, F1 or Esc", "F12 only"],
             &[],
         ),
         "menu.pad_button" => ui(
@@ -1325,10 +1325,10 @@ pub fn runtime_settings() -> Vec<Setting> {
         s(
             "menu.shortcut",
             "Menu shortcut",
-            "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+            "Which keys open and close relift's menu while the game runs: F1; Insert too, and Esc too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it); or F12 alone, the default of a computer whose own keyboard has F1, Insert and Esc",
             Value::String("f1".into()),
             SettingKind::Enum {
-                choices: ["f1", "f1_insert", "f1_insert_escape"]
+                choices: ["f1", "f1_insert", "f1_insert_escape", "f12"]
                     .map(String::from)
                     .into(),
             },

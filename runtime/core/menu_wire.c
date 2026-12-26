@@ -48,6 +48,7 @@ static const struct {
     [RL_WIRE_KEY_TAB] = { 43, RL_NAVKEY_TAB, "key:tab" },
     [RL_WIRE_KEY_PAGEUP] = { 0, RL_NAVKEY_PAGEUP, NULL },
     [RL_WIRE_KEY_PAGEDOWN] = { 0, RL_NAVKEY_PAGEDOWN, NULL },
+    [RL_WIRE_KEY_F12] = { 69, RL_NAVKEY_OTHER, "key:f12" },
 };
 
 /* The wire carries one standard-layout pad, in browser order rather than rl_input_button order. */
@@ -133,8 +134,8 @@ static void key(int k, bool down, bool shift, uint64_t now)
         rl_menu_release(&g_repeat, source);
         return;
     }
-    int opener = k == RL_WIRE_KEY_F1 ? RL_MENU_KEY_F1 : k == RL_WIRE_KEY_INSERT ? RL_MENU_KEY_INSERT
-                 : k == RL_WIRE_KEY_ESCAPE ? RL_MENU_KEY_ESCAPE : -1;
+    int opener = k == RL_WIRE_KEY_F1 ? RL_MENU_KEY_F1 : k == RL_WIRE_KEY_F12 ? RL_MENU_KEY_F12
+                 : k == RL_WIRE_KEY_INSERT ? RL_MENU_KEY_INSERT : k == RL_WIRE_KEY_ESCAPE ? RL_MENU_KEY_ESCAPE : -1;
     if (opener >= 0 && rl_menu_opens_with(opener, open)) {
         toggle();
         return;

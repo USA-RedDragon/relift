@@ -260,7 +260,7 @@ entries.
 
 | Setting | Values | Default |
 | --- | --- | --- |
-| `menu.shortcut` | `f1`, `f1_insert`, `f1_insert_escape`: the keys that open and close relift's menu while the game runs (F1 always; Insert; Esc as a PC game's pause menu, which inside the menu still goes back) | `f1` |
+| `menu.shortcut` | `f1`, `f1_insert`, `f1_insert_escape`, `f12`: the keys that open and close relift's menu while the game runs (F1; Insert too; Esc too as a PC game's pause menu, which inside the menu still goes back; or F12 alone, leaving F1, Insert and Esc to the game) | `f1`; `f12` for a guest with a full keyboard of its own (the MSX1) |
 | `menu.pad_button` | `home`, `none`, `paddle_left`, `paddle_right`: the controller button that opens and closes the menu (a back button of a pad that has them); `none` leaves every button to the game | `home` |
 | `input.menu` | Additional bindings that open and close the pause sheet in an SDL game window. Separate alternatives with commas and join up to four simultaneous inputs with `&`, such as `gamepad:left_shoulder&gamepad:right_paddle1`. Unnumbered pad inputs in a chord must be held on the same controller. Append `@250ms` or `@1s` to fire once after a hold (1 ms to 60 s). | Empty |
 

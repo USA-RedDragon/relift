@@ -7,7 +7,7 @@ const ReliftMenu = (() => {
     const KIND = {view: 1, nav: 2, pointer: 3, wheel: 4, key: 5, pad: 6, axes: 7};
     // enum rl_wire_key: DOM KeyboardEvent.code -> index
     const KEYS = ['', 'F1', 'Escape', 'Insert', 'Enter', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
-                  'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown'];
+                  'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown', 'F12'];
     const keyIndex = code => Math.max(0, KEYS.indexOf(code === 'NumpadEnter' ? 'Enter' : code));
     /** One 'E' message: header (kind, three zeros, length 16) and four little-endian i32. */
     function encode(kind, a = 0, b = 0, c = 0) {

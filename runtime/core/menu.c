@@ -1209,10 +1209,11 @@ static int controls_rows(row *rows, int max)
         r->col = 1;
         sentence(r->title, sizeof r->title, "Settings button");
         const char *pad = rl_menu_pad_shortcut();
+        const char *key = rl_menu_key_shortcut();
         if (g.keyboard && pad)
-            snprintf(r->sub, sizeof r->sub, "F1, %s", pad);
+            snprintf(r->sub, sizeof r->sub, "%s, %s", key, pad);
         else
-            sentence(r->sub, sizeof r->sub, g.keyboard ? "F1" : pad ? pad : "No built-in controller shortcut");
+            sentence(r->sub, sizeof r->sub, g.keyboard ? key : pad ? pad : "No built-in controller shortcut");
         const char *action = NULL, *extra = rl_menu_extra_shortcut(&action);
         if (extra)
             snprintf(r->sub2, sizeof r->sub2, "%s %s", extra, action);
@@ -1785,7 +1786,7 @@ static int pause_items(pitem *it)
 {
     int n = 0;
     it[n++] = (pitem){ "Resume", "Esc", PI_RESUME };
-    it[n++] = (pitem){ "Settings", "F1", PI_SETTINGS };
+    it[n++] = (pitem){ "Settings", rl_menu_key_shortcut(), PI_SETTINGS };
     if (rl_settings_def("system.console_mode"))
         it[n++] = (pitem){ rl_setting_enum("system.console_mode") == 1 ? "Switch to Handheld mode" : "Switch to TV mode",
                            "F2", PI_CONSOLE };
@@ -3248,14 +3249,32 @@ char *rl_menu_format(const char *tmpl, const char *value, char *out, size_t n)
     return out;
 }
 
+/** @brief Choices of menu.shortcut, as rl_setting_enum returns them. */
+enum { SHORTCUT_F1, SHORTCUT_F1_INSERT, SHORTCUT_F1_INSERT_ESCAPE, SHORTCUT_F12 };
+
+static uint32_t full_keyboard_shortcut(void *user)
+{
+    (void)user;
+    return SHORTCUT_F12;
+}
+
+void rl_menu_full_keyboard(bool on)
+{
+    rl_settings_declare_runtime();
+    rl_settings_set_default_resolver("menu.shortcut", on ? full_keyboard_shortcut : NULL, NULL);
+}
+
+const char *rl_menu_key_shortcut(void) { return rl_menu_opens_with(RL_MENU_KEY_F12, false) ? "F12" : "F1"; }
+
 bool rl_menu_opens_with(int what, bool open)
 {
-    uint32_t keys = rl_settings_def("menu.shortcut") ? rl_setting_enum("menu.shortcut") : 0;
+    uint32_t keys = rl_settings_def("menu.shortcut") ? rl_setting_enum("menu.shortcut") : SHORTCUT_F1;
     uint32_t pad = rl_settings_def("menu.pad_button") ? rl_setting_enum("menu.pad_button") : 0;
     switch (what) {
-    case RL_MENU_KEY_F1: return true;
-    case RL_MENU_KEY_INSERT: return keys >= 1;
-    case RL_MENU_KEY_ESCAPE: return keys == 2 && !open;
+    case RL_MENU_KEY_F1: return keys != SHORTCUT_F12;
+    case RL_MENU_KEY_F12: return keys == SHORTCUT_F12;
+    case RL_MENU_KEY_INSERT: return keys == SHORTCUT_F1_INSERT || keys == SHORTCUT_F1_INSERT_ESCAPE;
+    case RL_MENU_KEY_ESCAPE: return keys == SHORTCUT_F1_INSERT_ESCAPE && !open;
     case RL_MENU_PAD_HOME: return pad == 0;
     case RL_MENU_PAD_PADDLE_LEFT: return pad == 2;
     case RL_MENU_PAD_PADDLE_RIGHT: return pad == 3;

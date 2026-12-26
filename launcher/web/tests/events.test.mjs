@@ -112,4 +112,5 @@ test('only the menu keys go to the program, as indexes of the wire list', () => 
   assert.deepEqual(decode(keyMessage({ code: 'NumpadEnter' }, true)).slice(0, 2), [KIND.key, 4]);
   assert.equal(keyMessage({ code: 'KeyZ' }, true), null);
   assert.equal(keyMessage({ code: 'F11' }, true), null);
+  assert.deepEqual(decode(keyMessage({ code: 'F12' }, true)), [KIND.key, 16, 1, 0]);
 });

@@ -86,7 +86,7 @@ export class OverlayAssembler {
   }
 }
 
-const KEYS = ['', 'F1', 'Escape', 'Insert', 'Enter', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown'];
+const KEYS = ['', 'F1', 'Escape', 'Insert', 'Enter', 'Backspace', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyQ', 'KeyE', 'Space', 'Tab', 'PageUp', 'PageDown', 'F12'];
 
 /** A key as the guest's key message (an index of the wire's list, not a DOM code), or null for any other key. */
 export function keyMessage(e, down) {

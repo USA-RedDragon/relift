@@ -1106,7 +1106,7 @@ static void draw_pause(float k, float uw, float uh)
     pitem it[6];
     int n = pause_items(it);
     const char *pad = rl_menu_pad_shortcut();
-    const char *h1[] = { "F1", pad ? pad : "opens this" };
+    const char *h1[] = { rl_menu_key_shortcut(), pad ? pad : "opens this" };
     const char *action = NULL;
     const char *extra = rl_menu_extra_shortcut(&action);
     const char *h2[] = { extra, action };
@@ -1245,7 +1245,7 @@ static void draw_two_pane(float k, float uw, float uh, row *rows, int n, const c
     button(&d, uw - 40 - bw, 35, bw, 80, back, true, false, 34);
     add_hit(&d, uw - 40 - bw, 35, bw, 80, H_TOP, 0);
     if (M->keyboard && !M->launcher)
-        keycap(&d, uw - 40 - bw - 40 - 60, 75, "F1");
+        keycap(&d, uw - 40 - bw - 40 - 60, 75, rl_menu_key_shortcut());
     fill_px(0, (int32_t)(150 * k), (int32_t)M->w, (int32_t)(152 * k), c->line, 1);
     /* the pages */
     const char *names[PAGES_MAX];
@@ -1898,10 +1898,11 @@ static void license_chrome(const dc *d, float w, float head, float foot, float s
     button(d, w - pill_w - 25, (head - 44) / 2, pill_w, 44, "Back to game", true, false, size * .91f);
     add_hit(d, w - pill_w - 25, (head - 44) / 2, pill_w, 44, H_TOP, 0);
     if (M->keyboard) {
-        float cap = tw("F1", size * .67f, true, 1) + 11;
+        const char *key = rl_menu_key_shortcut();
+        float cap = tw(key, size * .67f, true, 1) + 11;
         float x = w - pill_w - 39 - cap;
         rect(d, x, (head - 24) / 2, cap, 24, 5, 0, 0, c->sub, 1);
-        text(d, x + cap / 2, head / 2, "F1", size * .67f, c->sub, AC, true);
+        text(d, x + cap / 2, head / 2, key, size * .67f, c->sub, AC, true);
     }
     license_fill(d, 0, head - 1, w, head, c->line);
     license_fill(d, side - 1, head, side, foot, c->line);

@@ -9,7 +9,10 @@
 #include "sms.h"
 #include "smsmain.h"
 
+#include <relift/input.h>
+#include <relift/menu.h>
 #include <relift/ports.h>
+#include <relift/settings.h>
 #include <string.h>
 
 extern const rl_port_decl rl_msx1_ports[];
@@ -135,4 +138,93 @@ TEST(msx_pad_mask_reads_through_the_ay_joystick_ports)
     sms_out(&m, 0xA0, 14, 0);
     m.buttons = (SMS_BUTTON_LEFT | SMS_MSX_TRIGGER_A) << SMS_MSX_PORT2_SHIFT;
     CHECK_EQ(sms_in(&m, 0xA2, 0) & 0x3Fu, 0x2Bu);
+}
+
+static void host_rows(unsigned usage, uint8_t rows[SMS_PPI_ROWS])
+{
+    rl_input_snapshot s;
+    memset(&s, 0, sizeof s);
+    s.keys[usage / 64u] |= 1ull << (usage % 64u);
+    memset(rows, 0, SMS_PPI_ROWS);
+    for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++) {
+        rl_control_ref r = rl_ports_find("keyboard", sms_msx_key_id(i));
+        if (r != RL_PORT_NONE && rl_ports_eval(r, &s) >= 0.5f)
+            sms_msx_key_press(rows, i);
+    }
+}
+
+TEST(msx_host_keys_reach_the_msx_key_with_the_same_label)
+{
+    static const struct {
+        unsigned usage;
+        const char *id;
+    } map[] = {
+        {58, "f1"},     {59, "f2"},     {60, "f3"},      {61, "f4"},  {62, "f5"},   {74, "home"},
+        {73, "ins"},    {76, "delete"}, {42, "bs"},      {43, "tab"}, {41, "esc"},  {40, "return"},
+        {80, "left"},   {82, "up"},     {81, "down"},    {79, "right"}, {57, "caps"}, {44, "space"},
+        {72, "stop"},   {77, "select"}, {225, "shift"}, {224, "ctrl"},
+    };
+    rl_ports_reset();
+    sms_declare_controls(SMS_SYSTEM_MSX1);
+    for (unsigned k = 0; k < sizeof map / sizeof map[0]; k++) {
+        const char *id = strcmp(map[k].id, "delete") ? map[k].id : "del";
+        int want = -1;
+        for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
+            if (!strcmp(sms_msx_key_id(i), id))
+                want = (int)i;
+        CHECK(want >= 0);
+        uint8_t rows[SMS_PPI_ROWS], expect[SMS_PPI_ROWS] = {0};
+        host_rows(map[k].usage, rows);
+        sms_msx_key_press(expect, (unsigned)want);
+        if (memcmp(rows, expect, sizeof rows))
+            fprintf(stderr, "host usage %u does not reach only MSX %s\n", map[k].usage, id);
+        CHECK(!memcmp(rows, expect, sizeof rows));
+    }
+    uint8_t rows[SMS_PPI_ROWS];
+    host_rows(58, rows);
+    CHECK_EQ(rows[6], 1u << 5);
+    host_rows(63, rows);
+    for (unsigned r = 0; r < SMS_PPI_ROWS; r++)
+        CHECK_EQ(rows[r], 0);
+    host_rows(69, rows);
+    for (unsigned r = 0; r < SMS_PPI_ROWS; r++)
+        CHECK_EQ(rows[r], 0);
+    rl_ports_reset();
+}
+
+TEST(msx_menu_opens_with_f12_and_the_pad_button_not_f1_or_home)
+{
+    rl_settings_reset();
+    rl_ports_reset();
+    sms_declare_controls(SMS_SYSTEM_MSX1);
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F1, true));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F12, true));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_ESCAPE, false));
+    CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    CHECK_EQ(rl_settings_set("menu.shortcut", "f1"), RL_SETTING_OK);
+    CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+    CHECK(!rl_menu_opens_with(RL_MENU_KEY_F12, false));
+    rl_settings_reset();
+    rl_ports_reset();
+}
+
+TEST(sms_cv_sg_and_gg_keep_f1_as_the_menu_key)
+{
+    static const sms_system systems[] = {SMS_SYSTEM_MS, SMS_SYSTEM_GG, SMS_SYSTEM_SG, SMS_SYSTEM_CV};
+    for (unsigned i = 0; i < sizeof systems / sizeof systems[0]; i++) {
+        rl_settings_reset();
+        rl_ports_reset();
+        sms_declare_controls(SMS_SYSTEM_MSX1);
+        rl_ports_reset();
+        sms_declare_controls(systems[i]);
+        CHECK(rl_menu_opens_with(RL_MENU_KEY_F1, false));
+        CHECK(!rl_menu_opens_with(RL_MENU_KEY_F12, false));
+        CHECK(!rl_menu_opens_with(RL_MENU_KEY_INSERT, false));
+        CHECK(rl_menu_opens_with(RL_MENU_PAD_HOME, false));
+    }
+    rl_settings_reset();
+    rl_ports_reset();
 }

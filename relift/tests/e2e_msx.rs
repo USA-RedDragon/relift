@@ -61,8 +61,10 @@ const KEYS: &[(usize, &str)] = &[
     ),
 ];
 
-/// The script of the keyboard run, in the oracle's format.
-const KEYS_INPUT: &str = "20 k:a 6\n30 k:space 4\n40 k:shift 8\n44 k:return 3\n50 up 5\n55 right 4\n60 p2.fire 4\n64 p2.left 4\n70 k:1 3\n75 k:left 4\n80 k:kp5 4\n85 k:esc 4\n90 fire 3\n92 k:ctrl 3\n95 k:stop 4\n100 k:z 5\n105 k:graph 3\n110 k:f3 3\n115 k:select 2\n";
+/// The script of the keyboard run, in the oracle's format. The cartridge's INIT first runs at frame 136 and
+/// samples the matrix and both joysticks every frame from then on, so every press comes after it: each key on a
+/// host key with the same label, then joystick 1 and joystick 2 (four directions and both triggers each).
+const KEYS_INPUT: &str = "150 k:a 4\n156 k:space 3\n161 k:shift 6\n163 k:return 3\n169 k:1 2\n173 k:left 2\n177 k:kp5 2\n181 k:esc 2\n185 k:ctrl 2\n189 k:stop 2\n193 k:z 2\n197 k:graph 2\n201 k:f3 2\n205 k:select 2\n209 k:f1 2\n213 k:home 2\n217 k:f5 2\n221 k:ins 2\n225 k:del 2\n229 k:caps 2\n233 up 2\n237 down 2\n241 left 2\n245 right 2\n249 fire 2\n253 fire2 2\n257 p2.up 2\n261 p2.down 2\n265 p2.left 2\n269 p2.right 2\n273 p2.fire 2\n277 p2.fire2 2\n";
 
 const KEYS_ARES: Ares = Ares {
     frames: &[
@@ -96,28 +98,104 @@ const KEYS_ARES: Ares = Ares {
         "dbcd2e01 411b4332 107058f7 7b482b38 6318951d d454ee76 a4dcdb13 03e55c6c ",
         "ed7020d9 1c030a7a 6725ad2f f33fff20 c0b7e355 aedf7725 da3a5535 08ad2cb8 ",
         "872d1fc1 bad72c34 6cca118e d21a93bc 3318b266 025ab100 1ff989b6 d9fabbac ",
-        "6745dd7e 8ef33938 a3d5bf6e 19182e2c 17c16db6 8c7312c0 5b3903e6 080361dc ",
-        "886546fe 013d08c8 61f4402e 4cf0279c d0518e46 bd2da900 c07a22f6 ab1c58ac ",
-        "4b988e7e 8dfbf278 187d724e a73349ec 48aa85f6 e840e540 ce31ef06 d14b967c ",
-        "c7ed50fe e680cba8 9d3d4f4e df6b707c 2bc8e426 2f0ca400 a2fd8e76 beb9a92c ",
-        "9eddf67e 568ca4f8 9f933d6e 67c5e52c 5dbf69f6 128921c0 dbe19da6 ce0120dc ",
-        "57b9da7e 26ee4d48 ff38e7ae cb6c9d1c 4e3f1a46 67c39400 6dba9236 ac87432c ",
-        "b89ff97e 5e70b8b8 f703e68e fc8dfd6c 0809f636 1edc7ec0 53804606 dcb72cbc ",
-        "6e9720fe 4c42ede8 44c59e8e d0c922bc 9d60b366 b5bd7480 da609e36 8a33982c ",
-        "5b64adfe 019b6938 ce19ceee 2e95d9ac 11204536 229d0cc0 2dc147e6 56d100dc ",
-        "23c68c7e b3efffc8 8affda2e f3a4501c b3e5abc6 f2852d80 b0ebbbf6 a6b0452c ",
-        "93addffe 3a13f1f8 2cb04dce b1a572ec 888ffef6 85d15240 d861db06 2a5454fc ",
-        "314b8d7e 5efe56a8 9ccfdcce 444f4dfc 62f5d9a6 5dbb3880 f833d676 f256e8ac ",
-        "696e5cfe e3d2c578 a4a957ee 3e90c7ac 84a1a6f6 827ca1c0 4511cb26 ca4b1edc ",
-        "392358fe 14d42348 d1273aae acdb659c 7e5f59c6 1db50180 42da92b6 71691bac ",
-        "cae59ffe 00a4feb8 f7439d8e 85df2d6c 6cb40db6 a62f7fc0 c8112c06 917d74bc ",
-        "9fca4bf9 4d46286f 787c9a3f bd2d2db1 a6b859c1 dacfcb5b c7dfb799 ff1303eb ",
-        "6c949fb3 13a02de1 1252a4d1 7a7f9167 be97d169 918b307f 3af526bf 1d896261 ",
+        "6745dd7e 8ef33938 a3d5bf6e 19182e2c 17c16db6 8c7312c0 3d25baa6 ad6a099c ",
+        "a1380abe 28660e88 61f4402e 4cf0279c 62dd976f 7d2a4d61 3fdbc29f ab1c58ac ",
+        "4b988e7e 956f3631 c526f04f ddeaf1bd 2097e097 3a673719 5cb19c07 d14b967c ",
+        "c7ed50fe 0daca1a6 c7b011e8 df6b707c 2bc8e426 dcd4d190 92a77046 beb9a92c ",
+        "9eddf67e 7ad6f5e1 37e49cbf 67c5e52c 5dbf69f6 438581ec 72cd3df2 ce0120dc ",
+        "57b9da7e 89c38312 7f8c7a44 cb6c9d1c 4e3f1a46 8aeae3d0 800e4f46 ac87432c ",
+        "b89ff97e 9d655b38 31f1310e fc8dfd6c 0809f636 1c38a644 72985c0a dcb72cbc ",
+        "6e9720fe dcb55b68 5cff5a0e d0c922bc 9d60b366 a1cc5dc0 9f5f5876 8a33982c ",
+        "5b64adfe 3419c098 1102f1ce 2e95d9ac 11204536 4d44e126 0a351e48 56d100dc ",
+        "23c68c7e ada9f16a 7b1f581c f3a4501c b3e5abc6 5a99b64c a159bc02 a6b0452c ",
+        "93addffe d2928950 f7853f26 b1a572ec 888ffef6 e94b3128 5bcf336e 2a5454fc ",
+        "314b8d7e e9bc0fc3 165c76dd 444f4dfc 62f5d9a6 b687ce9a 275e1c4c f256e8ac ",
+        "696e5cfe 55ba177c 6e6456d2 3e90c7ac 84a1a6f6 81dfb8d8 b6ac3e5e ca4b1edc ",
+        "392358fe 7c550938 300f15de acdb659c 7e5f59c6 a1d7ba20 51044556 71691bac ",
+        "cae59ffe af1d4ce9 a6bb8267 85df2d6c 6cb40db6 095f5fc6 d5d607a8 917d74bc ",
+        "9fca4bf9 3057ce23 3d860d43 bd2d2db1 a6b859c1 384f0063 2dbbcba1 ff1303eb ",
+        "6c949fb3 5b8d6671 cd017ac1 7a7f9167 be97d169 2956945f 7715f39f 1d896261 ",
         "5df54989 8afd6633 cebbb969 d90a9b13 fb5707fb 741de621 6784dba9 aa6cdb77 ",
         "d1f56fa9 a4a9b5ff fab1717f 8e5c1151 259e1a81 a1db95eb 6953cdc9 abd6b08b ",
-        "79084c73 b1ef8aa1 04b38511"
+        "79084c73 b1ef8aa1 04b38511",
     ),
 };
+
+/// The RAM hashes ares gives for the keyboard cartridge with no input at all: a script whose presses the cartridge
+/// never reads would give exactly these.
+const KEYS_IDLE_RAM: &str = concat!(
+    "974fba98 cfcac573 964fb905 e7503888 212b4363 865132d5 3d3ea479 10cced4e ",
+    "8ebb6859 d5f4ec69 b06da639 9e813fe5 4cbdbd44 48516f1b de0c5e43 fb73869c ",
+    "638dd549 db4873ea 6427ca5f cd56dad0 ac85aa85 3472320e 006b1efb fef5ed24 ",
+    "f8a93be1 23f2ee12 1a42cc57 3e6bab58 72ed5ffd e52598d6 ad15ef73 33c1b98c ",
+    "75f7e0b9 44fe8fda 9df4528f be8bf640 c366ea35 a1dbd85e 5f55b26b 502f26d4 ",
+    "dda825d1 b4720a42 fbeefb47 fe20c1c8 124cfa2d 53246826 8164d0a3 ffc9743c ",
+    "24e3e4a9 4414b5ca ae1bff3f c51af670 c7d64ee5 616c2aee e1ae915b 36704d44 ",
+    "d2fc9b41 5e259bf2 d6597eb7 f88b23f8 019406dd cd6a2db6 50553f53 b0284dac ",
+    "e6131819 3d1154ba 644d2cef 498d71e0 ba356a15 35aa4b3e 6fd72c4b 873d78f4 ",
+    "0510f131 cf502522 e7bb39a7 22d9bb68 37c99c8d d45b5806 934b3903 ac49badc ",
+    "ba2f2409 73ff11aa 61300c9f de783690 9456fac5 78d168ce f340babb 96265f64 ",
+    "b63f23a1 f7d9c952 25b3c697 ac2f7898 f563f93d 75fd4e96 796bab33 f7a11f4c ",
+    "e96f7a79 ad82ba9a 5319bfcf 6cef5d80 645f7775 6f65e51e 07eabe2b 5ab5b794 ",
+    "d5c80991 fae85d82 33300c87 f524ad88 3daf836d b180d9e6 7a596e63 fb09927c ",
+    "03980f69 2083be8a c1a8827f cd172230 f5095525 d79e2eae a119371b 8c55a284 ",
+    "dbcd2e01 411b4332 107058f7 7b482b38 6318951d d454ee76 a4dcdb13 03e55c6c ",
+    "ed7020d9 1c030a7a 6725ad2f f33fff20 c0b7e355 aedf7725 da3a5535 08ad2cb8 ",
+    "872d1fc1 bad72c34 6cca118e d21a93bc 3318b266 025ab100 1ff989b6 d9fabbac ",
+    "6745dd7e 8ef33938 a3d5bf6e 19182e2c 17c16db6 8c7312c0 5b3903e6 080361dc ",
+    "886546fe 013d08c8 61f4402e 4cf0279c d0518e46 bd2da900 c07a22f6 ab1c58ac ",
+    "4b988e7e 8dfbf278 187d724e a73349ec 48aa85f6 e840e540 ce31ef06 d14b967c ",
+    "c7ed50fe e680cba8 9d3d4f4e df6b707c 2bc8e426 2f0ca400 a2fd8e76 beb9a92c ",
+    "9eddf67e 568ca4f8 9f933d6e 67c5e52c 5dbf69f6 128921c0 dbe19da6 ce0120dc ",
+    "57b9da7e 26ee4d48 ff38e7ae cb6c9d1c 4e3f1a46 67c39400 6dba9236 ac87432c ",
+    "b89ff97e 5e70b8b8 f703e68e fc8dfd6c 0809f636 1edc7ec0 53804606 dcb72cbc ",
+    "6e9720fe 4c42ede8 44c59e8e d0c922bc 9d60b366 b5bd7480 da609e36 8a33982c ",
+    "5b64adfe 019b6938 ce19ceee 2e95d9ac 11204536 229d0cc0 2dc147e6 56d100dc ",
+    "23c68c7e b3efffc8 8affda2e f3a4501c b3e5abc6 f2852d80 b0ebbbf6 a6b0452c ",
+    "93addffe 3a13f1f8 2cb04dce b1a572ec 888ffef6 85d15240 d861db06 2a5454fc ",
+    "314b8d7e 5efe56a8 9ccfdcce 444f4dfc 62f5d9a6 5dbb3880 f833d676 f256e8ac ",
+    "696e5cfe e3d2c578 a4a957ee 3e90c7ac 84a1a6f6 827ca1c0 4511cb26 ca4b1edc ",
+    "392358fe 14d42348 d1273aae acdb659c 7e5f59c6 1db50180 42da92b6 71691bac ",
+    "cae59ffe 00a4feb8 f7439d8e 85df2d6c 6cb40db6 a62f7fc0 c8112c06 917d74bc ",
+    "9fca4bf9 4d46286f 787c9a3f bd2d2db1 a6b859c1 dacfcb5b c7dfb799 ff1303eb ",
+    "6c949fb3 13a02de1 1252a4d1 7a7f9167 be97d169 918b307f 3af526bf 1d896261 ",
+    "5df54989 8afd6633 cebbb969 d90a9b13 fb5707fb 741de621 6784dba9 aa6cdb77 ",
+    "d1f56fa9 a4a9b5ff fab1717f 8e5c1151 259e1a81 a1db95eb 6953cdc9 abd6b08b ",
+    "79084c73 b1ef8aa1 04b38511",
+);
+
+/// The frames `script` holds any input on (`FRAME NAME HOLD` lines).
+fn held_frames(script: &str) -> std::collections::BTreeSet<u64> {
+    script
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            let from: u64 = w.next()?.parse().ok()?;
+            let hold: u64 = w.nth(1).map_or(Some(4), |h| h.parse().ok())?;
+            Some(from..from + hold)
+        })
+        .flatten()
+        .collect()
+}
+
+/// The input run's RAM differs from the no-input run's on exactly the frames the script holds a key or a joystick
+/// input, so a press the cartridge never sees fails the test instead of passing unnoticed.
+fn check_presses_seen(ram_log: &str, script: &str) {
+    let hashes = column(ram_log);
+    let idle: Vec<&str> = KEYS_IDLE_RAM.split(' ').collect();
+    assert_eq!(idle.len(), 299);
+    let held = held_frames(script);
+    assert!(held.iter().all(|f| *f >= 136 && *f < 299), "{held:?}");
+    for (f, h) in idle.iter().enumerate() {
+        let f = f as u64;
+        let seen = hashes.get(&f).map(String::as_str) != Some(*h);
+        assert_eq!(
+            seen,
+            held.contains(&f),
+            "RAM at {f} against the no-input run"
+        );
+    }
+}
 
 const PLAIN_ARES: Ares = Ares {
     frames: &[
@@ -481,6 +559,7 @@ fn the_keyboard_and_both_joysticks_reach_the_machine_as_in_ares() {
         Some(KEYS_INPUT),
     );
     check(&log, &ram_log, &KEYS_ARES);
+    check_presses_seen(&ram_log, KEYS_INPUT);
 }
 
 #[test]

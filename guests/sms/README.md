@@ -114,12 +114,36 @@ Technical Handbook, keyboard matrix; MSX.org wiki "Keyboard matrix"), in
 matrix order, row `i / 8`, column `i % 8`: `0`-`9`, symbols, `a`-`z`, `shift`,
 `ctrl`, `graph`, `caps`, `code`, `f1`-`f5`, `esc`, `tab`, `stop`, `bs`,
 `select`, `return`, `space`, `home`, `ins`, `del`, the cursor keys and the
-keypad. Host keys match the letters, digits and symbols; Shift, Ctrl, Alt
-(Graph), Right Alt (Code), Caps Lock, Tab, Backspace, Enter, Insert, Home,
-Delete and the cursor keys are themselves; the MSX F1-F5 are the host F2-F6
-(F1 opens the menu), Select is End, Stop is Pause. A gamepad's Start is
-Space and its Back is Esc, the way the Master System pad reaches Pause and
-Reset. The window feeds the keyboard through `sms_msx_keys` at power on and at
+keypad. Each MSX key is on the host key with the same label where the PC has
+one (table below). Since the MSX keyboard uses F1-F5, Insert and Esc, the
+MSX1 opens relift's menu with F12 (no MSX key there) and the gamepad's menu
+button (`menu.shortcut` defaults to `f12` for this guest; host F1 and Home are
+MSX keys). The player can still choose another menu shortcut in Controls;
+every other console keeps F1. A gamepad's Start is Space and its Back is Esc,
+the way the Master System pad reaches Pause and Reset.
+
+| MSX key | Host key | MSX key | Host key |
+| --- | --- | --- | --- |
+| `0`-`9` | 0-9 | `a`-`z` | A-Z |
+| `-` | - | `^` (`equals`) | = |
+| `¥`/`\` (`backslash`) | \ | `@` (`lbracket`) | [ |
+| `[` (`rbracket`) | ] | `;` | ; |
+| `:` (`apostrophe`) | ' | `]` (`grave`) | ` |
+| `,` `.` `/` | , . / | `_` dead key (`dead`) | none (rebind in Controls) |
+| SHIFT | Left or Right Shift | CTRL | Left or Right Ctrl |
+| GRAPH | Left Alt | CAPS | Caps Lock |
+| CODE (KANA) | Right Alt | F1-F5 | F1-F5 |
+| ESC | Esc, gamepad Back | TAB | Tab |
+| STOP | Pause/Break | BS | Backspace |
+| SELECT | End | RETURN | Enter |
+| SPACE | Space, gamepad Start | HOME | Home |
+| INS | Insert | DEL | Delete |
+| cursor keys | arrow keys | keypad 0-9 `*` `+` `/` `-` `.` | the same keypad keys |
+| keypad `,` | keypad Enter | relift menu | F12, gamepad menu button |
+
+STOP is on Pause/Break because it is the MSX break key (CTRL+STOP stops a
+BASIC program); SELECT has no PC key and sits on End, beside Home, Insert and
+Delete. Joystick 1 also reads the arrow keys, Z and X. The window feeds the keyboard through `sms_msx_keys` at power on and at
 each frame edge. An MSX input script is names, `FRAME NAME [HOLD]`: `up down
 left right fire fire2` (also `a` and `b`) and `p2.` forms for the joysticks,
 and `k:NAME` for a key, with the ares oracle's names (`k:space`, `k:a`,

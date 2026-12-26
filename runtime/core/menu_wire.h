@@ -52,6 +52,7 @@ enum rl_wire_key {
     RL_WIRE_KEY_TAB,
     RL_WIRE_KEY_PAGEUP,
     RL_WIRE_KEY_PAGEDOWN,
+    RL_WIRE_KEY_F12,
     RL_WIRE_KEY_COUNT
 };
 

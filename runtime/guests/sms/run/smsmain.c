@@ -19,6 +19,7 @@
 #include "number.h"
 
 #include <relift/audio.h>
+#include <relift/menu.h>
 #include <relift/pacing.h>
 #include <relift/ports.h>
 #include <relift/post.h>
@@ -243,6 +244,20 @@ static void read_keys(void *user, uint8_t rows[SMS_PPI_ROWS])
     for (unsigned i = 0; i < SMS_MSX_KEY_COUNT; i++)
         if (p->key[i] != RL_PORT_NONE && rl_ports_read(p->key[i]) >= 0.5f)
             sms_msx_key_press(rows, i);
+}
+
+void sms_declare_controls(sms_system system)
+{
+    bool gg = system == SMS_SYSTEM_GG;
+    if (system == SMS_SYSTEM_CV)
+        rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
+    else if (system == SMS_SYSTEM_MSX1)
+        rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
+    else if (sms_system_tms(system))
+        rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
+    else
+        rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
+    rl_menu_full_keyboard(system == SMS_SYSTEM_MSX1);
 }
 
 static int on_frame(void *user, sms *m, uint64_t frame)
@@ -877,14 +892,7 @@ int rl_sms_main(const rl_sms_program *p, int argc, char **argv)
     bool gg = p->system == SMS_SYSTEM_GG;
     P.start = gg ? "start" : "pause";
     P.system = p->system;
-    if (p->system == SMS_SYSTEM_CV)
-        rl_ports_declare(rl_cv_ports, rl_cv_ports_count);
-    else if (p->system == SMS_SYSTEM_MSX1)
-        rl_ports_declare(rl_msx1_ports, rl_msx1_ports_count);
-    else if (sms_system_tms(p->system))
-        rl_ports_declare(rl_sg1000_ports, rl_sg1000_ports_count);
-    else
-        rl_ports_declare(gg ? rl_gg_ports : rl_sms_ports, gg ? rl_gg_ports_count : rl_sms_ports_count);
+    sms_declare_controls(p->system);
     if (H.input_count) {
         rl_sms_input(read_script, &H);
         rl_sms_keys(H.msx ? read_script_keys : NULL, &H);

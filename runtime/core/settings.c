@@ -280,8 +280,8 @@ static const char *const g_window_size_choices[] = { "auto", "1280x720", "1600x9
 static const char *const g_window_size_labels[] = { "Automatic", "1280 x 720", "1600 x 900", "1920 x 1080",
                                                     "2560 x 1440" };
 
-static const char *const g_menu_shortcut_choices[] = { "f1", "f1_insert", "f1_insert_escape" };
-static const char *const g_menu_shortcut_labels[] = { "F1 only", "Insert or F1", "Insert, F1 or Esc" };
+static const char *const g_menu_shortcut_choices[] = { "f1", "f1_insert", "f1_insert_escape", "f12" };
+static const char *const g_menu_shortcut_labels[] = { "F1 only", "Insert or F1", "Insert, F1 or Esc", "F12 only" };
 static const char *const g_menu_pad_choices[] = { "home", "none", "paddle_left", "paddle_right" };
 static const char *const g_menu_pad_labels[] = { "Home", "None", "Back left", "Back right" };
 
@@ -309,11 +309,12 @@ static const rl_setting_def g_runtime_defs[] = {
         .key = "menu.shortcut",
         .type = RL_SETTING_ENUM,
         .label = "Menu shortcut",
-        .description = "Which keys open and close relift's menu while the game runs: F1 always does; Insert too, and Esc "
-                       "too as a PC game's pause menu (while the menu is open Esc still goes back a page or closes it)",
+        .description = "Which keys open and close relift's menu while the game runs: F1; Insert too, and Esc too as a PC "
+                       "game's pause menu (while the menu is open Esc still goes back a page or closes it); or F12 alone, "
+                       "the default of a computer whose own keyboard has F1, Insert and Esc",
         .apply = RL_APPLY_LIVE,
         .choices = g_menu_shortcut_choices,
-        .nchoices = 3,
+        .nchoices = 4,
         .choice_labels = g_menu_shortcut_labels,
         .page = "Controls",
         .order = 130,

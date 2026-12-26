@@ -168,7 +168,12 @@ fn the_msx1_has_two_joysticks_and_the_88_key_matrix() {
     let b = Bindings::defaults(&s);
     assert_eq!(b.get("keyboard", "space").unwrap().len(), 2);
     assert_eq!(b.get("keyboard", "esc").unwrap().len(), 2);
-    assert_eq!(b.get("keyboard", "f1").unwrap()[0].to_string(), "key:f2");
+    assert_eq!(b.get("keyboard", "f1").unwrap()[0].to_string(), "key:f1");
+    assert_eq!(b.get("keyboard", "f5").unwrap()[0].to_string(), "key:f5");
+    assert_eq!(
+        b.get("keyboard", "home").unwrap()[0].to_string(),
+        "key:home"
+    );
     assert!(touchpad_port("msx1").is_none());
 }
 

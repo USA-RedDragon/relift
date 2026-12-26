@@ -18,6 +18,7 @@ test('DOM key codes map to the wire list, others to none', () => {
     assert.equal(M.keyIndex('F1'), 1);
     assert.equal(M.keyIndex('ArrowDown'), 7);
     assert.equal(M.keyIndex('PageDown'), 15);
+    assert.equal(M.keyIndex('F12'), 16);
     assert.equal(M.keyIndex('NumpadEnter'), M.keyIndex('Enter'));
     assert.equal(M.keyIndex('KeyZ'), 0);
 });
