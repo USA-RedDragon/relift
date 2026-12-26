@@ -2552,6 +2552,13 @@ const CHARTERS: &[Charter] = &[
         build: NONE,
     },
     Charter {
+        member: "relift-ramcode",
+        why: "RAM code versions for every lifter, CPU-neutral: versions by fetch place and content hash under the CPU's match rule, the build-time run's recording interface and the runtime dispatch tables; no dependencies",
+        normal: NONE,
+        dev: NONE,
+        build: NONE,
+    },
+    Charter {
         member: "relift-names",
         why: "guest symbols as host names (Switch today, any Itanium C++ guest), over the guest contract's naming trait only",
         normal: &["relift-guest"],

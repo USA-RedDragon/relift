@@ -203,6 +203,7 @@ relift-switch = { path = "guests/switch/guest" }
 relift-switch-fonts = { path = "guests/switch/fonts" }
 relift-switch-formats = { path = "guests/switch/formats" }
 relift-names = { path = "core/names" }
+relift-ramcode = { path = "core/ramcode" }
 relift-switch-shaders = { path = "guests/switch/shaders" }
 relift-testguest = { path = "testguest" }
 

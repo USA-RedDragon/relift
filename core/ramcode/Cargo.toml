@@ -1,0 +1,17 @@
+[package]
+name = "relift-ramcode"
+description = "RAM code versions, CPU-neutral: code found in writable memory grouped into versions keyed by where the CPU fetches it (a guest source, a CPU mode, the offset) and a hash of the bytes the CPU's rule says must match, several per place; the build-time run's recording interface; the C tables the runtime's RAM code dispatch (relift/ramcode.h) reads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.relift]
+band = "2"
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
